@@ -1,21 +1,23 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Check,
   CheckCircle2,
   ChevronDown,
   Loader2,
+  Lock,
   Plus,
   Sparkles,
   Trash2,
 } from "lucide-react";
 
-import { db } from "@/lib/db";
+import { callRpc, typedDb, type TypedInsert } from "@/lib/db";
 import { useBusiness } from "@/lib/business-context";
 import {
   BUSINESS_TYPES,
@@ -23,18 +25,29 @@ import {
   COSTING_PLAIN,
   COUNTRIES,
   CURRENCIES,
-  DEFAULT_PRODUCT_CAPABILITIES,
   FEATURE_GROUPS,
   PRODUCT_CAPABILITIES,
-  STARTER_CONVERSIONS,
   STARTER_UNITS,
   TRACK_ITEMS,
   WIZARD_LOCATION_TYPES,
-  defaultsForType,
-  type CostingMethod,
   type FeatureKey,
   type ProductCapability,
 } from "@/lib/business-config";
+import { capabilityLabel, configurationHealth, type CapabilityKey } from "@/lib/capabilities";
+import {
+  WIZARD_STEPS,
+  activeDependentsForDisable,
+  computePresetDiff,
+  disableFeatureWithDependents,
+  emptySetupDraft,
+  enableFeatureWithPrerequisites,
+  hydrateSetupDraft,
+  planUnitMutations,
+  planWarehouseMutations,
+  validateConversionRules,
+  type SetupDraft,
+} from "@/lib/setup-wizard";
+import { INVENTORY_TIMINGS } from "@/lib/sales";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -42,6 +55,14 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -58,13 +79,13 @@ export const Route = createFileRoute("/_authenticated/setup")({
       {
         name: "description",
         content:
-          "Set up Daraven ERP around how your business actually tracks stock, costs and sales.",
+          "Set up Daraven ERP around how your business actually tracks stock, compliance, costs and sales.",
       },
       { property: "og:title", content: "Business Setup — Daraven ERP" },
       {
         property: "og:description",
         content:
-          "Set up Daraven ERP around how your business actually tracks stock, costs and sales.",
+          "Set up Daraven ERP around how your business actually tracks stock, compliance, costs and sales.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -72,36 +93,6 @@ export const Route = createFileRoute("/_authenticated/setup")({
   }),
   component: SetupWizard,
 });
-
-const STEPS = [
-  "Business",
-  "Tracking",
-  "Inventory",
-  "Locations",
-  "Units",
-  "Costing",
-  "Products",
-  "Review",
-];
-
-type LocationDraft = { name: string; type: string; address: string };
-
-type Draft = {
-  name: string;
-  type: string;
-  industry: string;
-  country: string;
-  currency: string;
-  timezone: string;
-  tracks: string[];
-  features: Partial<Record<FeatureKey, boolean>>;
-  locationMode: "one" | "many";
-  locations: LocationDraft[];
-  units: string[];
-  conversions: { from_unit: string; to_unit: string; factor: number }[];
-  costing: CostingMethod;
-  capabilities: Record<string, boolean>;
-};
 
 const BASIC_INVENTORY: FeatureKey[] = [
   "track_quantity",
@@ -120,45 +111,30 @@ const FEATURE_META = Object.fromEntries(
   FEATURE_GROUPS.flatMap((g) => g.items).map((i) => [i.key, i]),
 ) as Record<FeatureKey, { key: FeatureKey; label: string; hint: string }>;
 
-function emptyDraft(): Draft {
-  return {
-    name: "",
-    type: "retail",
-    industry: "",
-    country: "PH",
-    currency: "PHP",
-    timezone: "Asia/Manila",
-    tracks: ["products"],
-    features: { ...defaultsForType("retail") } as Partial<Record<FeatureKey, boolean>>,
-    locationMode: "one",
-    locations: [{ name: "Main Store", type: "store", address: "" }],
-    units: STARTER_UNITS.map((u) => u.code),
-    conversions: [...STARTER_CONVERSIONS],
-    costing: "weighted_average",
-    capabilities: { ...DEFAULT_PRODUCT_CAPABILITIES },
-  };
-}
-
 function ToggleCard({
   title,
   hint,
   checked,
+  disabled,
   onChange,
 }: {
   title: string;
   hint: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (v: boolean) => void;
 }) {
   return (
     <button
       type="button"
+      disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
         "flex w-full items-start gap-3 rounded-xl border p-4 text-left transition",
         checked
           ? "border-primary bg-primary/5 ring-1 ring-primary/30"
           : "border-border hover:border-primary/40 hover:bg-muted/40",
+        disabled && "cursor-not-allowed opacity-60",
       )}
     >
       <span
@@ -214,73 +190,160 @@ function SetupWizard() {
   } = useBusiness();
 
   const [step, setStep] = useState(1);
-  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [draft, setDraft] = useState<SetupDraft>(emptySetupDraft);
   const [hydrated, setHydrated] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
+  const [presetDialogOpen, setPresetDialogOpen] = useState(false);
+  const [disablePrompt, setDisablePrompt] = useState<{
+    key: CapabilityKey;
+    dependents: CapabilityKey[];
+  } | null>(null);
 
-  // Seed the wizard from the business record and any saved draft.
+  const dbStateQuery = useQuery({
+    queryKey: ["setup-hydration", businessId],
+    enabled: !!businessId,
+    queryFn: async () => {
+      if (!businessId) return null;
+      const [complianceRes, settingsRes, warehousesRes, unitsRes, conversionsRes, costedRes] =
+        await Promise.all([
+          typedDb
+            .from("business_compliance")
+            .select("*")
+            .eq("business_id", businessId)
+            .maybeSingle(),
+          typedDb.from("business_settings").select("*").eq("business_id", businessId).maybeSingle(),
+          typedDb
+            .from("warehouses")
+            .select("id,name,type,location,is_default")
+            .eq("business_id", businessId)
+            .order("created_at"),
+          typedDb.from("units_of_measure").select("code").eq("business_id", businessId),
+          typedDb
+            .from("unit_conversions")
+            .select("from_unit,to_unit,factor")
+            .eq("business_id", businessId)
+            .is("product_id", null),
+          callRpc("business_has_costed_stock", { _business_id: businessId }),
+        ]);
+
+      return {
+        compliance: complianceRes.data as Record<string, unknown> | null,
+        settings: settingsRes.data as Record<string, unknown> | null,
+        warehouses: warehousesRes.data ?? [],
+        units: unitsRes.data ?? [],
+        conversions: conversionsRes.data ?? [],
+        costingLocked: Boolean(costedRes.data),
+      };
+    },
+  });
+
   useEffect(() => {
-    if (hydrated || !business || !onboardingLoaded) return;
-    const saved = (onboarding?.draft ?? {}) as Partial<Draft>;
-    const country = COUNTRIES.find((c) => c.code === (saved.country ?? business.country));
-    setDraft({
-      ...emptyDraft(),
-      name: business.name ?? "",
-      type: business.type ?? "retail",
-      industry: business.industry ?? "",
-      country: country?.code ?? "PH",
-      currency: business.currency ?? country?.currency ?? "PHP",
-      timezone: business.timezone ?? country?.timezone ?? "Asia/Manila",
-      features: { ...defaultsForType(business.type ?? "retail") },
-      ...saved,
-    } as Draft);
-    if (onboarding?.current_step)
-      setStep(Math.min(Number(onboarding.current_step) || 1, STEPS.length));
-    setHydrated(true);
-  }, [business, onboarding, onboardingLoaded, hydrated]);
-
-  const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
-  const setFeature = (key: FeatureKey, v: boolean) =>
-    setDraft((d) => ({ ...d, features: { ...d.features, [key]: v } }));
-  const on = (key: FeatureKey) => !!draft.features[key];
-
-  /** Business type only *recommends* settings — the user can change everything. */
-  function applyTypeRecommendations(type: string) {
-    const rec = defaultsForType(type);
-    set({
-      type,
-      features: { ...rec } as Partial<Record<FeatureKey, boolean>>,
-      costing: rec.costing_method,
+    if (hydrated || !business || !onboardingLoaded || dbStateQuery.isLoading) return;
+    const loaded = hydrateSetupDraft({
+      business: business as Record<string, unknown>,
+      compliance: dbStateQuery.data?.compliance,
+      settings: dbStateQuery.data?.settings,
+      warehouses: dbStateQuery.data?.warehouses,
+      units: dbStateQuery.data?.units,
+      conversions: dbStateQuery.data?.conversions,
+      onboarding: onboarding as { completed?: boolean | null; draft?: unknown } | null,
     });
-    toast.info("Recommended settings loaded for this business type — change anything you like.");
+    setDraft(loaded);
+    if (onboarding && !onboarding.completed && onboarding.current_step) {
+      setStep(Math.min(Math.max(Number(onboarding.current_step) || 1, 1), WIZARD_STEPS.length));
+    }
+    setHydrated(true);
+  }, [business, onboarding, onboardingLoaded, dbStateQuery.isLoading, dbStateQuery.data, hydrated]);
+
+  const costingLocked = !!dbStateQuery.data?.costingLocked;
+  const set = (patch: Partial<SetupDraft>) => setDraft((d) => ({ ...d, ...patch }));
+  const setLegal = (patch: Partial<SetupDraft["legal"]>) =>
+    setDraft((d) => ({ ...d, legal: { ...d.legal, ...patch } }));
+  const setSales = (patch: Partial<SetupDraft["salesAndPurchasing"]>) =>
+    setDraft((d) => ({ ...d, salesAndPurchasing: { ...d.salesAndPurchasing, ...patch } }));
+
+  const on = (key: FeatureKey) => !!draft.features[key];
+  const health = configurationHealth(draft.features);
+  const presetPreview = useMemo(
+    () => computePresetDiff(draft.features, draft.costing, draft.type, costingLocked),
+    [draft.features, draft.costing, draft.type, costingLocked],
+  );
+  const conversionErrors = useMemo(
+    () => validateConversionRules(draft.conversions),
+    [draft.conversions],
+  );
+
+  function handleFeatureToggle(key: CapabilityKey, value: boolean) {
+    if (value) {
+      set({
+        features: enableFeatureWithPrerequisites(draft.features, key),
+      });
+      return;
+    }
+    const deps = activeDependentsForDisable(draft.features, key);
+    if (deps.length > 0) {
+      setDisablePrompt({ key, dependents: deps });
+      return;
+    }
+    set({
+      features: disableFeatureWithDependents(draft.features, key),
+    });
+  }
+
+  function confirmDisableWithDependents() {
+    if (!disablePrompt) return;
+    set({
+      features: disableFeatureWithDependents(draft.features, disablePrompt.key),
+    });
+    setDisablePrompt(null);
+  }
+
+  function applyRecommendedPreset() {
+    const nextFeatures = { ...presetPreview.recommended } as Partial<Record<FeatureKey, boolean>>;
+    set({
+      features: nextFeatures,
+      costing: presetPreview.costingChange ? presetPreview.costingChange.to : draft.costing,
+    });
+    setPresetDialogOpen(false);
+    toast.success("Recommended preset applied — review anything else you'd like to adjust.");
   }
 
   function toggleTrack(key: string) {
-    const item = TRACK_ITEMS.find((t) => t.key === key)!;
+    const item = TRACK_ITEMS.find((t) => t.key === key);
+    if (!item) return;
     const selected = draft.tracks.includes(key);
     const tracks = selected ? draft.tracks.filter((t) => t !== key) : [...draft.tracks, key];
-    const features = { ...draft.features };
-    if (!selected) item.features.forEach((f) => (features[f] = true));
+    let features = { ...draft.features };
+    if (!selected) {
+      for (const f of item.features) {
+        features = enableFeatureWithPrerequisites(features, f);
+      }
+    }
     set({ tracks, features });
   }
 
   async function saveDraft(nextStep = step, silent = false) {
     if (!businessId) return;
-    const { error } = await db
-      .from("business_onboarding")
-      .upsert(
-        { business_id: businessId, draft, current_step: nextStep },
-        { onConflict: "business_id" },
-      );
+    const { error } = await typedDb.from("business_onboarding").upsert(
+      {
+        business_id: businessId,
+        draft: draft as any,
+        current_step: nextStep,
+      },
+      { onConflict: "business_id" },
+    );
     if (error && !silent) toast.error(error.message);
     else if (!silent) toast.success("Progress saved — you can finish this later.");
   }
 
   function next() {
     if (step === 1 && !draft.name.trim()) return toast.error("Business name is required");
-    const n = Math.min(step + 1, STEPS.length);
+    if (step === 7 && conversionErrors.length > 0) {
+      return toast.error(conversionErrors[0]);
+    }
+    const n = Math.min(step + 1, WIZARD_STEPS.length);
     setStep(n);
     void saveDraft(n, true);
   }
@@ -291,21 +354,26 @@ function SetupWizard() {
 
   async function complete() {
     if (!businessId) return;
+    if (!draft.name.trim()) return toast.error("Business name is required");
+    if (conversionErrors.length > 0) {
+      setStep(7);
+      return toast.error(conversionErrors[0]);
+    }
     setSaving(true);
     try {
       const multi = draft.locationMode === "many";
-      const features = { ...draft.features };
+      let features = { ...draft.features };
       if (multi) {
-        features.track_locations = true;
-        features.enable_stock_transfers = true;
+        features = enableFeatureWithPrerequisites(features, "track_locations");
+        features = enableFeatureWithPrerequisites(features, "enable_stock_transfers");
       }
 
-      const { error: bizError } = await db
+      const { error: bizError } = await typedDb
         .from("businesses")
         .update({
           name: draft.name.trim(),
           type: draft.type,
-          industry: draft.industry || null,
+          industry: draft.industry.trim() || null,
           country: draft.country,
           currency: draft.currency,
           timezone: draft.timezone,
@@ -313,72 +381,131 @@ function SetupWizard() {
         .eq("id", businessId);
       if (bizError) throw bizError;
 
-      const payload: Record<string, any> = { business_id: businessId };
-      FEATURE_GROUPS.flatMap((g) => g.items).forEach((i) => (payload[i.key] = !!features[i.key]));
-      payload.costing_method = draft.costing;
-      payload.extra = { product_capabilities: draft.capabilities, tracks: draft.tracks };
-      const { error: settingsError } = await db
-        .from("business_settings")
-        .upsert(payload, { onConflict: "business_id" });
-      if (settingsError) throw settingsError;
-
-      // Locations — reuse the seeded default instead of creating duplicates.
-      const { data: existing } = await db
-        .from("warehouses")
-        .select("id, name, is_default")
-        .eq("business_id", businessId);
-      const rows = (existing ?? []) as any[];
-      const wanted = (multi ? draft.locations : draft.locations.slice(0, 1)).filter((l) =>
-        l.name.trim(),
-      );
-      for (const [i, loc] of wanted.entries()) {
-        const match = rows.find((r) => r.name?.toLowerCase() === loc.name.trim().toLowerCase());
-        if (match) continue;
-        const reusable = i === 0 ? rows.find((r) => r.is_default) : null;
-        if (reusable) {
-          await db
-            .from("warehouses")
-            .update({ name: loc.name.trim(), type: loc.type, location: loc.address || null })
-            .eq("id", reusable.id);
-        } else {
-          await db.from("warehouses").insert({
-            business_id: businessId,
-            name: loc.name.trim(),
-            type: loc.type,
-            location: loc.address || null,
-            is_default: i === 0 && rows.length === 0,
-          });
-        }
-      }
-
-      // Units of measure + conversions (only add what is missing).
-      const { data: existingUnits } = await db
-        .from("units_of_measure")
-        .select("code")
-        .eq("business_id", businessId);
-      const haveUnits = new Set((existingUnits ?? []).map((u: any) => u.code));
-      const newUnits = STARTER_UNITS.filter(
-        (u) => draft.units.includes(u.code) && !haveUnits.has(u.code),
-      ).map((u) => ({ ...u, business_id: businessId }));
-      if (newUnits.length) await db.from("units_of_measure").insert(newUnits);
-
-      const { data: existingConv } = await db
-        .from("unit_conversions")
-        .select("from_unit, to_unit")
-        .eq("business_id", businessId)
-        .is("product_id", null);
-      const haveConv = new Set((existingConv ?? []).map((c: any) => `${c.from_unit}>${c.to_unit}`));
-      const newConv = draft.conversions
-        .filter((c) => c.from_unit && c.to_unit && Number(c.factor) > 0)
-        .filter((c) => !haveConv.has(`${c.from_unit}>${c.to_unit}`))
-        .map((c) => ({ ...c, factor: Number(c.factor), business_id: businessId }));
-      if (newConv.length) await db.from("unit_conversions").insert(newConv);
-
-      const { error: onbError } = await db.from("business_onboarding").upsert(
+      const isVat = draft.legal.vat_registration_type === "vat";
+      const { error: complianceError } = await typedDb.from("business_compliance").upsert(
         {
           business_id: businessId,
-          draft,
-          current_step: STEPS.length,
+          jurisdiction: draft.legal.jurisdiction,
+          vat_registration_type: draft.legal.vat_registration_type,
+          is_vat_registered: isVat,
+          legal_name: draft.legal.legal_name.trim() || null,
+          trade_name: draft.legal.trade_name.trim() || null,
+          tin: draft.legal.tin.trim() || null,
+          tin_branch_code:
+            draft.legal.jurisdiction === "PH" ? draft.legal.tin_branch_code.trim() || null : null,
+          rdo_code: draft.legal.jurisdiction === "PH" ? draft.legal.rdo_code.trim() || null : null,
+          business_address: draft.legal.business_address.trim() || null,
+          invoice_title: draft.legal.invoice_title || "SALES INVOICE",
+          base_currency: draft.currency,
+          timezone: draft.timezone,
+        },
+        { onConflict: "business_id" },
+      );
+      if (complianceError) throw complianceError;
+
+      const settingsPayload: Record<string, any> = {
+        business_id: businessId,
+        costing_method: costingLocked
+          ? (dbStateQuery.data?.settings?.costing_method ?? draft.costing)
+          : draft.costing,
+        tax_name: draft.salesAndPurchasing.tax_name.trim() || "Tax",
+        tax_rate: Math.max(0, Number(draft.salesAndPurchasing.tax_rate) || 0),
+        tax_inclusive: !!draft.salesAndPurchasing.tax_inclusive,
+        sales_inventory_timing: draft.salesAndPurchasing.sales_inventory_timing,
+        sales_bom_mode: draft.salesAndPurchasing.sales_bom_mode,
+        discount_limit_percent: Math.max(
+          0,
+          Number(draft.salesAndPurchasing.discount_limit_percent) || 0,
+        ),
+        po_approval_threshold: Math.max(
+          0,
+          Number(draft.salesAndPurchasing.po_approval_threshold) || 0,
+        ),
+        allow_negative_stock: !!draft.salesAndPurchasing.allow_negative_stock,
+        negative_stock_requires_approval:
+          !!draft.salesAndPurchasing.negative_stock_requires_approval,
+        extra: {
+          ...(dbStateQuery.data?.settings?.extra &&
+          typeof dbStateQuery.data.settings.extra === "object"
+            ? (dbStateQuery.data.settings.extra as Record<string, unknown>)
+            : {}),
+          product_capabilities: draft.capabilities,
+          tracks: draft.tracks,
+        },
+      };
+      FEATURE_GROUPS.flatMap((g) => g.items).forEach(
+        (i) => (settingsPayload[i.key] = !!features[i.key]),
+      );
+
+      const { error: settingsError } = await typedDb
+        .from("business_settings")
+        .upsert(settingsPayload as TypedInsert<"business_settings">, { onConflict: "business_id" });
+      if (settingsError) throw settingsError;
+
+      // Deduplicated warehouses sync
+      const { data: existingWh } = await typedDb
+        .from("warehouses")
+        .select("id,name,is_default")
+        .eq("business_id", businessId);
+      const whPlan = planWarehouseMutations(existingWh ?? [], draft.locations, multi);
+      for (const upd of whPlan.updates) {
+        const { error } = await typedDb
+          .from("warehouses")
+          .update({ name: upd.name, type: upd.type, location: upd.location })
+          .eq("id", upd.id);
+        if (error) throw error;
+      }
+      if (whPlan.inserts.length > 0) {
+        const { error } = await typedDb.from("warehouses").insert(
+          whPlan.inserts.map((ins) => ({
+            ...ins,
+            business_id: businessId,
+          })),
+        );
+        if (error) throw error;
+      }
+
+      // Deduplicated units & same-family validated global conversions
+      const [{ data: existingUnits }, { data: existingConv }] = await Promise.all([
+        typedDb.from("units_of_measure").select("code").eq("business_id", businessId),
+        typedDb
+          .from("unit_conversions")
+          .select("from_unit,to_unit")
+          .eq("business_id", businessId)
+          .is("product_id", null),
+      ]);
+      const unitPlan = planUnitMutations(
+        (existingUnits ?? []).map((u) => String(u.code ?? "")),
+        (existingConv ?? []).map((c) => ({
+          from_unit: String(c.from_unit),
+          to_unit: String(c.to_unit),
+        })),
+        draft.units,
+        draft.conversions,
+      );
+      if (unitPlan.unitsToInsert.length > 0) {
+        const { error } = await typedDb
+          .from("units_of_measure")
+          .insert(unitPlan.unitsToInsert.map((u) => ({ ...u, business_id: businessId })));
+        if (error) throw error;
+      }
+      if (unitPlan.conversionsToInsert.length > 0) {
+        const { error } = await typedDb.from("unit_conversions").insert(
+          unitPlan.conversionsToInsert.map((c) => ({
+            business_id: businessId,
+            from_unit: c.from_unit.trim(),
+            to_unit: c.to_unit.trim(),
+            factor: Number(c.factor),
+          })),
+        );
+        if (error) throw error;
+      }
+
+      const { error: onbError } = await typedDb.from("business_onboarding").upsert(
+        {
+          business_id: businessId,
+          draft: draft as any,
+          current_step: WIZARD_STEPS.length,
           completed: true,
           completed_at: new Date().toISOString(),
         },
@@ -427,7 +554,9 @@ function SetupWizard() {
         <h1 className="font-display text-2xl font-semibold">
           Your Daraven ERP workspace is ready.
         </h1>
-        <p className="text-sm text-muted-foreground">Let&apos;s add your first product.</p>
+        <p className="text-sm text-muted-foreground">
+          Your profile, compliance, inventory rules, locations and units are saved.
+        </p>
         <div className="flex flex-wrap justify-center gap-2">
           <Button onClick={() => navigate({ to: "/products" })}>Add First Product</Button>
           <Button variant="outline" onClick={() => navigate({ to: "/dashboard" })}>
@@ -444,8 +573,8 @@ function SetupWizard() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <h1 className="font-display text-2xl font-semibold">Business setup</h1>
-            <p className="text-sm text-muted-foreground">
-              Step {step} of {STEPS.length} — {STEPS[step - 1]}
+            <p className="text-sm text-muted-foreground tabular-nums">
+              Step {step} of {WIZARD_STEPS.length} — {WIZARD_STEPS[step - 1]}
             </p>
           </div>
           <Button variant="ghost" size="sm" onClick={() => navigate({ to: "/dashboard" })}>
@@ -453,22 +582,32 @@ function SetupWizard() {
           </Button>
         </div>
         <div className="flex gap-1.5">
-          {STEPS.map((s, i) => (
-            <div
+          {WIZARD_STEPS.map((s, i) => (
+            <button
               key={s}
-              className={cn("h-1.5 flex-1 rounded-full", i < step ? "bg-primary" : "bg-muted")}
+              type="button"
+              onClick={() => {
+                if (i + 1 <= step || (step === 1 && draft.name.trim())) setStep(i + 1);
+              }}
+              aria-label={`Step ${i + 1}: ${s}`}
+              className={cn(
+                "h-1.5 flex-1 rounded-full transition",
+                i < step ? "bg-primary" : "bg-muted",
+              )}
               title={s}
             />
           ))}
         </div>
       </div>
 
+      {/* Step 1: Business profile */}
       {step === 1 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Tell us about your business</CardTitle>
+            <CardTitle className="text-base">Business profile</CardTitle>
             <CardDescription>
-              Your business type only suggests settings — you can change everything later.
+              Selecting a business type updates your profile label without overwriting custom
+              toggles. Use the preset button whenever you want to preview recommended switches.
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -483,7 +622,7 @@ function SetupWizard() {
             </div>
             <div className="min-w-0">
               <Label className="text-xs">Business type</Label>
-              <Select value={draft.type} onValueChange={applyTypeRecommendations}>
+              <Select value={draft.type} onValueChange={(type) => set({ type })}>
                 <SelectTrigger className="mt-1.5">
                   <SelectValue />
                 </SelectTrigger>
@@ -498,6 +637,15 @@ function SetupWizard() {
               <p className="mt-1.5 text-xs text-muted-foreground">
                 {BUSINESS_TYPES.find((t) => t.value === draft.type)?.summary}
               </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-2 gap-2"
+                onClick={() => setPresetDialogOpen(true)}
+              >
+                <Sparkles className="size-3.5" /> Preview &amp; apply recommended preset
+              </Button>
             </div>
             <div className="min-w-0">
               <Label className="text-xs">Industry (optional)</Label>
@@ -514,7 +662,12 @@ function SetupWizard() {
                 value={draft.country}
                 onValueChange={(v) => {
                   const c = countryOptions.find((x) => x.code === v)!;
-                  set({ country: v, currency: c.currency, timezone: c.timezone });
+                  set({
+                    country: v,
+                    currency: c.currency,
+                    timezone: c.timezone,
+                  });
+                  setLegal({ jurisdiction: v === "PH" ? "PH" : "OTHER" });
                 }}
               >
                 <SelectTrigger className="mt-1.5">
@@ -556,11 +709,144 @@ function SetupWizard() {
         </Card>
       )}
 
+      {/* Step 2: Legal & tax */}
       {step === 2 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">What does your business need to track?</CardTitle>
-            <CardDescription>Pick everything that applies. You can add more later.</CardDescription>
+            <CardTitle className="text-base">Legal &amp; tax registration</CardTitle>
+            <CardDescription>
+              Used on receipts, invoices, tax journals and BIR exports. Businesses default to
+              non-VAT until registered here.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <Label className="text-xs">Tax rules / jurisdiction</Label>
+              <Select
+                value={draft.legal.jurisdiction}
+                onValueChange={(v) => setLegal({ jurisdiction: v as "PH" | "OTHER" })}
+              >
+                <SelectTrigger className="mt-1.5">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="PH">Philippines (BIR / VAT)</SelectItem>
+                  <SelectItem value="OTHER">Other (generic VAT / sales tax)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">VAT status</Label>
+              <Select
+                value={draft.legal.vat_registration_type}
+                onValueChange={(v) => {
+                  const vatType = v as SetupDraft["legal"]["vat_registration_type"];
+                  setLegal({ vat_registration_type: vatType });
+                  if (
+                    vatType === "vat" &&
+                    draft.legal.jurisdiction === "PH" &&
+                    draft.salesAndPurchasing.tax_rate === 0
+                  ) {
+                    setSales({ tax_name: "VAT", tax_rate: 12, tax_inclusive: true });
+                  }
+                }}
+              >
+                <SelectTrigger className="mt-1.5">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="non_vat">Not VAT-registered</SelectItem>
+                  <SelectItem value="vat">VAT-registered</SelectItem>
+                  <SelectItem value="vat_exempt">VAT-exempt business</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">Registered legal name</Label>
+              <Input
+                className="mt-1.5"
+                value={draft.legal.legal_name}
+                onChange={(e) => setLegal({ legal_name: e.target.value })}
+                placeholder={draft.name || "Registered legal entity"}
+              />
+            </div>
+            <div>
+              <Label className="text-xs">Trade name</Label>
+              <Input
+                className="mt-1.5"
+                value={draft.legal.trade_name}
+                onChange={(e) => setLegal({ trade_name: e.target.value })}
+              />
+            </div>
+            <div>
+              <Label className="text-xs">TIN</Label>
+              <Input
+                className="mt-1.5"
+                value={draft.legal.tin}
+                onChange={(e) => setLegal({ tin: e.target.value })}
+                placeholder="123-456-789-000"
+              />
+            </div>
+            {draft.legal.jurisdiction === "PH" && (
+              <>
+                <div>
+                  <Label className="text-xs">TIN branch code</Label>
+                  <Input
+                    className="mt-1.5"
+                    value={draft.legal.tin_branch_code}
+                    onChange={(e) => setLegal({ tin_branch_code: e.target.value })}
+                    placeholder="000"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">RDO code</Label>
+                  <Input
+                    className="mt-1.5"
+                    value={draft.legal.rdo_code}
+                    onChange={(e) => setLegal({ rdo_code: e.target.value })}
+                    placeholder="050"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">Printed document title</Label>
+                  <Select
+                    value={draft.legal.invoice_title}
+                    onValueChange={(invoice_title) => setLegal({ invoice_title })}
+                  >
+                    <SelectTrigger className="mt-1.5">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="SALES INVOICE">SALES INVOICE</SelectItem>
+                      <SelectItem value="OFFICIAL RECEIPT">OFFICIAL RECEIPT</SelectItem>
+                      <SelectItem value="THIS SERVES AS YOUR SALES INVOICE">
+                        THIS SERVES AS YOUR SALES INVOICE
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </>
+            )}
+            <div className="sm:col-span-2">
+              <Label className="text-xs">Registered business address</Label>
+              <Input
+                className="mt-1.5"
+                value={draft.legal.business_address}
+                onChange={(e) => setLegal({ business_address: e.target.value })}
+              />
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Step 3: What you sell */}
+      {step === 3 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">What you sell &amp; track</CardTitle>
+            <CardDescription>
+              Selecting items turns on matching capabilities and their required prerequisites.
+            </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-2">
             {TRACK_ITEMS.map((t) => (
@@ -576,13 +862,14 @@ function SetupWizard() {
         </Card>
       )}
 
-      {step === 3 && (
+      {/* Step 4: Inventory & tracking */}
+      {step === 4 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">How would you like to track inventory?</CardTitle>
+            <CardTitle className="text-base">Inventory &amp; tracking capabilities</CardTitle>
             <CardDescription>
-              These are recommendations for a{" "}
-              {BUSINESS_TYPES.find((t) => t.value === draft.type)?.label}. Change anything you need.
+              Turning a capability on enables its prerequisites automatically. Turning one off warns
+              you if any active features depend on it.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -593,19 +880,31 @@ function SetupWizard() {
                   title={FEATURE_META[k].label}
                   hint={FEATURE_META[k].hint}
                   checked={on(k)}
-                  onChange={(v) => setFeature(k, v)}
+                  onChange={(v) => handleFeatureToggle(k, v)}
                 />
               ))}
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-2"
-              onClick={() => setAdvanced((a) => !a)}
-            >
-              <ChevronDown className={cn("size-4 transition", advanced && "rotate-180")} />
-              Advanced inventory settings
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-2"
+                onClick={() => setAdvanced((a) => !a)}
+              >
+                <ChevronDown className={cn("size-4 transition", advanced && "rotate-180")} />
+                Advanced inventory capabilities
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="gap-2"
+                onClick={() => setPresetDialogOpen(true)}
+              >
+                <Sparkles className="size-4" /> Preview type preset
+              </Button>
+            </div>
             {advanced && (
               <div className="grid gap-3 sm:grid-cols-2">
                 {ADVANCED_INVENTORY.map((k) => (
@@ -614,31 +913,169 @@ function SetupWizard() {
                     title={FEATURE_META[k].label}
                     hint={FEATURE_META[k].hint}
                     checked={on(k)}
-                    onChange={(v) => setFeature(k, v)}
+                    onChange={(v) => handleFeatureToggle(k, v)}
                   />
                 ))}
               </div>
             )}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="gap-2"
-              onClick={() => applyTypeRecommendations(draft.type)}
-            >
-              <Sparkles className="size-4" /> Reset to recommended
-            </Button>
+            {health.length > 0 && (
+              <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
+                <p className="text-xs font-medium text-destructive">
+                  Missing capability prerequisites
+                </p>
+                {health.map((item) => (
+                  <div
+                    key={item.key}
+                    className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <span>
+                      <span className="font-medium">{item.label}</span> needs{" "}
+                      {item.missing.map(capabilityLabel).join(" and ")}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleFeatureToggle(item.key, true)}
+                    >
+                      Enable prerequisites
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
 
-      {step === 4 && (
+      {/* Step 5: Sales & purchasing */}
+      {step === 5 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">
-              Where do you store or manage your inventory?
-            </CardTitle>
+            <CardTitle className="text-base">Sales &amp; purchasing rules</CardTitle>
             <CardDescription>
-              One place is perfectly fine — add more only if you need them.
+              Configure default tax computation, stock deduction timing, approvals and negative
+              stock controls.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <Label className="text-xs">Default tax label</Label>
+              <Input
+                className="mt-1.5"
+                value={draft.salesAndPurchasing.tax_name}
+                onChange={(e) => setSales({ tax_name: e.target.value })}
+                placeholder="VAT"
+              />
+            </div>
+            <div>
+              <Label className="text-xs">Default tax rate (%)</Label>
+              <Input
+                className="mt-1.5"
+                type="number"
+                min={0}
+                step="any"
+                value={draft.salesAndPurchasing.tax_rate}
+                onChange={(e) => setSales({ tax_rate: Number(e.target.value) })}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <SwitchRow
+                title="Prices include tax (tax-inclusive)"
+                hint="When enabled, catalog and POS selling prices already include tax."
+                checked={draft.salesAndPurchasing.tax_inclusive}
+                onChange={(v) => setSales({ tax_inclusive: v })}
+              />
+            </div>
+            <div>
+              <Label className="text-xs">Deduct inventory on sales</Label>
+              <Select
+                value={draft.salesAndPurchasing.sales_inventory_timing}
+                onValueChange={(v) =>
+                  setSales({
+                    sales_inventory_timing:
+                      v as SetupDraft["salesAndPurchasing"]["sales_inventory_timing"],
+                  })
+                }
+              >
+                <SelectTrigger className="mt-1.5">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {INVENTORY_TIMINGS.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>
+                      {t.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">Recipe / BOM consumption on sale</Label>
+              <Select
+                value={draft.salesAndPurchasing.sales_bom_mode}
+                onValueChange={(v) =>
+                  setSales({
+                    sales_bom_mode: v as SetupDraft["salesAndPurchasing"]["sales_bom_mode"],
+                  })
+                }
+              >
+                <SelectTrigger className="mt-1.5">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="finished_good">Sell pre-produced finished stock</SelectItem>
+                  <SelectItem value="consume_components">Deduct components when sold</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">Discount limit without manager (%)</Label>
+              <Input
+                className="mt-1.5"
+                type="number"
+                min={0}
+                max={100}
+                step="any"
+                value={draft.salesAndPurchasing.discount_limit_percent}
+                onChange={(e) => setSales({ discount_limit_percent: Number(e.target.value) })}
+              />
+            </div>
+            <div>
+              <Label className="text-xs">PO approval threshold</Label>
+              <Input
+                className="mt-1.5"
+                type="number"
+                min={0}
+                step="any"
+                value={draft.salesAndPurchasing.po_approval_threshold}
+                onChange={(e) => setSales({ po_approval_threshold: Number(e.target.value) })}
+              />
+            </div>
+            <div className="sm:col-span-2 space-y-3">
+              <SwitchRow
+                title="Allow negative stock"
+                hint="Allow eligible roles to complete sales when on-hand quantity is zero."
+                checked={draft.salesAndPurchasing.allow_negative_stock}
+                onChange={(v) => setSales({ allow_negative_stock: v })}
+              />
+              <SwitchRow
+                title="Require manager PIN for negative stock"
+                hint="Prompt for an enrolled manager PIN before posting a sale into negative stock."
+                checked={draft.salesAndPurchasing.negative_stock_requires_approval}
+                onChange={(v) => setSales({ negative_stock_requires_approval: v })}
+              />
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Step 6: Locations */}
+      {step === 6 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Locations</CardTitle>
+            <CardDescription>
+              Existing locations stay matched by name so re-running setup never creates duplicates.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -660,7 +1097,7 @@ function SetupWizard() {
             {(draft.locationMode === "many" ? draft.locations : draft.locations.slice(0, 1)).map(
               (loc, i) => (
                 <div
-                  key={i}
+                  key={loc.id ?? `loc-${i}`}
                   className="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-3"
                 >
                   <div className="min-w-0">
@@ -713,7 +1150,7 @@ function SetupWizard() {
                             }}
                           />
                         </div>
-                        {draft.locations.length > 1 && (
+                        {draft.locations.length > 1 && !loc.id && (
                           <Button
                             variant="ghost"
                             size="icon"
@@ -734,6 +1171,7 @@ function SetupWizard() {
 
             {draft.locationMode === "many" && (
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 className="gap-2"
@@ -750,13 +1188,14 @@ function SetupWizard() {
         </Card>
       )}
 
-      {step === 5 && (
+      {/* Step 7: Units */}
+      {step === 7 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Units you buy, stock and sell in</CardTitle>
+            <CardTitle className="text-base">Units &amp; conversions</CardTitle>
             <CardDescription>
-              Conversions are reused across products, purchasing, inventory, recipes, sales and
-              production.
+              Measurement units must stay within their measurement family (weight to weight, volume
+              to volume) or map packaging containers to stock units.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
@@ -765,11 +1204,13 @@ function SetupWizard() {
                 <ToggleCard
                   key={u.code}
                   title={u.name}
-                  hint={u.code}
-                  checked={draft.units.includes(u.code)}
+                  hint={`${u.code} · ${u.category}`}
+                  checked={draft.units.some((x) => x.toLowerCase() === u.code.toLowerCase())}
                   onChange={(v) =>
                     set({
-                      units: v ? [...draft.units, u.code] : draft.units.filter((c) => c !== u.code),
+                      units: v
+                        ? Array.from(new Set([...draft.units, u.code]))
+                        : draft.units.filter((c) => c.toLowerCase() !== u.code.toLowerCase()),
                     })
                   }
                 />
@@ -777,7 +1218,7 @@ function SetupWizard() {
             </div>
 
             <div className="space-y-3">
-              <p className="text-sm font-medium">Conversion rules</p>
+              <p className="text-sm font-medium">Global conversion rules</p>
               {draft.conversions.map((c, i) => (
                 <div key={i} className="flex flex-wrap items-end gap-2">
                   <div className="w-24">
@@ -798,6 +1239,7 @@ function SetupWizard() {
                     <Input
                       className="mt-1.5"
                       type="number"
+                      step="any"
                       value={c.factor}
                       onChange={(e) => {
                         const conversions = [...draft.conversions];
@@ -819,6 +1261,7 @@ function SetupWizard() {
                     />
                   </div>
                   <Button
+                    type="button"
                     variant="ghost"
                     size="icon"
                     aria-label="Remove conversion"
@@ -830,7 +1273,15 @@ function SetupWizard() {
                   </Button>
                 </div>
               ))}
+              {conversionErrors.length > 0 && (
+                <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
+                  {conversionErrors.map((err) => (
+                    <p key={err}>{err}</p>
+                  ))}
+                </div>
+              )}
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 className="gap-2"
@@ -850,38 +1301,46 @@ function SetupWizard() {
         </Card>
       )}
 
-      {step === 6 && (
+      {/* Step 8: Costing */}
+      {step === 8 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">
-              How should Daraven ERP calculate inventory cost?
-            </CardTitle>
-            <CardDescription>Authorized users can change this later in Settings.</CardDescription>
+            <CardTitle className="text-base">Inventory costing</CardTitle>
+            <CardDescription>
+              Choose how Daraven ERP values inventory on hand and cost of goods sold.
+            </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3">
+            {costingLocked && (
+              <div className="flex items-start gap-2.5 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
+                <Lock className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  Costing method is locked because this business holds stock or open FIFO cost
+                  layers. Bring stocked balances to zero before changing costing method.
+                </span>
+              </div>
+            )}
             {COSTING_METHODS.map((m) => (
               <ToggleCard
                 key={m.value}
                 title={COSTING_PLAIN[m.value].label}
                 hint={COSTING_PLAIN[m.value].hint}
                 checked={draft.costing === m.value}
+                disabled={costingLocked}
                 onChange={() => set({ costing: m.value })}
               />
             ))}
-            <p className="text-xs text-muted-foreground">
-              Recommended: {COSTING_PLAIN.weighted_average.label}.
-            </p>
           </CardContent>
         </Card>
       )}
 
-      {step === 7 && (
+      {/* Step 9: Product defaults */}
+      {step === 9 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Product fields</CardTitle>
+            <CardTitle className="text-base">Product defaults</CardTitle>
             <CardDescription>
-              Daraven ERP configures your product form from your inventory needs. Turn off anything
-              you don&apos;t use.
+              Configure which product fields appear by default in your catalog forms.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -898,20 +1357,21 @@ function SetupWizard() {
             </div>
             <p className="text-xs text-muted-foreground">
               Variants, batches, expiry, serial numbers and recipes follow the tracking choices you
-              made earlier.
+              made in steps 3 and 4.
             </p>
           </CardContent>
         </Card>
       )}
 
-      {step === 8 && (
+      {/* Step 10: Review */}
+      {step === 10 && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Review your setup</CardTitle>
-            <CardDescription>Use Edit on any section to adjust before finishing.</CardDescription>
+            <CardDescription>Use Edit on any section to adjust before saving.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6 text-sm">
-            <ReviewSection title="Business" onEdit={() => setStep(1)}>
+            <ReviewSection title="Business profile" onEdit={() => setStep(1)}>
               <p className="font-medium">{draft.name || "—"}</p>
               <p className="text-muted-foreground">
                 {BUSINESS_TYPES.find((t) => t.value === draft.type)?.label}
@@ -923,37 +1383,65 @@ function SetupWizard() {
               </p>
             </ReviewSection>
 
-            <ReviewSection title="Inventory" onEdit={() => setStep(3)}>
+            <ReviewSection title="Legal & tax" onEdit={() => setStep(2)}>
+              <p className="text-muted-foreground">
+                {draft.legal.jurisdiction === "PH" ? "Philippines" : "Other"} ·{" "}
+                {draft.legal.vat_registration_type.replace(/_/g, " ").toUpperCase()}
+                {draft.legal.tin ? ` · TIN ${draft.legal.tin}` : ""}
+              </p>
+              {draft.legal.legal_name && (
+                <p className="text-muted-foreground">{draft.legal.legal_name}</p>
+              )}
+            </ReviewSection>
+
+            <ReviewSection title="Inventory & tracking" onEdit={() => setStep(4)}>
               <div className="flex flex-wrap gap-1.5">
                 {FEATURE_GROUPS.flatMap((g) => g.items)
                   .filter((i) => on(i.key))
                   .map((i) => (
                     <Badge key={i.key} variant="secondary">
-                      {i.label} ✓
+                      {i.label}
                     </Badge>
                   ))}
               </div>
             </ReviewSection>
 
-            <ReviewSection title="Locations" onEdit={() => setStep(4)}>
+            <ReviewSection title="Sales & purchasing" onEdit={() => setStep(5)}>
+              <p className="text-muted-foreground tabular-nums">
+                {draft.salesAndPurchasing.tax_name} {draft.salesAndPurchasing.tax_rate}% (
+                {draft.salesAndPurchasing.tax_inclusive ? "inclusive" : "exclusive"}) · Negative
+                stock {draft.salesAndPurchasing.allow_negative_stock ? "allowed" : "blocked"}
+              </p>
+            </ReviewSection>
+
+            <ReviewSection title="Locations" onEdit={() => setStep(6)}>
               {(draft.locationMode === "many" ? draft.locations : draft.locations.slice(0, 1))
                 .filter((l) => l.name.trim())
-                .map((l) => (
-                  <p key={l.name} className="text-muted-foreground">
-                    {l.name}
+                .map((l, idx) => (
+                  <p key={l.id ?? `${l.name}-${idx}`} className="text-muted-foreground">
+                    {l.name} ({l.type})
                   </p>
                 ))}
             </ReviewSection>
 
-            <ReviewSection title="Costing" onEdit={() => setStep(6)}>
-              <p className="text-muted-foreground">{COSTING_PLAIN[draft.costing].label}</p>
+            <ReviewSection title="Units & conversions" onEdit={() => setStep(7)}>
+              <p className="text-muted-foreground">
+                {draft.units.join(", ")} · {draft.conversions.length} conversion rule(s)
+              </p>
             </ReviewSection>
 
-            <ReviewSection title="Product fields" onEdit={() => setStep(7)}>
+            <ReviewSection title="Costing" onEdit={() => setStep(8)}>
+              <p className="text-muted-foreground">
+                {COSTING_PLAIN[draft.costing].label}
+                {costingLocked ? " (locked while stock on hand)" : ""}
+              </p>
+            </ReviewSection>
+
+            <ReviewSection title="Product defaults" onEdit={() => setStep(9)}>
               <div className="flex flex-wrap gap-1.5">
                 {PRODUCT_CAPABILITIES.filter((c) => draft.capabilities[c.key]).map((c) => (
                   <Badge key={c.key} variant="secondary">
-                    {c.label} ✓
+                    {c.label}
                   </Badge>
                 ))}
               </div>
@@ -970,7 +1458,7 @@ function SetupWizard() {
           <Button variant="ghost" onClick={() => void saveDraft()}>
             Save and continue later
           </Button>
-          {step < STEPS.length ? (
+          {step < WIZARD_STEPS.length ? (
             <Button className="gap-2" onClick={next}>
               Continue <ArrowRight className="size-4" />
             </Button>
@@ -981,6 +1469,91 @@ function SetupWizard() {
           )}
         </div>
       </div>
+
+      {/* Explicit business-type preset diff preview dialog */}
+      <Dialog open={presetDialogOpen} onOpenChange={setPresetDialogOpen}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              Apply recommended preset for{" "}
+              {BUSINESS_TYPES.find((t) => t.value === draft.type)?.label}?
+            </DialogTitle>
+            <DialogDescription>
+              Review the exact capability changes before applying this business-type preset.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 text-sm">
+            {presetPreview.featureChanges.length === 0 && !presetPreview.costingChange ? (
+              <p className="text-muted-foreground">
+                Your current capabilities already match the recommended preset.
+              </p>
+            ) : (
+              <>
+                {presetPreview.featureChanges.map((change) => (
+                  <div
+                    key={change.key}
+                    className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-xs"
+                  >
+                    <span className="font-medium">{change.label}</span>
+                    <span className="text-muted-foreground">
+                      {change.from ? "On" : "Off"} →{" "}
+                      <strong className={change.to ? "text-success" : "text-destructive"}>
+                        {change.to ? "On" : "Off"}
+                      </strong>
+                    </span>
+                  </div>
+                ))}
+                {presetPreview.costingChange && (
+                  <div className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-xs">
+                    <span className="font-medium">Costing method</span>
+                    <span className="text-muted-foreground">
+                      {COSTING_PLAIN[presetPreview.costingChange.from].label} →{" "}
+                      <strong>{COSTING_PLAIN[presetPreview.costingChange.to].label}</strong>
+                    </span>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPresetDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={applyRecommendedPreset}>Apply preset</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Active dependent confirmation dialog */}
+      <Dialog open={!!disablePrompt} onOpenChange={(o) => !o && setDisablePrompt(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="size-4 text-warning" />
+              Disable {disablePrompt ? capabilityLabel(disablePrompt.key) : ""}?
+            </DialogTitle>
+            <DialogDescription>
+              Disabling this capability will also turn off the following active dependent
+              capabilities:
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-wrap gap-1.5">
+            {disablePrompt?.dependents.map((dep) => (
+              <Badge key={dep} variant="secondary">
+                {capabilityLabel(dep)}
+              </Badge>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDisablePrompt(null)}>
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={confirmDisableWithDependents}>
+              Turn off all
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -13,11 +13,7 @@ export type TaxBreakdown = {
 };
 
 export type TaxStrategyKind =
-  | "vat_inclusive"
-  | "vat_exclusive"
-  | "vat_exempt"
-  | "zero_rated"
-  | "sc_pwd";
+  "vat_inclusive" | "vat_exclusive" | "vat_exempt" | "zero_rated" | "sc_pwd";
 
 export const PH_VAT_RATE = 12;
 export const SC_PWD_DISCOUNT_RATE = 20;

@@ -10,6 +10,7 @@ import {
   receiptMarginsMm,
   receiptWidthMm,
 } from "@/lib/receipt-settings";
+import { printHtmlDocument } from "@/lib/print-frame";
 
 type ReceiptInput = {
   business: Row | null;
@@ -25,16 +26,17 @@ type ReceiptInput = {
 };
 
 /** Thermal-style receipt for completed POS sales. */
-export function printReceipt(input: ReceiptInput) {
-  return renderReceipt(input, true);
+export async function printReceipt(input: ReceiptInput) {
+  const html = await buildReceiptHtml(input, true);
+  return printHtmlDocument(html);
 }
 
-/** Opens the same thermal receipt markup without starting the print dialog. */
-export function previewReceipt(input: ReceiptInput) {
-  return renderReceipt(input, false);
+/** Builds thermal receipt markup for in-app preview without opening a pop-up. */
+export function renderReceiptHtml(input: ReceiptInput) {
+  return buildReceiptHtml(input, false);
 }
 
-async function renderReceipt(
+async function buildReceiptHtml(
   {
     business,
     sale,
@@ -48,9 +50,7 @@ async function renderReceipt(
     reprint = false,
   }: ReceiptInput,
   autoPrint: boolean,
-) {
-  const win = window.open("", "_blank", "width=420,height=760");
-  if (!win) return false;
+): Promise<string> {
   const options = normalizeReceiptSettings(receiptSettings);
   const paperWidth = receiptWidthMm(options);
   const margins = receiptMarginsMm(options);
@@ -203,10 +203,7 @@ async function renderReceipt(
   <div class="muted">AC no.: ${esc(compliance.acknowledgement_certificate_no ?? "")} · AC date: ${esc(compliance.acknowledgement_certificate_date ?? "")}</div>
   <div class="muted"><strong>Software provider</strong> · ${esc(provider.name ?? "")} · ${esc(provider.address ?? "")} · TIN ${esc(provider.tin ?? "")} · ${esc(provider.accreditation_details ?? "")}</div>
   ${footer}
-  ${autoPrint ? "<script>window.onload=()=>{window.print()}</script>" : ""}
   </body></html>`;
 
-  win.document.write(html);
-  win.document.close();
-  return true;
+  return html;
 }

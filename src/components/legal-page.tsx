@@ -44,9 +44,7 @@ export function LegalPage({
 
       <main className="mx-auto max-w-4xl px-5 py-14 sm:px-6 sm:py-20">
         <p className="text-[11px] uppercase tracking-[0.24em] text-gold">Legal</p>
-        <h1 className="mt-4 font-display text-3xl font-semibold text-white sm:text-4xl">
-          {title}
-        </h1>
+        <h1 className="mt-4 font-display text-3xl font-semibold text-white sm:text-4xl">{title}</h1>
         <p className="mt-3 text-xs text-white/45">
           Version {version} · Effective {effectiveDate}
         </p>

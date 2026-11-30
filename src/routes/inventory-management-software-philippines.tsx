@@ -92,7 +92,11 @@ function InventoryManagementPage() {
             >
               Pricing
             </Link>
-            <Button asChild size="sm" className="bg-white text-[oklch(0.16_0.04_264)] hover:bg-white/90">
+            <Button
+              asChild
+              size="sm"
+              className="bg-white text-[oklch(0.16_0.04_264)] hover:bg-white/90"
+            >
               <Link to="/auth">Start free</Link>
             </Button>
           </nav>
@@ -116,7 +120,11 @@ function InventoryManagementPage() {
                   changes as they buy, sell, count and move goods.
                 </p>
                 <div className="mt-8 flex flex-wrap gap-3">
-                  <Button asChild size="lg" className="bg-white text-[oklch(0.16_0.04_264)] hover:bg-white/90">
+                  <Button
+                    asChild
+                    size="lg"
+                    className="bg-white text-[oklch(0.16_0.04_264)] hover:bg-white/90"
+                  >
                     <Link to="/auth">
                       Start a workspace <ArrowRight className="size-4" />
                     </Link>
@@ -203,21 +211,27 @@ function InventoryManagementPage() {
             </h2>
             <div className="mt-8 divide-y divide-white/10 border-y border-white/10">
               <article className="py-5">
-                <h3 className="font-semibold text-white">Can I track different product variants?</h3>
+                <h3 className="font-semibold text-white">
+                  Can I track different product variants?
+                </h3>
                 <p className="mt-2 text-sm leading-relaxed text-white/60">
                   Yes. Active sellable variants keep their own SKU and inventory identity, while the
                   parent product can show an aggregate view.
                 </p>
               </article>
               <article className="py-5">
-                <h3 className="font-semibold text-white">Can I manage more than one warehouse or branch?</h3>
+                <h3 className="font-semibold text-white">
+                  Can I manage more than one warehouse or branch?
+                </h3>
                 <p className="mt-2 text-sm leading-relaxed text-white/60">
                   Yes. Stock can be organized by location, with transfers recorded between locations
                   and receiving confirmation for transfers between businesses.
                 </p>
               </article>
               <article className="py-5">
-                <h3 className="font-semibold text-white">Can I use inventory with POS and purchasing?</h3>
+                <h3 className="font-semibold text-white">
+                  Can I use inventory with POS and purchasing?
+                </h3>
                 <p className="mt-2 text-sm leading-relaxed text-white/60">
                   Inventory connects with sales, POS, purchase orders, receipts and reports, so the
                   workspace can follow those operations together.
@@ -238,7 +252,11 @@ function InventoryManagementPage() {
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
-              <Button asChild size="lg" className="bg-white text-[oklch(0.16_0.04_264)] hover:bg-white/90">
+              <Button
+                asChild
+                size="lg"
+                className="bg-white text-[oklch(0.16_0.04_264)] hover:bg-white/90"
+              >
                 <Link to="/auth">Get started</Link>
               </Button>
               <Button

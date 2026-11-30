@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { resolveImageSrc } from "@/lib/storage-images";
 import { logPrintEvent } from "@/lib/audit";
+import { printHtmlDocument } from "@/lib/print-frame";
 
 export async function printDocument({
   title,
@@ -22,8 +23,6 @@ export async function printDocument({
   currency: string;
   terms?: string | null;
 }) {
-  const win = window.open("", "_blank", "width=900,height=1000");
-  if (!win) return false;
   const logoSrc = await resolveImageSrc(business?.logo_url);
   const businessId = String(doc.business_id ?? business?.id ?? "");
   const isSaleDocument = ["sale", "pos_sale", "return"].includes(String(doc.document_type ?? ""));
@@ -152,10 +151,7 @@ export async function printDocument({
   </footer>`
       : `<footer>${esc(terms ?? doc.terms ?? business?.invoice_terms ?? "")}</footer>`
   }
-  <script>window.onload=()=>{window.print()}</script>
   </body></html>`;
 
-  win.document.write(html);
-  win.document.close();
-  return true;
+  return printHtmlDocument(html);
 }

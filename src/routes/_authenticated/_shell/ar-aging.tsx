@@ -8,7 +8,9 @@ import { db, type Row } from "@/lib/db";
 import { logDocumentEvent } from "@/lib/audit";
 import { useBusiness } from "@/lib/business-context";
 import { formatCurrency, todayISO } from "@/lib/format";
+import { usePagination } from "@/lib/pagination";
 import { PageHeader } from "@/components/page-header";
+import { TablePagination } from "@/components/table-pagination";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -64,6 +66,7 @@ function AgingPage() {
       return (data ?? []) as Row[];
     },
   });
+  const pagination = usePagination(data);
   const totals = Object.fromEntries(
     [...BUCKETS.map((b) => b[0]), "total"].map((k) => [
       k,
@@ -115,62 +118,71 @@ function AgingPage() {
         />
       </div>
       <Card>
-        <CardContent className="overflow-x-auto p-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Customer</TableHead>
-                {BUCKETS.map((b) => (
-                  <TableHead key={b[0]} className="text-right">
-                    {b[1]}
-                  </TableHead>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Customer</TableHead>
+                  {BUCKETS.map((b) => (
+                    <TableHead key={b[0]} className="text-right">
+                      {b[1]}
+                    </TableHead>
+                  ))}
+                  <TableHead className="text-right">Total</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {isLoading && (
+                  <TableRow>
+                    <TableCell colSpan={8} className="text-muted-foreground">
+                      Loading…
+                    </TableCell>
+                  </TableRow>
+                )}
+                {!isLoading && !data.length && (
+                  <TableRow>
+                    <TableCell colSpan={8} className="text-muted-foreground">
+                      Nothing owed as of this date.
+                    </TableCell>
+                  </TableRow>
+                )}
+                {pagination.items.map((r) => (
+                  <TableRow key={r.customer_id ?? "none"}>
+                    <TableCell className="font-medium">{r.customer_name}</TableCell>
+                    {BUCKETS.map((b) => (
+                      <TableCell key={b[0]} className="text-right tabular-nums">
+                        {Number(r[b[0]]) ? formatCurrency(r[b[0]], currency) : "—"}
+                      </TableCell>
+                    ))}
+                    <TableCell className="text-right font-semibold tabular-nums">
+                      {formatCurrency(r.total, currency)}
+                    </TableCell>
+                  </TableRow>
                 ))}
-                <TableHead className="text-right">Total</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading && (
-                <TableRow>
-                  <TableCell colSpan={8} className="text-muted-foreground">
-                    Loading…
-                  </TableCell>
-                </TableRow>
-              )}
-              {!isLoading && !data.length && (
-                <TableRow>
-                  <TableCell colSpan={8} className="text-muted-foreground">
-                    Nothing owed as of this date.
-                  </TableCell>
-                </TableRow>
-              )}
-              {data.map((r) => (
-                <TableRow key={r.customer_id ?? "none"}>
-                  <TableCell className="font-medium">{r.customer_name}</TableCell>
-                  {BUCKETS.map((b) => (
-                    <TableCell key={b[0]} className="text-right tabular-nums">
-                      {Number(r[b[0]]) ? formatCurrency(r[b[0]], currency) : "—"}
+                {data.length > 0 && (
+                  <TableRow className="border-t-2">
+                    <TableCell className="font-semibold">Total</TableCell>
+                    {BUCKETS.map((b) => (
+                      <TableCell key={b[0]} className="text-right font-semibold tabular-nums">
+                        {formatCurrency(totals[b[0]], currency)}
+                      </TableCell>
+                    ))}
+                    <TableCell className="text-right font-semibold tabular-nums">
+                      {formatCurrency(totals.total, currency)}
                     </TableCell>
-                  ))}
-                  <TableCell className="text-right font-semibold tabular-nums">
-                    {formatCurrency(r.total, currency)}
-                  </TableCell>
-                </TableRow>
-              ))}
-              {data.length > 0 && (
-                <TableRow className="border-t-2">
-                  <TableCell className="font-semibold">Total</TableCell>
-                  {BUCKETS.map((b) => (
-                    <TableCell key={b[0]} className="text-right font-semibold tabular-nums">
-                      {formatCurrency(totals[b[0]], currency)}
-                    </TableCell>
-                  ))}
-                  <TableCell className="text-right font-semibold tabular-nums">
-                    {formatCurrency(totals.total, currency)}
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+          <TablePagination
+            total={pagination.total}
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+          />
         </CardContent>
       </Card>
     </div>

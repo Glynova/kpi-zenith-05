@@ -78,8 +78,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-
-const PAGE_SIZE = 25;
+import { TablePagination } from "@/components/table-pagination";
+import { DEFAULT_ROW_LIMIT, fetchAllQueryRows, type RowLimitOption } from "@/lib/pagination";
 
 type PoLine = {
   key: string;
@@ -121,6 +121,7 @@ function PurchaseOrdersPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState<RowLimitOption>(DEFAULT_ROW_LIMIT);
   const [open, setOpen] = useState(false);
   const [viewing, setViewing] = useState<Row | null>(null);
   const [deleting, setDeleting] = useState<Row | null>(null);
@@ -130,23 +131,32 @@ function PurchaseOrdersPage() {
   const [items, setItems] = useState<PoLine[]>([emptyLine()]);
   const [form, setForm] = useState<Row>({});
 
-  useEffect(() => setPage(0), [search, statusFilter]);
+  useEffect(() => setPage(0), [search, statusFilter, pageSize]);
 
   const ordersQuery = useQuery({
-    queryKey: ["purchase-orders", businessId, statusFilter, page, search],
+    queryKey: ["purchase-orders", businessId, statusFilter, page, pageSize, search],
     enabled: !!businessId,
     queryFn: async () => {
-      let q = db
-        .from("purchase_orders")
-        .select("*, suppliers(name,email,phone,payment_terms), warehouses(name)", {
-          count: "exact",
-        })
-        .eq("business_id", businessId);
-      if (statusFilter !== "all") q = q.eq("status", statusFilter);
-      if (search.trim()) q = q.ilike("po_number", `%${search.trim()}%`);
-      const { data, error, count } = await q
-        .order("order_date", { ascending: false })
-        .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
+      const buildQuery = () => {
+        let q = db
+          .from("purchase_orders")
+          .select("*, suppliers(name,email,phone,payment_terms), warehouses(name)", {
+            count: "exact",
+          })
+          .eq("business_id", businessId);
+        if (statusFilter !== "all") q = q.eq("status", statusFilter);
+        if (search.trim()) q = q.ilike("po_number", `%${search.trim()}%`);
+        return q.order("order_date", { ascending: false });
+      };
+
+      if (pageSize === "all") {
+        const allRows = await fetchAllQueryRows<Row>((from, to) => buildQuery().range(from, to));
+        return { rows: allRows, count: allRows.length };
+      }
+
+      const from = page * pageSize;
+      const to = from + pageSize - 1;
+      const { data, error, count } = await buildQuery().range(from, to);
       if (error) throw error;
       return { rows: (data ?? []) as Row[], count: count ?? 0 };
     },
@@ -551,7 +561,7 @@ function PurchaseOrdersPage() {
         })),
         currency,
       });
-      if (!opened) toast.error("Allow pop-ups to print the purchase order");
+      if (!opened) toast.error("Could not open print preview for this purchase order");
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Could not log or print the purchase order",
@@ -791,29 +801,17 @@ function PurchaseOrdersPage() {
               </TableBody>
             </Table>
           </div>
-          <div className="flex items-center justify-between text-sm text-muted-foreground">
-            <span>
-              {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} of {total}
-            </span>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page === 0}
-                onClick={() => setPage((p) => p - 1)}
-              >
-                Previous
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={(page + 1) * PAGE_SIZE >= total}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                Next
-              </Button>
-            </div>
-          </div>
+          <TablePagination
+            total={total}
+            page={page}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(next) => {
+              setPageSize(next);
+              setPage(0);
+            }}
+            className="rounded-xl border border-border/70 bg-card/40"
+          />
         </>
       )}
 

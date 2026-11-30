@@ -11,9 +11,11 @@ import { logDocumentEvent } from "@/lib/audit";
 import { useBusiness } from "@/lib/business-context";
 import { formatCurrency, formatDate, formatNumber, titleCase } from "@/lib/format";
 import { ADJUSTMENT_REASONS, MOVEMENT_GROUPS, movementSign } from "@/lib/inventory";
+import { fetchAllQueryRows, usePagination } from "@/lib/pagination";
 import { toStockUnit, unitsFor, type UnitConversionRule } from "@/lib/units";
 import { PageHeader, EmptyState } from "@/components/page-header";
 import { StatCard } from "@/components/stat-card";
+import { TablePagination } from "@/components/table-pagination";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -76,12 +78,14 @@ function StockMovements() {
     enabled: !!businessId,
     queryFn: async () => {
       const [movements, products, variants, warehouses, balances, conversions] = await Promise.all([
-        db
-          .from("inventory_movements")
-          .select("*, approver:profiles!inventory_movements_approved_by_fkey(full_name,email)")
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .limit(5000),
+        fetchAllQueryRows<Row>((from, to) =>
+          db
+            .from("inventory_movements")
+            .select("*, approver:profiles!inventory_movements_approved_by_fkey(full_name,email)")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .range(from, to),
+        ),
         db
           .from("products")
           .select("id, name, sku, unit, average_cost, cost_price, stock")
@@ -94,10 +98,9 @@ function StockMovements() {
         db.from("inventory_balances").select("*").eq("business_id", businessId),
         db.from("unit_conversions").select("*").eq("business_id", businessId),
       ]);
-      if (movements.error) throw movements.error;
       if (conversions.error) throw conversions.error;
       return {
-        movements: (movements.data ?? []) as Row[],
+        movements,
         products: (products.data ?? []) as Row[],
         variants: (variants.data ?? []) as Row[],
         warehouses: (warehouses.data ?? []) as Row[],
@@ -132,6 +135,8 @@ function StockMovements() {
       );
     });
   }, [data, search, typeFilter, locationFilter, productMap]);
+
+  const movementsPagination = usePagination(rows);
 
   const negativeProducts = useMemo(() => {
     const variantsByProduct = new Set((data?.variants ?? []).map((v) => v.product_id));
@@ -338,63 +343,28 @@ function StockMovements() {
         />
       </div>
 
-      {negativeProducts.length > 0 && (
-        <div className="surface-panel overflow-x-auto p-4">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold">Negative Stock</h2>
-            <Badge variant="destructive">{negativeProducts.length} items</Badge>
-          </div>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Item</TableHead>
-                <TableHead className="text-right">Quantity</TableHead>
-                <TableHead>Last sale date</TableHead>
-                <TableHead>Approver</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {negativeProducts.map(({ product, variant, quantity, lastSale }) => (
-                <TableRow key={variant?.id ?? product.id}>
-                  <TableCell>
-                    <Link
-                      to="/products/$productId"
-                      params={{ productId: product.id }}
-                      className="font-medium hover:text-primary"
-                    >
-                      {product.name}
-                      {variant ? `, ${variant.name}` : ""}
-                    </Link>
-                  </TableCell>
-                  <TableCell className="text-right font-semibold text-destructive">
-                    {formatNumber(quantity, 2)} <Badge variant="destructive">Negative</Badge>
-                  </TableCell>
-                  <TableCell>
-                    {lastSale ? formatDate(lastSale.movement_date ?? lastSale.created_at) : "—"}
-                  </TableCell>
-                  <TableCell>
-                    {lastSale?.approver?.full_name ??
-                      lastSale?.approver?.email ??
-                      (lastSale?.approved_by ? String(lastSale.approved_by).slice(0, 8) : "—")}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      )}
+      {negativeProducts.length > 0 && <NegativeStockPanel negativeProducts={negativeProducts} />}
 
       <div className="page-toolbar">
         <div className="relative min-w-0 flex-1 sm:max-w-xs">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              movementsPagination.resetPage();
+            }}
             placeholder="Product, SKU, batch or reference..."
             className="pl-9"
           />
         </div>
-        <Select value={typeFilter} onValueChange={setTypeFilter}>
+        <Select
+          value={typeFilter}
+          onValueChange={(v) => {
+            setTypeFilter(v);
+            movementsPagination.resetPage();
+          }}
+        >
           <SelectTrigger className="w-full sm:w-48">
             <SelectValue placeholder="All movements" />
           </SelectTrigger>
@@ -409,7 +379,13 @@ function StockMovements() {
           </SelectContent>
         </Select>
         {feature("track_locations") && (
-          <Select value={locationFilter} onValueChange={setLocationFilter}>
+          <Select
+            value={locationFilter}
+            onValueChange={(v) => {
+              setLocationFilter(v);
+              movementsPagination.resetPage();
+            }}
+          >
             <SelectTrigger className="w-full sm:w-48">
               <SelectValue placeholder="All locations" />
             </SelectTrigger>
@@ -446,102 +422,113 @@ function StockMovements() {
           action={canWrite ? <Button onClick={openMovement}>Record movement</Button> : undefined}
         />
       ) : (
-        <div className="surface-panel overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Date</TableHead>
-                <TableHead>Product</TableHead>
-                <TableHead>Location</TableHead>
-                <TableHead>Movement</TableHead>
-                <TableHead className="text-right">Quantity</TableHead>
-                <TableHead className="text-right">Unit cost</TableHead>
-                <TableHead className="text-right">Total value</TableHead>
-                <TableHead>Reason</TableHead>
-                <TableHead>Reference</TableHead>
-                <TableHead>Approver</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((m) => {
-                const product = productMap[m.product_id];
-                const sign = movementSign(m.type);
-                const qty = Number(m.base_quantity ?? m.quantity ?? 0);
-                return (
-                  <TableRow key={m.id}>
-                    <TableCell className="whitespace-nowrap">{formatDate(m.created_at)}</TableCell>
-                    <TableCell className="min-w-56">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span className="table-image-avatar grid size-14 shrink-0 place-items-center rounded-2xl border border-white/10 bg-white text-lg font-semibold text-slate-900">
-                          {String(product?.name ?? "?")
-                            .trim()
-                            .charAt(0)
-                            .toUpperCase()}
-                        </span>
-                        <span className="min-w-0">
-                          {product ? (
-                            <Link
-                              to="/products/$productId"
-                              params={{ productId: product.id }}
-                              className="block truncate font-semibold hover:text-primary"
-                            >
-                              {product.name}
-                            </Link>
-                          ) : (
-                            <span className="text-muted-foreground">—</span>
-                          )}
-                          <span className="block truncate text-sm text-muted-foreground">
-                            {product?.sku ?? "No SKU"}
+        <div className="surface-panel">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Product</TableHead>
+                  <TableHead>Location</TableHead>
+                  <TableHead>Movement</TableHead>
+                  <TableHead className="text-right">Quantity</TableHead>
+                  <TableHead className="text-right">Unit cost</TableHead>
+                  <TableHead className="text-right">Total value</TableHead>
+                  <TableHead>Reason</TableHead>
+                  <TableHead>Reference</TableHead>
+                  <TableHead>Approver</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {movementsPagination.items.map((m) => {
+                  const product = productMap[m.product_id];
+                  const sign = movementSign(m.type);
+                  const qty = Number(m.base_quantity ?? m.quantity ?? 0);
+                  return (
+                    <TableRow key={m.id}>
+                      <TableCell className="whitespace-nowrap">
+                        {formatDate(m.created_at)}
+                      </TableCell>
+                      <TableCell className="min-w-56">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="table-image-avatar grid size-14 shrink-0 place-items-center rounded-2xl border border-white/10 bg-white text-lg font-semibold text-slate-900">
+                            {String(product?.name ?? "?")
+                              .trim()
+                              .charAt(0)
+                              .toUpperCase()}
                           </span>
-                        </span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {warehouseMap[m.warehouse_id]?.name ?? "—"}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <Badge variant="outline" className={movementBadgeClass(m.type)}>
-                        {titleCase(m.type)}
-                      </Badge>
-                      {m.caused_negative_stock && (
-                        <Badge variant="destructive" className="ml-2">
-                          Negative
+                          <span className="min-w-0">
+                            {product ? (
+                              <Link
+                                to="/products/$productId"
+                                params={{ productId: product.id }}
+                                className="block truncate font-semibold hover:text-primary"
+                              >
+                                {product.name}
+                              </Link>
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
+                            <span className="block truncate text-sm text-muted-foreground">
+                              {product?.sku ?? "No SKU"}
+                            </span>
+                          </span>
+                        </div>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {warehouseMap[m.warehouse_id]?.name ?? "—"}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <Badge variant="outline" className={movementBadgeClass(m.type)}>
+                          {titleCase(m.type)}
                         </Badge>
-                      )}
-                    </TableCell>
-                    <TableCell
-                      className={`whitespace-nowrap text-right font-medium ${sign < 0 ? "text-destructive" : sign > 0 ? "text-success" : "text-foreground"}`}
-                    >
-                      {sign < 0 ? "−" : sign > 0 ? "+" : ""}
-                      {formatNumber(qty, 2)}
-                      {product?.unit ? ` ${product.unit}` : ""}
-                      {m.entered_unit &&
-                        m.entered_unit !== product?.unit &&
-                        ` (${formatNumber(Number(m.entered_quantity ?? 0), 2)} ${m.entered_unit})`}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-right">
-                      {formatCurrency(Number(m.unit_cost ?? 0), currency)}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-right">
-                      {formatCurrency(
-                        Number(m.total_cost ?? qty * Number(m.unit_cost ?? 0)),
-                        currency,
-                      )}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-muted-foreground">
-                      {m.reason ?? "—"}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-muted-foreground">
-                      {m.reference ?? "—"}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-muted-foreground">
-                      {m.approver?.full_name ?? m.approver?.email ?? "—"}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+                        {m.caused_negative_stock && (
+                          <Badge variant="destructive" className="ml-2">
+                            Negative
+                          </Badge>
+                        )}
+                      </TableCell>
+                      <TableCell
+                        className={`whitespace-nowrap text-right font-medium ${sign < 0 ? "text-destructive" : sign > 0 ? "text-success" : "text-foreground"}`}
+                      >
+                        {sign < 0 ? "−" : sign > 0 ? "+" : ""}
+                        {formatNumber(qty, 2)}
+                        {product?.unit ? ` ${product.unit}` : ""}
+                        {m.entered_unit &&
+                          m.entered_unit !== product?.unit &&
+                          ` (${formatNumber(Number(m.entered_quantity ?? 0), 2)} ${m.entered_unit})`}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-right">
+                        {formatCurrency(Number(m.unit_cost ?? 0), currency)}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-right">
+                        {formatCurrency(
+                          Number(m.total_cost ?? qty * Number(m.unit_cost ?? 0)),
+                          currency,
+                        )}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-muted-foreground">
+                        {m.reason ?? "—"}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-muted-foreground">
+                        {m.reference ?? "—"}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-muted-foreground">
+                        {m.approver?.full_name ?? m.approver?.email ?? "—"}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+          <TablePagination
+            total={movementsPagination.total}
+            page={movementsPagination.page}
+            pageSize={movementsPagination.pageSize}
+            onPageChange={movementsPagination.setPage}
+            onPageSizeChange={movementsPagination.setPageSize}
+          />
         </div>
       )}
 
@@ -735,6 +722,73 @@ function StockMovements() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+function NegativeStockPanel({
+  negativeProducts,
+}: {
+  negativeProducts: {
+    product: Row;
+    variant: Row | null;
+    quantity: number;
+    lastSale?: Row | null;
+  }[];
+}) {
+  const pagination = usePagination(negativeProducts);
+  return (
+    <div className="surface-panel">
+      <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-3">
+        <h2 className="text-sm font-semibold">Negative Stock</h2>
+        <Badge variant="destructive">{negativeProducts.length} items</Badge>
+      </div>
+      <div className="overflow-x-auto px-4 pb-2">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Item</TableHead>
+              <TableHead className="text-right">Quantity</TableHead>
+              <TableHead>Last sale date</TableHead>
+              <TableHead>Approver</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {pagination.items.map(({ product, variant, quantity, lastSale }) => (
+              <TableRow key={variant?.id ?? product.id}>
+                <TableCell>
+                  <Link
+                    to="/products/$productId"
+                    params={{ productId: product.id }}
+                    className="font-medium hover:text-primary"
+                  >
+                    {product.name}
+                    {variant ? `, ${variant.name}` : ""}
+                  </Link>
+                </TableCell>
+                <TableCell className="text-right font-semibold text-destructive">
+                  {formatNumber(quantity, 2)} <Badge variant="destructive">Negative</Badge>
+                </TableCell>
+                <TableCell>
+                  {lastSale ? formatDate(lastSale.movement_date ?? lastSale.created_at) : "—"}
+                </TableCell>
+                <TableCell>
+                  {lastSale?.approver?.full_name ??
+                    lastSale?.approver?.email ??
+                    (lastSale?.approved_by ? String(lastSale.approved_by).slice(0, 8) : "—")}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      <TablePagination
+        total={pagination.total}
+        page={pagination.page}
+        pageSize={pagination.pageSize}
+        onPageChange={pagination.setPage}
+        onPageSizeChange={pagination.setPageSize}
+      />
     </div>
   );
 }

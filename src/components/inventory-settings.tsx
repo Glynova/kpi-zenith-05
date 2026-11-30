@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Wand2 } from "lucide-react";
 
-import { db } from "@/lib/db";
+import { callRpc, typedDb, type TypedInsert } from "@/lib/db";
 import { useBusiness } from "@/lib/business-context";
 import {
   BUSINESS_TYPES,
@@ -61,7 +61,8 @@ export function InventorySettings() {
     queryKey: ["costing-locked", businessId],
     enabled: !!businessId,
     queryFn: async () => {
-      const { data, error } = await db.rpc("business_has_costed_stock", {
+      if (!businessId) return false;
+      const { data, error } = await callRpc("business_has_costed_stock", {
         _business_id: businessId,
       });
       if (error) throw error;
@@ -140,10 +141,14 @@ export function InventorySettings() {
     payload.negative_stock_allowed_roles = config.negative_stock_allowed_roles ??
       settings.negative_stock_allowed_roles ?? ["owner", "admin", "manager", "cashier"];
 
-    const { error: typeError } = await db.from("businesses").update({ type }).eq("id", businessId);
-    const { error } = await db
+    if (!businessId) return;
+    const { error: typeError } = await typedDb
+      .from("businesses")
+      .update({ type })
+      .eq("id", businessId);
+    const { error } = await typedDb
       .from("business_settings")
-      .upsert(payload, { onConflict: "business_id" });
+      .upsert(payload as TypedInsert<"business_settings">, { onConflict: "business_id" });
     setSaving(false);
     if (typeError || error) return toast.error((typeError ?? error)!.message);
     refresh();
@@ -155,7 +160,7 @@ export function InventorySettings() {
   async function savePin() {
     if (!businessId) return;
     setSavingPin(true);
-    const { error } = await db.rpc("set_negative_stock_pin", {
+    const { error } = await callRpc("set_negative_stock_pin", {
       _business_id: businessId,
       _pin: pin,
     });

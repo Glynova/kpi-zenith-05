@@ -38,7 +38,7 @@ import { useTheme } from "@/lib/theme";
 import { supabase } from "@/integrations/supabase/client";
 import { titleCase } from "@/lib/format";
 import { canAccessRoute } from "@/lib/permissions";
-import { ROUTE_FEATURE } from "@/lib/billing";
+import { routeFeature } from "@/lib/billing";
 import { useSubscription } from "@/lib/use-subscription";
 import { UpgradePrompt } from "@/components/upgrade-prompt";
 import { SubscriptionBanner } from "@/components/subscription-banner";
@@ -75,8 +75,9 @@ function Shell() {
   // Role decides *who* may open a module; the subscription decides *whether*
   // the business has the capability at all.
   const billing = useSubscription();
-  const requiredFeature = ROUTE_FEATURE[pathname];
-  const entitled = !requiredFeature || billing.loading || billing.can(requiredFeature);
+  const requiredFeature = routeFeature(pathname);
+  const checkingEntitlement = !!requiredFeature && billing.loading;
+  const entitled = !requiredFeature || (!billing.loading && billing.can(requiredFeature));
 
   useEffect(() => {
     if (!loading && memberships.length === 0) {
@@ -238,7 +239,12 @@ function Shell() {
             <Breadcrumbs />
           </div>
           <main className="erp-workspace min-w-0 flex-1 p-4 pb-24 sm:p-6 lg:p-8 md:pb-8">
-            {allowed && entitled && capability.allowed ? (
+            {checkingEntitlement ? (
+              <div className="space-y-4">
+                <Skeleton className="h-9 w-56 rounded-xl" />
+                <Skeleton className="h-64 w-full rounded-2xl" />
+              </div>
+            ) : allowed && entitled && capability.allowed ? (
               <div className="page-enter min-w-0">
                 <Outlet />
               </div>

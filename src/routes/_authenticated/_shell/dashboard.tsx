@@ -167,24 +167,24 @@ function Dashboard() {
           aggregateRange
             ? db.from("sales").select("id").eq("business_id", businessId).limit(0)
             : db
-            .from("sales")
-            .select("*")
-            .eq("business_id", businessId)
-            .gte("sale_date", previousOrCurrentFrom)
-            .lte("sale_date", range.toDate)
-            .limit(5000),
+                .from("sales")
+                .select("*")
+                .eq("business_id", businessId)
+                .gte("sale_date", previousOrCurrentFrom)
+                .lte("sale_date", range.toDate)
+                .limit(5000),
         ),
         loadRows(
           "expenses",
           aggregateRange
             ? db.from("expenses").select("id").eq("business_id", businessId).limit(0)
             : db
-            .from("expenses")
-            .select("*")
-            .eq("business_id", businessId)
-            .gte("expense_date", previousOrCurrentFrom)
-            .lte("expense_date", range.toDate)
-            .limit(5000),
+                .from("expenses")
+                .select("*")
+                .eq("business_id", businessId)
+                .gte("expense_date", previousOrCurrentFrom)
+                .lte("expense_date", range.toDate)
+                .limit(5000),
         ),
         loadRows("products", db.from("products").select("*").eq("business_id", businessId)),
         loadRows(
@@ -375,9 +375,7 @@ function Dashboard() {
     };
     const revenue = period.revenue;
     const expenseTotal = Number(summaryExpenses?.total ?? sum(curExpenses, "amount"));
-    const prevExpenseTotal = Number(
-      previousSummaryExpenses?.total ?? sum(prevExpenses, "amount"),
-    );
+    const prevExpenseTotal = Number(previousSummaryExpenses?.total ?? sum(prevExpenses, "amount"));
     const grossProfit = period.grossProfit;
     const netProfit = grossProfit - expenseTotal;
     const prevNetProfit = prevPeriod.grossProfit - prevExpenseTotal;
@@ -462,11 +460,12 @@ function Dashboard() {
       e.revenue += Number(it.total ?? 0);
       byProduct.set(k, e);
     }
-    const bestSellers = (aggregateRange && d.summary
-      ? Array.from(byProduct.values())
-      : Array.from(byProduct.values())
-        .sort((a, b) => b.revenue - a.revenue)
-        .slice(0, 5));
+    const bestSellers =
+      aggregateRange && d.summary
+        ? Array.from(byProduct.values())
+        : Array.from(byProduct.values())
+            .sort((a, b) => b.revenue - a.revenue)
+            .slice(0, 5);
 
     // expense mix
     const byCat = new Map<string, number>();
@@ -492,68 +491,69 @@ function Dashboard() {
       if (!net) continue;
       byCustomer.set(s.customer_id, (byCustomer.get(s.customer_id) ?? 0) + net);
     }
-    const topCustomers = (aggregateRange && d.summary
-      ? ((d.summary.top_customers ?? []) as Row[]).map((customer) => ({
-          name: String(customer.name ?? "Unknown"),
-          total: Number(customer.amount ?? 0),
-        }))
-      : Array.from(byCustomer.entries())
-      .map(([id, total]) => ({
-        name: d.customers.find((c) => c.id === id)?.name ?? "Unknown",
-        total,
-      }))
-      .sort((a, b) => b.total - a.total)
-      .slice(0, 5));
+    const topCustomers =
+      aggregateRange && d.summary
+        ? ((d.summary.top_customers ?? []) as Row[]).map((customer) => ({
+            name: String(customer.name ?? "Unknown"),
+            total: Number(customer.amount ?? 0),
+          }))
+        : Array.from(byCustomer.entries())
+            .map(([id, total]) => ({
+              name: d.customers.find((c) => c.id === id)?.name ?? "Unknown",
+              total,
+            }))
+            .sort((a, b) => b.total - a.total)
+            .slice(0, 5);
 
     const margin = marginPercent(netProfit, revenue);
     const expenseRatio = revenue > 0 ? (expenseTotal / revenue) * 100 : 0;
     const aov = period.aov;
     const makeSummarySale = (summary: Row, id: string, saleDate: string) => ({
-    id,
-    status: "completed",
-    sale_date: saleDate,
-    total: Number(summary.revenue ?? 0) + Number(summary.tax ?? 0),
-    tax: Number(summary.tax ?? 0),
-    shipping: 0,
-    other_charges: 0,
-    cost_total: Number(summary.cogs ?? 0),
+      id,
+      status: "completed",
+      sale_date: saleDate,
+      total: Number(summary.revenue ?? 0) + Number(summary.tax ?? 0),
+      tax: Number(summary.tax ?? 0),
+      shipping: 0,
+      other_charges: 0,
+      cost_total: Number(summary.cogs ?? 0),
     });
     const healthPeriodSales =
-    aggregateRange && summarySales
-      ? [
-          makeSummarySale(
-            summarySales,
-            `aggregate-${range.fromDate}-${range.toDate}`,
-            range.toDate,
-          ),
-          ...(range.previousToDate && previousSummarySales
-            ? [
-                makeSummarySale(
-                  previousSummarySales,
-                  `aggregate-${range.previousFromDate}-${range.previousToDate}`,
-                  range.previousToDate,
-                ),
-              ]
-            : []),
-        ]
-      : d.sales;
+      aggregateRange && summarySales
+        ? [
+            makeSummarySale(
+              summarySales,
+              `aggregate-${range.fromDate}-${range.toDate}`,
+              range.toDate,
+            ),
+            ...(range.previousToDate && previousSummarySales
+              ? [
+                  makeSummarySale(
+                    previousSummarySales,
+                    `aggregate-${range.previousFromDate}-${range.previousToDate}`,
+                    range.previousToDate,
+                  ),
+                ]
+              : []),
+          ]
+        : d.sales;
     const healthPeriodExpenses =
-    aggregateRange && summaryExpenses
-      ? Number(summaryExpenses.count ?? 0) > 0
-        ? [{ expense_date: range.toDate, amount: Number(summaryExpenses.total ?? 0) }]
-        : []
-      : d.expenses;
+      aggregateRange && summaryExpenses
+        ? Number(summaryExpenses.count ?? 0) > 0
+          ? [{ expense_date: range.toDate, amount: Number(summaryExpenses.total ?? 0) }]
+          : []
+        : d.expenses;
 
     const health = healthScoreFromRecords({
-    businessType: business?.type,
-    sales: [
-      ...new Map(
-        [...healthPeriodSales, ...d.healthSales].map((sale) => [sale.id, sale]),
-      ).values(),
-    ],
-    periodSales: healthPeriodSales,
-    cashFlowSales: d.healthSales,
-    expenses: healthPeriodExpenses,
+      businessType: business?.type,
+      sales: [
+        ...new Map(
+          [...healthPeriodSales, ...d.healthSales].map((sale) => [sale.id, sale]),
+        ).values(),
+      ],
+      periodSales: healthPeriodSales,
+      cashFlowSales: d.healthSales,
+      expenses: healthPeriodExpenses,
       cashTransactions: d.cash,
       receivables: d.ar,
       payables: d.ap,
@@ -612,9 +612,7 @@ function Dashboard() {
       revenueDelta: pctChange(revenue, prevPeriod.revenue),
       profitDelta: pctChange(netProfit, prevNetProfit),
       expenseDelta: pctChange(expenseTotal, prevExpenseTotal),
-      ordersDelta: range.previousFromDate
-        ? pctChange(period.orders, prevPeriod.orders)
-        : null,
+      ordersDelta: range.previousFromDate ? pctChange(period.orders, prevPeriod.orders) : null,
       orders: period.orders,
       bestSellers,
       expenseMix,
@@ -628,13 +626,15 @@ function Dashboard() {
       logs: d.logs,
       periodLabel: range.label,
     };
-  }, [business?.type, data, today, range, timezone]);
+  }, [business?.type, data, today, range, timezone, aggregateRange]);
 
   if (rangeError) {
     return (
       <div className="space-y-6">
         <PageHeader title="Dashboard" description="Could not resolve the selected date range." />
-        <p className="text-sm text-destructive" role="status">{rangeError.message}</p>
+        <p className="text-sm text-destructive" role="status">
+          {rangeError.message}
+        </p>
       </div>
     );
   }
@@ -772,11 +772,7 @@ function Dashboard() {
             error={!!m.errors.products}
           />
         </div>
-        <BusinessHealthCard
-          health={m.health}
-          error={m.healthError}
-          periodLabel={m.periodLabel}
-        />
+        <BusinessHealthCard health={m.health} error={m.healthError} periodLabel={m.periodLabel} />
       </div>
 
       <Collapsible>
@@ -807,11 +803,7 @@ function Dashboard() {
               value={formatCurrency(m.netProfit, currency)}
               icon={Activity}
               error={
-                !!(
-                  m.errors.sales ||
-                  m.errors.expenses ||
-                  (aggregateRange && m.errors.summary)
-                )
+                !!(m.errors.sales || m.errors.expenses || (aggregateRange && m.errors.summary))
               }
             />
             <StatCard
@@ -869,9 +861,7 @@ function Dashboard() {
             <CardTitle className="text-base">Sales vs Expenses</CardTitle>
           </CardHeader>
           <CardContent className="h-72">
-            {m.errors.sales ||
-            m.errors.expenses ||
-            (aggregateRange && m.errors.summary) ? (
+            {m.errors.sales || m.errors.expenses || (aggregateRange && m.errors.summary) ? (
               <p className="text-sm text-destructive" role="status">
                 Could not load
               </p>
@@ -987,9 +977,7 @@ function Dashboard() {
             <CardTitle className="text-base">Top Customers</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            {m.errors.sales ||
-            m.errors.customers ||
-            (aggregateRange && m.errors.summary) ? (
+            {m.errors.sales || m.errors.customers || (aggregateRange && m.errors.summary) ? (
               <p className="text-sm text-destructive" role="status">
                 Could not load
               </p>

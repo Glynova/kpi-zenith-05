@@ -9,6 +9,8 @@ import { db, type Row } from "@/lib/db";
 import { useBusiness } from "@/lib/business-context";
 import { PageHeader, EmptyState } from "@/components/page-header";
 import { SearchableSelect } from "@/components/searchable-select";
+import { TablePagination } from "@/components/table-pagination";
+import { fetchAllQueryRows, usePagination } from "@/lib/pagination";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -221,36 +223,38 @@ function TransfersPage() {
     return sum + Number(qty ?? 0) * costFor(l.product_id);
   }, 0);
 
-  const { data: outgoing } = useQuery({
+  const { data: outgoing = [] } = useQuery({
     queryKey: ["transfers-outgoing", businessId],
     enabled: !!businessId,
-    queryFn: async () =>
-      ((
-        await db
+    queryFn: () =>
+      fetchAllQueryRows<Row>((from, to) =>
+        db
           .from("stock_transfers")
           .select("*, stock_transfer_items(*)")
           .eq("source_business_id", businessId)
           .order("created_at", { ascending: false })
-          .limit(100)
-      ).data ?? []) as Row[],
+          .range(from, to),
+      ),
   });
 
-  const { data: incoming } = useQuery({
+  const { data: incoming = [] } = useQuery({
     queryKey: ["transfers-incoming", businessId],
     enabled: !!businessId,
-    queryFn: async () =>
-      ((
-        await db
+    queryFn: () =>
+      fetchAllQueryRows<Row>((from, to) =>
+        db
           .from("stock_transfers")
           .select("*, stock_transfer_items(*)")
           .eq("dest_business_id", businessId)
           .eq("is_cross_business", true)
           .order("created_at", { ascending: false })
-          .limit(100)
-      ).data ?? []) as Row[],
+          .range(from, to),
+      ),
   });
 
-  const pendingIncoming = (incoming ?? []).filter((t) => t.status === "pending_receipt");
+  const outgoingPagination = usePagination(outgoing);
+  const incomingPagination = usePagination(incoming);
+  const pendingIncoming = incoming.filter((t) => t.status === "pending_receipt");
 
   const resetForm = () => {
     setLines([{ key: crypto.randomUUID(), quantity: "1", unit: "" }]);
@@ -640,58 +644,68 @@ function TransfersPage() {
               <CardTitle className="text-base">Transfers sent</CardTitle>
             </CardHeader>
             <CardContent>
-              {!outgoing?.length ? (
+              {!outgoing.length ? (
                 <EmptyState
                   title="No transfers yet"
                   description="Transfers you create will appear here with their status."
                 />
               ) : (
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Date</TableHead>
-                        <TableHead>Reference</TableHead>
-                        <TableHead>From</TableHead>
-                        <TableHead>To</TableHead>
-                        <TableHead className="text-right">Lines</TableHead>
-                        <TableHead className="text-right">Value</TableHead>
-                        <TableHead>Status</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {outgoing.map((t) => (
-                        <TableRow key={t.id}>
-                          <TableCell className="whitespace-nowrap">
-                            {formatDate(t.created_at)}
-                          </TableCell>
-                          <TableCell className="font-medium">{t.reference}</TableCell>
-                          <TableCell>{t.source_warehouse_name ?? "—"}</TableCell>
-                          <TableCell>
-                            <span className="block truncate">
-                              {t.is_cross_business ? `${t.dest_business_name} · ` : ""}
-                              {t.dest_warehouse_name ?? "—"}
-                            </span>
-                          </TableCell>
-                          <TableCell className="text-right">
-                            {t.stock_transfer_items?.length ?? 0}
-                          </TableCell>
-                          <TableCell className="text-right">
-                            {formatCurrency(Number(t.total_value), currency)}
-                          </TableCell>
-                          <TableCell>
-                            <StatusBadge status={t.status} />
-                            {t.status === "rejected" && t.rejection_reason && (
-                              <p className="mt-1 text-xs text-muted-foreground">
-                                {t.rejection_reason}
-                              </p>
-                            )}
-                          </TableCell>
+                <>
+                  <div className="overflow-x-auto">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Date</TableHead>
+                          <TableHead>Reference</TableHead>
+                          <TableHead>From</TableHead>
+                          <TableHead>To</TableHead>
+                          <TableHead className="text-right">Lines</TableHead>
+                          <TableHead className="text-right">Value</TableHead>
+                          <TableHead>Status</TableHead>
                         </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
+                      </TableHeader>
+                      <TableBody>
+                        {outgoingPagination.items.map((t) => (
+                          <TableRow key={t.id}>
+                            <TableCell className="whitespace-nowrap">
+                              {formatDate(t.created_at)}
+                            </TableCell>
+                            <TableCell className="font-medium">{t.reference}</TableCell>
+                            <TableCell>{t.source_warehouse_name ?? "—"}</TableCell>
+                            <TableCell>
+                              <span className="block truncate">
+                                {t.is_cross_business ? `${t.dest_business_name} · ` : ""}
+                                {t.dest_warehouse_name ?? "—"}
+                              </span>
+                            </TableCell>
+                            <TableCell className="text-right">
+                              {t.stock_transfer_items?.length ?? 0}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              {formatCurrency(Number(t.total_value), currency)}
+                            </TableCell>
+                            <TableCell>
+                              <StatusBadge status={t.status} />
+                              {t.status === "rejected" && t.rejection_reason && (
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                  {t.rejection_reason}
+                                </p>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                  <TablePagination
+                    total={outgoingPagination.total}
+                    page={outgoingPagination.page}
+                    pageSize={outgoingPagination.pageSize}
+                    onPageChange={outgoingPagination.setPage}
+                    onPageSizeChange={outgoingPagination.setPageSize}
+                    className="px-0 pb-0"
+                  />
+                </>
               )}
             </CardContent>
           </Card>
@@ -704,54 +718,64 @@ function TransfersPage() {
               <CardTitle className="text-base">Incoming transfers</CardTitle>
             </CardHeader>
             <CardContent>
-              {!incoming?.length ? (
+              {!incoming.length ? (
                 <EmptyState
                   title="Nothing incoming"
                   description="Transfers sent to this business by another business will appear here for review."
                 />
               ) : (
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Date</TableHead>
-                        <TableHead>Reference</TableHead>
-                        <TableHead>From</TableHead>
-                        <TableHead>To location</TableHead>
-                        <TableHead className="text-right">Value</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead className="text-right">Action</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {incoming.map((t) => (
-                        <TableRow key={t.id}>
-                          <TableCell className="whitespace-nowrap">
-                            {formatDate(t.created_at)}
-                          </TableCell>
-                          <TableCell className="font-medium">{t.reference}</TableCell>
-                          <TableCell>
-                            <span className="block truncate">
-                              {t.source_business_name} · {t.source_warehouse_name ?? "—"}
-                            </span>
-                          </TableCell>
-                          <TableCell>{t.dest_warehouse_name ?? "—"}</TableCell>
-                          <TableCell className="text-right">
-                            {formatCurrency(Number(t.total_value), currency)}
-                          </TableCell>
-                          <TableCell>
-                            <StatusBadge status={t.status} />
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <Button size="sm" variant="outline" onClick={() => setReviewId(t.id)}>
-                              {t.status === "pending_receipt" ? "Review" : "View"}
-                            </Button>
-                          </TableCell>
+                <>
+                  <div className="overflow-x-auto">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Date</TableHead>
+                          <TableHead>Reference</TableHead>
+                          <TableHead>From</TableHead>
+                          <TableHead>To location</TableHead>
+                          <TableHead className="text-right">Value</TableHead>
+                          <TableHead>Status</TableHead>
+                          <TableHead className="text-right">Action</TableHead>
                         </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
+                      </TableHeader>
+                      <TableBody>
+                        {incomingPagination.items.map((t) => (
+                          <TableRow key={t.id}>
+                            <TableCell className="whitespace-nowrap">
+                              {formatDate(t.created_at)}
+                            </TableCell>
+                            <TableCell className="font-medium">{t.reference}</TableCell>
+                            <TableCell>
+                              <span className="block truncate">
+                                {t.source_business_name} · {t.source_warehouse_name ?? "—"}
+                              </span>
+                            </TableCell>
+                            <TableCell>{t.dest_warehouse_name ?? "—"}</TableCell>
+                            <TableCell className="text-right">
+                              {formatCurrency(Number(t.total_value), currency)}
+                            </TableCell>
+                            <TableCell>
+                              <StatusBadge status={t.status} />
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <Button size="sm" variant="outline" onClick={() => setReviewId(t.id)}>
+                                {t.status === "pending_receipt" ? "Review" : "View"}
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                  <TablePagination
+                    total={incomingPagination.total}
+                    page={incomingPagination.page}
+                    pageSize={incomingPagination.pageSize}
+                    onPageChange={incomingPagination.setPage}
+                    onPageSizeChange={incomingPagination.setPageSize}
+                    className="px-0 pb-0"
+                  />
+                </>
               )}
             </CardContent>
           </Card>

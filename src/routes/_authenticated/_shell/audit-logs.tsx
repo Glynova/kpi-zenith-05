@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 
 import { db, type Row } from "@/lib/db";
 import { useBusiness } from "@/lib/business-context";
 import { formatDateTime } from "@/lib/format";
+import { DEFAULT_ROW_LIMIT, fetchAllQueryRows, type RowLimitOption } from "@/lib/pagination";
 import { PageHeader } from "@/components/page-header";
+import { TablePagination } from "@/components/table-pagination";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -41,23 +43,43 @@ function AuditPage() {
   const [user, setUser] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState<RowLimitOption>(DEFAULT_ROW_LIMIT);
   const [open, setOpen] = useState<Row | null>(null);
 
-  const { data = [], isLoading } = useQuery({
-    queryKey: ["audit", businessId, action, moduleName, user, from, to],
+  useEffect(() => setPage(0), [action, moduleName, user, from, to, pageSize]);
+
+  const auditQuery = useQuery({
+    queryKey: ["audit", businessId, action, moduleName, user, from, to, page, pageSize],
     enabled: !!businessId,
     queryFn: async () => {
-      let q = db.from("audit_logs").select("*").eq("business_id", businessId);
-      if (action) q = q.ilike("action", `%${action}%`);
-      if (moduleName) q = q.ilike("module", `%${moduleName}%`);
-      if (user) q = q.ilike("user_email", `%${user}%`);
-      if (from) q = q.gte("created_at", from);
-      if (to) q = q.lte("created_at", `${to}T23:59:59`);
-      const { data, error } = await q.order("created_at", { ascending: false }).limit(300);
+      const buildQuery = () => {
+        let q = db.from("audit_logs").select("*", { count: "exact" }).eq("business_id", businessId);
+        if (action) q = q.ilike("action", `%${action}%`);
+        if (moduleName) q = q.ilike("module", `%${moduleName}%`);
+        if (user) q = q.ilike("user_email", `%${user}%`);
+        if (from) q = q.gte("created_at", from);
+        if (to) q = q.lte("created_at", `${to}T23:59:59`);
+        return q.order("created_at", { ascending: false });
+      };
+
+      if (pageSize === "all") {
+        const allRows = await fetchAllQueryRows<Row>((rangeFrom, rangeTo) =>
+          buildQuery().range(rangeFrom, rangeTo),
+        );
+        return { rows: allRows, count: allRows.length };
+      }
+
+      const rangeFrom = page * pageSize;
+      const rangeTo = rangeFrom + pageSize - 1;
+      const { data, error, count } = await buildQuery().range(rangeFrom, rangeTo);
       if (error) throw error;
-      return (data ?? []) as Row[];
+      return { rows: (data ?? []) as Row[], count: count ?? 0 };
     },
   });
+
+  const data = auditQuery.data?.rows ?? [];
+  const total = auditQuery.data?.count ?? 0;
 
   const filter = (label: string, value: string, set: (v: string) => void, type = "text") => (
     <div>
@@ -80,51 +102,63 @@ function AuditPage() {
         {filter("To", to, setTo, "date")}
       </div>
       <Card>
-        <CardContent className="overflow-x-auto p-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>When</TableHead>
-                <TableHead>User</TableHead>
-                <TableHead>Action</TableHead>
-                <TableHead>Area</TableHead>
-                <TableHead>Record</TableHead>
-                <TableHead>IP</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading && (
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={6} className="text-muted-foreground">
-                    Loading…
-                  </TableCell>
+                  <TableHead>When</TableHead>
+                  <TableHead>User</TableHead>
+                  <TableHead>Action</TableHead>
+                  <TableHead>Area</TableHead>
+                  <TableHead>Record</TableHead>
+                  <TableHead>IP</TableHead>
                 </TableRow>
-              )}
-              {data.map((r) => (
-                <TableRow key={r.id} className="cursor-pointer" onClick={() => setOpen(r)}>
-                  <TableCell className="whitespace-nowrap">
-                    {formatDateTime(r.created_at)}
-                  </TableCell>
-                  <TableCell>{r.user_email ?? "System"}</TableCell>
-                  <TableCell>
-                    <Badge variant="outline">{r.action}</Badge>
-                  </TableCell>
-                  <TableCell>{r.module}</TableCell>
-                  <TableCell className="max-w-40 truncate text-xs text-muted-foreground">
-                    {r.record_id}
-                  </TableCell>
-                  <TableCell className="text-xs">{r.ip_address ?? "—"}</TableCell>
-                </TableRow>
-              ))}
-              {!isLoading && !data.length && (
-                <TableRow>
-                  <TableCell colSpan={6} className="text-muted-foreground">
-                    No entries match.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {auditQuery.isLoading && (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-muted-foreground">
+                      Loading…
+                    </TableCell>
+                  </TableRow>
+                )}
+                {data.map((r) => (
+                  <TableRow key={r.id} className="cursor-pointer" onClick={() => setOpen(r)}>
+                    <TableCell className="whitespace-nowrap">
+                      {formatDateTime(r.created_at)}
+                    </TableCell>
+                    <TableCell>{r.user_email ?? "System"}</TableCell>
+                    <TableCell>
+                      <Badge variant="outline">{r.action}</Badge>
+                    </TableCell>
+                    <TableCell>{r.module}</TableCell>
+                    <TableCell className="max-w-40 truncate text-xs text-muted-foreground">
+                      {r.record_id}
+                    </TableCell>
+                    <TableCell className="text-xs">{r.ip_address ?? "—"}</TableCell>
+                  </TableRow>
+                ))}
+                {!auditQuery.isLoading && !data.length && (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-muted-foreground">
+                      No entries match.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+          <TablePagination
+            total={total}
+            page={page}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(next) => {
+              setPageSize(next);
+              setPage(0);
+            }}
+          />
         </CardContent>
       </Card>
       <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)}>

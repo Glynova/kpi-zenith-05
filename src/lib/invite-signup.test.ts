@@ -22,19 +22,22 @@ describe("invite signup validation", () => {
   });
 
   it("requires a pending, unexpired invite and matching email", () => {
+    const activeNow = Date.parse("2026-10-17T00:00:00Z");
+    expect(validateInvite(pendingInvite, " MEMBER@example.com ", activeNow)).toBeNull();
+    expect(validateInvite(null, "member@example.com", activeNow)).toBe("invalid");
     expect(
-      validateInvite(pendingInvite, " MEMBER@example.com ", Date.parse("2026-10-17T00:00:00Z")),
-    ).toBeNull();
-    expect(validateInvite(null, "member@example.com")).toBe("invalid");
-    expect(validateInvite({ ...pendingInvite, status: "accepted" }, pendingInvite.email)).toBe(
-      "used",
-    );
+      validateInvite({ ...pendingInvite, status: "accepted" }, pendingInvite.email, activeNow),
+    ).toBe("used");
     expect(
-      validateInvite({ ...pendingInvite, expires_at: "2026-10-16T00:00:00Z" }, pendingInvite.email),
+      validateInvite(
+        { ...pendingInvite, expires_at: "2026-10-16T00:00:00Z" },
+        pendingInvite.email,
+        activeNow,
+      ),
     ).toBe("expired");
-    expect(validateInvite({ ...pendingInvite, expires_at: "invalid" }, pendingInvite.email)).toBe(
-      "expired",
-    );
-    expect(validateInvite(pendingInvite, "other@example.com")).toBe("email_mismatch");
+    expect(
+      validateInvite({ ...pendingInvite, expires_at: "invalid" }, pendingInvite.email, activeNow),
+    ).toBe("expired");
+    expect(validateInvite(pendingInvite, "other@example.com", activeNow)).toBe("email_mismatch");
   });
 });

@@ -7,6 +7,7 @@
  * function re-verifies membership before touching privileged data.
  */
 import { createServerFn } from "@tanstack/react-start";
+import { readServerEnv } from "@/lib/env";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -79,7 +80,12 @@ export const logAdminAuthEvent = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z
       .object({
-        action: z.enum(["admin_access_denied", "admin_login_success", "admin_portal_access", "admin_logout"]),
+        action: z.enum([
+          "admin_access_denied",
+          "admin_login_success",
+          "admin_portal_access",
+          "admin_logout",
+        ]),
         reason: z.string().max(300).optional(),
         path: z.string().max(300).optional(),
       })
@@ -95,7 +101,8 @@ export const logAdminAuthEvent = createServerFn({ method: "POST" })
     const isAdmin = !!me;
     // Success-type events are only recorded when the server confirms admin status.
     const success = data.action !== "admin_access_denied" && isAdmin;
-    const action = data.action !== "admin_access_denied" && !isAdmin ? "admin_access_denied" : data.action;
+    const action =
+      data.action !== "admin_access_denied" && !isAdmin ? "admin_access_denied" : data.action;
     await writeAudit({
       user_id: context.userId,
       email: ((context.claims as any)?.email ?? null) as string | null,
@@ -156,7 +163,7 @@ export const bootstrapPlatformAdmin = createServerFn({ method: "POST" })
       .eq("status", "active");
 
     if ((count ?? 0) > 0) {
-      const expected = process.env["PLATFORM_ADMIN_BOOTSTRAP_TOKEN"];
+      const expected = readServerEnv("PLATFORM_ADMIN_BOOTSTRAP_TOKEN");
       if (!expected || !data.token || data.token !== expected) {
         await deny(
           "invalid_or_missing_bootstrap_token",

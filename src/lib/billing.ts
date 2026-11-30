@@ -128,6 +128,7 @@ export const ROUTE_FEATURE: Record<string, FeatureKey> = {
   "/cash-flow": "cash_flow",
   "/receivables": "ar_ap",
   "/payables": "ar_ap",
+  "/ar-aging": "ar_ap",
   "/employees": "payroll",
   "/attendance": "payroll",
   "/payroll": "payroll",
@@ -140,6 +141,15 @@ export const ROUTE_FEATURE: Record<string, FeatureKey> = {
   "/transfers": "multi_warehouse",
   "/locations": "multi_warehouse",
 };
+
+export function routeFeature(pathname: string): FeatureKey | undefined {
+  const clean = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+  if (ROUTE_FEATURE[clean]) return ROUTE_FEATURE[clean];
+  const base = Object.keys(ROUTE_FEATURE)
+    .filter((r) => clean.startsWith(`${r}/`))
+    .sort((a, b) => b.length - a.length)[0];
+  return base ? ROUTE_FEATURE[base] : undefined;
+}
 
 /** Statuses where the business keeps the entitlements of its paid plan. */
 export const ENTITLED_STATUSES: SubscriptionStatus[] = ["trialing", "active", "past_due"];

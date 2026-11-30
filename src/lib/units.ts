@@ -52,6 +52,11 @@ function familyOf(unit: string) {
   return Object.entries(FAMILIES).find(([, units]) => u in units);
 }
 
+export function unitFamilyOf(unit: string): "weight" | "volume" | null {
+  const match = familyOf(unit);
+  return match ? (match[0] as "weight" | "volume") : null;
+}
+
 function matchingRules(
   rules: UnitConversionRule[],
   productId?: string | null,

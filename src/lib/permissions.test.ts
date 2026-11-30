@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+
+import { routeFeature } from "./billing";
+import { canAccessRoute } from "./permissions";
+
+describe("route RBAC permissions", () => {
+  it("denies unknown routes by default (fail-closed)", () => {
+    expect(canAccessRoute("owner", "/nonexistent-admin-tool")).toBe(false);
+    expect(canAccessRoute("admin", "/internal/debug")).toBe(false);
+    expect(canAccessRoute(null, "/dashboard")).toBe(false);
+  });
+
+  it("enforces role boundaries on restock, wastage, and product detail routes", () => {
+    expect(canAccessRoute("warehouse_staff", "/restock")).toBe(true);
+    expect(canAccessRoute("warehouse_staff", "/wastage")).toBe(true);
+    expect(canAccessRoute("inventory_staff", "/products/prod-123")).toBe(true);
+    expect(canAccessRoute("inventory_staff", "/inventory/master-data")).toBe(true);
+
+    expect(canAccessRoute("hr", "/restock")).toBe(false);
+    expect(canAccessRoute("hr", "/wastage")).toBe(false);
+    expect(canAccessRoute("hr", "/products/prod-123")).toBe(false);
+    expect(canAccessRoute("employee", "/wastage")).toBe(false);
+    expect(canAccessRoute("employee", "/ar-aging")).toBe(false);
+  });
+
+  it("locks billing, upgrade, audit logs, and platform billing strictly", () => {
+    expect(canAccessRoute("owner", "/billing")).toBe(true);
+    expect(canAccessRoute("admin", "/upgrade")).toBe(true);
+    expect(canAccessRoute("auditor", "/audit-logs")).toBe(true);
+
+    expect(canAccessRoute("manager", "/billing")).toBe(false);
+    expect(canAccessRoute("accountant", "/upgrade")).toBe(false);
+    expect(canAccessRoute("cashier", "/upgrade")).toBe(false);
+    expect(canAccessRoute("manager", "/audit-logs")).toBe(false);
+    expect(canAccessRoute("cashier", "/platform-billing")).toBe(false);
+  });
+
+  it("gates AR aging and nested routes under subscription features", () => {
+    expect(routeFeature("/ar-aging")).toBe("ar_ap");
+    expect(routeFeature("/receivables")).toBe("ar_ap");
+    expect(routeFeature("/purchase-orders/123")).toBe("purchase_orders");
+    expect(routeFeature("/dashboard")).toBeUndefined();
+  });
+});

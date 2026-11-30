@@ -8,18 +8,22 @@ import { toast } from "sonner";
 import { db, type Row } from "@/lib/db";
 import { useBusiness } from "@/lib/business-context";
 import { formatCurrency, formatDate, titleCase, todayISO } from "@/lib/format";
+import { fetchAllQueryRows, usePagination } from "@/lib/pagination";
 import { printDocument } from "@/lib/print";
 import { PageHeader, EmptyState } from "@/components/page-header";
+import { TablePagination } from "@/components/table-pagination";
 import { ReturnDialog } from "@/components/return-dialog";
 import { LineItemsEditor, emptyLine, type LineItem } from "@/components/line-items";
-import { createSale, orderTotals, completeSale } from "@/lib/sales";
+import { createSale, orderTotals, completeSale, ManagerApprovalRequiredError } from "@/lib/sales";
 import { isPostedSale } from "@/lib/kpi";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
+import { REGEXP_ONLY_DIGITS } from "input-otp";
 import {
   Table,
   TableBody,
@@ -68,20 +72,21 @@ function SalesPage() {
   const [returning, setReturning] = useState<Row | null>(null);
   const [items, setItems] = useState<LineItem[]>([emptyLine()]);
   const [form, setForm] = useState<Row>({});
+  const [approvalSaleId, setApprovalSaleId] = useState<string | null>(null);
+  const [managerPin, setManagerPin] = useState("");
 
   const salesQuery = useQuery({
     queryKey: ["sales", businessId],
     enabled: !!businessId,
-    queryFn: async () => {
-      const { data, error } = await db
-        .from("sales")
-        .select("*, customers(name,email,phone)")
-        .eq("business_id", businessId)
-        .order("sale_date", { ascending: false })
-        .limit(500);
-      if (error) throw error;
-      return (data ?? []) as Row[];
-    },
+    queryFn: () =>
+      fetchAllQueryRows<Row>((from, to) =>
+        db
+          .from("sales")
+          .select("*, customers(name,email,phone)")
+          .eq("business_id", businessId)
+          .order("sale_date", { ascending: false })
+          .range(from, to),
+      ),
   });
 
   const { data: products = [] } = useQuery({
@@ -232,10 +237,23 @@ function SalesPage() {
           tax_type: i.tax_type,
         })),
       });
-      await completeSale(sale.id);
-      return sale;
+      try {
+        await completeSale(sale.id);
+      } catch (err) {
+        if (err instanceof ManagerApprovalRequiredError) {
+          setApprovalSaleId(sale.id);
+          setManagerPin("");
+          return { sale, approvalPending: true as const };
+        }
+        throw err;
+      }
+      return { sale, approvalPending: false as const };
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
+      if (res.approvalPending) {
+        toast.info("Manager approval required — enter an enrolled PIN to post this sale.");
+        return;
+      }
       toast.success("Sale recorded — stock and cash updated");
       queryClient.invalidateQueries({ queryKey: ["sales", businessId] });
       queryClient.invalidateQueries({ queryKey: ["products-lite", businessId] });
@@ -243,6 +261,23 @@ function SalesPage() {
       setOpen(false);
     },
     onError: (e: any) => toast.error(e.message ?? "Could not record the sale"),
+  });
+
+  const approveWithPin = useMutation({
+    mutationFn: async () => {
+      if (!approvalSaleId) throw new Error("No pending sale to approve");
+      await completeSale(approvalSaleId, { pin: managerPin });
+    },
+    onSuccess: () => {
+      toast.success("Sale approved and posted — stock and cash updated");
+      setApprovalSaleId(null);
+      setManagerPin("");
+      setOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["sales", businessId] });
+      queryClient.invalidateQueries({ queryKey: ["products-lite", businessId] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard", businessId] });
+    },
+    onError: (e: any) => toast.error(e.message ?? "Manager approval failed"),
   });
 
   const [voidReason, setVoidReason] = useState("");
@@ -318,7 +353,7 @@ function SalesPage() {
         items: data ?? [],
         currency,
       });
-      if (!opened) toast.error("Allow pop-ups to print the sale");
+      if (!opened) toast.error("Could not open print preview for this sale");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not log or print the sale");
     }
@@ -353,6 +388,8 @@ function SalesPage() {
     );
   }, [salesQuery.data, search]);
 
+  const pagination = usePagination(rows);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -371,7 +408,10 @@ function SalesPage() {
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            pagination.resetPage();
+          }}
           placeholder="Search sales..."
           className="pl-9"
         />
@@ -390,101 +430,114 @@ function SalesPage() {
           action={canWrite ? <Button onClick={openCreate}>Record a sale</Button> : undefined}
         />
       ) : (
-        <div className="surface-panel overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Sale #</TableHead>
-                <TableHead>Date</TableHead>
-                <TableHead>Customer</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Total</TableHead>
-                <TableHead>Paid</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((row) => (
-                <TableRow key={row.id}>
-                  <TableCell className="whitespace-nowrap font-medium">{row.sale_number}</TableCell>
-                  <TableCell className="whitespace-nowrap">{formatDate(row.sale_date)}</TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {row.customers?.name ?? <span className="text-muted-foreground">Walk-in</span>}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">{titleCase(String(row.sale_type))}</Badge>
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {formatCurrency(row.total, currency)}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {formatCurrency(row.paid, currency)}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={row.payment_status === "paid" ? "default" : "secondary"}>
-                      {titleCase(String(row.payment_status))}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-right">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => setViewing(row)}
-                      aria-label="View"
-                    >
-                      <Eye className="size-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => printSale(row)}
-                      aria-label="Print receipt"
-                    >
-                      <Printer className="size-4" />
-                    </Button>
-                    {canWrite && (
-                      <>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => createInvoice.mutate(row)}
-                          aria-label="Create invoice"
-                        >
-                          <FileText className="size-4" />
-                        </Button>
-                        {feature("enable_returns") &&
-                          String(row.document_type ?? "sale") !== "return" && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => setReturning(row)}
-                              aria-label="Return items"
-                            >
-                              <Undo2 className="size-4" />
-                            </Button>
-                          )}
-                        {row.status !== "voided" && (
+        <div className="surface-panel">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Sale #</TableHead>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Customer</TableHead>
+                  <TableHead>Type</TableHead>
+                  <TableHead>Total</TableHead>
+                  <TableHead>Paid</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {pagination.items.map((row) => (
+                  <TableRow key={row.id}>
+                    <TableCell className="whitespace-nowrap font-medium">
+                      {row.sale_number}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">{formatDate(row.sale_date)}</TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {row.customers?.name ?? (
+                        <span className="text-muted-foreground">Walk-in</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="secondary">{titleCase(String(row.sale_type))}</Badge>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {formatCurrency(row.total, currency)}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {formatCurrency(row.paid, currency)}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={row.payment_status === "paid" ? "default" : "secondary"}>
+                        {titleCase(String(row.payment_status))}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setViewing(row)}
+                        aria-label="View"
+                      >
+                        <Eye className="size-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => printSale(row)}
+                        aria-label="Print receipt"
+                      >
+                        <Printer className="size-4" />
+                      </Button>
+                      {canWrite && (
+                        <>
                           <Button
                             variant="ghost"
                             size="icon"
-                            onClick={() => setDeleting(row)}
-                            aria-label={isPosted(row) ? "Void sale" : "Delete draft"}
+                            onClick={() => createInvoice.mutate(row)}
+                            aria-label="Create invoice"
                           >
-                            {isPosted(row) ? (
-                              <Ban className="size-4 text-destructive" />
-                            ) : (
-                              <Trash2 className="size-4 text-destructive" />
-                            )}
+                            <FileText className="size-4" />
                           </Button>
-                        )}
-                      </>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                          {feature("enable_returns") &&
+                            String(row.document_type ?? "sale") !== "return" && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => setReturning(row)}
+                                aria-label="Return items"
+                              >
+                                <Undo2 className="size-4" />
+                              </Button>
+                            )}
+                          {row.status !== "voided" && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => setDeleting(row)}
+                              aria-label={isPosted(row) ? "Void sale" : "Delete draft"}
+                            >
+                              {isPosted(row) ? (
+                                <Ban className="size-4 text-destructive" />
+                              ) : (
+                                <Trash2 className="size-4 text-destructive" />
+                              )}
+                            </Button>
+                          )}
+                        </>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <TablePagination
+            total={pagination.total}
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+          />
         </div>
       )}
 
@@ -763,6 +816,58 @@ function SalesPage() {
       </AlertDialog>
 
       <ReturnDialog sale={returning} onOpenChange={(o) => !o && setReturning(null)} />
+
+      <Dialog
+        open={!!approvalSaleId}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setApprovalSaleId(null);
+            setManagerPin("");
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Manager PIN required</DialogTitle>
+            <DialogDescription>
+              This sale creates negative stock. Enter an enrolled 6-digit manager PIN to approve and
+              post it.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-center py-2">
+            <InputOTP
+              maxLength={6}
+              pattern={REGEXP_ONLY_DIGITS}
+              value={managerPin}
+              onChange={setManagerPin}
+            >
+              <InputOTPGroup>
+                {Array.from({ length: 6 }, (_, index) => (
+                  <InputOTPSlot key={index} index={index} />
+                ))}
+              </InputOTPGroup>
+            </InputOTP>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setApprovalSaleId(null);
+                setManagerPin("");
+              }}
+              disabled={approveWithPin.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => approveWithPin.mutate()}
+              disabled={managerPin.length !== 6 || approveWithPin.isPending}
+            >
+              {approveWithPin.isPending ? "Verifying…" : "Approve & post sale"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

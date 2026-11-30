@@ -186,7 +186,8 @@ function Reports() {
       <div className="space-y-6">
         <PageHeader title="Reports" description="Could not load reports for this date range." />
         <p className="text-sm text-destructive" role="status">
-          {rangeError?.message ?? (error instanceof Error ? error.message : "Could not load reports.")}
+          {rangeError?.message ??
+            (error instanceof Error ? error.message : "Could not load reports.")}
         </p>
       </div>
     );
@@ -443,46 +444,42 @@ function Reports() {
         unit_cost: Number(mv.unit_cost ?? 0),
         total_cost: Number(mv.total_cost ?? 0),
       }))
-    : data.movements
-    .map((mv) => {
-      const label = identityLabel(mv.product_id, mv.variant_id);
-      return {
-        date: mv.movement_date,
-        type: mv.type,
-        ...label,
-        batch: mv.batch_number ?? "",
-        quantity: Number(mv.quantity ?? 0),
-        unit_cost: Number(mv.unit_cost ?? 0),
-        total_cost: Number(mv.total_cost ?? 0),
-        reference: mv.reference ?? "",
-        reference_type: mv.reference_type ?? "",
-      };
-    })
-    .filter((r) => matches(r.item, r.variant, r.sku, r.barcode, r.reference)) as unknown as Row[];
+    : (data.movements
+        .map((mv) => {
+          const label = identityLabel(mv.product_id, mv.variant_id);
+          return {
+            date: mv.movement_date,
+            type: mv.type,
+            ...label,
+            batch: mv.batch_number ?? "",
+            quantity: Number(mv.quantity ?? 0),
+            unit_cost: Number(mv.unit_cost ?? 0),
+            total_cost: Number(mv.total_cost ?? 0),
+            reference: mv.reference ?? "",
+            reference_type: mv.reference_type ?? "",
+          };
+        })
+        .filter((r) =>
+          matches(r.item, r.variant, r.sku, r.barcode, r.reference),
+        ) as unknown as Row[]);
   const movementValue = movementRows.reduce((a, r) => a + Math.abs(Number(r.total_cost)), 0);
 
   const reports = [
     {
       title: "Sales Report",
-      rows: aggregateRange
-        ? ((data.summary?.sales_report_rows ?? []) as Row[])
-        : data.sales,
+      rows: aggregateRange ? ((data.summary?.sales_report_rows ?? []) as Row[]) : data.sales,
       value: formatCurrency(revenue, currency),
       note: `${aggregateRange ? Number(aggregateSales?.count ?? 0) : m.orders} posted transactions`,
     },
     {
       title: "Expense Report",
-      rows: aggregateRange
-        ? ((data.summary?.expense_report_rows ?? []) as Row[])
-        : data.expenses,
+      rows: aggregateRange ? ((data.summary?.expense_report_rows ?? []) as Row[]) : data.expenses,
       value: formatCurrency(expenseTotal, currency),
       note: `${aggregateRange ? Number(aggregateExpenses?.count ?? 0) : data.expenses.length} entries`,
     },
     {
       title: "Profit Report",
-      rows: aggregateRange
-        ? ((data.summary?.sales_report_rows ?? []) as Row[])
-        : data.sales,
+      rows: aggregateRange ? ((data.summary?.sales_report_rows ?? []) as Row[]) : data.sales,
       value: formatCurrency(revenue - cogs - expenseTotal, currency),
       note: `Gross ${formatCurrency(revenue - cogs, currency)}`,
     },
@@ -500,9 +497,7 @@ function Reports() {
     },
     {
       title: "Payroll Report",
-      rows: aggregateRange
-        ? ((data.summary?.payroll_report_rows ?? []) as Row[])
-        : data.payroll,
+      rows: aggregateRange ? ((data.summary?.payroll_report_rows ?? []) as Row[]) : data.payroll,
       value: formatCurrency(
         aggregateRange
           ? sum((data.summary?.payroll_report_rows ?? []) as Row[], "net_pay")
@@ -564,7 +559,10 @@ function Reports() {
       toast.error(error instanceof Error ? error.message : "Could not log the export");
       return;
     }
-    const exportRowsWithRange: Record<string, unknown>[] = rows.map((row) => ({ report_range: range.label, ...row }));
+    const exportRowsWithRange: Record<string, unknown>[] = rows.map((row) => ({
+      report_range: range.label,
+      ...row,
+    }));
     const keys = Object.keys(exportRowsWithRange[0]);
     const csv = [
       keys.join(","),

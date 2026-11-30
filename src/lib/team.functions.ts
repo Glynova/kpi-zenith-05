@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createServerFn } from "@tanstack/react-start";
+import { readServerEnv } from "@/lib/env";
 import { z } from "zod";
 import { APP_URL, buildInviteUrl } from "@/lib/invite-links";
 import { hashInviteToken, isInviteToken, validateInvite } from "@/lib/invite-validation";
@@ -111,8 +112,8 @@ export const inviteSignup = createServerFn({ method: "POST" })
     }
 
     try {
-      const supabaseUrl = process.env.SUPABASE_URL;
-      const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+      const supabaseUrl = readServerEnv("SUPABASE_URL");
+      const publishableKey = readServerEnv("SUPABASE_PUBLISHABLE_KEY");
       if (!supabaseUrl || !publishableKey) {
         throw new Error("Supabase public client configuration is missing.");
       }

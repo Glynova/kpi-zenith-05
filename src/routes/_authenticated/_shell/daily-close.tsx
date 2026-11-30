@@ -6,7 +6,9 @@ import { toast } from "sonner";
 import { db, type Row } from "@/lib/db";
 import { useBusiness } from "@/lib/business-context";
 import { formatCurrency, formatDateTime, todayISO, titleCase } from "@/lib/format";
+import { fetchAllQueryRows, usePagination } from "@/lib/pagination";
 import { PageHeader } from "@/components/page-header";
+import { TablePagination } from "@/components/table-pagination";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -76,17 +78,17 @@ function DailyClosePage() {
   const history = useQuery({
     queryKey: ["z-history", businessId],
     enabled: !!businessId,
-    queryFn: async () => {
-      const { data, error } = await db
-        .from("z_readings")
-        .select("*")
-        .eq("business_id", businessId)
-        .order("reading_date", { ascending: false })
-        .limit(60);
-      if (error) throw error;
-      return (data ?? []) as Row[];
-    },
+    queryFn: () =>
+      fetchAllQueryRows<Row>((from, to) =>
+        db
+          .from("z_readings")
+          .select("*")
+          .eq("business_id", businessId)
+          .order("reading_date", { ascending: false })
+          .range(from, to),
+      ),
   });
+  const historyPagination = usePagination(history.data ?? []);
   const closed = history.data?.find((z) => z.reading_date === date && !z.register_id);
   const close = useMutation({
     mutationFn: async () => {
@@ -179,44 +181,53 @@ function DailyClosePage() {
         <CardHeader>
           <CardTitle className="text-base">Past readings</CardTitle>
         </CardHeader>
-        <CardContent className="overflow-x-auto p-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Z #</TableHead>
-                <TableHead>Day</TableHead>
-                <TableHead className="text-right">Sales</TableHead>
-                <TableHead className="text-right">Net sales</TableHead>
-                <TableHead className="text-right">Ending grand total</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(history.data ?? []).map((z) => (
-                <TableRow
-                  key={z.id}
-                  className="cursor-pointer"
-                  onClick={() => setDate(z.reading_date)}
-                >
-                  <TableCell>{z.z_number}</TableCell>
-                  <TableCell>{z.reading_date}</TableCell>
-                  <TableCell className="text-right">{z.transaction_count}</TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatCurrency(z.net_sales, currency)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatCurrency(z.ending_grand_total, currency)}
-                  </TableCell>
-                </TableRow>
-              ))}
-              {!history.data?.length && (
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={5} className="text-muted-foreground">
-                    No days closed yet.
-                  </TableCell>
+                  <TableHead>Z #</TableHead>
+                  <TableHead>Day</TableHead>
+                  <TableHead className="text-right">Sales</TableHead>
+                  <TableHead className="text-right">Net sales</TableHead>
+                  <TableHead className="text-right">Ending grand total</TableHead>
                 </TableRow>
-              )}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {historyPagination.items.map((z) => (
+                  <TableRow
+                    key={z.id}
+                    className="cursor-pointer"
+                    onClick={() => setDate(z.reading_date)}
+                  >
+                    <TableCell>{z.z_number}</TableCell>
+                    <TableCell>{z.reading_date}</TableCell>
+                    <TableCell className="text-right">{z.transaction_count}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatCurrency(z.net_sales, currency)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatCurrency(z.ending_grand_total, currency)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {!history.data?.length && (
+                  <TableRow>
+                    <TableCell colSpan={5} className="text-muted-foreground">
+                      No days closed yet.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+          <TablePagination
+            total={historyPagination.total}
+            page={historyPagination.page}
+            pageSize={historyPagination.pageSize}
+            onPageChange={historyPagination.setPage}
+            onPageSizeChange={historyPagination.setPageSize}
+          />
         </CardContent>
       </Card>
     </div>

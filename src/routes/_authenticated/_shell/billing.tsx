@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 
 import { PageHeader } from "@/components/page-header";
+import { TablePagination } from "@/components/table-pagination";
+import { usePagination } from "@/lib/pagination";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -103,6 +105,32 @@ function BillingPage() {
     enabled: !!businessId && isAdmin,
     queryFn: () => diagnostics({ data: { businessId: businessId! } }),
   });
+
+  const historyRows = useMemo(
+    () => [
+      ...(historyQuery.data?.invoices ?? []).map((inv: any) => ({
+        key: `i-${inv.id}`,
+        date: inv.created_at,
+        reference: inv.invoice_number ?? "Invoice",
+        referenceMuted: false,
+        amount: formatMoney(Number(inv.amount), inv.currency),
+        status: inv.status,
+        badgeVariant: (inv.status === "paid" ? "default" : "outline") as "default" | "outline",
+      })),
+      ...(historyQuery.data?.payments ?? []).map((p: any) => ({
+        key: `p-${p.id}`,
+        date: p.paid_at ?? p.created_at,
+        reference: p.failure_reason ?? "Payment",
+        referenceMuted: true,
+        amount: formatMoney(Number(p.amount), p.currency),
+        status: p.status,
+        badgeVariant: (p.status === "paid" ? "default" : "destructive") as
+          "default" | "destructive",
+      })),
+    ],
+    [historyQuery.data],
+  );
+  const historyPagination = usePagination(historyRows);
 
   const plans = sub.plans.slice().sort((a, b) => ORDER.indexOf(a.slug) - ORDER.indexOf(b.slug));
   const currentPlan = sub.plan;
@@ -401,50 +429,47 @@ function BillingPage() {
                 Retry
               </Button>
             </div>
-          ) : (historyQuery.data?.payments.length ?? 0) === 0 &&
-            (historyQuery.data?.invoices.length ?? 0) === 0 ? (
+          ) : historyRows.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">
               No payments yet. Charges appear here once a paid plan starts.
             </p>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Reference</TableHead>
-                  <TableHead>Amount</TableHead>
-                  <TableHead>Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {(historyQuery.data?.invoices ?? []).map((inv: any) => (
-                  <TableRow key={`i-${inv.id}`}>
-                    <TableCell>{formatDate(inv.created_at)}</TableCell>
-                    <TableCell>{inv.invoice_number ?? "Invoice"}</TableCell>
-                    <TableCell>{formatMoney(Number(inv.amount), inv.currency)}</TableCell>
-                    <TableCell>
-                      <Badge variant={inv.status === "paid" ? "default" : "outline"}>
-                        {inv.status}
-                      </Badge>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {(historyQuery.data?.payments ?? []).map((p: any) => (
-                  <TableRow key={`p-${p.id}`}>
-                    <TableCell>{formatDate(p.paid_at ?? p.created_at)}</TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {p.failure_reason ?? "Payment"}
-                    </TableCell>
-                    <TableCell>{formatMoney(Number(p.amount), p.currency)}</TableCell>
-                    <TableCell>
-                      <Badge variant={p.status === "paid" ? "default" : "destructive"}>
-                        {p.status}
-                      </Badge>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Reference</TableHead>
+                      <TableHead>Amount</TableHead>
+                      <TableHead>Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {historyPagination.items.map((item) => (
+                      <TableRow key={item.key}>
+                        <TableCell>{formatDate(item.date)}</TableCell>
+                        <TableCell className={item.referenceMuted ? "text-muted-foreground" : ""}>
+                          {item.reference}
+                        </TableCell>
+                        <TableCell>{item.amount}</TableCell>
+                        <TableCell>
+                          <Badge variant={item.badgeVariant}>{item.status}</Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+              <TablePagination
+                total={historyPagination.total}
+                page={historyPagination.page}
+                pageSize={historyPagination.pageSize}
+                onPageChange={historyPagination.setPage}
+                onPageSizeChange={historyPagination.setPageSize}
+                className="px-0 pb-0"
+              />
+            </>
           )}
         </CardContent>
       </Card>

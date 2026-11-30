@@ -5,6 +5,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { ShieldAlert } from "lucide-react";
 
 import { PageHeader } from "@/components/page-header";
+import { TablePagination } from "@/components/table-pagination";
+import { usePagination } from "@/lib/pagination";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,6 +47,12 @@ function PlatformBilling() {
     queryFn: () => overviewFn(),
   });
 
+  const data = overview.data;
+  const subs = (data?.subscriptions ?? []) as any[];
+  const payments = (data?.payments ?? []) as any[];
+  const subsPagination = usePagination(subs);
+  const paymentsPagination = usePagination(payments);
+
   if (adminQuery.isLoading) return <Skeleton className="h-64 w-full" />;
 
   if (!isAdmin) {
@@ -59,8 +67,6 @@ function PlatformBilling() {
     );
   }
 
-  const data = overview.data;
-  const subs = (data?.subscriptions ?? []) as any[];
   const counts = {
     active: subs.filter((s) => s.status === "active").length,
     trialing: subs.filter((s) => s.status === "trialing").length,
@@ -101,34 +107,46 @@ function PlatformBilling() {
                   No subscriptions yet.
                 </p>
               ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Business</TableHead>
-                      <TableHead>Plan</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Trial ends</TableHead>
-                      <TableHead>Renews</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {subs.map((s) => (
-                      <TableRow key={s.id}>
-                        <TableCell className="font-medium">{s.business_name}</TableCell>
-                        <TableCell>
-                          {s.plan_name} · {formatPHP(s.plan_price)}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={STATUS_TONE[s.status as keyof typeof STATUS_TONE]}>
-                            {STATUS_LABEL[s.status as keyof typeof STATUS_LABEL] ?? s.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>{formatDate(s.trial_ends_at)}</TableCell>
-                        <TableCell>{formatDate(s.current_period_end)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                <>
+                  <div className="overflow-x-auto">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Business</TableHead>
+                          <TableHead>Plan</TableHead>
+                          <TableHead>Status</TableHead>
+                          <TableHead>Trial ends</TableHead>
+                          <TableHead>Renews</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {subsPagination.items.map((s) => (
+                          <TableRow key={s.id}>
+                            <TableCell className="font-medium">{s.business_name}</TableCell>
+                            <TableCell>
+                              {s.plan_name} · {formatPHP(s.plan_price)}
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant={STATUS_TONE[s.status as keyof typeof STATUS_TONE]}>
+                                {STATUS_LABEL[s.status as keyof typeof STATUS_LABEL] ?? s.status}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>{formatDate(s.trial_ends_at)}</TableCell>
+                            <TableCell>{formatDate(s.current_period_end)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                  <TablePagination
+                    total={subsPagination.total}
+                    page={subsPagination.page}
+                    pageSize={subsPagination.pageSize}
+                    onPageChange={subsPagination.setPage}
+                    onPageSizeChange={subsPagination.setPageSize}
+                    className="px-0 pb-0"
+                  />
+                </>
               )}
             </CardContent>
           </Card>
@@ -138,31 +156,43 @@ function PlatformBilling() {
               <CardTitle className="text-base">Recent payment events</CardTitle>
             </CardHeader>
             <CardContent>
-              {(data?.payments ?? []).length === 0 ? (
+              {payments.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">No payments yet.</p>
               ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Amount</TableHead>
-                      <TableHead>Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {(data?.payments ?? []).map((p: any) => (
-                      <TableRow key={p.id}>
-                        <TableCell>{formatDate(p.paid_at ?? p.created_at)}</TableCell>
-                        <TableCell>{formatMoney(Number(p.amount), p.currency)}</TableCell>
-                        <TableCell>
-                          <Badge variant={p.status === "paid" ? "default" : "destructive"}>
-                            {p.status}
-                          </Badge>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                <>
+                  <div className="overflow-x-auto">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Date</TableHead>
+                          <TableHead>Amount</TableHead>
+                          <TableHead>Status</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {paymentsPagination.items.map((p: any) => (
+                          <TableRow key={p.id}>
+                            <TableCell>{formatDate(p.paid_at ?? p.created_at)}</TableCell>
+                            <TableCell>{formatMoney(Number(p.amount), p.currency)}</TableCell>
+                            <TableCell>
+                              <Badge variant={p.status === "paid" ? "default" : "destructive"}>
+                                {p.status}
+                              </Badge>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                  <TablePagination
+                    total={paymentsPagination.total}
+                    page={paymentsPagination.page}
+                    pageSize={paymentsPagination.pageSize}
+                    onPageChange={paymentsPagination.setPage}
+                    onPageSizeChange={paymentsPagination.setPageSize}
+                    className="px-0 pb-0"
+                  />
+                </>
               )}
             </CardContent>
           </Card>

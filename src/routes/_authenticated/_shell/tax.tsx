@@ -4,12 +4,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Plus, Printer } from "lucide-react";
 import { toast } from "sonner";
 
-import { db, type Row } from "@/lib/db";
+import { typedDb, type Row } from "@/lib/db";
 import { csvCell } from "@/lib/csv";
-import { buildSlsDat } from "@/lib/tax/slsp";
+import { printHtmlDocument } from "@/lib/print-frame";
+import { buildSlpDat, buildSlsDat } from "@/lib/tax/slsp";
 import { useBusiness } from "@/lib/business-context";
 import { formatCurrency, todayISO, titleCase } from "@/lib/format";
+import { fetchAllQueryRows, usePagination } from "@/lib/pagination";
 import { PageHeader } from "@/components/page-header";
+import { TablePagination } from "@/components/table-pagination";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -57,11 +60,8 @@ const esc = (v: unknown) =>
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!,
   );
 
-function printCertificate(c: Row, currency: string) {
-  const w = window.open("", "_blank");
-  if (!w) return;
-  w.document
-    .write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(c.certificate_number ?? "Certificate")}</title>
+async function printCertificate(c: Row, currency: string) {
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(c.certificate_number ?? "Certificate")}</title>
 <style>body{font-family:system-ui,sans-serif;max-width:760px;margin:24px auto;color:#111}h1{font-size:18px}table{width:100%;border-collapse:collapse;margin-top:12px}td,th{border:1px solid #999;padding:6px;font-size:13px;text-align:left}.n{font-size:11px;color:#555;border:1px dashed #999;padding:8px;margin-top:16px}</style></head><body>
 <h1>Certificate of Creditable Tax Withheld at Source (${esc(c.form_code)} format)</h1>
 <div class="n">Generated from your records in Daraven. This is not a BIR-issued form. Check it against the current official form before filing or giving it to the payee.</div>
@@ -71,8 +71,9 @@ function printCertificate(c: Row, currency: string) {
 <table><tr><th>ATC</th><th>Income payment</th><th>Amount</th><th>Rate</th><th>Tax withheld</th></tr>
 <tr><td>${esc(c.atc)}</td><td>${esc(c.income_description)}</td><td>${esc(formatCurrency(c.taxable_amount, currency))}</td><td>${esc(c.rate)}%</td><td>${esc(formatCurrency(c.withholding_amount, currency))}</td></tr></table>
 <p style="margin-top:40px">______________________<br/>Signature over printed name</p>
-<script>window.print()</script></body></html>`);
-  w.document.close();
+</body></html>`;
+  const printed = await printHtmlDocument(html);
+  if (!printed) toast.error("Could not open print preview for this certificate");
 }
 
 function TaxPage() {
@@ -87,32 +88,36 @@ function TaxPage() {
     queryKey: ["tax-txns", businessId, from, to],
     enabled: !!businessId,
     queryFn: async () => {
-      const { data, error } = await db
-        .from("tax_transactions")
-        .select("*")
-        .eq("business_id", businessId)
-        .gte("txn_date", from)
-        .lte("txn_date", to)
-        .order("txn_date", { ascending: false })
-        .limit(500);
-      if (error) throw error;
-      return (data ?? []) as Row[];
+      if (!businessId) return [];
+      return fetchAllQueryRows<Row>((rangeFrom, rangeTo) =>
+        typedDb
+          .from("tax_transactions")
+          .select("*")
+          .eq("business_id", businessId)
+          .gte("txn_date", from)
+          .lte("txn_date", to)
+          .order("txn_date", { ascending: false })
+          .range(rangeFrom, rangeTo),
+      );
     },
   });
   const certs = useQuery({
     queryKey: ["wht", businessId],
     enabled: !!businessId,
     queryFn: async () => {
-      const { data, error } = await db
-        .from("withholding_certificates")
-        .select("*")
-        .eq("business_id", businessId)
-        .order("created_at", { ascending: false })
-        .limit(200);
-      if (error) throw error;
-      return (data ?? []) as Row[];
+      if (!businessId) return [];
+      return fetchAllQueryRows<Row>((rangeFrom, rangeTo) =>
+        typedDb
+          .from("withholding_certificates")
+          .select("*")
+          .eq("business_id", businessId)
+          .order("created_at", { ascending: false })
+          .range(rangeFrom, rangeTo),
+      );
     },
   });
+  const certsPagination = usePagination(certs.data ?? []);
+  const txnsPagination = usePagination(txns.data ?? []);
 
   const summary = (txns.data ?? []).reduce<Record<string, { base: number; tax: number }>>(
     (acc, t) => {
@@ -127,26 +132,27 @@ function TaxPage() {
 
   const add = useMutation({
     mutationFn: async () => {
+      if (!businessId) throw new Error("Select a business first");
       const base = Number(f.taxable_amount);
       const rate = Number(f.rate);
       if (!f.payer_name || !f.atc || !(base >= 0) || !(rate >= 0))
         throw new Error("Fill in payer, ATC, amount and rate");
-      const { error } = await db.from("withholding_certificates").insert({
+      const { error } = await typedDb.from("withholding_certificates").insert({
         business_id: businessId,
         direction: "received",
-        payer_name: f.payer_name,
-        payer_tin: f.payer_tin || null,
+        payer_name: String(f.payer_name),
+        payer_tin: f.payer_tin ? String(f.payer_tin) : null,
         payee_name: business?.name ?? "This business",
-        payee_tin: f.payee_tin || null,
-        atc: f.atc,
-        income_description: f.income_description || null,
+        payee_tin: f.payee_tin ? String(f.payee_tin) : null,
+        atc: String(f.atc),
+        income_description: f.income_description ? String(f.income_description) : null,
         taxable_amount: base,
         rate,
         withholding_amount: Math.round(base * rate) / 100,
-        period_from: f.period_from || from,
-        period_to: f.period_to || to,
-        certificate_number: f.certificate_number || null,
-        reference: f.reference || null,
+        period_from: f.period_from ? String(f.period_from) : from,
+        period_to: f.period_to ? String(f.period_to) : to,
+        certificate_number: f.certificate_number ? String(f.certificate_number) : null,
+        reference: f.reference ? String(f.reference) : null,
       });
       if (error) throw error;
     },
@@ -161,10 +167,10 @@ function TaxPage() {
   });
 
   async function voidCert(c: Row) {
-    const { error } = await db
+    const { error } = await typedDb
       .from("withholding_certificates")
       .update({ status: "void" })
-      .eq("id", c.id);
+      .eq("id", String(c.id));
     if (error) return toast.error(error.message);
     toast.success("Certificate voided");
     qc.invalidateQueries({ queryKey: ["wht", businessId] });
@@ -186,7 +192,8 @@ function TaxPage() {
   // BIR-style sales journal for the selected period: one row per posted sale,
   // using the VAT breakdown stored on each sale at checkout.
   async function exportSalesJournal() {
-    const { data, error } = await db
+    if (!businessId) return;
+    const { data, error } = await typedDb
       .from("sales")
       .select(
         "sale_date,sale_number,status,subtotal,discount,statutory_discount_type,statutory_discount_amount,statutory_buyer_name,statutory_buyer_id,vatable_amount,vat_amount,vat_exempt_amount,zero_rated_amount,total,customer_tin_snapshot,statutory_buyer_tin,customers(name,tax_id)",
@@ -200,19 +207,42 @@ function TaxPage() {
       .limit(10000);
     if (error) return toast.error(error.message);
     const header = [
-      "Date", "Sale No.", "Status", "Customer", "Customer TIN", "Gross Sales", "Regular Discount",
-      "SC/PWD Discount Type", "SC/PWD Discount", "SC/PWD Name", "SC/PWD ID", "VATable Sales",
-      "VAT Amount", "VAT-Exempt Sales", "Zero-Rated Sales", "Net Payable",
+      "Date",
+      "Sale No.",
+      "Status",
+      "Customer",
+      "Customer TIN",
+      "Gross Sales",
+      "Regular Discount",
+      "SC/PWD Discount Type",
+      "SC/PWD Discount",
+      "SC/PWD Name",
+      "SC/PWD ID",
+      "VATable Sales",
+      "VAT Amount",
+      "VAT-Exempt Sales",
+      "Zero-Rated Sales",
+      "Net Payable",
     ];
     const rows = ((data ?? []) as Row[]).map((s) => {
       const stat = Number(s.statutory_discount_amount ?? 0);
       return [
-        s.sale_date, s.sale_number, s.status,
-        s.customers?.name ?? "Walk-in", s.customer_tin_snapshot ?? s.statutory_buyer_tin ?? s.customers?.tax_id ?? "",
-        Number(s.subtotal ?? 0), Number((Number(s.discount ?? 0) - stat).toFixed(2)),
-        s.statutory_discount_type ?? "", stat, s.statutory_buyer_name ?? "", s.statutory_buyer_id ?? "",
-        Number(s.vatable_amount ?? 0), Number(s.vat_amount ?? 0), Number(s.vat_exempt_amount ?? 0),
-        Number(s.zero_rated_amount ?? 0), Number(s.total ?? 0),
+        s.sale_date,
+        s.sale_number,
+        s.status,
+        s.customers?.name ?? "Walk-in",
+        s.customer_tin_snapshot ?? s.statutory_buyer_tin ?? s.customers?.tax_id ?? "",
+        Number(s.subtotal ?? 0),
+        Number((Number(s.discount ?? 0) - stat).toFixed(2)),
+        s.statutory_discount_type ?? "",
+        stat,
+        s.statutory_buyer_name ?? "",
+        s.statutory_buyer_id ?? "",
+        Number(s.vatable_amount ?? 0),
+        Number(s.vat_amount ?? 0),
+        Number(s.vat_exempt_amount ?? 0),
+        Number(s.zero_rated_amount ?? 0),
+        Number(s.total ?? 0),
       ];
     });
     const csv = [header, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
@@ -226,22 +256,42 @@ function TaxPage() {
 
   // BIR Summary List of Sales (.DAT) for buyers with a TIN in the period.
   async function exportSlsDat() {
-    const comp = await db.from("business_compliance").select("tin,legal_name,trade_name,business_address,rdo_code").eq("business_id", businessId).maybeSingle();
-    const c = comp.data as Row | null;
-    if (!c?.tin || !c?.legal_name) return toast.error("Add your TIN and registered name in Business Settings first.");
-    const { data, error } = await db
+    if (!businessId) return;
+    const comp = await typedDb
+      .from("business_compliance")
+      .select("tin,legal_name,trade_name,business_address,rdo_code")
+      .eq("business_id", businessId)
+      .maybeSingle();
+    const c = comp.data;
+    if (!c?.tin || !c?.legal_name)
+      return toast.error("Add your TIN and registered name in Business Settings first.");
+    const { data, error } = await typedDb
       .from("sales")
-      .select("vatable_amount,vat_amount,vat_exempt_amount,zero_rated_amount,customer_tin_snapshot,statutory_buyer_tin,status,customers(name,tax_id,address)")
-      .eq("business_id", businessId).gte("sale_date", from).lte("sale_date", to)
-      .not("status", "in", "(draft,cancelled,voided)").limit(10000);
+      .select(
+        "vatable_amount,vat_amount,vat_exempt_amount,zero_rated_amount,customer_tin_snapshot,statutory_buyer_tin,status,customers(name,tax_id,address)",
+      )
+      .eq("business_id", businessId)
+      .gte("sale_date", from)
+      .lte("sale_date", to)
+      .not("status", "in", "(draft,cancelled,voided)")
+      .limit(10000);
     if (error) return toast.error(error.message);
     const r = buildSlsDat(
-      { tin: c.tin, registered_name: c.legal_name, trade_name: c.trade_name, address: c.business_address, rdo_code: c.rdo_code },
+      {
+        tin: c.tin,
+        registered_name: c.legal_name,
+        trade_name: c.trade_name,
+        address: c.business_address,
+        rdo_code: c.rdo_code,
+      },
       ((data ?? []) as Row[]).map((s) => ({
         buyer_tin: s.customer_tin_snapshot ?? s.customers?.tax_id ?? s.statutory_buyer_tin,
-        buyer_name: s.customers?.name, buyer_address: s.customers?.address,
-        vatable_amount: s.vatable_amount, vat_amount: s.vat_amount,
-        vat_exempt_amount: s.vat_exempt_amount, zero_rated_amount: s.zero_rated_amount,
+        buyer_name: s.customers?.name,
+        buyer_address: s.customers?.address,
+        vatable_amount: s.vatable_amount,
+        vat_amount: s.vat_amount,
+        vat_exempt_amount: s.vat_exempt_amount,
+        zero_rated_amount: s.zero_rated_amount,
       })),
       to,
     );
@@ -251,14 +301,113 @@ function TaxPage() {
     a.download = `${String(c.tin).replace(/\D/g, "").slice(0, 9)}S${to.slice(5, 7)}${to.slice(0, 4)}.DAT`;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success(`SLS file: ${r.buyers} buyer(s)` + (r.skipped ? `, ${r.skipped} sale(s) without TIN left out` : ""));
+    toast.success(
+      `SLS file: ${r.buyers} buyer(s)` +
+        (r.skipped ? `, ${r.skipped} sale(s) without TIN left out` : ""),
+    );
+  }
+
+  // BIR Summary List of Purchases (.DAT) for confirmed receipts with supplier TINs.
+  async function exportSlpDat() {
+    if (!businessId) return;
+    const comp = await typedDb
+      .from("business_compliance")
+      .select("tin,legal_name,trade_name,business_address,rdo_code")
+      .eq("business_id", businessId)
+      .maybeSingle();
+    const c = comp.data;
+    if (!c?.tin || !c?.legal_name)
+      return toast.error("Add your TIN and registered name in Business Settings first.");
+
+    const [{ data: receipts, error: recErr }, { data: inputTaxRows, error: taxErr }] =
+      await Promise.all([
+        typedDb
+          .from("goods_receipts")
+          .select("id,receipt_date,suppliers(name,tax_number,address,city,state)")
+          .eq("business_id", businessId)
+          .eq("status", "confirmed")
+          .gte("receipt_date", from)
+          .lte("receipt_date", to)
+          .limit(10000),
+        typedDb
+          .from("tax_transactions")
+          .select("source_id,tax_type,taxable_amount,tax_amount,counterparty_name,counterparty_tin")
+          .eq("business_id", businessId)
+          .eq("direction", "input")
+          .gte("txn_date", from)
+          .lte("txn_date", to)
+          .limit(10000),
+      ]);
+    if (recErr || taxErr) return toast.error((recErr ?? taxErr)!.message);
+
+    const taxByReceipt = new Map<string, Row[]>();
+    const standaloneInput: Row[] = [];
+    for (const row of (inputTaxRows ?? []) as Row[]) {
+      if (row.source_id) {
+        const list = taxByReceipt.get(row.source_id) ?? [];
+        list.push(row);
+        taxByReceipt.set(row.source_id, list);
+      } else {
+        standaloneInput.push(row);
+      }
+    }
+
+    const purchaseEntries = ((receipts ?? []) as Row[]).flatMap((rec) => {
+      const taxes = taxByReceipt.get(rec.id) ?? [];
+      if (taxes.length === 0) return [];
+      const sup = rec.suppliers as Row | null;
+      const addr = [sup?.address, sup?.city, sup?.state].filter(Boolean).join(", ");
+      return taxes.map((t) => ({
+        supplier_tin: t.counterparty_tin ?? sup?.tax_number,
+        supplier_name: t.counterparty_name ?? sup?.name,
+        supplier_address: addr,
+        vat_exempt_amount: t.tax_type === "VAT_EXEMPT" ? Number(t.taxable_amount ?? 0) : 0,
+        zero_rated_amount: t.tax_type === "ZERO_RATED" ? Number(t.taxable_amount ?? 0) : 0,
+        other_goods_amount: t.tax_type === "VAT" ? Number(t.taxable_amount ?? 0) : 0,
+        input_vat_amount: Number(t.tax_amount ?? 0),
+      }));
+    });
+
+    for (const t of standaloneInput) {
+      purchaseEntries.push({
+        supplier_tin: t.counterparty_tin,
+        supplier_name: t.counterparty_name,
+        supplier_address: "",
+        vat_exempt_amount: t.tax_type === "VAT_EXEMPT" ? Number(t.taxable_amount ?? 0) : 0,
+        zero_rated_amount: t.tax_type === "ZERO_RATED" ? Number(t.taxable_amount ?? 0) : 0,
+        other_goods_amount: t.tax_type === "VAT" ? Number(t.taxable_amount ?? 0) : 0,
+        input_vat_amount: Number(t.tax_amount ?? 0),
+      });
+    }
+
+    const r = buildSlpDat(
+      {
+        tin: c.tin,
+        registered_name: c.legal_name,
+        trade_name: c.trade_name,
+        address: c.business_address,
+        rdo_code: c.rdo_code,
+      },
+      purchaseEntries,
+      to,
+    );
+    const url = URL.createObjectURL(new Blob([r.content], { type: "text/plain" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${String(c.tin).replace(/\D/g, "").slice(0, 9)}P${to.slice(5, 7)}${to.slice(0, 4)}.DAT`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(
+      `SLP file: ${r.suppliers} supplier(s)` +
+        (r.skipped ? `, ${r.skipped} receipt(s) without supplier TIN left out` : ""),
+    );
   }
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Tax Records"
-        description="Tax recorded automatically when sales post, plus tax your customers withheld."
+        description="Tax recorded automatically when sales and purchases post, plus tax withheld."
         actions={
           <div className="page-actions">
             <Button variant="outline" onClick={() => void exportSalesJournal()}>
@@ -266,6 +415,9 @@ function TaxPage() {
             </Button>
             <Button variant="outline" onClick={() => void exportSlsDat()}>
               <Download className="size-4" /> BIR SLS (.DAT)
+            </Button>
+            <Button variant="outline" onClick={() => void exportSlpDat()}>
+              <Download className="size-4" /> BIR SLP (.DAT)
             </Button>
             {canWrite && (
               <Button onClick={() => setOpen(true)}>
@@ -318,65 +470,74 @@ function TaxPage() {
         <CardHeader>
           <CardTitle className="text-base">Withholding certificates (2307 format)</CardTitle>
         </CardHeader>
-        <CardContent className="overflow-x-auto p-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Period</TableHead>
-                <TableHead>Payer</TableHead>
-                <TableHead>ATC</TableHead>
-                <TableHead className="text-right">Amount</TableHead>
-                <TableHead className="text-right">Withheld</TableHead>
-                <TableHead />
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(certs.data ?? []).map((c) => (
-                <TableRow key={c.id}>
-                  <TableCell className="whitespace-nowrap">
-                    {c.period_from} – {c.period_to}
-                  </TableCell>
-                  <TableCell>
-                    {c.payer_name}
-                    <div className="text-xs text-muted-foreground">{c.payer_tin}</div>
-                  </TableCell>
-                  <TableCell>{c.atc}</TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatCurrency(c.taxable_amount, currency)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatCurrency(c.withholding_amount, currency)}
-                  </TableCell>
-                  <TableCell>
-                    {c.status === "void" && <Badge variant="secondary">Void</Badge>}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-right">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Print"
-                      onClick={() => printCertificate(c, currency)}
-                    >
-                      <Printer className="size-4" />
-                    </Button>
-                    {isAdmin && c.status !== "void" && (
-                      <Button variant="ghost" size="sm" onClick={() => voidCert(c)}>
-                        Void
-                      </Button>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-              {!certs.data?.length && (
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={7} className="text-muted-foreground">
-                    No certificates recorded.
-                  </TableCell>
+                  <TableHead>Period</TableHead>
+                  <TableHead>Payer</TableHead>
+                  <TableHead>ATC</TableHead>
+                  <TableHead className="text-right">Amount</TableHead>
+                  <TableHead className="text-right">Withheld</TableHead>
+                  <TableHead />
+                  <TableHead />
                 </TableRow>
-              )}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {certsPagination.items.map((c) => (
+                  <TableRow key={c.id}>
+                    <TableCell className="whitespace-nowrap">
+                      {c.period_from} – {c.period_to}
+                    </TableCell>
+                    <TableCell>
+                      {c.payer_name}
+                      <div className="text-xs text-muted-foreground">{c.payer_tin}</div>
+                    </TableCell>
+                    <TableCell>{c.atc}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatCurrency(c.taxable_amount, currency)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatCurrency(c.withholding_amount, currency)}
+                    </TableCell>
+                    <TableCell>
+                      {c.status === "void" && <Badge variant="secondary">Void</Badge>}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Print"
+                        onClick={() => void printCertificate(c, currency)}
+                      >
+                        <Printer className="size-4" />
+                      </Button>
+                      {isAdmin && c.status !== "void" && (
+                        <Button variant="ghost" size="sm" onClick={() => voidCert(c)}>
+                          Void
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {!certs.data?.length && (
+                  <TableRow>
+                    <TableCell colSpan={7} className="text-muted-foreground">
+                      No certificates recorded.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+          <TablePagination
+            total={certsPagination.total}
+            page={certsPagination.page}
+            pageSize={certsPagination.pageSize}
+            onPageChange={certsPagination.setPage}
+            onPageSizeChange={certsPagination.setPageSize}
+          />
         </CardContent>
       </Card>
 
@@ -384,49 +545,58 @@ function TaxPage() {
         <CardHeader>
           <CardTitle className="text-base">Tax entries</CardTitle>
         </CardHeader>
-        <CardContent className="overflow-x-auto p-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Date</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Reference</TableHead>
-                <TableHead>Customer / party</TableHead>
-                <TableHead className="text-right">Base</TableHead>
-                <TableHead className="text-right">Tax</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(txns.data ?? []).map((t) => (
-                <TableRow key={t.id}>
-                  <TableCell>{t.txn_date}</TableCell>
-                  <TableCell>
-                    <Badge variant="outline">{titleCase(String(t.tax_type).toLowerCase())}</Badge>
-                  </TableCell>
-                  <TableCell>
-                    {t.reference}
-                    <div className="text-xs text-muted-foreground">
-                      {titleCase(String(t.source_type))}
-                    </div>
-                  </TableCell>
-                  <TableCell>{t.counterparty_name ?? "—"}</TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatCurrency(t.taxable_amount, currency)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatCurrency(t.tax_amount, currency)}
-                  </TableCell>
-                </TableRow>
-              ))}
-              {!txns.data?.length && (
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={6} className="text-muted-foreground">
-                    No tax entries in this period.
-                  </TableCell>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Type</TableHead>
+                  <TableHead>Reference</TableHead>
+                  <TableHead>Customer / party</TableHead>
+                  <TableHead className="text-right">Base</TableHead>
+                  <TableHead className="text-right">Tax</TableHead>
                 </TableRow>
-              )}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {txnsPagination.items.map((t) => (
+                  <TableRow key={t.id}>
+                    <TableCell>{t.txn_date}</TableCell>
+                    <TableCell>
+                      <Badge variant="outline">{titleCase(String(t.tax_type).toLowerCase())}</Badge>
+                    </TableCell>
+                    <TableCell>
+                      {t.reference}
+                      <div className="text-xs text-muted-foreground">
+                        {titleCase(String(t.source_type))}
+                      </div>
+                    </TableCell>
+                    <TableCell>{t.counterparty_name ?? "—"}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatCurrency(t.taxable_amount, currency)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatCurrency(t.tax_amount, currency)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {!txns.data?.length && (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-muted-foreground">
+                      No tax entries in this period.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+          <TablePagination
+            total={txnsPagination.total}
+            page={txnsPagination.page}
+            pageSize={txnsPagination.pageSize}
+            onPageChange={txnsPagination.setPage}
+            onPageSizeChange={txnsPagination.setPageSize}
+          />
         </CardContent>
       </Card>
 

@@ -21,6 +21,8 @@
  *   PAYMONGO_API_BASE                 override for the local simulator used by tests
  */
 
+import { readServerEnv } from "@/lib/env";
+
 const DEFAULT_BASE = "https://api.paymongo.com/v1";
 
 export type PayMongoMode = "test" | "live";
@@ -37,8 +39,7 @@ export type PayMongoConfig = {
 };
 
 function env(name: string): string | null {
-  const v = process.env[name];
-  return v && v.trim() ? v.trim() : null;
+  return readServerEnv(name);
 }
 
 function bucket(prefixTest: string, prefixLive: string, ...names: string[]) {

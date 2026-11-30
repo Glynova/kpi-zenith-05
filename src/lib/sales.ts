@@ -7,7 +7,8 @@ import type { ChosenAddon } from "@/lib/addons";
  * always the authority: `complete_sale()` and `post_sales_return()` are the only
  * paths that touch inventory, so the UI never invents stock or cost maths.
  */
-import { db, type Row } from "@/lib/db";
+import { callRpc, typedDb, type Row } from "@/lib/db";
+import type { Json } from "@/integrations/supabase/types";
 
 export const DOCUMENT_TYPES = ["quote", "sales_order", "pos_sale", "sale", "return"] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
@@ -282,10 +283,15 @@ export type VatBreakdown = {
  */
 export function orderVatBreakdown(
   lines: CartLine[],
-  opts: { taxInclusive?: boolean; orderDiscount?: number; orderDiscountType?: "amount" | "percent" } = {},
+  opts: {
+    taxInclusive?: boolean;
+    orderDiscount?: number;
+    orderDiscountType?: "amount" | "percent";
+  } = {},
 ): VatBreakdown {
   const totals = orderTotals(lines, opts);
-  const scale = totals.subtotal > 0 ? (totals.subtotal - totals.orderDiscount) / totals.subtotal : 1;
+  const scale =
+    totals.subtotal > 0 ? (totals.subtotal - totals.orderDiscount) / totals.subtotal : 1;
   let vatable = 0;
   let exempt = 0;
   let zeroRated = 0;
@@ -301,7 +307,12 @@ export function orderVatBreakdown(
   const e = round2(exempt * scale);
   // Vatable absorbs rounding so the parts always reconcile to the header.
   const v = round2(totals.subtotal - totals.orderDiscount - z - e);
-  return { vatable: vatable > 0 || v > 0.02 ? Math.max(v, 0) : 0, vat: totals.tax, exempt: e, zeroRated: z };
+  return {
+    vatable: vatable > 0 || v > 0.02 ? Math.max(v, 0) : 0,
+    vat: totals.tax,
+    exempt: e,
+    zeroRated: z,
+  };
 }
 
 export function paymentStatusFor(total: number, paid: number, refunded = 0) {
@@ -407,7 +418,7 @@ export function stockLabel(available: number, reorder = 0) {
 /* --------------------------------------------------------------- services */
 
 export async function nextDocNumber(businessId: string, prefix: string) {
-  const { data, error } = await db.rpc("next_doc_number", {
+  const { data, error } = await callRpc("next_doc_number", {
     _business_id: businessId,
     _prefix: prefix,
   });
@@ -567,16 +578,16 @@ export async function createSale(draft: SaleDraft) {
       notes: payment.notes ?? null,
     }));
 
-  const { data: saleId, error } = await db.rpc("create_sale", {
-    header,
-    items: itemPayload,
-    payments: paymentPayload,
+  const { data: saleId, error } = await callRpc("create_sale", {
+    header: header as unknown as Json,
+    items: itemPayload as unknown as Json,
+    payments: paymentPayload as unknown as Json,
   });
   if (error) throw error;
   if (typeof saleId !== "string" || !saleId) {
     throw new Error("The sale was created without returning its id");
   }
-  const { data: sale, error: fetchError } = await db
+  const { data: sale, error: fetchError } = await typedDb
     .from("sales")
     .select("*")
     .eq("id", saleId)
@@ -597,7 +608,7 @@ export async function recordPayment(input: {
   createdBy?: string | null;
 }) {
   if (!(Number(input.amount) > 0)) throw new Error("Payment amount must be greater than zero");
-  const { error } = await db.from("sale_payments").insert({
+  const { error } = await typedDb.from("sale_payments").insert({
     business_id: input.businessId,
     sale_id: input.saleId,
     register_id: input.registerId || null,
@@ -704,45 +715,54 @@ export async function createAndCompletePosSale(input: {
       tendered: payment.tendered ?? null,
     }));
 
-  const { data, error } = await db.rpc("create_complete_pos_sale", {
-    _sale: salePayload,
-    _items: itemPayload,
-    _payments: paymentPayload,
-    _pin: input.pin ?? null,
+  const { data, error } = await callRpc("create_complete_pos_sale", {
+    _sale: salePayload as unknown as Json,
+    _items: itemPayload as unknown as Json,
+    _payments: paymentPayload as unknown as Json,
+    _pin: input.pin ?? undefined,
   });
   if (error) throw error;
   return data as Row;
 }
 
+export class ManagerApprovalRequiredError extends Error {
+  constructor(message = "Manager approval is required to complete this sale") {
+    super(message);
+    this.name = "ManagerApprovalRequiredError";
+  }
+}
+
 /** Posts inventory, COGS, receivables and cash for a sale. Idempotent server-side. */
-export async function completeSale(saleId: string) {
-  const { error } = await db.rpc("complete_sale", { _sale_id: saleId });
+export async function completeSale(saleId: string, opts?: { pin?: string | null }) {
+  if (opts?.pin) {
+    const { data, error: approvalError } = await callRpc("approve_negative_stock_sale", {
+      _sale_id: saleId,
+      _pin: opts.pin,
+    });
+    if (approvalError) throw approvalError;
+    const approval = data as { approved?: boolean; message?: string } | null;
+    if (!approval?.approved)
+      throw new Error(approval?.message ?? "Manager approval was not granted");
+  }
+
+  const { error } = await callRpc("complete_sale", { _sale_id: saleId });
   if (!error) return;
-  if (!error.message.toLowerCase().includes("manager approval required")) throw error;
-
-  const pin = window.prompt("Manager approval is required. Enter an enrolled manager PIN.");
-  if (pin === null) throw error;
-  const { data, error: approvalError } = await db.rpc("approve_negative_stock_sale", {
-    _sale_id: saleId,
-    _pin: pin,
-  });
-  if (approvalError) throw approvalError;
-  if (!data?.approved) throw new Error(data?.message ?? "Manager approval was not granted");
-
-  const { error: retryError } = await db.rpc("complete_sale", { _sale_id: saleId });
-  if (retryError) throw retryError;
+  if (error.message.toLowerCase().includes("manager approval required")) {
+    throw new ManagerApprovalRequiredError(error.message);
+  }
+  throw error;
 }
 
 export async function postSalesReturn(returnId: string) {
-  const { error } = await db.rpc("post_sales_return", { _return_id: returnId });
+  const { error } = await callRpc("post_sales_return", { _return_id: returnId });
   if (error) throw error;
 }
 
 export async function closeRegister(registerId: string, actual: number, reason: string) {
-  const { data, error } = await db.rpc("close_register", {
+  const { data, error } = await callRpc("close_register", {
     _register_id: registerId,
     _actual: actual,
-    _reason: reason || null,
+    _reason: reason || "",
   });
   if (error) throw error;
   return Number(data ?? 0);
@@ -768,12 +788,12 @@ export async function reserveInventory(input: {
       created_by: input.createdBy ?? null,
     }));
   if (!rows.length) return;
-  const { error } = await db.from("inventory_reservations").insert(rows);
+  const { error } = await typedDb.from("inventory_reservations").insert(rows);
   if (error) throw error;
 }
 
 export async function releaseReservation(saleId: string) {
-  const { error } = await db
+  const { error } = await typedDb
     .from("inventory_reservations")
     .update({ status: "released" })
     .eq("sale_id", saleId)
@@ -783,14 +803,14 @@ export async function releaseReservation(saleId: string) {
 
 /** On-hand and reserved quantities for a location (or company-wide). */
 export async function fetchAvailability(businessId: string, locationId?: string | null) {
-  let query = db
+  let query = typedDb
     .from("inventory_balances")
     .select("product_id, variant_id, warehouse_id, quantity, average_cost")
     .eq("business_id", businessId);
   if (locationId) query = query.eq("warehouse_id", locationId);
   const [{ data: balances }, { data: reservations }] = await Promise.all([
     query,
-    db
+    typedDb
       .from("inventory_reservations")
       .select("product_id, variant_id, warehouse_id, quantity")
       .eq("business_id", businessId)
@@ -857,6 +877,6 @@ export async function convertQuoteToOrder(quote: Row, items: Row[], createdBy?: 
     createdBy: createdBy ?? null,
     lines,
   });
-  await db.from("sales").update({ status: "converted" }).eq("id", quote.id);
+  await typedDb.from("sales").update({ status: "converted" }).eq("id", quote.id);
   return order;
 }

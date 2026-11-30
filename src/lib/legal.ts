@@ -1,5 +1,30 @@
+import { readPublicConfig } from "@/lib/env";
+
 /** Current published versions of the legal documents. Bump when content changes materially. */
 export const TERMS_VERSION = "1.0";
 export const TERMS_EFFECTIVE = "October 18, 2026";
 export const PRIVACY_VERSION = "1.0";
 export const PRIVACY_EFFECTIVE = "October 18, 2026";
+
+/** Public legal operator details configurable via VITE_PUBLIC_LEGAL_* env variables. */
+export const LEGAL_ENTITY_NAME = readPublicConfig(
+  import.meta.env.VITE_PUBLIC_LEGAL_ENTITY_NAME,
+  "Daraven",
+);
+
+export const LEGAL_PARENT_ENTITY = readPublicConfig(
+  import.meta.env.VITE_PUBLIC_LEGAL_PARENT_ENTITY,
+  "Glynova Website Application Services",
+);
+
+export const LEGAL_ADDRESS = readPublicConfig(
+  import.meta.env.VITE_PUBLIC_LEGAL_ADDRESS,
+  "Km.6 Orchids Street Buhangin Davao City, Philippines 8000",
+);
+
+export const LEGAL_VENUE = readPublicConfig(import.meta.env.VITE_PUBLIC_LEGAL_VENUE, "Davao City");
+
+export const SUPPORT_EMAIL = readPublicConfig(
+  import.meta.env.VITE_PUBLIC_SUPPORT_EMAIL,
+  "support@daraven.com",
+);

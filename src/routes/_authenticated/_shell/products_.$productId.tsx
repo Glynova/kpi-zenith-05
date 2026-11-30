@@ -7,7 +7,9 @@ import { db, type Row } from "@/lib/db";
 import { useBusiness } from "@/lib/business-context";
 import { formatCurrency, formatDate, formatNumber, titleCase } from "@/lib/format";
 import { STATUS_LABEL, availableQuantity, movementSign, stockStatus } from "@/lib/inventory";
+import { fetchAllQueryRows, usePagination } from "@/lib/pagination";
 import { PageHeader } from "@/components/page-header";
+import { TablePagination } from "@/components/table-pagination";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -44,20 +46,24 @@ function ProductDetail() {
       ] = await Promise.all([
         db.from("products").select("*").eq("id", productId).maybeSingle(),
         db.from("inventory_balances").select("*").eq("product_id", productId),
-        db
-          .from("inventory_movements")
-          .select("*")
-          .eq("product_id", productId)
-          .order("created_at", { ascending: false })
-          .limit(100),
+        fetchAllQueryRows<Row>((from, to) =>
+          db
+            .from("inventory_movements")
+            .select("*")
+            .eq("product_id", productId)
+            .order("created_at", { ascending: false })
+            .range(from, to),
+        ),
         db.from("product_variants").select("*").eq("product_id", productId),
         db.from("supplier_products").select("*").eq("product_id", productId),
-        db
-          .from("cost_history")
-          .select("*")
-          .eq("product_id", productId)
-          .order("created_at", { ascending: false })
-          .limit(50),
+        fetchAllQueryRows<Row>((from, to) =>
+          db
+            .from("cost_history")
+            .select("*")
+            .eq("product_id", productId)
+            .order("created_at", { ascending: false })
+            .range(from, to),
+        ),
         db.from("bill_of_materials").select("*").eq("product_id", productId),
         db.from("bom_items").select("*").eq("business_id", businessId),
         db.from("warehouses").select("id, name").eq("business_id", businessId),
@@ -66,10 +72,10 @@ function ProductDetail() {
       return {
         product: (product.data ?? null) as Row | null,
         balances: (balances.data ?? []) as Row[],
-        movements: (movements.data ?? []) as Row[],
+        movements,
         variants: (variants.data ?? []) as Row[],
         suppliers: (suppliers.data ?? []) as Row[],
-        costs: (costs.data ?? []) as Row[],
+        costs,
         boms: (boms.data ?? []) as Row[],
         bomItems: (bomItems.data ?? []) as Row[],
         warehouses: (warehouses.data ?? []) as Row[],
@@ -97,6 +103,18 @@ function ProductDetail() {
     () => Object.fromEntries((data?.warehouses ?? []).map((w) => [w.id, w.name])),
     [data],
   );
+  const bom = data?.boms?.[0];
+  const components = useMemo(
+    () => (data?.bomItems ?? []).filter((i) => i.bom_id === bom?.id),
+    [data?.bomItems, bom?.id],
+  );
+  const balancesPagination = usePagination(data?.balances ?? []);
+  const variantsPagination = usePagination(data?.variants ?? []);
+  const suppliersPagination = usePagination(data?.suppliers ?? []);
+  const costsPagination = usePagination(data?.costs ?? []);
+  const movementsPagination = usePagination(data?.movements ?? []);
+  const bomPagination = usePagination(components);
+  const batchesPagination = usePagination(data?.batches ?? []);
 
   if (isLoading) {
     return (
@@ -144,9 +162,6 @@ function ProductDetail() {
     { value: "bom", label: "BOM", show: feature("enable_bom") },
     { value: "batches", label: "Batches", show: feature("track_batch") || feature("track_expiry") },
   ].filter((t) => t.show);
-
-  const bom = data?.boms?.[0];
-  const components = (data?.bomItems ?? []).filter((i) => i.bom_id === bom?.id);
 
   return (
     <div className="space-y-6">
@@ -263,62 +278,71 @@ function ProductDetail() {
           )}
         </TabsContent>
 
-        <TabsContent value="inventory" className="surface-panel mt-4 overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Location</TableHead>
-                <TableHead className="text-right">On hand</TableHead>
-                <TableHead className="text-right">Reserved</TableHead>
-                <TableHead className="text-right">Available</TableHead>
-                <TableHead className="text-right">Average cost</TableHead>
-                <TableHead className="text-right">Value</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(data?.balances ?? []).map((b) => (
-                <TableRow key={b.id}>
-                  <TableCell>{warehouseMap[b.warehouse_id] ?? "Unassigned"}</TableCell>
-                  <TableCell className="text-right">
-                    <span
-                      className={
-                        Number(b.quantity ?? 0) < 0 ? "font-semibold text-destructive" : ""
-                      }
-                    >
-                      {formatNumber(Number(b.quantity ?? 0), 2)}
-                    </span>
-                    {Number(b.quantity ?? 0) < 0 && (
-                      <Badge variant="destructive" className="ml-2">
-                        Negative
-                      </Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {formatNumber(Number(b.reserved_quantity ?? 0), 2)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {formatNumber(availableQuantity(b.quantity, b.reserved_quantity), 2)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {formatCurrency(Number(b.average_cost ?? 0), currency)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {formatCurrency(
-                      Number(b.quantity ?? 0) * Number(b.average_cost ?? 0),
-                      currency,
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-              {!data?.balances.length && (
+        <TabsContent value="inventory" className="surface-panel mt-4">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={6} className="text-muted-foreground">
-                    No location balances yet.
-                  </TableCell>
+                  <TableHead>Location</TableHead>
+                  <TableHead className="text-right">On hand</TableHead>
+                  <TableHead className="text-right">Reserved</TableHead>
+                  <TableHead className="text-right">Available</TableHead>
+                  <TableHead className="text-right">Average cost</TableHead>
+                  <TableHead className="text-right">Value</TableHead>
                 </TableRow>
-              )}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {balancesPagination.items.map((b) => (
+                  <TableRow key={b.id}>
+                    <TableCell>{warehouseMap[b.warehouse_id] ?? "Unassigned"}</TableCell>
+                    <TableCell className="text-right">
+                      <span
+                        className={
+                          Number(b.quantity ?? 0) < 0 ? "font-semibold text-destructive" : ""
+                        }
+                      >
+                        {formatNumber(Number(b.quantity ?? 0), 2)}
+                      </span>
+                      {Number(b.quantity ?? 0) < 0 && (
+                        <Badge variant="destructive" className="ml-2">
+                          Negative
+                        </Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {formatNumber(Number(b.reserved_quantity ?? 0), 2)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {formatNumber(availableQuantity(b.quantity, b.reserved_quantity), 2)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {formatCurrency(Number(b.average_cost ?? 0), currency)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {formatCurrency(
+                        Number(b.quantity ?? 0) * Number(b.average_cost ?? 0),
+                        currency,
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {!data?.balances.length && (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-muted-foreground">
+                      No location balances yet.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+          <TablePagination
+            total={balancesPagination.total}
+            page={balancesPagination.page}
+            pageSize={balancesPagination.pageSize}
+            onPageChange={balancesPagination.setPage}
+            onPageSizeChange={balancesPagination.setPageSize}
+          />
         </TabsContent>
 
         <TabsContent value="pricing" className="surface-panel mt-4 p-4">
@@ -344,257 +368,315 @@ function ProductDetail() {
           </dl>
         </TabsContent>
 
-        <TabsContent value="variants" className="surface-panel mt-4 overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Variant</TableHead>
-                <TableHead>SKU</TableHead>
-                <TableHead className="text-right">Cost</TableHead>
-                <TableHead className="text-right">Price</TableHead>
-                <TableHead className="text-right">Stock</TableHead>
-                <TableHead>Status</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(data?.variants ?? []).map((v) => (
-                <TableRow key={v.id}>
-                  <TableCell>{v.name}</TableCell>
-                  <TableCell className="text-muted-foreground">{v.sku ?? "—"}</TableCell>
-                  <TableCell className="text-right">
-                    {formatCurrency(Number(v.cost_price ?? 0), currency)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {formatCurrency(Number(v.selling_price ?? 0), currency)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {formatNumber(Number(v.stock ?? 0), 2)}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">{titleCase(String(v.status ?? ""))}</Badge>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {!data?.variants.length && (
-                <TableRow>
-                  <TableCell colSpan={6} className="text-muted-foreground">
-                    No variants for this product.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </TabsContent>
-
-        <TabsContent value="suppliers" className="surface-panel mt-4 overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Supplier</TableHead>
-                <TableHead>Supplier SKU</TableHead>
-                <TableHead className="text-right">Unit cost</TableHead>
-                <TableHead className="text-right">Lead time</TableHead>
-                <TableHead>Preferred</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(data?.suppliers ?? []).map((s) => (
-                <TableRow key={s.id}>
-                  <TableCell>{names?.suppliers?.[s.supplier_id] ?? "—"}</TableCell>
-                  <TableCell className="text-muted-foreground">{s.supplier_sku ?? "—"}</TableCell>
-                  <TableCell className="text-right">
-                    {formatCurrency(Number(s.unit_cost ?? 0), currency)}
-                  </TableCell>
-                  <TableCell className="text-right">{s.lead_time_days ?? 0} days</TableCell>
-                  <TableCell>
-                    <Badge variant={s.is_preferred ? "default" : "secondary"}>
-                      {s.is_preferred ? "Yes" : "No"}
-                    </Badge>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {!data?.suppliers.length && (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-muted-foreground">
-                    {names?.suppliers?.[product.supplier_id]
-                      ? `Default supplier: ${names.suppliers[product.supplier_id]}`
-                      : "No supplier links yet."}
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </TabsContent>
-
-        <TabsContent value="costs" className="surface-panel mt-4 overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Date</TableHead>
-                <TableHead className="text-right">Old cost</TableHead>
-                <TableHead className="text-right">New cost</TableHead>
-                <TableHead>Method</TableHead>
-                <TableHead>Source</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(data?.costs ?? []).map((c) => (
-                <TableRow key={c.id}>
-                  <TableCell className="whitespace-nowrap">{formatDate(c.created_at)}</TableCell>
-                  <TableCell className="text-right">
-                    {formatCurrency(Number(c.old_cost ?? 0), currency)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {formatCurrency(Number(c.new_cost ?? 0), currency)}
-                  </TableCell>
-                  <TableCell>{titleCase(String(c.method ?? ""))}</TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {titleCase(String(c.reason ?? ""))}
-                  </TableCell>
-                </TableRow>
-              ))}
-              {!data?.costs.length && (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-muted-foreground">
-                    No cost changes recorded yet.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </TabsContent>
-
-        <TabsContent value="movements" className="surface-panel mt-4 overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Date</TableHead>
-                <TableHead>Movement</TableHead>
-                <TableHead>Location</TableHead>
-                <TableHead className="text-right">Quantity</TableHead>
-                <TableHead className="text-right">Unit cost</TableHead>
-                <TableHead>Reference</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(data?.movements ?? []).map((m) => {
-                const sign = movementSign(m.type);
-                return (
-                  <TableRow key={m.id}>
-                    <TableCell className="whitespace-nowrap">{formatDate(m.created_at)}</TableCell>
-                    <TableCell>
-                      <Badge variant={sign < 0 ? "destructive" : "secondary"}>
-                        {titleCase(m.type)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{warehouseMap[m.warehouse_id] ?? "—"}</TableCell>
-                    <TableCell className="text-right font-medium">
-                      {sign < 0 ? "−" : "+"}
-                      {formatNumber(Number(m.base_quantity ?? m.quantity ?? 0), 2)}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {formatCurrency(Number(m.unit_cost ?? 0), currency)}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {m.reference ?? m.reason ?? "—"}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-              {!data?.movements.length && (
-                <TableRow>
-                  <TableCell colSpan={6} className="text-muted-foreground">
-                    No movements recorded yet.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </TabsContent>
-
-        <TabsContent value="bom" className="surface-panel mt-4 overflow-x-auto">
-          {bom ? (
+        <TabsContent value="variants" className="surface-panel mt-4">
+          <div className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Component</TableHead>
-                  <TableHead className="text-right">Quantity</TableHead>
-                  <TableHead>Unit</TableHead>
-                  <TableHead className="text-right">Waste %</TableHead>
+                  <TableHead>Variant</TableHead>
+                  <TableHead>SKU</TableHead>
+                  <TableHead className="text-right">Cost</TableHead>
+                  <TableHead className="text-right">Price</TableHead>
+                  <TableHead className="text-right">Stock</TableHead>
+                  <TableHead>Status</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {components.map((c) => (
-                  <TableRow key={c.id}>
-                    <TableCell>{names?.products?.[c.component_product_id] ?? "—"}</TableCell>
+                {variantsPagination.items.map((v) => (
+                  <TableRow key={v.id}>
+                    <TableCell>{v.name}</TableCell>
+                    <TableCell className="text-muted-foreground">{v.sku ?? "—"}</TableCell>
                     <TableCell className="text-right">
-                      {formatNumber(Number(c.quantity ?? 0), 3)}
+                      {formatCurrency(Number(v.cost_price ?? 0), currency)}
                     </TableCell>
-                    <TableCell>{c.unit ?? "—"}</TableCell>
                     <TableCell className="text-right">
-                      {formatNumber(Number(c.waste_percent ?? 0), 2)}
+                      {formatCurrency(Number(v.selling_price ?? 0), currency)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {formatNumber(Number(v.stock ?? 0), 2)}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="secondary">{titleCase(String(v.status ?? ""))}</Badge>
                     </TableCell>
                   </TableRow>
                 ))}
+                {!data?.variants.length && (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-muted-foreground">
+                      No variants for this product.
+                    </TableCell>
+                  </TableRow>
+                )}
               </TableBody>
             </Table>
+          </div>
+          <TablePagination
+            total={variantsPagination.total}
+            page={variantsPagination.page}
+            pageSize={variantsPagination.pageSize}
+            onPageChange={variantsPagination.setPage}
+            onPageSizeChange={variantsPagination.setPageSize}
+          />
+        </TabsContent>
+
+        <TabsContent value="suppliers" className="surface-panel mt-4">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Supplier</TableHead>
+                  <TableHead>Supplier SKU</TableHead>
+                  <TableHead className="text-right">Unit cost</TableHead>
+                  <TableHead className="text-right">Lead time</TableHead>
+                  <TableHead>Preferred</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {suppliersPagination.items.map((s) => (
+                  <TableRow key={s.id}>
+                    <TableCell>{names?.suppliers?.[s.supplier_id] ?? "—"}</TableCell>
+                    <TableCell className="text-muted-foreground">{s.supplier_sku ?? "—"}</TableCell>
+                    <TableCell className="text-right">
+                      {formatCurrency(Number(s.unit_cost ?? 0), currency)}
+                    </TableCell>
+                    <TableCell className="text-right">{s.lead_time_days ?? 0} days</TableCell>
+                    <TableCell>
+                      <Badge variant={s.is_preferred ? "default" : "secondary"}>
+                        {s.is_preferred ? "Yes" : "No"}
+                      </Badge>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {!data?.suppliers.length && (
+                  <TableRow>
+                    <TableCell colSpan={5} className="text-muted-foreground">
+                      {names?.suppliers?.[product.supplier_id]
+                        ? `Default supplier: ${names.suppliers[product.supplier_id]}`
+                        : "No supplier links yet."}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+          <TablePagination
+            total={suppliersPagination.total}
+            page={suppliersPagination.page}
+            pageSize={suppliersPagination.pageSize}
+            onPageChange={suppliersPagination.setPage}
+            onPageSizeChange={suppliersPagination.setPageSize}
+          />
+        </TabsContent>
+
+        <TabsContent value="costs" className="surface-panel mt-4">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead>
+                  <TableHead className="text-right">Old cost</TableHead>
+                  <TableHead className="text-right">New cost</TableHead>
+                  <TableHead>Method</TableHead>
+                  <TableHead>Source</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {costsPagination.items.map((c) => (
+                  <TableRow key={c.id}>
+                    <TableCell className="whitespace-nowrap">{formatDate(c.created_at)}</TableCell>
+                    <TableCell className="text-right">
+                      {formatCurrency(Number(c.old_cost ?? 0), currency)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {formatCurrency(Number(c.new_cost ?? 0), currency)}
+                    </TableCell>
+                    <TableCell>{titleCase(String(c.method ?? ""))}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {titleCase(String(c.reason ?? ""))}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {!data?.costs.length && (
+                  <TableRow>
+                    <TableCell colSpan={5} className="text-muted-foreground">
+                      No cost changes recorded yet.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+          <TablePagination
+            total={costsPagination.total}
+            page={costsPagination.page}
+            pageSize={costsPagination.pageSize}
+            onPageChange={costsPagination.setPage}
+            onPageSizeChange={costsPagination.setPageSize}
+          />
+        </TabsContent>
+
+        <TabsContent value="movements" className="surface-panel mt-4">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Movement</TableHead>
+                  <TableHead>Location</TableHead>
+                  <TableHead className="text-right">Quantity</TableHead>
+                  <TableHead className="text-right">Unit cost</TableHead>
+                  <TableHead>Reference</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {movementsPagination.items.map((m) => {
+                  const sign = movementSign(m.type);
+                  return (
+                    <TableRow key={m.id}>
+                      <TableCell className="whitespace-nowrap">
+                        {formatDate(m.created_at)}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={sign < 0 ? "destructive" : "secondary"}>
+                          {titleCase(m.type)}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>{warehouseMap[m.warehouse_id] ?? "—"}</TableCell>
+                      <TableCell className="text-right font-medium">
+                        {sign < 0 ? "−" : "+"}
+                        {formatNumber(Number(m.base_quantity ?? m.quantity ?? 0), 2)}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {formatCurrency(Number(m.unit_cost ?? 0), currency)}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {m.reference ?? m.reason ?? "—"}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+                {!data?.movements.length && (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-muted-foreground">
+                      No movements recorded yet.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+          <TablePagination
+            total={movementsPagination.total}
+            page={movementsPagination.page}
+            pageSize={movementsPagination.pageSize}
+            onPageChange={movementsPagination.setPage}
+            onPageSizeChange={movementsPagination.setPageSize}
+          />
+        </TabsContent>
+
+        <TabsContent value="bom" className="surface-panel mt-4">
+          {bom ? (
+            <>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Component</TableHead>
+                      <TableHead className="text-right">Quantity</TableHead>
+                      <TableHead>Unit</TableHead>
+                      <TableHead className="text-right">Waste %</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {bomPagination.items.map((c) => (
+                      <TableRow key={c.id}>
+                        <TableCell>{names?.products?.[c.component_product_id] ?? "—"}</TableCell>
+                        <TableCell className="text-right">
+                          {formatNumber(Number(c.quantity ?? 0), 3)}
+                        </TableCell>
+                        <TableCell>{c.unit ?? "—"}</TableCell>
+                        <TableCell className="text-right">
+                          {formatNumber(Number(c.waste_percent ?? 0), 2)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+              <TablePagination
+                total={bomPagination.total}
+                page={bomPagination.page}
+                pageSize={bomPagination.pageSize}
+                onPageChange={bomPagination.setPage}
+                onPageSizeChange={bomPagination.setPageSize}
+              />
+            </>
           ) : (
             <p className="p-4 text-sm text-muted-foreground">No recipe defined for this product.</p>
           )}
         </TabsContent>
 
-        <TabsContent value="batches" className="surface-panel mt-4 overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Batch</TableHead>
-                <TableHead>Expiry</TableHead>
-                <TableHead className="text-right">Remaining</TableHead>
-                <TableHead className="text-right">Unit cost</TableHead>
-                <TableHead>Status</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(data?.batches ?? []).map((b) => {
-                const days = b.expiry_date
-                  ? Math.ceil((new Date(b.expiry_date).getTime() - Date.now()) / 86400000)
-                  : null;
-                const alert = Number(settings.expiry_alert_days ?? 30);
-                const label =
-                  days === null
-                    ? "Valid"
-                    : days < 0
-                      ? "Expired"
-                      : days <= alert
-                        ? "Expiring soon"
-                        : "Valid";
-                return (
-                  <TableRow key={b.id}>
-                    <TableCell>{b.batch_number}</TableCell>
-                    <TableCell>{b.expiry_date ? formatDate(b.expiry_date) : "—"}</TableCell>
-                    <TableCell className="text-right">
-                      {formatNumber(Number(b.remaining_quantity ?? 0), 2)}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {formatCurrency(Number(b.unit_cost ?? 0), currency)}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={label === "Expired" ? "destructive" : "secondary"}>
-                        {label}
-                      </Badge>
+        <TabsContent value="batches" className="surface-panel mt-4">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Batch</TableHead>
+                  <TableHead>Expiry</TableHead>
+                  <TableHead className="text-right">Remaining</TableHead>
+                  <TableHead className="text-right">Unit cost</TableHead>
+                  <TableHead>Status</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {batchesPagination.items.map((b) => {
+                  const days = b.expiry_date
+                    ? Math.ceil((new Date(b.expiry_date).getTime() - Date.now()) / 86400000)
+                    : null;
+                  const alert = Number(settings.expiry_alert_days ?? 30);
+                  const label =
+                    days === null
+                      ? "Valid"
+                      : days < 0
+                        ? "Expired"
+                        : days <= alert
+                          ? "Expiring soon"
+                          : "Valid";
+                  return (
+                    <TableRow key={b.id}>
+                      <TableCell>{b.batch_number}</TableCell>
+                      <TableCell>{b.expiry_date ? formatDate(b.expiry_date) : "—"}</TableCell>
+                      <TableCell className="text-right">
+                        {formatNumber(Number(b.remaining_quantity ?? 0), 2)}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {formatCurrency(Number(b.unit_cost ?? 0), currency)}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={label === "Expired" ? "destructive" : "secondary"}>
+                          {label}
+                        </Badge>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+                {!data?.batches.length && (
+                  <TableRow>
+                    <TableCell colSpan={5} className="text-muted-foreground">
+                      No batches recorded.
                     </TableCell>
                   </TableRow>
-                );
-              })}
-              {!data?.batches.length && (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-muted-foreground">
-                    No batches recorded.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+          <TablePagination
+            total={batchesPagination.total}
+            page={batchesPagination.page}
+            pageSize={batchesPagination.pageSize}
+            onPageChange={batchesPagination.setPage}
+            onPageSizeChange={batchesPagination.setPageSize}
+          />
         </TabsContent>
       </Tabs>
     </div>

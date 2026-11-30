@@ -9,9 +9,11 @@ import { db, type Row } from "@/lib/db";
 import { logDocumentEvent } from "@/lib/audit";
 import { useBusiness } from "@/lib/business-context";
 import { formatCurrency, formatDate, formatNumber, titleCase } from "@/lib/format";
+import { fetchAllQueryRows, usePagination } from "@/lib/pagination";
 import { PageHeader, EmptyState } from "@/components/page-header";
 import type { IllustrationKind } from "@/components/empty-illustration";
 import { ImageThumb, ImageUpload } from "@/components/image-upload";
+import { TablePagination } from "@/components/table-pagination";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -192,16 +194,15 @@ export function ResourcePage({
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ["resource", table, businessId],
     enabled: !!businessId,
-    queryFn: async () => {
-      const { data, error } = await db
-        .from(table)
-        .select("*")
-        .eq("business_id", businessId)
-        .order(orderBy, { ascending: false })
-        .limit(500);
-      if (error) throw error;
-      return (data ?? []) as Row[];
-    },
+    queryFn: () =>
+      fetchAllQueryRows<Row>((from, to) =>
+        db
+          .from(table)
+          .select("*")
+          .eq("business_id", businessId)
+          .order(orderBy, { ascending: false })
+          .range(from, to),
+      ),
   });
 
   const relationTables = useMemo(
@@ -215,8 +216,9 @@ export function ResourcePage({
     queryFn: async () => {
       const out: Record<string, Row[]> = {};
       for (const rel of relationTables) {
-        const { data } = await db.from(rel).select("*").eq("business_id", businessId).limit(500);
-        out[rel] = data ?? [];
+        out[rel] = await fetchAllQueryRows<Row>((from, to) =>
+          db.from(rel).select("*").eq("business_id", businessId).range(from, to),
+        );
       }
       return out;
     },
@@ -275,6 +277,8 @@ export function ResourcePage({
       ),
     );
   }, [data, search, searchKeys]);
+
+  const pagination = usePagination(rows);
 
   function openCreate() {
     const defaults: Row = {};
@@ -568,7 +572,10 @@ export function ResourcePage({
           <Input
             id={`${table}-search`}
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              pagination.resetPage();
+            }}
             placeholder="Search records..."
             className="pl-9"
           />
@@ -628,63 +635,72 @@ export function ResourcePage({
           }
         />
       ) : (
-        <div className="surface-panel table-scroller shadow-elevate-1">
-          <Table className="sticky-head">
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                {columns.map((c) => (
-                  <TableHead key={c.key} className={cellAlign(c)}>
-                    {c.label}
-                  </TableHead>
-                ))}
-                {(editable || rowActions) && (
-                  <TableHead className="w-24 text-right">Actions</TableHead>
-                )}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((row) => (
-                <TableRow key={row.id}>
+        <div className="surface-panel shadow-elevate-1">
+          <div className="table-scroller">
+            <Table className="sticky-head">
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
                   {columns.map((c) => (
-                    <TableCell key={c.key} className={`whitespace-nowrap ${cellAlign(c) ?? ""}`}>
-                      {renderCell(row, c)}
-                    </TableCell>
+                    <TableHead key={c.key} className={cellAlign(c)}>
+                      {c.label}
+                    </TableHead>
                   ))}
                   {(editable || rowActions) && (
-                    <TableCell className="whitespace-nowrap text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        {rowActions?.(row)}
-                        {editable && (
-                          <>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              aria-label={`Edit ${singularTitle.toLowerCase()}`}
-                              className="size-9"
-                              onClick={() => openEdit(row)}
-                            >
-                              <Pencil className="size-4" />
-                            </Button>
-                            {deletable && (
+                    <TableHead className="w-24 text-right">Actions</TableHead>
+                  )}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {pagination.items.map((row) => (
+                  <TableRow key={row.id}>
+                    {columns.map((c) => (
+                      <TableCell key={c.key} className={`whitespace-nowrap ${cellAlign(c) ?? ""}`}>
+                        {renderCell(row, c)}
+                      </TableCell>
+                    ))}
+                    {(editable || rowActions) && (
+                      <TableCell className="whitespace-nowrap text-right">
+                        <div className="flex items-center justify-end gap-1">
+                          {rowActions?.(row)}
+                          {editable && (
+                            <>
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                aria-label={`Delete ${singularTitle.toLowerCase()}`}
+                                aria-label={`Edit ${singularTitle.toLowerCase()}`}
                                 className="size-9"
-                                onClick={() => setDeleteRow(row)}
+                                onClick={() => openEdit(row)}
                               >
-                                <Trash2 className="size-4 text-destructive" />
+                                <Pencil className="size-4" />
                               </Button>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    </TableCell>
-                  )}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                              {deletable && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`Delete ${singularTitle.toLowerCase()}`}
+                                  className="size-9"
+                                  onClick={() => setDeleteRow(row)}
+                                >
+                                  <Trash2 className="size-4 text-destructive" />
+                                </Button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </TableCell>
+                    )}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <TablePagination
+            total={pagination.total}
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+          />
         </div>
       )}
 

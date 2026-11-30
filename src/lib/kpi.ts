@@ -597,8 +597,7 @@ export function healthScoreFromRecords(input: {
   const currentEnd = input.range?.toDate ?? asOfDay;
   const previousStart =
     input.range?.previousFromDate ?? daysAgo(BUSINESS_HEALTH_CONFIG.periods.growthDays * 2);
-  const previousEnd =
-    input.range?.previousToDate ?? addCalendarDays(currentStart, -1);
+  const previousEnd = input.range?.previousToDate ?? addCalendarDays(currentStart, -1);
   const cashStart = daysAgo(cashWindowDays);
   const inventoryStart = daysAgo(BUSINESS_HEALTH_CONFIG.periods.inventorySalesDays);
   const postedSales = input.sales.filter(isPostedSale);
@@ -626,7 +625,8 @@ export function healthScoreFromRecords(input: {
   const cashWindowSales = (input.cashFlowSales ?? postedSales)
     .filter(isPostedSale)
     .filter(
-    (sale) => String(sale.sale_date ?? "") >= cashStart && String(sale.sale_date ?? "") <= asOfDay,
+      (sale) =>
+        String(sale.sale_date ?? "") >= cashStart && String(sale.sale_date ?? "") <= asOfDay,
     );
   const cashWindowRevenue = salesMetrics(cashWindowSales).revenue;
   const excludedCashPatterns = BUSINESS_HEALTH_CONFIG.cashFlow.excludedCashPatterns;

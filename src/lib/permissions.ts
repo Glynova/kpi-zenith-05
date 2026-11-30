@@ -29,6 +29,8 @@ export const ROUTE_SECTION: Record<string, Section> = {
   "/locations": "catalog",
   "/inventory/master-data": "catalog",
   "/inventory": "operations",
+  "/restock": "operations",
+  "/wastage": "operations",
   "/stock-counts": "operations",
   "/transfers": "operations",
   "/purchase-orders": "operations",
@@ -51,6 +53,7 @@ export const ROUTE_SECTION: Record<string, Section> = {
   "/audit-logs": "system",
   "/settings": "system",
   "/billing": "system",
+  "/upgrade": "system",
   "/platform-billing": "system",
 };
 
@@ -79,17 +82,33 @@ const ROUTE_ROLE_LOCK: Record<string, AppRole[]> = {
   "/audit-logs": ["owner", "admin", "auditor"],
   // Subscription and payment details stay with the business owners/admins.
   "/billing": ["owner", "admin"],
+  "/upgrade": ["owner", "admin"],
   "/platform-billing": ["owner", "admin"],
 };
 
+function normalizePath(url: string): string {
+  const clean = url.split("?")[0]?.split("#")[0] ?? url;
+  if (clean.length > 1 && clean.endsWith("/")) return clean.slice(0, -1);
+  return clean;
+}
+
+function matchLongestRoute<T>(map: Record<string, T>, path: string): string | undefined {
+  if (Object.prototype.hasOwnProperty.call(map, path)) return path;
+  return Object.keys(map)
+    .filter((route) => path.startsWith(`${route}/`))
+    .sort((a, b) => b.length - a.length)[0];
+}
+
 export function canAccessRoute(role: AppRole | null, url: string): boolean {
   if (!role) return false;
-  const lock = ROUTE_ROLE_LOCK[url];
-  if (lock && !lock.includes(role)) return false;
-  if (ROLE_EXTRA_ROUTES[role]?.includes(url)) return true;
-  const section = ROUTE_SECTION[url];
-  if (!section) return true;
-  return ROLE_SECTIONS[role].includes(section);
+  const path = normalizePath(url);
+  const lockKey = matchLongestRoute(ROUTE_ROLE_LOCK, path);
+  if (lockKey && !ROUTE_ROLE_LOCK[lockKey].includes(role)) return false;
+  const extraRoutes = ROLE_EXTRA_ROUTES[role];
+  if (extraRoutes?.some((route) => path === route || path.startsWith(`${route}/`))) return true;
+  const sectionKey = matchLongestRoute(ROUTE_SECTION, path);
+  if (!sectionKey) return false;
+  return ROLE_SECTIONS[role].includes(ROUTE_SECTION[sectionKey]);
 }
 
 export function canApprovePurchaseOrders(role: AppRole | null): boolean {

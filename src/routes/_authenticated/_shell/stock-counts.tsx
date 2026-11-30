@@ -9,7 +9,9 @@ import { db, type Row } from "@/lib/db";
 import { useBusiness } from "@/lib/business-context";
 import { formatDate, formatNumber } from "@/lib/format";
 import { normalizeUnit, toStockUnit, unitsFor, type UnitConversionRule } from "@/lib/units";
+import { fetchAllQueryRows, usePagination } from "@/lib/pagination";
 import { PageHeader, EmptyState } from "@/components/page-header";
+import { TablePagination } from "@/components/table-pagination";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -77,12 +79,14 @@ function StockCounts() {
     enabled: !!businessId,
     queryFn: async () => {
       const [counts, items, products, warehouses, balances, conversions] = await Promise.all([
-        db
-          .from("stock_counts")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .limit(100),
+        fetchAllQueryRows<Row>((from, to) =>
+          db
+            .from("stock_counts")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .range(from, to),
+        ),
         db.from("stock_count_items").select("*").eq("business_id", businessId),
         db
           .from("products")
@@ -92,10 +96,9 @@ function StockCounts() {
         db.from("inventory_balances").select("*").eq("business_id", businessId),
         db.from("unit_conversions").select("*").eq("business_id", businessId),
       ]);
-      if (counts.error) throw counts.error;
       if (conversions.error) throw conversions.error;
       return {
-        counts: (counts.data ?? []) as Row[],
+        counts,
         items: (items.data ?? []) as Row[],
         products: (products.data ?? []) as Row[],
         warehouses: (warehouses.data ?? []) as Row[],
@@ -104,6 +107,8 @@ function StockCounts() {
       };
     },
   });
+
+  const pagination = usePagination(data?.counts ?? []);
 
   const warehouseMap = useMemo(
     () => Object.fromEntries((data?.warehouses ?? []).map((w) => [w.id, w])),
@@ -294,46 +299,57 @@ function StockCounts() {
           action={canWrite ? <Button onClick={startCount}>Start stock count</Button> : undefined}
         />
       ) : (
-        <div className="surface-panel overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Date</TableHead>
-                <TableHead>Reference</TableHead>
-                <TableHead>Location</TableHead>
-                <TableHead className="text-right">Lines</TableHead>
-                <TableHead className="text-right">Net variance</TableHead>
-                <TableHead>Status</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(data?.counts ?? []).map((c) => {
-                const items = (data?.items ?? []).filter((i) => i.stock_count_id === c.id);
-                const variance = items.reduce(
-                  (a, i) =>
-                    a + (Number(i.counted_quantity ?? 0) - Number(i.expected_quantity ?? 0)),
-                  0,
-                );
-                return (
-                  <TableRow key={c.id}>
-                    <TableCell className="whitespace-nowrap">{formatDate(c.created_at)}</TableCell>
-                    <TableCell className="whitespace-nowrap">{c.reference ?? "—"}</TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {warehouseMap[c.warehouse_id]?.name ?? "All locations"}
-                    </TableCell>
-                    <TableCell className="text-right">{items.length}</TableCell>
-                    <TableCell className="text-right font-medium">
-                      {variance > 0 ? "+" : ""}
-                      {formatNumber(variance, 2)}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="secondary">{c.status}</Badge>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+        <div className="surface-panel">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Reference</TableHead>
+                  <TableHead>Location</TableHead>
+                  <TableHead className="text-right">Lines</TableHead>
+                  <TableHead className="text-right">Net variance</TableHead>
+                  <TableHead>Status</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {pagination.items.map((c) => {
+                  const items = (data?.items ?? []).filter((i) => i.stock_count_id === c.id);
+                  const variance = items.reduce(
+                    (a, i) =>
+                      a + (Number(i.counted_quantity ?? 0) - Number(i.expected_quantity ?? 0)),
+                    0,
+                  );
+                  return (
+                    <TableRow key={c.id}>
+                      <TableCell className="whitespace-nowrap">
+                        {formatDate(c.created_at)}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">{c.reference ?? "—"}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {warehouseMap[c.warehouse_id]?.name ?? "All locations"}
+                      </TableCell>
+                      <TableCell className="text-right">{items.length}</TableCell>
+                      <TableCell className="text-right font-medium">
+                        {variance > 0 ? "+" : ""}
+                        {formatNumber(variance, 2)}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="secondary">{c.status}</Badge>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+          <TablePagination
+            total={pagination.total}
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+          />
         </div>
       )}
 

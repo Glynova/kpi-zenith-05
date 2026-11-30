@@ -169,7 +169,7 @@ function Analytics() {
         healthSales: (healthSales.data ?? []) as Row[],
         summary: (summary.data ?? null) as Row | null,
         previousSales: (aggregateRange ? [] : (previousSales.data ?? [])) as Row[],
-        previousSummary: (aggregateRange ? previousSales.data ?? null : null) as Row | null,
+        previousSummary: (aggregateRange ? (previousSales.data ?? null) : null) as Row | null,
       };
     },
   });
@@ -177,8 +177,13 @@ function Analytics() {
   if (rangeError) {
     return (
       <div className="space-y-6">
-        <PageHeader title="KPI Analytics" description="Could not resolve the selected date range." />
-        <p className="text-sm text-destructive" role="status">{rangeError.message}</p>
+        <PageHeader
+          title="KPI Analytics"
+          description="Could not resolve the selected date range."
+        />
+        <p className="text-sm text-destructive" role="status">
+          {rangeError.message}
+        </p>
       </div>
     );
   }
@@ -294,7 +299,11 @@ function Analytics() {
       : data.expenses;
   const health = healthScoreFromRecords({
     businessType: business?.type,
-    sales: [...new Map([...healthSalesForScoring, ...data.healthSales].map((sale) => [sale.id, sale])).values()],
+    sales: [
+      ...new Map(
+        [...healthSalesForScoring, ...data.healthSales].map((sale) => [sale.id, sale]),
+      ).values(),
+    ],
     periodSales: healthSalesForScoring,
     cashFlowSales: data.healthSales,
     expenses: healthExpenses,
@@ -321,17 +330,32 @@ function Analytics() {
     { label: `Revenue (${range.label})`, value: formatCurrency(revenue, currency) },
     { label: `Gross Profit (${range.label})`, value: formatCurrency(grossProfit, currency) },
     { label: `Net Profit (${range.label})`, value: formatCurrency(netProfit, currency) },
-    { label: `Gross Margin (${range.label})`, value: formatPercent(marginPercent(grossProfit, revenue)) },
-    { label: `Net Profit Margin (${range.label})`, value: formatPercent(marginPercent(netProfit, revenue)) },
-    { label: `Expense Ratio (${range.label})`, value: formatPercent(revenue ? (expenseTotal / revenue) * 100 : 0) },
+    {
+      label: `Gross Margin (${range.label})`,
+      value: formatPercent(marginPercent(grossProfit, revenue)),
+    },
+    {
+      label: `Net Profit Margin (${range.label})`,
+      value: formatPercent(marginPercent(netProfit, revenue)),
+    },
+    {
+      label: `Expense Ratio (${range.label})`,
+      value: formatPercent(revenue ? (expenseTotal / revenue) * 100 : 0),
+    },
     { label: "Inventory Turnover (as of today)", value: `${turnover.toFixed(2)}x` },
     { label: `Tax Collected (${range.label})`, value: formatCurrency(m.tax, currency) },
     { label: "Products In Stock (as of today)", value: formatNumber(inStock) },
     { label: "Out Of Stock (as of today)", value: formatNumber(outOfStock) },
     { label: `Average Order Value (${range.label})`, value: formatCurrency(aov, currency) },
     { label: `Customer Lifetime Value (${range.label})`, value: formatCurrency(clv, currency) },
-    { label: "Cash Flow Ratio (as of today)", value: cashOut ? (cashIn / cashOut).toFixed(2) : "—" },
-    { label: "Current Ratio (as of today)", value: currentRatio === null ? "—" : currentRatio.toFixed(2) },
+    {
+      label: "Cash Flow Ratio (as of today)",
+      value: cashOut ? (cashIn / cashOut).toFixed(2) : "—",
+    },
+    {
+      label: "Current Ratio (as of today)",
+      value: currentRatio === null ? "—" : currentRatio.toFixed(2),
+    },
     { label: `ROI (${range.label})`, value: formatPercent(roi) },
   ];
 

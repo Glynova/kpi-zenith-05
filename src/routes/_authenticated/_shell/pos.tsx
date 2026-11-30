@@ -2,13 +2,33 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Minus, Plus, Search, Trash2, Pause, Play, Percent, UserRound, X } from "lucide-react";
+import {
+  CloudOff,
+  Minus,
+  Pause,
+  Percent,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  UserRound,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { db, type Row } from "@/lib/db";
 import { useBusiness } from "@/lib/business-context";
 import { formatCurrency, todayISO } from "@/lib/format";
 import { printReceipt } from "@/lib/receipt";
+import {
+  enqueueOfflineSale,
+  listOfflineSales,
+  removeOfflineSale,
+  syncOfflineSalesQueue,
+  type OfflineSalePayload,
+  type OfflineSaleRecord,
+} from "@/lib/pos-queue";
 import {
   createAndCompletePosSale,
   fetchAvailability,
@@ -55,6 +75,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
 
 type PayLine = { method: string; amount: number; tendered?: number };
@@ -66,34 +93,7 @@ function isStocked(p: Row) {
   return p.track_stock !== false;
 }
 
-type OfflineSale = {
-  id: string;
-  customerId: string | null;
-  locationId: string | null;
-  registerId: string | null;
-  saleDate: string;
-  orderDiscount: number;
-  orderDiscountType: any;
-  statutoryDiscountType: string | null;
-  statutoryBuyerName: string | null;
-  statutoryBuyerId: string | null;
-  statutoryBuyerTin: string | null;
-  statutoryItemsEligible: boolean;
-  lines: CartLine[];
-  payments: any[];
-  offline?: boolean;
-};
-const queueKey = (b: string) => `daraven-pos-queue-${b}`;
-function loadQueue(b: string): OfflineSale[] {
-  try {
-    return JSON.parse(localStorage.getItem(queueKey(b)) ?? "[]");
-  } catch {
-    return [];
-  }
-}
-function saveQueue(b: string, q: OfflineSale[]) {
-  localStorage.setItem(queueKey(b), JSON.stringify(q));
-}
+type OfflineSale = OfflineSalePayload;
 
 function POSPage() {
   const { businessId, business, currency, canWrite, userId, settings, role } = useBusiness();
@@ -140,6 +140,7 @@ function POSPage() {
   const [managerPin, setManagerPin] = useState("");
   const [approvalPending, setApprovalPending] = useState<OfflineSale | null>(null);
   const [heldOpen, setHeldOpen] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
   const [discountOpen, setDiscountOpen] = useState(false);
   const [variantFor, setVariantFor] = useState<Row | null>(null);
   const [addonFor, setAddonFor] = useState<{ product: Row; variant: Row | null } | null>(null);
@@ -679,40 +680,56 @@ function POSPage() {
     });
   }
 
-  const [queued, setQueued] = useState(0);
+  const [queuedSales, setQueuedSales] = useState<OfflineSaleRecord[]>([]);
+  const [syncingQueue, setSyncingQueue] = useState(false);
   const syncing = useRef(false);
-  useEffect(() => {
+
+  async function reloadOfflineQueue() {
     if (!businessId) return;
-    setQueued(loadQueue(businessId).length);
-    if (!online || syncing.current) return;
-    const pending = loadQueue(businessId);
-    if (!pending.length) return;
+    const records = await listOfflineSales(businessId);
+    setQueuedSales(records);
+  }
+
+  async function runOfflineSync(onlyIds?: string[]) {
+    if (!businessId || syncing.current) return;
     syncing.current = true;
-    (async () => {
-      let sent = 0;
-      for (const o of pending) {
-        try {
-          await postSale({ ...o, offline: true });
-          sent++;
-          saveQueue(
-            businessId,
-            loadQueue(businessId).filter((x) => x.id !== o.id),
-          );
-        } catch (e: any) {
-          toast.error(`An offline sale could not be sent: ${e.message ?? "error"}`);
-          break;
-        }
-      }
-      setQueued(loadQueue(businessId).length);
-      syncing.current = false;
-      if (sent) {
-        toast.success(`${sent} offline sale${sent > 1 ? "s" : ""} sent`);
+    setSyncingQueue(true);
+    try {
+      const activeRegisterScope = onlyIds ? undefined : (register?.id ?? null);
+      const res = await syncOfflineSalesQueue({
+        businessId,
+        registerId: activeRegisterScope,
+        onlyIds,
+        postSale: (record) => postSale(record),
+        onProgress: () => {
+          void reloadOfflineQueue();
+        },
+      });
+      setQueuedSales(res.remaining);
+      if (res.sent > 0) {
+        toast.success(`${res.sent} offline sale${res.sent > 1 ? "s" : ""} synced`);
         queryClient.invalidateQueries({ queryKey: ["sales"] });
         queryClient.invalidateQueries({ queryKey: ["pos-availability"] });
       }
-    })();
+      if (res.failed > 0 && res.errors[0]) {
+        toast.error(
+          `${res.failed} offline sale${res.failed > 1 ? "s" : ""} need attention: ${res.errors[0].message}`,
+        );
+      }
+    } finally {
+      syncing.current = false;
+      setSyncingQueue(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!businessId) return;
+    void reloadOfflineQueue();
+    if (online) {
+      void runOfflineSync();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [online, businessId]);
+  }, [online, businessId, register?.id]);
 
   const checkout = useMutation({
     mutationFn: async (pin?: string) => {
@@ -754,7 +771,9 @@ function POSPage() {
 
         payload = {
           id: crypto.randomUUID(),
+          businessId: businessId!,
           customerId: customerId || walkIn?.id || null,
+          customerName: customer?.name ?? "Walk-in",
           locationId: locationId || null,
           registerId: register?.id ?? null,
           saleDate: todayISO(),
@@ -767,11 +786,12 @@ function POSPage() {
           statutoryItemsEligible,
           lines: cart,
           payments: valid,
+          total: totals.total,
         };
       }
       if (!navigator.onLine) {
-        saveQueue(businessId!, [...loadQueue(businessId!), payload]);
-        setQueued(loadQueue(businessId!).length);
+        await enqueueOfflineSale(payload);
+        await reloadOfflineQueue();
         return { offline: true as const };
       }
       if (
@@ -859,7 +879,7 @@ function POSPage() {
           taxName: settings.tax_name ?? "Tax",
           receiptSettings: settings.extra?.receipt_print,
         });
-        if (!opened) toast.error("Allow pop-ups to print the receipt");
+        if (!opened) toast.error("Could not open print preview for this receipt");
       } catch (error) {
         toast.error(error instanceof Error ? error.message : "Could not log or print the receipt");
       }
@@ -894,13 +914,13 @@ function POSPage() {
           role="status"
           className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm"
         >
-          You're offline. Sales are saved on this device and sent automatically when the internet is
-          back. Stock shown may be out of date.
+          You&apos;re offline. Sales are saved in IndexedDB on this device and synced idempotently
+          when the internet returns. Stock shown may be out of date.
         </div>
       )}
-      {online && queued > 0 && (
+      {online && queuedSales.some((q) => q.status === "syncing") && (
         <div role="status" className="rounded-md border border-border bg-muted/40 p-3 text-sm">
-          Sending {queued} sale{queued > 1 ? "s" : ""} saved while offline…
+          Syncing {queuedSales.length} queued offline sale{queuedSales.length > 1 ? "s" : ""}…
         </div>
       )}
       <PageHeader
@@ -920,6 +940,9 @@ function POSPage() {
                 ))}
               </SelectContent>
             </Select>
+            <Button variant="outline" onClick={() => setSyncOpen(true)}>
+              <CloudOff className="size-4" /> Sync queue ({queuedSales.length})
+            </Button>
             <Button variant="outline" onClick={() => setHeldOpen(true)}>
               <Play className="size-4" /> Held ({held.length})
             </Button>
@@ -1155,8 +1178,14 @@ function POSPage() {
               <div className="space-y-0.5 rounded-md border border-border/60 p-2 text-xs text-muted-foreground">
                 <Row label="VATable sales" value={formatCurrency(vatBreakdown.vatable, currency)} />
                 <Row label="VAT amount" value={formatCurrency(vatBreakdown.vat, currency)} />
-                <Row label="VAT-exempt sales" value={formatCurrency(vatBreakdown.exempt, currency)} />
-                <Row label="Zero-rated sales" value={formatCurrency(vatBreakdown.zeroRated, currency)} />
+                <Row
+                  label="VAT-exempt sales"
+                  value={formatCurrency(vatBreakdown.exempt, currency)}
+                />
+                <Row
+                  label="Zero-rated sales"
+                  value={formatCurrency(vatBreakdown.zeroRated, currency)}
+                />
               </div>
             )}
             <div className="flex items-center justify-between border-t pt-2 text-lg font-semibold">
@@ -1685,6 +1714,90 @@ function POSPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* --------------------------------------------- offline sync panel */}
+      <Sheet open={syncOpen} onOpenChange={setSyncOpen}>
+        <SheetContent className="w-full overflow-y-auto sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>Offline sync status</SheetTitle>
+            <SheetDescription>
+              Sales saved offline are stored in IndexedDB with a unique sale ID for idempotent
+              replay when back online.
+            </SheetDescription>
+          </SheetHeader>
+          <div className="mt-4 space-y-4">
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm">
+              <div>
+                <p className="font-medium">
+                  {online ? "Online" : "Offline"} · {queuedSales.length} queued
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {register ? `Active till: ${register.name}` : "No till scoped"}
+                </p>
+              </div>
+              <Button
+                size="sm"
+                className="gap-1.5"
+                disabled={!online || syncingQueue || queuedSales.length === 0}
+                onClick={() => void runOfflineSync(queuedSales.map((q) => q.id))}
+              >
+                <RefreshCw className={syncingQueue ? "size-3.5 animate-spin" : "size-3.5"} />
+                Sync all
+              </Button>
+            </div>
+
+            {queuedSales.length === 0 ? (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                No offline sales queued on this device.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {queuedSales.map((item) => (
+                  <div key={item.id} className="space-y-2 rounded-lg border border-border p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">
+                          {item.customerName ?? "Walk-in"} · {item.lines.length} item(s)
+                        </p>
+                        <p className="text-xs text-muted-foreground tabular-nums">
+                          {new Date(item.createdAt).toLocaleString()} ·{" "}
+                          {formatCurrency(item.total, currency)}
+                        </p>
+                      </div>
+                      <Badge variant={item.status === "failed" ? "destructive" : "secondary"}>
+                        {item.status}
+                      </Badge>
+                    </div>
+                    {item.lastError && <p className="text-xs text-destructive">{item.lastError}</p>}
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!online || syncingQueue}
+                        onClick={() => void runOfflineSync([item.id])}
+                      >
+                        Retry
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={syncingQueue}
+                        onClick={async () => {
+                          await removeOfflineSale(item.id);
+                          await reloadOfflineQueue();
+                          toast.success("Offline entry discarded");
+                        }}
+                      >
+                        Discard
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

@@ -7,7 +7,9 @@ import { useBusiness } from "@/lib/business-context";
 import { formatCurrency, formatNumber, todayISO } from "@/lib/format";
 import { nextDocNumber, round2 } from "@/lib/purchasing";
 import { needsRestock, suggestedPurchaseQty } from "@/lib/restock";
+import { fetchAllQueryRows, usePagination } from "@/lib/pagination";
 import { PageHeader, EmptyState } from "@/components/page-header";
+import { TablePagination } from "@/components/table-pagination";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 
@@ -74,19 +76,21 @@ function RestockPage() {
           .select("product_id,variant_id,quantity")
           .eq("business_id", businessId),
         db.from("suppliers").select("id,name").eq("business_id", businessId),
-        db
-          .from("purchase_order_items")
-          .select("product_id,variant_id,unit_cost,created_at")
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .limit(1000),
+        fetchAllQueryRows<Row>((from, to) =>
+          db
+            .from("purchase_order_items")
+            .select("product_id,variant_id,unit_cost,created_at")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .range(from, to),
+        ),
       ]);
       return {
         products: (p.data ?? []) as Row[],
         variants: (v.data ?? []) as Row[],
         balances: (b.data ?? []) as Row[],
         suppliers: (s.data ?? []) as Row[],
-        lastCosts: (poi.data ?? []) as Row[],
+        lastCosts: poi,
       };
     },
   });
@@ -151,6 +155,7 @@ function RestockPage() {
     return { lines: out, fineCount: fine };
   }, [data]);
 
+  const pagination = usePagination(lines);
   const selected = lines.filter((l) => picked.has(l.key));
   const orderable = selected.filter((l) => l.supplierId && l.price > 0 && l.qty > 0);
   const bySupplier = new Map<string, { name: string; total: number; lines: Line[] }>();
@@ -225,67 +230,76 @@ function RestockPage() {
         <EmptyState title="Nothing to restock" description={`${fineCount} items are fine.`} />
       ) : (
         <>
-          <div className="overflow-x-auto rounded-md border border-border">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
-                <tr>
-                  <th className="p-3">
-                    <Checkbox
-                      aria-label="Select all"
-                      checked={picked.size === lines.length}
-                      onCheckedChange={(v) =>
-                        setPicked(v ? new Set(lines.map((l) => l.key)) : new Set())
-                      }
-                    />
-                  </th>
-                  <th className="p-3">Item</th>
-                  <th className="p-3">Supplier</th>
-                  <th className="p-3 text-right">Suggested</th>
-                  <th className="p-3 text-right">Cost</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lines.map((l) => (
-                  <tr key={l.key} className="border-t border-border">
-                    <td className="p-3">
+          <div className="rounded-md border border-border">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+                  <tr>
+                    <th className="p-3">
                       <Checkbox
-                        aria-label={`Select ${l.name}`}
-                        checked={picked.has(l.key)}
-                        onCheckedChange={() => toggle(l.key)}
+                        aria-label="Select all"
+                        checked={picked.size === lines.length}
+                        onCheckedChange={(v) =>
+                          setPicked(v ? new Set(lines.map((l) => l.key)) : new Set())
+                        }
                       />
-                    </td>
-                    <td className="p-3">
-                      <p className="font-medium">{l.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {formatNumber(l.onHand)} {l.unit} left, alert at {formatNumber(l.alert)}
-                      </p>
-                    </td>
-                    <td className="p-3">
-                      {l.supplierName || (
-                        <Link to="/products" className="text-xs text-destructive underline">
-                          Set a supplier
-                        </Link>
-                      )}
-                    </td>
-                    <td className="p-3 text-right">
-                      {l.qty} {l.purchaseUnit}
-                    </td>
-                    <td className="p-3 text-right">
-                      {l.price > 0 ? (
-                        fmt(l.qty * l.price)
-                      ) : (
-                        <span className="text-xs text-destructive">Set a purchase price</span>
-                      )}
-                      {l.conv !== 1 && (
-                        <p className="text-xs text-muted-foreground">
-                          = {formatNumber(l.qty * l.conv)} {l.unit}
-                        </p>
-                      )}
-                    </td>
+                    </th>
+                    <th className="p-3">Item</th>
+                    <th className="p-3">Supplier</th>
+                    <th className="p-3 text-right">Suggested</th>
+                    <th className="p-3 text-right">Cost</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {pagination.items.map((l) => (
+                    <tr key={l.key} className="border-t border-border">
+                      <td className="p-3">
+                        <Checkbox
+                          aria-label={`Select ${l.name}`}
+                          checked={picked.has(l.key)}
+                          onCheckedChange={() => toggle(l.key)}
+                        />
+                      </td>
+                      <td className="p-3">
+                        <p className="font-medium">{l.name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {formatNumber(l.onHand)} {l.unit} left, alert at {formatNumber(l.alert)}
+                        </p>
+                      </td>
+                      <td className="p-3">
+                        {l.supplierName || (
+                          <Link to="/products" className="text-xs text-destructive underline">
+                            Set a supplier
+                          </Link>
+                        )}
+                      </td>
+                      <td className="p-3 text-right">
+                        {l.qty} {l.purchaseUnit}
+                      </td>
+                      <td className="p-3 text-right">
+                        {l.price > 0 ? (
+                          fmt(l.qty * l.price)
+                        ) : (
+                          <span className="text-xs text-destructive">Set a purchase price</span>
+                        )}
+                        {l.conv !== 1 && (
+                          <p className="text-xs text-muted-foreground">
+                            = {formatNumber(l.qty * l.conv)} {l.unit}
+                          </p>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <TablePagination
+              total={pagination.total}
+              page={pagination.page}
+              pageSize={pagination.pageSize}
+              onPageChange={pagination.setPage}
+              onPageSizeChange={pagination.setPageSize}
+            />
           </div>
           <p className="text-xs text-muted-foreground">{fineCount} other items are fine.</p>
           <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card p-3">
