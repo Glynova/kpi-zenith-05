@@ -41,4 +41,12 @@ describe("route RBAC permissions", () => {
     expect(routeFeature("/purchase-orders/123")).toBe("purchase_orders");
     expect(routeFeature("/dashboard")).toBeUndefined();
   });
+
+  it("allows commerce routes for operations and administration roles", () => {
+    expect(canAccessRoute("owner", "/commerce/sales-channels")).toBe(true);
+    expect(canAccessRoute("admin", "/commerce/supplier-hub")).toBe(true);
+    expect(canAccessRoute("manager", "/commerce/storefront")).toBe(true);
+    expect(canAccessRoute("cashier", "/commerce/sales-channels")).toBe(false);
+    expect(canAccessRoute("accountant", "/commerce/supplier-hub")).toBe(false);
+  });
 });

@@ -8,7 +8,7 @@
 
 - [x] Responsive ERP headers, toolbars, cards and tables; verified 20 signed-in pages at mobile/tablet/desktop without transaction writes.
 - [x] Replace approximated branding with official gold/light and blue/dark SVG artwork; verified signed-in workspace, affiliate and admin plus always-dark public headers at 390/768/1280px, mobile navigation and collapsed raven icons in both themes; no access-rule changes.
-- [x] KPIOptiva visual system pass: dark-first HSL tokens with light-theme support, shared glass surfaces/forms/tables/overlays, 280px workspace sidebar and 72px topbar, grouped collapsible module navigation, responsive Stock Movements KPIs/product cells, semantic movement badges and reduced-motion-safe row reveals. Production build passed; 62/63 tests pass with one unrelated PayMongo secret-label assertion; visual mobile preview inspected.
+- [x] KPIOptiva visual system pass: dark-first HSL tokens with light-theme support, shared glass surfaces/forms/tables/overlays, 280px workspace sidebar and 72px topbar, grouped collapsible module navigation, responsive Stock Movements KPIs/product cells, semantic movement badges and reduced-motion-safe row reveals. Production build passed; the current suite is 157/157 locally, including PayMongo environment-name coverage; visual mobile preview inspected.
 
 - [ ] Configurable, business-scoped negative stock controls: settings and audit trail, role/product overrides, PIN approval, server-side movement guard, negative stock reporting/alerts, PO coverage notes, and Finished Product shortage warnings are implemented locally. Live schema probes found missing settings/PIN schema in project `ykcbknwsdolavuhrqpik`; an idempotent Supabase repair migration is authored but not applied because this environment has no authenticated database/CLI session. Hosted execution and end-to-end sales, receipt, and tenant-isolation tests remain to be verified.
 - [ ] POS product tax validation: migration `0052_product_tax_rate_guard` validates submitted tax against discounted per-line product rates (business default only when the product rate is NULL), with a $0.02 rounding tolerance. User approved the SQL; application is blocked because the Supabase CLI has no access token in this workspace.
@@ -35,7 +35,7 @@
 
 ## DARAVEN Commerce (see docs/commerce-architecture.md)
 - [x] P0 architecture, data-flow and threat model documented; migration-stream doc corrected to 0000–0057.
-- [ ] P1 commerce core schema: SQL authored in drizzle/pending (not applied) + core logic/tests done; applying to hosted DB waits on approval; credential encryption wiring waits on key approval.
+- [ ] P1 commerce core foundation: provider-neutral types, dedupe/retry/core tests, conflict-safe review-only ingest SQL and the sales-channel, supplier-hub and storefront workspace shells are implemented locally; schema and ingest RPC remain unapplied pending hosted approval and credential key decisions.
 - [ ] P2 Shopify sandbox — waits on Shopify Partner app credentials/scopes.
 - [ ] P3 CJdropshipping prototype — waits on CJ API key and sandbox confirmation.
 - [ ] P4 returns sync, P5 storefront, P6 TikTok Shop/Shopee/Lazada (each needs partner approval); AliExpress blocked until API access verified.

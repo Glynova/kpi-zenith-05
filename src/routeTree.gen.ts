@@ -82,6 +82,9 @@ import { Route as AuthenticatedAffiliatePayoutsRouteImport } from './routes/_aut
 import { Route as AuthenticatedAffiliatePromoCodesRouteImport } from './routes/_authenticated/affiliate/promo-codes'
 import { Route as AuthenticatedAffiliateReferralsRouteImport } from './routes/_authenticated/affiliate/referrals'
 import { Route as AuthenticatedAffiliateSettingsRouteImport } from './routes/_authenticated/affiliate/settings'
+import { Route as AuthenticatedShellCommerceSalesChannelsRouteImport } from './routes/_authenticated/_shell/commerce.sales-channels'
+import { Route as AuthenticatedShellCommerceStorefrontRouteImport } from './routes/_authenticated/_shell/commerce.storefront'
+import { Route as AuthenticatedShellCommerceSupplierHubRouteImport } from './routes/_authenticated/_shell/commerce.supplier-hub'
 import { Route as AuthenticatedShellInventoryMasterDataRouteImport } from './routes/_authenticated/_shell/inventory_.master-data'
 import { Route as AuthenticatedShellProductsProductIdRouteImport } from './routes/_authenticated/_shell/products_.$productId'
 import { Route as ApiPublicWebhooksPaymongoRouteImport } from './routes/api/public/webhooks/paymongo'
@@ -499,6 +502,24 @@ const AuthenticatedAffiliateSettingsRoute =
     path: '/settings',
     getParentRoute: () => AuthenticatedAffiliateRouteRoute,
   } as any)
+const AuthenticatedShellCommerceSalesChannelsRoute =
+  AuthenticatedShellCommerceSalesChannelsRouteImport.update({
+    id: '/commerce/sales-channels',
+    path: '/commerce/sales-channels',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
+const AuthenticatedShellCommerceStorefrontRoute =
+  AuthenticatedShellCommerceStorefrontRouteImport.update({
+    id: '/commerce/storefront',
+    path: '/commerce/storefront',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
+const AuthenticatedShellCommerceSupplierHubRoute =
+  AuthenticatedShellCommerceSupplierHubRouteImport.update({
+    id: '/commerce/supplier-hub',
+    path: '/commerce/supplier-hub',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
 const AuthenticatedShellInventoryMasterDataRoute =
   AuthenticatedShellInventoryMasterDataRouteImport.update({
     id: '/inventory_/master-data',
@@ -590,6 +611,9 @@ export interface FileRoutesByFullPath {
   '/affiliate/settings': typeof AuthenticatedAffiliateSettingsRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/affiliate/': typeof AuthenticatedAffiliateIndexRoute
+  '/commerce/sales-channels': typeof AuthenticatedShellCommerceSalesChannelsRoute
+  '/commerce/storefront': typeof AuthenticatedShellCommerceStorefrontRoute
+  '/commerce/supplier-hub': typeof AuthenticatedShellCommerceSupplierHubRoute
   '/inventory/master-data': typeof AuthenticatedShellInventoryMasterDataRoute
   '/products/$productId': typeof AuthenticatedShellProductsProductIdRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
@@ -664,6 +688,9 @@ export interface FileRoutesByTo {
   '/affiliate/settings': typeof AuthenticatedAffiliateSettingsRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/affiliate': typeof AuthenticatedAffiliateIndexRoute
+  '/commerce/sales-channels': typeof AuthenticatedShellCommerceSalesChannelsRoute
+  '/commerce/storefront': typeof AuthenticatedShellCommerceStorefrontRoute
+  '/commerce/supplier-hub': typeof AuthenticatedShellCommerceSupplierHubRoute
   '/inventory/master-data': typeof AuthenticatedShellInventoryMasterDataRoute
   '/products/$productId': typeof AuthenticatedShellProductsProductIdRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
@@ -743,6 +770,9 @@ export interface FileRoutesById {
   '/_authenticated/affiliate/settings': typeof AuthenticatedAffiliateSettingsRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/_authenticated/affiliate/': typeof AuthenticatedAffiliateIndexRoute
+  '/_authenticated/_shell/commerce/sales-channels': typeof AuthenticatedShellCommerceSalesChannelsRoute
+  '/_authenticated/_shell/commerce/storefront': typeof AuthenticatedShellCommerceStorefrontRoute
+  '/_authenticated/_shell/commerce/supplier-hub': typeof AuthenticatedShellCommerceSupplierHubRoute
   '/_authenticated/_shell/inventory_/master-data': typeof AuthenticatedShellInventoryMasterDataRoute
   '/_authenticated/_shell/products_/$productId': typeof AuthenticatedShellProductsProductIdRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
@@ -821,6 +851,9 @@ export interface FileRouteTypes {
     | '/affiliate/settings'
     | '/admin/'
     | '/affiliate/'
+    | '/commerce/sales-channels'
+    | '/commerce/storefront'
+    | '/commerce/supplier-hub'
     | '/inventory/master-data'
     | '/products/$productId'
     | '/api/public/webhooks/paymongo'
@@ -895,6 +928,9 @@ export interface FileRouteTypes {
     | '/affiliate/settings'
     | '/admin'
     | '/affiliate'
+    | '/commerce/sales-channels'
+    | '/commerce/storefront'
+    | '/commerce/supplier-hub'
     | '/inventory/master-data'
     | '/products/$productId'
     | '/api/public/webhooks/paymongo'
@@ -973,6 +1009,9 @@ export interface FileRouteTypes {
     | '/_authenticated/affiliate/settings'
     | '/_authenticated/admin/'
     | '/_authenticated/affiliate/'
+    | '/_authenticated/_shell/commerce/sales-channels'
+    | '/_authenticated/_shell/commerce/storefront'
+    | '/_authenticated/_shell/commerce/supplier-hub'
     | '/_authenticated/_shell/inventory_/master-data'
     | '/_authenticated/_shell/products_/$productId'
     | '/api/public/webhooks/paymongo'
@@ -1509,6 +1548,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAffiliateSettingsRouteImport
       parentRoute: typeof AuthenticatedAffiliateRouteRoute
     }
+    '/_authenticated/_shell/commerce/sales-channels': {
+      id: '/_authenticated/_shell/commerce/sales-channels'
+      path: '/commerce/sales-channels'
+      fullPath: '/commerce/sales-channels'
+      preLoaderRoute: typeof AuthenticatedShellCommerceSalesChannelsRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/commerce/storefront': {
+      id: '/_authenticated/_shell/commerce/storefront'
+      path: '/commerce/storefront'
+      fullPath: '/commerce/storefront'
+      preLoaderRoute: typeof AuthenticatedShellCommerceStorefrontRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/commerce/supplier-hub': {
+      id: '/_authenticated/_shell/commerce/supplier-hub'
+      path: '/commerce/supplier-hub'
+      fullPath: '/commerce/supplier-hub'
+      preLoaderRoute: typeof AuthenticatedShellCommerceSupplierHubRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
     '/_authenticated/_shell/inventory_/master-data': {
       id: '/_authenticated/_shell/inventory_/master-data'
       path: '/inventory/master-data'
@@ -1571,6 +1631,9 @@ interface AuthenticatedShellRouteRouteChildren {
   AuthenticatedShellUpgradeRoute: typeof AuthenticatedShellUpgradeRoute
   AuthenticatedShellVariantsRoute: typeof AuthenticatedShellVariantsRoute
   AuthenticatedShellWastageRoute: typeof AuthenticatedShellWastageRoute
+  AuthenticatedShellCommerceSalesChannelsRoute: typeof AuthenticatedShellCommerceSalesChannelsRoute
+  AuthenticatedShellCommerceStorefrontRoute: typeof AuthenticatedShellCommerceStorefrontRoute
+  AuthenticatedShellCommerceSupplierHubRoute: typeof AuthenticatedShellCommerceSupplierHubRoute
   AuthenticatedShellInventoryMasterDataRoute: typeof AuthenticatedShellInventoryMasterDataRoute
   AuthenticatedShellProductsProductIdRoute: typeof AuthenticatedShellProductsProductIdRoute
 }
@@ -1616,6 +1679,12 @@ const AuthenticatedShellRouteRouteChildren: AuthenticatedShellRouteRouteChildren
     AuthenticatedShellUpgradeRoute: AuthenticatedShellUpgradeRoute,
     AuthenticatedShellVariantsRoute: AuthenticatedShellVariantsRoute,
     AuthenticatedShellWastageRoute: AuthenticatedShellWastageRoute,
+    AuthenticatedShellCommerceSalesChannelsRoute:
+      AuthenticatedShellCommerceSalesChannelsRoute,
+    AuthenticatedShellCommerceStorefrontRoute:
+      AuthenticatedShellCommerceStorefrontRoute,
+    AuthenticatedShellCommerceSupplierHubRoute:
+      AuthenticatedShellCommerceSupplierHubRoute,
     AuthenticatedShellInventoryMasterDataRoute:
       AuthenticatedShellInventoryMasterDataRoute,
     AuthenticatedShellProductsProductIdRoute:

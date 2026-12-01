@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { nextRetryDelaySeconds, publishableQty, resolveOrderLines, syncJobKey, webhookDedupeKey } from "./core";
 
-const sql = ["01_commerce_connections", "02_commerce_listings_allocations", "03_commerce_inbox_jobs_orders"]
+const sql = ["01_commerce_connections", "02_commerce_listings_allocations", "03_commerce_inbox_jobs_orders", "04_ingest_external_order"]
   .map((f) => readFileSync(new URL(`../../../drizzle/pending/${f}.sql`, import.meta.url), "utf8"))
   .join("\n");
 
@@ -31,6 +31,11 @@ describe("commerce schema", () => {
     expect(sql).toContain("idempotency_key text NOT NULL UNIQUE");
     expect(sql).toContain("UNIQUE (connection_id, external_order_id)");
     expect(sql).toContain("CHECK (status <> 'held_unmapped' OR sale_id IS NULL)");
+  });
+  it("uses a conflict-safe server-only ingest RPC", () => {
+    expect(sql).toContain("ON CONFLICT (connection_id, external_order_id) DO NOTHING");
+    expect(sql).toContain("GRANT EXECUTE ON FUNCTION public.ingest_external_order");
+    expect(sql).toContain("TO service_role");
   });
   it("is additive only", () => {
     expect(sql).not.toMatch(/^\s*(DROP|ALTER TABLE public\.(sales|products|inventory)|TRUNCATE|DELETE)/im);

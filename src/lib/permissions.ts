@@ -10,7 +10,14 @@ export type AppRole =
   | "employee"
   | "auditor";
 
-export type Section = "overview" | "catalog" | "operations" | "finance" | "people" | "system";
+export type Section =
+  | "overview"
+  | "catalog"
+  | "operations"
+  | "commerce"
+  | "finance"
+  | "people"
+  | "system";
 
 /** Route -> section it belongs to. */
 export const ROUTE_SECTION: Record<string, Section> = {
@@ -28,6 +35,7 @@ export const ROUTE_SECTION: Record<string, Section> = {
   "/units": "catalog",
   "/locations": "catalog",
   "/inventory/master-data": "catalog",
+  "/commerce": "commerce",
   "/inventory": "operations",
   "/restock": "operations",
   "/wastage": "operations",
@@ -59,9 +67,9 @@ export const ROUTE_SECTION: Record<string, Section> = {
 
 /** Sections each role may open. "system" (notifications/settings) is open to everyone. */
 const ROLE_SECTIONS: Record<AppRole, Section[]> = {
-  owner: ["overview", "catalog", "operations", "finance", "people", "system"],
-  admin: ["overview", "catalog", "operations", "finance", "people", "system"],
-  manager: ["overview", "operations", "people", "system"],
+  owner: ["overview", "catalog", "operations", "commerce", "finance", "people", "system"],
+  admin: ["overview", "catalog", "operations", "commerce", "finance", "people", "system"],
+  manager: ["overview", "operations", "commerce", "people", "system"],
   accountant: ["overview", "finance", "system"],
   hr: ["people", "system"],
   inventory_staff: ["catalog", "system"],

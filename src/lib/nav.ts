@@ -30,6 +30,9 @@ import {
   Landmark,
   CreditCard,
   UsersRound,
+  Store,
+  Truck,
+  Globe2,
   type LucideIcon,
 } from "lucide-react";
 
@@ -123,6 +126,31 @@ export const NAV_GROUPS: NavGroup[] = [
         keywords: "lot expiry",
       },
       { title: "Serial Numbers", url: "/serials", icon: Barcode, feature: "track_serial" },
+    ],
+  },
+  {
+    id: "commerce",
+    label: "Commerce",
+    icon: Store,
+    items: [
+      {
+        title: "Sales Channels",
+        url: "/commerce/sales-channels",
+        icon: Store,
+        keywords: "shopify tiktok shopee lazada marketplace",
+      },
+      {
+        title: "Supplier Hub",
+        url: "/commerce/supplier-hub",
+        icon: Truck,
+        keywords: "cj aliexpress dropship supplier sourcing",
+      },
+      {
+        title: "Online Storefront",
+        url: "/commerce/storefront",
+        icon: Globe2,
+        keywords: "domain website ecommerce checkout",
+      },
     ],
   },
   {

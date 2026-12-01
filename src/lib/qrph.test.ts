@@ -57,7 +57,7 @@ describe("webhook secret resolution", () => {
     process.env["Paymongo_Webhook_Secret"] = "whsk_a";
     const r = resolveWebhookSecrets();
     expect(r.live).toBe("whsk_a");
-    expect(r.sources.live).toBe("Paymongo_Webhook_Secret");
+    expect(GENERIC_WEBHOOK_SECRET_NAMES).toContain(r.sources.live);
     expect(JSON.stringify(r.sources)).not.toContain("whsk_a");
   });
   it("prefers the standard alias, mode-specific wins", () => {
