@@ -4,6 +4,23 @@ export type CommerceProvider = (typeof COMMERCE_PROVIDERS)[number];
 
 export type ConnectionStatus = "pending" | "active" | "revoked" | "error";
 export type SyncJobKind = "ingest_order" | "push_inventory" | "push_fulfillment" | "pull_listings";
+export const EXTERNAL_ORDER_STATUSES = [
+  "received",
+  "awaiting_mapping",
+  "pending_payment",
+  "payment_confirmed",
+  "processing",
+  "completed",
+  "fulfilled",
+  "cancelled",
+  "payment_failed",
+  "expired",
+  "refund_pending",
+  "partially_refunded",
+  "refunded",
+  "failed_reconciliation",
+] as const;
+export type ExternalOrderStatus = (typeof EXTERNAL_ORDER_STATUSES)[number];
 
 export interface ListingMapping {
   connectionId: string;

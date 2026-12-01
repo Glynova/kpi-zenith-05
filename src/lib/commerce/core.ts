@@ -1,4 +1,34 @@
-import type { CommerceProvider, ExternalOrder, ListingMapping, SyncJobKind } from "./types";
+import type {
+  CommerceProvider,
+  ExternalOrder,
+  ExternalOrderStatus,
+  ListingMapping,
+  SyncJobKind,
+} from "./types";
+
+const ORDER_TRANSITIONS: Record<ExternalOrderStatus, readonly ExternalOrderStatus[]> = {
+  received: ["awaiting_mapping", "pending_payment", "cancelled", "payment_failed", "expired", "failed_reconciliation"],
+  awaiting_mapping: ["pending_payment", "cancelled", "payment_failed", "expired", "failed_reconciliation"],
+  pending_payment: ["payment_confirmed", "cancelled", "payment_failed", "expired", "failed_reconciliation"],
+  payment_confirmed: ["processing", "failed_reconciliation"],
+  processing: ["completed", "fulfilled", "refund_pending", "failed_reconciliation"],
+  completed: ["fulfilled", "refund_pending", "partially_refunded", "refunded"],
+  fulfilled: ["refund_pending", "partially_refunded", "refunded"],
+  cancelled: [],
+  payment_failed: [],
+  expired: [],
+  refund_pending: ["completed", "fulfilled", "partially_refunded", "refunded", "failed_reconciliation"],
+  partially_refunded: ["refund_pending", "partially_refunded", "refunded"],
+  refunded: [],
+  failed_reconciliation: ["awaiting_mapping", "pending_payment", "payment_confirmed", "cancelled", "payment_failed", "expired"],
+};
+
+export function canTransitionExternalOrder(
+  from: ExternalOrderStatus,
+  to: ExternalOrderStatus,
+): boolean {
+  return ORDER_TRANSITIONS[from].includes(to);
+}
 
 export function webhookDedupeKey(provider: CommerceProvider, providerEventId: string): string {
   if (!providerEventId.trim()) throw new Error("Webhook event id is required");
@@ -38,6 +68,20 @@ export function resolveOrderLines(order: ExternalOrder, mappings: ListingMapping
 export function publishableQty(balance: number, reserved: number, buffer: number, maxPublish: number | null): number {
   const q = Math.max(0, Math.floor(balance - reserved - buffer));
   return maxPublish == null ? q : Math.min(q, maxPublish);
+}
+
+export function canReserveQty(
+  onHand: number,
+  activeReservations: number,
+  buffer: number,
+  requested: number,
+): boolean {
+  return [onHand, activeReservations, buffer, requested].every(Number.isFinite)
+    && onHand >= 0
+    && activeReservations >= 0
+    && buffer >= 0
+    && requested > 0
+    && requested <= Math.max(onHand - activeReservations - buffer, 0);
 }
 
 export function nextRetryDelaySeconds(attempts: number): number {

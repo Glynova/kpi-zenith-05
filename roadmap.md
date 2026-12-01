@@ -35,7 +35,10 @@
 
 ## DARAVEN Commerce (see docs/commerce-architecture.md)
 - [x] P0 architecture, data-flow and threat model documented; migration-stream doc corrected to 0000–0057.
-- [ ] P1 commerce core foundation: provider-neutral types, dedupe/retry/core tests, conflict-safe review-only ingest SQL and the sales-channel, supplier-hub and storefront workspace shells are implemented locally; schema and ingest RPC remain unapplied pending hosted approval and credential key decisions.
+- [ ] P1 commerce core foundation: provider-neutral types, dedupe/retry tests, four review-only SQL files, and the sales-channel, supplier-hub and storefront workspace shells are implemented locally; schema remains unapplied pending migration-stream and credential approvals.
+- [ ] Phase B database hardening: tenant-composite commerce keys, private webhook/order payloads, validated lifecycle states, service-role-only RPCs, serialized stock reservations/releases, payment-gated `create_sale` + `complete_sale`, and auditable non-restocking refunds are authored in `drizzle/pending/`. Full Vitest (162 tests), TypeScript, and production build pass locally; changed TypeScript passes ESLint with only the Prettier line-ending rule disabled. The repository lint still fails on widespread CRLF `Delete ␍` diagnostics. SQL remains unvalidated against PostgreSQL and unapplied.
+- [ ] Phase B blockers: the tracked Drizzle stream does not define `inventory_reservations`, `create_sale`, `next_doc_number`, or `sale_line_totals`; pending SQL has a fail-closed preflight for these dependencies. One Daraven sale currently has one warehouse, so external orders spanning warehouses are held for reconciliation. Local PostgreSQL is unavailable, so concurrent reservation, RLS/grant execution, tax/accounting integration, refund rollback, and SQL syntax/runtime behavior remain unverified.
+- [ ] Provider integration remains separate: no server webhook route/HMAC implementation, secret-manager encryption, live provider connection, hosted migration, or payment activity is included.
 - [ ] P2 Shopify sandbox — waits on Shopify Partner app credentials/scopes.
 - [ ] P3 CJdropshipping prototype — waits on CJ API key and sandbox confirmation.
 - [ ] P4 returns sync, P5 storefront, P6 TikTok Shop/Shopee/Lazada (each needs partner approval); AliExpress blocked until API access verified.

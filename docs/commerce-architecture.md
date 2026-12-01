@@ -1,7 +1,7 @@
 # DARAVEN Commerce — Phase plan (Shopify + CJ first)
 
 ## 1. Baseline (verified read-only this turn)
-- HEAD `71a991b`. Drizzle stream `drizzle/migrations/0000–0057` (58 entries = hosted id 58). Supabase stream `supabase/migrations/2026110122xxxx–20261129000100`, largely unapplied (per `docs/global-tax-architecture-and-ph-cas-readiness.md`). Note: that doc still says 0000–0056 and must be corrected.
+- HEAD at Phase B start: `72dac58c9aa4f8fdcf91abc4dec4db2cecee7162`. Drizzle stream `drizzle/migrations/0000–0057` (58 entries). Supabase stream `supabase/migrations/2026110122xxxx–20261129000100`, largely unapplied (per `docs/global-tax-architecture-and-ph-cas-readiness.md`). Note: that doc still says 0000–0056 and must be corrected.
 - Tenant pattern: every ERP table has RLS `SELECT is_business_member(business_id)`, `INSERT/UPDATE/DELETE can_write_business(business_id)` (confirmed on sales, products, inventory_movements, inventory_reservations, supplier_products). Capability gating via `capability_enabled` / `business_has_feature`.
 - Sales: `sales` already has `channel`, `source`, `status`, `payment_status`, `fulfillment_status`, `delivery_status`, `tracking_number`, `sale_number` (assigned by `assign_sale_number` / `_next_doc`). Posting via `create_complete_pos_sale`, `complete_sale`, `after_sale_posted`, guard triggers (`guard_posted_sale`, `guard_negative_stock`, tax-type guards).
 - Stock: single truth = `inventory_movements` → `apply_inventory_movement` → `inventory_balances`; `inventory_reservations` (product/variant/warehouse/sale_id/quantity/status) exists.
@@ -10,25 +10,25 @@
 
 ## 2. Architecture
 ```text
-Shopify/TikTok/Shopee/Lazada ──webhook──► /api/public/commerce/<provider>  (verify HMAC, store raw, 200)
+Shopify/TikTok/Shopee/Lazada ──webhook──► provider adapter (verify signature)
                                              │
-                                   commerce_webhook_inbox (unique provider+event_id)
-                                             │ worker (cron route, retries)
+                         commerce_webhook_inbox + private payload
+                                             │ worker (service-role only)
                  ┌───────────────────────────┼─────────────────────────────┐
          order intake RPC              stock push jobs              supplier adapter (CJ)
-   external_orders → sales(draft) →   available − buffer per      dropship_orders → tracking
-   reservations → complete_sale       allocation → channel API    → sales.fulfillment_status
+   external_orders → reservations →   available − buffer per      dropship_orders → tracking
+    payment confirmation → sale       allocation → channel API    → sales.fulfillment_status
 ```
 Provider adapters live in `src/lib/commerce/providers/<name>.server.ts` behind one interface (auth, pullOrders, pushInventory, fulfill, verifyWebhook). Core never branches on provider.
 
 ### Data model (new tables, all `business_id` + RLS same pattern)
-- `commerce_connections`: provider, store_id, status (pending/active/revoked/error), scopes, connected_by, `credential_ref` (pointer only), last_error.
-- `commerce_credentials`: token ciphertext (encrypted with server secret `COMMERCE_TOKEN_KEY`), expiry, refresh; **no client grants at all** (service role only).
+- `commerce_connections`: provider, store_id, status (pending/active/revoked/error), scopes, connected_by, secret-reference metadata, last_error (not member-readable).
+- `commerce_credentials`: secret-manager reference and expiry metadata only; **no token ciphertext or client grants** (service role only).
 - `commerce_listings`: connection, external product/variant ids, Daraven product_id + variant_id (required when variants exist), unique (connection, external_variant_id).
 - `commerce_allocations`: listing, warehouse, buffer_qty, max_publish, mode (share/fixed).
-- `commerce_webhook_inbox`: provider, connection, event_id, topic, payload, signature_ok, status, attempts, unique (provider, event_id).
-- `commerce_sync_jobs`: kind, payload, idempotency_key unique, status, attempts, next_run_at, last_error.
-- `external_orders`: connection, external_order_id unique per connection, sale_id, status mirror, raw snapshot, tax snapshot.
+- `commerce_webhook_inbox`: provider, connection, event_id, topic, signature_verified, processing status, attempts, unique (provider, event_id); raw JSON is in a separate service-only table.
+- `commerce_sync_jobs`: kind, idempotency_key unique, status, attempts, next_run_at; diagnostic errors are not member-readable and private job payload is separate.
+- `external_orders`: connection, external_order_id unique per connection, payment and lifecycle state, sale_id, amounts/currency, warehouse, expiry; raw snapshots are separate and service-only.
 - `external_fulfillments`, `external_returns` (link to existing return flow / sale).
 - `supplier_connections` (CJ), `supplier_catalog_mappings` (supplier_products ↔ external SKU), `dropship_orders` (sale_id, supplier, cost, status, tracking).
 - Later phase: `storefronts`, `storefront_domains`, `carts`, `cart_items`, `checkouts` (payments reuse PayMongo).
@@ -36,15 +36,17 @@ Provider adapters live in `src/lib/commerce/providers/<name>.server.ts` behind o
 
 ## 3. Tenant isolation & secrets
 - OAuth state = signed, short-lived, bound to business_id + user; only owner/admin may connect (server-side role check).
-- Tokens encrypted at rest, decrypted only in `.server.ts`; never in responses, logs, error messages or job payloads (jobs carry connection_id only). Revoke = delete ciphertext + status revoked + provider uninstall webhook handled.
+- The database stores a secret-manager reference only. Secret-manager encryption, retrieval in `.server.ts`, OAuth state, and revocation cleanup are not implemented yet; tokens must never enter client responses, logs, or job payloads.
 - Webhooks resolve tenant from verified store_id → connection, never from payload claims.
 
 ## 4. Order & stock lifecycle
-1. Webhook stored idempotently → worker calls one SECURITY DEFINER RPC `ingest_external_order` (transactional, keyed on connection+external_order_id): map lines via listings (unmapped → hold for review, no sale), create `sales` with channel/source, reserve stock in `inventory_reservations`.
-2. Paid/ready → existing `complete_sale` posts movements, COGS, tax snapshot, `_next_doc` numbering, audit. Tax uses business jurisdiction (PH adapter), marketplace-collected fees recorded as expenses, not netted.
-3. Cancel before posting → release reservation; after posting → existing void/return path (append-only, no deletes).
-4. Oversell: published qty = balance − active reservations − buffer, per allocation; push on every movement via job (debounced); guard_negative_stock still final authority.
-5. Dropship: CJ order created from posted sale line flagged dropship; no stock movement for drop-shipped lines (cost recorded as AP to supplier).
+1. A provider adapter verifies the raw webhook signature before the server-only `record_commerce_webhook` RPC stores the deduplicated event and private payload. The SQL RPC does not verify provider cryptography itself.
+2. `ingest_external_order` records the external order and mapped lines, then atomically locks allocation and stock records, subtracts active reservations and channel buffers, enforces channel caps, and reserves stock. Unmapped lines are held without reservations. A missing allocation, unavailable stock, or unsupported warehouse split fails closed.
+3. Received marketplace orders remain `pending_payment`; COD remains `cod_pending`. Neither creates a Daraven sale. `confirm_external_order_payment` requires a verified event, an exact currency/amount match, and reservations matching every stock line; it calls existing `create_sale` and `complete_sale` in one transaction. Tax, costing, inventory movements, COGS, and sale audit remain in the ERP path.
+4. Pre-post cancellation, payment failure, expiry, and reconciliation use validated state transitions. Release is idempotent. `inventory_reservations` triggers serialize reservation and issue operations against shared stock, including existing POS holds, using product/variant advisory locks and balance-row locks.
+5. Refunds create a unique external refund record and an existing `sale_payments.is_refund` entry, preserving the original sale and payment audit. Refunds never restore inventory; accepted goods must use the existing return workflow.
+6. The current sales schema has one `location_id` per sale. Until that architecture changes, one external order is accepted only when all stock lines resolve to one warehouse; multi-warehouse orders are held for reconciliation.
+7. Fulfillment updates are separate from the posted Daraven sale. Dropship and marketplace fee accounting are not implemented in this phase.
 
 ## 5. Provider gates
 - Shopify: feasible (public Admin API, OAuth, HMAC webhooks). Needs Partner app + client id/secret + scopes (read/write_products, orders, inventory, fulfillments).
@@ -55,18 +57,16 @@ Provider adapters live in `src/lib/commerce/providers/<name>.server.ts` behind o
 
 ## 6. Phases
 - P0 (docs only): fix migration-stream doc, data-flow spec, threat model.
-- P1 core schema (Drizzle, 3 small migrations: connections+credentials; listings+allocations; inbox+jobs+external_orders) + RLS tests.
+- P1 core schema (three schema files plus one lifecycle RPC file under `drizzle/pending/`) + RLS/contract tests; apply only after prerequisites are reconciled and approved.
 - P2 Shopify sandbox: OAuth, product mapping UI (Settings → Sales channels), order intake, stock push, fulfillment sync.
 - P3 CJ prototype (after key confirmed): catalog mapping, dropship order, tracking.
 - P4 returns/refunds sync; P5 storefront; P6 TikTok/Shopee/Lazada each separately.
 Each phase: feature flag per business (`business_has_feature('commerce')`), rollback = disable flag + revoke connections; migrations additive only, rollback notes per file.
 
 ## 7. Tests / acceptance
-- Duplicate webhook → one sale; concurrent duplicate ingest → one sale.
-- Unmapped SKU → held, no stock change. Cross-tenant access to any commerce row denied.
-- Token never present in any client response/log (test scan).
-- Stock push = balance − reservations − buffer; oversell blocked.
-- Posted external sale immutable; cancel/return append-only; tax snapshot matches PH adapter.
+- Unit/contract tests cover valid lifecycle transitions, reservation arithmetic, tenant constraints, service-role grants, idempotency keys, payment gating, and refund non-restocking.
+- PostgreSQL integration tests still need a local test database to prove concurrent reservations, webhook replay, tax/accounting posting, and refund rollback behavior.
+- Provider HMAC verification, server webhook routes, and credential encryption/secret-manager wiring remain separate server work; no live provider call is made by these SQL files.
 
 ## 8. Migration strategy
 - All new commerce schema in the **Drizzle stream** (it is the applied, tracked stream). Supabase stream untouched; no cross-replay.
@@ -90,5 +90,6 @@ Each phase: feature flag per business (`business_has_feature('commerce')`), roll
 - Oversell → reservations + buffer + guard_negative_stock as final authority.
 
 ## Status
-- P0 docs: done (2026-12-01). P1+ blocked on approvals listed above. No schema, secrets or connectors created.
-- P1 (2026-12-01): three migration files authored for review in `drizzle/pending/` (not in journal, NOT applied); server-side types/core logic in `src/lib/commerce/` (dedupe keys, unmapped-SKU hold, publishable qty, retry backoff); 11 tests pass. Credentials table stores only a secret reference; encryption/secret-manager wiring blocked until a key is approved. No UI, no provider calls, no ingest RPC yet.
+- P0 docs: done (2026-12-01). No hosted schema changes, secrets, or connectors were created in this work.
+- P1 (local review only): four SQL files remain in `drizzle/pending/` (not in the journal and NOT applied); provider-neutral types/core logic and contract tests are in `src/lib/commerce/`. Credentials contain only a secret reference. No provider calls or server webhook routes exist.
+- Phase B (local review only): pending SQL defines tenant-composite keys, private payload tables, explicit order/payment transitions, serialized reservation/release guards, payment-gated sale posting, and auditable refunds. A preflight requires `inventory_reservations`, `create_sale`, `next_doc_number`, and `sale_line_totals`; the tracked Drizzle history does not define `create_sale` or `sale_line_totals`, and deployed availability was not verified. One sale uses one warehouse, so a multi-warehouse external order fails closed. PostgreSQL concurrency/tax/accounting tests, provider signature-verification code, secret-manager wiring, and live payment flow remain unimplemented.

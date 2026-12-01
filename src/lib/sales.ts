@@ -786,7 +786,12 @@ export async function reserveInventory(input: {
       quantity: l.quantity,
       status: "active",
       created_by: input.createdBy ?? null,
-    }));
+    }))
+    .sort((a, b) =>
+      (a.product_id ?? "").localeCompare(b.product_id ?? "")
+      || (a.variant_id ?? "").localeCompare(b.variant_id ?? "")
+      || (a.warehouse_id ?? "").localeCompare(b.warehouse_id ?? ""),
+    );
   if (!rows.length) return;
   const { error } = await typedDb.from("inventory_reservations").insert(rows);
   if (error) throw error;
