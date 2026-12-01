@@ -91,3 +91,4 @@ Each phase: feature flag per business (`business_has_feature('commerce')`), roll
 
 ## Status
 - P0 docs: done (2026-12-01). P1+ blocked on approvals listed above. No schema, secrets or connectors created.
+- P1 (2026-12-01): three migration files authored for review in `drizzle/pending/` (not in journal, NOT applied); server-side types/core logic in `src/lib/commerce/` (dedupe keys, unmapped-SKU hold, publishable qty, retry backoff); 11 tests pass. Credentials table stores only a secret reference; encryption/secret-manager wiring blocked until a key is approved. No UI, no provider calls, no ingest RPC yet.

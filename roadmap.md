@@ -35,7 +35,7 @@
 
 ## DARAVEN Commerce (see docs/commerce-architecture.md)
 - [x] P0 architecture, data-flow and threat model documented; migration-stream doc corrected to 0000–0057.
-- [ ] P1 commerce core schema (Drizzle stream, 3 additive migrations) — waits on approval to apply to hosted DB.
+- [ ] P1 commerce core schema: SQL authored in drizzle/pending (not applied) + core logic/tests done; applying to hosted DB waits on approval; credential encryption wiring waits on key approval.
 - [ ] P2 Shopify sandbox — waits on Shopify Partner app credentials/scopes.
 - [ ] P3 CJdropshipping prototype — waits on CJ API key and sandbox confirmation.
 - [ ] P4 returns sync, P5 storefront, P6 TikTok Shop/Shopee/Lazada (each needs partner approval); AliExpress blocked until API access verified.
