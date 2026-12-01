@@ -72,14 +72,15 @@ export const attachReferralToBusiness = createServerFn({ method: "POST" })
     z.object({ businessId: z.string().uuid(), code: z.string().min(2).max(32) }).parse(d),
   )
   .handler(async ({ data, context }) => {
+    const { hasActiveBusinessMembership } = await import("@/lib/affiliate.server");
     // The caller must belong to the business they are attributing.
     const { data: membership } = await context.supabase
       .from("user_businesses")
-      .select("id")
+      .select("id, status")
       .eq("business_id", data.businessId)
       .eq("user_id", context.userId)
       .maybeSingle();
-    if (!membership) throw new Error("Forbidden");
+    if (!hasActiveBusinessMembership(membership)) throw new Error("Forbidden");
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { attachReferral, partnerByCode } = await import("@/lib/affiliate.server");

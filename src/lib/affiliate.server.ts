@@ -20,6 +20,12 @@ type Admin = any;
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
+export function hasActiveBusinessMembership(
+  membership: { status?: string | null } | null | undefined,
+): boolean {
+  return membership?.status === "active";
+}
+
 function randomCode(len = 8) {
   const bytes = new Uint8Array(len);
   crypto.getRandomValues(bytes);

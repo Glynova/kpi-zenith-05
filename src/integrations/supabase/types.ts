@@ -7175,6 +7175,23 @@ export type Database = {
         Returns: Database["public"]["Enums"]["app_role"]
       }
       business_today: { Args: { _business_id: string }; Returns: string }
+      calculate_sale_header_totals: {
+        Args: {
+          _discount_type: string
+          _discount_value: number
+          _item_discount: number
+          _item_subtotal: number
+          _item_tax: number
+          _other_charges?: number
+          _shipping?: number
+        }
+        Returns: {
+          discount: number
+          subtotal: number
+          tax: number
+          total: number
+        }[]
+      }
       can_manage_sensitive: { Args: { _business_id: string }; Returns: boolean }
       can_write_business: { Args: { _business_id: string }; Returns: boolean }
       cancel_draft_sale: {
@@ -7203,6 +7220,10 @@ export type Database = {
         Returns: undefined
       }
       create_complete_pos_sale: {
+        Args: { _items: Json; _payments: Json; _pin?: string; _sale: Json }
+        Returns: Json
+      }
+      create_complete_pos_sale_legacy: {
         Args: { _items: Json; _payments: Json; _pin?: string; _sale: Json }
         Returns: Json
       }
