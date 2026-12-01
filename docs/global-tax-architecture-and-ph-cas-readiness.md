@@ -10,7 +10,7 @@ Status date: 2026-11-09. This is an inspection baseline, not a claim of BIR comp
 
 ## Migration streams (not interchangeable)
 
-- `drizzle/migrations/` (0000–0056): applied via the Drizzle migrator tool.
+- `drizzle/migrations/` (0000–0057; hosted migration table latest id 58 as of 2026-12-01): applied via the Drizzle migrator tool.
 - `supabase/migrations/` (2026110122xxxx–20261102000100): Phase 1A and totals fixes, authored and largely unapplied.
 - Rule: any new change is authored in exactly one stream, and its counterpart status is recorded here. Nothing has been replayed across streams.
 
