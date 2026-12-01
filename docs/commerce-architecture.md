@@ -93,3 +93,124 @@ Each phase: feature flag per business (`business_has_feature('commerce')`), roll
 - P0 docs: done (2026-12-01). No hosted schema changes, secrets, or connectors were created in this work.
 - P1 (local review only): four SQL files remain in `drizzle/pending/` (not in the journal and NOT applied); provider-neutral types/core logic and contract tests are in `src/lib/commerce/`. Credentials contain only a secret reference. No provider calls or server webhook routes exist.
 - Phase B (local review only): pending SQL defines tenant-composite keys, private payload tables, explicit order/payment transitions, serialized reservation/release guards, payment-gated sale posting, and auditable refunds. A preflight requires `inventory_reservations`, `create_sale`, `next_doc_number`, and `sale_line_totals`; the tracked Drizzle history does not define `create_sale` or `sale_line_totals`, and deployed availability was not verified. One sale uses one warehouse, so a multi-warehouse external order fails closed. PostgreSQL concurrency/tax/accounting tests, provider signature-verification code, secret-manager wiring, and live payment flow remain unimplemented.
+
+## 9. Phase B.6 repair status
+- Inventory availability locks every matching balance row and sums all applicable batch/location balances. The same advisory key (`business`, `product`, `variant`, `warehouse`) is used for reservation and negative-movement guards.
+- Generic SQL no longer accepts a caller-provided `_signature_verified` boolean. It accepts service-only adapter evidence (`signature_algorithm`, `provider_account_id`, `raw_body_sha256`, `verified_at`). Live HMAC implementation remains blocked until a provider adapter and credentials exist.
+- External and accounting currency snapshots, exchange-rate source/time, tax jurisdiction and tax breakdown are modeled. The ERP sale uses the business base currency and explicit reconciliation to provider accounting totals.
+- Reservation retry releases partial or mismatched active sets and recreates one exact set per order line. `reconcile_external_order_reservations` is service-role-only.
+- Composite commerce constraints are repaired with tenant preflight checks and explicit `VALIDATE CONSTRAINT` operations after data is confirmed clean.
+
+## 10. Migration dependency matrix
+| Object | Drizzle 0000–0057 | Supabase stream | Pending commerce |
+|---|---|---|---|
+| `inventory_reservations` | Not defined | Existing hosted-era migration | Extends with commerce columns/FKs |
+| `inventory_balances` | Referenced by movement migrations | Defined in Supabase history | Read and locked by reservation RPC |
+| `create_sale(jsonb,jsonb,jsonb)` | Not defined | Supabase `20261101220000...` and later tax rewrites | Preflight required, no duplicate definition |
+| `complete_sale(uuid)` | Defined through migrations 0011–0047 | Supabase hosted migration history | Preflight required, used once per transaction |
+| `next_doc_number(uuid,text)` | Not defined | Supabase base and later scoped migration | Preflight required |
+| `sale_line_totals(...)` | Not defined | Supabase `20261101220000...` | Preflight required |
+| `business_compliance` | Drizzle 0025 | Supabase history | Base currency/jurisdiction dependency |
+| Commerce schema | Not present | Not present | `drizzle/pending/01`–`04` |
+
+Safe ordering:
+1. Confirm a target database already contains the non-commerce sales, tax, accounting and reservation prerequisites.
+2. Apply reconciled Drizzle prerequisites or add a dedicated Drizzle prerequisite migration; do not copy/replace existing functions.
+3. Apply pending `01`, `02`, `03`, `04` exactly once after reviewing tenant preflight output.
+4. Add provider server routes/adapters before any live webhook or payment activity.
+
+## 11. Phase B.8 migration recovery plan
+
+### Authoritative targets
+- `inventory_reservations`: hosted/Supabase reservation definition is the existing
+  authority; pending SQL only extends it and must preflight its presence.
+- `create_sale` / `sale_line_totals`: current Supabase migration
+  `20261101220000_fix_sale_header_totals_trigger.sql` is the only local definition;
+  it must not be recreated in Drizzle.
+- `complete_sale`: Drizzle migrations 0011–0047 and Supabase history both define
+  versions. The deployed result must be compared before choosing the authoritative
+  version; pending SQL invokes it and adds no duplicate definition.
+- `next_doc_number`: Supabase migration history defines both the scoped and
+  backward-compatible signatures. Pending SQL requires the two-argument signature.
+- `business_compliance`: Drizzle migration 0025 is the tracked-source definition;
+  Supabase history must be reconciled before applying commerce.
+
+### Starting schema
+The target must already contain `inventory_reservations`, `sales`,
+`sale_items`, `sale_payments`, `inventory_balances`, `inventory_movements`,
+`business_compliance`, `create_sale`, `complete_sale`, `next_doc_number`,
+and `sale_line_totals`. A successful preflight check is mandatory.
+
+### Partial-execution recovery
+Do not rerun files with blind `IF NOT EXISTS` wrappers.
+
+- File `01`: inspect missing tables, policies, triggers and grants individually;
+  retain existing rows and repair only the named object.
+- File `02`: create unique indexes only after confirming no duplicate listing or
+  allocation mappings; repair duplicates explicitly before retry.
+- File `03`: inspect webhook payload isolation, order-line columns and composite
+  foreign keys individually; do not bypass tenant mismatches.
+- File `04`: if it fails after adding columns or constraints, repair the tenant
+  preflight failures, rerun the tenant audit, then validate constraints explicitly.
+  Do not recreate existing sale or tax functions.
+
+## 12. Phase B.8.2 integrity repairs
+
+- Exact reservation recovery requires a count of exactly one matching active row for
+  every tracked order line and separately detects duplicate line reservations,
+  mismatched rows and unexpected rows before rebuilding.
+- Percentage discounts are calculated in source-currency units on the source
+  subtotal, rounded to the source currency, then converted to the accounting
+  currency using the validated exchange rate. Fixed discounts remain source-currency
+  monetary amounts and are converted directly.
+- Currency precision is a deliberately maintained registry for JPY, KRW, PHP, USD,
+  EUR, KWD, BHD and OMR. Unknown codes are rejected rather than silently rounded to
+  two decimal places. This registry is not a claim of complete ISO 4217 coverage.
+- Webhook cryptographic verification remains outside SQL and provider-neutral SQL
+  evidence alone is not proof of authenticity. Raw provider bytes, HMAC/signature
+  parsing and server-generated timestamps require a provider-specific adapter and
+  server route before live use.
+
+## 13. Phase B.8.3 financial boundary
+
+- The provider-facing authoritative representation is decimal strings plus explicit
+  currency, not JavaScript `number` values.
+- Internal calculations use `bigint` minor units. The legacy `number` snapshot
+  interfaces and helpers remain for compatibility, are explicitly deprecated, and
+  are not the JSON authority. Strict parsing/conversion/reconciliation does not call
+  those legacy number-based helpers.
+- Fixed source-currency discounts must be non-negative and cannot exceed the
+  source-currency subtotal. Shipping and tax remain outside the discount base.
+- Percentage discounts are calculated against the source-currency subtotal, rounded
+  to source precision, then converted using the validated exchange rate.
+- Fixed discounts are rounded in source currency, validated against subtotal, then
+  converted using the validated exchange rate.
+- Unknown currencies fail closed. The maintained registry is not a claim of complete
+  ISO 4217 coverage.
+
+## 14. Phase B.8.3.2 strict numeric limits
+
+- Existing ERP sale header and sale-item monetary columns are `numeric(14,2)`;
+  the maximum persisted two-decimal amount is `999999999999.99` (12 integer digits).
+  Strict decimal amounts therefore allow at most 12 integer digits and up to the
+  registered currency scale (0, 2 or 3 digits); minor-unit values are bounded to
+  the equivalent maximum for that currency. No input is rounded or truncated to
+  fit these limits.
+- `external_orders` monetary columns, `external_order_lines` price/discount columns,
+  and `external_orders.exchange_rate` are declared as unconstrained PostgreSQL
+  `numeric` in pending SQL. The database does not define a precision or scale limit
+  for those fields. Strict TypeScript imposes a separate application bound on rates:
+  at most 12 integer and 12 fractional digits (a maximum of
+  `999999999999.999999999999`). The fractional cap is an API/resource bound, not a
+  precision declared by PostgreSQL.
+- FX and percentage multiplication use bounded `bigint` operands and reject any
+  rounded result exceeding the same 12-integer-digit amount bound. BigInt helpers
+  are private; exported conversion helpers and snapshots use decimal strings or
+  integer minor-unit strings, so supported payloads are JSON-safe without custom
+  BigInt serialization.
+- The ERP schema's `numeric(14,2)` columns do not preserve a three-decimal accounting
+  currency. Strict conversion retains its 3-digit minor-unit output, but posting
+  such an accounting currency is blocked until the persistence schema and accounting
+  path are deliberately widened. This TypeScript-only bound does not constrain calls
+  made directly to the pending SQL RPC, and no PostgreSQL runtime/parity test has
+  been run. Strict decimal APIs also have no production RPC caller yet.

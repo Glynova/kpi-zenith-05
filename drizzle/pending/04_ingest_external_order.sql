@@ -16,6 +16,111 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.commerce_currency_scale(_currency text)
+RETURNS integer
+LANGUAGE plpgsql
+IMMUTABLE
+STRICT
+SET search_path TO 'public'
+AS $$
+DECLARE
+  scale integer;
+BEGIN
+  scale := CASE upper(btrim(_currency))
+    WHEN 'JPY' THEN 0
+    WHEN 'KRW' THEN 0
+    WHEN 'USD' THEN 2
+    WHEN 'PHP' THEN 2
+    WHEN 'EUR' THEN 2
+    WHEN 'KWD' THEN 3
+    WHEN 'BHD' THEN 3
+    WHEN 'OMR' THEN 3
+    ELSE NULL
+  END;
+  IF scale IS NULL THEN
+    RAISE EXCEPTION 'Unsupported commerce currency: %', upper(btrim(_currency));
+  END IF;
+  RETURN scale;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.commerce_round_currency(_amount numeric, _currency text)
+RETURNS numeric
+LANGUAGE sql
+IMMUTABLE
+STRICT
+SET search_path TO 'public'
+AS $$
+  SELECT round(COALESCE(_amount, 0), public.commerce_currency_scale(_currency));
+$$;
+
+CREATE OR REPLACE FUNCTION public.commerce_reconciliation_tolerance(_currency text)
+RETURNS numeric
+LANGUAGE sql
+IMMUTABLE
+STRICT
+SET search_path TO 'public'
+AS $$
+  SELECT CASE public.commerce_currency_scale(_currency)
+    WHEN 0 THEN 1
+    WHEN 3 THEN 0.001
+    ELSE 0.01
+  END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.commerce_percentage_discount(
+  _subtotal numeric,
+  _percentage numeric,
+  _currency text
+)
+RETURNS numeric
+LANGUAGE plpgsql
+IMMUTABLE
+STRICT
+SET search_path TO 'public'
+AS $$
+BEGIN
+  IF _percentage < 0 OR _percentage > 100 THEN
+    RAISE EXCEPTION 'Percentage discount must be between 0 and 100';
+  END IF;
+  RETURN round(
+    round(COALESCE(_subtotal, 0), public.commerce_currency_scale(_currency))
+      * _percentage / 100,
+    public.commerce_currency_scale(_currency)
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.commerce_order_discount(
+  _subtotal numeric,
+  _discount numeric,
+  _discount_type text,
+  _currency text
+)
+RETURNS numeric
+LANGUAGE plpgsql
+IMMUTABLE
+STRICT
+SET search_path TO 'public'
+AS $$
+BEGIN
+  IF _discount_type = 'percent' THEN
+    RETURN public.commerce_percentage_discount(_subtotal, _discount, _currency);
+  END IF;
+  IF _discount_type = 'amount' THEN
+    IF COALESCE(_discount, 0) < 0 THEN
+      RAISE EXCEPTION 'Fixed discount must be non-negative';
+    END IF;
+    IF round(COALESCE(_discount, 0), public.commerce_currency_scale(_currency))
+       > round(COALESCE(_subtotal, 0), public.commerce_currency_scale(_currency)) THEN
+      RAISE EXCEPTION 'Fixed discount cannot exceed the source-currency subtotal';
+    END IF;
+    RETURN round(COALESCE(_discount, 0), public.commerce_currency_scale(_currency));
+  END IF;
+  RAISE EXCEPTION 'Unsupported commerce discount type: %', _discount_type;
+END;
+$$;
+
 ALTER TABLE public.inventory_reservations
   ADD COLUMN external_order_id uuid,
   ADD COLUMN external_order_line_id uuid;
@@ -41,6 +146,49 @@ ALTER TABLE public.inventory_reservations
       external_order_id IS NULL
       OR (external_order_line_id IS NOT NULL AND warehouse_id IS NOT NULL)
     ) NOT VALID;
+
+-- Never silently delete or reassign existing cross-business records.
+-- If this preflight fails, repair the source data and rerun; do not bypass it.
+DO $$
+DECLARE
+  bad_reservations integer;
+  bad_lines integer;
+  bad_sale_links integer;
+BEGIN
+  SELECT count(*) INTO bad_reservations
+    FROM public.inventory_reservations r
+    JOIN public.external_orders o ON o.id = r.external_order_id
+   WHERE r.external_order_id IS NOT NULL
+     AND r.business_id IS DISTINCT FROM o.business_id;
+
+  SELECT count(*) INTO bad_lines
+    FROM public.external_order_lines l
+    JOIN public.external_orders o ON o.id = l.external_order_id
+   WHERE l.business_id IS DISTINCT FROM o.business_id;
+
+  SELECT count(*) INTO bad_sale_links
+    FROM public.external_orders o
+   WHERE o.sale_id IS NOT NULL
+     AND NOT EXISTS (
+       SELECT 1 FROM public.sales s
+        WHERE s.id = o.sale_id AND s.business_id = o.business_id
+     );
+
+  IF bad_reservations > 0 OR bad_lines > 0 OR bad_sale_links > 0 THEN
+    RAISE EXCEPTION
+      'Commerce tenant preflight failed: reservations=%, lines=%, sale_links=%',
+      bad_reservations, bad_lines, bad_sale_links;
+  END IF;
+END;
+$$;
+
+ALTER TABLE public.inventory_reservations
+  VALIDATE CONSTRAINT inventory_reservations_commerce_order_fk,
+  VALIDATE CONSTRAINT inventory_reservations_commerce_line_fk,
+  VALIDATE CONSTRAINT inventory_reservations_commerce_product_fk,
+  VALIDATE CONSTRAINT inventory_reservations_commerce_variant_fk,
+  VALIDATE CONSTRAINT inventory_reservations_commerce_warehouse_fk,
+  VALIDATE CONSTRAINT inventory_reservations_commerce_required_keys_ck;
 
 CREATE UNIQUE INDEX inventory_reservations_external_line_uq
   ON public.inventory_reservations (external_order_line_id)
@@ -99,7 +247,8 @@ BEGIN
 
   PERFORM pg_advisory_xact_lock(hashtextextended(
     NEW.business_id::text || ':' || NEW.product_id::text || ':' ||
-    COALESCE(NEW.variant_id::text, '-'), 1));
+    COALESCE(NEW.variant_id::text, '-') || ':' ||
+    COALESCE(NEW.warehouse_id::text, '-'), 1));
   PERFORM 1 FROM public.inventory_balances b
    WHERE b.business_id = NEW.business_id
      AND b.product_id = NEW.product_id
@@ -159,7 +308,8 @@ BEGIN
   IF public.movement_sign(NEW.type) >= 0 OR NEW.type = 'stock_count' THEN RETURN NEW; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(
     NEW.business_id::text || ':' || NEW.product_id::text || ':' ||
-    COALESCE(NEW.variant_id::text, '-'), 1));
+    COALESCE(NEW.variant_id::text, '-') || ':' ||
+    COALESCE(NEW.warehouse_id::text, '-'), 1));
 
   SELECT * INTO p FROM public.products
    WHERE id = NEW.product_id AND business_id = NEW.business_id;
@@ -335,7 +485,7 @@ CREATE OR REPLACE FUNCTION public.record_commerce_webhook(
   _provider_event_id text,
   _topic text,
   _raw_payload jsonb,
-  _signature_verified boolean
+  _verification jsonb
 )
 RETURNS uuid
 LANGUAGE plpgsql
@@ -345,12 +495,23 @@ AS $$
 DECLARE
   c public.commerce_connections%ROWTYPE;
   event_row public.commerce_webhook_inbox%ROWTYPE;
+  verified_at timestamptz;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN
     RAISE EXCEPTION 'Commerce webhook ingestion is server-only';
   END IF;
-  IF NOT COALESCE(_signature_verified, false) THEN
-    RAISE EXCEPTION 'Webhook signature must be verified before persistence';
+  IF jsonb_typeof(_verification) IS DISTINCT FROM 'object'
+     OR COALESCE((_verification->>'verified')::boolean, false) IS NOT TRUE
+     OR NULLIF(btrim(_verification->>'signature_algorithm'), '') IS NULL
+     OR NULLIF(btrim(_verification->>'provider_account_id'), '') IS NULL
+     OR NULLIF(btrim(_verification->>'event_type'), '') IS NULL
+     OR NULLIF(btrim(_verification->>'raw_body_sha256'), '') IS NULL
+     OR NULLIF(btrim(_verification->>'verified_at'), '') IS NULL
+     OR length(btrim(_verification->>'raw_body_sha256')) <> 64
+     OR btrim(_verification->>'raw_body_sha256') !~ '^[0-9A-Fa-f]{64}$'
+     OR btrim(_verification->>'event_type') IS DISTINCT FROM btrim(_topic)
+  THEN
+    RAISE EXCEPTION 'Verified provider adapter evidence is required';
   END IF;
   IF NULLIF(btrim(_provider_event_id), '') IS NULL
      OR NULLIF(btrim(_topic), '') IS NULL
@@ -363,11 +524,24 @@ BEGIN
    WHERE id = _connection_id AND status = 'active'
    FOR SHARE;
   IF c.id IS NULL THEN RAISE EXCEPTION 'Active commerce connection not found'; END IF;
+  IF btrim(_verification->>'provider_account_id') IS DISTINCT FROM c.external_store_id THEN
+    RAISE EXCEPTION 'Verified provider account does not match the commerce connection';
+  END IF;
+  verified_at := (_verification->>'verified_at')::timestamptz;
+  IF verified_at > now() + interval '5 minutes'
+     OR verified_at < now() - interval '20 minutes' THEN
+    RAISE EXCEPTION 'Webhook verification evidence is stale or outside clock-skew allowance';
+  END IF;
 
   INSERT INTO public.commerce_webhook_inbox (
-    business_id, connection_id, provider, provider_event_id, topic, signature_verified
+    business_id, connection_id, provider, provider_event_id, topic, signature_verified,
+    verification_algorithm, provider_account_id, raw_body_sha256, verified_at
   ) VALUES (
-    c.business_id, c.id, c.provider, btrim(_provider_event_id), btrim(_topic), true
+    c.business_id, c.id, c.provider, btrim(_provider_event_id), btrim(_topic), true,
+    btrim(_verification->>'signature_algorithm'),
+    btrim(_verification->>'provider_account_id'),
+    lower(btrim(_verification->>'raw_body_sha256')),
+    (_verification->>'verified_at')::timestamptz
   )
   ON CONFLICT (provider, provider_event_id) DO NOTHING
   RETURNING * INTO event_row;
@@ -377,6 +551,11 @@ BEGIN
      WHERE provider = c.provider AND provider_event_id = btrim(_provider_event_id);
     IF event_row.connection_id <> c.id OR event_row.business_id <> c.business_id THEN
       RAISE EXCEPTION 'Provider event id is already associated with another connection';
+    END IF;
+    IF event_row.topic IS DISTINCT FROM btrim(_topic)
+       OR event_row.provider_account_id IS DISTINCT FROM btrim(_verification->>'provider_account_id')
+       OR event_row.raw_body_sha256 IS DISTINCT FROM lower(btrim(_verification->>'raw_body_sha256')) THEN
+      RAISE EXCEPTION 'Duplicate provider event id has conflicting verified evidence';
     END IF;
     RETURN event_row.id;
   END IF;
@@ -419,11 +598,15 @@ BEGIN
   END IF;
   SELECT * INTO o FROM public.external_orders WHERE id = _order_id FOR UPDATE;
   IF o.id IS NULL THEN RAISE EXCEPTION 'External order not found'; END IF;
-  IF o.status = 'pending_payment' THEN RETURN true; END IF;
-  IF o.status NOT IN ('received','awaiting_mapping','failed_reconciliation') THEN
+  IF o.sale_id IS NOT NULL THEN
+    RAISE EXCEPTION 'Posted external orders cannot be re-reserved';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    o.business_id::text || ':external-order:' || o.id::text, 1));
+  IF o.status NOT IN ('received','awaiting_mapping','failed_reconciliation','pending_payment') THEN
     RAISE EXCEPTION 'Order status % cannot be reserved', o.status;
   END IF;
-  IF EXISTS (
+  IF NOT EXISTS (
     SELECT 1
       FROM public.external_order_lines l
       JOIN public.products p ON p.id = l.product_id AND p.business_id = l.business_id
@@ -431,23 +614,73 @@ BEGIN
        AND COALESCE(p.track_stock, true)
        AND COALESCE(p.inventory_model, 'stocked') NOT IN ('service','non_stock','digital','non_stocked_item')
        AND COALESCE(p.item_type, 'product') NOT IN ('service','non_stock')
-  ) AND NOT EXISTS (
-    SELECT 1
-      FROM public.external_order_lines l
-      JOIN public.products p ON p.id = l.product_id AND p.business_id = l.business_id
-     WHERE l.external_order_id = o.id
-       AND COALESCE(p.track_stock, true)
-       AND COALESCE(p.inventory_model, 'stocked') NOT IN ('service','non_stock','digital','non_stocked_item')
-       AND COALESCE(p.item_type, 'product') NOT IN ('service','non_stock')
-       AND NOT EXISTS (
-         SELECT 1 FROM public.inventory_reservations r
-          WHERE r.external_order_line_id = l.id AND r.status = 'active'
+       AND (
+         SELECT count(*) FROM public.inventory_reservations r
+          WHERE r.external_order_id = o.id
+            AND r.external_order_line_id = l.id
+            AND r.status = 'active'
             AND r.quantity = l.quantity
+            AND r.business_id = l.business_id
+            AND r.product_id = l.product_id
+            AND r.variant_id IS NOT DISTINCT FROM l.variant_id
+            AND r.warehouse_id IS NOT DISTINCT FROM l.warehouse_id
+       ) <> 1
+  ) AND NOT EXISTS (
+    SELECT 1 FROM public.inventory_reservations r
+     WHERE r.external_order_id = o.id AND r.status = 'active'
+       AND NOT EXISTS (
+         SELECT 1 FROM public.external_order_lines l
+          WHERE l.id = r.external_order_line_id
+            AND l.external_order_id = o.id
+            AND r.quantity = l.quantity
+            AND r.business_id = l.business_id
+            AND r.product_id = l.product_id
+            AND r.variant_id IS NOT DISTINCT FROM l.variant_id
+            AND r.warehouse_id IS NOT DISTINCT FROM l.warehouse_id
        )
   ) THEN
+   SELECT min(l.warehouse_id) INTO common_warehouse
+     FROM public.external_order_lines l
+    WHERE l.external_order_id = o.id AND l.warehouse_id IS NOT NULL;
+   from_status := o.status;
+   UPDATE public.external_orders
+      SET status = 'pending_payment',
+          warehouse_id = common_warehouse,
+          hold_reason = NULL,
+          last_error = NULL,
+          updated_at = now()
+    WHERE id = o.id;
+   INSERT INTO public.commerce_order_events (
+     business_id, external_order_id, event_type, from_status, to_status, reason
+   ) VALUES (o.business_id, o.id, 'inventory_reserved', from_status,
+     'pending_payment', 'Existing exact reservation set recovered');
     RETURN true;
   END IF;
   IF EXISTS (
+    SELECT 1 FROM public.inventory_reservations r
+     WHERE r.external_order_id = o.id AND r.status = 'active'
+       AND NOT EXISTS (
+         SELECT 1 FROM public.external_order_lines l
+          WHERE l.id = r.external_order_line_id
+            AND l.external_order_id = o.id
+            AND r.quantity = l.quantity
+            AND r.business_id = l.business_id
+            AND r.product_id = l.product_id
+            AND r.variant_id IS NOT DISTINCT FROM l.variant_id
+            AND r.warehouse_id IS NOT DISTINCT FROM l.warehouse_id
+       )
+  ) OR EXISTS (
+    SELECT 1
+      FROM public.external_order_lines l
+     WHERE l.external_order_id = o.id
+     GROUP BY l.id
+    HAVING (
+      SELECT count(*) FROM public.inventory_reservations r
+       WHERE r.external_order_id = o.id
+         AND r.external_order_line_id = l.id
+         AND r.status = 'active'
+    ) > 1
+  ) OR EXISTS (
     SELECT 1 FROM public.external_order_lines l
      JOIN public.products p ON p.id = l.product_id AND p.business_id = l.business_id
      WHERE l.external_order_id = o.id
@@ -462,7 +695,14 @@ BEGIN
     SELECT 1 FROM public.inventory_reservations r
      WHERE r.external_order_id = o.id AND r.status = 'active'
   ) THEN
-    RAISE EXCEPTION 'Order has a partial active reservation set; reconciliation is required';
+    UPDATE public.inventory_reservations
+       SET status = 'released', updated_at = now()
+     WHERE external_order_id = o.id AND status = 'active';
+    from_status := o.status;
+    INSERT INTO public.commerce_order_events (
+      business_id, external_order_id, event_type, from_status, to_status, reason
+    ) VALUES (o.business_id, o.id, 'reservation_recovery',
+      from_status, from_status, 'Released partial reservation set before retry');
   END IF;
 
   FOR l IN
@@ -624,15 +864,29 @@ BEGIN
   LOOP
     PERFORM pg_advisory_xact_lock(hashtextextended(
       o.business_id::text || ':' || stock_row.product_id::text || ':' ||
-      COALESCE(stock_row.variant_id::text, '-'), 1));
-    SELECT b.quantity INTO on_hand
+      COALESCE(stock_row.variant_id::text, '-') || ':' ||
+      COALESCE(stock_row.warehouse_id::text, '-'), 1));
+    PERFORM 1
       FROM public.inventory_balances b
      WHERE b.business_id = o.business_id
        AND b.product_id = stock_row.product_id
        AND b.variant_id IS NOT DISTINCT FROM stock_row.variant_id
-       AND b.warehouse_id = stock_row.warehouse_id
+       AND b.warehouse_id IS NOT DISTINCT FROM stock_row.warehouse_id
+     ORDER BY b.id
      FOR UPDATE;
-    IF NOT FOUND THEN
+    SELECT GREATEST(COALESCE(SUM(COALESCE(b.quantity, 0)), 0), 0) INTO on_hand
+      FROM public.inventory_balances b
+     WHERE b.business_id = o.business_id
+       AND b.product_id = stock_row.product_id
+       AND b.variant_id IS NOT DISTINCT FROM stock_row.variant_id
+       AND b.warehouse_id IS NOT DISTINCT FROM stock_row.warehouse_id;
+    IF on_hand <= 0 AND NOT EXISTS (
+      SELECT 1 FROM public.inventory_balances b
+       WHERE b.business_id = o.business_id
+         AND b.product_id = stock_row.product_id
+         AND b.variant_id IS NOT DISTINCT FROM stock_row.variant_id
+         AND b.warehouse_id IS NOT DISTINCT FROM stock_row.warehouse_id
+    ) THEN
       from_status := o.status;
       UPDATE public.external_orders
          SET status = 'failed_reconciliation',
@@ -713,7 +967,17 @@ BEGIN
          l.id, l.quantity, 'active', c.connected_by
     FROM public.external_order_lines l
     JOIN public.commerce_connections c ON c.id = o.connection_id
-   WHERE l.external_order_id = o.id AND l.warehouse_id IS NOT NULL;
+   WHERE l.external_order_id = o.id AND l.warehouse_id IS NOT NULL
+  ON CONFLICT (external_order_line_id) WHERE external_order_line_id IS NOT NULL DO UPDATE
+     SET business_id = excluded.business_id,
+         product_id = excluded.product_id,
+         variant_id = excluded.variant_id,
+         warehouse_id = excluded.warehouse_id,
+         external_order_id = excluded.external_order_id,
+         quantity = excluded.quantity,
+         status = 'active',
+         sale_id = NULL,
+         updated_at = now();
 
   from_status := o.status;
   UPDATE public.external_orders
@@ -747,7 +1011,11 @@ CREATE OR REPLACE FUNCTION public.ingest_external_order(
   _payment_method text,
   _payment_status text,
   _reservation_expires_at timestamptz,
-  _tax_inclusive boolean DEFAULT false
+  _tax_inclusive boolean DEFAULT false,
+  _exchange_rate_source text DEFAULT NULL,
+  _exchange_rate_at timestamptz DEFAULT NULL,
+  _tax_jurisdiction jsonb DEFAULT '{}'::jsonb,
+  _tax_breakdown jsonb DEFAULT '{}'::jsonb
 )
 RETURNS uuid
 LANGUAGE plpgsql
@@ -758,6 +1026,8 @@ DECLARE
   c public.commerce_connections%ROWTYPE;
   e public.commerce_webhook_inbox%ROWTYPE;
   o public.external_orders%ROWTYPE;
+  bc public.business_compliance%ROWTYPE;
+  accounting_currency text;
   raw_payload jsonb;
   line jsonb;
   reserved_ok boolean;
@@ -778,15 +1048,51 @@ BEGIN
      OR _payment_status NOT IN ('pending','cod_pending') THEN
     RAISE EXCEPTION 'Invalid external order payload';
   END IF;
+  IF _discount_type = 'percent' AND (_discount < 0 OR _discount > 100) THEN
+    RAISE EXCEPTION 'Percentage discount must be between 0 and 100';
+  END IF;
+  IF _discount_type = 'amount' AND _discount < 0 THEN
+    RAISE EXCEPTION 'Fixed discount must be non-negative';
+  END IF;
 
   SELECT * INTO c FROM public.commerce_connections
    WHERE id = _connection_id AND status = 'active' FOR SHARE;
   IF c.id IS NULL THEN RAISE EXCEPTION 'Active commerce connection not found'; END IF;
+  SELECT * INTO bc FROM public.business_compliance
+   WHERE business_id = c.business_id;
+  IF bc.business_id IS NULL
+     OR NULLIF(btrim(bc.base_currency), '') IS NULL
+     OR btrim(bc.base_currency) !~ '^[A-Za-z]{3}$' THEN
+    RAISE EXCEPTION 'Business has no valid accounting currency configured';
+  END IF;
+  accounting_currency := upper(btrim(bc.base_currency));
+  PERFORM public.commerce_currency_scale(upper(btrim(_currency)));
+  PERFORM public.commerce_currency_scale(accounting_currency);
+  IF upper(btrim(_currency)) = accounting_currency THEN
+    IF _exchange_rate IS DISTINCT FROM 1 THEN
+      RAISE EXCEPTION 'Same-currency external orders require exchange rate exactly 1';
+    END IF;
+  ELSE
+    IF COALESCE(_exchange_rate, 0) <= 0
+       OR COALESCE(_exchange_rate_source, '') = ''
+       OR _exchange_rate_at IS NULL
+       OR _exchange_rate_at > now()
+       OR _exchange_rate_at < now() - interval '24 hours' THEN
+      RAISE EXCEPTION 'Foreign-currency orders require a positive, sourced, recent exchange rate';
+    END IF;
+  END IF;
+  IF jsonb_typeof(_tax_jurisdiction) IS DISTINCT FROM 'object'
+     OR jsonb_typeof(_tax_breakdown) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'Tax jurisdiction and tax breakdown must be JSON objects';
+  END IF;
 
   SELECT * INTO e FROM public.commerce_webhook_inbox
    WHERE id = _event_id AND connection_id = c.id AND business_id = c.business_id
      AND signature_verified FOR UPDATE;
   IF e.id IS NULL THEN RAISE EXCEPTION 'Verified webhook event not found for this connection'; END IF;
+  IF e.topic NOT IN ('order.created','orders/create') THEN
+    RAISE EXCEPTION 'Webhook event type cannot ingest an external order';
+  END IF;
   SELECT payload INTO raw_payload FROM public.commerce_webhook_payloads
    WHERE event_id = e.id AND business_id = c.business_id;
   IF raw_payload IS NULL THEN RAISE EXCEPTION 'Verified webhook payload is missing'; END IF;
@@ -795,12 +1101,30 @@ BEGIN
     business_id, connection_id, external_order_id, status, payment_status,
     payment_method, currency, exchange_rate, external_subtotal, external_discount,
     discount_type, external_tax, shipping_amount, external_total, tax_inclusive,
+    exchange_rate_source, exchange_rate_at, accounting_currency,
+    accounting_subtotal, accounting_discount, accounting_shipping,
+    accounting_tax, accounting_total, tax_jurisdiction, tax_breakdown,
     reservation_expires_at
   ) VALUES (
     c.business_id, c.id, btrim(_external_order_id), 'received', _payment_status,
     NULLIF(_payment_method, ''), upper(btrim(_currency)), _exchange_rate,
     _subtotal, _discount, _discount_type, _tax, _shipping, _total,
-    COALESCE(_tax_inclusive, false), _reservation_expires_at
+    COALESCE(_tax_inclusive, false),
+    COALESCE(NULLIF(btrim(_exchange_rate_source), ''), 'provider'),
+    COALESCE(_exchange_rate_at, now()),
+    accounting_currency,
+    public.commerce_round_currency(_subtotal * _exchange_rate, accounting_currency),
+    public.commerce_round_currency(
+      public.commerce_order_discount(_subtotal, _discount, _discount_type, upper(btrim(_currency)))
+        * _exchange_rate,
+      accounting_currency
+    ),
+    public.commerce_round_currency(_shipping * _exchange_rate, accounting_currency),
+    public.commerce_round_currency(_tax * _exchange_rate, accounting_currency),
+    public.commerce_round_currency(_total * _exchange_rate, accounting_currency),
+    COALESCE(_tax_jurisdiction, '{}'::jsonb),
+    COALESCE(_tax_breakdown, '{}'::jsonb),
+    _reservation_expires_at
   )
   ON CONFLICT (connection_id, external_order_id) DO NOTHING
   RETURNING * INTO o;
@@ -857,6 +1181,31 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.reconcile_external_order_reservations(_order_id uuid)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+DECLARE
+  o public.external_orders%ROWTYPE;
+  e public.commerce_webhook_inbox%ROWTYPE;
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'service_role' THEN
+    RAISE EXCEPTION 'External reservation reconciliation is server-only';
+  END IF;
+  SELECT * INTO o FROM public.external_orders WHERE id = _order_id FOR UPDATE;
+  IF o.id IS NULL THEN RAISE EXCEPTION 'External order not found'; END IF;
+  IF o.sale_id IS NOT NULL THEN
+    RAISE EXCEPTION 'Posted external orders cannot be re-reserved';
+  END IF;
+  IF o.status NOT IN ('received','awaiting_mapping','failed_reconciliation','pending_payment') THEN
+    RAISE EXCEPTION 'External order status % cannot enter reservation recovery', o.status;
+  END IF;
+  RETURN public.reserve_external_order(_order_id);
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.retry_external_order_reservation(_order_id uuid)
 RETURNS boolean
 LANGUAGE plpgsql
@@ -886,6 +1235,7 @@ DECLARE
   o public.external_orders%ROWTYPE;
   from_status text;
   next_payment text;
+  e public.commerce_webhook_inbox%ROWTYPE;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN
     RAISE EXCEPTION 'External order transitions are server-only';
@@ -895,6 +1245,20 @@ BEGIN
   END IF;
   SELECT * INTO o FROM public.external_orders WHERE id = _order_id FOR UPDATE;
   IF o.id IS NULL THEN RAISE EXCEPTION 'External order not found'; END IF;
+  IF _event_id IS NOT NULL THEN
+    SELECT * INTO e FROM public.commerce_webhook_inbox
+     WHERE id = _event_id AND connection_id = o.connection_id
+       AND business_id = o.business_id AND signature_verified;
+    IF e.id IS NULL THEN RAISE EXCEPTION 'Verified lifecycle event not found'; END IF;
+    IF NOT (
+      (_target_status = 'cancelled' AND e.topic IN ('order.cancelled','payment.cancelled'))
+      OR (_target_status = 'expired' AND e.topic = 'order.expired')
+      OR (_target_status = 'payment_failed' AND e.topic IN ('payment.failed','order.payment_failed'))
+      OR (_target_status = 'failed_reconciliation' AND e.topic IN ('order.created','orders/create','order.updated'))
+    ) THEN
+      RAISE EXCEPTION 'Webhook event type cannot apply the requested lifecycle transition';
+    END IF;
+  END IF;
   IF o.status = _target_status THEN
     IF _event_id IS NOT NULL THEN
       UPDATE public.commerce_webhook_inbox
@@ -960,6 +1324,11 @@ DECLARE
   header_payload jsonb;
   v_sale_id uuid;
   actual_total numeric;
+  actual_tax numeric;
+  actual_subtotal numeric;
+  actual_discount numeric;
+  actual_shipping numeric;
+  tolerance numeric;
   from_status text;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN
@@ -976,6 +1345,9 @@ BEGIN
    WHERE id = _event_id AND connection_id = c.id AND business_id = c.business_id
      AND signature_verified FOR UPDATE;
   IF e.id IS NULL THEN RAISE EXCEPTION 'Verified payment event not found for this connection'; END IF;
+  IF e.topic NOT IN ('payment.confirmed','order.paid','payment.succeeded','cod.collection_confirmed') THEN
+    RAISE EXCEPTION 'Webhook event type cannot confirm payment';
+  END IF;
 
   IF o.sale_id IS NOT NULL THEN
     IF NOT EXISTS (
@@ -997,6 +1369,12 @@ BEGIN
      OR (_confirmation_kind = 'cod_collection' AND o.payment_status <> 'cod_pending')
      OR (_confirmation_kind = 'provider' AND o.payment_status = 'cod_pending') THEN
     RAISE EXCEPTION 'Payment confirmation type does not match the order payment state';
+  END IF;
+  IF (_confirmation_kind = 'cod_collection'
+      AND e.topic <> 'cod.collection_confirmed')
+     OR (_confirmation_kind = 'provider'
+      AND e.topic IN ('cod.collection_confirmed','refund.posted','refund.completed','payment.refunded')) THEN
+    RAISE EXCEPTION 'Webhook event type does not match the payment confirmation kind';
   END IF;
   IF COALESCE(_payment_amount, -1) < 0
      OR upper(COALESCE(_currency, '')) <> o.currency
@@ -1050,10 +1428,11 @@ BEGIN
       'sku', p.sku,
       'unit', COALESCE(to_jsonb(p)->>'unit', 'unit'),
       'quantity', l.quantity,
-      'unit_price', l.unit_price,
-      'discount', l.line_discount,
+      'unit_price', public.commerce_round_currency(l.unit_price * o.exchange_rate, o.accounting_currency),
+      'discount', public.commerce_round_currency(l.line_discount * o.exchange_rate, o.accounting_currency),
       'discount_type', l.discount_type,
       'tax_rate', COALESCE(p.tax_rate, bs.tax_rate, 0),
+      'tax_type', COALESCE(p.default_tax_type, 'VAT'),
       'unit_cost', 0
     ) ORDER BY l.external_line_id)
     INTO item_payload
@@ -1073,12 +1452,15 @@ BEGIN
     'channel', c.provider,
     'source', 'commerce',
     'location_id', o.warehouse_id,
-    'currency', o.currency,
-    'exchange_rate', o.exchange_rate,
+    'currency', o.accounting_currency,
+    'exchange_rate', 1,
     'tax_inclusive', o.tax_inclusive,
     'discount_type', o.discount_type,
-    'discount_value', o.external_discount,
-    'shipping', o.shipping_amount,
+    'discount_value', CASE WHEN o.discount_type = 'amount'
+      THEN public.commerce_round_currency(o.external_discount * o.exchange_rate, o.accounting_currency)
+      ELSE o.external_discount
+    END,
+    'shipping', public.commerce_round_currency(o.shipping_amount * o.exchange_rate, o.accounting_currency),
     'payment_method', COALESCE(NULLIF(_payment_method, ''), 'marketplace'),
     'sale_date', CURRENT_DATE,
     'notes', 'External order ' || o.external_order_id
@@ -1086,7 +1468,7 @@ BEGIN
   payment_payload := CASE WHEN _payment_amount > 0
     THEN jsonb_build_array(jsonb_build_object(
       'method', COALESCE(NULLIF(_payment_method, ''), 'marketplace'),
-      'amount', _payment_amount,
+      'amount', public.commerce_round_currency(_payment_amount * o.exchange_rate, o.accounting_currency),
       'reference', NULLIF(_payment_ref, ''),
       'notes', 'Payment confirmation for external order ' || o.external_order_id
     ))
@@ -1094,11 +1476,24 @@ BEGIN
   END;
   v_sale_id := public.create_sale(header_payload, item_payload, payment_payload);
 
-  SELECT total INTO actual_total FROM public.sales
+  SELECT total, tax, subtotal, discount, shipping
+    INTO actual_total, actual_tax, actual_subtotal, actual_discount, actual_shipping
+    FROM public.sales
    WHERE id = v_sale_id AND business_id = o.business_id;
-  IF actual_total IS NULL OR abs(actual_total - o.external_total) > 0.01 THEN
-    RAISE EXCEPTION 'ERP sale total % does not match external order total %',
-      actual_total, o.external_total;
+  tolerance := public.commerce_reconciliation_tolerance(o.accounting_currency);
+  IF actual_total IS NULL
+     OR abs(actual_subtotal - o.accounting_subtotal) > tolerance
+     OR abs(actual_discount - o.accounting_discount) > tolerance
+     OR abs(actual_shipping - o.accounting_shipping) > tolerance
+     OR abs(actual_tax - o.accounting_tax) > tolerance
+     OR abs(actual_total - o.accounting_total) > tolerance THEN
+    RAISE EXCEPTION 'ERP monetary/tax reconciliation failed: currency=%, subtotal=%/%, discount=%/%, shipping=%/%, tax=%/%, total=%/%',
+      o.accounting_currency,
+      actual_subtotal, o.accounting_subtotal,
+      actual_discount, o.accounting_discount,
+      actual_shipping, o.accounting_shipping,
+      actual_tax, o.accounting_tax,
+      actual_total, o.accounting_total;
   END IF;
 
   UPDATE public.inventory_reservations
@@ -1149,6 +1544,15 @@ BEGIN
   SELECT * INTO o FROM public.external_orders WHERE id = _order_id FOR UPDATE;
   IF o.id IS NULL OR o.sale_id IS NULL THEN
     RAISE EXCEPTION 'A posted sale is required before fulfillment';
+  END IF;
+  IF _event_id IS NOT NULL THEN
+    SELECT * INTO e FROM public.commerce_webhook_inbox
+     WHERE id = _event_id AND connection_id = o.connection_id
+       AND business_id = o.business_id AND signature_verified;
+    IF e.id IS NULL THEN RAISE EXCEPTION 'Verified fulfillment event not found'; END IF;
+    IF e.topic NOT IN ('fulfillment.updated','order.fulfilled') THEN
+      RAISE EXCEPTION 'Webhook event type cannot update fulfillment';
+    END IF;
   END IF;
   IF o.status = _target_status THEN
     IF _event_id IS NOT NULL THEN
@@ -1216,6 +1620,9 @@ BEGIN
    WHERE id = _event_id AND connection_id = o.connection_id
      AND business_id = o.business_id AND signature_verified FOR UPDATE;
   IF e.id IS NULL THEN RAISE EXCEPTION 'Verified refund event not found'; END IF;
+  IF e.topic NOT IN ('refund.posted','refund.completed','payment.refunded') THEN
+    RAISE EXCEPTION 'Webhook event type cannot record a refund';
+  END IF;
   SELECT * INTO existing_refund FROM public.external_order_refunds
    WHERE connection_id = o.connection_id AND provider_refund_id = btrim(_provider_refund_id);
   IF existing_refund.id IS NOT NULL THEN
@@ -1232,7 +1639,8 @@ BEGIN
     INTO paid_total, refunded_total
     FROM public.sale_payments
    WHERE sale_id = o.sale_id;
-  IF _amount > paid_total - refunded_total + 0.009 THEN
+  IF public.commerce_round_currency(_amount * o.exchange_rate, o.accounting_currency)
+       > paid_total - refunded_total + public.commerce_reconciliation_tolerance(o.accounting_currency) THEN
     RAISE EXCEPTION 'Refund exceeds the remaining amount paid for this sale';
   END IF;
 
@@ -1253,13 +1661,13 @@ BEGIN
     is_refund, reference, notes, created_by
   ) VALUES (
     o.business_id, o.sale_id, COALESCE(NULLIF(_payment_method, ''), 'marketplace'),
-    _amount, 0, 0, true, btrim(_provider_refund_id),
+    public.commerce_round_currency(_amount * o.exchange_rate, o.accounting_currency), 0, 0, true, btrim(_provider_refund_id),
     COALESCE(NULLIF(_reason, ''), 'External provider refund'), actor_id
   );
 
   from_status := o.status;
-  refunded_total := refunded_total + _amount;
-  final_status := CASE WHEN refunded_total + 0.009 >= paid_total
+  refunded_total := refunded_total + public.commerce_round_currency(_amount * o.exchange_rate, o.accounting_currency);
+  final_status := CASE WHEN refunded_total + public.commerce_reconciliation_tolerance(o.accounting_currency) >= paid_total
     THEN 'refunded' ELSE 'partially_refunded' END;
   final_payment_status := final_status;
   IF o.status NOT IN ('refund_pending','partially_refunded') THEN
@@ -1323,11 +1731,23 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.record_commerce_webhook(uuid,text,text,jsonb,boolean)
+REVOKE ALL ON FUNCTION public.record_commerce_webhook(uuid,text,text,jsonb,jsonb)
+  FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.commerce_currency_scale(text)
+  FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.commerce_round_currency(numeric,text)
+  FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.commerce_reconciliation_tolerance(text)
+  FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.commerce_percentage_discount(numeric,numeric,text)
+  FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.commerce_order_discount(numeric,numeric,text,text)
   FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.reserve_external_order(uuid)
   FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.ingest_external_order(uuid,uuid,text,jsonb,text,numeric,numeric,numeric,text,numeric,numeric,numeric,text,text,timestamptz,boolean)
+REVOKE ALL ON FUNCTION public.reconcile_external_order_reservations(uuid)
+  FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.ingest_external_order(uuid,uuid,text,jsonb,text,numeric,numeric,numeric,text,numeric,numeric,numeric,text,text,timestamptz,boolean,text,timestamptz,jsonb,jsonb)
   FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.retry_external_order_reservation(uuid)
   FROM PUBLIC, anon, authenticated;
@@ -1342,9 +1762,10 @@ REVOKE ALL ON FUNCTION public.record_external_order_refund(uuid,uuid,text,numeri
 REVOKE ALL ON FUNCTION public.release_external_order_reservations(uuid,text)
   FROM PUBLIC, anon, authenticated;
 
-GRANT EXECUTE ON FUNCTION public.record_commerce_webhook(uuid,text,text,jsonb,boolean) TO service_role;
-GRANT EXECUTE ON FUNCTION public.ingest_external_order(uuid,uuid,text,jsonb,text,numeric,numeric,numeric,text,numeric,numeric,numeric,text,text,timestamptz,boolean) TO service_role;
+GRANT EXECUTE ON FUNCTION public.record_commerce_webhook(uuid,text,text,jsonb,jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION public.ingest_external_order(uuid,uuid,text,jsonb,text,numeric,numeric,numeric,text,numeric,numeric,numeric,text,text,timestamptz,boolean,text,timestamptz,jsonb,jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION public.retry_external_order_reservation(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.reconcile_external_order_reservations(uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.transition_external_order(uuid,text,text,uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.confirm_external_order_payment(uuid,uuid,text,numeric,text,text,text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.set_external_order_fulfillment(uuid,text,uuid) TO service_role;

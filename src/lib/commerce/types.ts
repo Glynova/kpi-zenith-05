@@ -47,13 +47,74 @@ export interface VerifiedWebhook {
   externalStoreId: string;
   providerEventId: string;
   topic: string;
+  eventType: string;
+  signatureAlgorithm: string;
+  rawBodySha256: string;
+  providerAccountId: string;
+  verifiedAt: string;
   payload: unknown;
+}
+
+export type CommerceEventKind =
+  | "order_created"
+  | "payment_confirmed"
+  | "cod_collected"
+  | "fulfillment_updated"
+  | "order_cancelled"
+  | "refund_posted";
+
+export type CommerceEventHandler =
+  | "ingest_order"
+  | "confirm_payment"
+  | "confirm_cod"
+  | "update_fulfillment"
+  | "cancel_order"
+  | "record_refund";
+
+export type WebhookVerificationResult =
+  | { verified: false; reason: string }
+  | { verified: true; webhook: VerifiedWebhook };
+
+/** JSON-safe authoritative monetary value: decimal string plus explicit currency. */
+export interface DecimalMoney {
+  currency: string;
+  decimal: string;
+}
+
+export interface MinorUnitMoney {
+  currency: string;
+  minorUnits: string;
+}
+
+export interface ExchangeRateDecimal {
+  source: string;
+  rate: string;
+  observedAt: string;
+}
+
+export interface AccountingMinorUnitSnapshot {
+  currency: string;
+  subtotal: MinorUnitMoney;
+  discount: MinorUnitMoney;
+  shipping: MinorUnitMoney;
+  tax: MinorUnitMoney;
+  total: MinorUnitMoney;
+}
+
+export interface ExternalDecimalSnapshot {
+  currency: string;
+  subtotal: DecimalMoney;
+  discount: DecimalMoney;
+  discountType: "amount" | "percent";
+  shipping: DecimalMoney;
+  tax: DecimalMoney;
+  total: DecimalMoney;
 }
 
 /** Contract every provider adapter must implement (no implementations yet). */
 export interface CommerceProviderAdapter {
   provider: CommerceProvider;
-  verifyWebhook(rawBody: string, headers: Headers): Promise<VerifiedWebhook | null>;
+  verifyWebhook(rawBody: string, headers: Headers): Promise<WebhookVerificationResult>;
   parseOrder(payload: unknown, connectionId: string): ExternalOrder;
   pushInventory(connectionId: string, externalVariantId: string, quantity: number): Promise<void>;
 }
