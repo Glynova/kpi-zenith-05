@@ -75,6 +75,11 @@ export function publishableQty(balance: number, reserved: number, buffer: number
   return maxPublish == null ? q : Math.min(q, maxPublish);
 }
 
+/** A parent item cannot stand in for stock when it has active sellable variants. */
+export function listingTargetIsValid(hasActiveVariants: boolean, variantId: string | null): boolean {
+  return !hasActiveVariants || Boolean(variantId?.trim());
+}
+
 export function canReserveQty(
   onHand: number,
   activeReservations: number,

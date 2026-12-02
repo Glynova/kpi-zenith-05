@@ -13,6 +13,7 @@ import {
   isWebhookIdentityValid,
   isWebhookVerificationFresh,
   isCommerceEventAllowed,
+  listingTargetIsValid,
   minorUnitsForCurrency,
   parseDecimalMoney,
   parseExternalDecimalSnapshot,
@@ -151,6 +152,12 @@ describe("commerce core logic", () => {
     expect(publishableQty(10, 3, 2, null)).toBe(5);
     expect(publishableQty(2, 3, 2, null)).toBe(0);
     expect(publishableQty(100, 0, 0, 20)).toBe(20);
+  });
+  it("requires exact variant identity when mapping a variant product", () => {
+    expect(listingTargetIsValid(true, "variant-medium")).toBe(true);
+    expect(listingTargetIsValid(true, null)).toBe(false);
+    expect(listingTargetIsValid(true, "  ")).toBe(false);
+    expect(listingTargetIsValid(false, null)).toBe(true);
   });
   it("retry backoff is capped", () => {
     expect(nextRetryDelaySeconds(0)).toBe(30);

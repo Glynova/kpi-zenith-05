@@ -58,7 +58,7 @@ Provider adapters live in `src/lib/commerce/providers/<name>.server.ts` behind o
 ## 6. Phases
 - P0 (docs only): fix migration-stream doc, data-flow spec, threat model.
 - P1 core schema (three schema files plus one lifecycle RPC file under `drizzle/pending/`) + RLS/contract tests; apply only after prerequisites are reconciled and approved.
-- P2 Shopify sandbox: OAuth, product mapping UI (Settings → Sales channels), order intake, stock push, fulfillment sync.
+- P2 Shopify sandbox: OAuth, provider catalog import, order intake, stock push, fulfillment sync. The local Sales Channels workspace already supports admin mapping of available external listings and warehouse allocation rules; it does not connect stores or push data.
 - P3 CJ prototype (after key confirmed): catalog mapping, dropship order, tracking.
 - P4 returns/refunds sync; P5 storefront; P6 TikTok/Shopee/Lazada each separately.
 Each phase: feature flag per business (`business_has_feature('commerce')`), rollback = disable flag + revoke connections; migrations additive only, rollback notes per file.
@@ -91,7 +91,7 @@ Each phase: feature flag per business (`business_has_feature('commerce')`), roll
 
 ## Status
 - P0 docs: done (2026-12-01). No hosted schema changes, secrets, or connectors were created in this work.
-- P1 (local review only): four SQL files remain in `drizzle/pending/` (not in the journal and NOT applied); provider-neutral types/core logic and contract tests are in `src/lib/commerce/`. Credentials contain only a secret reference. No provider calls or server webhook routes exist.
+- P1 (local review only): four SQL files remain in `drizzle/pending/` (not in the journal and NOT applied); provider-neutral types/core logic and contract tests are in `src/lib/commerce/`. The Sales Channels page can read existing commerce records, map imported listings to exact product/variant identities, and configure warehouse buffers/caps. Credentials contain only a secret reference. No provider calls, OAuth setup, catalog import, stock push, or server webhook routes exist.
 - Phase B (local review only): pending SQL defines tenant-composite keys, private payload tables, explicit order/payment transitions, serialized reservation/release guards, payment-gated sale posting, and auditable refunds. A preflight requires `inventory_reservations`, `create_sale`, `next_doc_number`, and `sale_line_totals`; the tracked Drizzle history does not define `create_sale` or `sale_line_totals`, and deployed availability was not verified. One sale uses one warehouse, so a multi-warehouse external order fails closed. PostgreSQL concurrency/tax/accounting tests, provider signature-verification code, secret-manager wiring, and live payment flow remain unimplemented.
 
 ## 9. Phase B.6 repair status
