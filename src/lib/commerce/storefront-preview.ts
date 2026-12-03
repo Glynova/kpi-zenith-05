@@ -47,7 +47,7 @@ export function buildStorefrontPreviewItems(
 
   return products
     .filter((product) => product.status === "active" && product.is_sellable)
-    .flatMap((product) => {
+    .flatMap<StorefrontPreviewItem>((product) => {
       if (product.has_variants) {
         return (activeVariantsByProduct.get(product.id) ?? []).map((variant) => ({
           key: `${product.id}:${variant.id}`,
