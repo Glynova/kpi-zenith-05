@@ -492,7 +492,7 @@ function SalesChannelsPage() {
           <div className="surface-card overflow-hidden">
             {(() => {
               const mapped = (data?.listings ?? []).filter((listing) => listing.status === "mapped" && listing.product_id);
-              const rows = mapped.flatMap((listing) => {
+              const rows = mapped.flatMap<{ listing: Row; allocation: Row | null }>((listing) => {
                 const allocations = (data?.allocations ?? []).filter((allocation) => allocation.listing_id === listing.id);
                 return allocations.length ? allocations.map((allocation) => ({ listing, allocation })) : [{ listing, allocation: null }];
               });
