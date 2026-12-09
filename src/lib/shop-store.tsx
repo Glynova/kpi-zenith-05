@@ -20,6 +20,7 @@ import {
   type ActiveDiscount,
   type ActiveDiscountSource,
 } from "@/lib/pos-discount";
+import { mergeTableOrderLines } from "@/lib/production-bom";
 import { fetchAddonGroups, fetchAddonLinks } from "@/lib/addons";
 import { defaultsForType, DEFAULT_SETTINGS } from "@/lib/business-config";
 import { isAllAccessSlug, type AllAccessSlug } from "@/lib/billing";
@@ -222,6 +223,8 @@ export type HeldOrder = {
   discountSourceMaxAmount?: number;
 };
 
+export type ProductionStatus = "Idle" | "Preparing" | "Ready" | "Served";
+
 export type DiningTable = {
   id: string;
   number: string;
@@ -230,6 +233,10 @@ export type DiningTable = {
   guests?: number;
   kitchenNote?: string;
   sentToKitchen?: boolean;
+  productionStatus?: ProductionStatus;
+  productionSentAt?: string;
+  productionUpdatedAt?: string;
+  sentByName?: string;
   items: SaleItemLine[];
 };
 
@@ -709,6 +716,7 @@ type ShopStoreCtx = {
     cashGiven?: number;
     gcashRef?: string;
     tableId?: string;
+    useCartLines?: boolean;
     pin?: string | null;
   }) => Promise<ShopSale>;
   refundSale: (saleId: string, reason?: string) => Promise<void>;
@@ -826,6 +834,14 @@ type ShopStoreCtx = {
     createNew?: boolean;
   }) => Promise<void>;
   saveTables: (tables: DiningTable[]) => Promise<void>;
+  sendCartToTableProduction: (input: {
+    tableId: string;
+    kitchenNote?: string;
+  }) => Promise<{ table: DiningTable; itemCount: number }>;
+  updateTableProductionStatus: (
+    tableId: string,
+    productionStatus: ProductionStatus,
+  ) => Promise<void>;
   formatPhp: (amount: number) => string;
 };
 
@@ -2332,11 +2348,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       cashGiven?: number;
       gcashRef?: string;
       tableId?: string;
+      useCartLines?: boolean;
       pin?: string | null;
     }): Promise<ShopSale> => {
       if (!state.businessId) throw new Error("Complete shop setup first.");
       const table = input.tableId ? state.tables.find((tb) => tb.id === input.tableId) : null;
-      const lines = table ? table.items : localCart;
+      const useCart = Boolean(input.useCartLines);
+      const lines = table && !useCart ? table.items : localCart;
       if (lines.length === 0) throw new Error("Cart is empty.");
 
       const appliedDiscount = localDiscount;
@@ -2432,7 +2450,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         });
       }
 
-      if (input.tableId) {
+      if (input.tableId && (!useCart || (table && table.items.length === 0))) {
         const nextTables = state.tables.map((tb) =>
           tb.id === input.tableId
             ? {
@@ -2442,11 +2460,20 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 guests: undefined,
                 kitchenNote: "",
                 sentToKitchen: false,
+                productionStatus: "Idle" as const,
+                productionSentAt: undefined,
+                productionUpdatedAt: undefined,
+                sentByName: undefined,
               }
             : tb,
         );
-        await saveTablesImpl(state.businessId, nextTables);
-      } else {
+        if (hasConfiguredSupabaseEnv()) {
+          await saveTablesImpl(state.businessId, nextTables);
+        } else {
+          setLocalUiOverrides((p) => ({ ...p, tables: nextTables }));
+        }
+      }
+      if (!input.tableId || useCart) {
         setLocalCart([]);
       }
       setLocalDiscount(null);
@@ -4023,11 +4050,80 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   const saveTables = useCallback(
     async (tables: DiningTable[]) => {
       setLocalUiOverrides((p) => ({ ...p, tables }));
-      if (!state.businessId) return;
+      queryClient.setQueriesData<ShopState>({ queryKey: ["shop-workspace"] }, (prev) =>
+        prev ? { ...prev, tables } : prev,
+      );
+      if (!state.businessId || !hasConfiguredSupabaseEnv()) return;
       await saveTablesImpl(state.businessId, tables);
-      refresh();
+      await queryClient.invalidateQueries({ queryKey: ["shop-workspace"] });
+      setLocalUiOverrides((p) => {
+        if (!("tables" in p)) return p;
+        const next = { ...p };
+        delete next.tables;
+        return next;
+      });
     },
-    [state.businessId, refresh],
+    [state.businessId, queryClient],
+  );
+
+  const sendCartToTableProduction = useCallback(
+    async (input: {
+      tableId: string;
+      kitchenNote?: string;
+    }): Promise<{ table: DiningTable; itemCount: number }> => {
+      const target = state.tables.find((tb) => tb.id === input.tableId);
+      if (!target) {
+        throw new Error("Select a dining table first.");
+      }
+      if (localCart.length === 0) {
+        throw new Error("Add at least one item before sending to production.");
+      }
+      const nowIso = new Date().toISOString();
+      const note = (input.kitchenNote ?? "").trim();
+      const mergedItems = mergeTableOrderLines(target.items, localCart);
+      const itemCount = localCart.reduce((sum, l) => sum + l.qty, 0);
+      const keepActiveSentAt =
+        target.productionSentAt &&
+        (target.productionStatus === "Preparing" || target.productionStatus === "Ready");
+      const updatedTable: DiningTable = {
+        ...target,
+        status: target.status === "Free" ? "Busy" : target.status,
+        items: mergedItems,
+        kitchenNote: note || target.kitchenNote || "",
+        sentToKitchen: true,
+        productionStatus: "Preparing",
+        productionSentAt: keepActiveSentAt ? target.productionSentAt : nowIso,
+        productionUpdatedAt: nowIso,
+        sentByName: state.userName || state.userEmail || "Staff",
+      };
+      const nextTables = state.tables.map((tb) => (tb.id === target.id ? updatedTable : tb));
+      await saveTables(nextTables);
+      setLocalCart([]);
+      setLocalDiscount(null);
+      return { table: updatedTable, itemCount };
+    },
+    [state.tables, state.userName, state.userEmail, localCart, saveTables],
+  );
+
+  const updateTableProductionStatus = useCallback(
+    async (tableId: string, productionStatus: ProductionStatus) => {
+      const target = state.tables.find((tb) => tb.id === tableId);
+      if (!target) return;
+      const nowIso = new Date().toISOString();
+      const updatedTable: DiningTable = {
+        ...target,
+        sentToKitchen: productionStatus !== "Idle",
+        productionStatus,
+        productionSentAt:
+          productionStatus === "Preparing" && !target.productionSentAt
+            ? nowIso
+            : target.productionSentAt,
+        productionUpdatedAt: nowIso,
+      };
+      const nextTables = state.tables.map((tb) => (tb.id === tableId ? updatedTable : tb));
+      await saveTables(nextTables);
+    },
+    [state.tables, saveTables],
   );
 
   const completeOnboardingSetup = useCallback(
@@ -4309,6 +4405,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         syncBusinessLogo,
         completeOnboardingSetup,
         saveTables,
+        sendCartToTableProduction,
+        updateTableProductionStatus,
         formatPhp,
       }}
     >

@@ -356,7 +356,7 @@ function HomeDashboardPage() {
   const showChecklist = doneCount < checklist.length;
 
   return (
-    <div className="space-y-5">
+    <div className="flex flex-col gap-5">
       {/* Unified Top Home Row: Business Switcher (left) + Search (right) */}
       <div ref={searchContainerRef} className="relative space-y-3">
         <div className="flex items-center justify-between gap-2.5">
@@ -659,16 +659,16 @@ function HomeDashboardPage() {
         <p className="text-sm font-medium text-muted-foreground">
           {greetingForHour()}, {firstName}
         </p>
-        <h1 className="shop-title-fluid break-words font-display font-bold text-foreground">
+        <h1 className="shop-title-fluid hidden break-words font-display font-bold text-foreground md:block">
           {state.shopName || "My Shop"}
         </h1>
       </div>
 
       {/* Tablet & Desktop 2-column / Mobile stacked responsive layout */}
-      <div className="grid gap-5 md:grid-cols-2 md:items-start lg:grid-cols-[1.15fr_0.85fr]">
-        <div className="min-w-0 space-y-5">
+      <div className="grid w-full min-w-0 gap-4 sm:gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-start xl:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
+        <div className="min-w-0 space-y-4 sm:space-y-5">
           {/* Deep Navy Today's sales Card */}
-          <div className="shop-navy-card p-5 sm:p-6">
+          <div className="shop-navy-card min-w-0 p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-sm font-medium text-white/75">{t.todaysSales}</p>
@@ -714,7 +714,7 @@ function HomeDashboardPage() {
           </div>
 
           {/* 4 Quick Action Tiles */}
-          <div className="grid grid-cols-4 gap-2 sm:gap-3">
+          <div className="grid grid-cols-4 items-stretch gap-2 sm:gap-3">
             {[
               {
                 label: t.sell,
@@ -747,7 +747,7 @@ function HomeDashboardPage() {
                   key={act.label}
                   type="button"
                   onClick={() => navigate({ to: act.to as never })}
-                  className="shop-card-interactive flex min-w-0 flex-col items-center justify-center gap-1.5 px-1.5 py-2.5 text-center sm:gap-2 sm:px-2 sm:py-3.5"
+                  className="shop-card-interactive flex h-full min-w-0 flex-col items-center justify-center gap-1.5 px-1.5 py-2.5 text-center sm:gap-2 sm:px-2 sm:py-3.5"
                 >
                   <span
                     className={cn(
@@ -804,7 +804,7 @@ function HomeDashboardPage() {
         </div>
 
         {/* Right Column: Needs your attention + Recent sales */}
-        <div className="min-w-0 space-y-5">
+        <div className="min-w-0 space-y-4 sm:space-y-5">
           <div className="space-y-2.5">
             <h2 className="shop-section-fluid font-display font-bold text-foreground">
               {t.needsAttention}

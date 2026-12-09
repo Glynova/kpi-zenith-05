@@ -5,22 +5,23 @@ import {
   Download,
   FileSpreadsheet,
   Loader2,
+  Plus,
+  Trash2,
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import {
-  BULK_IMPORT_FIELDS,
   autoDetectColumnMapping,
   buildSampleBulkCsv,
   detectLikelyHeaderRow,
   normalizeBulkImportRows,
   parseBulkImportFile,
-  type BulkImportFieldKey,
-  type ColumnMappingValue,
+  type BulkImportItemInput,
   type ParsedSpreadsheetFile,
 } from "@/lib/stock-bulk-import";
 import { useShopStore } from "@/lib/shop-store";
+import { normalizeUnit } from "@/lib/units";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -37,7 +38,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
 type BulkImportDialogProps = {
@@ -46,6 +46,10 @@ type BulkImportDialogProps = {
 };
 
 type ImportPhase = "pick" | "preview" | "importing" | "done";
+
+type EditableImportRow = BulkImportItemInput & {
+  _rowKey: number;
+};
 
 const ACCEPTED_FILE_EXTENSIONS = ".csv,.tsv,.txt,.xlsx,.xls,.xlsm,.xlsb,.ods";
 
@@ -56,9 +60,26 @@ function formatDelimiterLabel(delim: string | null): string {
   return "Comma-delimited (CSV)";
 }
 
+function makeFallbackSku(used: Set<string>): string {
+  for (let i = 0; i < 20; i++) {
+    const candidate =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`
+        : `ITM-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
+    if (!used.has(candidate.toLowerCase())) {
+      used.add(candidate.toLowerCase());
+      return candidate;
+    }
+  }
+  const fallback = `ITM-${Date.now().toString(36).toUpperCase()}`;
+  used.add(fallback.toLowerCase());
+  return fallback;
+}
+
 export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogProps) {
-  const { state, bulkCreateItems, formatPhp } = useShopStore();
+  const { state, bulkCreateItems } = useShopStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const nextRowKeyRef = useRef(1);
 
   const [phase, setPhase] = useState<ImportPhase>("pick");
   const [parsing, setParsing] = useState(false);
@@ -67,8 +88,12 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
 
   const [parsedFile, setParsedFile] = useState<ParsedSpreadsheetFile | null>(null);
   const [sheetIndex, setSheetIndex] = useState(0);
-  const [hasHeaderRow, setHasHeaderRow] = useState(true);
-  const [columnMap, setColumnMap] = useState<Record<number, ColumnMappingValue>>({});
+  const [editableRows, setEditableRows] = useState<EditableImportRow[]>([]);
+  const [importMeta, setImportMeta] = useState({
+    skippedEmptyNameCount: 0,
+    autoSkuCount: 0,
+    duplicateSkuAdjustedCount: 0,
+  });
 
   const [progress, setProgress] = useState({ processed: 0, total: 0 });
   const [summary, setSummary] = useState<{
@@ -81,36 +106,22 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
     errors: string[];
   } | null>(null);
 
-  const activeSheet = parsedFile?.sheets[sheetIndex] ?? parsedFile?.sheets[0] ?? null;
-  const activeRows = useMemo(() => activeSheet?.rows ?? [], [activeSheet]);
-  const colCount = activeRows[0]?.length ?? 0;
-
   const existingSkus = useMemo(
     () => state.items.map((item) => item.sku ?? "").filter(Boolean),
     [state.items],
   );
 
-  const hasNameMapping = useMemo(() => Object.values(columnMap).includes("name"), [columnMap]);
+  const validRowsCount = useMemo(
+    () => editableRows.filter((row) => row.name.trim().length > 0).length,
+    [editableRows],
+  );
 
-  const normalized = useMemo(() => {
-    if (!activeRows.length || !hasNameMapping) {
-      return {
-        items: [],
-        totalDataRows: Math.max(0, activeRows.length - (hasHeaderRow ? 1 : 0)),
-        skippedEmptyNameCount: 0,
-        autoSkuCount: 0,
-        duplicateSkuAdjustedCount: 0,
-      };
-    }
-    return normalizeBulkImportRows({
-      rows: activeRows,
-      hasHeaderRow,
-      columnMap,
-      existingSkus,
+  function toEditableRows(items: BulkImportItemInput[]): EditableImportRow[] {
+    return items.map((item) => {
+      const key = nextRowKeyRef.current++;
+      return { ...item, _rowKey: key };
     });
-  }, [activeRows, hasHeaderRow, columnMap, hasNameMapping, existingSkus]);
-
-  const previewItems = useMemo(() => normalized.items.slice(0, 5), [normalized.items]);
+  }
 
   function resetAll() {
     setPhase("pick");
@@ -119,8 +130,12 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
     setParseError(null);
     setParsedFile(null);
     setSheetIndex(0);
-    setHasHeaderRow(true);
-    setColumnMap({});
+    setEditableRows([]);
+    setImportMeta({
+      skippedEmptyNameCount: 0,
+      autoSkuCount: 0,
+      duplicateSkuAdjustedCount: 0,
+    });
     setProgress({ processed: 0, total: 0 });
     setSummary(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -138,9 +153,21 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
     const sheet = file.sheets[nextSheetIndex] ?? file.sheets[0];
     const rows = sheet?.rows ?? [];
     const likelyHeader = detectLikelyHeaderRow(rows);
+    const columnMap = autoDetectColumnMapping(rows, likelyHeader);
+    const normalized = normalizeBulkImportRows({
+      rows,
+      hasHeaderRow: likelyHeader,
+      columnMap,
+      existingSkus,
+    });
+
     setSheetIndex(nextSheetIndex);
-    setHasHeaderRow(likelyHeader);
-    setColumnMap(autoDetectColumnMapping(rows, likelyHeader));
+    setEditableRows(toEditableRows(normalized.items));
+    setImportMeta({
+      skippedEmptyNameCount: normalized.skippedEmptyNameCount,
+      autoSkuCount: normalized.autoSkuCount,
+      duplicateSkuAdjustedCount: normalized.duplicateSkuAdjustedCount,
+    });
   }
 
   async function handleFileSelected(file?: File | null) {
@@ -165,26 +192,33 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
     }
   }
 
-  function handleToggleHeaderRow(checked: boolean) {
-    setHasHeaderRow(checked);
-    if (activeRows.length > 0) {
-      setColumnMap(autoDetectColumnMapping(activeRows, checked));
-    }
+  function updateRow(rowKey: number, patch: Partial<BulkImportItemInput>) {
+    setEditableRows((prev) =>
+      prev.map((row) => (row._rowKey === rowKey ? { ...row, ...patch } : row)),
+    );
   }
 
-  function handleColumnChange(colIndex: number, nextField: ColumnMappingValue) {
-    setColumnMap((prev) => {
-      const next: Record<number, ColumnMappingValue> = { ...prev };
-      if (nextField !== "ignore") {
-        for (const [k, v] of Object.entries(next)) {
-          if (Number(k) !== colIndex && v === nextField) {
-            next[Number(k)] = "ignore";
-          }
-        }
-      }
-      next[colIndex] = nextField;
-      return next;
-    });
+  function removeRow(rowKey: number) {
+    setEditableRows((prev) => prev.filter((row) => row._rowKey !== rowKey));
+  }
+
+  function addBlankRow() {
+    const key = nextRowKeyRef.current++;
+    setEditableRows((prev) => [
+      ...prev,
+      {
+        _rowKey: key,
+        name: "",
+        categoryName: "",
+        sellBy: "pc",
+        price: 0,
+        cost: 0,
+        stock: 0,
+        lowStockAlert: 5,
+        sku: "",
+        barcode: "",
+      },
+    ]);
   }
 
   function handleDownloadSample() {
@@ -201,23 +235,59 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
   }
 
   async function handleStartImport() {
-    if (!hasNameMapping) {
-      toast.error("Select which column contains the Product Name.");
-      return;
-    }
-    if (normalized.items.length === 0) {
+    const usedSkus = new Set(existingSkus.map((s) => s.trim().toLowerCase()).filter(Boolean));
+    let autoSkuAdded = 0;
+
+    const preparedItems: BulkImportItemInput[] = editableRows
+      .filter((row) => row.name.trim().length > 0)
+      .map((row) => {
+        let sku = row.sku.trim();
+        let skuWasAutoGenerated = row.skuWasAutoGenerated;
+        if (!sku) {
+          sku = makeFallbackSku(usedSkus);
+          skuWasAutoGenerated = true;
+          autoSkuAdded += 1;
+        } else {
+          usedSkus.add(sku.toLowerCase());
+        }
+
+        const price = Number.isFinite(row.price) && row.price >= 0 ? row.price : 0;
+        const cost = Number.isFinite(row.cost) && row.cost >= 0 ? row.cost : 0;
+        const stock = Number.isFinite(row.stock) && row.stock >= 0 ? row.stock : 0;
+        const lowStockAlert =
+          Number.isFinite(row.lowStockAlert) && row.lowStockAlert >= 0 ? row.lowStockAlert : 5;
+
+        return {
+          name: row.name.trim(),
+          categoryName: row.categoryName.trim(),
+          sellBy: row.sellBy.trim() ? normalizeUnit(row.sellBy.trim()) : "pc",
+          price,
+          cost,
+          stock,
+          lowStockAlert,
+          sku,
+          barcode: row.barcode.trim(),
+          skuWasAutoGenerated,
+          skuWasDeduplicated: row.skuWasDeduplicated,
+        };
+      });
+
+    const skippedBlankFromEdits = editableRows.length - preparedItems.length;
+
+    if (preparedItems.length === 0) {
       toast.error("No rows have a product name to import.");
       return;
     }
 
     setPhase("importing");
-    setProgress({ processed: 0, total: normalized.items.length });
+    setProgress({ processed: 0, total: preparedItems.length });
 
     try {
-      const result = await bulkCreateItems(normalized.items, (p) => setProgress(p));
+      const result = await bulkCreateItems(preparedItems, (p) => setProgress(p));
       setSummary({
         ...result,
-        skippedEmptyNameCount: normalized.skippedEmptyNameCount,
+        autoSkuCount: result.autoSkuCount || autoSkuAdded,
+        skippedEmptyNameCount: importMeta.skippedEmptyNameCount + skippedBlankFromEdits,
       });
       setPhase("done");
       toast.success(`Imported ${result.importedCount.toLocaleString()} products`);
@@ -233,14 +303,14 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-3xl">
+      <DialogContent className="max-w-5xl">
         <DialogHeader>
           <DialogTitle className="font-display text-xl font-bold text-foreground">
             Bulk import product list
           </DialogTitle>
           <DialogDescription>
             Upload CSV, TSV, semicolon-delimited text, or Excel (.xlsx / .xls) files of any size.
-            Rows only need a product name.
+            Review and edit any item before importing.
           </DialogDescription>
         </DialogHeader>
 
@@ -299,7 +369,8 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
               <p className="text-xs text-muted-foreground">
-                Different column names are fine — you can match them in the next step.
+                Columns are detected automatically — you can review and edit all rows in the next
+                step.
               </p>
               <Button
                 type="button"
@@ -315,9 +386,9 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
           </div>
         )}
 
-        {phase === "preview" && parsedFile && activeSheet && (
-          <div className="space-y-4">
-            {/* File metadata summary (plain text with typographic separators) */}
+        {phase === "preview" && parsedFile && (
+          <div className="space-y-3">
+            {/* File metadata summary & worksheet picker */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3 text-xs text-muted-foreground">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <FileSpreadsheet className="size-4 shrink-0 text-primary" />
@@ -332,13 +403,13 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="tabular-nums font-semibold text-foreground">
-                  {normalized.items.length.toLocaleString()} ready
+                  {validRowsCount.toLocaleString()} ready
                 </span>
-                {normalized.skippedEmptyNameCount > 0 && (
+                {importMeta.skippedEmptyNameCount > 0 && (
                   <>
                     <span aria-hidden="true">·</span>
                     <span className="tabular-nums">
-                      {normalized.skippedEmptyNameCount.toLocaleString()} blank rows skipped
+                      {importMeta.skippedEmptyNameCount.toLocaleString()} blank rows skipped
                     </span>
                   </>
                 )}
@@ -363,147 +434,184 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
               )}
             </div>
 
-            {/* Header toggle */}
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-foreground">First row is column headers</p>
-                <p className="text-xs text-muted-foreground">
-                  Turn off if your file starts directly with product names.
-                </p>
-              </div>
-              <Switch
-                checked={hasHeaderRow}
-                onCheckedChange={handleToggleHeaderRow}
-                aria-label="First row is column headers"
-              />
-            </div>
-
-            {/* Column mapping grid */}
+            {/* Full editable preview table */}
             <div className="space-y-2">
-              <p className="text-xs font-semibold text-muted-foreground">
-                Column mapping (Product Name required; all others optional)
-              </p>
-              <div className="grid max-h-48 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-                {Array.from({ length: colCount }).map((_, colIdx) => {
-                  const headerLabel = hasHeaderRow
-                    ? activeRows[0]?.[colIdx] || `Column ${colIdx + 1}`
-                    : `Column ${colIdx + 1}`;
-                  const sampleCell = hasHeaderRow
-                    ? activeRows[1]?.[colIdx] || ""
-                    : activeRows[0]?.[colIdx] || "";
-                  const mapped = columnMap[colIdx] ?? "ignore";
-
-                  return (
-                    <div
-                      key={colIdx}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-semibold text-foreground">
-                          {headerLabel}
-                        </p>
-                        {sampleCell && (
-                          <p className="truncate text-[11px] text-muted-foreground">
-                            e.g. {sampleCell}
-                          </p>
-                        )}
-                      </div>
-                      <Select
-                        value={mapped}
-                        onValueChange={(val) =>
-                          handleColumnChange(colIdx, val as ColumnMappingValue)
-                        }
-                      >
-                        <SelectTrigger
-                          aria-label={`Map ${headerLabel}`}
-                          className={cn(
-                            "h-8 w-40 shrink-0 text-xs font-medium",
-                            mapped === "name" && "border-primary text-primary",
-                          )}
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="ignore">Ignore column</SelectItem>
-                          {BULK_IMPORT_FIELDS.map((field) => (
-                            <SelectItem key={field.key} value={field.key}>
-                              {field.label}
-                              {field.required ? " *" : ""}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {!hasNameMapping && (
-              <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs font-medium text-amber-700 dark:text-amber-300">
-                <AlertCircle className="size-4 shrink-0" />
-                <span>Map at least one column to Product Name to continue.</span>
-              </div>
-            )}
-
-            {/* Preview first 5 normalized rows */}
-            {previewItems.length > 0 && (
-              <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-muted-foreground">
-                  Preview (first {previewItems.length} of{" "}
-                  <span className="tabular-nums">{normalized.items.length.toLocaleString()}</span>{" "}
-                  items)
+                  All imported products (
+                  <span className="tabular-nums text-foreground">
+                    {editableRows.length.toLocaleString()}
+                  </span>{" "}
+                  {editableRows.length === 1 ? "row" : "rows"}) — click any field to edit
                 </p>
-                <div className="overflow-x-auto rounded-xl border border-border">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-border bg-muted/50 text-muted-foreground">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={addBlankRow}
+                  className="h-8 shrink-0 gap-1 px-2.5 text-xs"
+                >
+                  <Plus className="size-3.5" />
+                  Add row
+                </Button>
+              </div>
+
+              {editableRows.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border bg-muted/25 px-4 py-8 text-center text-xs text-muted-foreground">
+                  No products in the list. Add a row or choose another file.
+                </div>
+              ) : (
+                <div className="max-h-[52vh] overflow-auto rounded-xl border border-border">
+                  <table className="w-full min-w-[780px] text-left text-xs">
+                    <thead className="sticky top-0 z-10 border-b border-border bg-muted/95 text-muted-foreground backdrop-blur-xs">
                       <tr>
-                        <th className="px-3 py-2 font-semibold">Product Name</th>
-                        <th className="px-3 py-2 font-semibold">Category</th>
-                        <th className="px-3 py-2 text-right font-semibold">Price</th>
-                        <th className="px-3 py-2 text-right font-semibold">Cost</th>
-                        <th className="px-3 py-2 text-right font-semibold">Stock</th>
-                        <th className="px-3 py-2 font-semibold">SKU</th>
+                        <th className="w-10 px-2.5 py-2.5 text-center font-semibold">#</th>
+                        <th className="min-w-[180px] px-2 py-2.5 font-semibold">Product Name</th>
+                        <th className="min-w-[120px] px-2 py-2.5 font-semibold">Category</th>
+                        <th className="w-24 px-2 py-2.5 text-right font-semibold">Price</th>
+                        <th className="w-24 px-2 py-2.5 text-right font-semibold">Cost</th>
+                        <th className="w-24 px-2 py-2.5 text-right font-semibold">Stock</th>
+                        <th className="w-20 px-2 py-2.5 font-semibold">Unit</th>
+                        <th className="w-32 px-2 py-2.5 font-semibold">SKU</th>
+                        <th className="w-10 px-2 py-2.5 text-center font-semibold">
+                          <span className="sr-only">Remove row</span>
+                        </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-border">
-                      {previewItems.map((item, idx) => (
-                        <tr key={`${item.sku}-${idx}`} className="hover:bg-muted/30">
-                          <td className="max-w-[180px] truncate px-3 py-2 font-semibold text-foreground">
-                            {item.name}
+                    <tbody className="divide-y divide-border bg-card">
+                      {editableRows.map((row, idx) => (
+                        <tr key={row._rowKey} className="hover:bg-muted/25">
+                          <td className="px-2.5 py-1.5 text-center tabular-nums text-[11px] text-muted-foreground">
+                            {idx + 1}
                           </td>
-                          <td className="max-w-[120px] truncate px-3 py-2 text-muted-foreground">
-                            {item.categoryName || "General"}
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="text"
+                              value={row.name}
+                              onChange={(e) => updateRow(row._rowKey, { name: e.target.value })}
+                              placeholder="Product name"
+                              aria-label={`Product name row ${idx + 1}`}
+                              className={cn(
+                                "h-8 w-full rounded-lg border bg-background px-2 text-xs font-semibold text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary",
+                                row.name.trim() === "" ? "border-destructive/60" : "border-border",
+                              )}
+                            />
                           </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-foreground">
-                            {formatPhp(item.price)}
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="text"
+                              value={row.categoryName}
+                              onChange={(e) =>
+                                updateRow(row._rowKey, { categoryName: e.target.value })
+                              }
+                              placeholder="General"
+                              aria-label={`Category row ${idx + 1}`}
+                              className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
+                            />
                           </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
-                            {formatPhp(item.cost)}
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={row.price === 0 ? "" : row.price}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                const next = raw === "" ? 0 : Math.max(0, Number(raw));
+                                updateRow(row._rowKey, {
+                                  price: Number.isFinite(next) ? next : 0,
+                                });
+                              }}
+                              placeholder="0"
+                              aria-label={`Price row ${idx + 1}`}
+                              className="h-8 w-full rounded-lg border border-border bg-background px-2 text-right text-xs tabular-nums text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
+                            />
                           </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-foreground">
-                            {item.stock} {item.sellBy}
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={row.cost === 0 ? "" : row.cost}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                const next = raw === "" ? 0 : Math.max(0, Number(raw));
+                                updateRow(row._rowKey, {
+                                  cost: Number.isFinite(next) ? next : 0,
+                                });
+                              }}
+                              placeholder="0"
+                              aria-label={`Cost row ${idx + 1}`}
+                              className="h-8 w-full rounded-lg border border-border bg-background px-2 text-right text-xs tabular-nums text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
+                            />
                           </td>
-                          <td className="px-3 py-2 font-mono text-[11px] text-muted-foreground">
-                            {item.sku}
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={row.stock === 0 ? "" : row.stock}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                const next = raw === "" ? 0 : Math.max(0, Number(raw));
+                                updateRow(row._rowKey, {
+                                  stock: Number.isFinite(next) ? next : 0,
+                                });
+                              }}
+                              placeholder="0"
+                              aria-label={`Stock row ${idx + 1}`}
+                              className="h-8 w-full rounded-lg border border-border bg-background px-2 text-right text-xs tabular-nums text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
+                            />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="text"
+                              value={row.sellBy}
+                              onChange={(e) => updateRow(row._rowKey, { sellBy: e.target.value })}
+                              placeholder="pc"
+                              aria-label={`Unit row ${idx + 1}`}
+                              className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
+                            />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="text"
+                              value={row.sku}
+                              onChange={(e) => updateRow(row._rowKey, { sku: e.target.value })}
+                              placeholder="Auto"
+                              aria-label={`SKU row ${idx + 1}`}
+                              className="h-8 w-full rounded-lg border border-border bg-background px-2 font-mono text-[11px] text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
+                            />
+                          </td>
+                          <td className="px-2 py-1.5 text-center">
+                            <button
+                              type="button"
+                              onClick={() => removeRow(row._rowKey)}
+                              aria-label={`Remove row ${idx + 1}`}
+                              title="Remove row"
+                              className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </button>
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-                {(normalized.autoSkuCount > 0 || normalized.duplicateSkuAdjustedCount > 0) && (
-                  <p className="text-[11px] text-muted-foreground tabular-nums">
-                    {normalized.autoSkuCount > 0
-                      ? `${normalized.autoSkuCount.toLocaleString()} items without a SKU will get an automatic SKU. `
-                      : ""}
-                    {normalized.duplicateSkuAdjustedCount > 0
-                      ? `${normalized.duplicateSkuAdjustedCount.toLocaleString()} duplicate SKUs will be made unique automatically.`
-                      : ""}
-                  </p>
-                )}
-              </div>
-            )}
+              )}
+
+              {(importMeta.autoSkuCount > 0 || importMeta.duplicateSkuAdjustedCount > 0) && (
+                <p className="text-[11px] text-muted-foreground tabular-nums">
+                  {importMeta.autoSkuCount > 0
+                    ? `${importMeta.autoSkuCount.toLocaleString()} items without a SKU got an automatic SKU. `
+                    : ""}
+                  {importMeta.duplicateSkuAdjustedCount > 0
+                    ? `${importMeta.duplicateSkuAdjustedCount.toLocaleString()} duplicate SKUs were made unique automatically.`
+                    : ""}
+                </p>
+              )}
+            </div>
 
             <DialogFooter className="gap-2 pt-2">
               <Button
@@ -516,12 +624,11 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
               </Button>
               <Button
                 type="button"
-                disabled={!hasNameMapping || normalized.items.length === 0}
+                disabled={validRowsCount === 0}
                 onClick={handleStartImport}
                 className="whitespace-nowrap"
               >
-                Import {normalized.items.length.toLocaleString()}{" "}
-                {normalized.items.length === 1 ? "item" : "items"}
+                Import {validRowsCount.toLocaleString()} {validRowsCount === 1 ? "item" : "items"}
               </Button>
             </DialogFooter>
           </div>

@@ -210,15 +210,11 @@ const STOCK_TOOL_GROUPS: {
   },
 ];
 
-type StockFilter = "all" | "low" | "out";
-
 export function StockCatalogView() {
   const navigate = useNavigate();
   const { state, loading, formatPhp } = useShopStore();
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
-  const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
-  const [filter, setFilter] = useState<StockFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
   const [mobileToolGroupId, setMobileToolGroupId] = useState<string | null>(null);
@@ -245,24 +241,17 @@ export function StockCatalogView() {
     return state.categories.find((c) => c.id === categoryFilter)?.name ?? "All";
   }, [categoryFilter, state.categories]);
 
-  const lowCount = categoryScoped.filter((i) => i.stock > 0 && i.stock <= i.lowStockAlert).length;
-  const outCount = categoryScoped.filter((i) => i.stock === 0).length;
-
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return categoryScoped.filter((it) => {
-      const matchesSearch =
-        !q ||
+    if (!q) return categoryScoped;
+    return categoryScoped.filter(
+      (it) =>
         it.name.toLowerCase().includes(q) ||
         it.category.toLowerCase().includes(q) ||
         it.barcode.toLowerCase().includes(q) ||
-        (it.sku ?? "").toLowerCase().includes(q);
-      if (!matchesSearch) return false;
-      if (filter === "low") return it.stock > 0 && it.stock <= it.lowStockAlert;
-      if (filter === "out") return it.stock === 0;
-      return true;
-    });
-  }, [categoryScoped, search, filter]);
+        (it.sku ?? "").toLowerCase().includes(q),
+    );
+  }, [categoryScoped, search]);
 
   const pagination = usePagination(filtered, 50);
 
@@ -296,30 +285,32 @@ export function StockCatalogView() {
   return (
     <PageStage size="wide">
       {/* Top header: Stock title + Bulk import + Add item */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-nowrap items-center justify-between gap-2 sm:gap-3">
         <div className="min-w-0">
-          <h1 className="shop-title-fluid font-display font-bold text-foreground">Stock</h1>
+          <h1 className="shop-title-fluid truncate font-display font-bold text-foreground">
+            Stock
+          </h1>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => setBulkImportOpen(true)}
-            className="inline-flex h-11 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-4 text-sm font-semibold text-foreground shadow-xs transition hover:bg-muted/60"
+            className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs transition hover:bg-muted/60 sm:h-11 sm:gap-1.5 sm:px-4 sm:text-sm"
           >
-            <Upload className="size-4 text-primary" />
+            <Upload className="size-3.5 text-primary sm:size-4" />
             <span>Bulk import</span>
           </button>
           <Link
             to="/stock/add"
-            className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-[0_10px_24px_-8px_rgba(52,70,212,0.42)] transition hover:opacity-95"
+            className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-[0_10px_24px_-8px_rgba(52,70,212,0.42)] transition hover:opacity-95 sm:h-11 sm:gap-1.5 sm:px-4 sm:text-sm"
           >
-            <Plus className="size-4 stroke-[2.4]" />
+            <Plus className="size-3.5 stroke-[2.4] sm:size-4" />
             <span>Add item</span>
           </Link>
         </div>
       </div>
 
-      {/* Mobile (< md): Organized workflow shortcut groups */}
+      {/* Mobile (< md): Organized workflow shortcut groups + category dropdown */}
       <div
         className="flex flex-wrap items-center gap-2 rounded-[18px] border border-border/85 bg-card p-2 shadow-[var(--shadow-card)] md:hidden"
         role="group"
@@ -340,23 +331,85 @@ export function StockCatalogView() {
             </button>
           );
         })}
+
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label="Filter by category"
+              className={cn(
+                "group inline-flex h-11 min-w-0 flex-1 basis-[calc(50%-0.25rem)] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-[13px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.98]",
+                categoryFilter !== "all"
+                  ? "border-primary/40 bg-secondary text-primary"
+                  : "border-border/80 bg-muted/45 text-foreground hover:border-primary/35 hover:bg-secondary/70 hover:text-primary",
+              )}
+            >
+              <Tags className="size-3.5 shrink-0 text-primary" />
+              <span className="truncate">
+                {activeCategoryName === "All" ? "All categories" : activeCategoryName}
+              </span>
+              <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-180" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" collisionPadding={12} className="w-56 rounded-2xl p-1.5">
+            <DropdownMenuItem
+              onSelect={() => setCategoryFilter("all")}
+              className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium"
+            >
+              <span>All categories ({items.length})</span>
+              {categoryFilter === "all" && <Check className="size-4 text-primary" />}
+            </DropdownMenuItem>
+            {state.categories.map((c) => (
+              <DropdownMenuItem
+                key={c.id}
+                onSelect={() => setCategoryFilter(c.id)}
+                className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium"
+              >
+                <span className="truncate">
+                  {c.name} ({c.count})
+                </span>
+                {categoryFilter === c.id && <Check className="size-4 text-primary" />}
+              </DropdownMenuItem>
+            ))}
+            {uncategorizedCount > 0 && (
+              <DropdownMenuItem
+                onSelect={() => setCategoryFilter("uncategorized")}
+                className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium"
+              >
+                <span>Uncategorized ({uncategorizedCount})</span>
+                {categoryFilter === "uncategorized" && <Check className="size-4 text-primary" />}
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
-      {/* Tablet & Desktop (md+): Grouped workflow dropdowns */}
-      <div className="hidden flex-wrap items-center gap-2.5 rounded-[18px] border border-border/85 bg-card px-3 py-2.5 shadow-[var(--shadow-card)] md:flex">
+      {/* Tablet & Desktop (md+): Search + Grouped workflow & category dropdowns */}
+      <div className="hidden flex-wrap items-center gap-2 md:flex xl:gap-2.5">
+        {items.length > 0 && (
+          <div className="min-w-[140px] flex-1">
+            <SearchField
+              value={search}
+              onChange={setSearch}
+              placeholder="Search items, SKU, or barcode"
+              className="h-10 gap-1.5 rounded-xl border-border/80 bg-card px-2.5 shadow-xs xl:gap-2 xl:px-3"
+            />
+          </div>
+        )}
+
         <div
-          className="flex min-w-0 flex-wrap items-center gap-1.5"
+          className="flex min-w-0 shrink-0 flex-wrap items-center gap-1.5"
           role="group"
           aria-label="Stock tool categories"
         >
           {STOCK_TOOL_GROUPS.map((group) => {
             const GroupIcon = group.icon;
             return (
-              <DropdownMenu key={group.id}>
+              <DropdownMenu key={group.id} modal={false}>
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="group inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border/80 bg-muted/45 px-3 text-[13px] font-semibold text-foreground transition hover:border-primary/35 hover:bg-secondary/70 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary data-[state=open]:border-primary/40 data-[state=open]:bg-secondary data-[state=open]:text-primary"
+                    className="group inline-flex h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-border/80 bg-card px-2 text-xs font-semibold text-foreground shadow-xs transition hover:border-primary/35 hover:bg-secondary/70 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary data-[state=open]:border-primary/40 data-[state=open]:bg-secondary data-[state=open]:text-primary xl:gap-1.5 xl:px-3 xl:text-[13px]"
                   >
                     <GroupIcon className="size-3.5 shrink-0 text-primary" />
                     <span>{group.label}</span>
@@ -402,6 +455,64 @@ export function StockCatalogView() {
               </DropdownMenu>
             );
           })}
+
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label="Filter by category"
+                className={cn(
+                  "group inline-flex h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2 text-xs font-semibold shadow-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary data-[state=open]:border-primary/40 data-[state=open]:bg-secondary data-[state=open]:text-primary xl:gap-1.5 xl:px-3 xl:text-[13px]",
+                  categoryFilter !== "all"
+                    ? "border-primary/40 bg-secondary text-primary"
+                    : "border-border/80 bg-card text-foreground hover:border-primary/35 hover:bg-secondary/70 hover:text-primary",
+                )}
+              >
+                <Tags className="size-3.5 shrink-0 text-primary" />
+                <span className="max-w-[84px] truncate xl:max-w-[150px]">
+                  {activeCategoryName === "All" ? "All categories" : activeCategoryName}
+                </span>
+                <span className="text-[11px] text-muted-foreground tabular-nums xl:text-xs">
+                  {categoryScoped.length}
+                </span>
+                <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-180" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="start"
+              collisionPadding={12}
+              className="w-56 rounded-2xl p-1.5 shadow-lg"
+            >
+              <DropdownMenuItem
+                onSelect={() => setCategoryFilter("all")}
+                className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium"
+              >
+                <span>All categories ({items.length})</span>
+                {categoryFilter === "all" && <Check className="size-4 text-primary" />}
+              </DropdownMenuItem>
+              {state.categories.map((c) => (
+                <DropdownMenuItem
+                  key={c.id}
+                  onSelect={() => setCategoryFilter(c.id)}
+                  className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium"
+                >
+                  <span className="truncate">
+                    {c.name} ({c.count})
+                  </span>
+                  {categoryFilter === c.id && <Check className="size-4 text-primary" />}
+                </DropdownMenuItem>
+              ))}
+              {uncategorizedCount > 0 && (
+                <DropdownMenuItem
+                  onSelect={() => setCategoryFilter("uncategorized")}
+                  className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium"
+                >
+                  <span>Uncategorized ({uncategorizedCount})</span>
+                  {categoryFilter === "uncategorized" && <Check className="size-4 text-primary" />}
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
@@ -430,118 +541,13 @@ export function StockCatalogView() {
         </div>
       ) : (
         <>
-          {/* Search + Status & Category pills */}
-          <div className="space-y-3">
+          {/* Mobile Search */}
+          <div className="md:hidden">
             <SearchField
               value={search}
               onChange={setSearch}
               placeholder="Search items, SKU, or barcode"
             />
-
-            <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
-              <div
-                className={cn(
-                  "inline-flex min-h-10 max-w-full shrink-0 items-center overflow-hidden rounded-full transition",
-                  filter === "all"
-                    ? "bg-pill-active text-pill-active-foreground shadow-[0_6px_16px_-6px_rgba(9,27,73,0.45)]"
-                    : "bg-card text-muted-foreground ring-1 ring-border hover:bg-muted/60 hover:text-foreground",
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (filter !== "all") {
-                      setFilter("all");
-                    } else {
-                      setCategoryMenuOpen((v) => !v);
-                    }
-                  }}
-                  className="inline-flex min-h-10 items-center gap-1.5 py-1.5 pl-4 pr-2 text-[clamp(0.8125rem,0.79rem+0.12vw,0.875rem)] font-semibold"
-                >
-                  <span className="max-w-[160px] truncate">{activeCategoryName}</span>
-                  <span className="tabular-nums">{categoryScoped.length}</span>
-                </button>
-                <DropdownMenu open={categoryMenuOpen} onOpenChange={setCategoryMenuOpen}>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label="Filter by category"
-                      className={cn(
-                        "inline-flex min-h-10 items-center py-1.5 pl-1.5 pr-3 transition",
-                        filter === "all" ? "hover:bg-white/10" : "hover:bg-muted/80",
-                      )}
-                    >
-                      <ChevronDown className="size-4" />
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-56 rounded-2xl p-1.5">
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        setCategoryFilter("all");
-                        setFilter("all");
-                      }}
-                      className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium"
-                    >
-                      <span>All categories ({items.length})</span>
-                      {categoryFilter === "all" && <Check className="size-4 text-primary" />}
-                    </DropdownMenuItem>
-                    {state.categories.map((c) => (
-                      <DropdownMenuItem
-                        key={c.id}
-                        onSelect={() => {
-                          setCategoryFilter(c.id);
-                          setFilter("all");
-                        }}
-                        className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium"
-                      >
-                        <span className="truncate">
-                          {c.name} ({c.count})
-                        </span>
-                        {categoryFilter === c.id && <Check className="size-4 text-primary" />}
-                      </DropdownMenuItem>
-                    ))}
-                    {uncategorizedCount > 0 && (
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          setCategoryFilter("uncategorized");
-                          setFilter("all");
-                        }}
-                        className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium"
-                      >
-                        <span>Uncategorized ({uncategorizedCount})</span>
-                        {categoryFilter === "uncategorized" && (
-                          <Check className="size-4 text-primary" />
-                        )}
-                      </DropdownMenuItem>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-
-              {(
-                [
-                  { id: "low", label: `Running low ${lowCount}` },
-                  { id: "out", label: `Out ${outCount}` },
-                ] as const
-              ).map((opt) => {
-                const active = filter === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setFilter(opt.id)}
-                    className={cn(
-                      "inline-flex min-h-10 max-w-full shrink-0 items-center rounded-full px-4 py-1.5 text-[clamp(0.8125rem,0.79rem+0.12vw,0.875rem)] font-semibold transition",
-                      active
-                        ? "bg-pill-active text-pill-active-foreground shadow-[0_6px_16px_-6px_rgba(9,27,73,0.45)]"
-                        : "bg-card text-muted-foreground ring-1 ring-border hover:bg-muted/60 hover:text-foreground",
-                    )}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
           </div>
 
           {filtered.length === 0 ? (

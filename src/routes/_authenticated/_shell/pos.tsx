@@ -6,6 +6,8 @@ import {
   Banknote,
   Bell,
   Check,
+  ChefHat,
+  ChevronDown,
   Clock,
   CreditCard,
   Gift,
@@ -44,6 +46,19 @@ import {
   ShopLogoBadge,
   StatusPill,
 } from "@/components/shop-ui";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { useImageSrc } from "@/components/image-upload";
 import {
   HardwareScannerSetupDialog,
@@ -51,6 +66,7 @@ import {
   type ScanLookupOutcome,
 } from "@/components/pos-barcode-modals";
 import { SendReceiptModal } from "@/components/pos-receipt-modal";
+import { TablesProductionWorkspace } from "@/components/tables-production-workspace";
 import {
   loadScannerConfig,
   playScanTone,
@@ -81,6 +97,7 @@ import {
   reconcileActiveDiscount,
   type ActiveDiscountSource,
 } from "@/lib/pos-discount";
+import { getTableProductionStatus, isTableInProduction } from "@/lib/production-bom";
 import { ManagerApprovalRequiredError } from "@/lib/sales";
 import { useShopStore, type DiningTable, type ShopItem, type ShopSale } from "@/lib/shop-store";
 import { printThermalReceipt, type ThermalReceiptPayload } from "@/lib/thermal-printer";
@@ -119,6 +136,7 @@ function SellPosPage() {
     resumeHeldOrder,
     completeSale,
     saveTables,
+    sendCartToTableProduction,
     updateCustomerEmail,
     formatPhp,
   } = useShopStore();
@@ -135,10 +153,13 @@ function SellPosPage() {
     loadScannerConfig(),
   );
 
-  // Table state
+  // Table & production state
   const [activeTableId, setActiveTableId] = useState<string | null>(null);
   const [appliedRouteTable, setAppliedRouteTable] = useState<string | null>(null);
   const [kitchenNote, setKitchenNote] = useState("");
+  const [chargeSource, setChargeSource] = useState<"cart" | "table">("cart");
+  const [tablesInitialTab, setTablesInitialTab] = useState<"tables" | "production">("tables");
+  const [mobileOrderOpen, setMobileOrderOpen] = useState(false);
 
   // Option picker for sized items / add-ons
   const [optionPickerItem, setOptionPickerItem] = useState<ShopItem | null>(null);
@@ -225,6 +246,7 @@ function SellPosPage() {
       const match = state.tables.find((t) => t.id === routeTableId);
       if (match) {
         setActiveTableId(match.id);
+        setChargeSource("table");
         setAppliedRouteTable(routeTableId);
         setView("charge");
       }
@@ -304,11 +326,7 @@ function SellPosPage() {
     ? (state.tables.find((t) => t.id === activeTableId) ?? null)
     : null;
 
-  const currentLines =
-    activeTable &&
-    (view === "charge" || view === "gcash" || view === "split" || view === "discount")
-      ? activeTable.items
-      : state.cart;
+  const currentLines = chargeSource === "table" && activeTable ? activeTable.items : state.cart;
   const subtotal = currentLines.reduce((sum, l) => sum + l.qty * l.price, 0);
   const discountAmt = computeDiscountAmount(subtotal, state.activeDiscount);
   const totalDue = Math.max(0, subtotal - discountAmt);
@@ -396,6 +414,7 @@ function SellPosPage() {
           cashGiven: extra?.cashGiven,
           gcashRef: extra?.gcashRef,
           tableId: activeTable?.id,
+          useCartLines: chargeSource !== "table",
           pin: extra?.pin ?? null,
         });
 
@@ -450,6 +469,8 @@ function SellPosPage() {
         setLastSale(sale);
         setCheckoutCustomerId("");
         setActiveTableId(null);
+        setKitchenNote("");
+        setChargeSource("cart");
         setReceiptSentToast(false);
         setReceiptSentEmail(null);
         setSendReceiptOpen(false);
@@ -482,6 +503,7 @@ function SellPosPage() {
       queryClient,
       completeSale,
       activeTable?.id,
+      chargeSource,
     ],
   );
 
@@ -546,6 +568,7 @@ function SellPosPage() {
       ...state.categories.filter((c) => c.name !== "Ingredients").map((c) => c.name),
     ]),
   );
+  const allSellableCount = state.items.filter((it) => !it.isIngredientOnly).length;
   const sellableItems = state.items.filter((it) => {
     if (it.isIngredientOnly) return false;
     if (cat !== "All" && it.category !== cat) return false;
@@ -675,199 +698,20 @@ function SellPosPage() {
     );
   }
 
-  /* Y5 Tables */
-  if (view === "tables") {
+  /* Y5 / Y6 Tables & Production Overview */
+  if (view === "tables" || view === "table-detail") {
     return (
-      <PageStage size="balanced">
-        <BackHeader
-          title="Tables"
-          subtitle="Tap a table to take an order or get the bill."
-          onBack={() => setView("sell")}
-          right={
-            <button
-              type="button"
-              onClick={async () => {
-                const nextNum = state.tables.length + 1;
-                const nextTables: DiningTable[] = [
-                  ...state.tables,
-                  {
-                    id: `tbl-${Date.now()}`,
-                    number: `Table ${nextNum}`,
-                    seats: 4,
-                    status: "Free",
-                    items: [],
-                  },
-                ];
-                await saveTables(nextTables);
-                toast.success(`Added Table ${nextNum}`);
-              }}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground"
-            >
-              <Plus className="size-3.5" />
-              Add table
-            </button>
-          }
-        />
-
-        {state.tables.length === 0 ? (
-          <GroupCard className="p-7 text-center">
-            <p className="font-display text-base font-bold text-foreground">No tables set up yet</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Add tables for dine-in orders and table bills.
-            </p>
-          </GroupCard>
-        ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {state.tables.map((tbl) => {
-              const total = tbl.items.reduce((s, l) => s + l.qty * l.price, 0);
-              return (
-                <button
-                  key={tbl.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTableId(tbl.id);
-                    setKitchenNote(tbl.kitchenNote ?? "");
-                    setView("table-detail");
-                  }}
-                  className={cn(
-                    "shop-card-interactive flex flex-col items-start justify-between gap-4 p-4 text-left",
-                    tbl.status === "Bill asked" && "ring-2 ring-[#E3B055]",
-                  )}
-                >
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <span className="font-display text-lg font-bold text-foreground">
-                      {tbl.number}
-                    </span>
-                    <StatusPill
-                      tone={
-                        tbl.status === "Free"
-                          ? "green"
-                          : tbl.status === "Bill asked"
-                            ? "blue"
-                            : "amber"
-                      }
-                    >
-                      {tbl.status}
-                    </StatusPill>
-                  </div>
-                  <div className="text-xs text-muted-foreground">
-                    {tbl.items.length > 0
-                      ? `${tbl.items.reduce((s, l) => s + l.qty, 0)} items · ${formatPhp(total)}`
-                      : `${tbl.seats} seats · Open`}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </PageStage>
-    );
-  }
-
-  /* Y6 Table order */
-  if (view === "table-detail" && activeTable) {
-    const tblTotal = activeTable.items.reduce((s, l) => s + l.qty * l.price, 0);
-    return (
-      <PageStage size="narrow">
-        <BackHeader
-          title={activeTable.number}
-          subtitle={`${activeTable.seats} seats · ${activeTable.status}`}
-          onBack={() => setView("tables")}
-          right={
-            <StatusPill tone={activeTable.status === "Free" ? "green" : "amber"}>
-              {activeTable.status}
-            </StatusPill>
-          }
-        />
-
-        <GroupCard>
-          {activeTable.items.length === 0 ? (
-            <div className="p-6 text-center text-sm text-muted-foreground">
-              No items yet. Tap below to add an item from your menu.
-            </div>
-          ) : (
-            activeTable.items.map((line, i) => (
-              <ListRow
-                key={`${line.itemId}-${i}`}
-                title={`${line.qty}× ${line.name}`}
-                trailing={
-                  <span className="font-display text-sm font-bold tabular-nums text-foreground">
-                    {formatPhp(line.qty * line.price)}
-                  </span>
-                }
-              />
-            ))
-          )}
-        </GroupCard>
-
-        <GroupCard className="space-y-3 p-4">
-          <div className="flex flex-wrap gap-2">
-            {state.items.slice(0, 6).map((it) => (
-              <button
-                key={it.id}
-                type="button"
-                onClick={async () => {
-                  const nextTables = state.tables.map((tb) =>
-                    tb.id === activeTable.id
-                      ? {
-                          ...tb,
-                          status: (tb.status === "Free"
-                            ? "Busy"
-                            : tb.status) as DiningTable["status"],
-                          items: [
-                            ...tb.items,
-                            { itemId: it.id, name: it.name, qty: 1, price: it.price },
-                          ],
-                        }
-                      : tb,
-                  );
-                  await saveTables(nextTables);
-                }}
-                className="rounded-full bg-secondary px-3 py-1.5 text-xs font-semibold text-primary dark:text-blue-300"
-              >
-                + {it.name}
-              </button>
-            ))}
-          </div>
-          <div>
-            <label className="text-xs font-semibold text-muted-foreground">Kitchen note</label>
-            <input
-              value={kitchenNote}
-              onChange={(e) => setKitchenNote(e.target.value)}
-              placeholder="Add note for kitchen"
-              className="mt-1 h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm text-foreground focus:border-primary focus:outline-none"
-            />
-          </div>
-        </GroupCard>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <PrimaryButton
-            variant="white"
-            onClick={async () => {
-              const nextTables = state.tables.map((tb) =>
-                tb.id === activeTable.id
-                  ? {
-                      ...tb,
-                      status: "Bill asked" as const,
-                      kitchenNote,
-                      sentToKitchen: true,
-                    }
-                  : tb,
-              );
-              await saveTables(nextTables);
-              toast.success("Sent to kitchen & bill marked!");
-            }}
-          >
-            Send to kitchen
-          </PrimaryButton>
-          <PrimaryButton
-            disabled={activeTable.items.length === 0}
-            onClick={() => setView("charge")}
-          >
-            Charge {formatPhp(tblTotal)}
-          </PrimaryButton>
-        </div>
-      </PageStage>
+      <TablesProductionWorkspace
+        initialTab={tablesInitialTab}
+        initialTableId={view === "table-detail" ? activeTableId : null}
+        onBack={() => setView("sell")}
+        onGoToSell={() => setView("sell")}
+        onChargeTable={(tbl) => {
+          setActiveTableId(tbl.id);
+          setChargeSource("table");
+          setView("charge");
+        }}
+      />
     );
   }
 
@@ -1804,7 +1648,7 @@ function SellPosPage() {
       <PageStage size="narrow">
         <BackHeader
           title="Charge"
-          onBack={() => setView(activeTable ? "table-detail" : "sell")}
+          onBack={() => setView(chargeSource === "table" && activeTable ? "tables" : "sell")}
           right={
             <button
               type="button"
@@ -1823,7 +1667,9 @@ function SellPosPage() {
         />
 
         <div className="shop-navy-card p-6 text-center">
-          <p className="text-sm text-white/75">Total to pay</p>
+          <p className="text-sm text-white/75">
+            {activeTable ? `Total to pay · ${activeTable.number}` : "Total to pay"}
+          </p>
           <p className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums text-white">
             {formatPhp(totalDue)}
           </p>
@@ -2308,70 +2154,151 @@ function SellPosPage() {
 
   /* 2 Sell main POS view */
   const vatIncluded = state.showVatOnReceipt ? computeInclusiveVat(totalDue) : 0;
+  const activePromoCount = retailData?.promotions.filter((p) => p.active).length ?? 0;
+  const tablesProductionCount = state.tables.filter((t) => {
+    const ps = getTableProductionStatus(t);
+    return isTableInProduction(t) && (ps === "Preparing" || ps === "Ready");
+  }).length;
+
+  async function handleQuickAddTableFromOrderDetails() {
+    const nextNum = state.tables.length + 1;
+    const newTbl: DiningTable = {
+      id: `tbl-${Date.now()}`,
+      number: `Table ${nextNum}`,
+      seats: 4,
+      status: "Free",
+      productionStatus: "Idle",
+      items: [],
+    };
+    await saveTables([...state.tables, newTbl]);
+    setActiveTableId(newTbl.id);
+    toast.success(`Added & selected ${newTbl.number}`);
+  }
+
+  async function handleSendOrderToProduction() {
+    if (!activeTable) {
+      toast.error("Select a table in Order details first.");
+      return;
+    }
+    if (state.cart.length === 0) {
+      toast.error("Add items to the order before sending to production.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await sendCartToTableProduction({
+        tableId: activeTable.id,
+        kitchenNote,
+      });
+      setActiveTableId(null);
+      setKitchenNote("");
+      setChargeSource("cart");
+      setMobileOrderOpen(false);
+      toast.success(
+        `Sent ${res.itemCount} item${res.itemCount === 1 ? "" : "s"} to ${res.table.number} production`,
+        {
+          action: {
+            label: "Overview",
+            onClick: () => {
+              setTablesInitialTab("production");
+              setView("tables");
+            },
+          },
+        },
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not send order to production.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const scanControls = (
+    <>
+      <button
+        type="button"
+        onClick={() => setCameraScannerOpen(true)}
+        className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60 md:gap-1 md:px-2.5 xl:gap-1.5 xl:px-3"
+      >
+        <ScanLine className="size-4 shrink-0 text-primary md:size-3.5 xl:size-4" />
+        <span>Scan</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setHwSetupOpen(true)}
+        className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60 md:gap-1 md:px-2.5 xl:gap-1.5 xl:px-3"
+      >
+        <ScanBarcode className="size-4 shrink-0 text-primary md:size-3.5 xl:size-4" />
+        <span>Scanner</span>
+        <span className="text-[11px] font-medium text-muted-foreground">
+          {scannerConfig.enabled ? "On" : "Off"}
+        </span>
+      </button>
+    </>
+  );
+
+  const registerFeatureControls = (includePromos: boolean) => (
+    <>
+      <button
+        type="button"
+        onClick={() => setView("held")}
+        className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60 md:gap-1 md:px-2.5 xl:gap-1.5 xl:px-3"
+      >
+        <PauseCircle className="size-4 shrink-0 text-amber-600 dark:text-amber-400 md:size-3.5 xl:size-4" />
+        <span className="tabular-nums">Held · {state.heldOrders.length}</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setTablesInitialTab("tables");
+          setView("tables");
+        }}
+        className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60 md:gap-1 md:px-2.5 xl:gap-1.5 xl:px-3"
+      >
+        <UtensilsCrossed className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400 md:size-3.5 xl:size-4" />
+        <span className="tabular-nums">
+          Tables{tablesProductionCount > 0 ? ` · ${tablesProductionCount}` : ""}
+        </span>
+      </button>
+      {includePromos && (
+        <button
+          type="button"
+          onClick={() => openRewardsView("sell", "promos")}
+          className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60"
+        >
+          <BadgePercent className="size-4 text-primary" />
+          <span>
+            Promos
+            {activePromoCount > 0 ? ` · ${activePromoCount}` : ""}
+          </span>
+        </button>
+      )}
+      <Link
+        to="/daily-close"
+        className="inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-muted-foreground shadow-xs hover:bg-muted/60 hover:text-foreground md:px-2.5 xl:px-3"
+      >
+        Cash drawer
+      </Link>
+    </>
+  );
 
   return (
     <div className="space-y-4">
-      {/* Top Register Bar: Search by product + Register quick utilities */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-[220px] flex-1 sm:max-w-md">
-          <SearchField value={search} onChange={setSearch} placeholder="Search by product" />
+      {/* Top Register Bar: Search aligned with Category, Scan, Scanner & Shortcut Features on Tablet/Desktop */}
+      <div className="flex flex-wrap items-center justify-between gap-3 md:flex-nowrap md:justify-start md:gap-1.5 xl:gap-2">
+        <div className="min-w-[220px] flex-1 sm:max-w-md md:min-w-[165px] md:max-w-md">
+          <SearchField
+            value={search}
+            onChange={setSearch}
+            placeholder="Search by product"
+            className="md:h-10 md:gap-2 md:px-3"
+          />
         </div>
 
-        <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
-          <button
-            type="button"
-            onClick={() => setCameraScannerOpen(true)}
-            className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60"
-          >
-            <ScanLine className="size-4 text-primary" />
-            <span>Scan</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setHwSetupOpen(true)}
-            className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60"
-          >
-            <ScanBarcode className="size-4 text-primary" />
-            <span>Scanner</span>
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {scannerConfig.enabled ? "On" : "Off"}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setView("held")}
-            className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60"
-          >
-            <PauseCircle className="size-4 text-amber-600 dark:text-amber-400" />
-            <span className="tabular-nums">Held · {state.heldOrders.length}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setView("tables")}
-            className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60"
-          >
-            <UtensilsCrossed className="size-4 text-emerald-600 dark:text-emerald-400" />
-            <span>Tables</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => openRewardsView("sell", "promos")}
-            className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60"
-          >
-            <BadgePercent className="size-4 text-primary" />
-            <span>
-              Promos
-              {(retailData?.promotions.filter((p) => p.active).length ?? 0) > 0
-                ? ` · ${retailData?.promotions.filter((p) => p.active).length}`
-                : ""}
-            </span>
-          </button>
-          <Link
-            to="/daily-close"
-            className="inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-muted-foreground shadow-xs hover:bg-muted/60 hover:text-foreground"
-          >
-            Cash drawer
-          </Link>
+        {/* Mobile quick utilities */}
+        <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0 md:hidden">
+          {scanControls}
+          {registerFeatureControls(true)}
           <Link
             to="/notifications"
             aria-label={`Notifications (${unreadAlerts} unread)`}
@@ -2385,20 +2312,72 @@ function SellPosPage() {
             )}
           </Link>
         </div>
+
+        {/* Tablet & Desktop: Category Dropdown + Scan/Scanner + Shortcut Features aligned with Search */}
+        <div className="hidden shrink-0 items-center gap-1.5 md:flex xl:gap-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label="Filter products by category"
+                className="group inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-pill-active px-3 text-xs font-semibold text-pill-active-foreground shadow-[0_6px_16px_-6px_rgba(24,26,32,0.35)] transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary xl:gap-2 xl:px-3.5 xl:text-[13px]"
+              >
+                <span className="max-w-[96px] truncate xl:max-w-[160px]">
+                  {cat === "All" ? "All products" : cat}
+                </span>
+                <span className="text-[11px] opacity-80 tabular-nums xl:text-xs">
+                  {cat === "All"
+                    ? allSellableCount
+                    : state.items.filter((it) => !it.isIngredientOnly && it.category === cat)
+                        .length}
+                </span>
+                <ChevronDown className="size-3.5 shrink-0 opacity-85 transition-transform duration-150 group-data-[state=open]:rotate-180 xl:size-4" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="start"
+              collisionPadding={12}
+              className="w-60 rounded-2xl p-1.5 shadow-lg"
+            >
+              {categories.map((c) => {
+                const count =
+                  c === "All"
+                    ? allSellableCount
+                    : state.items.filter((it) => !it.isIngredientOnly && it.category === c).length;
+                return (
+                  <DropdownMenuItem
+                    key={c}
+                    onSelect={() => setCat(c)}
+                    className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm font-medium"
+                  >
+                    <span className="truncate">
+                      {c === "All" ? "All products" : c} ({count})
+                    </span>
+                    {cat === c && <Check className="size-4 shrink-0 text-primary" />}
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {scanControls}
+          {registerFeatureControls(false)}
+        </div>
       </div>
 
       <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_320px] md:items-start lg:grid-cols-[minmax(0,1fr)_348px] xl:grid-cols-[minmax(0,1fr)_372px]">
-        {/* Left: Category Filter Pills & Visual Product Card Grid */}
+        {/* Left: Mobile Category Pills & Visual Product Card Grid */}
         <div className="min-w-0 space-y-4">
-          <FilterPills
-            singleRow
-            value={cat}
-            onChange={setCat}
-            options={categories.map((c) => ({
-              id: c,
-              label: c === "All" ? "All products" : c,
-            }))}
-          />
+          <div className="md:hidden">
+            <FilterPills
+              singleRow
+              value={cat}
+              onChange={setCat}
+              options={categories.map((c) => ({
+                id: c,
+                label: c === "All" ? "All products" : c,
+              }))}
+            />
+          </div>
 
           {sellableItems.length === 0 ? (
             <GroupCard className="space-y-3 p-8 text-center">
@@ -2532,7 +2511,7 @@ function SellPosPage() {
         {/* Tablet & Desktop Order Details Card */}
         <aside className="hidden md:sticky md:top-6 md:block">
           <div className="rounded-[24px] border border-border/90 bg-card p-5 text-card-foreground shadow-[var(--shadow-card)]">
-            <div className="flex items-center justify-between gap-2 pb-4">
+            <div className="flex items-center justify-between gap-2 pb-3">
               <h2 className="font-display text-[19px] font-bold tracking-tight text-foreground">
                 Order details
               </h2>
@@ -2549,6 +2528,72 @@ function SellPosPage() {
               )}
             </div>
 
+            {/* Table Selector inside Order Details */}
+            <div className="mb-4 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="pos-order-table"
+                  className="text-xs font-semibold text-muted-foreground"
+                >
+                  Table
+                </label>
+                {state.tables.length === 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleQuickAddTableFromOrderDetails()}
+                    className="cursor-pointer text-xs font-semibold text-primary hover:underline"
+                  >
+                    + Add table
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTablesInitialTab("production");
+                      setView("tables");
+                    }}
+                    className="cursor-pointer text-xs font-semibold text-primary hover:underline"
+                  >
+                    Production overview
+                    {tablesProductionCount > 0 ? ` (${tablesProductionCount})` : ""}
+                  </button>
+                )}
+              </div>
+              <select
+                id="pos-order-table"
+                value={activeTableId ?? ""}
+                onChange={(e) => {
+                  const val = e.target.value || null;
+                  setActiveTableId(val);
+                  if (val) {
+                    const matched = state.tables.find((tb) => tb.id === val);
+                    setKitchenNote(matched?.kitchenNote ?? "");
+                  } else {
+                    setKitchenNote("");
+                  }
+                }}
+                className="h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-semibold text-foreground focus:border-primary focus:outline-none"
+              >
+                <option value="">Walk-in (no table)</option>
+                {state.tables.map((tb) => {
+                  const qty = tb.items.reduce((s, l) => s + l.qty, 0);
+                  return (
+                    <option key={tb.id} value={tb.id}>
+                      {tb.number} · {tb.status}
+                      {qty > 0 ? ` (${qty} item${qty === 1 ? "" : "s"})` : ""}
+                    </option>
+                  );
+                })}
+              </select>
+              {activeTable && activeTable.items.length > 0 && (
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  {activeTable.number} already has{" "}
+                  {activeTable.items.reduce((s, l) => s + l.qty, 0)} item(s) · Sending merges this
+                  order.
+                </p>
+              )}
+            </div>
+
             {state.cart.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-border bg-muted/35 px-4 py-10 text-center">
                 <p className="text-sm font-medium text-muted-foreground">
@@ -2557,7 +2602,7 @@ function SellPosPage() {
               </div>
             ) : (
               <>
-                <div className="max-h-[38vh] space-y-3.5 overflow-y-auto pr-1">
+                <div className="max-h-[34vh] space-y-3.5 overflow-y-auto pr-1">
                   {state.cart.map((line, i) => {
                     const catalogItem = itemById.get(line.itemId);
                     const noteKey = line.note ?? "";
@@ -2629,6 +2674,24 @@ function SellPosPage() {
                     );
                   })}
                 </div>
+
+                {activeTable && (
+                  <div className="mt-3.5">
+                    <label
+                      htmlFor="pos-order-kitchen-note"
+                      className="text-xs font-semibold text-muted-foreground"
+                    >
+                      Kitchen / production note
+                    </label>
+                    <input
+                      id="pos-order-kitchen-note"
+                      value={kitchenNote}
+                      onChange={(e) => setKitchenNote(e.target.value)}
+                      placeholder="Less ice, allergies, prep timing..."
+                      className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-medium text-foreground focus:border-primary focus:outline-none"
+                    />
+                  </div>
+                )}
 
                 {/* Promo deals / Discount / Rewards Selector Row */}
                 <div className="mt-4 rounded-2xl bg-muted/75 px-3.5 py-2.5">
@@ -2724,7 +2787,29 @@ function SellPosPage() {
                 </div>
 
                 <div className="mt-4 space-y-2">
-                  <PrimaryButton onClick={() => setView("charge")}>Continue</PrimaryButton>
+                  <PrimaryButton
+                    onClick={() => {
+                      setChargeSource("cart");
+                      setView("charge");
+                    }}
+                  >
+                    Continue
+                  </PrimaryButton>
+                  <PrimaryButton
+                    variant="navy"
+                    disabled={busy || !activeTable}
+                    onClick={() => void handleSendOrderToProduction()}
+                  >
+                    <ChefHat className="size-4" />
+                    {activeTable
+                      ? `Send to production · ${activeTable.number}`
+                      : "Send to production"}
+                  </PrimaryButton>
+                  {!activeTable && (
+                    <p className="text-center text-[11px] font-medium text-muted-foreground">
+                      Select a table above to enable Send to production.
+                    </p>
+                  )}
                   <button
                     type="button"
                     disabled={busy}
@@ -2753,23 +2838,149 @@ function SellPosPage() {
       {/* Mobile-Only Floating Order Bar */}
       {totalItemsCount > 0 && (
         <div className="fixed inset-x-4 bottom-24 z-30 md:hidden">
-          <button
-            type="button"
-            onClick={() => setView("charge")}
-            className="flex h-15 w-full cursor-pointer items-center justify-between rounded-2xl bg-[#181A20] px-5 text-white shadow-[0_16px_36px_-10px_rgba(24,26,32,0.55)] ring-1 ring-white/10"
-          >
-            <div className="text-left">
-              <p className="text-xs text-white/70">
+          <div className="flex h-15 w-full items-center justify-between rounded-2xl bg-[#181A20] px-4 text-white shadow-[0_16px_36px_-10px_rgba(24,26,32,0.55)] ring-1 ring-white/10">
+            <button
+              type="button"
+              onClick={() => setMobileOrderOpen(true)}
+              className="min-w-0 flex-1 cursor-pointer text-left"
+            >
+              <p className="truncate text-xs text-white/75">
                 {totalItemsCount} item{totalItemsCount === 1 ? "" : "s"}
+                {activeTable ? ` · ${activeTable.number}` : " · Tap for table"}
               </p>
               <p className="font-display text-lg font-bold tabular-nums">{formatPhp(totalDue)}</p>
-            </div>
-            <span className="inline-flex h-10 items-center rounded-xl bg-primary px-5 font-display text-sm font-semibold text-primary-foreground">
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setChargeSource("cart");
+                setView("charge");
+              }}
+              className="inline-flex h-10 shrink-0 cursor-pointer items-center rounded-xl bg-primary px-4 font-display text-sm font-semibold text-primary-foreground"
+            >
               Continue &rarr;
-            </span>
-          </button>
+            </button>
+          </div>
         </div>
       )}
+
+      {/* Mobile Order Details & Table Sheet */}
+      <Sheet open={mobileOrderOpen} onOpenChange={setMobileOrderOpen}>
+        <SheetContent
+          side="bottom"
+          className="max-h-[85dvh] overflow-y-auto rounded-t-3xl px-5 pb-6 pt-5 md:hidden"
+        >
+          <SheetHeader className="pr-8 text-left">
+            <SheetTitle className="font-display text-lg font-bold text-foreground">
+              Order details
+            </SheetTitle>
+            <SheetDescription className="text-xs text-muted-foreground">
+              Assign a dining table and send to kitchen production or charge now.
+            </SheetDescription>
+          </SheetHeader>
+
+          <div className="mt-4 space-y-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="pos-mobile-order-table"
+                  className="text-xs font-semibold text-muted-foreground"
+                >
+                  Table
+                </label>
+                {state.tables.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleQuickAddTableFromOrderDetails()}
+                    className="text-xs font-semibold text-primary"
+                  >
+                    + Add table
+                  </button>
+                )}
+              </div>
+              <select
+                id="pos-mobile-order-table"
+                value={activeTableId ?? ""}
+                onChange={(e) => {
+                  const val = e.target.value || null;
+                  setActiveTableId(val);
+                  if (val) {
+                    const matched = state.tables.find((tb) => tb.id === val);
+                    setKitchenNote(matched?.kitchenNote ?? "");
+                  } else {
+                    setKitchenNote("");
+                  }
+                }}
+                className="h-11 w-full rounded-xl border border-border bg-input-bg px-3 text-sm font-semibold text-foreground focus:border-primary focus:outline-none"
+              >
+                <option value="">Walk-in (no table)</option>
+                {state.tables.map((tb) => (
+                  <option key={tb.id} value={tb.id}>
+                    {tb.number} · {tb.status}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {activeTable && (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="pos-mobile-kitchen-note"
+                  className="text-xs font-semibold text-muted-foreground"
+                >
+                  Kitchen / production note
+                </label>
+                <input
+                  id="pos-mobile-kitchen-note"
+                  value={kitchenNote}
+                  onChange={(e) => setKitchenNote(e.target.value)}
+                  placeholder="Less ice, allergies, prep timing..."
+                  className="h-11 w-full rounded-xl border border-border bg-input-bg px-3 text-sm text-foreground focus:border-primary focus:outline-none"
+                />
+              </div>
+            )}
+
+            <GroupCard>
+              {state.cart.map((line, i) => {
+                const noteKey = line.note ?? "";
+                return (
+                  <ListRow
+                    key={`${line.itemId}-${noteKey}-${i}`}
+                    title={`${line.qty}× ${line.name}`}
+                    subtitle={line.note || undefined}
+                    trailing={
+                      <span className="font-display text-sm font-bold tabular-nums text-foreground">
+                        {formatPhp(line.price * line.qty)}
+                      </span>
+                    }
+                  />
+                );
+              })}
+            </GroupCard>
+
+            <div className="space-y-2">
+              <PrimaryButton
+                variant="navy"
+                disabled={busy || !activeTable || state.cart.length === 0}
+                onClick={() => void handleSendOrderToProduction()}
+              >
+                <ChefHat className="size-4" />
+                {activeTable ? `Send to production · ${activeTable.number}` : "Select table above"}
+              </PrimaryButton>
+              <PrimaryButton
+                disabled={state.cart.length === 0}
+                onClick={() => {
+                  setMobileOrderOpen(false);
+                  setChargeSource("cart");
+                  setView("charge");
+                }}
+              >
+                Continue · {formatPhp(totalDue)}
+              </PrimaryButton>
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
 
       {/* Mobile Camera Barcode Scanner Dialog (WebRTC + @zxing/browser) */}
       <MobileCameraScannerDialog

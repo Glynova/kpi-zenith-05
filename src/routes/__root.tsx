@@ -178,29 +178,96 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+const RESIZE_OBSERVER_GUARD_FLAG = "__daravenResizeObserverGuarded";
+
+function isResizeObserverNoiseMessage(message: unknown): boolean {
+  return (
+    typeof message === "string" &&
+    (message.includes("ResizeObserver loop completed with undelivered notifications") ||
+      message.includes("ResizeObserver loop limit exceeded"))
+  );
+}
+
+function installResizeObserverStabilityGuard() {
+  if (typeof window === "undefined") return;
+  const win = window as unknown as Record<string, unknown>;
+  if (win[RESIZE_OBSERVER_GUARD_FLAG]) return;
+  win[RESIZE_OBSERVER_GUARD_FLAG] = true;
+
+  window.addEventListener(
+    "error",
+    (event: ErrorEvent) => {
+      if (isResizeObserverNoiseMessage(event.message)) {
+        event.stopImmediatePropagation();
+        event.preventDefault();
+      }
+    },
+    true,
+  );
+
+  if (typeof window.ResizeObserver === "function") {
+    const NativeResizeObserver = window.ResizeObserver;
+    class CoalescedResizeObserver extends NativeResizeObserver {
+      private pending = new Map<Element, ResizeObserverEntry>();
+      private rafId: number | null = null;
+      private disconnected = false;
+
+      constructor(callback: ResizeObserverCallback) {
+        super((entries, observer) => {
+          if (this.disconnected) return;
+          for (const entry of entries) {
+            this.pending.set(entry.target, entry);
+          }
+          if (this.rafId === null) {
+            this.rafId = window.requestAnimationFrame(() => {
+              this.rafId = null;
+              if (this.disconnected || this.pending.size === 0) return;
+              const batch = Array.from(this.pending.values());
+              this.pending.clear();
+              callback(batch, observer);
+            });
+          }
+        });
+      }
+
+      observe(target: Element, options?: ResizeObserverOptions): void {
+        this.disconnected = false;
+        super.observe(target, options);
+      }
+
+      unobserve(target: Element): void {
+        this.pending.delete(target);
+        super.unobserve(target);
+      }
+
+      disconnect(): void {
+        this.disconnected = true;
+        this.pending.clear();
+        if (this.rafId !== null) {
+          window.cancelAnimationFrame(this.rafId);
+          this.rafId = null;
+        }
+        super.disconnect();
+      }
+    }
+    window.ResizeObserver = CoalescedResizeObserver;
+  }
+}
+
+installResizeObserverStabilityGuard();
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
 
   useEffect(() => {
-    const handleResizeObserverNoise = (event: ErrorEvent) => {
-      if (
-        typeof event.message === "string" &&
-        (event.message === "ResizeObserver loop completed with undelivered notifications." ||
-          event.message === "ResizeObserver loop limit exceeded")
-      ) {
-        event.stopImmediatePropagation();
-        event.preventDefault();
-      }
-    };
+    installResizeObserverStabilityGuard();
     const handlePreloadError = (event: Event) => {
       event.preventDefault();
       tryGuardedChunkReload();
     };
-    window.addEventListener("error", handleResizeObserverNoise, true);
     window.addEventListener("vite:preloadError", handlePreloadError);
     return () => {
-      window.removeEventListener("error", handleResizeObserverNoise, true);
       window.removeEventListener("vite:preloadError", handlePreloadError);
     };
   }, []);

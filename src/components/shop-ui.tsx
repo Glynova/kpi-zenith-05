@@ -20,8 +20,6 @@ import {
   Moon,
   Sun,
   ChevronsUpDown,
-  Menu,
-  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { BrandIdentity, BrandMark } from "@/components/brand-logo";
@@ -910,22 +908,6 @@ export function AppNavShell({ children }: { children: ReactNode }) {
   const { state, t, formatPhp } = useShopStore();
   const { theme, toggle: toggleTheme, simpleMode, sidebarMode, setSidebarMode } = useTheme();
   const isCompact = sidebarMode === "compact";
-  const [tabletMenuOpen, setTabletMenuOpen] = useState(false);
-
-  useEffect(() => {
-    setTabletMenuOpen(false);
-  }, [pathname]);
-
-  useEffect(() => {
-    if (!tabletMenuOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setTabletMenuOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [tabletMenuOpen]);
 
   function handleSlideSidebar() {
     setSidebarMode(isCompact ? "expanded" : "compact");
@@ -933,7 +915,6 @@ export function AppNavShell({ children }: { children: ReactNode }) {
 
   const isPrimaryTab = PRIMARY_TABS.has(pathname) || pathname === "/home" || pathname === "/sell";
   const cartCount = state.cart.reduce((s, c) => s + c.qty, 0);
-  const unreadCount = state.notifications.filter((n) => n.unread).length;
   const offlineCount = state.sales.filter((s) => s.queuedOffline).length;
 
   const allNavItems: {
@@ -991,24 +972,18 @@ export function AppNavShell({ children }: { children: ReactNode }) {
     .filter((s) => s.status !== "Refunded" && s.createdAt.slice(0, 10) === todayStr)
     .reduce((sum, s) => sum + s.total, 0);
 
-  const isHomeRoute = pathname === "/dashboard" || pathname === "/home";
-
   const showExpandedInline = isCompact ? "hidden" : "inline";
   const showExpandedBlock = isCompact ? "hidden" : "block";
-  const showExpandedFlex = isCompact ? "hidden" : "flex";
   const showCompactOnly = isCompact ? "block" : "hidden";
 
-  function renderBottomTabItems(onNavigate?: () => void, focusable = true) {
+  function renderBottomTabItems() {
     return navItems.map((item) => {
       const Icon = item.icon;
-      const tabIndex = focusable ? undefined : -1;
       if (item.isCenter) {
         return (
           <Link
             key={item.to}
             to={item.to}
-            tabIndex={tabIndex}
-            onClick={onNavigate}
             className="flex flex-col items-center justify-end gap-1 pb-1"
           >
             <span className="relative -mt-6 grid size-14 place-items-center rounded-full border-4 border-card bg-primary text-primary-foreground shadow-[0_10px_24px_-6px_rgba(42,87,245,0.55)]">
@@ -1034,8 +1009,6 @@ export function AppNavShell({ children }: { children: ReactNode }) {
         <Link
           key={item.to}
           to={item.to}
-          tabIndex={tabIndex}
-          onClick={onNavigate}
           className="flex min-h-12 flex-col items-center justify-center gap-1 py-1"
         >
           <span
@@ -1111,29 +1084,6 @@ export function AppNavShell({ children }: { children: ReactNode }) {
                 <BrandIdentity inverse />
               </span>
             </Link>
-            {!isHomeRoute && (
-              <div className={cn("items-center gap-1", showExpandedFlex)}>
-                <Link
-                  to={"/search" as never}
-                  className="grid size-8 place-items-center rounded-xl bg-white/10 text-white/80 hover:bg-white/20 hover:text-white"
-                  aria-label="Search everything"
-                  title="Search everything"
-                >
-                  <Search className="size-4" />
-                </Link>
-                <Link
-                  to="/notifications"
-                  className="relative grid size-8 place-items-center rounded-xl bg-white/10 text-white/80 hover:bg-white/20 hover:text-white"
-                  aria-label="Notifications"
-                  title="Notifications"
-                >
-                  <Bell className="size-4" />
-                  {unreadCount > 0 && (
-                    <span className="absolute right-1.5 top-1.5 size-2 rounded-full bg-[#C73440]" />
-                  )}
-                </Link>
-              </div>
-            )}
           </div>
 
           <nav className="w-full space-y-1" aria-label="Main navigation">
@@ -1254,71 +1204,6 @@ export function AppNavShell({ children }: { children: ReactNode }) {
 
       {/* Main Centered Content Canvas with generous outer viewport margins */}
       <div className="min-w-0 flex-1">
-        {/* Tablet-Only Compact Top Header Bar (768px - 1023px) */}
-        <header className="sticky top-0 z-40 hidden h-14 items-center justify-between gap-4 border-b border-border bg-card/95 px-6 backdrop-blur-md md:flex lg:hidden">
-          <Link
-            to="/dashboard"
-            title={state.shopName || "Daraven"}
-            className="flex min-w-0 shrink-0 items-center"
-          >
-            <BrandIdentity />
-          </Link>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <Link
-              to={"/search" as never}
-              aria-label="Search everything"
-              title="Search everything"
-              className="grid size-10 shrink-0 place-items-center rounded-xl text-muted-foreground transition hover:bg-muted hover:text-foreground"
-            >
-              <Search className="size-4" />
-            </Link>
-            <Link
-              to="/notifications"
-              aria-label="Notifications"
-              title="Notifications"
-              className="relative grid size-10 shrink-0 place-items-center rounded-xl text-muted-foreground transition hover:bg-muted hover:text-foreground"
-            >
-              <Bell className="size-4" />
-              {unreadCount > 0 && (
-                <span className="absolute right-2 top-2 size-2 rounded-full bg-[#C73440]" />
-              )}
-            </Link>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-              aria-label="Toggle theme"
-              className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-xl text-muted-foreground transition hover:bg-muted hover:text-foreground"
-            >
-              {theme === "dark" ? (
-                <Sun className="size-4 text-[#E3B055]" />
-              ) : (
-                <Moon className="size-4" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setTabletMenuOpen((prev) => !prev)}
-              aria-expanded={tabletMenuOpen}
-              aria-controls="tablet-bottom-tabs"
-              aria-label={tabletMenuOpen ? "Close navigation menu" : "Open navigation menu"}
-              className={cn(
-                "ml-1 inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 text-[13px] font-bold transition",
-                tabletMenuOpen
-                  ? "border-[#181A20] bg-[#181A20] text-white dark:border-primary dark:bg-primary dark:text-primary-foreground"
-                  : "border-border bg-background text-foreground hover:bg-muted",
-              )}
-            >
-              {tabletMenuOpen ? (
-                <X className="size-4 shrink-0" />
-              ) : (
-                <Menu className="size-4 shrink-0" />
-              )}
-              <span>{tabletMenuOpen ? "Close" : "Menu"}</span>
-            </button>
-          </div>
-        </header>
-
         {offlineCount > 0 && pathname !== "/offline-queue" && (
           <div className="mx-auto w-full max-w-[1040px] px-5 pt-4 sm:px-8 md:px-10">
             <Link
@@ -1335,47 +1220,22 @@ export function AppNavShell({ children }: { children: ReactNode }) {
 
         <main
           className={cn(
-            "mx-auto w-full min-w-0 px-5 pt-5 sm:px-8 sm:pt-7 md:px-8 md:py-7 lg:px-10 lg:py-8",
+            "mx-auto w-full min-w-0 px-5 pt-5 sm:px-8 sm:pt-7 md:px-8 md:pt-7 lg:px-10 lg:py-8",
             pathname === "/pos" || pathname === "/sell" ? "max-w-[1240px]" : "max-w-[1080px]",
-            isPrimaryTab ? "pb-28 md:pb-12" : "pb-24 md:pb-12",
+            isPrimaryTab ? "pb-28 lg:pb-12" : "pb-24 lg:pb-12",
           )}
         >
           {children}
         </main>
       </div>
 
-      {/* Tablet Dismiss Backdrop & Toggleable Bottom 5-Tab Navigation (768px - 1023px) */}
-      {tabletMenuOpen && (
-        <div
-          aria-hidden="true"
-          onClick={() => setTabletMenuOpen(false)}
-          className="fixed inset-0 z-30 hidden bg-black/25 backdrop-blur-[1px] md:block lg:hidden"
-        />
-      )}
-
-      <nav
-        id="tablet-bottom-tabs"
-        aria-label="Tablet tabs"
-        aria-hidden={!tabletMenuOpen}
-        className={cn(
-          "fixed inset-x-0 bottom-0 z-50 hidden border-t border-border bg-card/95 px-4 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-12px_32px_-8px_rgba(8,18,47,0.18)] backdrop-blur-md transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none md:block lg:hidden",
-          tabletMenuOpen
-            ? "translate-y-0 opacity-100"
-            : "pointer-events-none translate-y-[calc(100%+2rem)] opacity-0",
-        )}
-      >
-        <div className="mx-auto grid max-w-lg grid-cols-5 items-end">
-          {renderBottomTabItems(() => setTabletMenuOpen(false), tabletMenuOpen)}
-        </div>
-      </nav>
-
-      {/* Mobile-Only Bottom 5-Tab Navigation (< 768px) */}
+      {/* Mobile & Tablet Bottom 5-Tab Navigation (< 1024px) */}
       {isPrimaryTab && (
         <nav
-          aria-label="Mobile tabs"
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-md md:hidden"
+          aria-label="Mobile and tablet tabs"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-md lg:hidden"
         >
-          <div className="mx-auto grid max-w-md grid-cols-5 items-end">
+          <div className="mx-auto grid max-w-md grid-cols-5 items-end md:max-w-lg">
             {renderBottomTabItems()}
           </div>
         </nav>
