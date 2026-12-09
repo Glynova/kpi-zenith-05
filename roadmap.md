@@ -39,6 +39,7 @@
 - [x] Selected tenant-security repairs: migration `0057_harden_selected_tenant_access.sql` restricts business helpers and business-row reads to active membership, gates invoice and receivables data by plan, scopes sales returns and transfer batches to their business, and limits recipe-cost inputs to sensitive-role members. Affiliate referral attribution now requires active membership. Database checks, 18 focused tests, and the automatic preview build passed; no business data was rewritten, no app publish occurred, and unrelated findings were untouched.
 
 ## DARAVEN Commerce (see docs/commerce-architecture.md)
+
 - [x] P0 architecture, data-flow and threat model documented; migration-stream doc corrected to 0000–0057.
 - [ ] P1 commerce core foundation: provider-neutral types, dedupe/retry tests, four review-only SQL files, and the sales-channel, supplier-hub and storefront workspace shells are implemented locally; schema remains unapplied pending migration-stream and credential approvals.
 - [x] Sales Channels & SKU Mapping workspace UI: lists existing marketplace store records and imported external listings, allows admins to map/unmap/pause listings and configure per-listing warehouse buffers/caps with variant identity, and previews publishable quantities from balances/reservations. OAuth, catalog import, stock push, orders, hosted migrations, and provider connections remain unavailable; UI changes are local only.

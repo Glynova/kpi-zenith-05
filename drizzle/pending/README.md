@@ -16,6 +16,7 @@ line-total prerequisites exist in the target database. It does not duplicate tho
 objects and must not be copied across both migration streams.
 
 Before application, review and validate:
+
 - all cross-business reservation, line and sale references;
 - existing `inventory_reservations` state and active stock;
 - existing `create_sale`, `complete_sale`, `next_doc_number` and `sale_line_totals`;

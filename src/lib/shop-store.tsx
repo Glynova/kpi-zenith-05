@@ -333,6 +333,8 @@ export type ShopState = {
   city: string;
   address: string;
   tin: string;
+  useRegisteredAddress: boolean;
+  customAddress: string;
   vatRegistered: boolean;
   receiptFooter: string;
   receiptSettings: ReceiptSettings;
@@ -522,6 +524,8 @@ export const EMPTY_STATE: ShopState = {
   city: "",
   address: "",
   tin: "",
+  useRegisteredAddress: true,
+  customAddress: "",
   vatRegistered: false,
   receiptFooter: "",
   receiptSettings: DEFAULT_RECEIPT_SETTINGS,
@@ -1789,6 +1793,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         city: String(currentWarehouse?.location ?? business?.address ?? ""),
         address: String(compliance?.business_address ?? business?.address ?? ""),
         tin: String(compliance?.tin ?? ""),
+        useRegisteredAddress: extra.use_registered_address !== false,
+        customAddress: String(extra.custom_address ?? business?.address ?? ""),
         vatRegistered: !!compliance?.is_vat_registered,
         receiptFooter: String(extra.receipt_footer ?? ""),
         receiptSettings: normalizeReceiptSettings(extra.receipt_print),
@@ -3349,6 +3355,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         online_accepts_cash: merged.onlinePaymentAcceptsCash,
         online_accepts_gcash: merged.onlinePaymentAcceptsGcash,
         tour_completed: merged.tourCompleted,
+        use_registered_address: merged.useRegisteredAddress,
+        custom_address: merged.customAddress,
       };
       await db.from("business_settings").update({ extra }).eq("business_id", state.businessId);
       void queryClient.invalidateQueries({ queryKey: ["memberships"] });

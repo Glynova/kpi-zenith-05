@@ -39,56 +39,56 @@ administrative process. A missing, ambiguous, or inconclusive result means
 ### Target and server compatibility
 
 - [ ] Identify the exact target environment and database using non-secret
-  identifiers. Confirm whether it is development, staging, or production.
+      identifiers. Confirm whether it is development, staging, or production.
 - [ ] Record the PostgreSQL server version from an approved source. Confirm it
-  is PostgreSQL 11 or later and that the required catalogs and fields are
-  available.
+      is PostgreSQL 11 or later and that the required catalogs and fields are
+      available.
 - [ ] For PostgreSQL before 16, review membership using that version's
-  semantics; do not treat absent per-edge options as disabled. For PostgreSQL
-  16 or later, verify per-edge `INHERIT` and `SET` evidence is visible.
+      semantics; do not treat absent per-edge options as disabled. For PostgreSQL
+      16 or later, verify per-edge `INHERIT` and `SET` evidence is visible.
 
 ### Restricted identity and effective access
 
 - [ ] Provide or identify a dedicated, restricted direct inspection login.
-  Do not use `postgres`, a superuser, a database-owner account, `service_role`,
-  or a login that can assume an elevated or owner role.
+      Do not use `postgres`, a superuser, a database-owner account, `service_role`,
+      or a login that can assume an elevated or owner role.
 - [ ] Independently verify that the approved connection workflow uses that
-  login. Establish that `session_user` and `current_user` identify the expected
-  login; do not infer database identity from a dashboard account, API key, JWT,
-  SQL Editor label, or role name.
+      login. Establish that `session_user` and `current_user` identify the expected
+      login; do not infer database identity from a dashboard account, API key, JWT,
+      SQL Editor label, or role name.
 - [ ] Review direct and transitive memberships, grantors, membership options
-  where available, role attributes, and ownership paths. Confirm there is no
-  path to a superuser, database/schema/object owner, `BYPASSRLS` role, or other
-  elevated role. Do not test this by switching roles.
+      where available, role attributes, and ownership paths. Confirm there is no
+      path to a superuser, database/schema/object owner, `BYPASSRLS` role, or other
+      elevated role. Do not test this by switching roles.
 - [ ] Independently establish that effective application-table and
-  column-level `SELECT` is absent, including `PUBLIC`, inherited access, and
-  ownership. Verify that effective application `INSERT`, `UPDATE`, `DELETE`,
-  `TRUNCATE`, `REFERENCES`, `TRIGGER`, schema/database `CREATE`, other DDL,
-  sequence `USAGE`/`UPDATE`, and application-defined function/procedure
-  execution are absent unless a specific requirement has been separately
-  reviewed and approved.
+      column-level `SELECT` is absent, including `PUBLIC`, inherited access, and
+      ownership. Verify that effective application `INSERT`, `UPDATE`, `DELETE`,
+      `TRUNCATE`, `REFERENCES`, `TRIGGER`, schema/database `CREATE`, other DDL,
+      sequence `USAGE`/`UPDATE`, and application-defined function/procedure
+      execution are absent unless a specific requirement has been separately
+      reviewed and approved.
 - [ ] Confirm the login has only the catalog visibility required for inspection
-  and that this visibility is sufficient to detect relevant roles, membership
-  paths, objects, owners, and privileges. A read-only transaction alone is
-  **not** proof that the login lacks these permissions.
+      and that this visibility is sufficient to detect relevant roles, membership
+      paths, objects, owners, and privileges. A read-only transaction alone is
+      **not** proof that the login lacks these permissions.
 - [ ] Independently verify that the transaction can be made read-only and
-  rolled back, and that the client workflow will not substitute or elevate the
-  database identity.
+      rolled back, and that the client workflow will not substitute or elevate the
+      database identity.
 
 ### Evidence sources and confidentiality
 
 - [ ] Identify the actual deployed migration-history sources for both
-  Supabase and Drizzle. Confirm whether each can be inspected without access
-  to unrelated business data.
+      Supabase and Drizzle. Confirm whether each can be inspected without access
+      to unrelated business data.
 - [ ] Identify the approved, read-only metadata source for each category not
-  covered by the four queries: triggers, RLS and grants, monetary/quantity
-  column definitions, constraints, indexes, and complete sequence inventory.
-  If a source or coverage cannot be established, mark it unavailable or
-  inconclusive rather than improvising a query.
+      covered by the four queries: triggers, RLS and grants, monetary/quantity
+      column definitions, constraints, indexes, and complete sequence inventory.
+      If a source or coverage cannot be established, mark it unavailable or
+      inconclusive rather than improvising a query.
 - [ ] Confirm that raw outputs can be stored in an access-controlled location.
-  Function definitions and migration metadata may disclose implementation
-  details or sensitive literals. Redact before sharing and never execute a
-  returned function definition.
+      Function definitions and migration metadata may disclose implementation
+      details or sensitive literals. Redact before sharing and never execute a
+      returned function definition.
 
 ## Stop / go checklist
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Printer,
   User,
@@ -17,11 +18,15 @@ import {
   HelpCircle,
   RefreshCw,
   Scale,
+  ExternalLink,
+  AlertTriangle,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { ImageUpload } from "@/components/image-upload";
 import { TaxSettingsPanel } from "@/components/tax/tax-settings-panel";
+import { loadBusinessTaxWorkspace, saveBusinessTaxProfile } from "@/lib/tax/service";
+import { getCountryPack, getTaxIdDisplayForProfile } from "@/lib/tax/packs";
 import {
   connectBluetoothThermalPrinter,
   connectUsbThermalPrinter,
@@ -69,11 +74,20 @@ function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const [syncingLogo, setSyncingLogo] = useState(false);
 
+  const qc = useQueryClient();
+  const { data: taxWorkspace } = useQuery({
+    queryKey: ["tax-workspace", state.businessId],
+    enabled: !!state.businessId && sub === "shop",
+    queryFn: () => loadBusinessTaxWorkspace(state.businessId!),
+  });
+
+  const [showMigrationBanner, setShowMigrationBanner] = useState(false);
+
   // Shop & Receipt form (Y9)
-  const [shopName, setShopName] = useState<string | null>(null);
-  const [address, setAddress] = useState<string | null>(null);
-  const [tin, setTin] = useState<string | null>(null);
-  const [footer, setFooter] = useState<string | null>(null);
+  const [shopNameDraft, setShopNameDraft] = useState<string | null>(null);
+  const [useRegAddr, setUseRegAddr] = useState<boolean | null>(null);
+  const [storeAddress, setStoreAddress] = useState<string | null>(null);
+  const [footerDraft, setFooterDraft] = useState<string | null>(null);
   const [logoUrlDraft, setLogoUrlDraft] = useState<string | null | undefined>(undefined);
 
   // Account form (Y11)
@@ -89,12 +103,33 @@ function SettingsPage() {
   }, [tab]);
 
   useEffect(() => {
-    setShopName(null);
-    setAddress(null);
-    setTin(null);
-    setFooter(null);
+    setShopNameDraft(null);
+    setUseRegAddr(null);
+    setStoreAddress(null);
+    setFooterDraft(null);
     setLogoUrlDraft(undefined);
   }, [state.businessId]);
+
+  useEffect(() => {
+    if (taxWorkspace?.profile && sub === "shop") {
+      const p = taxWorkspace.profile;
+      const legacyTin = state.tin?.trim();
+      const legacyAddr = state.address?.trim();
+      if ((legacyTin && !p.tin) || (legacyAddr && !p.registeredAddress)) {
+        const updated = {
+          ...p,
+          tin: p.tin || legacyTin || "",
+          registeredAddress: p.registeredAddress || legacyAddr || "",
+        };
+        saveBusinessTaxProfile(updated, taxWorkspace.profile, state.userEmail)
+          .then(() => {
+            setShowMigrationBanner(true);
+            void qc.invalidateQueries({ queryKey: ["tax-workspace", state.businessId] });
+          })
+          .catch(() => {});
+      }
+    }
+  }, [taxWorkspace?.profile, sub, state.businessId, state.tin, state.address, state.userEmail, qc]);
 
   if (loading) {
     return (
@@ -105,10 +140,10 @@ function SettingsPage() {
     );
   }
 
-  const effectiveShopName = shopName ?? state.shopName;
-  const effectiveAddress = address ?? state.address;
-  const effectiveTin = tin ?? state.tin;
-  const effectiveFooter = footer ?? state.receiptFooter;
+  const effectiveShopName = shopNameDraft ?? state.shopName;
+  const effectiveUseRegAddr = useRegAddr ?? state.useRegisteredAddress;
+  const effectiveStoreAddress = storeAddress ?? state.customAddress ?? state.address;
+  const effectiveFooter = footerDraft ?? state.receiptFooter ?? "Thank you, please order again!";
   const effectiveLogoUrl = logoUrlDraft === undefined ? state.businessLogoUrl : logoUrlDraft;
   const canManageBrand = state.businessRole === "owner" || state.businessRole === "admin";
   const effectiveUserName = userName ?? state.userName;
@@ -142,103 +177,312 @@ function SettingsPage() {
 
   /* Y9 Shop and receipt */
   if (sub === "shop") {
+    const profile = taxWorkspace?.profile;
+    const pack = getCountryPack(profile?.countryCode ?? "PH");
+    const missingLegalField = profile
+      ? pack.countryCode === "PH" && profile.taxStatus === "vat_registered" && !profile.tin?.trim()
+        ? "TIN"
+        : pack.countryCode === "SG" && !profile.sg?.uen?.trim()
+          ? "UEN"
+          : pack.countryCode === "US" && !profile.us?.ein?.trim()
+            ? "EIN"
+            : null
+      : null;
+
     return (
-      <PageStage size="narrow">
+      <PageStage size="wide">
         <BackHeader title="Shop and receipt" onBack={() => setSub("menu")} />
-        <GroupCard className="space-y-4 p-5">
-          <div className="space-y-3 rounded-2xl border border-border/80 bg-muted/25 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-3">
-                <ShopLogoBadge
-                  logoUrl={effectiveLogoUrl}
-                  name={effectiveShopName || "My Shop"}
-                  size="lg"
+
+        {showMigrationBanner && (
+          <div className="mb-6 flex items-center justify-between rounded-2xl border border-gold/40 bg-gold/10 p-4 text-sm text-foreground">
+            <div className="flex items-center gap-3">
+              <AlertTriangle className="size-5 text-gold shrink-0" />
+              <p>We moved your TIN and address to Tax settings. Please check them.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowMigrationBanner(false)}
+              className="text-xs font-semibold underline text-foreground/75 hover:text-foreground"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {missingLegalField && (
+          <div className="mb-6 flex items-center justify-between rounded-2xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-foreground">
+            <div className="flex items-center gap-3">
+              <AlertTriangle className="size-5 text-destructive shrink-0" />
+              <p>Add your {missingLegalField} in Tax settings before you can post invoices.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSub("tax")}
+              className="inline-flex items-center gap-1 text-xs font-bold underline text-primary"
+            >
+              Edit in Tax settings <ExternalLink className="size-3.5" />
+            </button>
+          </div>
+        )}
+
+        <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+          <div className="space-y-6">
+            <GroupCard className="space-y-4 p-5">
+              <div className="space-y-3 rounded-2xl border border-border/80 bg-muted/25 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <ShopLogoBadge
+                      logoUrl={effectiveLogoUrl}
+                      name={effectiveShopName || "My Shop"}
+                      size="lg"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-foreground">Shop logo</p>
+                      <p className="text-xs text-muted-foreground">
+                        {canManageBrand
+                          ? "Shown on sidebar, receipts, invoices & store"
+                          : "Only shop owners or admins can update the logo"}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!canManageBrand || syncingLogo || busy}
+                    onClick={async () => {
+                      setSyncingLogo(true);
+                      try {
+                        const synced = await syncBusinessLogo();
+                        if (synced) {
+                          setLogoUrlDraft(synced);
+                          toast.success("Logo synced from Storage!");
+                        } else {
+                          toast.info("No unclaimed logo image found in Storage for this shop.");
+                        }
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : "Could not sync logo.");
+                      } finally {
+                        setSyncingLogo(false);
+                      }
+                    }}
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
+                  >
+                    <RefreshCw className={cn("size-3.5", syncingLogo && "animate-spin")} />
+                    {syncingLogo ? "Syncing..." : "Sync from Storage"}
+                  </button>
+                </div>
+
+                <ImageUpload
+                  variant="dropzone"
+                  pathPrefix="logo"
+                  businessId={state.businessId}
+                  value={effectiveLogoUrl}
+                  onChange={(val) => setLogoUrlDraft(val)}
+                  hint="Upload shop logo"
+                  disabled={!canManageBrand || busy || syncingLogo}
                 />
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-foreground">Shop logo</p>
-                  <p className="text-xs text-muted-foreground">
-                    {canManageBrand
-                      ? "Shown on sidebar, receipts, invoices & store"
-                      : "Only shop owners or admins can update the logo"}
-                  </p>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-muted-foreground">
+                  Display name on receipt
+                </label>
+                <input
+                  value={effectiveShopName}
+                  onChange={(e) => setShopNameDraft(e.target.value)}
+                  className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground"
+                />
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  The name customers see. Your legal name comes from Tax settings.
+                </p>
+              </div>
+
+              <div className="space-y-3 rounded-2xl border border-border/80 bg-muted/25 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-bold text-foreground">
+                      Use registered business address from Tax settings
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Prints the legal registered address on receipts
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={effectiveUseRegAddr}
+                    onChange={(e) => setUseRegAddr(e.target.checked)}
+                    className="size-5 accent-primary"
+                  />
+                </div>
+                {!effectiveUseRegAddr && (
+                  <div>
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Store or branch address on receipt
+                    </label>
+                    <input
+                      value={effectiveStoreAddress}
+                      onChange={(e) => setStoreAddress(e.target.value)}
+                      placeholder="e.g. Branch 2, Ayala Mall"
+                      className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-muted-foreground">
+                    Message at bottom of receipt
+                  </label>
+                  <span
+                    className={cn(
+                      "text-[11px]",
+                      effectiveFooter.length > 150
+                        ? "text-destructive font-bold"
+                        : "text-muted-foreground",
+                    )}
+                  >
+                    {effectiveFooter.length}/150
+                  </span>
+                </div>
+                <textarea
+                  rows={2}
+                  maxLength={150}
+                  value={effectiveFooter}
+                  onChange={(e) => setFooterDraft(e.target.value)}
+                  placeholder="Thank you, please order again!"
+                  className="mt-1 w-full rounded-2xl border border-border bg-input-bg p-3.5 text-sm text-foreground"
+                />
+                <div className="mt-1.5 flex items-center justify-between">
+                  <p className="text-[11px] text-muted-foreground">Max 150 characters</p>
+                  <button
+                    type="button"
+                    onClick={() => setFooterDraft("Thank you, please order again!")}
+                    className="text-[11px] font-semibold text-primary hover:underline"
+                  >
+                    Use default suggestion
+                  </button>
                 </div>
               </div>
-              <button
-                type="button"
-                disabled={!canManageBrand || syncingLogo || busy}
-                onClick={async () => {
-                  setSyncingLogo(true);
-                  try {
-                    const synced = await syncBusinessLogo();
-                    if (synced) {
-                      setLogoUrlDraft(synced);
-                      toast.success("Logo synced from Storage!");
-                    } else {
-                      toast.info("No unclaimed logo image found in Storage for this shop.");
-                    }
-                  } catch (err) {
-                    toast.error(err instanceof Error ? err.message : "Could not sync logo.");
-                  } finally {
-                    setSyncingLogo(false);
-                  }
-                }}
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
-              >
-                <RefreshCw className={cn("size-3.5", syncingLogo && "animate-spin")} />
-                {syncingLogo ? "Syncing..." : "Sync from Storage"}
-              </button>
+            </GroupCard>
+
+            <GroupCard className="space-y-3 p-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-bold text-foreground">Legal details on your receipt</p>
+                  <p className="text-xs text-muted-foreground">
+                    Managed in Tax & compliance settings
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSub("tax")}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+                >
+                  Edit in Tax settings <ExternalLink className="size-3.5" />
+                </button>
+              </div>
+              <div className="grid gap-2 rounded-2xl border border-border/80 bg-muted/25 p-4 text-xs">
+                <div>
+                  <span className="text-muted-foreground">Legal entity name:</span>{" "}
+                  <strong className="text-foreground">
+                    {profile?.legalEntityName || effectiveShopName || "—"}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Registered address:</span>{" "}
+                  <span className="text-foreground">{profile?.registeredAddress || "—"}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">
+                    {profile ? getTaxIdDisplayForProfile(profile).label : "Tax ID"}:
+                  </span>{" "}
+                  <span className="font-mono font-semibold text-foreground">
+                    {profile ? getTaxIdDisplayForProfile(profile).value || "—" : "—"}
+                  </span>
+                </div>
+              </div>
+            </GroupCard>
+          </div>
+
+          <div>
+            <div className="sticky top-24 rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
+              <div>
+                <p className="font-display text-sm font-bold text-foreground">Receipt preview</p>
+                <p className="text-xs text-muted-foreground">Updates live as you edit</p>
+              </div>
+
+              <div className="mx-auto max-w-[280px] rounded-xl border border-border bg-white p-4 font-mono text-[11px] text-slate-800 shadow-inner space-y-3">
+                <div className="text-center space-y-1">
+                  {effectiveLogoUrl && (
+                    <img
+                      src={effectiveLogoUrl}
+                      alt="Logo"
+                      className="mx-auto h-8 w-auto object-contain"
+                    />
+                  )}
+                  <p className="font-bold text-xs">{effectiveShopName || "My Shop"}</p>
+                  {profile?.legalEntityName &&
+                    profile.legalEntityName.trim().toLowerCase() !==
+                      effectiveShopName.trim().toLowerCase() && (
+                      <p className="text-[10px] text-slate-500">Legal: {profile.legalEntityName}</p>
+                    )}
+                  <p className="text-[10px] text-slate-600">
+                    {effectiveUseRegAddr
+                      ? profile?.registeredAddress || "123 Main Street"
+                      : effectiveStoreAddress}
+                  </p>
+                  {profile && (
+                    <p className="text-[10px] text-slate-600">
+                      {getTaxIdDisplayForProfile(profile).label}:{" "}
+                      {getTaxIdDisplayForProfile(profile).value || "—"}
+                    </p>
+                  )}
+                </div>
+
+                <div className="border-t border-dashed border-slate-300 pt-2 space-y-1">
+                  <div className="flex justify-between text-[10px] text-slate-500">
+                    <span>{new Date().toLocaleDateString()}</span>
+                    <span>#SI-0001</span>
+                  </div>
+                  <div className="space-y-1 pt-1">
+                    <div className="flex justify-between">
+                      <span>Sample Item</span>
+                      <span>₱100.00</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Paper Roll (x2)</span>
+                      <span>₱50.00</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="border-t border-dashed border-slate-300 pt-2 space-y-1">
+                  <div className="flex justify-between font-bold">
+                    <span>TOTAL</span>
+                    <span>₱150.00</span>
+                  </div>
+                  {profile?.countryCode === "PH" && profile.taxStatus === "vat_registered" && (
+                    <div className="text-[10px] text-slate-500 space-y-0.5 pt-1 border-t border-dotted border-slate-200">
+                      <div className="flex justify-between">
+                        <span>VATable Sales</span>
+                        <span>₱133.93</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>12% VAT</span>
+                        <span>₱16.07</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="border-t border-dashed border-slate-300 pt-2 text-center text-[10px] text-slate-600 italic">
+                  {effectiveFooter || "Thank you, please order again!"}
+                </div>
+              </div>
             </div>
+          </div>
+        </div>
 
-            <ImageUpload
-              variant="dropzone"
-              pathPrefix="logo"
-              businessId={state.businessId}
-              value={effectiveLogoUrl}
-              onChange={(val) => setLogoUrlDraft(val)}
-              hint="Upload shop logo"
-              disabled={!canManageBrand || busy || syncingLogo}
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-muted-foreground">Shop name</label>
-            <input
-              value={effectiveShopName}
-              onChange={(e) => setShopName(e.target.value)}
-              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground"
-            />
-          </div>
-          <div>
-            <label className="text-xs font-semibold text-muted-foreground">
-              Address on receipt
-            </label>
-            <input
-              value={effectiveAddress}
-              onChange={(e) => setAddress(e.target.value)}
-              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground"
-            />
-          </div>
-          <div>
-            <label className="text-xs font-semibold text-muted-foreground">TIN (optional)</label>
-            <input
-              value={effectiveTin}
-              onChange={(e) => setTin(e.target.value)}
-              placeholder="000-000-000-000"
-              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 font-mono text-sm text-foreground"
-            />
-          </div>
-          <div>
-            <label className="text-xs font-semibold text-muted-foreground">
-              Message at bottom of receipt
-            </label>
-            <textarea
-              rows={2}
-              value={effectiveFooter}
-              onChange={(e) => setFooter(e.target.value)}
-              className="mt-1 w-full rounded-2xl border border-border bg-input-bg p-3.5 text-sm text-foreground"
-            />
-          </div>
-        </GroupCard>
         <ActionBar>
           <PrimaryButton
             inline
@@ -248,15 +492,15 @@ function SettingsPage() {
               try {
                 await saveShopSettings({
                   shopName: effectiveShopName.trim() || state.shopName,
-                  address: effectiveAddress,
-                  tin: effectiveTin,
+                  useRegisteredAddress: effectiveUseRegAddr,
+                  customAddress: effectiveStoreAddress,
                   receiptFooter: effectiveFooter,
                   ...(logoUrlDraft !== undefined ? { businessLogoUrl: logoUrlDraft } : {}),
                 });
-                setShopName(null);
-                setAddress(null);
-                setTin(null);
-                setFooter(null);
+                setShopNameDraft(null);
+                setUseRegAddr(null);
+                setStoreAddress(null);
+                setFooterDraft(null);
                 setLogoUrlDraft(undefined);
                 setSavedBanner(true);
                 toast.success("Saved!");
