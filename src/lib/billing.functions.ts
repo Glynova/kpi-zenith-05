@@ -4,9 +4,19 @@ import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { DISCOUNT_SETTLEMENT_NOTE, PROVIDER_APPLIES_DISCOUNTS } from "@/lib/billing";
+import {
+  ALL_ACCESS_SLUGS,
+  DISCOUNT_SETTLEMENT_NOTE,
+  PROVIDER_APPLIES_DISCOUNTS,
+} from "@/lib/billing";
 
 const businessInput = z.object({ businessId: z.string().uuid() });
+
+/** Public real-time USD -> PHP exchange rate (with 15-min cache and fallback). */
+export const getPublicUsdToPhpRate = createServerFn({ method: "GET" }).handler(async () => {
+  const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
+  return getUsdToPhpRateInfo();
+});
 
 async function assertAdmin(supabase: any, userId: string, businessId: string) {
   const { data, error } = await supabase
@@ -159,7 +169,7 @@ export const startSubscription = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     businessInput
       .extend({
-        planSlug: z.enum(["free", "pro", "business"]),
+        planSlug: z.enum(ALL_ACCESS_SLUGS),
         promoCode: z.string().max(40).optional(),
       })
       .parse(d),
@@ -176,17 +186,26 @@ export const startSubscription = createServerFn({ method: "POST" })
       .maybeSingle();
     if (!plan) throw new Error("Plan not found");
 
-    // Promo codes are always validated server-side; a client-supplied discount
-    // is never trusted.
-    const { validatePromoCode, redeemPromoCode } = await import("@/lib/affiliate.server");
+    const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
+    const { resolvePlanPhpAmount, resolvePlanUsdAmount, termLabelForPlan, termMonthsForPlan } =
+      await import("@/lib/billing");
+    const fx = await getUsdToPhpRateInfo();
+    const phpAmount = resolvePlanPhpAmount(plan.price, plan.currency, fx.rate);
+    const usdAmount = resolvePlanUsdAmount(plan.price, plan.currency, fx.rate);
+    const termMonths = termMonthsForPlan(plan);
+    const termLabel = termLabelForPlan(plan);
+
+    // Promo codes are always validated server-side against the authoritative PHP amount;
+    // a client-supplied discount is never trusted.
+    const { validatePromoCode } = await import("@/lib/affiliate.server");
     const { PROMO_ERROR_MESSAGE } = await import("@/lib/affiliate");
     let promoCheck: Awaited<ReturnType<typeof validatePromoCode>> | null = null;
-    if (data.promoCode && Number(plan.price) > 0) {
+    if (data.promoCode?.trim() && phpAmount > 0) {
       promoCheck = await validatePromoCode(admin, {
         code: data.promoCode,
         businessId: data.businessId,
         planSlug: data.planSlug,
-        amount: Number(plan.price),
+        amount: phpAmount,
       });
       if (!promoCheck.ok) {
         return {
@@ -204,35 +223,6 @@ export const startSubscription = createServerFn({ method: "POST" })
       .eq("business_id", data.businessId)
       .maybeSingle();
 
-    // Downgrading to Free never needs a payment provider.
-    if (Number(plan.price) === 0) {
-      await admin.from("subscriptions").upsert(
-        {
-          business_id: data.businessId,
-          plan_id: plan.id,
-          status: "active",
-          trial_ends_at: null,
-          pending_plan_id: null,
-          pending_plan_effective_at: null,
-          current_period_start: new Date().toISOString(),
-          current_period_end: null,
-        },
-        { onConflict: "business_id" },
-      );
-      await admin.from("subscription_events").insert({
-        subscription_id: sub?.id ?? null,
-        business_id: data.businessId,
-        event_type: "plan.changed.free",
-        payload: { plan: plan.slug },
-      });
-      return {
-        ok: true,
-        configured: true,
-        checkoutUrl: null,
-        effectiveAt: new Date().toISOString(),
-      };
-    }
-
     const { paymongo, readConfig } = await import("@/lib/paymongo.server");
     const cfg = readConfig();
     if (!cfg.configured) {
@@ -243,35 +233,57 @@ export const startSubscription = createServerFn({ method: "POST" })
         checkoutUrl: null,
       };
     }
-    // One-time hosted checkout: used when PayMongo recurring billing isn't
-    // enabled on the merchant account. Pays for one month; the webhook
-    // `checkout_session.payment.paid` activates/extends the subscription.
+
+    // One-time hosted checkout: pays the converted PHP total for the selected term
+    // (1, 3, 6, 12, 24, 36, or 60 months); `checkout_session.payment.paid` extends
+    // the subscription by `termMonthsForPlan(plan)`.
     const oneTimeCheckout = async () => {
       const { data: business } = await admin
         .from("businesses")
         .select("name, email")
         .eq("id", data.businessId)
         .maybeSingle();
-      const amount = promoCheck?.ok ? Number(promoCheck.finalAmount) : Number(plan.price);
+      const { toCentavos } = await import("@/lib/qrph-core");
+      const rawAmount = promoCheck?.ok ? Number(promoCheck.finalAmount) : phpAmount;
+      const amount = Math.max(1, rawAmount);
+      const amountCentavos = toCentavos(amount);
       const { data: row, error } = await admin
         .from("billing_checkouts")
         .insert({
           business_id: data.businessId,
           plan_id: plan.id,
           created_by: context.userId,
-          amount,
+          amount: amountCentavos / 100,
+          amount_centavos: amountCentavos,
+          currency: "PHP",
           test_mode: cfg.mode !== "live",
           payment_method_type: "checkout_session",
           promo_code: promoCheck?.ok ? promoCheck.promo.code : null,
+          promo_snapshot: promoCheck?.ok
+            ? {
+                code: promoCheck.promo.code,
+                promoId: promoCheck.promo.id,
+                description: promoCheck.promo.description ?? null,
+                duration: promoCheck.promo.duration,
+                discountType: promoCheck.promo.discount_type,
+                discountValue: promoCheck.promo.discount_value,
+                originalAmount: promoCheck.originalAmount,
+                discountAmount: promoCheck.discountAmount,
+                finalAmount: promoCheck.finalAmount,
+                minimumApplied: promoCheck.minimumApplied,
+                usdAmount,
+                fxRate: fx.rate,
+              }
+            : { usdAmount, fxRate: fx.rate },
         })
         .select("id")
         .single();
       if (error) throw error;
       const origin = new URL(getRequest().url).origin;
       const session = await paymongo.client().createCheckoutSession({
-        amount,
-        name: `Daraven ${plan.name} plan`,
-        description: `Daraven ${plan.name} — 1 month`,
+        amount: amountCentavos / 100,
+        name: `Daraven All-Access — ${termLabel}`,
+        description: `Daraven All-Access (${termLabel} · $${usdAmount} USD @ ₱${fx.rate.toFixed(2)})`,
         email: business?.email || (context.claims as any)?.email || undefined,
         successUrl: `${origin}/billing?checkout=success`,
         cancelUrl: `${origin}/upgrade?checkout=cancelled`,
@@ -280,6 +292,11 @@ export const startSubscription = createServerFn({ method: "POST" })
           checkout_id: row.id,
           business_id: data.businessId,
           plan_id: plan.id,
+          plan_slug: plan.slug,
+          term_months: String(termMonths),
+          usd_amount: String(usdAmount),
+          fx_rate: String(fx.rate),
+          ...(promoCheck?.ok ? { promo_code: String(promoCheck.promo.code) } : {}),
           app: "daraven",
         },
       });
@@ -293,9 +310,35 @@ export const startSubscription = createServerFn({ method: "POST" })
         configured: true,
         checkoutUrl: url,
         effectiveAt: new Date().toISOString(),
-        discountApplied: null,
+        discountApplied: promoCheck?.ok
+          ? {
+              code: promoCheck.promo.code as string,
+              discountAmount: promoCheck.discountAmount,
+              finalAmount: promoCheck.finalAmount,
+              minimumApplied: promoCheck.minimumApplied,
+              providerApplied: true,
+              settlement: promoCheck.minimumApplied
+                ? "Discount applied with ₱1.00 PayMongo minimum charge."
+                : "Discount deducted directly from checkout total.",
+            }
+          : null,
       };
     };
+
+    // Multi-year terms (> 12 mos) or immediate-discount promos use one-time hosted checkout directly.
+    if (termMonths > 12 || promoCheck?.ok) {
+      try {
+        return await oneTimeCheckout();
+      } catch (e) {
+        console.error("Checkout session failed", e);
+        return {
+          ok: false,
+          configured: true,
+          reason: "Checkout could not be started. Please try again or contact support.",
+          checkoutUrl: null,
+        };
+      }
+    }
 
     // Auto-sync once (creates the plan at PayMongo, or re-creates it if the price changed).
     try {
@@ -375,38 +418,12 @@ export const startSubscription = createServerFn({ method: "POST" })
       payload: { plan: plan.slug, paymongo_subscription_id: created.data.id },
     });
 
-    // Freeze the applied discount against the subscription so later edits to
-    // the promo code cannot rewrite historical billing.
-    if (promoCheck?.ok) {
-      const { data: fresh } = await admin
-        .from("subscriptions")
-        .select("id")
-        .eq("business_id", data.businessId)
-        .maybeSingle();
-      await redeemPromoCode(admin, {
-        check: promoCheck,
-        providerApplied: PROVIDER_APPLIES_DISCOUNTS,
-        businessId: data.businessId,
-        subscriptionId: fresh?.id ?? null,
-        planId: plan.id,
-        userId: context.userId,
-      });
-    }
-
     return {
       ok: true,
       configured: true,
       checkoutUrl: (attrs["checkout_url"] as string) ?? null,
       effectiveAt: new Date().toISOString(),
-      discountApplied: promoCheck?.ok
-        ? {
-            code: promoCheck.promo.code as string,
-            discountAmount: promoCheck.discountAmount,
-            finalAmount: promoCheck.finalAmount,
-            providerApplied: PROVIDER_APPLIES_DISCOUNTS,
-            settlement: DISCOUNT_SETTLEMENT_NOTE,
-          }
-        : null,
+      discountApplied: null,
     };
   });
 
@@ -497,20 +514,29 @@ export const platformBillingOverview = createServerFn({ method: "GET" })
         .order("created_at", { ascending: false })
         .limit(50),
     ]);
+    const { resolvePlanUsdAmount, termMonthsForPlan } = await import("@/lib/billing");
+    const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
+    const fx = await getUsdToPhpRateInfo();
     const planMap = new Map<string, any>((plans ?? []).map((p: any) => [p.id as string, p]));
     const mrr = (subs ?? [])
       .filter((s: any) => s.status === "active")
-      .reduce((sum: number, s: any) => sum + Number(planMap.get(s.plan_id)?.price ?? 0), 0);
+      .reduce((sum: number, s: any) => {
+        const p = planMap.get(s.plan_id);
+        if (!p) return sum;
+        const usd = resolvePlanUsdAmount(p.price, p.currency, fx.rate);
+        return sum + usd / termMonthsForPlan(p);
+      }, 0);
     return {
       subscriptions: (subs ?? []).map((s: any) => ({
         ...s,
         plan_name: planMap.get(s.plan_id)?.name ?? "—",
         plan_price: Number(planMap.get(s.plan_id)?.price ?? 0),
+        plan_currency: planMap.get(s.plan_id)?.currency ?? "USD",
         business_name: s.businesses?.name ?? "—",
       })),
       plans: plans ?? [],
       payments: payments ?? [],
-      mrr,
+      mrr: Math.round(mrr * 100) / 100,
     };
   });
 
@@ -526,11 +552,16 @@ export const amIPlatformAdmin = createServerFn({ method: "GET" })
     return { isPlatformAdmin: !!data };
   });
 
-/** Start a one-time QR Ph payment for one month of a plan (amount from the DB). */
+/** Start a one-time QR Ph payment for an All-Access term (USD converted to PHP on the server). */
 export const startPlanQrPh = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    businessInput.extend({ planSlug: z.enum(["pro", "business"]) }).parse(d),
+    businessInput
+      .extend({
+        planSlug: z.enum(ALL_ACCESS_SLUGS),
+        promoCode: z.string().max(40).optional(),
+      })
+      .parse(d),
   )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId, data.businessId);
@@ -542,6 +573,7 @@ export const startPlanQrPh = createServerFn({ method: "POST" })
     return start(supabaseAdmin as any, {
       businessId: data.businessId,
       planSlug: data.planSlug,
+      promoCode: data.promoCode,
       userId: context.userId,
       mode: cfg.mode,
       secret: cfg.secretKey,

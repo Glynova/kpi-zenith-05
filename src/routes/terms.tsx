@@ -82,9 +82,10 @@ export function TermsAndPrivacyPage({
                   2. Plans & billing
                 </h2>
                 <p className="mt-1">
-                  Free trials run without obligation. Paid Pro and Business plans renew monthly via
-                  GCash, card, or bank transfer until cancelled. Cancel anytime from Plan and
-                  billing.
+                  New businesses include a 14-day All-Access free trial without obligation. Paid
+                  All-Access subscriptions ($20/month base USD per business across 1, 3, 6, 12, 24,
+                  36, or 60-month terms) convert to PHP at checkout via PayMongo or QR Ph. Cancel
+                  anytime from Plan and billing; your business data stays preserved.
                 </p>
               </div>
               <div>

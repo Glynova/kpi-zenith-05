@@ -4,6 +4,7 @@ import { GroupCard, IconTile, ListRow, StatusPill } from "@/components/shop-ui";
 import { PartnerPortalView } from "@/components/partner-portal-guard";
 import { PortalGuidanceCard } from "@/components/portal-states";
 import { computeCommission } from "@/lib/affiliate";
+import { formatMoney } from "@/lib/billing";
 
 export const Route = createFileRoute("/_authenticated/affiliate/customers")({
   component: PartnerCustomersPage,
@@ -24,7 +25,7 @@ function PartnerCustomersPage() {
             <PortalGuidanceCard
               icon={Store}
               title="No paying referred shops yet"
-              description="Commissions start accruing automatically as soon as one of your referred shops activates a paid Pro or Business plan."
+              description="Commissions start accruing automatically as soon as one of your referred shops activates a paid All-Access plan."
               actionLabel="View share kit"
               onAction={() => navigate({ to: "/affiliate/assets" })}
             />
@@ -35,8 +36,13 @@ function PartnerCustomersPage() {
           <GroupCard>
             {paying.map((s) => {
               const biz = bizMap.get(s.business_id);
-              const plan = s.subscription_plans as { name?: string; price?: number } | null;
+              const plan = s.subscription_plans as {
+                name?: string;
+                price?: number;
+                currency?: string;
+              } | null;
               const price = Number(plan?.price ?? 0);
+              const currency = plan?.currency ?? "USD";
               const share = computeCommission(price, rate);
 
               return (
@@ -48,10 +54,10 @@ function PartnerCustomersPage() {
                     </IconTile>
                   }
                   title={biz?.name ?? "Shop"}
-                  subtitle={`${plan?.name ?? "Paid"} ₱${price.toLocaleString("en-PH")}/mo`}
+                  subtitle={`${plan?.name ?? "All-Access"} ${formatMoney(price, currency)}`}
                   trailing={
                     <StatusPill tone="green">
-                      ₱{Math.round(share).toLocaleString("en-PH")}/mo ({rate}%)
+                      {formatMoney(share, currency)} ({rate}%)
                     </StatusPill>
                   }
                 />

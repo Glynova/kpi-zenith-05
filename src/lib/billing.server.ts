@@ -152,6 +152,16 @@ function paymentMethodSummary(source: any): {
 
 /* ------------------------------------------------------------ plan sync */
 
+function providerIntervalForMonths(months: number): {
+  interval: "month" | "year";
+  intervalCount: number;
+} {
+  if (months >= 12 && months % 12 === 0) {
+    return { interval: "year", intervalCount: Math.max(1, months / 12) };
+  }
+  return { interval: "month", intervalCount: Math.max(1, months) };
+}
+
 export async function ensureProviderPlan(
   admin: Admin,
   plan: {
@@ -159,31 +169,42 @@ export async function ensureProviderPlan(
     slug: string;
     name: string;
     price: number | string;
+    currency?: string | null;
+    billing_interval?: string | null;
     description?: string | null;
     paymongo_plan_id?: string | null;
     paymongo_test_plan_id?: string | null;
   },
   mode: PayMongoMode,
 ): Promise<string> {
+  const { getUsdToPhpRateInfo } = await import("./fx.server");
+  const { resolvePlanPhpAmount, termLabelForPlan, termMonthsForPlan } = await import("./billing");
+  const fx = await getUsdToPhpRateInfo();
+  const phpAmount = resolvePlanPhpAmount(plan.price, plan.currency, fx.rate);
+  const months = termMonthsForPlan(plan);
+  const { interval, intervalCount } = providerIntervalForMonths(months);
+
   const col = providerPlanColumn(mode);
   const priceCol = mode === "test" ? "paymongo_test_synced_price" : "paymongo_synced_price";
   const existing = (plan as any)[col] as string | null | undefined;
   const syncedPrice = (plan as any)[priceCol];
   const priceUnchanged =
-    syncedPrice === null || syncedPrice === undefined || Number(syncedPrice) === Number(plan.price);
+    syncedPrice === null || syncedPrice === undefined || Number(syncedPrice) === phpAmount;
   if (existing && priceUnchanged) return existing;
   const client = paymongoClient(mode);
   const created = await client.createPlan({
     name: `Daraven ${plan.name}`,
-    description: plan.description ?? `Daraven ERP ${plan.name} plan (monthly)`,
-    amount: Number(plan.price),
+    description: plan.description ?? `Daraven All-Access (${termLabelForPlan(plan)})`,
+    amount: phpAmount,
     slug: plan.slug,
+    interval,
+    intervalCount,
   });
   await admin
     .from("subscription_plans")
     .update({
       [col]: created.data.id,
-      [priceCol]: Number(plan.price),
+      [priceCol]: phpAmount,
       paymongo_synced_at: nowIso(),
     })
     .eq("id", plan.id);
@@ -426,7 +447,13 @@ export async function createCheckout(
   if (!plan || plan.status !== "active")
     return { ok: false, code: "plan_not_found", reason: "That plan is not available." };
   if (Number(plan.price) <= 0)
-    return { ok: false, code: "free_plan", reason: "The Free plan does not need a checkout." };
+    return { ok: false, code: "free_plan", reason: "This plan does not require payment." };
+
+  const { getUsdToPhpRateInfo } = await import("./fx.server");
+  const { resolvePlanPhpAmount, resolvePlanUsdAmount } = await import("./billing");
+  const fx = await getUsdToPhpRateInfo();
+  const phpAmount = resolvePlanPhpAmount(plan.price, plan.currency, fx.rate);
+  const usdAmount = resolvePlanUsdAmount(plan.price, plan.currency, fx.rate);
 
   const { data: business } = await admin
     .from("businesses")
@@ -457,7 +484,7 @@ export async function createCheckout(
       ok: false,
       code: "use_change_plan",
       reason:
-        "This workspace already has an active subscription. Change the plan from Billing instead.",
+        "This workspace already has an active subscription. Change the term from Plan & billing instead.",
     };
 
   // Promo: validate now, redeem at activation (a failed checkout must not burn a code).
@@ -470,7 +497,7 @@ export async function createCheckout(
       code: input.promoCode,
       businessId: input.businessId,
       planSlug: plan.slug,
-      amount: Number(plan.price),
+      amount: phpAmount,
     });
     if (!check.ok)
       return {
@@ -491,6 +518,9 @@ export async function createCheckout(
       originalAmount: check.originalAmount,
       discountAmount: check.discountAmount,
       finalAmount: check.finalAmount,
+      minimumApplied: check.minimumApplied,
+      usdAmount,
+      fxRate: fx.rate,
     };
   }
 
@@ -522,12 +552,14 @@ export async function createCheckout(
       plan_id: plan.id,
       created_by: input.userId,
       status: "pending",
-      amount: Number(plan.price),
+      amount: phpAmount,
       currency: "PHP",
       test_mode: mode === "test",
       payment_method_type: input.paymentMethodType ?? null,
       promo_code: promoCode,
-      promo_snapshot: promoSnapshot ? { ...promoSnapshot, providerPlanId } : { providerPlanId },
+      promo_snapshot: promoSnapshot
+        ? { ...promoSnapshot, providerPlanId }
+        : { providerPlanId, usdAmount, fxRate: fx.rate },
       paymongo_customer_id: customerId,
       expires_at: new Date(Date.now() + CHECKOUT_TTL_HOURS * 3600_000).toISOString(),
     })
@@ -584,9 +616,11 @@ export async function activateFromProvider(
   if (!planId)
     throw new BillingError("plan_unresolved", "Could not resolve the plan for this subscription.");
 
+  const resolvedPlan = await planById(admin, planId);
+  const { termMonthsForPlan } = await import("./billing");
   const period = periodFromSubscription(attrs);
   const start = period.start ?? nowIso();
-  const end = period.end ?? addMonths(start, 1);
+  const end = period.end ?? addMonths(start, termMonthsForPlan(resolvedPlan));
   const invoiceId = invoiceIdFromSubscription(attrs);
   const piId =
     paymentIntentIdFromSubscription(attrs) ?? input.checkout?.paymongo_payment_intent_id ?? null;
@@ -681,25 +715,21 @@ export async function activateFromProvider(
       status: "superseded",
     });
 
-    if (checkout.promo_snapshot?.["code"]) {
-      const { validatePromoCode, redeemPromoCode } = await import("./affiliate.server");
+    if (checkout.promo_code || checkout.promo_snapshot?.["code"]) {
+      const { redeemCheckoutPromoSnapshot } = await import("./affiliate.server");
       const { PROVIDER_APPLIES_DISCOUNTS } = await import("./billing");
-      const check = await validatePromoCode(admin, {
-        code: String(checkout.promo_snapshot["code"]),
+      await redeemCheckoutPromoSnapshot(admin, {
+        checkoutId: checkout.id,
+        promoCode: checkout.promo_code,
+        promoSnapshot: checkout.promo_snapshot,
         businessId: input.businessId,
-        planSlug: (await planById(admin, planId))?.slug ?? "pro",
-        amount: Number(checkout.amount),
+        subscriptionId: subRow.id,
+        planId,
+        planSlug: resolvedPlan?.slug ?? "all_access_1m",
+        fallbackAmount: Number(checkout.amount),
+        userId: checkout.created_by,
+        providerApplied: PROVIDER_APPLIES_DISCOUNTS,
       });
-      if (check.ok) {
-        await redeemPromoCode(admin, {
-          check,
-          providerApplied: PROVIDER_APPLIES_DISCOUNTS,
-          businessId: input.businessId,
-          subscriptionId: subRow.id,
-          planId,
-          userId: checkout.created_by,
-        });
-      }
     }
   }
 
@@ -854,6 +884,8 @@ export async function applyInvoicePaid(
     statusOverride: "paid",
   });
 
+  const { termMonthsForPlan } = await import("./billing");
+  const subPlan = await planById(admin, sub.plan_id);
   const start = toIso(attrs["billing_cycle_start"] ?? attrs["period_start"]);
   const end = toIso(attrs["billing_cycle_end"] ?? attrs["period_end"]);
   const patch: Record<string, unknown> = {
@@ -865,7 +897,7 @@ export async function applyInvoicePaid(
   if (piId) patch["latest_payment_intent_id"] = piId;
   if (start) patch["current_period_start"] = start;
   if (end) patch["current_period_end"] = end;
-  else if (start) patch["current_period_end"] = addMonths(start, 1);
+  else if (start) patch["current_period_end"] = addMonths(start, termMonthsForPlan(subPlan));
   // A scheduled downgrade takes effect on the first invoice of the new cycle.
   if (sub.pending_plan_id) {
     patch["plan_id"] = sub.pending_plan_id;
@@ -1414,8 +1446,6 @@ export async function cancelSubscriptionForBusiness(
     .eq("business_id", input.businessId)
     .maybeSingle();
   if (!sub) return { ok: false as const, reason: "No subscription found." };
-  const free = await planBySlug(admin, "free");
-  if (!free) return { ok: false as const, reason: "Free plan missing." };
 
   await closeOpenCheckouts(admin, input.businessId, { status: "cancelled" });
 
@@ -1529,7 +1559,7 @@ export async function changePlanForBusiness(
     return {
       ok: false as const,
       code: "use_cancel",
-      reason: "Cancel the subscription to move to Free.",
+      reason: "Cancel the subscription instead.",
     };
   if (
     !sub.paymongo_subscription_id ||

@@ -135,7 +135,7 @@ export const Route = createFileRoute("/api/public/webhooks/paymongo")({
           if (seen) return new Response("ok (duplicate)");
         }
 
-        // 2b. One-time plan checkout paid -> activate / extend by one month.
+        // 2b. One-time plan checkout paid -> activate / extend by the selected term months.
         if (type === "checkout_session.payment.paid" && resource?.id) {
           const meta = (attrs["metadata"] ?? {}) as Record<string, string>;
           const { data: co } = await admin
@@ -143,7 +143,12 @@ export const Route = createFileRoute("/api/public/webhooks/paymongo")({
             .select("*")
             .eq("paymongo_payment_intent_id", resource.id)
             .maybeSingle();
-          if (!co || co.status === "completed" || meta["checkout_id"] !== co.id) {
+          if (
+            !co ||
+            co.status === "completed" ||
+            co.status === "succeeded" ||
+            meta["checkout_id"] !== co.id
+          ) {
             return new Response("ok");
           }
           const payments = (attrs["payments"] ?? []) as { id: string; attributes?: any }[];
@@ -151,18 +156,27 @@ export const Route = createFileRoute("/api/public/webhooks/paymongo")({
           if (paidCentavos < Math.round(Number(co.amount) * 100)) {
             return new Response("ok (amount mismatch)");
           }
-          const { data: existing } = await admin
-            .from("subscriptions")
-            .select("id, plan_id, current_period_end, status")
-            .eq("business_id", co.business_id)
-            .maybeSingle();
+          const [{ data: existing }, { data: coPlan }] = await Promise.all([
+            admin
+              .from("subscriptions")
+              .select("id, plan_id, current_period_end, status")
+              .eq("business_id", co.business_id)
+              .maybeSingle(),
+            admin
+              .from("subscription_plans")
+              .select("id, slug, billing_interval")
+              .eq("id", co.plan_id)
+              .maybeSingle(),
+          ]);
+          const { termMonthsForPlan } = await import("@/lib/billing");
+          const months = termMonthsForPlan(coPlan);
           const now = new Date();
           const prevEnd = existing?.current_period_end
             ? new Date(existing.current_period_end)
             : null;
           const base = existing?.plan_id === co.plan_id && prevEnd && prevEnd > now ? prevEnd : now;
           const end = new Date(base);
-          end.setMonth(end.getMonth() + 1);
+          end.setUTCMonth(end.getUTCMonth() + months);
           await admin.from("subscriptions").upsert(
             {
               business_id: co.business_id,
@@ -171,6 +185,7 @@ export const Route = createFileRoute("/api/public/webhooks/paymongo")({
               test_mode: co.test_mode,
               trial_ends_at: null,
               cancelled_at: null,
+              cancel_at_period_end: false,
               pending_plan_id: null,
               pending_plan_effective_at: null,
               current_period_start: now.toISOString(),
@@ -192,7 +207,7 @@ export const Route = createFileRoute("/api/public/webhooks/paymongo")({
             business_id: co.business_id,
             event_type: type,
             external_event_id: eventId ?? null,
-            payload: { checkout_id: co.id, amount: Number(co.amount) },
+            payload: { checkout_id: co.id, amount: Number(co.amount), months },
           });
           await admin.from("billing_invoices").upsert(
             {
@@ -206,8 +221,28 @@ export const Route = createFileRoute("/api/public/webhooks/paymongo")({
             },
             { onConflict: "external_invoice_id" },
           );
+          if (s2 && (co.promo_code || co.promo_snapshot?.code)) {
+            try {
+              const { redeemCheckoutPromoSnapshot } = await import("@/lib/affiliate.server");
+              await redeemCheckoutPromoSnapshot(admin, {
+                checkoutId: co.id,
+                promoCode: co.promo_code,
+                promoSnapshot: co.promo_snapshot,
+                businessId: co.business_id,
+                subscriptionId: s2.id,
+                planId: co.plan_id,
+                planSlug: coPlan?.slug ?? "all_access_1m",
+                fallbackAmount: Number(co.amount),
+                userId: co.created_by ?? null,
+                providerApplied: true,
+              });
+            } catch (e) {
+              console.error("Promo redemption failed for checkout_session", co.id, e);
+            }
+          }
           if (s2) {
-            const { recordCommissionForPayment } = await import("@/lib/affiliate.server");
+            const { recordCommissionForPayment, setReferralStatus } =
+              await import("@/lib/affiliate.server");
             await recordCommissionForPayment(admin, {
               businessId: co.business_id,
               subscriptionId: s2.id,
@@ -217,6 +252,7 @@ export const Route = createFileRoute("/api/public/webhooks/paymongo")({
               cycleKey: `checkout:${co.id}`,
               sourceType: "payment",
             });
+            await setReferralStatus(admin, co.business_id, "active");
           }
           return new Response("ok");
         }

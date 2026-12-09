@@ -11,11 +11,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { getPlanQrPhStatus, startPlanQrPh } from "@/lib/billing.functions";
+import { formatUSD, type AllAccessSlug } from "@/lib/billing";
 
 type Props = {
   businessId: string;
-  planSlug: "pro" | "business";
+  planSlug: AllAccessSlug;
   planName: string;
+  termLabel?: string;
+  usdTotal?: number;
+  promoCode?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onPaid?: () => void;
@@ -25,18 +29,24 @@ type Qr = {
   checkoutId: string;
   qrImage: string;
   amountCentavos: number;
+  usdAmount?: number;
+  fxRate?: number;
+  minimumApplied?: boolean;
   expiresAt: string;
   mode: string;
 };
 
 /**
- * Shows the PayMongo QR Ph code for one month of a plan. It only READS status;
- * the plan is switched on by the verified PayMongo webhook on the server.
+ * Shows the PayMongo QR Ph code for the selected All-Access billing term. It only
+ * READS status; the plan is activated by the verified PayMongo webhook on the server.
  */
 export function PlanQrPhDialog({
   businessId,
   planSlug,
   planName,
+  termLabel,
+  usdTotal,
+  promoCode,
   open,
   onOpenChange,
   onPaid,
@@ -56,7 +66,13 @@ export function PlanQrPhDialog({
     setState("idle");
     setQr(null);
     try {
-      const res = (await start({ data: { businessId, planSlug } })) as Qr | undefined;
+      const res = (await start({
+        data: {
+          businessId,
+          planSlug,
+          ...(promoCode ? { promoCode } : {}),
+        },
+      })) as Qr | undefined;
       if (!res?.qrImage || !res.checkoutId)
         throw new Error("No QR code was returned. Please try again.");
       setQr(res);
@@ -66,7 +82,7 @@ export function PlanQrPhDialog({
     } finally {
       setLoading(false);
     }
-  }, [start, businessId, planSlug]);
+  }, [start, businessId, planSlug, promoCode]);
 
   useEffect(() => {
     if (open) {
@@ -115,6 +131,7 @@ export function PlanQrPhDialog({
   const amount = qr
     ? (qr.amountCentavos / 100).toLocaleString("en-PH", { style: "currency", currency: "PHP" })
     : "";
+  const resolvedUsd = qr?.usdAmount ?? usdTotal;
   const mm = String(Math.floor(left / 60)).padStart(2, "0");
   const ss = String(left % 60).padStart(2, "0");
 
@@ -123,10 +140,14 @@ export function PlanQrPhDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <QrCode className="size-5" /> Pay {planName} with QR Ph
+            <QrCode className="size-5 shrink-0" /> Pay {planName} with QR Ph
           </DialogTitle>
           <DialogDescription>
-            One month of {planName}. Scan with GCash, Maya or any bank app that supports QR Ph.
+            {termLabel ? `${termLabel} term` : "All-Access"}
+            {typeof resolvedUsd === "number" && resolvedUsd > 0
+              ? ` (${formatUSD(resolvedUsd)} USD converted to PHP)`
+              : ""}
+            . Scan with GCash, Maya, or any bank app that supports QR Ph.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col items-center gap-4 py-2">
@@ -144,19 +165,33 @@ export function PlanQrPhDialog({
                 alt="QR Ph payment code"
                 className="size-64 rounded-md border bg-background p-2"
               />
-              <p className="text-2xl font-semibold">{amount}</p>
+              <div className="space-y-0.5 text-center">
+                <p className="text-2xl font-semibold tabular-nums">{amount}</p>
+                {typeof resolvedUsd === "number" && resolvedUsd > 0 && (
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {formatUSD(resolvedUsd)} USD
+                    {qr.fxRate ? ` · 1 USD = ₱${qr.fxRate.toFixed(2)}` : ""}
+                    {promoCode ? ` · Promo ${promoCode}` : ""}
+                  </p>
+                )}
+                {qr.minimumApplied && (
+                  <p className="text-xs text-muted-foreground">
+                    Minimum PayMongo charge of ₱1.00 applies.
+                  </p>
+                )}
+              </div>
               {qr.mode !== "live" && (
                 <p className="text-xs text-muted-foreground">
                   Test mode — no real money is charged.
                 </p>
               )}
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-muted-foreground tabular-nums">
                 Expires in {mm}:{ss} · Waiting for payment…
               </p>
             </>
           )}
           {state === "paid" && (
-            <div className="flex flex-col items-center gap-2 py-6">
+            <div className="flex flex-col items-center gap-2 py-6 text-center">
               <CheckCircle2 className="size-14 text-primary" />
               <p className="text-lg font-semibold">Payment received — {planName} is active</p>
               <Button onClick={() => onOpenChange(false)}>Done</Button>

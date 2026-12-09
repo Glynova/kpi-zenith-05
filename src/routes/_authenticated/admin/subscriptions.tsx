@@ -14,6 +14,7 @@ import {
 } from "@/components/shop-ui";
 import { PortalErrorState, PortalGuidanceCard } from "@/components/portal-states";
 import { adminSubscriptions } from "@/lib/platform-admin.functions";
+import { formatMoney } from "@/lib/billing";
 
 export const Route = createFileRoute("/_authenticated/admin/subscriptions")({
   component: AdminSubscriptionsPage,
@@ -50,6 +51,7 @@ function AdminSubscriptionsPage() {
     business_name: string;
     plan_name: string;
     plan_price: number;
+    plan_currency?: string | null;
     status: string;
     trial_ends_at?: string | null;
     current_period_end?: string | null;
@@ -109,7 +111,7 @@ function AdminSubscriptionsPage() {
                 })}`
               : "";
             const priceLabel =
-              s.plan_price > 0 ? ` ₱${s.plan_price.toLocaleString("en-PH")}/mo` : "";
+              s.plan_price > 0 ? ` · ${formatMoney(s.plan_price, s.plan_currency ?? "USD")}` : "";
             return (
               <ListRow
                 key={s.id}

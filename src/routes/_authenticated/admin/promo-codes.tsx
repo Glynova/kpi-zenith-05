@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ticket, X } from "lucide-react";
+import { Pencil, Ticket, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   BackHeader,
@@ -9,7 +9,6 @@ import {
   GroupCard,
   IconTile,
   InlineAddButton,
-  ListRow,
   PageStage,
   PrimaryButton,
   ShopLoadingState,
@@ -21,27 +20,114 @@ import {
   setPromoCodeActive,
   upsertPromoCode,
 } from "@/lib/platform-admin.functions";
+import { ALL_ACCESS_SLUGS, ALL_ACCESS_TERMS, type AllAccessSlug } from "@/lib/billing";
+import { PROMO_DURATIONS, type PromoDuration } from "@/lib/affiliate";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/admin/promo-codes")({
   component: AdminPromoCodesPage,
 });
 
+type AdminPromoRow = {
+  id: string;
+  code: string;
+  description?: string | null;
+  discount_type: "percentage" | "fixed";
+  discount_value: number;
+  duration: PromoDuration;
+  applicable_plans?: string[] | null;
+  min_amount?: number | null;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  max_redemptions?: number | null;
+  max_per_business?: number | null;
+  redemption_count?: number | null;
+  active: boolean;
+  affiliate_partner_id?: string | null;
+};
+
+type PartnerOption = {
+  id: string;
+  display_name: string;
+  referral_code: string;
+  status?: string | null;
+};
+
+function toDateTimeLocal(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatShortDate(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function summarizeTermScope(plans: string[] | null | undefined): string {
+  const list = Array.isArray(plans) ? plans.filter(Boolean) : [];
+  if (list.length === 0) return "All terms";
+  const allMatch = ALL_ACCESS_SLUGS.every((slug) => list.includes(slug));
+  if (allMatch) return "All terms";
+  const isLegacyOnly =
+    list.some((p) => p === "pro" || p === "business") &&
+    !list.some((p) => p.startsWith("all_access_"));
+  if (isLegacyOnly) return "All terms";
+  const labels = list
+    .map((slug) => ALL_ACCESS_TERMS.find((t) => t.slug === slug)?.shortLabel ?? slug)
+    .filter(Boolean);
+  return labels.join(", ");
+}
+
 function AdminPromoCodesPage() {
   const queryClient = useQueryClient();
-  const [openAdd, setOpenAdd] = useState(false);
-  const [newCode, setNewCode] = useState("");
-  const [newDesc, setNewDesc] = useState("");
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [description, setDescription] = useState("");
   const [discountType, setDiscountType] = useState<"percentage" | "fixed">("percentage");
   const [discountValue, setDiscountValue] = useState("");
-  const [duration, setDuration] = useState<
-    "first_payment" | "forever" | "12_months" | "6_months" | "3_months"
-  >("first_payment");
+  const [duration, setDuration] = useState<PromoDuration>("first_payment");
+  const [maxRedemptions, setMaxRedemptions] = useState("");
+  const [maxPerBusiness, setMaxPerBusiness] = useState("1");
+  const [minAmount, setMinAmount] = useState("");
+  const [startsAt, setStartsAt] = useState("");
+  const [endsAt, setEndsAt] = useState("");
+  const [applicablePlans, setApplicablePlans] = useState<AllAccessSlug[]>([...ALL_ACCESS_SLUGS]);
+  const [affiliatePartnerId, setAffiliatePartnerId] = useState("");
+  const [active, setActive] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
 
   const query = useQuery({
     queryKey: ["admin", "promo-codes"],
     queryFn: () => adminPromoCodes(),
   });
+
+  const codes = (query.data?.codes ?? []) as AdminPromoRow[];
+  const rawRedemptions = query.data?.redemptions;
+  const rawPartners = query.data?.partners;
+
+  const usesByPromo = useMemo(() => {
+    const redemptions = (rawRedemptions ?? []) as Array<{ promo_code_id: string }>;
+    const map = new Map<string, number>();
+    for (const r of redemptions) {
+      map.set(r.promo_code_id, (map.get(r.promo_code_id) ?? 0) + 1);
+    }
+    return map;
+  }, [rawRedemptions]);
+
+  const partners = useMemo(() => (rawPartners ?? []) as PartnerOption[], [rawPartners]);
+
+  const partnerById = useMemo(() => {
+    const map = new Map<string, PartnerOption>();
+    for (const p of partners) map.set(p.id, p);
+    return map;
+  }, [partners]);
 
   if (query.isLoading) {
     return (
@@ -61,23 +147,54 @@ function AdminPromoCodesPage() {
     );
   }
 
-  const codes = (query.data?.codes ?? []) as Array<{
-    id: string;
-    code: string;
-    description?: string | null;
-    discount_type: "percentage" | "fixed";
-    discount_value: number;
-    active: boolean;
-  }>;
-  const redemptions = (query.data?.redemptions ?? []) as Array<{ promo_code_id: string }>;
-  const usesByPromo = new Map<string, number>();
-  for (const r of redemptions) {
-    usesByPromo.set(r.promo_code_id, (usesByPromo.get(r.promo_code_id) ?? 0) + 1);
+  function openCreateModal() {
+    setEditingId(null);
+    setCode("");
+    setDescription("");
+    setDiscountType("percentage");
+    setDiscountValue("");
+    setDuration("first_payment");
+    setMaxRedemptions("");
+    setMaxPerBusiness("1");
+    setMinAmount("");
+    setStartsAt("");
+    setEndsAt("");
+    setApplicablePlans([...ALL_ACCESS_SLUGS]);
+    setAffiliatePartnerId("");
+    setActive(true);
+    setModalOpen(true);
+  }
+
+  function openEditModal(promo: AdminPromoRow) {
+    const existingPlans = (promo.applicable_plans ?? []).filter((slug): slug is AllAccessSlug =>
+      ALL_ACCESS_SLUGS.includes(slug as AllAccessSlug),
+    );
+    setEditingId(promo.id);
+    setCode(promo.code);
+    setDescription(promo.description ?? "");
+    setDiscountType(promo.discount_type);
+    setDiscountValue(String(promo.discount_value));
+    setDuration(promo.duration ?? "first_payment");
+    setMaxRedemptions(promo.max_redemptions != null ? String(promo.max_redemptions) : "");
+    setMaxPerBusiness(promo.max_per_business != null ? String(promo.max_per_business) : "");
+    setMinAmount(promo.min_amount != null ? String(promo.min_amount) : "");
+    setStartsAt(toDateTimeLocal(promo.starts_at));
+    setEndsAt(toDateTimeLocal(promo.ends_at));
+    setApplicablePlans(existingPlans.length > 0 ? existingPlans : [...ALL_ACCESS_SLUGS]);
+    setAffiliatePartnerId(promo.affiliate_partner_id ?? "");
+    setActive(promo.active);
+    setModalOpen(true);
+  }
+
+  function toggleTerm(slug: AllAccessSlug) {
+    setApplicablePlans((prev) =>
+      prev.includes(slug) ? prev.filter((item) => item !== slug) : [...prev, slug],
+    );
   }
 
   async function handleSaveCode(e: React.FormEvent) {
     e.preventDefault();
-    const trimmed = newCode.trim().toUpperCase();
+    const trimmed = code.trim().toUpperCase();
     const val = Number(discountValue);
     if (trimmed.length < 3) {
       toast.error("Promo code must be at least 3 characters.");
@@ -87,25 +204,66 @@ function AdminPromoCodesPage() {
       toast.error("Enter a valid discount amount.");
       return;
     }
+    if (discountType === "percentage" && val > 100) {
+      toast.error("Percentage discount cannot exceed 100%.");
+      return;
+    }
+    if (applicablePlans.length === 0) {
+      toast.error("Select at least one All-Access billing term.");
+      return;
+    }
+
+    const parsedMaxTotal = maxRedemptions.trim() ? Number(maxRedemptions) : null;
+    if (parsedMaxTotal !== null && (!Number.isInteger(parsedMaxTotal) || parsedMaxTotal < 1)) {
+      toast.error("Total redemptions limit must be a whole number of at least 1.");
+      return;
+    }
+
+    const parsedMaxPerBiz = maxPerBusiness.trim() ? Number(maxPerBusiness) : null;
+    if (parsedMaxPerBiz !== null && (!Number.isInteger(parsedMaxPerBiz) || parsedMaxPerBiz < 1)) {
+      toast.error("Per-business limit must be a whole number of at least 1.");
+      return;
+    }
+
+    const parsedMinAmount = minAmount.trim() ? Number(minAmount) : null;
+    if (parsedMinAmount !== null && (!Number.isFinite(parsedMinAmount) || parsedMinAmount < 0)) {
+      toast.error("Minimum order amount must be 0 or higher.");
+      return;
+    }
+
+    const parsedStarts = startsAt.trim() ? new Date(startsAt).toISOString() : null;
+    const parsedEnds = endsAt.trim() ? new Date(endsAt).toISOString() : null;
+    if (parsedStarts && parsedEnds && new Date(parsedEnds) < new Date(parsedStarts)) {
+      toast.error("End date must be on or after start date.");
+      return;
+    }
+
+    const plansPayload =
+      applicablePlans.length === ALL_ACCESS_SLUGS.length ? [...ALL_ACCESS_SLUGS] : applicablePlans;
+
     setSaving(true);
     try {
       await upsertPromoCode({
         data: {
+          ...(editingId ? { id: editingId } : {}),
           code: trimmed,
-          description: newDesc.trim() || undefined,
+          description: description.trim() || undefined,
           discountType,
           discountValue: val,
           duration,
-          applicablePlans: ["pro", "business"],
-          active: true,
+          applicablePlans: plansPayload,
+          minAmount: parsedMinAmount,
+          startsAt: parsedStarts,
+          endsAt: parsedEnds,
+          maxRedemptions: parsedMaxTotal,
+          maxPerBusiness: parsedMaxPerBiz,
+          active,
+          affiliatePartnerId: affiliatePartnerId || null,
         },
       });
       await queryClient.invalidateQueries({ queryKey: ["admin"] });
-      toast.success(`Saved promo code ${trimmed}`);
-      setNewCode("");
-      setNewDesc("");
-      setDiscountValue("");
-      setOpenAdd(false);
+      toast.success(editingId ? `Updated promo code ${trimmed}` : `Created promo code ${trimmed}`);
+      setModalOpen(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save promo code.");
     } finally {
@@ -113,123 +271,359 @@ function AdminPromoCodesPage() {
     }
   }
 
+  async function handleToggleActive(promo: AdminPromoRow) {
+    setTogglingId(promo.id);
+    try {
+      await setPromoCodeActive({ data: { id: promo.id, active: !promo.active } });
+      await queryClient.invalidateQueries({ queryKey: ["admin"] });
+      toast.success(`${promo.code} ${promo.active ? "paused" : "activated"}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update code.");
+    } finally {
+      setTogglingId(null);
+    }
+  }
+
+  const allTermsSelected = applicablePlans.length === ALL_ACCESS_SLUGS.length;
+
   return (
     <PageStage size="balanced">
       <BackHeader
         title="Promo codes"
         subtitle={`${codes.length} configured code${codes.length === 1 ? "" : "s"}`}
         backTo="/admin"
-        right={<InlineAddButton label="New promo" onClick={() => setOpenAdd(true)} />}
+        right={<InlineAddButton label="New promo" onClick={openCreateModal} />}
       />
 
       {codes.length === 0 ? (
         <PortalGuidanceCard
           icon={Ticket}
           title="No promo codes created yet"
-          description="Create percentage or fixed subscription discounts for partner campaigns and launches."
+          description="Create percentage or fixed PHP subscription discounts with redemption caps, schedule windows, term restrictions, and partner attribution."
           actionLabel="Create first promo"
-          onAction={() => setOpenAdd(true)}
+          onAction={openCreateModal}
         />
       ) : (
         <GroupCard>
           {codes.map((c) => {
-            const uses = usesByPromo.get(c.id) ?? 0;
-            const summary =
+            const uses = Math.max(Number(c.redemption_count ?? 0), usesByPromo.get(c.id) ?? 0);
+            const discountSummary =
               c.discount_type === "percentage"
                 ? `${c.discount_value}% off`
                 : `₱${Number(c.discount_value).toLocaleString("en-PH")} off`;
+            const capSummary =
+              c.max_redemptions != null ? `${uses} / ${c.max_redemptions} used` : `${uses} used`;
+            const perBizSummary =
+              c.max_per_business != null ? `${c.max_per_business}/shop` : "Unlimited/shop";
+            const partner = c.affiliate_partner_id ? partnerById.get(c.affiliate_partner_id) : null;
+            const dateRange =
+              c.starts_at || c.ends_at
+                ? `${c.starts_at ? formatShortDate(c.starts_at) : "Now"} -> ${c.ends_at ? formatShortDate(c.ends_at) : "No expiry"}`
+                : null;
+            const minSummary =
+              c.min_amount != null && Number(c.min_amount) > 0
+                ? `Min ₱${Number(c.min_amount).toLocaleString("en-PH")}`
+                : null;
+            const details = [
+              discountSummary,
+              capSummary,
+              perBizSummary,
+              summarizeTermScope(c.applicable_plans),
+              partner ? `Partner: ${partner.display_name}` : null,
+              minSummary,
+              dateRange,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+
             return (
-              <ListRow
+              <div
                 key={c.id}
-                onClick={async () => {
-                  try {
-                    await setPromoCodeActive({ data: { id: c.id, active: !c.active } });
-                    await queryClient.invalidateQueries({ queryKey: ["admin"] });
-                    toast.success(`${c.code} ${c.active ? "paused" : "activated"}`);
-                  } catch (err) {
-                    toast.error(err instanceof Error ? err.message : "Could not update code.");
-                  }
-                }}
-                leading={
-                  <IconTile tone="blue">
+                className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-4 py-3.5 last:border-b-0"
+              >
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <IconTile tone={c.active ? "blue" : "slate"}>
                     <Ticket className="size-5" />
                   </IconTile>
-                }
-                title={c.code}
-                subtitle={`${c.description || summary} · ${uses} redemption${uses === 1 ? "" : "s"}`}
-                trailing={
-                  <StatusPill tone={c.active ? "green" : "slate"}>
-                    {c.active ? "Active" : "Paused"}
-                  </StatusPill>
-                }
-              />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-display text-sm font-extrabold tracking-tight text-foreground">
+                        {c.code}
+                      </p>
+                      {c.description && (
+                        <span className="truncate text-xs text-muted-foreground">
+                          · {c.description}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground tabular-nums">
+                      {details}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={togglingId === c.id}
+                    onClick={() => handleToggleActive(c)}
+                    className="shrink-0 whitespace-nowrap rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                    title={c.active ? "Pause promo code" : "Activate promo code"}
+                  >
+                    <StatusPill tone={c.active ? "green" : "slate"}>
+                      {c.active ? "Active" : "Paused"}
+                    </StatusPill>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(c)}
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
+                  >
+                    <Pencil className="size-3.5" />
+                    <span>Edit</span>
+                  </button>
+                </div>
+              </div>
             );
           })}
         </GroupCard>
       )}
 
-      <FabPill label="New promo" onClick={() => setOpenAdd(true)} />
+      <FabPill label="New promo" onClick={openCreateModal} />
 
-      {openAdd && (
+      {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 backdrop-blur-xs sm:items-center">
-          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[28px] border border-border/80 bg-background p-5 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="font-display text-xl font-bold text-foreground">New promo code</h2>
+          <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-[28px] border border-border/80 bg-background p-5 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-xl font-bold text-foreground">
+                  {editingId ? "Edit promo code" : "New promo code"}
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Applied to PayMongo checkout &amp; QR Ph totals (₱1.00 minimum charge).
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => setOpenAdd(false)}
-                className="grid size-10 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border"
+                onClick={() => setModalOpen(false)}
+                className="grid size-10 shrink-0 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border"
+                aria-label="Close dialog"
               >
                 <X className="size-5" />
               </button>
             </div>
+
             <form onSubmit={handleSaveCode} className="space-y-4">
               <GroupCard className="space-y-3 p-4">
-                <input
-                  value={newCode}
-                  onChange={(e) => setNewCode(e.target.value)}
-                  placeholder="Promo code"
-                  className="h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm font-bold uppercase text-foreground"
-                />
-                <input
-                  value={newDesc}
-                  onChange={(e) => setNewDesc(e.target.value)}
-                  placeholder="Description (optional)"
-                  className="h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm text-foreground"
-                />
-                <div className="grid grid-cols-2 gap-2.5">
-                  <select
-                    value={discountType}
-                    onChange={(e) => setDiscountType(e.target.value as "percentage" | "fixed")}
-                    className="h-11 rounded-xl border border-border bg-input-bg px-3 text-sm font-semibold text-foreground"
-                  >
-                    <option value="percentage">Percentage (%)</option>
-                    <option value="fixed">Fixed amount (₱)</option>
-                  </select>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-muted-foreground">Promo code</label>
                   <input
-                    type="number"
-                    min="1"
-                    step="0.01"
-                    value={discountValue}
-                    onChange={(e) => setDiscountValue(e.target.value)}
-                    placeholder={discountType === "percentage" ? "Percent" : "Amount"}
-                    className="h-11 rounded-xl border border-border bg-input-bg px-3.5 text-sm font-bold tabular-nums text-foreground"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    placeholder="e.g. LAUNCH20"
+                    className="h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm font-bold uppercase text-foreground"
                   />
                 </div>
-                <select
-                  value={duration}
-                  onChange={(e) => setDuration(e.target.value as typeof duration)}
-                  className="h-11 w-full rounded-xl border border-border bg-input-bg px-3 text-sm font-semibold text-foreground"
-                >
-                  <option value="first_payment">First payment only</option>
-                  <option value="3_months">First 3 months</option>
-                  <option value="6_months">First 6 months</option>
-                  <option value="12_months">First 12 months</option>
-                  <option value="forever">Forever</option>
-                </select>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-muted-foreground">
+                    Description (optional)
+                  </label>
+                  <input
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Shown internally and in checkout metadata"
+                    className="h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm text-foreground"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Discount type
+                    </label>
+                    <select
+                      value={discountType}
+                      onChange={(e) => setDiscountType(e.target.value as "percentage" | "fixed")}
+                      className="h-11 w-full rounded-xl border border-border bg-input-bg px-3 text-sm font-semibold text-foreground"
+                    >
+                      <option value="percentage">Percentage (%)</option>
+                      <option value="fixed">Fixed amount (₱)</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      {discountType === "percentage" ? "Percent off (%)" : "Discount amount (₱)"}
+                    </label>
+                    <input
+                      type="number"
+                      min="0.01"
+                      max={discountType === "percentage" ? "100" : undefined}
+                      step="0.01"
+                      value={discountValue}
+                      onChange={(e) => setDiscountValue(e.target.value)}
+                      placeholder={discountType === "percentage" ? "20" : "500"}
+                      className="h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm font-bold tabular-nums text-foreground"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-muted-foreground">Duration</label>
+                  <select
+                    value={duration}
+                    onChange={(e) => setDuration(e.target.value as PromoDuration)}
+                    className="h-11 w-full rounded-xl border border-border bg-input-bg px-3 text-sm font-semibold text-foreground"
+                  >
+                    {PROMO_DURATIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </GroupCard>
+
+              <GroupCard className="space-y-3 p-4">
+                <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                  Limits &amp; Schedule
+                </p>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-muted-foreground">Total cap</label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={maxRedemptions}
+                      onChange={(e) => setMaxRedemptions(e.target.value)}
+                      placeholder="Unlimited"
+                      className="h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-sm tabular-nums text-foreground"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Per-shop limit
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={maxPerBusiness}
+                      onChange={(e) => setMaxPerBusiness(e.target.value)}
+                      placeholder="Unlimited"
+                      className="h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-sm tabular-nums text-foreground"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Min subtotal (₱)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={minAmount}
+                      onChange={(e) => setMinAmount(e.target.value)}
+                      placeholder="None"
+                      className="h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-sm tabular-nums text-foreground"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Starts at (optional)
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={startsAt}
+                      onChange={(e) => setStartsAt(e.target.value)}
+                      className="h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-medium text-foreground"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Ends at (optional)
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={endsAt}
+                      onChange={(e) => setEndsAt(e.target.value)}
+                      className="h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-medium text-foreground"
+                    />
+                  </div>
+                </div>
+              </GroupCard>
+
+              <GroupCard className="space-y-3 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                    Eligible All-Access terms
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setApplicablePlans(allTermsSelected ? [] : [...ALL_ACCESS_SLUGS])
+                    }
+                    className="shrink-0 whitespace-nowrap text-xs font-semibold text-primary hover:underline"
+                  >
+                    {allTermsSelected ? "Clear all" : "Select all"}
+                  </button>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7">
+                  {ALL_ACCESS_TERMS.map((term) => {
+                    const selected = applicablePlans.includes(term.slug);
+                    return (
+                      <button
+                        key={term.slug}
+                        type="button"
+                        onClick={() => toggleTerm(term.slug)}
+                        className={cn(
+                          "h-9 rounded-xl border px-1.5 text-xs font-bold whitespace-nowrap transition",
+                          selected
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-input-bg text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {term.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="space-y-1 pt-1">
+                  <label className="text-xs font-semibold text-muted-foreground">
+                    Affiliate partner attribution (optional)
+                  </label>
+                  <select
+                    value={affiliatePartnerId}
+                    onChange={(e) => setAffiliatePartnerId(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-border bg-input-bg px-3 text-sm font-medium text-foreground"
+                  >
+                    <option value="">No affiliate partner linked</option>
+                    {partners.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.display_name} ({p.referral_code})
+                        {p.status && p.status !== "active" ? ` · ${p.status}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <label className="flex cursor-pointer items-center justify-between rounded-xl border border-border/80 bg-input-bg px-3.5 py-2.5 text-sm font-semibold text-foreground">
+                  <span>Promo code active</span>
+                  <input
+                    type="checkbox"
+                    checked={active}
+                    onChange={(e) => setActive(e.target.checked)}
+                    className="size-4 accent-primary"
+                  />
+                </label>
+              </GroupCard>
+
               <PrimaryButton type="submit" disabled={saving}>
-                {saving ? "Saving..." : "Save code"}
+                {saving ? "Saving..." : editingId ? "Save changes" : "Create promo code"}
               </PrimaryButton>
             </form>
           </div>

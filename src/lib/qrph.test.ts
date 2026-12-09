@@ -221,4 +221,13 @@ describe("paid event decision", () => {
     const r = nextPeriodEnd(now, { plan_id: "p", current_period_end: "2026-01-20T00:00:00Z" }, "p");
     expect(r.end.toISOString()).toBe("2026-02-20T00:00:00.000Z");
   });
+  it("extends subscription end across multi-month and multi-year All-Access terms", () => {
+    const now = new Date("2026-01-15T00:00:00Z");
+    expect(nextPeriodEnd(now, null, "p_3m", 3).end.toISOString()).toBe("2026-04-15T00:00:00.000Z");
+    expect(nextPeriodEnd(now, null, "p_6m", 6).end.toISOString()).toBe("2026-07-15T00:00:00.000Z");
+    expect(nextPeriodEnd(now, null, "p_1y", 12).end.toISOString()).toBe("2027-01-15T00:00:00.000Z");
+    expect(nextPeriodEnd(now, null, "p_2y", 24).end.toISOString()).toBe("2028-01-15T00:00:00.000Z");
+    expect(nextPeriodEnd(now, null, "p_3y", 36).end.toISOString()).toBe("2029-01-15T00:00:00.000Z");
+    expect(nextPeriodEnd(now, null, "p_5y", 60).end.toISOString()).toBe("2031-01-15T00:00:00.000Z");
+  });
 });

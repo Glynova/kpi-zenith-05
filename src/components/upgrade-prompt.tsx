@@ -10,7 +10,7 @@ import { useSubscription } from "@/lib/use-subscription";
 
 export function UpgradePrompt({
   feature,
-  plan = "Pro",
+  plan = "All-Access",
   description,
 }: {
   feature: FeatureKey;
@@ -19,29 +19,29 @@ export function UpgradePrompt({
 }) {
   const label = FEATURE_LABEL[feature] ?? feature;
   return (
-    <Card className="mx-auto max-w-lg text-center shadow-md">
+    <Card className="mx-auto max-w-lg border border-border/80 text-center">
       <CardContent className="space-y-4 py-12">
         <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
           <Lock className="size-5" />
         </div>
         <div className="space-y-1.5">
           <h2 className="font-display text-xl font-semibold">
-            {label} is a {plan} feature
+            {label} requires {plan}
           </h2>
           <p className="text-sm text-muted-foreground">
             {description ??
-              `Upgrade your workspace to unlock ${label.toLowerCase()} and the rest of the ${plan} toolkit. Your existing data stays exactly as it is.`}
+              `Activate ${plan} ($20/month per business, or save up to 20% on multi-year terms) to unlock ${label.toLowerCase()} and every Daraven module. Your existing business data stays intact.`}
           </p>
         </div>
         <div className="flex flex-wrap justify-center gap-2">
           <Button asChild>
             <Link to="/upgrade">
-              <Sparkles className="size-4" /> Upgrade to {plan}
+              <Sparkles className="size-4" /> Activate {plan}
             </Link>
           </Button>
           <Button asChild variant="outline">
             <Link to="/pricing">
-              Compare plans <ArrowRight className="size-4" />
+              See pricing <ArrowRight className="size-4" />
             </Link>
           </Button>
         </div>

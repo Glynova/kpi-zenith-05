@@ -1047,21 +1047,25 @@ export function AppNavShell({ children }: { children: ReactNode }) {
             })}
           </nav>
 
-          {/* Gold-accented Trial / Plan card matching DeskHome.dc.html */}
+          {/* Gold-accented Trial / Plan card */}
           <div className="hidden rounded-[16px] bg-[#E3B055]/15 p-3.5 lg:block">
             <p className="text-[13px] font-extrabold text-[#E3B055]">
-              {state.planSlug === "free_trial"
-                ? "Free trial"
-                : `${state.planSlug.toUpperCase()} plan`}
+              {state.planSlug === "all_access_trial"
+                ? "All-Access trial"
+                : state.planSlug === "inactive"
+                  ? "All-Access"
+                  : "All-Access active"}
             </p>
             <p className="mt-0.5 text-xs text-white/80">
-              {state.planSlug === "free_trial"
+              {state.planSlug === "all_access_trial"
                 ? `${state.trialDaysLeft} days left`
-                : `Today · ${formatPhp(todaySalesTotal)}`}
+                : state.planSlug === "inactive"
+                  ? "Activate for $20/mo"
+                  : `Today · ${formatPhp(todaySalesTotal)}`}
             </p>
             <div className="mt-2.5 flex items-center justify-between text-xs font-extrabold">
               <Link to="/billing" className="text-white hover:underline">
-                See plans
+                {state.planSlug === "inactive" ? "Activate" : "Manage plan"}
               </Link>
               <Link to="/reports" className="text-white/80 hover:text-white">
                 Reports

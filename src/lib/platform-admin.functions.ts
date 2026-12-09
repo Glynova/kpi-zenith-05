@@ -100,8 +100,8 @@ export const adminBusinesses = createServerFn({ method: "GET" })
         const s = subMap.get(b.id);
         return {
           ...b,
-          status: s?.status ?? "free",
-          plan: planMap.get(s?.plan_id)?.name ?? "Free",
+          status: s?.status ?? "inactive",
+          plan: planMap.get(s?.plan_id)?.name ?? "No active plan",
           price: Number(planMap.get(s?.plan_id)?.price ?? 0),
           trial_ends_at: s?.trial_ends_at ?? null,
           current_period_end: s?.current_period_end ?? null,
@@ -164,6 +164,7 @@ export const adminSubscriptions = createServerFn({ method: "GET" })
         business_name: bizMap.get(s.business_id) ?? "—",
         plan_name: planMap.get(s.plan_id)?.name ?? "—",
         plan_price: Number(planMap.get(s.plan_id)?.price ?? 0),
+        plan_currency: planMap.get(s.plan_id)?.currency ?? "USD",
       })),
       plans: plans ?? [],
       payments: (payments ?? []).map((p: any) => ({
@@ -480,12 +481,12 @@ const promoInput = z.object({
   discountType: z.enum(["percentage", "fixed"]),
   discountValue: z.number().positive(),
   duration: z.enum(["first_payment", "forever", "12_months", "6_months", "3_months"]),
-  applicablePlans: z.array(z.enum(["free", "pro", "business"])).default([]),
+  applicablePlans: z.array(z.string().min(1).max(60)).default([]),
   minAmount: z.number().min(0).nullable().optional(),
   startsAt: z.string().nullable().optional(),
   endsAt: z.string().nullable().optional(),
   maxRedemptions: z.number().int().min(1).nullable().optional(),
-  maxPerBusiness: z.number().int().min(1).default(1),
+  maxPerBusiness: z.number().int().min(1).nullable().optional(),
   active: z.boolean().default(true),
   affiliatePartnerId: z.string().uuid().nullable().optional(),
 });
@@ -501,7 +502,7 @@ export const adminPromoCodes = createServerFn({ method: "GET" })
         .select("*")
         .order("created_at", { ascending: false })
         .limit(300),
-      admin.from("affiliate_partners").select("id, display_name, referral_code"),
+      admin.from("affiliate_partners").select("id, display_name, referral_code, status"),
     ]);
     return { codes: codes ?? [], redemptions: redemptions ?? [], partners: partners ?? [] };
   });
@@ -511,28 +512,35 @@ export const upsertPromoCode = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => promoInput.extend({ id: z.string().uuid().optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const admin = await requirePlatformAdmin(context);
+    if (data.discountType === "percentage" && data.discountValue > 100) {
+      throw new Error("A percentage discount cannot exceed 100%");
+    }
+    const startsAt = data.startsAt?.trim() ? new Date(data.startsAt).toISOString() : null;
+    const endsAt = data.endsAt?.trim() ? new Date(data.endsAt).toISOString() : null;
+    if (startsAt && endsAt && new Date(endsAt).getTime() < new Date(startsAt).getTime()) {
+      throw new Error("End date must be on or after the start date");
+    }
+
+    const cleanCode = data.code.trim().toUpperCase();
     const row = {
-      code: data.code.trim().toUpperCase(),
-      description: data.description ?? null,
+      code: cleanCode,
+      description: data.description?.trim() || null,
       discount_type: data.discountType,
       discount_value: data.discountValue,
       duration: data.duration,
       applicable_plans: data.applicablePlans,
       min_amount: data.minAmount ?? null,
-      starts_at: data.startsAt || null,
-      ends_at: data.endsAt || null,
+      starts_at: startsAt,
+      ends_at: endsAt,
       max_redemptions: data.maxRedemptions ?? null,
-      max_per_business: data.maxPerBusiness,
+      max_per_business: data.maxPerBusiness === undefined ? 1 : data.maxPerBusiness,
       active: data.active,
       affiliate_partner_id: data.affiliatePartnerId ?? null,
-      created_by: context.userId,
     };
-    if (data.discountType === "percentage" && data.discountValue > 100) {
-      throw new Error("A percentage discount cannot exceed 100%");
-    }
+
     const query = data.id
       ? admin.from("promo_codes").update(row).eq("id", data.id)
-      : admin.from("promo_codes").insert(row);
+      : admin.from("promo_codes").insert({ ...row, created_by: context.userId });
     const { error } = await query;
     if (error) {
       if ((error as any).code === "23505") throw new Error("That code already exists");

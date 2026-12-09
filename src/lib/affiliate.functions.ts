@@ -108,38 +108,67 @@ export const previewPromoCode = createServerFn({ method: "POST" })
       .object({
         businessId: z.string().uuid(),
         code: z.string().min(1).max(40),
-        planSlug: z.enum(["free", "pro", "business"]),
+        planSlug: z.string().min(1).max(60),
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
     const { data: membership } = await context.supabase
       .from("user_businesses")
-      .select("role")
+      .select("role, status")
       .eq("business_id", data.businessId)
       .eq("user_id", context.userId)
       .maybeSingle();
-    if (!membership) throw new Error("Forbidden");
+    if (!membership || (membership.status && membership.status !== "active")) {
+      throw new Error("Forbidden");
+    }
+
+    const { readServerEnv } = await import("@/lib/env");
+    if (!readServerEnv("SUPABASE_URL") || !readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+      return {
+        ok: false as const,
+        message: "Promo validation requires a live database connection.",
+        reason: "Promo validation requires a live database connection.",
+      };
+    }
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { validatePromoCode } = await import("@/lib/affiliate.server");
     const { PROMO_ERROR_MESSAGE } = await import("@/lib/affiliate");
-    const admin = supabaseAdmin as any;
+    const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
+    const {
+      ALL_ACCESS_SLUGS,
+      DISCOUNT_SETTLEMENT_NOTE,
+      PROVIDER_APPLIES_DISCOUNTS,
+      resolvePlanPhpAmount,
+      resolvePlanUsdAmount,
+      termSpecForSlug,
+    } = await import("@/lib/billing");
+    if (!ALL_ACCESS_SLUGS.includes(data.planSlug as (typeof ALL_ACCESS_SLUGS)[number])) {
+      throw new Error("Unsupported plan");
+    }
 
+    const admin = supabaseAdmin as any;
     const { data: plan } = await admin
       .from("subscription_plans")
-      .select("id, price, slug")
+      .select("id, price, currency, slug")
       .eq("slug", data.planSlug)
       .maybeSingle();
-    if (!plan) throw new Error("Plan not found");
+    const spec = termSpecForSlug(data.planSlug);
+    if (!plan && !spec) throw new Error("Plan not found");
+
+    const fx = await getUsdToPhpRateInfo();
+    const rawPrice = plan ? plan.price : spec!.totalUsd;
+    const rawCurrency = plan ? plan.currency : "USD";
+    const phpAmount = resolvePlanPhpAmount(rawPrice, rawCurrency, fx.rate);
+    const usdAmount = resolvePlanUsdAmount(rawPrice, rawCurrency, fx.rate);
 
     const check = await validatePromoCode(admin, {
       code: data.code,
       businessId: data.businessId,
       planSlug: data.planSlug,
-      amount: Number(plan.price),
+      amount: phpAmount,
     });
-    const { DISCOUNT_SETTLEMENT_NOTE, PROVIDER_APPLIES_DISCOUNTS } = await import("@/lib/billing");
     if (!check.ok)
       return {
         ok: false as const,
@@ -153,11 +182,13 @@ export const previewPromoCode = createServerFn({ method: "POST" })
       discountType: check.promo.discount_type as string,
       discountValue: Number(check.promo.discount_value),
       duration: check.promo.duration as string,
+      currency: "PHP" as const,
+      usdAmount,
+      fxRate: fx.rate,
       originalAmount: check.originalAmount,
       discountAmount: check.discountAmount,
       finalAmount: check.finalAmount,
-      // Honest provider truth: never claim a discounted charge that PayMongo
-      // will not actually make.
+      minimumApplied: check.minimumApplied,
       providerApplied: PROVIDER_APPLIES_DISCOUNTS,
       settlement: DISCOUNT_SETTLEMENT_NOTE,
     };
@@ -274,7 +305,7 @@ export const getPartnerDashboard = createServerFn({ method: "GET" })
         admin
           .from("subscriptions")
           .select(
-            "business_id, status, plan_id, current_period_end, trial_ends_at, subscription_plans(name, price)",
+            "business_id, status, plan_id, current_period_end, trial_ends_at, subscription_plans(name, price, currency)",
           )
           .in("business_id", ids),
       ]);

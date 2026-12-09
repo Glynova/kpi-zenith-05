@@ -96,10 +96,12 @@ export function nextPeriodEnd(
   now: Date,
   current: { plan_id: string | null; current_period_end: string | null } | null,
   planId: string,
+  months = 1,
 ): { start: Date; end: Date } {
   const prevEnd = current?.current_period_end ? new Date(current.current_period_end) : null;
   const base = current?.plan_id === planId && prevEnd && prevEnd > now ? prevEnd : now;
   const end = new Date(base);
-  end.setMonth(end.getMonth() + 1);
+  const safeMonths = Number.isFinite(months) && months >= 1 ? Math.round(months) : 1;
+  end.setUTCMonth(end.getUTCMonth() + safeMonths);
   return { start: now, end };
 }

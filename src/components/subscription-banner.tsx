@@ -24,7 +24,7 @@ export function SubscriptionBanner() {
   if (pastDue) {
     return (
       <Strip tone="destructive" icon={<AlertTriangle className="size-4" />}>
-        Your last payment failed. Update billing to avoid losing paid features.
+        Your last payment failed. Update billing to avoid interrupting All-Access tools.
       </Strip>
     );
   }
@@ -32,7 +32,8 @@ export function SubscriptionBanner() {
   if (trialExpired) {
     return (
       <Strip tone="default" icon={<Sparkles className="size-4" />}>
-        Your Pro trial has ended and the workspace moved to the Free plan.
+        Your 14-day All-Access trial has ended. Activate All-Access to resume advanced features —
+        your data remains safe.
       </Strip>
     );
   }
@@ -40,7 +41,7 @@ export function SubscriptionBanner() {
   if (isTrialing && (trialDaysLeft ?? 99) <= 7) {
     return (
       <Strip tone="default" icon={<Sparkles className="size-4" />}>
-        {trialDaysLeft} day{trialDaysLeft === 1 ? "" : "s"} left on your Pro trial.
+        {trialDaysLeft} day{trialDaysLeft === 1 ? "" : "s"} left on your All-Access trial.
       </Strip>
     );
   }

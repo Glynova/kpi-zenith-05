@@ -1013,6 +1013,8 @@ export function planBackupMerge(
   const liveSubBiz = new Set(live.subscriptions.map((s) => String(s.business_id)));
   const subscriptionsToInsert: Record<string, any>[] = [];
   const defaultPlan =
+    live.subscriptionPlans.find((p) => p.slug === "all_access_1m") ??
+    live.subscriptionPlans.find((p) => String(p.slug ?? "").startsWith("all_access_")) ??
     live.subscriptionPlans.find((p) => p.slug === "pro") ??
     live.subscriptionPlans.find((p) => p.slug === "free") ??
     live.subscriptionPlans[0];

@@ -313,9 +313,11 @@ function MoreDirectoryPage() {
         {
           label: "Plan and billing",
           sub:
-            state.planSlug === "free_trial"
-              ? `Trial · ${state.trialDaysLeft}d left`
-              : `${state.planSlug.toUpperCase()} plan`,
+            state.planSlug === "all_access_trial"
+              ? `All-Access trial · ${state.trialDaysLeft}d left`
+              : state.planSlug === "inactive"
+                ? "Activate All-Access ($20/mo)"
+                : "All-Access active",
           icon: CreditCard,
           tone: "amber" as const,
           to: "/billing",
@@ -390,12 +392,14 @@ function MoreDirectoryPage() {
             {state.shopName || "My Shop"}
           </p>
           <p className="text-xs text-white/75">
-            {state.planSlug === "free_trial"
-              ? `Free trial · ${state.trialDaysLeft} days left`
-              : `${state.planSlug.toUpperCase()} plan`}
+            {state.planSlug === "all_access_trial"
+              ? `All-Access trial · ${state.trialDaysLeft} days left`
+              : state.planSlug === "inactive"
+                ? "All-Access · $20/mo per business"
+                : "All-Access · Active"}
           </p>
         </div>
-        <StatusPill tone="amber">See plans</StatusPill>
+        <StatusPill tone="amber">Manage plan</StatusPill>
       </button>
 
       {/* Balanced 2-Column Grouped Board Cards */}

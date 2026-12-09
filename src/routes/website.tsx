@@ -99,20 +99,23 @@ export function WebsitePreviewPage() {
         <GroupCard className="p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1">
-              <p className="font-display text-lg font-bold text-foreground">Simple monthly plans</p>
+              <p className="font-display text-lg font-bold text-foreground">
+                One All-Access plan · $20/month per business
+              </p>
               <p className="text-sm text-muted-foreground">
-                Start free or upgrade anytime with GCash, card or bank.
+                Start with a 14-day All-Access free trial, then save up to 20% on multi-year terms.
+                USD pricing converts cleanly to PHP at PayMongo & QR Ph checkout.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <StatusPill tone="slate">
-                <Check className="size-3.5" /> Free ₱0
+              <StatusPill tone="green">
+                <Check className="size-3.5" /> 14-day free trial
               </StatusPill>
               <StatusPill tone="blue">
-                <Check className="size-3.5" /> Pro ₱999
+                <Check className="size-3.5" /> 24/24 features included
               </StatusPill>
               <StatusPill tone="navy">
-                <Check className="size-3.5" /> Business ₱1,999
+                <Check className="size-3.5" /> Up to 20% off multi-year
               </StatusPill>
             </div>
           </div>
@@ -121,7 +124,7 @@ export function WebsitePreviewPage() {
               to="/pricing"
               className="inline-flex h-11 items-center whitespace-nowrap rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
             >
-              See plan details
+              View All-Access terms
             </Link>
             <Link
               to="/terms"

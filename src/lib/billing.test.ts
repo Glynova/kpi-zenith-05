@@ -1,37 +1,27 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ALL_ACCESS_TERMS,
+  DEFAULT_ALL_ACCESS_SLUG,
+  FEATURE_KEYS,
+  LIMIT_KEYS,
+  buildPreviewAllAccessCatalog,
+  convertUsdToPhp,
   resolveAccess,
+  resolvePlanPhpAmount,
+  resolvePlanUsdAmount,
+  termLabelForPlan,
+  termMonthsForPlan,
   type BillingSnapshot,
-  type Plan,
   type Subscription,
   type SubscriptionStatus,
 } from "@/lib/billing";
 
-const plan = (slug: string, price: number): Plan => ({
-  id: `plan-${slug}`,
-  name: slug,
-  slug,
-  description: null,
-  price,
-  currency: "PHP",
-  billing_interval: "month",
-  trial_days: slug === "pro" ? 14 : 0,
-  sort_order: 0,
-  paymongo_plan_id: null,
-});
+const CATALOG = buildPreviewAllAccessCatalog();
 
 const snapshot: BillingSnapshot = {
-  plans: [plan("free", 0), plan("pro", 999), plan("business", 1999)],
-  entitlements: [
-    { plan_id: "plan-free", feature_key: "products", enabled: true, limit_value: null },
-    { plan_id: "plan-free", feature_key: "purchase_orders", enabled: false, limit_value: null },
-    { plan_id: "plan-free", feature_key: "max_users", enabled: true, limit_value: 2 },
-    { plan_id: "plan-pro", feature_key: "products", enabled: true, limit_value: null },
-    { plan_id: "plan-pro", feature_key: "purchase_orders", enabled: true, limit_value: null },
-    { plan_id: "plan-pro", feature_key: "max_users", enabled: true, limit_value: 10 },
-    { plan_id: "plan-business", feature_key: "max_users", enabled: true, limit_value: null },
-  ],
+  plans: CATALOG.plans,
+  entitlements: CATALOG.entitlements,
   subscription: null,
 };
 
@@ -41,7 +31,7 @@ function sub(overrides: Partial<Subscription> & { status: SubscriptionStatus }):
   return {
     id: "sub-1",
     business_id: "biz-1",
-    plan_id: "plan-pro",
+    plan_id: "preview-plan-all_access_1m",
     paymongo_subscription_id: null,
     start_date: null,
     current_period_start: null,
@@ -58,15 +48,66 @@ function sub(overrides: Partial<Subscription> & { status: SubscriptionStatus }):
   };
 }
 
-describe("resolveAccess", () => {
-  it("falls back to Free when there is no subscription row", () => {
-    const a = resolveAccess(snapshot, NOW);
-    expect(a.effectivePlan?.slug).toBe("free");
-    expect(a.can("purchase_orders")).toBe(false);
-    expect(a.can("products")).toBe(true);
+describe("All-Access pricing schedule & FX conversion", () => {
+  it("defines the canonical 7 billing terms with 1y as default", () => {
+    expect(DEFAULT_ALL_ACCESS_SLUG).toBe("all_access_1y");
+    expect(
+      ALL_ACCESS_TERMS.map((t) => [t.slug, t.months, t.discountPct, t.totalUsd, t.monthlyUsd]),
+    ).toEqual([
+      ["all_access_1m", 1, 0, 20, 20],
+      ["all_access_3m", 3, 0, 60, 20],
+      ["all_access_6m", 6, 0, 120, 20],
+      ["all_access_1y", 12, 10, 216, 18],
+      ["all_access_2y", 24, 10, 432, 18],
+      ["all_access_3y", 36, 15, 612, 17],
+      ["all_access_5y", 60, 20, 960, 16],
+    ]);
   });
 
-  it("grants full Pro entitlements during an active trial", () => {
+  it("resolves term months and labels for slugs and intervals", () => {
+    expect(termMonthsForPlan("all_access_1m")).toBe(1);
+    expect(termMonthsForPlan("all_access_1y")).toBe(12);
+    expect(termMonthsForPlan("all_access_5y")).toBe(60);
+    expect(termMonthsForPlan({ billing_interval: "3_years" })).toBe(36);
+    expect(termLabelForPlan("all_access_2y")).toBe("2 Years");
+  });
+
+  it("converts USD plan amounts accurately to PHP checkout amounts", () => {
+    expect(convertUsdToPhp(20, 58.25)).toBe(1165);
+    expect(convertUsdToPhp(216, 58.5)).toBe(12636);
+    expect(resolvePlanPhpAmount(960, "USD", 57)).toBe(54720);
+    expect(resolvePlanPhpAmount(999, "PHP", 57)).toBe(999);
+    expect(resolvePlanUsdAmount(216, "USD", 58)).toBe(216);
+    expect(resolvePlanUsdAmount(5800, "PHP", 58)).toBe(100);
+  });
+
+  it("grants all 24 features and unlimited quotas across every All-Access term", () => {
+    expect(CATALOG.plans).toHaveLength(7);
+    for (const p of CATALOG.plans) {
+      const ents = CATALOG.entitlements.filter((e) => e.plan_id === p.id);
+      for (const f of FEATURE_KEYS) {
+        expect(ents.find((e) => e.feature_key === f)?.enabled).toBe(true);
+      }
+      for (const l of LIMIT_KEYS) {
+        const row = ents.find((e) => e.feature_key === l);
+        expect(row?.enabled).toBe(true);
+        expect(row?.limit_value).toBeNull();
+      }
+    }
+  });
+});
+
+describe("resolveAccess", () => {
+  it("grants no paid access when there is no subscription row (no Free plan fallback)", () => {
+    const a = resolveAccess(snapshot, NOW);
+    expect(a.hasActiveAccess).toBe(false);
+    expect(a.effectivePlan).toBeNull();
+    expect(a.can("purchase_orders")).toBe(false);
+    expect(a.can("products")).toBe(false);
+    expect(a.limit("max_users")).toBe(0);
+  });
+
+  it("grants full 24/24 All-Access entitlements during an active 14-day trial", () => {
     const a = resolveAccess(
       {
         ...snapshot,
@@ -74,12 +115,17 @@ describe("resolveAccess", () => {
       },
       NOW,
     );
+    expect(a.hasActiveAccess).toBe(true);
     expect(a.isTrialing).toBe(true);
     expect(a.trialDaysLeft).toBe(7);
-    expect(a.can("purchase_orders")).toBe(true);
+    for (const f of FEATURE_KEYS) {
+      expect(a.can(f)).toBe(true);
+    }
+    expect(a.limit("max_users")).toBeNull();
+    expect(a.withinLimit("max_users", 5000)).toBe(true);
   });
 
-  it("drops to Free entitlements when the trial has expired", () => {
+  it("drops active access when the trial has expired", () => {
     const a = resolveAccess(
       {
         ...snapshot,
@@ -87,59 +133,50 @@ describe("resolveAccess", () => {
       },
       NOW,
     );
+    expect(a.hasActiveAccess).toBe(false);
     expect(a.trialExpired).toBe(true);
-    expect(a.effectivePlan?.slug).toBe("free");
+    expect(a.effectivePlan).toBeNull();
     expect(a.can("purchase_orders")).toBe(false);
   });
 
-  it("keeps paid entitlements while past_due but flags the warning", () => {
+  it("keeps All-Access entitlements while past_due but flags the warning", () => {
     const a = resolveAccess({ ...snapshot, subscription: sub({ status: "past_due" }) }, NOW);
+    expect(a.hasActiveAccess).toBe(true);
     expect(a.pastDue).toBe(true);
     expect(a.readOnly).toBe(false);
     expect(a.can("purchase_orders")).toBe(true);
   });
 
-  it("marks unpaid and suspended workspaces read-only on Free entitlements", () => {
+  it("marks unpaid and suspended workspaces read-only with no active plan", () => {
     for (const status of ["unpaid", "suspended"] as SubscriptionStatus[]) {
       const a = resolveAccess({ ...snapshot, subscription: sub({ status }) }, NOW);
       expect(a.readOnly).toBe(true);
-      expect(a.effectivePlan?.slug).toBe("free");
+      expect(a.hasActiveAccess).toBe(false);
+      expect(a.effectivePlan).toBeNull();
+      expect(a.can("products")).toBe(false);
     }
   });
 
-  it("treats cancelled as retained data on the Free plan", () => {
+  it("treats cancelled as retained readable data with All-Access paused", () => {
     const a = resolveAccess({ ...snapshot, subscription: sub({ status: "cancelled" }) }, NOW);
     expect(a.readOnly).toBe(false);
-    expect(a.effectivePlan?.slug).toBe("free");
-    expect(a.can("products")).toBe(true);
+    expect(a.hasActiveAccess).toBe(false);
+    expect(a.effectivePlan).toBeNull();
+    expect(a.can("products")).toBe(false);
   });
 
-  it("restores entitlements after resubscribing", () => {
-    const a = resolveAccess({ ...snapshot, subscription: sub({ status: "active" }) }, NOW);
-    expect(a.can("purchase_orders")).toBe(true);
-  });
-});
-
-describe("limits", () => {
-  it("enforces the Free seat cap", () => {
-    const a = resolveAccess(snapshot, NOW);
-    expect(a.limit("max_users")).toBe(2);
-    expect(a.withinLimit("max_users", 1)).toBe(true);
-    expect(a.withinLimit("max_users", 2)).toBe(false);
-  });
-
-  it("treats a null limit as unlimited", () => {
+  it("restores full All-Access entitlements on any active paid term", () => {
     const a = resolveAccess(
-      { ...snapshot, subscription: sub({ status: "active", plan_id: "plan-business" }) },
+      {
+        ...snapshot,
+        subscription: sub({ status: "active", plan_id: "preview-plan-all_access_5y" }),
+      },
       NOW,
     );
-    expect(a.limit("max_users")).toBeNull();
-    expect(a.withinLimit("max_users", 5000)).toBe(true);
-  });
-
-  it("reports zero for a limit the plan does not include", () => {
-    const a = resolveAccess(snapshot, NOW);
-    expect(a.limit("max_warehouses")).toBe(0);
-    expect(a.withinLimit("max_warehouses", 0)).toBe(false);
+    expect(a.hasActiveAccess).toBe(true);
+    expect(a.effectivePlan?.slug).toBe("all_access_5y");
+    expect(a.can("purchase_orders")).toBe(true);
+    expect(a.can("consolidated_reports")).toBe(true);
+    expect(a.limit("max_warehouses")).toBeNull();
   });
 });

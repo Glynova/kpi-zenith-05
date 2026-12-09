@@ -22,6 +22,9 @@ export type PlanQrPh = {
   checkoutId: string;
   qrImage: string;
   amountCentavos: number;
+  usdAmount: number;
+  fxRate: number;
+  minimumApplied?: boolean;
   expiresAt: string;
   mode: PayMongoMode;
 };
@@ -45,7 +48,7 @@ async function pmCall(base: string, secret: string, path: string, body?: unknown
   return json;
 }
 
-/** Create the PayMongo intent → qrph method → attach, and return the QR image. */
+/** Create the PayMongo intent -> qrph method -> attach, and return the QR image. */
 export async function createQrPhIntent(opts: {
   base: string;
   secret: string;
@@ -99,20 +102,69 @@ export async function startPlanQrPh(
     mode: PayMongoMode;
     secret: string;
     base: string;
+    promoCode?: string | null;
   },
 ): Promise<PlanQrPh> {
   const { data: plan } = await admin
     .from("subscription_plans")
-    .select("id, name, slug, price, currency")
+    .select("id, name, slug, price, currency, billing_interval")
     .eq("slug", input.planSlug)
     .maybeSingle();
   if (!plan) throw new Error("Plan not found");
-  const amountCentavos = toCentavos(plan.price); // trusted DB price only
+
+  const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
+  const { resolvePlanPhpAmount, resolvePlanUsdAmount, termLabelForPlan, termMonthsForPlan } =
+    await import("@/lib/billing");
+  const fx = await getUsdToPhpRateInfo();
+  const basePhpAmount = resolvePlanPhpAmount(plan.price, plan.currency, fx.rate);
+  const usdAmount = resolvePlanUsdAmount(plan.price, plan.currency, fx.rate);
+  const termMonths = termMonthsForPlan(plan);
+  const termLabel = termLabelForPlan(plan);
+
+  let finalPhpAmount = basePhpAmount;
+  let promoCode: string | null = null;
+  let promoSnapshot: Record<string, unknown> | null = null;
+  let minimumApplied = false;
+
+  if (input.promoCode?.trim()) {
+    const { validatePromoCode } = await import("@/lib/affiliate.server");
+    const { PROMO_ERROR_MESSAGE } = await import("@/lib/affiliate");
+    const check = await validatePromoCode(admin, {
+      code: input.promoCode,
+      businessId: input.businessId,
+      planSlug: plan.slug,
+      amount: basePhpAmount,
+    });
+    if (!check.ok) {
+      throw new Error(
+        (PROMO_ERROR_MESSAGE as Record<string, string>)[check.error] ?? "Invalid promo code.",
+      );
+    }
+    finalPhpAmount = check.finalAmount;
+    minimumApplied = check.minimumApplied;
+    promoCode = check.promo.code;
+    promoSnapshot = {
+      code: check.promo.code,
+      promoId: check.promo.id,
+      description: check.promo.description ?? null,
+      duration: check.promo.duration,
+      discountType: check.promo.discount_type,
+      discountValue: check.promo.discount_value,
+      originalAmount: check.originalAmount,
+      discountAmount: check.discountAmount,
+      finalAmount: check.finalAmount,
+      minimumApplied: check.minimumApplied,
+      usdAmount,
+      fxRate: fx.rate,
+    };
+  }
+
+  const amountCentavos = toCentavos(finalPhpAmount);
   if (amountCentavos < QRPH_MIN_CENTAVOS) throw new Error("This plan does not need payment");
   const testMode = input.mode !== "live";
 
-  // Reuse a still-valid QR for the same plan/amount/mode.
-  const { data: existing } = await admin
+  // Reuse a still-valid QR for the same plan/amount/mode/promo.
+  let existingQuery = admin
     .from("billing_checkouts")
     .select("id, qr_image, amount_centavos, expires_at")
     .eq("business_id", input.businessId)
@@ -121,7 +173,11 @@ export async function startPlanQrPh(
     .eq("test_mode", testMode)
     .eq("amount_centavos", amountCentavos)
     .in("status", ["pending", "awaiting_action"])
-    .gt("expires_at", new Date(Date.now() + 60_000).toISOString())
+    .gt("expires_at", new Date(Date.now() + 60_000).toISOString());
+  existingQuery = promoCode
+    ? existingQuery.eq("promo_code", promoCode)
+    : existingQuery.is("promo_code", null);
+  const { data: existing } = await existingQuery
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -130,6 +186,9 @@ export async function startPlanQrPh(
       checkoutId: existing.id,
       qrImage: existing.qr_image,
       amountCentavos,
+      usdAmount,
+      fxRate: fx.rate,
+      minimumApplied,
       expiresAt: existing.expires_at,
       mode: input.mode,
     };
@@ -146,6 +205,8 @@ export async function startPlanQrPh(
       currency: "PHP",
       test_mode: testMode,
       payment_method_type: "qrph",
+      promo_code: promoCode,
+      promo_snapshot: promoSnapshot ?? { usdAmount, fxRate: fx.rate },
       status: "pending",
       expires_at: expiresAt,
     })
@@ -158,11 +219,15 @@ export async function startPlanQrPh(
       base: input.base,
       secret: input.secret,
       amountCentavos,
-      description: `Daraven ${plan.name} plan — 1 month`,
+      description: `Daraven All-Access — ${termLabel} ($${usdAmount} USD)`,
       metadata: {
         checkout_id: row.id,
         business_id: input.businessId,
         plan_id: plan.id,
+        plan_slug: plan.slug,
+        term_months: String(termMonths),
+        usd_amount: String(usdAmount),
+        fx_rate: String(fx.rate),
         source: "daraven_plan_qrph",
       },
       idempotencyKey: row.id,
@@ -176,7 +241,16 @@ export async function startPlanQrPh(
         updated_at: new Date().toISOString(),
       })
       .eq("id", row.id);
-    return { checkoutId: row.id, qrImage, amountCentavos, expiresAt, mode: input.mode };
+    return {
+      checkoutId: row.id,
+      qrImage,
+      amountCentavos,
+      usdAmount,
+      fxRate: fx.rate,
+      minimumApplied,
+      expiresAt,
+      mode: input.mode,
+    };
   } catch (err) {
     const reason = sanitizePayMongoError(err);
     await admin
@@ -187,10 +261,16 @@ export async function startPlanQrPh(
   }
 }
 
-/** Activate / extend one month. Only called after a verified, matched paid event. */
+/** Activate / extend subscription term. Only called after a verified, matched paid event. */
 async function activateCheckout(
   admin: any,
-  checkout: CheckoutForEvent & { plan_id: string; amount: number },
+  checkout: CheckoutForEvent & {
+    plan_id: string;
+    amount: number;
+    promo_code?: string | null;
+    promo_snapshot?: Record<string, any> | null;
+    created_by?: string | null;
+  },
   paymentId: string | null,
   eventId: string | null,
 ): Promise<"activated" | "duplicate"> {
@@ -209,12 +289,21 @@ async function activateCheckout(
     .select("id");
   if (!claimed || claimed.length === 0) return "duplicate";
 
-  const { data: current } = await admin
-    .from("subscriptions")
-    .select("id, plan_id, current_period_end")
-    .eq("business_id", checkout.business_id)
-    .maybeSingle();
-  const { start, end } = nextPeriodEnd(now, current, checkout.plan_id);
+  const [{ data: current }, { data: plan }] = await Promise.all([
+    admin
+      .from("subscriptions")
+      .select("id, plan_id, current_period_end")
+      .eq("business_id", checkout.business_id)
+      .maybeSingle(),
+    admin
+      .from("subscription_plans")
+      .select("id, slug, billing_interval")
+      .eq("id", checkout.plan_id)
+      .maybeSingle(),
+  ]);
+  const { termMonthsForPlan } = await import("@/lib/billing");
+  const months = termMonthsForPlan(plan);
+  const { start, end } = nextPeriodEnd(now, current, checkout.plan_id, months);
   await admin.from("subscriptions").upsert(
     {
       business_id: checkout.business_id,
@@ -223,6 +312,7 @@ async function activateCheckout(
       test_mode: checkout.test_mode,
       trial_ends_at: null,
       cancelled_at: null,
+      cancel_at_period_end: false,
       pending_plan_id: null,
       pending_plan_effective_at: null,
       payment_method_type: "qrph",
@@ -241,7 +331,12 @@ async function activateCheckout(
     business_id: checkout.business_id,
     event_type: "qrph.plan.paid",
     external_event_id: eventId,
-    payload: { checkout_id: checkout.id, amount_centavos: checkout.amount_centavos },
+    payload: {
+      checkout_id: checkout.id,
+      amount_centavos: checkout.amount_centavos,
+      months,
+      plan_slug: plan?.slug ?? null,
+    },
   });
   await admin.from("billing_invoices").upsert(
     {
@@ -255,9 +350,29 @@ async function activateCheckout(
     },
     { onConflict: "external_invoice_id" },
   );
+  if (s2 && (checkout.promo_code || checkout.promo_snapshot?.["code"])) {
+    try {
+      const { redeemCheckoutPromoSnapshot } = await import("@/lib/affiliate.server");
+      await redeemCheckoutPromoSnapshot(admin, {
+        checkoutId: checkout.id,
+        promoCode: checkout.promo_code,
+        promoSnapshot: checkout.promo_snapshot,
+        businessId: checkout.business_id,
+        subscriptionId: s2.id,
+        planId: checkout.plan_id,
+        planSlug: plan?.slug ?? "all_access_1m",
+        fallbackAmount: Number(checkout.amount),
+        userId: checkout.created_by ?? null,
+        providerApplied: true,
+      });
+    } catch (e) {
+      console.error("Promo redemption failed for QR Ph checkout", checkout.id, e);
+    }
+  }
   if (s2) {
     try {
-      const { recordCommissionForPayment } = await import("@/lib/affiliate.server");
+      const { recordCommissionForPayment, setReferralStatus } =
+        await import("@/lib/affiliate.server");
       await recordCommissionForPayment(admin, {
         businessId: checkout.business_id,
         subscriptionId: s2.id,
@@ -267,6 +382,7 @@ async function activateCheckout(
         cycleKey: `checkout:${checkout.id}`,
         sourceType: "payment",
       });
+      await setReferralStatus(admin, checkout.business_id, "active");
     } catch (e) {
       console.error("Affiliate commission failed for QR Ph checkout", checkout.id, e);
     }
@@ -300,7 +416,7 @@ export async function processPlanQrPhEvent(
   const { data: checkout } = await admin
     .from("billing_checkouts")
     .select(
-      "id, business_id, plan_id, status, currency, amount, amount_centavos, test_mode, payment_method_type, paymongo_payment_intent_id",
+      "id, business_id, plan_id, status, currency, amount, amount_centavos, test_mode, payment_method_type, paymongo_payment_intent_id, promo_code, promo_snapshot, created_by",
     )
     .eq("paymongo_payment_intent_id", intentId)
     .eq("payment_method_type", "qrph")

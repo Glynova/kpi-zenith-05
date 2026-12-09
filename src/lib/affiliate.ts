@@ -99,23 +99,53 @@ export function promoDurationCycles(duration: PromoDuration): number | null {
   }
 }
 
+export const MIN_SUBSCRIPTION_PAYABLE_PHP = 1;
+
 export function round2(n: number) {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
 /**
- * Discount is always clamped to the order amount so a promo can never produce
- * a negative total.
+ * Discount is clamped so a promo can never produce a negative total, and when
+ * `minFinalAmount` is supplied (e.g., ₱1.00 PayMongo checkout floor), clamps
+ * the final payable total to at least that floor when base > minFinalAmount.
  */
 export function computeDiscount(
   amount: number,
   type: DiscountType,
   value: number,
-): { discount: number; final: number } {
+  opts?: { minFinalAmount?: number },
+): { discount: number; final: number; minimumApplied: boolean } {
   const base = Math.max(0, Number(amount) || 0);
-  const raw = type === "percentage" ? (base * Number(value)) / 100 : Number(value);
-  const discount = round2(Math.min(Math.max(0, raw), base));
-  return { discount, final: round2(base - discount) };
+  const minFinal =
+    base > 0 && opts?.minFinalAmount != null ? Math.min(base, Math.max(0, opts.minFinalAmount)) : 0;
+  const raw =
+    type === "percentage"
+      ? (base * Math.max(0, Number(value) || 0)) / 100
+      : Math.max(0, Number(value) || 0);
+  const unclampedFinal = round2(Math.max(0, base - raw));
+  const minimumApplied = minFinal > 0 && unclampedFinal < minFinal;
+  const final = minimumApplied ? round2(minFinal) : unclampedFinal;
+  const discount = round2(Math.max(0, base - final));
+  return { discount, final, minimumApplied };
+}
+
+/**
+ * Checks whether a promo's `applicable_plans` list allows the target plan slug.
+ * Empty arrays mean "all terms". Legacy rows scoped only to retired `pro`/`business`
+ * tiers remain compatible with `all_access_*` slugs until migrated in SQL.
+ */
+export function isPromoEligibleForPlan(
+  applicablePlans: string[] | null | undefined,
+  planSlug: string,
+): boolean {
+  const plans = Array.isArray(applicablePlans) ? applicablePlans.filter(Boolean) : [];
+  if (plans.length === 0) return true;
+  if (plans.includes(planSlug)) return true;
+  const isLegacyOnly =
+    plans.some((p) => p === "pro" || p === "business") &&
+    !plans.some((p) => p.startsWith("all_access_"));
+  return isLegacyOnly && planSlug.startsWith("all_access_");
 }
 
 /** Commission on net collected revenue. */

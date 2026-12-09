@@ -17,6 +17,7 @@ import { createAndCompletePosSale } from "@/lib/sales";
 import { enqueueOfflineSale, listOfflineSales, syncOfflineSalesQueue } from "@/lib/pos-queue";
 import { fetchAddonGroups, fetchAddonLinks } from "@/lib/addons";
 import { defaultsForType, DEFAULT_SETTINGS } from "@/lib/business-config";
+import { isAllAccessSlug, type AllAccessSlug } from "@/lib/billing";
 import { movementSign } from "@/lib/inventory";
 import type { AppRole } from "@/lib/permissions";
 import {
@@ -363,7 +364,7 @@ export type ShopState = {
   language: ShopLanguage;
   onboardingCompleted: boolean;
   tourCompleted: boolean;
-  planSlug: "free_trial" | "free" | "pro" | "business";
+  planSlug: "all_access_trial" | AllAccessSlug | "inactive";
   trialDaysLeft: number;
   trialEnded: boolean;
   printerName: string | null;
@@ -530,7 +531,7 @@ export const EMPTY_STATE: ShopState = {
   language: "en",
   onboardingCompleted: false,
   tourCompleted: false,
-  planSlug: "free",
+  planSlug: "inactive",
   trialDaysLeft: 0,
   trialEnded: false,
   printerName: null,
@@ -961,7 +962,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           currencyCode: code,
           onboardingCompleted: true,
           tourCompleted: true,
-          planSlug: "business",
+          planSlug: "all_access_trial",
+          trialDaysLeft: 14,
+          trialEnded: false,
           accountantEmail: shop.accountantEmail,
           categories: [
             { id: "preview-cat-1", name: "Coffee", color: "blue", count: 1 },
@@ -1827,7 +1830,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         transactionCount: Number(z.transaction_count ?? 0),
       }));
 
-      const planSlugRaw = String(subPlan?.slug ?? "free");
+      const planSlugRaw = String(subPlan?.slug ?? "");
       const trialEnds = sub?.trial_ends_at ? new Date(String(sub.trial_ends_at)) : null;
       const isTrialing = sub?.status === "trialing";
       const trialDaysLeft =
@@ -1835,6 +1838,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           ? Math.max(0, Math.ceil((trialEnds.getTime() - Date.now()) / 86400000))
           : 0;
       const trialEnded = isTrialing && !!trialEnds && trialEnds.getTime() <= Date.now();
+      const hasPaidStatus = sub?.status === "active" || sub?.status === "past_due";
 
       const savedTables = Array.isArray(extra.tables) ? (extra.tables as DiningTable[]) : [];
 
@@ -1921,11 +1925,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         language: (extra.language as ShopLanguage) || "en",
         onboardingCompleted: !!onboarding?.completed || memberList.length > 0,
         tourCompleted: extra.tour_completed !== false,
-        planSlug: isTrialing
-          ? "free_trial"
-          : planSlugRaw === "pro" || planSlugRaw === "business"
-            ? planSlugRaw
-            : "free",
+        planSlug:
+          isTrialing && !trialEnded
+            ? "all_access_trial"
+            : hasPaidStatus && isAllAccessSlug(planSlugRaw)
+              ? planSlugRaw
+              : hasPaidStatus
+                ? "all_access_1m"
+                : "inactive",
         trialDaysLeft,
         trialEnded,
         printerName: extra.printer_name ? String(extra.printer_name) : null,

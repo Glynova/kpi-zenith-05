@@ -10,6 +10,8 @@ import {
   computeCommission,
   computeDiscount,
   isCycleEligible,
+  isPromoEligibleForPlan,
+  MIN_SUBSCRIPTION_PAYABLE_PHP,
   round2,
   type CommissionDuration,
   type DiscountType,
@@ -82,6 +84,7 @@ export type PromoCheck =
       originalAmount: number;
       discountAmount: number;
       finalAmount: number;
+      minimumApplied: boolean;
     }
   | { ok: false; error: PromoValidationError };
 
@@ -111,7 +114,7 @@ export async function validatePromoCode(
     return { ok: false, error: "expired" };
 
   const plans: string[] = promo.applicable_plans ?? [];
-  if (plans.length && !plans.includes(opts.planSlug))
+  if (!isPromoEligibleForPlan(plans, opts.planSlug))
     return { ok: false, error: "plan_not_eligible" };
 
   if (promo.min_amount != null && Number(opts.amount) < Number(promo.min_amount))
@@ -119,7 +122,7 @@ export async function validatePromoCode(
 
   if (
     promo.max_redemptions != null &&
-    Number(promo.redemption_count) >= Number(promo.max_redemptions)
+    Number(promo.redemption_count ?? 0) >= Number(promo.max_redemptions)
   )
     return { ok: false, error: "limit_reached" };
 
@@ -133,10 +136,11 @@ export async function validatePromoCode(
       return { ok: false, error: "business_limit_reached" };
   }
 
-  const { discount, final } = computeDiscount(
+  const { discount, final, minimumApplied } = computeDiscount(
     Number(opts.amount),
     promo.discount_type as DiscountType,
     Number(promo.discount_value),
+    { minFinalAmount: MIN_SUBSCRIPTION_PAYABLE_PHP },
   );
   return {
     ok: true,
@@ -144,12 +148,14 @@ export async function validatePromoCode(
     originalAmount: round2(Number(opts.amount)),
     discountAmount: discount,
     finalAmount: final,
+    minimumApplied,
   };
 }
 
 /**
  * Persist the redemption plus a frozen snapshot of the applied discount, so
  * later edits to the promo code can never rewrite historical billing.
+ * Idempotent when `checkoutId` is provided so webhook replays never double-count.
  */
 export async function redeemPromoCode(
   admin: Admin,
@@ -159,17 +165,31 @@ export async function redeemPromoCode(
     subscriptionId: string | null;
     planId: string | null;
     userId: string | null;
+    checkoutId?: string | null;
     /**
      * True only when the payment provider actually charged the discounted
-     * amount. PayMongo recurring plans have fixed provider-side pricing, so
-     * this is false today and the discount is settled as a manual credit.
+     * amount. One-time PayMongo hosted checkouts & QR Ph intents apply the
+     * discount directly; fixed provider subscriptions record manual credit.
      */
     providerApplied?: boolean;
   },
 ) {
   const { promo, originalAmount, discountAmount, finalAmount } = args.check;
 
-  await admin.from("promo_code_redemptions").insert({
+  if (args.checkoutId) {
+    try {
+      const { data: existingRedemption } = await admin
+        .from("promo_code_redemptions")
+        .select("id")
+        .eq("checkout_id", args.checkoutId)
+        .maybeSingle();
+      if (existingRedemption) return { redeemed: false as const, duplicate: true as const };
+    } catch {
+      /* Older schemas without checkout_id column fall back cleanly below. */
+    }
+  }
+
+  const baseRedemption = {
     promo_code_id: promo.id,
     code: promo.code,
     business_id: args.businessId,
@@ -179,12 +199,40 @@ export async function redeemPromoCode(
     original_amount: originalAmount,
     discount_amount: discountAmount,
     final_amount: finalAmount,
-  });
+  };
 
-  await admin
+  let redemptionErr: any = null;
+  if (args.checkoutId) {
+    const res = await admin
+      .from("promo_code_redemptions")
+      .insert({ ...baseRedemption, checkout_id: args.checkoutId });
+    redemptionErr = res?.error ?? null;
+    // Fallback if database has not yet applied migration adding checkout_id.
+    const errMsg = String(redemptionErr?.message ?? "");
+    if (redemptionErr && (redemptionErr.code === "42703" || errMsg.includes("checkout_id"))) {
+      const retry = await admin.from("promo_code_redemptions").insert(baseRedemption);
+      redemptionErr = retry?.error ?? null;
+    }
+  } else {
+    const res = await admin.from("promo_code_redemptions").insert(baseRedemption);
+    redemptionErr = res?.error ?? null;
+  }
+
+  if (redemptionErr?.code === "23505") {
+    return { redeemed: false as const, duplicate: true as const };
+  }
+  if (redemptionErr) {
+    throw new Error(redemptionErr.message);
+  }
+
+  const { data: latestPromo } = await admin
     .from("promo_codes")
-    .update({ redemption_count: Number(promo.redemption_count ?? 0) + 1 })
-    .eq("id", promo.id);
+    .select("redemption_count")
+    .eq("id", promo.id)
+    .maybeSingle();
+  const nextCount = Number(latestPromo?.redemption_count ?? promo.redemption_count ?? 0) + 1;
+
+  await admin.from("promo_codes").update({ redemption_count: nextCount }).eq("id", promo.id);
 
   // Retire any previous discount for this business before recording the new one.
   await admin
@@ -204,6 +252,7 @@ export async function redeemPromoCode(
     original_amount: originalAmount,
     final_amount: finalAmount,
     duration: promo.duration,
+    active: true,
     provider_applied: args.providerApplied === true,
     fulfilment_status: args.providerApplied === true ? "provider_applied" : "manual_credit_pending",
   });
@@ -220,6 +269,96 @@ export async function redeemPromoCode(
       source: "promo_code",
     });
   }
+  return { redeemed: true as const, duplicate: false as const };
+}
+
+/**
+ * Redeem a promo frozen in `billing_checkouts.promo_snapshot` during verified
+ * payment settlement. Using the frozen snapshot prevents post-checkout window
+ * expiration or cap races from dropping redemptions after payment was collected.
+ */
+export async function redeemCheckoutPromoSnapshot(
+  admin: Admin,
+  args: {
+    checkoutId: string;
+    promoCode: string | null | undefined;
+    promoSnapshot?: Record<string, any> | null;
+    businessId: string;
+    subscriptionId: string | null;
+    planId: string | null;
+    planSlug: string;
+    fallbackAmount: number;
+    userId: string | null;
+    providerApplied: boolean;
+  },
+) {
+  const snapshot = args.promoSnapshot ?? null;
+  const code = (args.promoCode || (snapshot?.["code"] as string | undefined) || "")
+    .trim()
+    .toUpperCase();
+  if (!code) return { redeemed: false as const, duplicate: false as const };
+
+  const promoId = typeof snapshot?.["promoId"] === "string" ? snapshot["promoId"] : null;
+  let promo: any = null;
+  if (promoId) {
+    const { data } = await admin.from("promo_codes").select("*").eq("id", promoId).maybeSingle();
+    promo = data ?? null;
+  }
+  if (!promo) {
+    const { data } = await admin.from("promo_codes").select("*").ilike("code", code).maybeSingle();
+    promo = data ?? null;
+  }
+
+  if (promo) {
+    const snapOrig = Number(snapshot?.["originalAmount"]);
+    const snapDisc = Number(snapshot?.["discountAmount"]);
+    const snapFinal = Number(snapshot?.["finalAmount"]);
+    if (
+      Number.isFinite(snapOrig) &&
+      snapOrig >= 0 &&
+      Number.isFinite(snapDisc) &&
+      snapDisc >= 0 &&
+      Number.isFinite(snapFinal) &&
+      snapFinal >= 0
+    ) {
+      return redeemPromoCode(admin, {
+        check: {
+          ok: true,
+          promo,
+          originalAmount: round2(snapOrig),
+          discountAmount: round2(snapDisc),
+          finalAmount: round2(snapFinal),
+          minimumApplied: Boolean(snapshot?.["minimumApplied"]),
+        },
+        checkoutId: args.checkoutId,
+        businessId: args.businessId,
+        subscriptionId: args.subscriptionId,
+        planId: args.planId,
+        userId: args.userId,
+        providerApplied: args.providerApplied,
+      });
+    }
+  }
+
+  const check = await validatePromoCode(admin, {
+    code,
+    businessId: args.businessId,
+    planSlug: args.planSlug,
+    amount: Number.isFinite(Number(snapshot?.["originalAmount"]))
+      ? Number(snapshot?.["originalAmount"])
+      : Number(args.fallbackAmount),
+  });
+  if (!check.ok) return { redeemed: false as const, duplicate: false as const };
+
+  return redeemPromoCode(admin, {
+    check,
+    checkoutId: args.checkoutId,
+    businessId: args.businessId,
+    subscriptionId: args.subscriptionId,
+    planId: args.planId,
+    userId: args.userId,
+    providerApplied: args.providerApplied,
+  });
 }
 
 /* -------------------------------------------------------------- referrals */
@@ -350,6 +489,8 @@ export async function recordCommissionForPayment(
     .select("discount_amount, provider_applied")
     .eq("business_id", args.businessId)
     .eq("active", true)
+    .order("created_at", { ascending: false })
+    .limit(1)
     .maybeSingle();
   const discountAmount = discount?.provider_applied
     ? round2(Number(discount?.discount_amount ?? 0))
