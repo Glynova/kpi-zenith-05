@@ -156,8 +156,19 @@ export const adminSubscriptions = createServerFn({ method: "GET" })
         .order("created_at", { ascending: false })
         .limit(200),
     ]);
+    const { isAllAccessSlug } = await import("@/lib/billing");
+    let resolvedPlans = (plans ?? []) as any[];
+    if (!resolvedPlans.some((p: any) => p.status === "active" && isAllAccessSlug(p.slug))) {
+      const { ensureAllAccessPlansSeeded } = await import("@/lib/billing.server");
+      await ensureAllAccessPlansSeeded(admin);
+      const { data: reloadedPlans } = await admin
+        .from("subscription_plans")
+        .select("*")
+        .order("sort_order");
+      if (reloadedPlans) resolvedPlans = reloadedPlans;
+    }
     const bizMap = new Map<string, string>((businesses ?? []).map((b: any) => [b.id, b.name]));
-    const planMap = new Map<string, any>((plans ?? []).map((p: any) => [p.id, p]));
+    const planMap = new Map<string, any>(resolvedPlans.map((p: any) => [p.id, p]));
     return {
       subscriptions: (subs ?? []).map((s: any) => ({
         ...s,
@@ -166,7 +177,7 @@ export const adminSubscriptions = createServerFn({ method: "GET" })
         plan_price: Number(planMap.get(s.plan_id)?.price ?? 0),
         plan_currency: planMap.get(s.plan_id)?.currency ?? "USD",
       })),
-      plans: plans ?? [],
+      plans: resolvedPlans,
       payments: (payments ?? []).map((p: any) => ({
         ...p,
         business_name: bizMap.get(p.business_id) ?? "—",

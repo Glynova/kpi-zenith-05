@@ -149,11 +149,8 @@ export const previewPromoCode = createServerFn({ method: "POST" })
     }
 
     const admin = supabaseAdmin as any;
-    const { data: plan } = await admin
-      .from("subscription_plans")
-      .select("id, price, currency, slug")
-      .eq("slug", data.planSlug)
-      .maybeSingle();
+    const { resolveOrSeedAllAccessPlan } = await import("@/lib/billing.server");
+    const plan = await resolveOrSeedAllAccessPlan(admin, data.planSlug);
     const spec = termSpecForSlug(data.planSlug);
     if (!plan && !spec) throw new Error("Plan not found");
 

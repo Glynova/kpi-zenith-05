@@ -105,11 +105,8 @@ export async function startPlanQrPh(
     promoCode?: string | null;
   },
 ): Promise<PlanQrPh> {
-  const { data: plan } = await admin
-    .from("subscription_plans")
-    .select("id, name, slug, price, currency, billing_interval")
-    .eq("slug", input.planSlug)
-    .maybeSingle();
+  const { resolveOrSeedAllAccessPlan } = await import("@/lib/billing.server");
+  const plan = await resolveOrSeedAllAccessPlan(admin, input.planSlug);
   if (!plan) throw new Error("Plan not found");
 
   const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");

@@ -18,6 +18,36 @@ export const getPublicUsdToPhpRate = createServerFn({ method: "GET" }).handler(a
   return getUsdToPhpRateInfo();
 });
 
+/**
+ * Self-heals missing All-Access subscription plans in hosted DBs where the
+ * migration hasn't been pushed yet, returning seeded plans and entitlements.
+ */
+export const ensurePublicAllAccessPlans = createServerFn({ method: "POST" }).handler(async () => {
+  const { readServerEnv } = await import("@/lib/env");
+  if (!readServerEnv("SUPABASE_URL") || !readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+    return { seeded: false, plans: [] as any[], entitlements: [] as any[] };
+  }
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { ensureAllAccessPlansSeeded } = await import("@/lib/billing.server");
+    const admin = supabaseAdmin as any;
+    const plans = await ensureAllAccessPlansSeeded(admin);
+    const planIds = plans.map((p: any) => p?.id).filter(Boolean);
+    const { data: entitlements } =
+      planIds.length > 0
+        ? await admin.from("plan_entitlements").select("*").in("plan_id", planIds)
+        : { data: [] };
+    return {
+      seeded: plans.length > 0,
+      plans: plans as any[],
+      entitlements: (entitlements ?? []) as any[],
+    };
+  } catch (err) {
+    console.error("Failed to auto-seed All-Access catalog", err);
+    return { seeded: false, plans: [] as any[], entitlements: [] as any[] };
+  }
+});
+
 async function assertAdmin(supabase: any, userId: string, businessId: string) {
   const { data, error } = await supabase
     .from("user_businesses")
@@ -179,11 +209,8 @@ export const startSubscription = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const admin = supabaseAdmin as any;
 
-    const { data: plan } = await admin
-      .from("subscription_plans")
-      .select("*")
-      .eq("slug", data.planSlug)
-      .maybeSingle();
+    const { resolveOrSeedAllAccessPlan } = await import("@/lib/billing.server");
+    const plan = await resolveOrSeedAllAccessPlan(admin, data.planSlug);
     if (!plan) throw new Error("Plan not found");
 
     const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
@@ -514,10 +541,21 @@ export const platformBillingOverview = createServerFn({ method: "GET" })
         .order("created_at", { ascending: false })
         .limit(50),
     ]);
-    const { resolvePlanUsdAmount, termMonthsForPlan } = await import("@/lib/billing");
+    const { isAllAccessSlug, resolvePlanUsdAmount, termMonthsForPlan } =
+      await import("@/lib/billing");
+    let resolvedPlans = (plans ?? []) as any[];
+    if (!resolvedPlans.some((p: any) => p.status === "active" && isAllAccessSlug(p.slug))) {
+      const { ensureAllAccessPlansSeeded } = await import("@/lib/billing.server");
+      await ensureAllAccessPlansSeeded(admin);
+      const { data: reloadedPlans } = await admin
+        .from("subscription_plans")
+        .select("*")
+        .order("sort_order");
+      if (reloadedPlans) resolvedPlans = reloadedPlans;
+    }
     const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
     const fx = await getUsdToPhpRateInfo();
-    const planMap = new Map<string, any>((plans ?? []).map((p: any) => [p.id as string, p]));
+    const planMap = new Map<string, any>(resolvedPlans.map((p: any) => [p.id as string, p]));
     const mrr = (subs ?? [])
       .filter((s: any) => s.status === "active")
       .reduce((sum: number, s: any) => {
@@ -534,7 +572,7 @@ export const platformBillingOverview = createServerFn({ method: "GET" })
         plan_currency: planMap.get(s.plan_id)?.currency ?? "USD",
         business_name: s.businesses?.name ?? "—",
       })),
-      plans: plans ?? [],
+      plans: resolvedPlans,
       payments: payments ?? [],
       mrr: Math.round(mrr * 100) / 100,
     };

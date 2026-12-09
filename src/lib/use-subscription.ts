@@ -7,6 +7,7 @@ import {
   ALL_ACCESS_TRIAL_DAYS,
   buildPreviewAllAccessCatalog,
   DEFAULT_USD_TO_PHP_FALLBACK,
+  isAllAccessSlug,
   resolveAccess,
   type BillingSnapshot,
   type Entitlement,
@@ -16,7 +17,7 @@ import {
   type ResolvedAccess,
   type Subscription,
 } from "@/lib/billing";
-import { getPublicUsdToPhpRate } from "@/lib/billing.functions";
+import { ensurePublicAllAccessPlans, getPublicUsdToPhpRate } from "@/lib/billing.functions";
 
 const PREVIEW_CATALOG = buildPreviewAllAccessCatalog();
 
@@ -63,7 +64,18 @@ export function usePlanCatalog() {
       if (eErr && !(plans ?? []).length) throw eErr;
       const resolvedPlans = (plans ?? []) as Plan[];
       const resolvedEnts = (ents ?? []) as Entitlement[];
-      if (resolvedPlans.length === 0) {
+      if (resolvedPlans.length === 0 || !resolvedPlans.some((p) => isAllAccessSlug(p.slug))) {
+        try {
+          const healed = await ensurePublicAllAccessPlans();
+          if (healed.seeded && healed.plans.length > 0) {
+            return {
+              plans: healed.plans as Plan[],
+              entitlements: healed.entitlements as Entitlement[],
+            };
+          }
+        } catch {
+          // Fall back to canonical All-Access preview catalog if server healing fails.
+        }
         return PREVIEW_CATALOG;
       }
       return { plans: resolvedPlans, entitlements: resolvedEnts };

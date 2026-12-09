@@ -219,8 +219,125 @@ export type PlanSyncResult = {
   error?: string;
 };
 
+/**
+ * Idempotently upsert all 7 All-Access plan rows (plus their 24/24 features &
+ * unlimited limits in `plan_entitlements`, and mark retired legacy `free`/`pro`/
+ * `business` rows inactive) whenever any active All-Access slug is missing from
+ * `subscription_plans`.
+ */
+export async function ensureAllAccessPlansSeeded(admin: Admin): Promise<any[]> {
+  const { ALL_ACCESS_SLUGS, ALL_ACCESS_TERMS, FEATURE_KEYS, LIMIT_KEYS, isAllAccessSlug } =
+    await import("./billing");
+
+  const { data: existingAll, error: checkErr } = await admin
+    .from("subscription_plans")
+    .select("*")
+    .in("slug", [...ALL_ACCESS_SLUGS]);
+  if (checkErr) throw checkErr;
+
+  const bySlug = new Map<string, any>((existingAll ?? []).map((p: any) => [String(p.slug), p]));
+  const missingOrInactive = ALL_ACCESS_TERMS.filter((t) => {
+    const row = bySlug.get(t.slug);
+    return !row || row.status !== "active";
+  });
+
+  if (missingOrInactive.length > 0) {
+    // 1. Retire legacy tiers without breaking historical subscription FKs.
+    await admin
+      .from("subscription_plans")
+      .update({ status: "inactive" })
+      .in("slug", ["free", "pro", "business"])
+      .eq("status", "active");
+
+    // 2. Upsert all 7 canonical All-Access terms by unique slug.
+    const planRows = ALL_ACCESS_TERMS.map((t) => ({
+      name: t.name,
+      slug: t.slug,
+      description: t.description,
+      price: t.totalUsd,
+      currency: "USD",
+      billing_interval: t.billingInterval,
+      trial_days: t.trialDays,
+      sort_order: t.sortOrder,
+      status: "active",
+    }));
+
+    const { data: upserted, error: upsertErr } = await admin
+      .from("subscription_plans")
+      .upsert(planRows, { onConflict: "slug" })
+      .select("*");
+    if (upsertErr) throw upsertErr;
+
+    for (const p of (upserted ?? []) as any[]) {
+      if (isAllAccessSlug(p?.slug)) bySlug.set(p.slug, p);
+    }
+
+    // Re-read if the Supabase client/double did not return rows from upsert().select().
+    if (ALL_ACCESS_TERMS.some((t) => !bySlug.get(t.slug)?.id)) {
+      const { data: reloaded } = await admin
+        .from("subscription_plans")
+        .select("*")
+        .in("slug", [...ALL_ACCESS_SLUGS]);
+      for (const p of (reloaded ?? []) as any[]) {
+        if (isAllAccessSlug(p?.slug)) bySlug.set(p.slug, p);
+      }
+    }
+
+    // 3. Upsert full 24 features + 4 unlimited quotas for each All-Access plan.
+    const allKeys = [...FEATURE_KEYS, ...LIMIT_KEYS];
+    const entitlementRows: Array<{
+      plan_id: string;
+      feature_key: string;
+      enabled: boolean;
+      limit_value: number | null;
+    }> = [];
+    for (const p of bySlug.values()) {
+      if (!p?.id) continue;
+      for (const feature_key of allKeys) {
+        entitlementRows.push({
+          plan_id: p.id,
+          feature_key,
+          enabled: true,
+          limit_value: null,
+        });
+      }
+    }
+    if (entitlementRows.length > 0) {
+      const { error: entErr } = await admin
+        .from("plan_entitlements")
+        .upsert(entitlementRows, { onConflict: "plan_id,feature_key" });
+      if (entErr) {
+        console.error("Failed to upsert All-Access plan entitlements during auto-seed", entErr);
+      }
+    }
+  }
+
+  return ALL_ACCESS_TERMS.map((t) => bySlug.get(t.slug)).filter(Boolean);
+}
+
+/**
+ * Look up an active plan by slug, automatically seeding the All-Access catalog
+ * on the fly if `slug` is a valid `ALL_ACCESS_SLUGS` term and is missing from DB.
+ */
+export async function resolveOrSeedAllAccessPlan(admin: Admin, slug: string): Promise<any | null> {
+  const { data: direct, error } = await admin
+    .from("subscription_plans")
+    .select("*")
+    .eq("slug", slug)
+    .maybeSingle();
+  if (error) throw error;
+  if (direct && direct.status === "active") return direct;
+
+  const { isAllAccessSlug } = await import("./billing");
+  if (!isAllAccessSlug(slug)) return direct ?? null;
+
+  const seeded = await ensureAllAccessPlansSeeded(admin);
+  return seeded.find((p: any) => p?.slug === slug) ?? null;
+}
+
 /** Make sure every paid plan exists at PayMongo for the given mode. Never throws per plan. */
 export async function syncPlans(admin: Admin, mode: PayMongoMode): Promise<PlanSyncResult[]> {
+  await ensureAllAccessPlansSeeded(admin);
   const { data: plans, error } = await admin
     .from("subscription_plans")
     .select("*")
@@ -262,15 +379,6 @@ async function planByProviderId(admin: Admin, providerPlanId: string | null) {
     .from("subscription_plans")
     .select("*")
     .or(`paymongo_plan_id.eq.${providerPlanId},paymongo_test_plan_id.eq.${providerPlanId}`)
-    .maybeSingle();
-  return data ?? null;
-}
-
-async function planBySlug(admin: Admin, slug: string) {
-  const { data } = await admin
-    .from("subscription_plans")
-    .select("*")
-    .eq("slug", slug)
     .maybeSingle();
   return data ?? null;
 }
@@ -443,7 +551,7 @@ export async function createCheckout(
     };
   const mode = cfg.mode;
 
-  const plan = await planBySlug(admin, input.planSlug);
+  const plan = await resolveOrSeedAllAccessPlan(admin, input.planSlug);
   if (!plan || plan.status !== "active")
     return { ok: false, code: "plan_not_found", reason: "That plan is not available." };
   if (Number(plan.price) <= 0)
@@ -1552,7 +1660,7 @@ export async function changePlanForBusiness(
     .select("*")
     .eq("business_id", input.businessId)
     .maybeSingle();
-  const target = await planBySlug(admin, input.planSlug);
+  const target = await resolveOrSeedAllAccessPlan(admin, input.planSlug);
   if (!sub || !target)
     return { ok: false as const, code: "not_found", reason: "Subscription or plan not found." };
   if (Number(target.price) <= 0)
