@@ -280,7 +280,7 @@ export function buildBookReport(
         invoiceId: r.invoiceId,
         internalId: r.internalId,
         rawDocumentNumber: r.rawDocumentNumber,
-        currencyCode: "currencyCode" in r ? r.currencyCode : activePack.currencyCode,
+        currencyCode: "currencyCode" in r && typeof r.currencyCode === "string" ? r.currencyCode : activePack.currencyCode,
       })),
       totals,
     };

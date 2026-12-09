@@ -404,7 +404,7 @@ export function BooksOfAccountsPanel() {
   const rowOffset = pagination.start > 0 ? pagination.start - 1 : 0;
 
   async function handleExport(kind: "csv" | "json" | "print") {
-    if (!query.data || !state.businessId) return;
+    if (!query.data || !state.businessId || !report) return;
     if (kind === "csv") {
       downloadFile(
         `${report.key}-${new Date().toISOString().slice(0, 10)}.csv`,
