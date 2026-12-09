@@ -74,6 +74,8 @@ type Props = {
   hint?: string;
   subHint?: string;
   disabled?: boolean;
+  /** Optional filename prefix inside `{businessId}/`, e.g. `"logo"`. */
+  pathPrefix?: string;
 };
 
 const ACCEPTED = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
@@ -89,6 +91,7 @@ export function ImageUpload({
   hint = "Upload receipt or image",
   subHint,
   disabled = false,
+  pathPrefix,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -113,7 +116,8 @@ export function ImageUpload({
     setUploading(true);
     try {
       const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
-      const path = `${businessId}/${crypto.randomUUID()}.${ext}`;
+      const safePrefix = pathPrefix ? `${pathPrefix.replace(/[^a-zA-Z0-9_-]/g, "")}-` : "";
+      const path = `${businessId}/${safePrefix}${crypto.randomUUID()}.${ext}`;
       const { error } = await supabase.storage.from(BUCKET).upload(path, file, {
         cacheControl: "3600",
         upsert: false,
@@ -149,7 +153,7 @@ export function ImageUpload({
       <div>
         {input}
         {value ? (
-          <div className="flex items-center gap-3 rounded-xl border bg-card p-3 shadow-elevate-1">
+          <div className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-sm">
             <div className="size-14 shrink-0 overflow-hidden rounded-md border bg-muted">
               {src ? (
                 <img src={src} alt="Attachment" className="size-full object-cover" />

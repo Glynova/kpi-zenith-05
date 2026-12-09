@@ -139,7 +139,6 @@ export const ROUTE_FEATURE: Record<string, FeatureKey> = {
   "/variants": "advanced_inventory",
   "/stock-counts": "advanced_inventory",
   "/transfers": "multi_warehouse",
-  "/locations": "multi_warehouse",
 };
 
 export function routeFeature(pathname: string): FeatureKey | undefined {
@@ -303,7 +302,7 @@ export const PLAN_HIGHLIGHTS: Record<string, string[]> = {
   pro: [
     "Everything in Free",
     "Unlimited products",
-    "Advanced inventory & multiple warehouses",
+    "Advanced inventory",
     "Purchase orders & supplier engine",
     "BOM / recipe costing",
     "Invoices, cash flow, AR/AP",
@@ -313,7 +312,7 @@ export const PLAN_HIGHLIGHTS: Record<string, string[]> = {
   ],
   business: [
     "Everything in Pro",
-    "Multiple branches",
+    "Multiple businesses & stock transfers",
     "Advanced permissions",
     "Consolidated reporting",
     "API & integrations",

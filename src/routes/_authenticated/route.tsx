@@ -8,8 +8,6 @@ export const Route = createFileRoute("/_authenticated")({
   beforeLoad: async ({ location }) => {
     const { data, error } = await supabase.auth.getUser();
     if (error || !data.user) {
-      // Admin and partner portals have their own sign-in surfaces; keep the
-      // intended path so the user lands where they meant to go.
       if (location.pathname.startsWith("/admin")) {
         throw redirect({ to: "/admin/login", search: { redirect: location.href } });
       }

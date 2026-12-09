@@ -21,7 +21,7 @@ const CHAPTERS = [
     icon: LineChart,
     kicker: "03 — Performance",
     title: "KPIs recalculated as the day happens",
-    body: "Margin, turnover, growth and the composite health score update from live transactions — no exports, no spreadsheet lag.",
+    body: "Margin, turnover, and sales trends update from live transactions — no exports, no spreadsheet lag.",
   },
   {
     icon: ShieldCheck,

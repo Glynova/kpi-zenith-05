@@ -563,7 +563,7 @@ export function ResourcePage({
         }
       />
 
-      <div className="page-toolbar">
+      <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-0 flex-1 sm:max-w-sm">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <label htmlFor={`${table}-search`} className="sr-only">
@@ -592,7 +592,7 @@ export function ResourcePage({
       </div>
 
       {isLoading ? (
-        <div className="surface-panel space-y-3 p-4 shadow-elevate-1">
+        <div className="shop-card space-y-3 p-4">
           <Skeleton className="h-8 w-full" />
           {Array.from({ length: 6 }).map((_, i) => (
             <Skeleton key={i} className="h-10 w-full" />
@@ -601,7 +601,7 @@ export function ResourcePage({
       ) : isError ? (
         <div
           role="alert"
-          className="surface-panel flex flex-col items-start gap-3 border-destructive/40 p-6 sm:flex-row sm:items-center sm:justify-between"
+          className="shop-card flex flex-col items-start gap-3 border border-destructive/40 p-6 sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="min-w-0">
             <h3 className="font-display text-base font-semibold">
@@ -635,8 +635,8 @@ export function ResourcePage({
           }
         />
       ) : (
-        <div className="surface-panel shadow-elevate-1">
-          <div className="table-scroller">
+        <div className="shop-card overflow-hidden">
+          <div className="overflow-x-auto">
             <Table className="sticky-head">
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
@@ -741,7 +741,7 @@ export function ResourcePage({
                         onClick={() => setStep(i)}
                         className={`flex items-center gap-2 rounded-full border px-3 py-1 text-xs transition-colors ${
                           i === step
-                            ? "border-primary bg-primary text-primary-foreground shadow-elevate-1"
+                            ? "border-primary bg-primary text-primary-foreground shadow-xs"
                             : i < step
                               ? "border-border bg-secondary text-secondary-foreground"
                               : "border-dashed border-border text-muted-foreground"

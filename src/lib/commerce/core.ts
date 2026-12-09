@@ -12,9 +12,28 @@ import type {
 } from "./types";
 
 const ORDER_TRANSITIONS: Record<ExternalOrderStatus, readonly ExternalOrderStatus[]> = {
-  received: ["awaiting_mapping", "pending_payment", "cancelled", "payment_failed", "expired", "failed_reconciliation"],
-  awaiting_mapping: ["pending_payment", "cancelled", "payment_failed", "expired", "failed_reconciliation"],
-  pending_payment: ["payment_confirmed", "cancelled", "payment_failed", "expired", "failed_reconciliation"],
+  received: [
+    "awaiting_mapping",
+    "pending_payment",
+    "cancelled",
+    "payment_failed",
+    "expired",
+    "failed_reconciliation",
+  ],
+  awaiting_mapping: [
+    "pending_payment",
+    "cancelled",
+    "payment_failed",
+    "expired",
+    "failed_reconciliation",
+  ],
+  pending_payment: [
+    "payment_confirmed",
+    "cancelled",
+    "payment_failed",
+    "expired",
+    "failed_reconciliation",
+  ],
   payment_confirmed: ["processing", "failed_reconciliation"],
   processing: ["completed", "fulfilled", "refund_pending", "failed_reconciliation"],
   completed: ["fulfilled", "refund_pending", "partially_refunded", "refunded"],
@@ -22,10 +41,23 @@ const ORDER_TRANSITIONS: Record<ExternalOrderStatus, readonly ExternalOrderStatu
   cancelled: [],
   payment_failed: [],
   expired: [],
-  refund_pending: ["completed", "fulfilled", "partially_refunded", "refunded", "failed_reconciliation"],
+  refund_pending: [
+    "completed",
+    "fulfilled",
+    "partially_refunded",
+    "refunded",
+    "failed_reconciliation",
+  ],
   partially_refunded: ["refund_pending", "partially_refunded", "refunded"],
   refunded: [],
-  failed_reconciliation: ["awaiting_mapping", "pending_payment", "payment_confirmed", "cancelled", "payment_failed", "expired"],
+  failed_reconciliation: [
+    "awaiting_mapping",
+    "pending_payment",
+    "payment_confirmed",
+    "cancelled",
+    "payment_failed",
+    "expired",
+  ],
 };
 
 export function canTransitionExternalOrder(
@@ -47,12 +79,20 @@ export function syncJobKey(kind: SyncJobKind, connectionId: string, subject: str
 
 export type OrderResolution =
   | { status: "held_unmapped"; unmapped: string[] }
-  | { status: "ready"; lines: { productId: string; variantId: string | null; quantity: number; unitPrice: number }[] };
+  | {
+      status: "ready";
+      lines: { productId: string; variantId: string | null; quantity: number; unitPrice: number }[];
+    };
 
 /** Unmapped or paused listings hold the whole order; no sale and no stock change. */
-export function resolveOrderLines(order: ExternalOrder, mappings: ListingMapping[]): OrderResolution {
+export function resolveOrderLines(
+  order: ExternalOrder,
+  mappings: ListingMapping[],
+): OrderResolution {
   const byVariant = new Map(
-    mappings.filter((m) => m.connectionId === order.connectionId).map((m) => [m.externalVariantId, m]),
+    mappings
+      .filter((m) => m.connectionId === order.connectionId)
+      .map((m) => [m.externalVariantId, m]),
   );
   const unmapped: string[] = [];
   const lines = [];
@@ -63,20 +103,33 @@ export function resolveOrderLines(order: ExternalOrder, mappings: ListingMapping
       continue;
     }
     if (!(line.quantity > 0)) throw new Error("Order line quantity must be positive");
-    lines.push({ productId: m.productId, variantId: m.variantId, quantity: line.quantity, unitPrice: line.unitPrice });
+    lines.push({
+      productId: m.productId,
+      variantId: m.variantId,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+    });
   }
   if (unmapped.length || lines.length === 0) return { status: "held_unmapped", unmapped };
   return { status: "ready", lines };
 }
 
 /** Quantity published to a channel: balance − active reservations − buffer, capped, never negative. */
-export function publishableQty(balance: number, reserved: number, buffer: number, maxPublish: number | null): number {
+export function publishableQty(
+  balance: number,
+  reserved: number,
+  buffer: number,
+  maxPublish: number | null,
+): number {
   const q = Math.max(0, Math.floor(balance - reserved - buffer));
   return maxPublish == null ? q : Math.min(q, maxPublish);
 }
 
 /** A parent item cannot stand in for stock when it has active sellable variants. */
-export function listingTargetIsValid(hasActiveVariants: boolean, variantId: string | null): boolean {
+export function listingTargetIsValid(
+  hasActiveVariants: boolean,
+  variantId: string | null,
+): boolean {
   return !hasActiveVariants || Boolean(variantId?.trim());
 }
 
@@ -86,12 +139,14 @@ export function canReserveQty(
   buffer: number,
   requested: number,
 ): boolean {
-  return [onHand, activeReservations, buffer, requested].every(Number.isFinite)
-    && onHand >= 0
-    && activeReservations >= 0
-    && buffer >= 0
-    && requested > 0
-    && requested <= Math.max(onHand - activeReservations - buffer, 0);
+  return (
+    [onHand, activeReservations, buffer, requested].every(Number.isFinite) &&
+    onHand >= 0 &&
+    activeReservations >= 0 &&
+    buffer >= 0 &&
+    requested > 0 &&
+    requested <= Math.max(onHand - activeReservations - buffer, 0)
+  );
 }
 
 export function nextRetryDelaySeconds(attempts: number): number {
@@ -108,11 +163,13 @@ export function isWebhookIdentityValid(input: {
   const eventId = input.providerEventId.trim();
   const eventType = input.eventType.trim();
   const accountId = input.providerAccountId.trim();
-  return eventId.length > 0
-    && eventType.length > 0
-    && accountId.length > 0
-    && accountId === input.expectedProviderAccountId.trim()
-    && input.allowedEventTypes.includes(eventType);
+  return (
+    eventId.length > 0 &&
+    eventType.length > 0 &&
+    accountId.length > 0 &&
+    accountId === input.expectedProviderAccountId.trim() &&
+    input.allowedEventTypes.includes(eventType)
+  );
 }
 
 /** @deprecated Legacy number-based compatibility API; use ExchangeRateDecimal. */
@@ -151,16 +208,28 @@ function decimalParts(value: number): { integer: bigint; fraction: bigint; scale
     const exponent = Number(exponentText);
     const [whole, fraction = ""] = coefficient.split(".");
     const digits = `${whole}${fraction}`;
-    const decimalPosition = (whole.length + exponent);
+    const decimalPosition = whole.length + exponent;
     if (decimalPosition <= 0) {
-      return { integer: 0n, fraction: BigInt(`0${"0".repeat(-decimalPosition)}${digits}`), scale: 0 };
+      return {
+        integer: 0n,
+        fraction: BigInt(`0${"0".repeat(-decimalPosition)}${digits}`),
+        scale: 0,
+      };
     }
     const left = digits.slice(0, decimalPosition);
     const right = digits.slice(decimalPosition);
-    return { integer: BigInt(left || "0"), fraction: right ? BigInt(right) : 0n, scale: right.length };
+    return {
+      integer: BigInt(left || "0"),
+      fraction: right ? BigInt(right) : 0n,
+      scale: right.length,
+    };
   }
   const [whole, fraction = ""] = text.split(".");
-  return { integer: BigInt(whole), fraction: fraction ? BigInt(fraction) : 0n, scale: fraction.length };
+  return {
+    integer: BigInt(whole),
+    fraction: fraction ? BigInt(fraction) : 0n,
+    scale: fraction.length,
+  };
 }
 
 function decimalNumberToMinor(value: number, currency: string): bigint {
@@ -168,7 +237,7 @@ function decimalNumberToMinor(value: number, currency: string): bigint {
   const { integer, fraction, scale } = decimalParts(value);
   const sign = integer < 0n ? -1n : 1n;
   const absoluteInteger = integer < 0n ? -integer : integer;
-  const sourceUnits = absoluteInteger * (10n ** BigInt(scale)) + fraction;
+  const sourceUnits = absoluteInteger * 10n ** BigInt(scale) + fraction;
   const targetScale = 10n ** BigInt(minorUnits);
   const sourceScale = 10n ** BigInt(scale);
   const numerator = sourceUnits * targetScale;
@@ -185,17 +254,17 @@ function legacyDecimalMultiplyAndQuantize(amount: number, rate: number, currency
   const rateNegative = rateParts.integer < 0n;
   const amountInteger = amountNegative ? -amountParts.integer : amountParts.integer;
   const rateInteger = rateNegative ? -rateParts.integer : rateParts.integer;
-  const amountUnits = amountInteger * (10n ** BigInt(amountParts.scale)) + amountParts.fraction;
-  const rateUnits = rateInteger * (10n ** BigInt(rateParts.scale)) + rateParts.fraction;
+  const amountUnits = amountInteger * 10n ** BigInt(amountParts.scale) + amountParts.fraction;
+  const rateUnits = rateInteger * 10n ** BigInt(rateParts.scale) + rateParts.fraction;
   const product = amountUnits * rateUnits;
-  const sourceScale = (10n ** BigInt(amountParts.scale)) * (10n ** BigInt(rateParts.scale));
+  const sourceScale = 10n ** BigInt(amountParts.scale) * 10n ** BigInt(rateParts.scale);
   const minorUnits = minorUnitsForCurrency(currency);
-  const scaled = product * (10n ** BigInt(minorUnits));
+  const scaled = product * 10n ** BigInt(minorUnits);
   const quotient = scaled / sourceScale;
   const remainder = scaled % sourceScale;
   const rounded = remainder * 2n >= sourceScale ? quotient + 1n : quotient;
-  const signed = (amountNegative !== rateNegative) ? -rounded : rounded;
-  return Number(signed) / (10 ** minorUnits);
+  const signed = amountNegative !== rateNegative ? -rounded : rounded;
+  return Number(signed) / 10 ** minorUnits;
 }
 
 /** @deprecated Number-based compatibility helper; use the strict decimal API for commerce. */
@@ -218,19 +287,24 @@ export function convertExternalMonetarySnapshot(
   if (!(exchangeRate.rate > 0) || !Number.isFinite(exchangeRate.rate)) {
     throw new Error("Exchange rate must be positive and finite");
   }
-  const amounts = [provider.subtotal, provider.discount, provider.shipping, provider.tax, provider.total];
+  const amounts = [
+    provider.subtotal,
+    provider.discount,
+    provider.shipping,
+    provider.tax,
+    provider.total,
+  ];
   if (amounts.some((amount) => !Number.isFinite(amount) || amount < 0)) {
     throw new Error("Provider monetary amounts must be non-negative and finite");
   }
-  if (provider.currency.trim().toUpperCase() === baseCurrency.trim().toUpperCase()
-      && exchangeRate.rate !== 1) {
+  if (
+    provider.currency.trim().toUpperCase() === baseCurrency.trim().toUpperCase() &&
+    exchangeRate.rate !== 1
+  ) {
     throw new Error("A same-currency transaction must use exchange rate 1");
   }
-  const convert = (amount: number) => legacyDecimalMultiplyAndQuantize(
-    amount,
-    exchangeRate.rate,
-    baseCurrency,
-  );
+  const convert = (amount: number) =>
+    legacyDecimalMultiplyAndQuantize(amount, exchangeRate.rate, baseCurrency);
   const sourceDiscount = calculateSourceCurrencyDiscount({
     subtotal: provider.subtotal,
     discount: provider.discount,
@@ -253,11 +327,17 @@ export function reconcileExternalTotals(
   erp: AccountingMonetarySnapshot,
   tolerance = 0.01,
 ): boolean {
-  if (!Number.isFinite(tolerance) || tolerance < 0) throw new Error("Reconciliation tolerance is invalid");
+  if (!Number.isFinite(tolerance) || tolerance < 0)
+    throw new Error("Reconciliation tolerance is invalid");
   if (provider.currency.toUpperCase() !== erp.currency.toUpperCase()) return false;
   const toleranceMinor = decimalNumberToMinor(tolerance, provider.currency);
-  const fields: (keyof Omit<AccountingMonetarySnapshot, "currency">)[] =
-    ["subtotal", "discount", "shipping", "tax", "total"];
+  const fields: (keyof Omit<AccountingMonetarySnapshot, "currency">)[] = [
+    "subtotal",
+    "discount",
+    "shipping",
+    "tax",
+    "total",
+  ];
   return fields.every((field) => {
     const providerMinor = decimalNumberToMinor(provider[field], provider.currency);
     const erpMinor = decimalNumberToMinor(erp[field], erp.currency);
@@ -315,7 +395,9 @@ function maxMinorUnits(currency: string): bigint {
 function assertSupportedMinorUnits(value: bigint, currency: string): bigint {
   if (value < 0n) throw new Error("Monetary amount must be non-negative");
   if (value > maxMinorUnits(currency)) {
-    throw new Error(`Monetary amount exceeds the supported ${STRICT_MONEY_MAX_INTEGER_DIGITS}-integer-digit limit`);
+    throw new Error(
+      `Monetary amount exceeds the supported ${STRICT_MONEY_MAX_INTEGER_DIGITS}-integer-digit limit`,
+    );
   }
   return value;
 }
@@ -326,7 +408,11 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-function assertExactKeys(value: Record<string, unknown>, keys: readonly string[], label: string): void {
+function assertExactKeys(
+  value: Record<string, unknown>,
+  keys: readonly string[],
+  label: string,
+): void {
   const actual = Object.keys(value).sort();
   const expected = [...keys].sort();
   if (actual.length !== expected.length || actual.some((key, index) => key !== expected[index])) {
@@ -369,8 +455,8 @@ function decimalStringToMinorUnits(decimal: string, currency: string): bigint {
   );
   const fractionText = decimal.split(".")[1] ?? "";
   const paddedFraction = fractionText.padEnd(scale, "0");
-  const minor = parsed.whole * (10n ** BigInt(scale))
-    + (paddedFraction ? BigInt(paddedFraction) : 0n);
+  const minor =
+    parsed.whole * 10n ** BigInt(scale) + (paddedFraction ? BigInt(paddedFraction) : 0n);
   return assertSupportedMinorUnits(minor, normalizedCurrency);
 }
 
@@ -390,9 +476,11 @@ function minorUnitsToDecimalString(minorUnits: bigint, currency: string): string
 }
 
 export function minorUnitStringToDecimalString(minorUnits: string, currency: string): string {
-  if (typeof minorUnits !== "string"
-      || !/^(0|[1-9]\d*)$/.test(minorUnits)
-      || minorUnits.length > STRICT_MONEY_MAX_INTEGER_DIGITS + 3) {
+  if (
+    typeof minorUnits !== "string" ||
+    !/^(0|[1-9]\d*)$/.test(minorUnits) ||
+    minorUnits.length > STRICT_MONEY_MAX_INTEGER_DIGITS + 3
+  ) {
     throw new Error("Minor-unit value must be a bounded non-negative integer string");
   }
   const normalizedCurrency = assertStrictCurrency(currency);
@@ -402,7 +490,10 @@ export function minorUnitStringToDecimalString(minorUnits: string, currency: str
 export function createDecimalMoney(decimal: string, currency: string): DecimalMoney {
   const normalizedCurrency = assertStrictCurrency(currency);
   const minor = decimalStringToMinorUnits(decimal, normalizedCurrency);
-  return { currency: normalizedCurrency, decimal: minorUnitsToDecimalString(minor, normalizedCurrency) };
+  return {
+    currency: normalizedCurrency,
+    decimal: minorUnitsToDecimalString(minor, normalizedCurrency),
+  };
 }
 
 export function createMinorUnitMoney(decimal: string, currency: string): MinorUnitMoney {
@@ -414,9 +505,11 @@ export function createMinorUnitMoney(decimal: string, currency: string): MinorUn
 function readDecimalMoney(value: unknown): { currency: string; decimal: string } {
   if (!isPlainRecord(value)) throw new Error("Decimal money has an unsupported payload shape");
   assertExactKeys(value, ["currency", "decimal"], "Decimal money");
-  if (typeof value.currency !== "string") throw new Error("Decimal money currency must be a string");
+  if (typeof value.currency !== "string")
+    throw new Error("Decimal money currency must be a string");
   const currency = assertStrictCurrency(value.currency);
-  if (typeof value.decimal !== "string") throw new Error("Decimal money value must be a decimal string");
+  if (typeof value.decimal !== "string")
+    throw new Error("Decimal money value must be a decimal string");
   return { currency, decimal: value.decimal };
 }
 
@@ -432,8 +525,10 @@ export function parseMinorUnitMoney(value: unknown): MinorUnitMoney {
     throw new Error("Minor-unit money currency and value must be strings");
   }
   const currency = assertStrictCurrency(value.currency);
-  if (!/^(0|[1-9]\d*)$/.test(value.minorUnits)
-      || value.minorUnits.length > STRICT_MONEY_MAX_INTEGER_DIGITS + 3) {
+  if (
+    !/^(0|[1-9]\d*)$/.test(value.minorUnits) ||
+    value.minorUnits.length > STRICT_MONEY_MAX_INTEGER_DIGITS + 3
+  ) {
     throw new Error("Minor-unit value must be a bounded non-negative integer string");
   }
   const minorUnits = assertSupportedMinorUnits(BigInt(value.minorUnits), currency);
@@ -450,7 +545,8 @@ function parsePercentage(value: unknown): { units: bigint; scale: bigint } {
 }
 
 export function parseExternalDecimalSnapshot(value: unknown): ExternalDecimalSnapshot {
-  if (!isPlainRecord(value)) throw new Error("External financial snapshot has an unsupported payload shape");
+  if (!isPlainRecord(value))
+    throw new Error("External financial snapshot has an unsupported payload shape");
   assertExactKeys(
     value,
     ["currency", "subtotal", "discount", "discountType", "shipping", "tax", "total"],
@@ -463,7 +559,8 @@ export function parseExternalDecimalSnapshot(value: unknown): ExternalDecimalSna
   }
   const parseAmount = (field: string): DecimalMoney => {
     const money = parseDecimalMoney(value[field]);
-    if (money.currency !== currency) throw new Error("Snapshot monetary values must use the provider currency");
+    if (money.currency !== currency)
+      throw new Error("Snapshot monetary values must use the provider currency");
     return money;
   };
   const discountInput = readDecimalMoney(value.discount);
@@ -496,9 +593,13 @@ export function convertExternalDecimalSnapshot(
   const provider = parseExternalDecimalSnapshot(input);
   const providerCurrency = provider.currency;
   const accountingCurrency = assertStrictCurrency(baseCurrency);
-  if (!exchangeRate || typeof exchangeRate.source !== "string"
-      || typeof exchangeRate.observedAt !== "string"
-      || !exchangeRate.source.trim() || !exchangeRate.observedAt.trim()) {
+  if (
+    !exchangeRate ||
+    typeof exchangeRate.source !== "string" ||
+    typeof exchangeRate.observedAt !== "string" ||
+    !exchangeRate.source.trim() ||
+    !exchangeRate.observedAt.trim()
+  ) {
     throw new Error("Exchange-rate source and observation time are required");
   }
   const rate = parseUnsignedDecimal(
@@ -564,15 +665,19 @@ export function reconcileMinorUnitSnapshots(
   const erpCurrency = assertStrictCurrency(erp.currency);
   if (providerCurrency !== erpCurrency) return false;
   const currency = providerCurrency;
-  const toleranceMoney = tolerance === undefined
-    ? { currency, minorUnits: "1" }
-    : parseMinorUnitMoney(tolerance);
+  const toleranceMoney =
+    tolerance === undefined ? { currency, minorUnits: "1" } : parseMinorUnitMoney(tolerance);
   if (toleranceMoney.currency !== currency) {
     throw new Error("Reconciliation tolerance currency must match the snapshots");
   }
   const toleranceMinor = BigInt(toleranceMoney.minorUnits);
-  const fields: (keyof Omit<AccountingMinorUnitSnapshot, "currency">)[] =
-    ["subtotal", "discount", "shipping", "tax", "total"];
+  const fields: (keyof Omit<AccountingMinorUnitSnapshot, "currency">)[] = [
+    "subtotal",
+    "discount",
+    "shipping",
+    "tax",
+    "total",
+  ];
   return fields.every((field) => {
     const providerMoney = parseMinorUnitMoney(provider[field]);
     const erpMoney = parseMinorUnitMoney(erp[field]);
@@ -600,18 +705,15 @@ export function calculateSourceCurrencyDiscount(input: {
     if (input.discount > 100) throw new Error("Percentage discount cannot exceed 100");
     const percentage = decimalParts(input.discount);
     const percentageUnits =
-      percentage.integer * (10n ** BigInt(percentage.scale))
-      + percentage.fraction;
+      percentage.integer * 10n ** BigInt(percentage.scale) + percentage.fraction;
     const percentScale = 10n ** BigInt(percentage.scale);
     const subtotalMinor = decimalNumberToMinor(input.subtotal, currency);
     const numerator = subtotalMinor * percentageUnits;
     const denominator = 100n * percentScale;
     const discountMinor = numerator / denominator;
     const remainder = numerator % denominator;
-    const rounded = remainder * 2n >= denominator
-      ? discountMinor + 1n
-      : discountMinor;
-    return Number(rounded) / (10 ** minorUnitsForCurrency(currency));
+    const rounded = remainder * 2n >= denominator ? discountMinor + 1n : discountMinor;
+    return Number(rounded) / 10 ** minorUnitsForCurrency(currency);
   }
   const fixed = quantizeCurrencyAmount(input.discount, currency);
   const subtotal = quantizeCurrencyAmount(input.subtotal, currency);
@@ -636,14 +738,15 @@ export function isWebhookVerificationFresh(
   return ageSeconds >= -clockSkewSeconds && ageSeconds <= maxAgeSeconds + clockSkewSeconds;
 }
 
-export const COMMERCE_HANDLER_EVENT_TYPES: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  ingest_order: ["order.created", "orders/create"],
-  confirm_payment: ["payment.confirmed", "order.paid", "payment.succeeded"],
-  confirm_cod: ["cod.collection_confirmed"],
-  update_fulfillment: ["fulfillment.updated", "order.fulfilled"],
-  cancel_order: ["order.cancelled", "payment.cancelled", "order.expired"],
-  record_refund: ["refund.posted", "refund.completed", "payment.refunded"],
-});
+export const COMMERCE_HANDLER_EVENT_TYPES: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({
+    ingest_order: ["order.created", "orders/create"],
+    confirm_payment: ["payment.confirmed", "order.paid", "payment.succeeded"],
+    confirm_cod: ["cod.collection_confirmed"],
+    update_fulfillment: ["fulfillment.updated", "order.fulfilled"],
+    cancel_order: ["order.cancelled", "payment.cancelled", "order.expired"],
+    record_refund: ["refund.posted", "refund.completed", "payment.refunded"],
+  });
 
 export function isCommerceEventAllowed(handler: string, topic: string): boolean {
   const normalized = topic.trim().toLowerCase();
@@ -689,13 +792,14 @@ export function validateExactReservationSet(
     else {
       const reservation = matches[0];
       if (
-        reservation.businessId !== line.businessId
-        || reservation.orderId !== line.orderId
-        || reservation.productId !== line.productId
-        || reservation.variantId !== line.variantId
-        || reservation.warehouseId !== line.warehouseId
-        || reservation.quantity !== line.quantity
-      ) mismatched.push(line.lineId);
+        reservation.businessId !== line.businessId ||
+        reservation.orderId !== line.orderId ||
+        reservation.productId !== line.productId ||
+        reservation.variantId !== line.variantId ||
+        reservation.warehouseId !== line.warehouseId ||
+        reservation.quantity !== line.quantity
+      )
+        mismatched.push(line.lineId);
     }
   }
   const expectedIds = new Set(expected.map((line) => line.lineId));

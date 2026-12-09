@@ -149,3 +149,126 @@ export const checkQrPhPayment = createServerFn({ method: "POST" })
     }
     return { status: row.status };
   });
+
+export type PosQrPhResult =
+  | {
+      configured: false;
+      mode: "test" | "live";
+    }
+  | {
+      configured: true;
+      mode: "test" | "live";
+      qr_image: string;
+      payment_intent_id: string;
+      expires_at: string;
+      amount_centavos: number;
+      status: string;
+    };
+
+/** Check PayMongo readiness and create a real QR Ph payment intent for a POS counter total. */
+export const createPosQrPhPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().uuid(),
+        amountPhp: z.number().positive(),
+        description: z.string().max(160).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<PosQrPhResult> => {
+    const supabase = context.supabase as any;
+    const { data: canWrite, error: permErr } = await supabase.rpc("can_write_business", {
+      _business_id: data.businessId,
+    });
+    if (permErr) throw new Error(permErr.message);
+    if (!canWrite) throw new Error("You don't have permission to collect payments");
+
+    const { readConfig } = await import("@/lib/paymongo.server");
+    const cfg = readConfig();
+    if (!cfg.configured || !cfg.secretKey) {
+      return { configured: false, mode: cfg.mode };
+    }
+
+    const amount = Math.round(data.amountPhp * 100);
+    if (amount < 100) {
+      throw new Error("QR Ph requires at least ₱1.00");
+    }
+
+    const pi = await pm("/payment_intents", cfg.secretKey, cfg.apiBase, {
+      data: {
+        attributes: {
+          amount,
+          currency: "PHP",
+          payment_method_allowed: ["qrph"],
+          description: data.description?.trim() || "Daraven POS sale",
+          metadata: { business_id: data.businessId, source: "daraven_pos_qrph" },
+        },
+      },
+    });
+    const method = await pm("/payment_methods", cfg.secretKey, cfg.apiBase, {
+      data: { attributes: { type: "qrph" } },
+    });
+    const att = await pm(`/payment_intents/${pi.data.id}/attach`, cfg.secretKey, cfg.apiBase, {
+      data: {
+        attributes: { payment_method: method.data.id, client_key: pi.data.attributes.client_key },
+      },
+    });
+    const qr: string | undefined = att?.data?.attributes?.next_action?.code?.image_url;
+    if (!qr) throw new Error("PayMongo did not return a QR code");
+
+    return {
+      configured: true,
+      mode: cfg.mode,
+      qr_image: qr,
+      payment_intent_id: pi.data.id as string,
+      expires_at: new Date(Date.now() + QR_TTL_MS).toISOString(),
+      amount_centavos: amount,
+      status: String(att?.data?.attributes?.status ?? "awaiting_next_action"),
+    };
+  });
+
+/** Poll PayMongo for whether a POS QR Ph payment intent has succeeded. */
+export const checkPosQrPhPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().uuid(),
+        paymentIntentId: z.string().min(3),
+      })
+      .parse(d),
+  )
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<{ status: string; paid: boolean; paymentId: string | null }> => {
+      const supabase = context.supabase as any;
+      const { data: canWrite, error: permErr } = await supabase.rpc("can_write_business", {
+        _business_id: data.businessId,
+      });
+      if (permErr) throw new Error(permErr.message);
+      if (!canWrite) throw new Error("Forbidden");
+
+      const { readConfig } = await import("@/lib/paymongo.server");
+      const cfg = readConfig();
+      if (!cfg.configured || !cfg.secretKey) {
+        return { status: "unconfigured", paid: false, paymentId: null };
+      }
+
+      const pi = await pm(`/payment_intents/${data.paymentIntentId}`, cfg.secretKey, cfg.apiBase);
+      const attrs = pi?.data?.attributes ?? {};
+      if (attrs?.metadata?.business_id && attrs.metadata.business_id !== data.businessId) {
+        throw new Error("Payment intent does not belong to this shop");
+      }
+      const status = String(attrs.status ?? "pending");
+      const payment = (attrs.payments ?? [])[0];
+      return {
+        status,
+        paid: status === "succeeded",
+        paymentId: (payment?.id as string) ?? null,
+      };
+    },
+  );

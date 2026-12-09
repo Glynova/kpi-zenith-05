@@ -1,78 +1,52 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { createFileRoute, useNavigate, useParams } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
-import { Loader2, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 
+import { BackHeader, PrimaryButton, StatusPill } from "@/components/shop-ui";
 import { recordReferralClick } from "@/lib/affiliate.functions";
 import { storeReferralCode } from "@/lib/referral-storage";
-import { BrandLogo } from "@/components/brand-logo";
 
 export const Route = createFileRoute("/r/$code")({
-  head: () => ({
-    meta: [
-      { title: "You've been invited to Daraven ERP" },
-      {
-        name: "description",
-        content:
-          "Start your 14-day Daraven ERP Pro trial through a partner invitation — inventory, sales, finance and payroll in one workspace.",
-      },
-      { property: "og:title", content: "You've been invited to Daraven ERP" },
-      {
-        property: "og:description",
-        content: "Claim your partner invitation and start a 14-day Pro trial.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
-  component: ReferralLanding,
+  component: ReferralLandingPage,
 });
 
-function ReferralLanding() {
+function ReferralLandingPage() {
   const { code } = useParams({ from: "/r/$code" });
   const navigate = useNavigate();
-  const track = useServerFn(recordReferralClick);
-  const [partner, setPartner] = useState<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
     storeReferralCode(code);
-    void track({
+    void recordReferralClick({
       data: {
         code,
         landingPath: window.location.pathname,
         referrer: document.referrer || undefined,
       },
-    })
-      .then((res) => {
-        if (!cancelled && res.valid) setPartner(res.partnerName);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        window.setTimeout(() => {
-          if (!cancelled) void navigate({ to: "/auth", replace: true });
-        }, 1200);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [code, navigate, track]);
+    }).catch(() => {});
+  }, [code]);
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-6 px-6 text-center">
-      <BrandLogo />
-      <div className="flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-4 py-1.5 text-sm text-primary">
-        <Sparkles className="size-4" />
-        {partner ? `Invited by ${partner}` : "Checking your invitation…"}
+    <div className="min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
+      <div className="mx-auto w-full max-w-[460px] space-y-5">
+        <BackHeader title="Partner invite" backTo="/" />
+
+        <div className="shop-navy-card p-6 text-center sm:p-7">
+          <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-[#E3B055] text-[#08122F]">
+            <Sparkles className="size-7" />
+          </div>
+          <h2 className="shop-title-fluid mt-4 font-display font-bold text-white">
+            Start your shop with a friend&apos;s link
+          </h2>
+          <p className="shop-body-fluid mt-2 text-white/75">
+            Try Daraven free for 14 days — track sales, stock, cash & receipts from your phone.
+          </p>
+          <div className="mt-4">
+            <StatusPill tone="amber">Code: {code.toUpperCase()}</StatusPill>
+          </div>
+        </div>
+
+        <PrimaryButton onClick={() => navigate({ to: "/auth" })}>Continue to sign up</PrimaryButton>
       </div>
-      <h1 className="max-w-md font-display text-2xl font-semibold">
-        Setting up your Daraven ERP invitation
-      </h1>
-      <p className="max-w-sm text-sm text-muted-foreground">
-        We&apos;re taking you to sign up. Your invitation code <strong>{code}</strong> stays
-        attached to the workspace you create.
-      </p>
-      <Loader2 className="size-5 animate-spin text-muted-foreground" />
-    </main>
+    </div>
   );
 }

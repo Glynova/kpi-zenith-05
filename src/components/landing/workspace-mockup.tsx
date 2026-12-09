@@ -173,7 +173,7 @@ export function WorkspaceMockup() {
             <div className="min-w-0 space-y-3">
               <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
                 <p className="text-[10px] uppercase tracking-[0.18em] text-white/45">
-                  Inventory health
+                  Stock levels
                 </p>
                 <div className="mt-3 space-y-2.5">
                   {[
@@ -225,10 +225,10 @@ export function WorkspaceMockup() {
           className="absolute -left-3 bottom-10 hidden w-40 rounded-2xl border border-white/12 bg-[oklch(0.19_0.04_264)]/95 p-3 shadow-[0_30px_60px_-30px_oklch(0_0_0/0.9)] sm:block"
           style={{ transform: "translateZ(70px)" }}
         >
-          <p className="text-[10px] uppercase tracking-[0.16em] text-white/45">Health score</p>
-          <p className="mt-1 font-display text-2xl font-semibold text-white">86</p>
+          <p className="text-[10px] uppercase tracking-[0.16em] text-white/45">Net profit</p>
+          <p className="mt-1 font-display text-2xl font-semibold text-white">₱12,480</p>
           <p className="flex items-center gap-1 text-[10px] text-emerald-300">
-            <ArrowUpRight className="size-3" /> Strong performance
+            <ArrowUpRight className="size-3" /> +8.2% vs yesterday
           </p>
         </div>
         <div

@@ -1,172 +1,893 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import {
+  Printer,
+  User,
+  Lock,
+  Languages,
+  Download,
+  FileText,
+  LogOut,
+  Check,
+  Bluetooth,
+  Usb,
+  Sun,
+  Moon,
+  Type,
+  HelpCircle,
+  RefreshCw,
+  Scale,
+} from "lucide-react";
 import { toast } from "sonner";
 
-import { db } from "@/lib/db";
-import { useBusiness } from "@/lib/business-context";
 import { ImageUpload } from "@/components/image-upload";
-import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { titleCase } from "@/lib/format";
+import { TaxSettingsPanel } from "@/components/tax/tax-settings-panel";
+import {
+  connectBluetoothThermalPrinter,
+  connectUsbThermalPrinter,
+  disconnectThermalPrinterSession,
+  printThermalReceipt,
+} from "@/lib/thermal-printer";
+import {
+  ActionBar,
+  BackHeader,
+  GroupCard,
+  IconTile,
+  ListRow,
+  PageStage,
+  PermissionPromptModal,
+  PrimaryButton,
+  ShopBannerToast,
+  ShopLoadingState,
+  ShopLogoBadge,
+  StatusPill,
+} from "@/components/shop-ui";
+import { supabase } from "@/integrations/supabase/client";
+import { db } from "@/lib/db";
+import { useShopStore, type ShopLanguage } from "@/lib/shop-store";
 import { useTheme } from "@/lib/theme";
-import { Switch } from "@/components/ui/switch";
-import { TeamAccess } from "@/components/team-access";
-import { InventorySettings } from "@/components/inventory-settings";
-import { ComplianceSettings } from "@/components/compliance-settings";
-import { ReceiptSettings } from "@/components/receipt-settings";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/settings")({
-  head: () => ({
-    meta: [
-      { title: "Settings — Daraven ERP" },
-      {
-        name: "description",
-        content: "Customize business branding, currency, tax and appearance.",
-      },
-      { property: "og:title", content: "Settings — Daraven ERP" },
-      {
-        property: "og:description",
-        content: "Customize business branding, currency, tax and appearance.",
-      },
-    ],
+  validateSearch: (search: Record<string, unknown>): { tab?: string } => ({
+    tab: typeof search.tab === "string" ? search.tab : undefined,
   }),
   component: SettingsPage,
 });
 
+type SettingsSubView =
+  "menu" | "shop" | "tax" | "printer" | "account" | "password" | "language" | "backup";
+
 function SettingsPage() {
-  const { business, businessId, isAdmin, memberships, role, refresh } = useBusiness();
-  const { theme, toggle } = useTheme();
-  const [form, setForm] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState(false);
+  const navigate = useNavigate();
+  const { tab } = Route.useSearch();
+  const { state, loading, saveShopSettings, syncBusinessLogo, signOut, refresh } = useShopStore();
+  const { theme, toggle: toggleTheme } = useTheme();
+  const [sub, setSub] = useState<SettingsSubView>(tab === "tax" ? "tax" : "menu");
+  const [savedBanner, setSavedBanner] = useState(false);
+  const [btPrompt, setBtPrompt] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [syncingLogo, setSyncingLogo] = useState(false);
 
-  const value = (key: string) => form[key] ?? String(business?.[key] ?? "");
+  // Shop & Receipt form (Y9)
+  const [shopName, setShopName] = useState<string | null>(null);
+  const [address, setAddress] = useState<string | null>(null);
+  const [tin, setTin] = useState<string | null>(null);
+  const [footer, setFooter] = useState<string | null>(null);
+  const [logoUrlDraft, setLogoUrlDraft] = useState<string | null | undefined>(undefined);
 
-  async function save() {
-    if (!isAdmin) return toast.error("Only owners and admins can change settings");
-    setSaving(true);
-    const { error } = await db
-      .from("businesses")
-      .update({
-        name: value("name"),
-        currency: value("currency"),
-        tax_rate: Number(value("tax_rate")) || 0,
-        timezone: value("timezone"),
-        logo_url: value("logo_url") || null,
-        phone: value("phone") || null,
-        email: value("email") || null,
-        address: value("address") || null,
-        invoice_terms: value("invoice_terms") || null,
-      })
-      .eq("id", businessId);
-    setSaving(false);
-    if (error) return toast.error(error.message);
-    refresh();
-    toast.success("Settings saved");
+  // Account form (Y11)
+  const [userName, setUserName] = useState<string | null>(null);
+  const [userPhone, setUserPhone] = useState<string | null>(null);
+
+  // Password form (Y12)
+  const [newPass, setNewPass] = useState("");
+  const [confirmPass, setConfirmPass] = useState("");
+
+  useEffect(() => {
+    if (tab === "tax") setSub("tax");
+  }, [tab]);
+
+  useEffect(() => {
+    setShopName(null);
+    setAddress(null);
+    setTin(null);
+    setFooter(null);
+    setLogoUrlDraft(undefined);
+  }, [state.businessId]);
+
+  if (loading) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Settings" backTo="/more" />
+        <ShopLoadingState />
+      </PageStage>
+    );
   }
 
-  const fields = [
-    { key: "name", label: "Business name" },
-    { key: "currency", label: "Currency" },
-    { key: "tax_rate", label: "Tax rate (%)" },
-    { key: "timezone", label: "Timezone" },
-    { key: "phone", label: "Phone" },
-    { key: "email", label: "Email" },
-    { key: "address", label: "Address" },
-    { key: "invoice_terms", label: "Invoice terms" },
-  ];
+  const effectiveShopName = shopName ?? state.shopName;
+  const effectiveAddress = address ?? state.address;
+  const effectiveTin = tin ?? state.tin;
+  const effectiveFooter = footer ?? state.receiptFooter;
+  const effectiveLogoUrl = logoUrlDraft === undefined ? state.businessLogoUrl : logoUrlDraft;
+  const canManageBrand = state.businessRole === "owner" || state.businessRole === "admin";
+  const effectiveUserName = userName ?? state.userName;
+  const effectiveUserPhone = userPhone ?? state.userPhone;
 
-  return (
-    <div className="space-y-6">
-      <PageHeader title="Settings" description="Business profile, appearance and team access." />
+  function downloadCsvBackup(what: "items" | "sales" | "all") {
+    const lines: string[] = [];
+    if (what === "items" || what === "all") {
+      lines.push("SECTION,Name,Category,Price,Cost,Stock");
+      for (const it of state.items) {
+        lines.push(`ITEM,"${it.name}","${it.category}",${it.price},${it.cost},${it.stock}`);
+      }
+    }
+    if (what === "sales" || what === "all") {
+      lines.push("SECTION,Receipt,Time,Customer,Method,Total,Status");
+      for (const s of state.sales) {
+        lines.push(
+          `SALE,"${s.receiptNo}","${s.timeLabel}","${s.customerName}","${s.method}",${s.total},"${s.status}"`,
+        );
+      }
+    }
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `daraven-${state.onlineStoreSlug || "shop"}-${what}-backup.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success("Backup file downloaded!");
+  }
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Business profile</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          {fields.map((f) => (
-            <div key={f.key} className="min-w-0">
-              <Label htmlFor={f.key} className="text-xs">
-                {f.label}
-              </Label>
-              <Input
-                id={f.key}
-                className="mt-1.5"
-                disabled={!isAdmin}
-                value={value(f.key)}
-                onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
-              />
+  /* Y9 Shop and receipt */
+  if (sub === "shop") {
+    return (
+      <PageStage size="narrow">
+        <BackHeader title="Shop and receipt" onBack={() => setSub("menu")} />
+        <GroupCard className="space-y-4 p-5">
+          <div className="space-y-3 rounded-2xl border border-border/80 bg-muted/25 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <ShopLogoBadge
+                  logoUrl={effectiveLogoUrl}
+                  name={effectiveShopName || "My Shop"}
+                  size="lg"
+                />
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-foreground">Shop logo</p>
+                  <p className="text-xs text-muted-foreground">
+                    {canManageBrand
+                      ? "Shown on sidebar, receipts, invoices & store"
+                      : "Only shop owners or admins can update the logo"}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={!canManageBrand || syncingLogo || busy}
+                onClick={async () => {
+                  setSyncingLogo(true);
+                  try {
+                    const synced = await syncBusinessLogo();
+                    if (synced) {
+                      setLogoUrlDraft(synced);
+                      toast.success("Logo synced from Storage!");
+                    } else {
+                      toast.info("No unclaimed logo image found in Storage for this shop.");
+                    }
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Could not sync logo.");
+                  } finally {
+                    setSyncingLogo(false);
+                  }
+                }}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
+              >
+                <RefreshCw className={cn("size-3.5", syncingLogo && "animate-spin")} />
+                {syncingLogo ? "Syncing..." : "Sync from Storage"}
+              </button>
             </div>
-          ))}
-          <div className="min-w-0 sm:col-span-2">
-            <Label htmlFor="business-logo" className="text-xs">
-              Business logo
-            </Label>
-            <div className="mt-1.5">
-              <ImageUpload
-                id="business-logo"
-                value={value("logo_url") || null}
-                onChange={(logoUrl) =>
-                  setForm((current) => ({ ...current, logo_url: logoUrl ?? "" }))
+
+            <ImageUpload
+              variant="dropzone"
+              pathPrefix="logo"
+              businessId={state.businessId}
+              value={effectiveLogoUrl}
+              onChange={(val) => setLogoUrlDraft(val)}
+              hint="Upload shop logo"
+              disabled={!canManageBrand || busy || syncingLogo}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground">Shop name</label>
+            <input
+              value={effectiveShopName}
+              onChange={(e) => setShopName(e.target.value)}
+              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground">
+              Address on receipt
+            </label>
+            <input
+              value={effectiveAddress}
+              onChange={(e) => setAddress(e.target.value)}
+              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground">TIN (optional)</label>
+            <input
+              value={effectiveTin}
+              onChange={(e) => setTin(e.target.value)}
+              placeholder="000-000-000-000"
+              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 font-mono text-sm text-foreground"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground">
+              Message at bottom of receipt
+            </label>
+            <textarea
+              rows={2}
+              value={effectiveFooter}
+              onChange={(e) => setFooter(e.target.value)}
+              className="mt-1 w-full rounded-2xl border border-border bg-input-bg p-3.5 text-sm text-foreground"
+            />
+          </div>
+        </GroupCard>
+        <ActionBar>
+          <PrimaryButton
+            inline
+            disabled={busy || syncingLogo}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await saveShopSettings({
+                  shopName: effectiveShopName.trim() || state.shopName,
+                  address: effectiveAddress,
+                  tin: effectiveTin,
+                  receiptFooter: effectiveFooter,
+                  ...(logoUrlDraft !== undefined ? { businessLogoUrl: logoUrlDraft } : {}),
+                });
+                setShopName(null);
+                setAddress(null);
+                setTin(null);
+                setFooter(null);
+                setLogoUrlDraft(undefined);
+                setSavedBanner(true);
+                toast.success("Saved!");
+                setSub("menu");
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Could not save settings.");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Save changes
+          </PrimaryButton>
+        </ActionBar>
+      </PageStage>
+    );
+  }
+
+  /* Tax & BIR CAS settings */
+  if (sub === "tax") {
+    return (
+      <PageStage size="wide">
+        <BackHeader
+          title="Tax & compliance settings"
+          subtitle="Country tax rules, business profile, overrides, sample preview & audit trail."
+          onBack={() => {
+            setSub("menu");
+            if (tab === "tax") {
+              void navigate({ to: "/settings", search: { tab: undefined } });
+            }
+          }}
+        />
+        <TaxSettingsPanel />
+      </PageStage>
+    );
+  }
+
+  /* Y10 Connect a printer */
+  if (sub === "printer") {
+    const hasBluetooth = typeof navigator !== "undefined" && "bluetooth" in navigator;
+    const hasUsb = typeof navigator !== "undefined" && "usb" in navigator;
+
+    async function scanBluetoothPrinter() {
+      setBusy(true);
+      try {
+        const { label } = await connectBluetoothThermalPrinter();
+        await saveShopSettings({ printerName: label });
+        toast.success(`Paired ${label}`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        if (!msg.toLowerCase().includes("cancel")) {
+          toast.error(msg || "Could not scan for Bluetooth printers.");
+        }
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    async function scanUsbPrinter() {
+      setBusy(true);
+      try {
+        const { label } = await connectUsbThermalPrinter();
+        await saveShopSettings({ printerName: label });
+        toast.success(`Paired ${label}`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        if (!msg.toLowerCase().includes("cancel") && !msg.toLowerCase().includes("no device")) {
+          toast.error(msg || "Could not connect USB printer.");
+        }
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    return (
+      <PageStage size="balanced">
+        <BackHeader
+          title="Connect a printer"
+          subtitle="Pair a Bluetooth or USB receipt printer, or use your device's print dialog."
+          onBack={() => setSub("menu")}
+          right={
+            <button
+              type="button"
+              onClick={() => setBtPrompt(true)}
+              className="whitespace-nowrap rounded-full bg-secondary px-3.5 py-1.5 text-xs font-semibold text-primary dark:text-blue-300"
+            >
+              Scan Bluetooth
+            </button>
+          }
+        />
+
+        <GroupCard>
+          {state.printerName ? (
+            <ListRow
+              leading={
+                <IconTile tone="green">
+                  <Printer className="size-5" />
+                </IconTile>
+              }
+              title={state.printerName}
+              subtitle="Saved receipt printer"
+              trailing={
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await disconnectThermalPrinterSession();
+                    await saveShopSettings({ printerName: null });
+                    toast.success("Printer disconnected");
+                  }}
+                  className="rounded-full bg-muted px-3 py-1 text-xs font-semibold text-foreground hover:bg-destructive/10 hover:text-destructive"
+                >
+                  Forget
+                </button>
+              }
+            />
+          ) : (
+            <div className="space-y-3 p-6 text-center">
+              <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-secondary text-primary">
+                <Printer className="size-6" />
+              </div>
+              <div>
+                <p className="font-display text-base font-bold text-foreground">
+                  No thermal printer paired yet
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Pair a Bluetooth or USB thermal printer below, or print directly through your
+                  browser&apos;s system print dialog.
+                </p>
+              </div>
+            </div>
+          )}
+
+          <ListRow
+            onClick={() => setBtPrompt(true)}
+            leading={
+              <IconTile tone={hasBluetooth ? "blue" : "slate"}>
+                <Bluetooth className="size-5" />
+              </IconTile>
+            }
+            title="Pair via Bluetooth"
+            subtitle={
+              hasBluetooth
+                ? "Open browser Bluetooth device chooser"
+                : "Not supported in this browser — use system print"
+            }
+            trailing={
+              <StatusPill tone={hasBluetooth ? "blue" : "slate"}>
+                {hasBluetooth ? "Scan" : "Unavailable"}
+              </StatusPill>
+            }
+          />
+          <ListRow
+            onClick={() => void scanUsbPrinter()}
+            leading={
+              <IconTile tone={hasUsb ? "blue" : "slate"}>
+                <Usb className="size-5" />
+              </IconTile>
+            }
+            title="Pair via USB"
+            subtitle={
+              hasUsb
+                ? "Connect a USB thermal receipt printer"
+                : "Not supported in this browser — use system print"
+            }
+            trailing={
+              <StatusPill tone={hasUsb ? "blue" : "slate"}>
+                {hasUsb ? "Connect" : "Unavailable"}
+              </StatusPill>
+            }
+          />
+        </GroupCard>
+
+        <ActionBar>
+          <PrimaryButton
+            inline
+            variant="white"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                const res = await printThermalReceipt(
+                  {
+                    receiptNo: "#TEST-001",
+                    shopName: state.shopName || "My Shop",
+                    shopAddress: state.address || undefined,
+                    shopPhone: state.userPhone || undefined,
+                    tin: state.tin || undefined,
+                    logoUrl: state.businessLogoUrl,
+                    createdAt: new Date().toISOString(),
+                    cashierName: state.userName || "Cashier",
+                    customerName: "Walk-in",
+                    paymentMethod: "Cash",
+                    items: [
+                      { name: "Test item", qty: 1, price: 100 },
+                      { name: "Paper roll check", qty: 2, price: 25 },
+                    ],
+                    subtotal: 150,
+                    discountAmount: 0,
+                    total: 150,
+                    cashGiven: 200,
+                    changeGiven: 50,
+                    currencyCode: state.currencyCode || "PHP",
+                    showVat: state.showVatOnReceipt,
+                    footer: state.receiptFooter || state.receiptSettings.footer || "Thank you!",
+                  },
+                  state.receiptSettings,
+                );
+                toast.success(
+                  res.mode === "system"
+                    ? "Test receipt opened for printing"
+                    : `Test receipt sent to ${res.printerLabel ?? "thermal printer"}`,
+                );
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Could not print test receipt.");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <Printer className="size-4" />
+            Print a test receipt
+          </PrimaryButton>
+        </ActionBar>
+
+        <PermissionPromptModal
+          kind="bluetooth"
+          open={btPrompt}
+          onClose={() => setBtPrompt(false)}
+          onAllow={() => {
+            setBtPrompt(false);
+            void scanBluetoothPrinter();
+          }}
+        />
+      </PageStage>
+    );
+  }
+
+  /* Y11 My account */
+  if (sub === "account") {
+    return (
+      <PageStage size="narrow">
+        <BackHeader title="My account" onBack={() => setSub("menu")} />
+        <GroupCard className="space-y-4 p-5">
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground">Your name</label>
+            <input
+              value={effectiveUserName}
+              onChange={(e) => setUserName(e.target.value)}
+              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground">Email</label>
+            <input
+              type="email"
+              value={state.userEmail}
+              disabled
+              className="mt-1 h-12 w-full rounded-2xl border border-border bg-muted px-4 text-sm text-muted-foreground"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground">Phone</label>
+            <input
+              value={effectiveUserPhone}
+              onChange={(e) => setUserPhone(e.target.value)}
+              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground"
+            />
+          </div>
+        </GroupCard>
+        <ActionBar>
+          <PrimaryButton
+            inline
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                if (state.userId) {
+                  await db
+                    .from("profiles")
+                    .update({
+                      full_name: effectiveUserName.trim(),
+                      phone: effectiveUserPhone.trim() || null,
+                    })
+                    .eq("id", state.userId);
                 }
-                businessId={businessId}
-                disabled={!isAdmin}
-                variant="dropzone"
-                hint="Upload business logo"
-                subHint="PNG, JPG or WEBP up to 10MB"
+                await saveShopSettings({ userPhone: effectiveUserPhone.trim() });
+                refresh();
+                toast.success("Account saved!");
+                setSub("menu");
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Could not save profile.");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Save account
+          </PrimaryButton>
+        </ActionBar>
+      </PageStage>
+    );
+  }
+
+  /* Y12 Change password */
+  if (sub === "password") {
+    return (
+      <PageStage size="narrow">
+        <BackHeader title="Change password" onBack={() => setSub("menu")} />
+        <GroupCard className="space-y-3.5 p-5">
+          <input
+            type="password"
+            value={newPass}
+            onChange={(e) => setNewPass(e.target.value)}
+            placeholder="New password (min 6 characters)"
+            className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground"
+          />
+          <input
+            type="password"
+            value={confirmPass}
+            onChange={(e) => setConfirmPass(e.target.value)}
+            placeholder="Confirm new password"
+            className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground"
+          />
+        </GroupCard>
+        <ActionBar>
+          <PrimaryButton
+            inline
+            disabled={busy}
+            onClick={async () => {
+              if (newPass.length < 6) {
+                toast.error("Password must be at least 6 characters.");
+                return;
+              }
+              if (newPass !== confirmPass) {
+                toast.error("New passwords do not match.");
+                return;
+              }
+              setBusy(true);
+              try {
+                const { error } = await supabase.auth.updateUser({ password: newPass });
+                if (error) throw error;
+                toast.success("Password updated!");
+                setNewPass("");
+                setConfirmPass("");
+                setSub("menu");
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Could not update password.");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Update password
+          </PrimaryButton>
+        </ActionBar>
+      </PageStage>
+    );
+  }
+
+  /* Y17 Language */
+  if (sub === "language") {
+    const langs: { id: ShopLanguage; label: string; sub: string }[] = [
+      { id: "en", label: "English", sub: "Simple shopkeeper English" },
+      { id: "tl", label: "Filipino (Tagalog)", sub: "Bahay, Paninda, Benta, Pera" },
+      { id: "ceb", label: "Bisaya (Cebuano)", sub: "Balay, Baligya, Halina, Kwarta" },
+    ];
+    return (
+      <PageStage size="balanced">
+        <BackHeader
+          title="Language"
+          subtitle="Changes tab names and main headings across the app."
+          onBack={() => setSub("menu")}
+        />
+        <GroupCard>
+          {langs.map((l) => {
+            const active = state.language === l.id;
+            return (
+              <ListRow
+                key={l.id}
+                onClick={async () => {
+                  try {
+                    await saveShopSettings({ language: l.id });
+                    toast.success(`Language changed to ${l.label}`);
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Could not change language.");
+                  }
+                }}
+                title={l.label}
+                subtitle={l.sub}
+                trailing={
+                  active ? (
+                    <span className="grid size-7 place-items-center rounded-full bg-primary text-primary-foreground">
+                      <Check className="size-4" />
+                    </span>
+                  ) : undefined
+                }
               />
-            </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Shown on printed receipts and sales documents.
-            </p>
-          </div>
-          <div className="sm:col-span-2">
-            <Button onClick={save} disabled={saving || !isAdmin}>
-              {saving ? "Saving..." : "Save changes"}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+            );
+          })}
+        </GroupCard>
+      </PageStage>
+    );
+  }
 
-      <ReceiptSettings />
+  /* Y18 Back up and export */
+  if (sub === "backup") {
+    return (
+      <PageStage size="balanced">
+        <BackHeader
+          title="Back up and export"
+          subtitle="Download your items, sales, and cash records for Excel."
+          backTo="/more"
+          onBack={() => setSub("menu")}
+        />
+        <GroupCard>
+          <ListRow
+            onClick={() => downloadCsvBackup("all")}
+            leading={
+              <IconTile tone="green">
+                <Download className="size-5" />
+              </IconTile>
+            }
+            title="Full shop backup (.csv)"
+            subtitle="All items, prices, stock & sales"
+            trailing={<StatusPill tone="blue">Download</StatusPill>}
+          />
+          <ListRow
+            onClick={() => downloadCsvBackup("items")}
+            leading={
+              <IconTile tone="blue">
+                <Download className="size-5" />
+              </IconTile>
+            }
+            title="Items & stock list (.csv)"
+            subtitle="Open in Excel or Google Sheets"
+            trailing={<StatusPill tone="slate">Download</StatusPill>}
+          />
+          <ListRow
+            onClick={() => downloadCsvBackup("sales")}
+            leading={
+              <IconTile tone="amber">
+                <Download className="size-5" />
+              </IconTile>
+            }
+            title="Sales & receipts (.csv)"
+            subtitle="All completed orders"
+            trailing={<StatusPill tone="slate">Download</StatusPill>}
+          />
+        </GroupCard>
+      </PageStage>
+    );
+  }
 
-      <ComplianceSettings />
+  /* 14 Settings main list */
+  return (
+    <PageStage size="balanced">
+      <BackHeader title="Settings" backTo="/more" />
 
-      <InventorySettings />
+      {savedBanner && <ShopBannerToast text="Saved!" />}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Appearance</CardTitle>
-        </CardHeader>
-        <CardContent className="flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-sm font-medium">Dark mode</p>
-            <p className="text-xs text-muted-foreground">Switch between light and dark themes.</p>
-          </div>
-          <Switch checked={theme === "dark"} onCheckedChange={toggle} />
-        </CardContent>
-      </Card>
+      <div className="grid gap-5 md:grid-cols-2 md:items-start">
+        <section className="space-y-2">
+          <h2 className="px-1 text-xs font-bold uppercase tracking-[0.06em] text-muted-foreground">
+            Shop &amp; hardware
+          </h2>
+          <GroupCard>
+            <ListRow
+              onClick={() => setSub("shop")}
+              leading={
+                <ShopLogoBadge
+                  logoUrl={state.businessLogoUrl}
+                  name={state.shopName || "My Shop"}
+                  size="md"
+                />
+              }
+              title="Shop and receipt"
+              subtitle={`${state.shopName || "My Shop"} · TIN ${state.tin || "Not set"}`}
+              showChevron
+            />
+            <ListRow
+              onClick={() => setSub("tax")}
+              leading={
+                <IconTile tone="blue">
+                  <Scale className="size-5" />
+                </IconTile>
+              }
+              title="Tax & BIR compliance"
+              subtitle="Country pack, tax codes, overrides, EWT & EIS"
+              trailing={
+                <StatusPill tone={state.vatRegistered ? "green" : "slate"}>
+                  {state.vatRegistered ? "VAT" : "Non-VAT"}
+                </StatusPill>
+              }
+              showChevron
+            />
+            <ListRow
+              onClick={() => setSub("printer")}
+              leading={
+                <IconTile tone="green">
+                  <Printer className="size-5" />
+                </IconTile>
+              }
+              title="Connect a printer"
+              subtitle={state.printerName ?? "No printer paired"}
+              showChevron
+            />
+            <ListRow
+              onClick={toggleTheme}
+              leading={
+                <IconTile tone={theme === "dark" ? "violet" : "amber"}>
+                  {theme === "dark" ? <Moon className="size-5" /> : <Sun className="size-5" />}
+                </IconTile>
+              }
+              title="Appearance"
+              subtitle={theme === "dark" ? "Dark mode" : "Light mode"}
+              trailing={
+                <StatusPill tone={theme === "dark" ? "blue" : "amber"}>
+                  {theme === "dark" ? "Dark" : "Light"}
+                </StatusPill>
+              }
+            />
+            <ListRow
+              onClick={() => navigate({ to: "/text-size" as never })}
+              leading={
+                <IconTile tone="violet">
+                  <Type className="size-5" />
+                </IconTile>
+              }
+              title="Text size & simple mode"
+              subtitle="Make text bigger or hide extra buttons"
+              showChevron
+            />
+            <ListRow
+              onClick={() => setSub("language")}
+              leading={
+                <IconTile tone="blue">
+                  <Languages className="size-5" />
+                </IconTile>
+              }
+              title="Language"
+              subtitle={
+                state.language === "en"
+                  ? "English"
+                  : state.language === "tl"
+                    ? "Filipino (Tagalog)"
+                    : "Bisaya (Cebuano)"
+              }
+              showChevron
+            />
+          </GroupCard>
+        </section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Access</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          <div className="flex items-center justify-between gap-3 text-sm">
-            <span>Your role in this business</span>
-            <Badge variant="secondary">{role ? titleCase(role) : "—"}</Badge>
-          </div>
-          <div className="flex items-center justify-between gap-3 text-sm">
-            <span>Businesses you belong to</span>
-            <span className="font-medium">{memberships.length}</span>
-          </div>
-          {businessId && <TeamAccess businessId={businessId} canManage={isAdmin} />}
-        </CardContent>
-      </Card>
-    </div>
+        <section className="space-y-2">
+          <h2 className="px-1 text-xs font-bold uppercase tracking-[0.06em] text-muted-foreground">
+            Account &amp; records
+          </h2>
+          <GroupCard>
+            <ListRow
+              onClick={() => setSub("account")}
+              leading={
+                <IconTile tone="violet">
+                  <User className="size-5" />
+                </IconTile>
+              }
+              title="My account"
+              subtitle={`${state.userName || "Account"} · ${state.userEmail}`}
+              showChevron
+            />
+            <ListRow
+              onClick={() => setSub("password")}
+              leading={
+                <IconTile tone="amber">
+                  <Lock className="size-5" />
+                </IconTile>
+              }
+              title="Change password"
+              subtitle="Keep your login safe"
+              showChevron
+            />
+            <ListRow
+              onClick={() => navigate({ to: "/backup" as never })}
+              leading={
+                <IconTile tone="green">
+                  <Download className="size-5" />
+                </IconTile>
+              }
+              title="Back up and export"
+              subtitle="Download JSON & Excel / CSV copy"
+              showChevron
+            />
+            <ListRow
+              onClick={() => navigate({ to: "/help" as never })}
+              leading={
+                <IconTile tone="blue">
+                  <HelpCircle className="size-5" />
+                </IconTile>
+              }
+              title="Help and support"
+              subtitle="Guides for selling, stock & tax"
+              showChevron
+            />
+            <ListRow
+              onClick={() => navigate({ to: "/terms" })}
+              leading={
+                <IconTile tone="slate">
+                  <FileText className="size-5" />
+                </IconTile>
+              }
+              title="Terms and privacy"
+              subtitle="Plain-language summary & full policy"
+              showChevron
+            />
+          </GroupCard>
+        </section>
+      </div>
+
+      <ActionBar align="start">
+        <button
+          type="button"
+          onClick={async () => {
+            await signOut();
+            navigate({ to: "/signed-out" });
+          }}
+          className={cn(
+            "flex h-12 w-full items-center justify-center gap-2 rounded-full bg-card px-6 font-display text-[15px] font-semibold text-destructive shadow-xs ring-1 ring-border hover:bg-red-50 dark:hover:bg-red-500/10 sm:w-auto sm:min-w-[200px]",
+          )}
+        >
+          <LogOut className="size-4.5" />
+          Sign out
+        </button>
+      </ActionBar>
+    </PageStage>
   );
 }

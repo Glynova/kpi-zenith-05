@@ -1,168 +1,145 @@
-import { useEffect, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useServerFn } from "@tanstack/react-start";
-import {
-  AlertTriangle,
-  Building2,
-  Coins,
-  CreditCard,
-  Handshake,
-  TrendingUp,
-  Users,
-} from "lucide-react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { Store, Users, CreditCard, Handshake, ArrowUpRight } from "lucide-react";
 
-import { PageHeader } from "@/components/page-header";
-import { StatCard } from "@/components/portal-shell";
-import { Skeleton } from "@/components/ui/skeleton";
+import {
+  BackHeader,
+  GroupCard,
+  IconTile,
+  ListRow,
+  PageStage,
+  ShopLoadingState,
+  StatusPill,
+} from "@/components/shop-ui";
+import { PortalErrorState } from "@/components/portal-states";
 import { adminOverview } from "@/lib/platform-admin.functions";
-import { peso } from "@/lib/partner-format";
-import { db, type Row } from "@/lib/db";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
-  head: () => ({
-    meta: [
-      { title: "Platform Overview — Daraven ERP" },
-      {
-        name: "description",
-        content: "Platform-wide revenue, trials, past-due workspaces and affiliate commissions.",
-      },
-      { property: "og:title", content: "Platform Overview — Daraven ERP" },
-      {
-        property: "og:description",
-        content: "Platform-wide revenue, trials, past-due workspaces and affiliate commissions.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
-  component: AdminOverview,
+  component: AdminOverviewPage,
 });
 
-function AdminOverview() {
-  const fetchOverview = useServerFn(adminOverview);
-  const { data, isLoading } = useQuery({
-    queryKey: ["admin-overview"],
-    queryFn: () => fetchOverview(),
+function formatPhp(n: number) {
+  return `₱${Math.round(n).toLocaleString("en-PH")}`;
+}
+
+function AdminOverviewPage() {
+  const navigate = useNavigate();
+  const overview = useQuery({
+    queryKey: ["admin", "overview"],
+    queryFn: () => adminOverview(),
   });
 
-  if (isLoading || !data) {
+  if (overview.isLoading) {
     return (
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 8 }).map((_, i) => (
-          <Skeleton key={i} className="h-24" />
-        ))}
-      </div>
+      <PageStage size="balanced">
+        <BackHeader title="Admin (staff only)" backTo="/more" />
+        <ShopLoadingState label="Loading platform metrics..." />
+      </PageStage>
     );
   }
 
+  if (overview.isError) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Admin (staff only)" backTo="/more" />
+        <PortalErrorState error={overview.error} />
+      </PageStage>
+    );
+  }
+
+  const data = overview.data;
+
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Platform overview"
-        description="Live health of the Daraven ERP business: tenants, revenue and partner performance."
+    <PageStage size="balanced">
+      <BackHeader
+        title="Admin (staff only)"
+        subtitle="Live platform shops, plans, and partner payouts."
+        backTo="/more"
+        right={<StatusPill tone="navy">Staff</StatusPill>}
       />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="MRR" value={peso(data.mrr)} icon={TrendingUp} />
-        <StatCard
-          label="Affiliate MRR"
-          value={peso(data.affiliateMrr)}
-          hint={`${data.referredBusinesses} referred businesses`}
-          icon={Handshake}
-        />
-        <StatCard label="Active subscriptions" value={data.activeSubscriptions} icon={CreditCard} />
-        <StatCard label="Trials" value={data.trials} />
-        <StatCard label="Businesses" value={data.businesses} icon={Building2} />
-        <StatCard label="Users" value={data.users} icon={Users} />
-        <StatCard
-          label="Past due / unpaid"
-          value={data.pastDue}
-          hint="Needs dunning follow-up"
-          icon={AlertTriangle}
-        />
-        <StatCard
-          label="Commissions owed"
-          value={peso(data.pendingCommissions)}
-          hint="Pending + approved"
-          icon={Coins}
-        />
-      </div>
-      <SoftwareProviderSettings />
-    </div>
-  );
-}
 
-function SoftwareProviderSettings() {
-  const queryClient = useQueryClient();
-  const [form, setForm] = useState<Row>({});
-  const settings = useQuery({
-    queryKey: ["platform-software-provider"],
-    queryFn: async () => {
-      const { data, error } = await db
-        .from("platform_settings")
-        .select("value")
-        .eq("key", "software_provider")
-        .maybeSingle();
-      if (error) throw error;
-      return (data?.value ?? {}) as Row;
-    },
-  });
-  useEffect(() => setForm(settings.data ?? {}), [settings.data]);
-
-  const save = useMutation({
-    mutationFn: async () => {
-      const { error } = await db.from("platform_settings").upsert({
-        key: "software_provider",
-        value: {
-          name: String(form.name ?? "").trim(),
-          address: String(form.address ?? "").trim(),
-          tin: String(form.tin ?? "").trim(),
-          accreditation_details: String(form.accreditation_details ?? "").trim(),
-        },
-      });
-      if (error) throw error;
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["platform-software-provider"] });
-      toast.success("Software provider details saved");
-    },
-    onError: (error: Error) => toast.error(error.message),
-  });
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">CAS software provider details</CardTitle>
-      </CardHeader>
-      <CardContent className="grid gap-4 sm:grid-cols-2">
-        {[
-          ["name", "Provider name"],
-          ["address", "Provider address"],
-          ["tin", "Provider TIN"],
-          ["accreditation_details", "Accreditation details"],
-        ].map(([key, label]) => (
-          <div key={key}>
-            <Label htmlFor={`provider-${key}`}>{label}</Label>
-            <Input
-              id={`provider-${key}`}
-              className="mt-1.5"
-              value={form[key] ?? ""}
-              onChange={(event) => setForm({ ...form, [key]: event.target.value })}
-              disabled={settings.isLoading}
-            />
-          </div>
-        ))}
-        <div className="sm:col-span-2">
-          <Button onClick={() => save.mutate()} disabled={settings.isLoading || save.isPending}>
-            {save.isPending ? "Saving..." : "Save provider details"}
-          </Button>
+      <div className="shop-navy-card grid grid-cols-2 gap-4 p-5 sm:grid-cols-4 sm:p-6">
+        <div>
+          <p className="text-xs text-white/70">Active shops</p>
+          <p className="mt-1 font-display text-2xl font-extrabold tabular-nums">
+            {data?.businesses ?? 0}
+          </p>
         </div>
-      </CardContent>
-    </Card>
+        <div>
+          <p className="text-xs text-white/70">Paid plans</p>
+          <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-[#E3B055]">
+            {data?.activeSubscriptions ?? 0}
+          </p>
+        </div>
+        <div>
+          <p className="text-xs text-white/70">Monthly billing</p>
+          <p className="mt-1 font-display text-2xl font-extrabold tabular-nums">
+            {formatPhp(data?.mrr ?? 0)}
+          </p>
+        </div>
+        <div>
+          <p className="text-xs text-white/70">Partners</p>
+          <p className="mt-1 font-display text-2xl font-extrabold tabular-nums">
+            {data?.partners ?? 0}
+          </p>
+        </div>
+      </div>
+
+      <GroupCard>
+        <ListRow
+          onClick={() => navigate({ to: "/admin/businesses" })}
+          leading={
+            <IconTile tone="blue">
+              <Store className="size-5" />
+            </IconTile>
+          }
+          title="Shops"
+          subtitle={`${data?.businesses ?? 0} registered businesses`}
+          trailing={
+            <StatusPill tone={(data?.businesses ?? 0) > 0 ? "green" : "slate"}>
+              {(data?.businesses ?? 0) > 0 ? "Live" : "Empty"}
+            </StatusPill>
+          }
+          showChevron
+        />
+        <ListRow
+          onClick={() => navigate({ to: "/admin/users" })}
+          leading={
+            <IconTile tone="green">
+              <Users className="size-5" />
+            </IconTile>
+          }
+          title="Users"
+          subtitle={`${data?.users ?? 0} registered accounts`}
+          showChevron
+        />
+        <ListRow
+          onClick={() => navigate({ to: "/admin/subscriptions" })}
+          leading={
+            <IconTile tone="amber">
+              <CreditCard className="size-5" />
+            </IconTile>
+          }
+          title="Plans & subscriptions"
+          subtitle={`${data?.activeSubscriptions ?? 0} paid · ${data?.trials ?? 0} trialing · ${data?.pastDue ?? 0} past due`}
+          showChevron
+        />
+        <ListRow
+          onClick={() => navigate({ to: "/admin/affiliates" })}
+          leading={
+            <IconTile tone="violet">
+              <Handshake className="size-5" />
+            </IconTile>
+          }
+          title="Partners"
+          subtitle={
+            (data?.pendingApplications ?? 0) > 0
+              ? `${data?.pendingApplications} application waiting · ${formatPhp(data?.pendingCommissions ?? 0)} unpaid`
+              : `${data?.partners ?? 0} partners · ${formatPhp(data?.pendingCommissions ?? 0)} unpaid`
+          }
+          trailing={<ArrowUpRight className="size-4 text-muted-foreground" />}
+        />
+      </GroupCard>
+    </PageStage>
   );
 }

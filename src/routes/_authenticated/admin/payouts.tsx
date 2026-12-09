@@ -1,309 +1,210 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useServerFn } from "@tanstack/react-start";
+import { useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Banknote } from "lucide-react";
 import { toast } from "sonner";
-
-import { PageHeader } from "@/components/page-header";
-import { StatCard } from "@/components/portal-shell";
-import { DataCard, StatusBadge, TableCell, TableRow } from "@/components/portal-table";
-import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
-import { peso, shortDate } from "@/lib/partner-format";
+  BackHeader,
+  GroupCard,
+  IconTile,
+  ListRow,
+  PageStage,
+  ShopLoadingState,
+  StatusPill,
+} from "@/components/shop-ui";
+import { PortalErrorState, PortalGuidanceCard } from "@/components/portal-states";
 import {
   adminAffiliates,
   createAffiliatePayout,
-  setCommissionStatus,
   updateAffiliatePayout,
 } from "@/lib/platform-admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/payouts")({
-  head: () => ({
-    meta: [
-      { title: "Affiliate Payouts — Daraven ERP" },
-      { name: "description", content: "Pending partner balances and payout batch processing." },
-      { property: "og:title", content: "Affiliate Payouts — Daraven ERP" },
-      {
-        property: "og:description",
-        content: "Pending partner balances and payout batch processing.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
-  component: AdminPayouts,
+  component: AdminPayoutsPage,
 });
 
-function AdminPayouts() {
-  const qc = useQueryClient();
-  const fetchAffiliates = useServerFn(adminAffiliates);
-  const createPayout = useServerFn(createAffiliatePayout);
-  const updatePayout = useServerFn(updateAffiliatePayout);
-  const setStatus = useServerFn(setCommissionStatus);
+function AdminPayoutsPage() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [busyId, setBusyId] = useState<string | null>(null);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["admin-affiliates"],
-    queryFn: () => fetchAffiliates(),
-  });
-  const invalidate = () => void qc.invalidateQueries({ queryKey: ["admin-affiliates"] });
-
-  const [processing, setProcessing] = useState<any>(null);
-
-  const create = useMutation({
-    mutationFn: (partnerId: string) => createPayout({ data: { partnerId } }),
-    onSuccess: (r: any) => {
-      toast.success(`Payout batch created for ${peso(r?.amount ?? 0)}`);
-      invalidate();
-    },
-    onError: (e: any) => toast.error(e?.message ?? "Could not create the payout"),
+  const query = useQuery({
+    queryKey: ["admin", "affiliates"],
+    queryFn: () => adminAffiliates(),
   });
 
-  const update = useMutation({
-    mutationFn: (input: any) => updatePayout({ data: input }),
-    onSuccess: () => {
-      toast.success("Payout updated");
-      setProcessing(null);
-      invalidate();
-    },
-    onError: (e: any) => toast.error(e?.message ?? "Could not update the payout"),
-  });
+  if (query.isLoading) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Partner payouts" backTo="/admin" />
+        <ShopLoadingState label="Loading partner payouts..." />
+      </PageStage>
+    );
+  }
 
-  const approve = useMutation({
-    mutationFn: (ids: string[]) => setStatus({ data: { commissionIds: ids, status: "approved" } }),
-    onSuccess: () => {
-      toast.success("Commissions approved");
-      invalidate();
-    },
-    onError: (e: any) => toast.error(e?.message ?? "Could not approve the commissions"),
-  });
+  if (query.isError) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Partner payouts" backTo="/admin" />
+        <PortalErrorState error={query.error} />
+      </PageStage>
+    );
+  }
 
-  if (isLoading || !data) return <Skeleton className="h-96 w-full" />;
+  const partners = (query.data?.partners ?? []) as Array<{
+    id: string;
+    display_name: string;
+    payout_method?: string | null;
+    payout_balance: number;
+  }>;
+  const payouts = (query.data?.payouts ?? []) as Array<{
+    id: string;
+    partner_id: string;
+    amount: number;
+    status: string;
+    method?: string | null;
+    reference?: string | null;
+    created_at: string;
+  }>;
 
-  const partners = (data.partners ?? []) as any[];
-  const payouts = (data.payouts ?? []) as any[];
-  const commissions = (data.commissions ?? []) as any[];
-  const partnerName = (id: string) => partners.find((p) => p.id === id)?.display_name ?? "—";
-  const pendingCommissions = commissions.filter((c) => c.status === "pending");
-  const owed = partners.reduce((s, p) => s + Number(p.payout_balance ?? 0), 0);
+  const partnerMap = new Map(partners.map((p) => [p.id, p]));
+  const unpaidPartners = partners.filter((p) => p.payout_balance > 0);
 
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Payouts"
-        description="Approve commissions, batch them into payouts and mark them settled."
-      />
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Commission owed" value={peso(owed)} />
-        <StatCard label="Pending approval" value={pendingCommissions.length} />
-        <StatCard
-          label="Awaiting settlement"
-          value={peso(
-            payouts
-              .filter((p) => p.status === "pending" || p.status === "processing")
-              .reduce((s, p) => s + Number(p.amount ?? 0), 0),
-          )}
-        />
-        <StatCard
-          label="Paid out"
-          value={peso(
-            payouts
-              .filter((p) => p.status === "paid")
-              .reduce((s, p) => s + Number(p.amount ?? 0), 0),
-          )}
-        />
-      </div>
-
-      <DataCard
-        title="Partner balances"
-        description="Creating a batch locks the partner's unpaid commissions into a payout."
-        actions={
-          pendingCommissions.length > 0 ? (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={approve.isPending}
-              onClick={() => approve.mutate(pendingCommissions.map((c) => c.id))}
-            >
-              Approve {pendingCommissions.length} pending
-            </Button>
-          ) : undefined
-        }
-        columns={["Partner", "Status", "Referrals", "Lifetime", "Balance", ""]}
-        rows={partners}
-        empty={{ title: "No partners yet" }}
-        renderRow={(p: any) => (
-          <TableRow key={p.id}>
-            <TableCell>
-              <div className="font-medium">{p.display_name}</div>
-              <div className="text-xs text-muted-foreground">{p.email}</div>
-            </TableCell>
-            <TableCell>
-              <StatusBadge status={p.status} />
-            </TableCell>
-            <TableCell className="tabular-nums">{p.referral_count}</TableCell>
-            <TableCell className="tabular-nums">{peso(p.lifetime_commission)}</TableCell>
-            <TableCell className="tabular-nums font-medium">{peso(p.payout_balance)}</TableCell>
-            <TableCell className="text-right">
-              <Button
-                size="sm"
-                disabled={Number(p.payout_balance ?? 0) <= 0 || create.isPending}
-                onClick={() => create.mutate(p.id)}
-              >
-                Create payout
-              </Button>
-            </TableCell>
-          </TableRow>
-        )}
-      />
-
-      <DataCard
-        title={`Payout batches (${payouts.length})`}
-        columns={["Partner", "Amount", "Status", "Method", "Reference", "Created", "Paid", ""]}
-        rows={payouts}
-        empty={{ title: "No payouts yet" }}
-        renderRow={(p: any) => (
-          <TableRow key={p.id}>
-            <TableCell className="font-medium">{partnerName(p.partner_id)}</TableCell>
-            <TableCell className="tabular-nums">{peso(p.amount)}</TableCell>
-            <TableCell>
-              <StatusBadge status={p.status} />
-            </TableCell>
-            <TableCell className="capitalize text-muted-foreground">{p.method ?? "—"}</TableCell>
-            <TableCell className="font-mono text-xs text-muted-foreground">
-              {p.reference ?? "—"}
-            </TableCell>
-            <TableCell className="text-muted-foreground">{shortDate(p.created_at)}</TableCell>
-            <TableCell className="text-muted-foreground">{shortDate(p.paid_at)}</TableCell>
-            <TableCell className="text-right">
-              <Button size="sm" variant="outline" onClick={() => setProcessing(p)}>
-                Process
-              </Button>
-            </TableCell>
-          </TableRow>
-        )}
-      />
-
-      <ProcessDialog
-        payout={processing}
-        partnerName={processing ? partnerName(processing.partner_id) : ""}
-        pending={update.isPending}
-        onClose={() => setProcessing(null)}
-        onSubmit={(input) => update.mutate(input)}
-      />
-    </div>
-  );
-}
-
-function ProcessDialog({
-  payout,
-  partnerName,
-  pending,
-  onClose,
-  onSubmit,
-}: {
-  payout: any;
-  partnerName: string;
-  pending: boolean;
-  onClose: () => void;
-  onSubmit: (input: any) => void;
-}) {
-  const [status, setStatus] = useState("processing");
-  const [method, setMethod] = useState("");
-  const [reference, setReference] = useState("");
-
-  useEffect(() => {
-    if (payout) {
-      setStatus(payout.status === "pending" ? "processing" : payout.status);
-      setMethod(payout.method ?? "");
-      setReference(payout.reference ?? "");
+  async function handleCreateBatch(partnerId: string, name: string) {
+    setBusyId(partnerId);
+    try {
+      const res = await createAffiliatePayout({ data: { partnerId } });
+      await queryClient.invalidateQueries({ queryKey: ["admin"] });
+      toast.success(
+        `Created ₱${Math.round(res.amount).toLocaleString("en-PH")} payout batch for ${name}`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not create payout batch.");
+    } finally {
+      setBusyId(null);
     }
-  }, [payout]);
+  }
+
+  async function handleMarkPaid(
+    payoutId: string,
+    partnerName: string,
+    amount: number,
+    method?: string | null,
+  ) {
+    setBusyId(payoutId);
+    try {
+      await updateAffiliatePayout({
+        data: {
+          payoutId,
+          status: "paid",
+          method: method || undefined,
+        },
+      });
+      await queryClient.invalidateQueries({ queryKey: ["admin"] });
+      toast.success(`Marked ₱${Math.round(amount).toLocaleString("en-PH")} paid to ${partnerName}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update payout.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const isEmpty = unpaidPartners.length === 0 && payouts.length === 0;
 
   return (
-    <Dialog open={!!payout} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Process payout</DialogTitle>
-          <DialogDescription>
-            {partnerName} · {peso(payout?.amount ?? 0)}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4">
-          <div className="space-y-1.5">
-            <Label>Status</Label>
-            <Select value={status} onValueChange={setStatus}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="pending">Pending</SelectItem>
-                <SelectItem value="processing">Processing</SelectItem>
-                <SelectItem value="paid">Paid</SelectItem>
-                <SelectItem value="failed">Failed</SelectItem>
-                <SelectItem value="cancelled">Cancelled</SelectItem>
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground">
-              Marking a batch paid settles every commission inside it.
-            </p>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="payout-method">Method</Label>
-            <Input
-              id="payout-method"
-              value={method}
-              onChange={(e) => setMethod(e.target.value)}
-              placeholder="Bank transfer, GCash, PayPal…"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="payout-ref">Reference</Label>
-            <Input
-              id="payout-ref"
-              value={reference}
-              onChange={(e) => setReference(e.target.value)}
-              placeholder="Transaction reference"
-            />
-          </div>
+    <PageStage size="balanced">
+      <BackHeader
+        title="Partner payouts"
+        subtitle="Create commission batches and mark completed transfers."
+        backTo="/admin"
+      />
+
+      {isEmpty ? (
+        <PortalGuidanceCard
+          icon={Banknote}
+          title="No partner payouts due yet"
+          description="When referred businesses pay for subscriptions, partner commissions become eligible for payout batches here."
+          actionLabel="View partners"
+          onAction={() => navigate({ to: "/admin/affiliates" })}
+        />
+      ) : (
+        <div className="space-y-5">
+          {unpaidPartners.length > 0 && (
+            <section className="space-y-2">
+              <h2 className="px-1 text-xs font-bold uppercase tracking-[0.06em] text-muted-foreground">
+                Ready for payout batch
+              </h2>
+              <GroupCard>
+                {unpaidPartners.map((p) => (
+                  <ListRow
+                    key={p.id}
+                    onClick={() => {
+                      if (!busyId) void handleCreateBatch(p.id, p.display_name);
+                    }}
+                    leading={
+                      <IconTile tone="amber">
+                        <Banknote className="size-5" />
+                      </IconTile>
+                    }
+                    title={p.display_name}
+                    subtitle={p.payout_method || "Payout method not set"}
+                    trailing={
+                      <StatusPill tone="amber">
+                        {busyId === p.id
+                          ? "Creating..."
+                          : `Create batch · ₱${Math.round(p.payout_balance).toLocaleString("en-PH")}`}
+                      </StatusPill>
+                    }
+                  />
+                ))}
+              </GroupCard>
+            </section>
+          )}
+
+          {payouts.length > 0 && (
+            <section className="space-y-2">
+              <h2 className="px-1 text-xs font-bold uppercase tracking-[0.06em] text-muted-foreground">
+                Payout batches
+              </h2>
+              <GroupCard>
+                {payouts.map((p) => {
+                  const partner = partnerMap.get(p.partner_id);
+                  const partnerName = partner?.display_name ?? "Partner";
+                  const isPaid = p.status === "paid";
+                  return (
+                    <ListRow
+                      key={p.id}
+                      onClick={() => {
+                        if (!isPaid && !busyId) {
+                          void handleMarkPaid(
+                            p.id,
+                            partnerName,
+                            Number(p.amount),
+                            partner?.payout_method,
+                          );
+                        }
+                      }}
+                      leading={
+                        <IconTile tone={isPaid ? "green" : "amber"}>
+                          <Banknote className="size-5" />
+                        </IconTile>
+                      }
+                      title={partnerName}
+                      subtitle={`${p.method || partner?.payout_method || "Transfer"} · ${new Date(p.created_at).toLocaleDateString("en-PH", { month: "short", day: "numeric" })}`}
+                      trailing={
+                        <StatusPill tone={isPaid ? "green" : "amber"}>
+                          ₱{Math.round(Number(p.amount)).toLocaleString("en-PH")} ·{" "}
+                          {isPaid ? "Paid" : "Tap to mark paid"}
+                        </StatusPill>
+                      }
+                    />
+                  );
+                })}
+              </GroupCard>
+            </section>
+          )}
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            disabled={pending}
-            onClick={() =>
-              onSubmit({
-                payoutId: payout.id,
-                status,
-                method: method || undefined,
-                reference: reference || undefined,
-              })
-            }
-          >
-            {pending ? "Saving…" : "Save"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      )}
+    </PageStage>
   );
 }

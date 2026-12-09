@@ -1,0 +1,1228 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { db, type Row } from "@/lib/db";
+import { buildTaxPostingArtifacts, formatManilaTimestamp } from "./engine";
+import {
+  mapInvoiceToEisAdapterPayload,
+  type EisMappingInput,
+  type EisTransmissionRecord,
+} from "./eis";
+import {
+  buildPackTaxCodesForProfile,
+  buildPresetBusinessTaxCodes,
+  COUNTRY_PACKS,
+  createDefaultBusinessTaxProfile,
+  createDefaultOtherSettings,
+  createDefaultSgSettings,
+  createDefaultUsSettings,
+  getCountryPack,
+  sanitizeProfileForSave,
+  SEEDED_REGIMES,
+  SEEDED_RULES,
+  SEEDED_WITHHOLDING_CATEGORIES,
+} from "./packs";
+import type {
+  BusinessTaxCode,
+  BusinessTaxProfile,
+  CountryPackConfig,
+  DocumentTaxSnapshot,
+  SettingsAuditEntry,
+  TaxCalculationContext,
+  TaxCalculationLineInput,
+  TaxCalculationResult,
+  TaxOverride,
+  TaxRegime,
+  TaxRule,
+  WithholdingCategory,
+} from "./types";
+
+export const TAX_TABLES = {
+  countryPackConfigs: "country_pack_configs",
+  taxRegimes: "tax_regimes",
+  taxRules: "tax_rules",
+  withholdingCategories: "withholding_tax_categories",
+  businessTaxProfiles: "business_tax_profiles",
+  businessTaxCodes: "business_tax_codes",
+  taxOverrides: "tax_overrides",
+  documentTaxSnapshots: "document_tax_snapshots",
+  settingsAuditLogs: "settings_audit_logs",
+  accountingPeriods: "accounting_periods",
+  journalEntries: "journal_entries",
+  journalLines: "journal_lines",
+  documentVoidLogs: "document_void_logs",
+  eisTransmissions: "eis_transmissions",
+} as const;
+
+export type AccountingPeriod = {
+  id: string;
+  businessId: string;
+  periodStart: string;
+  periodEnd: string;
+  status: "open" | "closed";
+  closedBy?: string | null;
+  closedAt?: string | null;
+  manilaClosedAt?: string | null;
+  notes?: string | null;
+};
+
+export type DocumentVoidLog = {
+  id: string;
+  businessId: string;
+  documentType: string;
+  documentNumber: string;
+  documentId: string;
+  voidReason: string;
+  reversalDocumentId?: string | null;
+  voidedBy?: string | null;
+  voidedAt: string;
+  manilaVoidedAt: string;
+};
+
+export type TaxWorkspaceData = {
+  countryPacks: CountryPackConfig[];
+  regimes: TaxRegime[];
+  rules: TaxRule[];
+  withholdingCategories: WithholdingCategory[];
+  profile: BusinessTaxProfile;
+  businessTaxCodes: BusinessTaxCode[];
+  overrides: TaxOverride[];
+  snapshots: DocumentTaxSnapshot[];
+  auditLogs: SettingsAuditEntry[];
+  periods: AccountingPeriod[];
+  voidLogs: DocumentVoidLog[];
+  eisTransmissions: EisTransmissionRecord[];
+  journalRows: Array<{
+    entryNumber: string;
+    entryDate: string;
+    journalType: string;
+    reference: string;
+    memo: string;
+    accountCode: string;
+    accountName: string;
+    counterpartyName?: string;
+    debit: number;
+    credit: number;
+    isVoided?: boolean;
+  }>;
+  hostedEisFlag: {
+    hosted_eis_provider_mode: boolean;
+    accreditation_status: string;
+    compliance_note: string;
+  };
+};
+
+function isMissingRelation(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String((error as Row)?.message ?? "");
+  return (
+    msg.includes("does not exist") ||
+    msg.includes("schema cache") ||
+    msg.includes("Could not find the table")
+  );
+}
+
+async function safeSelect<T = Row>(
+  queryPromise: PromiseLike<{ data: T[] | null; error: any }>,
+): Promise<T[]> {
+  try {
+    const { data, error } = await queryPromise;
+    if (error) {
+      if (isMissingRelation(error)) return [];
+      throw error;
+    }
+    return data ?? [];
+  } catch (err) {
+    if (isMissingRelation(err)) return [];
+    throw err;
+  }
+}
+
+function mapCountryPack(r: Row): CountryPackConfig {
+  const localPack = getCountryPack(r.country_code);
+  return {
+    ...localPack,
+    countryCode: r.country_code,
+    countryName: localPack.countryName || r.country_name,
+    currencyCode: r.currency_code ?? localPack.currencyCode ?? "PHP",
+    timezone: r.timezone ?? localPack.timezone ?? "Asia/Manila",
+    defaultRoundingMode: r.default_rounding_mode === "document" ? "document" : "line",
+    invoiceRequirements: r.invoice_requirements ?? localPack.invoiceRequirements,
+    reportDefinitions: Array.isArray(r.report_definitions)
+      ? r.report_definitions
+      : localPack.reportDefinitions,
+    eisAdapterKey: r.eis_adapter_key ?? localPack.eisAdapterKey ?? "none",
+    eisEnabledByDefault: !!r.eis_enabled_by_default,
+    verificationDisclaimer: r.verification_disclaimer ?? localPack.verificationDisclaimer ?? "",
+    version: Number(r.version ?? localPack.version ?? 1),
+  };
+}
+
+function mapRegime(r: Row): TaxRegime {
+  return {
+    id: r.id,
+    countryCode: r.country_code,
+    code: r.code,
+    name: r.name,
+    regimeType: r.regime_type,
+    isActive: r.is_active !== false,
+    version: Number(r.version ?? 1),
+    isArchived: !!r.is_archived,
+  };
+}
+
+function mapRule(r: Row): TaxRule {
+  return {
+    id: r.id,
+    regimeId: r.regime_id,
+    ruleGroupKey: r.rule_group_key,
+    code: r.code,
+    name: r.name,
+    rate: Number(r.rate ?? 0),
+    taxCategory: r.tax_category,
+    scope: r.scope ?? "both",
+    appliesTo: r.applies_to ?? "all",
+    validFrom: String(r.valid_from ?? "2024-01-01"),
+    validTo: r.valid_to ?? null,
+    version: Number(r.version ?? 1),
+    isLocked: r.is_locked !== false,
+    isArchived: !!r.is_archived,
+    issuanceNote: r.issuance_note ?? "Verify against current BIR issuances",
+  };
+}
+
+function mapWithholding(r: Row): WithholdingCategory {
+  return {
+    id: r.id,
+    countryCode: r.country_code,
+    atcCode: r.atc_code,
+    name: r.name,
+    rate: Number(r.rate ?? 0),
+    appliesTo: r.applies_to ?? "services",
+    formCode: r.form_code ?? "2307",
+    validFrom: String(r.valid_from ?? "2024-01-01"),
+    validTo: r.valid_to ?? null,
+    version: Number(r.version ?? 1),
+    isLocked: r.is_locked !== false,
+    isArchived: !!r.is_archived,
+    issuanceNote: r.issuance_note ?? "",
+  };
+}
+
+export async function loadBusinessTaxWorkspace(businessId: string): Promise<TaxWorkspaceData> {
+  const [
+    packRows,
+    regimeRows,
+    ruleRows,
+    whtRows,
+    profileRows,
+    complianceRows,
+    codeRows,
+    overrideRows,
+    snapshotRows,
+    auditRows,
+    periodRows,
+    voidRows,
+    eisRows,
+    journalEntryRows,
+    journalLineRows,
+    hostedEisRows,
+  ] = await Promise.all([
+    safeSelect(db.from(TAX_TABLES.countryPackConfigs).select("*").order("country_code")),
+    safeSelect(db.from(TAX_TABLES.taxRegimes).select("*").order("country_code")),
+    safeSelect(db.from(TAX_TABLES.taxRules).select("*").order("code")),
+    safeSelect(db.from(TAX_TABLES.withholdingCategories).select("*").order("atc_code")),
+    safeSelect(db.from(TAX_TABLES.businessTaxProfiles).select("*").eq("business_id", businessId)),
+    safeSelect(db.from("business_compliance").select("*").eq("business_id", businessId)),
+    safeSelect(
+      db.from(TAX_TABLES.businessTaxCodes).select("*").eq("business_id", businessId).order("code"),
+    ),
+    safeSelect(
+      db
+        .from(TAX_TABLES.taxOverrides)
+        .select("*")
+        .eq("business_id", businessId)
+        .order("created_at", { ascending: false }),
+    ),
+    safeSelect(
+      db
+        .from(TAX_TABLES.documentTaxSnapshots)
+        .select("*")
+        .eq("business_id", businessId)
+        .order("computed_at", { ascending: false })
+        .limit(1000),
+    ),
+    safeSelect(
+      db
+        .from(TAX_TABLES.settingsAuditLogs)
+        .select("*")
+        .eq("business_id", businessId)
+        .order("created_at", { ascending: false })
+        .limit(200),
+    ),
+    safeSelect(
+      db
+        .from(TAX_TABLES.accountingPeriods)
+        .select("*")
+        .eq("business_id", businessId)
+        .order("period_end", { ascending: false }),
+    ),
+    safeSelect(
+      db
+        .from(TAX_TABLES.documentVoidLogs)
+        .select("*")
+        .eq("business_id", businessId)
+        .order("voided_at", { ascending: false })
+        .limit(200),
+    ),
+    safeSelect(
+      db
+        .from(TAX_TABLES.eisTransmissions)
+        .select("*")
+        .eq("business_id", businessId)
+        .order("created_at", { ascending: false })
+        .limit(100),
+    ),
+    safeSelect(
+      db
+        .from(TAX_TABLES.journalEntries)
+        .select("*")
+        .eq("business_id", businessId)
+        .order("entry_date", { ascending: false })
+        .limit(200),
+    ),
+    safeSelect(
+      db.from(TAX_TABLES.journalLines).select("*").eq("business_id", businessId).limit(1000),
+    ),
+    safeSelect(db.from("platform_settings").select("*").eq("key", "rmc_110_2026_hosted_eis")),
+  ]);
+
+  const countryPacks =
+    packRows.length > 0 ? packRows.map(mapCountryPack) : Object.values(COUNTRY_PACKS);
+  const regimes = regimeRows.length > 0 ? regimeRows.map(mapRegime) : SEEDED_REGIMES;
+  const rules = ruleRows.length > 0 ? ruleRows.map(mapRule) : SEEDED_RULES;
+  const withholdingCategories =
+    whtRows.length > 0 ? whtRows.map(mapWithholding) : SEEDED_WITHHOLDING_CATEGORIES;
+
+  const pRow = profileRows[0];
+  const compRow = complianceRows[0];
+  const resolvedCountryCode = pRow?.country_code ?? compRow?.jurisdiction ?? "PH";
+  const resolvedTaxStatus =
+    pRow?.tax_status ??
+    (compRow?.is_vat_registered || compRow?.vat_registration_type === "vat"
+      ? "vat_registered"
+      : getCountryPack(resolvedCountryCode).defaultTaxStatus);
+
+  const rawEis = (pRow?.eis_config ?? {}) as Record<string, any>;
+  const isPh = resolvedCountryCode === "PH";
+  const isSg = resolvedCountryCode === "SG";
+  const isUs = resolvedCountryCode === "US";
+  const isXx = !isPh && !isSg && !isUs;
+
+  const baseProfile = createDefaultBusinessTaxProfile(businessId, {
+    countryCode: resolvedCountryCode,
+    legalEntityName: pRow?.legal_entity_name ?? compRow?.legal_name ?? "",
+    tin: isPh ? (pRow?.tin ?? compRow?.tin ?? "") : "",
+    tinBranchCode: isPh ? (pRow?.tin_branch_code ?? compRow?.tin_branch_code ?? "000") : "",
+    rdoCode: isPh ? (pRow?.rdo_code ?? compRow?.rdo_code ?? "") : "",
+    registeredAddress: pRow?.registered_address ?? compRow?.business_address ?? "",
+    taxStatus: resolvedTaxStatus,
+  });
+
+  const sgHydrated = isSg
+    ? {
+        ...createDefaultSgSettings(),
+        ...(rawEis.sg ?? {}),
+        invoiceNow: {
+          ...createDefaultSgSettings().invoiceNow,
+          ...(rawEis.sg?.invoiceNow ?? {}),
+        },
+      }
+    : undefined;
+
+  const usHydrated = isUs
+    ? {
+        ...createDefaultUsSettings(),
+        ...(rawEis.us ?? {}),
+        permits: Array.isArray(rawEis.us?.permits) ? rawEis.us.permits : [],
+      }
+    : undefined;
+
+  const xxDefaults = createDefaultOtherSettings();
+  const otherHydrated = isXx
+    ? {
+        ...xxDefaults,
+        ...(rawEis.other ?? {}),
+        vatGstNumber: rawEis.other?.vatGstNumber ?? pRow?.tin ?? "",
+        rateTable: {
+          ...xxDefaults.rateTable,
+          ...(rawEis.other?.rateTable ?? {}),
+        },
+      }
+    : undefined;
+
+  const profile: BusinessTaxProfile = pRow
+    ? sanitizeProfileForSave({
+        ...baseProfile,
+        id: pRow.id,
+        regimeId: pRow.regime_id ?? baseProfile.regimeId,
+        statusEffectiveFrom: String(pRow.status_effective_from ?? baseProfile.statusEffectiveFrom),
+        priceIncludesTax:
+          pRow.price_includes_tax !== undefined
+            ? pRow.price_includes_tax !== false
+            : baseProfile.priceIncludesTax,
+        roundingMode: pRow.rounding_mode === "document" ? "document" : "line",
+        defaultSalesTaxCodeId: pRow.default_sales_tax_code_id ?? null,
+        defaultPurchaseTaxCodeId: pRow.default_purchase_tax_code_id ?? null,
+        isWithholdingAgent: isPh ? !!pRow.is_withholding_agent : false,
+        eightPercentIncomeTaxOption:
+          isPh && resolvedTaxStatus === "non_vat"
+            ? !!pRow.statutory_discount_config?.eightPercentIncomeTaxOption
+            : false,
+        enabledWithholdingCategoryIds:
+          isPh && Array.isArray(pRow.enabled_withholding_category_ids)
+            ? pRow.enabled_withholding_category_ids
+            : [],
+        statutoryDiscountConfig: isPh
+          ? {
+              ...baseProfile.statutoryDiscountConfig,
+              ...(pRow.statutory_discount_config ?? {}),
+            }
+          : {},
+        numberSeriesConfig: {
+          ...baseProfile.numberSeriesConfig,
+          ...(pRow.number_series_config ?? {}),
+        },
+        invoiceTemplateConfig: {
+          ...baseProfile.invoiceTemplateConfig,
+          ...(pRow.invoice_template_config ?? {}),
+        },
+        eisConfig: isPh
+          ? {
+              ...baseProfile.eisConfig,
+              ...rawEis,
+            }
+          : baseProfile.eisConfig,
+        sg: sgHydrated,
+        us: usHydrated,
+        other: otherHydrated,
+        updatedBy: pRow.updated_by ?? null,
+        updatedAt: pRow.updated_at ?? undefined,
+      })
+    : baseProfile;
+
+  const ruleMap = new Map(rules.map((r) => [r.id, r]));
+  const rawStoredCodes: BusinessTaxCode[] = codeRows.map((c) => {
+    const linkedRule = c.preset_rule_id ? ruleMap.get(c.preset_rule_id) : undefined;
+    return {
+      id: c.id,
+      businessId: c.business_id,
+      presetRuleId: c.preset_rule_id ?? null,
+      code: c.code,
+      name: c.name,
+      rate: linkedRule ? linkedRule.rate : Number(c.custom_rate ?? 0),
+      customRate: c.custom_rate != null ? Number(c.custom_rate) : null,
+      taxCategory: c.tax_category,
+      scope: c.scope ?? "both",
+      validFrom: String(c.valid_from ?? "2024-01-01"),
+      validTo: c.valid_to ?? null,
+      isActive: c.is_active !== false,
+      isDefaultSales: !!c.is_default_sales,
+      isDefaultPurchase: !!c.is_default_purchase,
+      isLocked: !!c.preset_rule_id,
+      isArchived: !!c.is_archived,
+      issuanceNote: linkedRule?.issuanceNote,
+    };
+  });
+
+  const businessTaxCodes = buildPackTaxCodesForProfile(profile, rawStoredCodes, rules, regimes);
+
+  const overrides: TaxOverride[] = overrideRows.map((o) => ({
+    id: o.id,
+    businessId: o.business_id,
+    targetType: o.target_type,
+    targetId: o.target_id,
+    taxCodeId: o.tax_code_id,
+    exemptionCertificateNumber: o.exemption_certificate_number ?? null,
+    exemptionCertificateExpiry: o.exemption_certificate_expiry ?? null,
+    reason: o.reason,
+    validFrom: String(o.valid_from ?? "2024-01-01"),
+    validTo: o.valid_to ?? null,
+    isArchived: !!o.is_archived,
+    createdBy: o.created_by ?? null,
+    createdAt: o.created_at ?? undefined,
+  }));
+
+  const snapshots: DocumentTaxSnapshot[] = snapshotRows.map((s) => ({
+    id: s.id,
+    businessId: s.business_id,
+    documentType: s.document_type,
+    documentId: s.document_id,
+    documentNumber: s.document_number ?? "",
+    documentDate: String(s.document_date ?? ""),
+    lineId: s.line_id ?? null,
+    ruleId: s.rule_id ?? null,
+    ruleVersion: Number(s.rule_version ?? 1),
+    businessTaxCodeId: s.business_tax_code_id ?? null,
+    resolutionLayer: s.resolution_layer,
+    taxCode: s.tax_code,
+    rate: Number(s.rate ?? 0),
+    baseAmount: Number(s.base_amount ?? 0),
+    taxAmount: Number(s.tax_amount ?? 0),
+    withholdingAmount: Number(s.withholding_amount ?? 0),
+    statutoryDiscountAmount: Number(s.statutory_discount_amount ?? 0),
+    inputsJson: s.inputs_json ?? {},
+    computedAt: s.computed_at,
+    manilaComputedAt: s.manila_computed_at ?? formatManilaTimestamp(s.computed_at),
+    isVoided: !!s.is_voided,
+  }));
+
+  const auditLogs: SettingsAuditEntry[] = auditRows.map((a) => ({
+    id: a.id,
+    businessId: a.business_id ?? null,
+    actorUserId: a.actor_user_id ?? null,
+    actorEmail: a.actor_email ?? null,
+    entityName: a.entity_name,
+    entityId: a.entity_id,
+    fieldName: a.field_name,
+    oldValue: a.old_value,
+    newValue: a.new_value,
+    effectiveDate: a.effective_date ?? null,
+    reason: a.reason ?? null,
+    createdAt: a.created_at,
+    manilaCreatedAt: a.manila_created_at ?? formatManilaTimestamp(a.created_at),
+  }));
+
+  const periods: AccountingPeriod[] = periodRows.map((p) => ({
+    id: p.id,
+    businessId: p.business_id,
+    periodStart: String(p.period_start),
+    periodEnd: String(p.period_end),
+    status: p.status === "closed" ? "closed" : "open",
+    closedBy: p.closed_by ?? null,
+    closedAt: p.closed_at ?? null,
+    manilaClosedAt: p.manila_closed_at ?? null,
+    notes: p.notes ?? null,
+  }));
+
+  const voidLogs: DocumentVoidLog[] = voidRows.map((v) => ({
+    id: v.id,
+    businessId: v.business_id,
+    documentType: v.document_type,
+    documentNumber: v.document_number,
+    documentId: v.document_id,
+    voidReason: v.void_reason,
+    reversalDocumentId: v.reversal_document_id ?? null,
+    voidedBy: v.voided_by ?? null,
+    voidedAt: v.voided_at,
+    manilaVoidedAt: v.manila_voided_at ?? formatManilaTimestamp(v.voided_at),
+  }));
+
+  const eisTransmissions: EisTransmissionRecord[] = eisRows.map((e) => ({
+    id: e.id,
+    businessId: e.business_id,
+    documentType: e.document_type,
+    documentId: e.document_id,
+    documentNumber: e.document_number,
+    adapterKey: e.adapter_key ?? "ph_bir_eis",
+    payloadJson: e.payload_json ?? {},
+    status: e.status ?? "queued",
+    attemptCount: Number(e.attempt_count ?? 0),
+    lastError: e.last_error ?? null,
+    externalReferenceId: e.external_reference_id ?? null,
+    nextRetryAt: e.next_retry_at ?? null,
+    createdAt: e.created_at,
+    updatedAt: e.updated_at,
+  }));
+
+  const entryMap = new Map(journalEntryRows.map((j) => [j.id, j]));
+  const journalRows = journalLineRows.map((jl) => {
+    const header = entryMap.get(jl.journal_entry_id);
+    return {
+      entryNumber: header?.entry_number ?? "JRNL",
+      entryDate: String(header?.entry_date ?? ""),
+      journalType: header?.journal_type ?? "general",
+      reference: header?.reference ?? "",
+      memo: header?.memo ?? "",
+      accountCode: jl.account_code,
+      accountName: jl.account_name,
+      counterpartyName: jl.counterparty_name ?? undefined,
+      debit: Number(jl.debit ?? 0),
+      credit: Number(jl.credit ?? 0),
+      isVoided: !!header?.is_voided,
+    };
+  });
+
+  const hostedSetting = hostedEisRows[0]?.value ?? {
+    hosted_eis_provider_mode: false,
+    accreditation_status: "not_accredited",
+    compliance_note:
+      "Verify against BIR RMC 110-2026 accreditation requirements before offering hosted e-invoicing.",
+  };
+
+  return {
+    countryPacks,
+    regimes,
+    rules,
+    withholdingCategories,
+    profile,
+    businessTaxCodes,
+    overrides,
+    snapshots,
+    auditLogs,
+    periods,
+    voidLogs,
+    eisTransmissions,
+    journalRows,
+    hostedEisFlag: hostedSetting,
+  };
+}
+
+export async function appendSettingsAuditLog(input: {
+  businessId: string | null;
+  actorEmail?: string | null;
+  entityName: string;
+  entityId: string;
+  fieldName: string;
+  oldValue: unknown;
+  newValue: unknown;
+  effectiveDate?: string | null;
+  reason?: string | null;
+}) {
+  try {
+    await db.from(TAX_TABLES.settingsAuditLogs).insert({
+      business_id: input.businessId,
+      actor_email: input.actorEmail ?? null,
+      entity_name: input.entityName,
+      entity_id: input.entityId,
+      field_name: input.fieldName,
+      old_value: input.oldValue ?? null,
+      new_value: input.newValue ?? null,
+      effective_date: input.effectiveDate ?? null,
+      reason: input.reason ?? null,
+    });
+  } catch (err) {
+    if (!isMissingRelation(err)) throw err;
+  }
+}
+
+export function buildSanitizedTaxProfilePayload(profileInput: BusinessTaxProfile) {
+  const profile = sanitizeProfileForSave(profileInput);
+  const pack = getCountryPack(profile.countryCode);
+
+  const dbEisConfig =
+    profile.countryCode === "PH"
+      ? profile.eisConfig
+      : profile.countryCode === "SG"
+        ? { sg: profile.sg }
+        : profile.countryCode === "US"
+          ? { us: profile.us }
+          : { other: profile.other };
+
+  // Keep Postgres trigger `guard_business_tax_profile` happy when XX is Registered (`vat_registered`)
+  const dbTin =
+    profile.countryCode === "PH"
+      ? profile.tin || null
+      : profile.countryCode === "XX" && profile.taxStatus === "vat_registered"
+        ? profile.other?.vatGstNumber || null
+        : null;
+
+  return {
+    sanitized: profile,
+    pack,
+    dbPayload: {
+      business_id: profile.businessId,
+      country_code: profile.countryCode,
+      legal_entity_name: profile.legalEntityName,
+      tin: dbTin,
+      tin_branch_code: profile.countryCode === "PH" ? profile.tinBranchCode || null : null,
+      rdo_code: profile.countryCode === "PH" ? profile.rdoCode || null : null,
+      registered_address: profile.registeredAddress || null,
+      regime_id: profile.regimeId || null,
+      tax_status: profile.taxStatus,
+      status_effective_from: profile.statusEffectiveFrom,
+      price_includes_tax: profile.priceIncludesTax,
+      rounding_mode: profile.roundingMode,
+      default_sales_tax_code_id:
+        profile.defaultSalesTaxCodeId && !profile.defaultSalesTaxCodeId.startsWith("preset-")
+          ? profile.defaultSalesTaxCodeId
+          : null,
+      default_purchase_tax_code_id:
+        profile.defaultPurchaseTaxCodeId && !profile.defaultPurchaseTaxCodeId.startsWith("preset-")
+          ? profile.defaultPurchaseTaxCodeId
+          : null,
+      is_withholding_agent: profile.countryCode === "PH" ? profile.isWithholdingAgent : false,
+      enabled_withholding_category_ids:
+        profile.countryCode === "PH" ? profile.enabledWithholdingCategoryIds : [],
+      statutory_discount_config:
+        profile.countryCode === "PH"
+          ? {
+              ...profile.statutoryDiscountConfig,
+              eightPercentIncomeTaxOption:
+                profile.taxStatus === "non_vat" ? !!profile.eightPercentIncomeTaxOption : false,
+            }
+          : {},
+      number_series_config: profile.numberSeriesConfig,
+      invoice_template_config: profile.invoiceTemplateConfig,
+      eis_config: dbEisConfig,
+    },
+  };
+}
+
+export async function saveBusinessTaxProfile(
+  rawProfile: BusinessTaxProfile,
+  prevProfile: BusinessTaxProfile | null,
+  actorEmail?: string | null,
+) {
+  const { sanitized: profile, pack, dbPayload } = buildSanitizedTaxProfilePayload(rawProfile);
+
+  // Sync legacy business_compliance fields so POS & receipts remain aligned with the active pack
+  const complianceVatType =
+    profile.countryCode === "PH"
+      ? profile.taxStatus === "vat_registered"
+        ? "vat"
+        : profile.taxStatus === "exempt"
+          ? "vat_exempt"
+          : "non_vat"
+      : profile.taxStatus === "exempt"
+        ? "vat_exempt"
+        : "non_vat";
+
+  const complianceSync = db.from("business_compliance").upsert({
+    business_id: profile.businessId,
+    jurisdiction: profile.countryCode,
+    legal_name: profile.legalEntityName || null,
+    tin: profile.countryCode === "PH" ? profile.tin || null : null,
+    tin_branch_code: profile.countryCode === "PH" ? profile.tinBranchCode || null : null,
+    rdo_code: profile.countryCode === "PH" ? profile.rdoCode || null : null,
+    business_address: profile.registeredAddress || null,
+    vat_registration_type: complianceVatType,
+    is_vat_registered: profile.countryCode === "PH" && profile.taxStatus === "vat_registered",
+    invoice_title: profile.invoiceTemplateConfig.title,
+    pos_accreditation_no:
+      profile.countryCode === "PH"
+        ? profile.invoiceTemplateConfig.posAccreditationNo || null
+        : null,
+    pos_ptu_no:
+      profile.countryCode === "PH" ? profile.invoiceTemplateConfig.posPtuNo || null : null,
+    machine_id_no:
+      profile.countryCode === "PH" ? profile.invoiceTemplateConfig.machineIdNo || null : null,
+    acknowledgement_certificate_no:
+      profile.countryCode === "PH"
+        ? profile.invoiceTemplateConfig.acknowledgementCertificateNo || null
+        : null,
+    acknowledgement_certificate_date:
+      profile.countryCode === "PH"
+        ? profile.invoiceTemplateConfig.acknowledgementCertificateDate || null
+        : null,
+    base_currency: pack.currencyCode,
+    timezone: pack.timezone,
+  });
+
+  const { error: profileErr } = await db
+    .from(TAX_TABLES.businessTaxProfiles)
+    .upsert(dbPayload, { onConflict: "business_id" });
+  if (profileErr && !isMissingRelation(profileErr)) throw profileErr;
+
+  const { error: compErr } = await complianceSync;
+  if (compErr) throw compErr;
+
+  // Keep businesses.currency and timezone aligned with selected country pack (best-effort)
+  try {
+    await db
+      .from("businesses")
+      .update({ currency: pack.currencyCode, timezone: pack.timezone })
+      .eq("id", profile.businessId);
+  } catch {
+    // Non-blocking if column/policy differs
+  }
+
+  // Materialize & synchronize business_tax_codes for the selected country pack (never hard-delete)
+  try {
+    const [existingCodes, dbRules] = await Promise.all([
+      safeSelect(
+        db
+          .from(TAX_TABLES.businessTaxCodes)
+          .select("id, code, valid_from, preset_rule_id, is_archived")
+          .eq("business_id", profile.businessId),
+      ),
+      safeSelect(db.from(TAX_TABLES.taxRules).select("id")),
+    ]);
+    const validRuleIds = new Set(dbRules.map((r) => r.id));
+    const packCodes = buildPresetBusinessTaxCodes(
+      profile.businessId,
+      profile.countryCode,
+      SEEDED_RULES,
+      SEEDED_REGIMES,
+      profile.other?.rateTable,
+    );
+    const activeCodeSet = new Set(packCodes.map((c) => c.code.toUpperCase()));
+
+    // Archive old-pack codes that don't belong to the active pack (keep custom codes on XX)
+    const toArchiveIds = existingCodes
+      .filter((c) => {
+        if (c.is_archived) return false;
+        const codeUpper = String(c.code ?? "").toUpperCase();
+        if (activeCodeSet.has(codeUpper)) return false;
+        if (pack.codesEditable && !c.preset_rule_id) return false;
+        return true;
+      })
+      .map((c) => c.id);
+
+    if (toArchiveIds.length > 0) {
+      await db
+        .from(TAX_TABLES.businessTaxCodes)
+        .update({ is_archived: true, is_active: false })
+        .in("id", toArchiveIds);
+    }
+
+    const upsertRows = packCodes.map((c) => {
+      const ruleIdOk = c.presetRuleId && validRuleIds.has(c.presetRuleId) ? c.presetRuleId : null;
+      return {
+        business_id: profile.businessId,
+        preset_rule_id: ruleIdOk,
+        code: c.code,
+        name: c.name,
+        custom_rate: ruleIdOk ? null : c.rate,
+        tax_category: c.taxCategory,
+        scope: c.scope,
+        valid_from: c.validFrom,
+        is_active: true,
+        is_archived: false,
+        is_default_sales: c.isDefaultSales,
+        is_default_purchase: c.isDefaultPurchase,
+      };
+    });
+
+    if (upsertRows.length > 0) {
+      await db
+        .from(TAX_TABLES.businessTaxCodes)
+        .upsert(upsertRows, { onConflict: "business_id,code,valid_from" });
+    }
+  } catch {
+    // Ignore if migration not yet applied
+  }
+
+  // Record granular diffs in settings_audit_logs (every save writes an entry)
+  const fields: Array<keyof BusinessTaxProfile> = [
+    "countryCode",
+    "taxStatus",
+    "legalEntityName",
+    "registeredAddress",
+    "statusEffectiveFrom",
+    "priceIncludesTax",
+    "roundingMode",
+    "defaultSalesTaxCodeId",
+    "defaultPurchaseTaxCodeId",
+    "numberSeriesConfig",
+    "invoiceTemplateConfig",
+    "tin",
+    "tinBranchCode",
+    "rdoCode",
+    "isWithholdingAgent",
+    "eightPercentIncomeTaxOption",
+    "enabledWithholdingCategoryIds",
+    "eisConfig",
+    "sg",
+    "us",
+    "other",
+  ];
+  let auditWritten = 0;
+  for (const field of fields) {
+    const oldVal = prevProfile?.[field];
+    const newVal = profile[field];
+    if (JSON.stringify(oldVal ?? null) !== JSON.stringify(newVal ?? null)) {
+      await appendSettingsAuditLog({
+        businessId: profile.businessId,
+        actorEmail,
+        entityName: "business_tax_profiles",
+        entityId: profile.businessId,
+        fieldName: field,
+        oldValue: oldVal ?? null,
+        newValue: newVal ?? null,
+        effectiveDate: profile.statusEffectiveFrom,
+        reason: `Updated ${field} (${pack.countryCode})`,
+      });
+      auditWritten += 1;
+    }
+  }
+
+  if (auditWritten === 0) {
+    await appendSettingsAuditLog({
+      businessId: profile.businessId,
+      actorEmail,
+      entityName: "business_tax_profiles",
+      entityId: profile.businessId,
+      fieldName: "tax_configuration_saved",
+      oldValue: prevProfile
+        ? { countryCode: prevProfile.countryCode, taxStatus: prevProfile.taxStatus }
+        : null,
+      newValue: { countryCode: profile.countryCode, taxStatus: profile.taxStatus },
+      effectiveDate: profile.statusEffectiveFrom,
+      reason: `Confirmed ${pack.countryName} tax configuration`,
+    });
+  }
+}
+
+export async function updateGenericTaxCodeRate(
+  businessId: string,
+  code: BusinessTaxCode,
+  nextRate: number,
+  actorEmail?: string | null,
+) {
+  const rateNum = Number(nextRate);
+  if (!Number.isFinite(rateNum) || rateNum < 0 || rateNum > 100) {
+    throw new Error("Tax rate must be between 0% and 100%.");
+  }
+
+  if (code.id.startsWith("preset-")) {
+    await db.from(TAX_TABLES.businessTaxCodes).upsert(
+      {
+        business_id: businessId,
+        preset_rule_id: null,
+        code: code.code,
+        name: code.name,
+        custom_rate: rateNum,
+        tax_category: code.taxCategory,
+        scope: code.scope,
+        valid_from: code.validFrom,
+        is_active: true,
+        is_archived: false,
+        is_default_sales: code.isDefaultSales,
+        is_default_purchase: code.isDefaultPurchase,
+      },
+      { onConflict: "business_id,code,valid_from" },
+    );
+  } else {
+    const { error } = await db
+      .from(TAX_TABLES.businessTaxCodes)
+      .update({ custom_rate: rateNum })
+      .eq("id", code.id)
+      .eq("business_id", businessId);
+    if (error) throw error;
+  }
+
+  await appendSettingsAuditLog({
+    businessId,
+    actorEmail,
+    entityName: "business_tax_codes",
+    entityId: code.code,
+    fieldName: `rate_${code.code}`,
+    oldValue: code.rate,
+    newValue: rateNum,
+    effectiveDate: code.validFrom,
+    reason: `Updated ${code.code} rate to ${rateNum}%`,
+  });
+}
+
+export async function saveCustomBusinessTaxCode(
+  input: Omit<BusinessTaxCode, "id" | "isLocked" | "isArchived">,
+  actorEmail?: string | null,
+) {
+  const { data, error } = await db
+    .from(TAX_TABLES.businessTaxCodes)
+    .insert({
+      business_id: input.businessId,
+      preset_rule_id: null,
+      code: input.code.trim().toUpperCase(),
+      name: input.name.trim(),
+      custom_rate: Number(input.customRate ?? input.rate),
+      tax_category: input.taxCategory,
+      scope: input.scope,
+      valid_from: input.validFrom,
+      valid_to: input.validTo || null,
+      is_active: input.isActive,
+      is_default_sales: input.isDefaultSales,
+      is_default_purchase: input.isDefaultPurchase,
+    })
+    .select("*")
+    .single();
+  if (error) throw error;
+
+  await appendSettingsAuditLog({
+    businessId: input.businessId,
+    actorEmail,
+    entityName: "business_tax_codes",
+    entityId: data.id,
+    fieldName: "create_custom_code",
+    oldValue: null,
+    newValue: { code: input.code, rate: input.customRate ?? input.rate },
+    effectiveDate: input.validFrom,
+    reason: `Created custom tax code ${input.code}`,
+  });
+
+  return data;
+}
+
+export async function saveTaxOverrideRecord(
+  input: Omit<TaxOverride, "id" | "isArchived">,
+  actorEmail?: string | null,
+) {
+  const { data, error } = await db
+    .from(TAX_TABLES.taxOverrides)
+    .insert({
+      business_id: input.businessId,
+      target_type: input.targetType,
+      target_id: input.targetId,
+      tax_code_id: input.taxCodeId,
+      exemption_certificate_number: input.exemptionCertificateNumber || null,
+      exemption_certificate_expiry: input.exemptionCertificateExpiry || null,
+      reason: input.reason.trim(),
+      valid_from: input.validFrom,
+      valid_to: input.validTo || null,
+    })
+    .select("*")
+    .single();
+  if (error) throw error;
+
+  await appendSettingsAuditLog({
+    businessId: input.businessId,
+    actorEmail,
+    entityName: "tax_overrides",
+    entityId: data.id,
+    fieldName: "create_override",
+    oldValue: null,
+    newValue: input,
+    effectiveDate: input.validFrom,
+    reason: input.reason,
+  });
+
+  return data;
+}
+
+export async function archiveTaxOverrideRecord(
+  businessId: string,
+  overrideId: string,
+  actorEmail?: string | null,
+) {
+  const { error } = await db
+    .from(TAX_TABLES.taxOverrides)
+    .update({ is_archived: true })
+    .eq("id", overrideId)
+    .eq("business_id", businessId);
+  if (error) throw error;
+
+  await appendSettingsAuditLog({
+    businessId,
+    actorEmail,
+    entityName: "tax_overrides",
+    entityId: overrideId,
+    fieldName: "is_archived",
+    oldValue: false,
+    newValue: true,
+    reason: "Archived tax override",
+  });
+}
+
+export async function closeAccountingPeriodRecord(
+  businessId: string,
+  periodStart: string,
+  periodEnd: string,
+  notes: string,
+  actorEmail?: string | null,
+) {
+  const nowIso = new Date().toISOString();
+  const { error } = await db.from(TAX_TABLES.accountingPeriods).upsert(
+    {
+      business_id: businessId,
+      period_start: periodStart,
+      period_end: periodEnd,
+      status: "closed",
+      closed_at: nowIso,
+      manila_closed_at: formatManilaTimestamp(nowIso),
+      notes: notes || null,
+    },
+    { onConflict: "business_id,period_start,period_end" },
+  );
+  if (error) throw error;
+
+  await appendSettingsAuditLog({
+    businessId,
+    actorEmail,
+    entityName: "accounting_periods",
+    entityId: `${periodStart}_${periodEnd}`,
+    fieldName: "status",
+    oldValue: "open",
+    newValue: "closed",
+    effectiveDate: periodEnd,
+    reason: notes || "Closed accounting period",
+  });
+}
+
+export async function persistPostedTaxArtifacts(input: {
+  ctx: TaxCalculationContext;
+  lines: TaxCalculationLineInput[];
+  calculation: TaxCalculationResult;
+  eisInput?: EisMappingInput;
+}) {
+  const artifacts = buildTaxPostingArtifacts(input.ctx, input.calculation);
+
+  // 1) Immutable Document Tax Snapshots
+  try {
+    await db.from(TAX_TABLES.documentTaxSnapshots).insert(
+      artifacts.snapshots.map((s) => ({
+        business_id: s.businessId,
+        document_type: s.documentType,
+        document_id: s.documentId,
+        document_number: s.documentNumber,
+        document_date: s.documentDate,
+        line_id: s.lineId,
+        rule_id: s.ruleId,
+        rule_version: s.ruleVersion,
+        business_tax_code_id:
+          s.businessTaxCodeId && !s.businessTaxCodeId.startsWith("preset-")
+            ? s.businessTaxCodeId
+            : null,
+        resolution_layer: s.resolutionLayer,
+        tax_code: s.taxCode,
+        rate: s.rate,
+        base_amount: s.baseAmount,
+        tax_amount: s.taxAmount,
+        withholding_amount: s.withholdingAmount,
+        statutory_discount_amount: s.statutoryDiscountAmount,
+        inputs_json: s.inputsJson,
+        computed_at: s.computedAt,
+        manila_computed_at: s.manilaComputedAt,
+      })),
+    );
+  } catch (err) {
+    if (!isMissingRelation(err)) throw err;
+  }
+
+  // 2) Balanced Journal Entry + Lines
+  if (artifacts.journalEntry.lines.length > 0) {
+    try {
+      const entryNo = `JE-${input.ctx.documentNumber ?? Date.now()}`;
+      const { data: je } = await db
+        .from(TAX_TABLES.journalEntries)
+        .insert({
+          business_id: input.ctx.businessId,
+          entry_number: entryNo,
+          journal_type: artifacts.journalEntry.journalType,
+          entry_date: artifacts.journalEntry.entryDate,
+          source_document_type: artifacts.journalEntry.sourceDocumentType,
+          source_document_id: artifacts.journalEntry.sourceDocumentId,
+          reference: artifacts.journalEntry.reference,
+          memo: artifacts.journalEntry.memo,
+        })
+        .select("id")
+        .maybeSingle();
+
+      if (je?.id) {
+        await db.from(TAX_TABLES.journalLines).insert(
+          artifacts.journalEntry.lines.map((l) => ({
+            business_id: input.ctx.businessId,
+            journal_entry_id: je.id,
+            account_code: l.accountCode,
+            account_name: l.accountName,
+            counterparty_type: l.counterpartyType ?? "other",
+            counterparty_id: l.counterpartyId ?? null,
+            counterparty_name: l.counterpartyName ?? null,
+            debit: l.debit,
+            credit: l.credit,
+          })),
+        );
+      }
+    } catch (err) {
+      if (!isMissingRelation(err)) throw err;
+    }
+  }
+
+  // 3) EIS E-Invoicing Queue (feature-flagged)
+  if (input.eisInput) {
+    const mapped = mapInvoiceToEisAdapterPayload(
+      input.ctx.profile.countryCode,
+      input.ctx.profile,
+      input.eisInput,
+    );
+    const shouldQueue =
+      input.ctx.profile.eisConfig.enabled && input.ctx.profile.eisConfig.hasPtiPermit;
+    try {
+      await db.from(TAX_TABLES.eisTransmissions).upsert(
+        {
+          business_id: input.ctx.businessId,
+          document_type: input.ctx.documentType,
+          document_id: input.eisInput.documentId,
+          document_number: input.eisInput.documentNumber,
+          adapter_key: mapped.adapterKey,
+          payload_json: mapped.payload,
+          status: shouldQueue ? "queued" : "disabled",
+          attempt_count: 0,
+        },
+        { onConflict: "business_id,document_type,document_id,adapter_key" },
+      );
+    } catch (err) {
+      if (!isMissingRelation(err)) throw err;
+    }
+  }
+
+  return artifacts;
+}
+
+export async function recordDocumentVoidLog(input: {
+  businessId: string;
+  documentType: string;
+  documentNumber: string;
+  documentId: string;
+  reason: string;
+}) {
+  try {
+    await db.from(TAX_TABLES.documentVoidLogs).insert({
+      business_id: input.businessId,
+      document_type: input.documentType,
+      document_number: input.documentNumber,
+      document_id: input.documentId,
+      void_reason: input.reason,
+    });
+    await db
+      .from(TAX_TABLES.documentTaxSnapshots)
+      .update({ is_voided: true })
+      .eq("business_id", input.businessId)
+      .eq("document_id", input.documentId);
+  } catch (err) {
+    if (!isMissingRelation(err)) throw err;
+  }
+}
+
+export async function retryEisTransmissionRecord(businessId: string, transmissionId: string) {
+  const { data: row, error } = await db
+    .from(TAX_TABLES.eisTransmissions)
+    .select("*")
+    .eq("id", transmissionId)
+    .eq("business_id", businessId)
+    .single();
+  if (error) throw error;
+
+  const attempts = Number(row.attempt_count ?? 0) + 1;
+  const isPhEis = row.adapter_key === "ph_bir_eis";
+  const { error: updErr } = await db
+    .from(TAX_TABLES.eisTransmissions)
+    .update({
+      status: "queued",
+      attempt_count: attempts,
+      last_error: isPhEis
+        ? "Queued for BIR EIS gateway dispatch (requires live Accredited EIS / API endpoint credentials)."
+        : "Queued for e-invoice gateway dispatch (requires live Access Point / API credentials).",
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", transmissionId)
+    .eq("business_id", businessId);
+  if (updErr) throw updErr;
+}
+
+export async function bumpNextSalesSequence(
+  businessId: string,
+  numberSeriesConfig: BusinessTaxProfile["numberSeriesConfig"],
+  nextSalesSequence: number,
+) {
+  try {
+    await db
+      .from(TAX_TABLES.businessTaxProfiles)
+      .update({
+        number_series_config: {
+          ...numberSeriesConfig,
+          nextSalesSequence,
+        },
+      })
+      .eq("business_id", businessId);
+  } catch (err) {
+    if (!isMissingRelation(err)) throw err;
+  }
+}

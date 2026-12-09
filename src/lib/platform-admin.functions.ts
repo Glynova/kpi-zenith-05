@@ -20,6 +20,8 @@ async function requirePlatformAdmin(context: any) {
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) throw new Error("Forbidden");
+  const { assertSupabaseAdminReady } = await import("@/lib/supabase-recovery.server");
+  assertSupabaseAdminReady();
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return supabaseAdmin as any;
 }
@@ -35,6 +37,8 @@ export const adminOverview = createServerFn({ method: "GET" })
       { data: plans },
       { data: commissions },
       { data: referrals },
+      { count: partners },
+      { count: pendingApplications },
     ] = await Promise.all([
       admin.from("businesses").select("id", { count: "exact", head: true }),
       admin.from("profiles").select("id", { count: "exact", head: true }),
@@ -42,6 +46,11 @@ export const adminOverview = createServerFn({ method: "GET" })
       admin.from("subscription_plans").select("id, slug, name, price"),
       admin.from("affiliate_commissions").select("commission_amount, status, business_id"),
       admin.from("affiliate_referrals").select("business_id"),
+      admin.from("affiliate_partners").select("id", { count: "exact", head: true }),
+      admin
+        .from("affiliate_applications")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "pending"),
     ]);
 
     const planMap = new Map<string, any>((plans ?? []).map((p: any) => [p.id, p]));
@@ -66,6 +75,8 @@ export const adminOverview = createServerFn({ method: "GET" })
       affiliateMrr: Math.round(affiliateMrr * 100) / 100,
       pendingCommissions: Math.round(pendingCommissions * 100) / 100,
       referredBusinesses: referredIds.size,
+      partners: partners ?? 0,
+      pendingApplications: pendingApplications ?? 0,
     };
   });
 

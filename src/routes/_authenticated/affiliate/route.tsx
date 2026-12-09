@@ -1,261 +1,100 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { useState } from "react";
-import { createFileRoute, Outlet, useNavigate } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
-import { useServerFn } from "@tanstack/react-start";
-import { toast } from "sonner";
+import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
 import {
-  BarChart3,
   Handshake,
-  Image as ImageIcon,
   Link2,
-  Loader2,
-  LogOut,
-  Receipt,
-  Settings,
-  Ticket,
   Users,
-  Wallet,
+  Store,
+  BadgeDollarSign,
+  Banknote,
+  Ticket,
+  Image,
+  Settings,
+  ArrowLeft,
+  Moon,
+  Sun,
 } from "lucide-react";
-
-import { PortalShell, type PortalNavItem } from "@/components/portal-shell";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
-import { supabase } from "@/integrations/supabase/client";
-import { applyAsAffiliate } from "@/lib/affiliate.functions";
-import { useAffiliateStatus } from "@/lib/use-affiliate";
+import { BrandIdentity } from "@/components/brand-logo";
+import { useTheme } from "@/lib/theme";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/affiliate")({
   component: AffiliateLayout,
 });
 
-const NAV: PortalNavItem[] = [
-  { title: "Overview", url: "/affiliate", icon: BarChart3 },
-  { title: "Referral link", url: "/affiliate/link", icon: Link2 },
-  { title: "Referrals", url: "/affiliate/referrals", icon: Handshake },
-  { title: "Customers", url: "/affiliate/customers", icon: Users },
-  { title: "Commissions", url: "/affiliate/commissions", icon: Receipt },
-  { title: "Payouts", url: "/affiliate/payouts", icon: Wallet },
-  { title: "Promo codes", url: "/affiliate/promo-codes", icon: Ticket },
-  { title: "Assets", url: "/affiliate/assets", icon: ImageIcon },
-  { title: "Settings", url: "/affiliate/settings", icon: Settings },
+const LINKS = [
+  { to: "/affiliate", label: "Home", icon: Handshake },
+  { to: "/affiliate/link", label: "My link", icon: Link2 },
+  { to: "/affiliate/referrals", label: "Signups", icon: Users },
+  { to: "/affiliate/customers", label: "Paying shops", icon: Store },
+  { to: "/affiliate/commissions", label: "Earnings", icon: BadgeDollarSign },
+  { to: "/affiliate/payouts", label: "Payouts", icon: Banknote },
+  { to: "/affiliate/promo-codes", label: "Promos", icon: Ticket },
+  { to: "/affiliate/assets", label: "Share kit", icon: Image },
+  { to: "/affiliate/settings", label: "Payout info", icon: Settings },
 ];
 
 function AffiliateLayout() {
-  const { isPartner, application, loading, refetch } = useAffiliateStatus();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  const pathname = useRouterState({ select: (r) => r.location.pathname });
+  const { theme, toggle: toggleTheme } = useTheme();
 
-  async function signOutPartner() {
-    await queryClient.cancelQueries();
-    queryClient.clear();
-    await supabase.auth.signOut();
-    navigate({ to: "/affiliate/login", replace: true });
-  }
-
-  if (loading) {
-    return (
-      <div className="mx-auto max-w-3xl space-y-4 p-8">
-        <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-64 w-full" />
-      </div>
-    );
-  }
-
-  // Partner portal access is gated on an *approved* partner record; the server
-  // functions behind every page enforce the same rule through RLS.
-  if (!isPartner)
-    return (
-      <div className="space-y-4">
-        <ApplyScreen application={application} onApplied={refetch} />
-        <div className="flex justify-center">
-          <Button variant="ghost" size="sm" onClick={signOutPartner}>
-            <LogOut className="mr-2 size-4" /> Sign out
-          </Button>
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="border-b border-border bg-card/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1040px] items-center justify-between gap-3 px-4 py-3 sm:px-6 md:px-8">
+          <div className="flex min-w-0 items-center gap-3">
+            <Link to="/affiliate" className="inline-flex items-center">
+              <BrandIdentity />
+            </Link>
+            <span className="hidden rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-primary sm:inline-flex">
+              Partners
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Link
+              to="/dashboard"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted/60"
+            >
+              <ArrowLeft className="size-3.5" />
+              <span>Workspace</span>
+            </Link>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              className="grid size-9 place-items-center rounded-full border border-border bg-card text-foreground hover:bg-muted/60"
+            >
+              {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            </button>
+          </div>
         </div>
+      </header>
+
+      <div className="mx-auto max-w-[1040px] px-4 py-6 sm:px-6 md:px-8 md:py-8">
+        <div className="mx-auto mb-5 max-w-[920px]">
+          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible md:pb-0">
+            {LINKS.map((item) => {
+              const Icon = item.icon;
+              const active = pathname === item.to;
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={cn(
+                    "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-xs font-semibold transition",
+                    active
+                      ? "bg-pill-active text-pill-active-foreground shadow-sm"
+                      : "bg-card text-muted-foreground ring-1 ring-border hover:bg-muted/60 hover:text-foreground",
+                  )}
+                >
+                  <Icon className="size-3.5" />
+                  {item.label}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+        <Outlet />
       </div>
-    );
-
-  return (
-    <PortalShell label="Affiliate Partner Portal" tone="partner" items={NAV}>
-      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
-        <Button asChild variant="outline" size="sm">
-          <a href="/dashboard">Workspace</a>
-        </Button>
-        <Button variant="ghost" size="sm" onClick={signOutPartner}>
-          <LogOut className="mr-2 size-4" /> Sign out
-        </Button>
-      </div>
-      <Outlet />
-    </PortalShell>
-  );
-}
-
-function ApplyScreen({ application, onApplied }: { application: any; onApplied: () => void }) {
-  const apply = useServerFn(applyAsAffiliate);
-  const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({
-    fullName: "",
-    email: "",
-    company: "",
-    website: "",
-    audience: "",
-    motivation: "",
-  });
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      await apply({
-        data: {
-          fullName: form.fullName,
-          email: form.email,
-          company: form.company || undefined,
-          website: form.website || undefined,
-          audience: form.audience || undefined,
-          motivation: form.motivation || undefined,
-        },
-      });
-      toast.success("Application submitted — we'll review it shortly.");
-      onApplied();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not submit application");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (application?.status === "pending") {
-    return (
-      <StatusCard
-        badge="Under review"
-        title="Your partner application is being reviewed"
-        body="We review applications manually, usually within two business days. You'll get access to the partner portal as soon as you're approved."
-      />
-    );
-  }
-  if (application?.status === "rejected") {
-    return (
-      <StatusCard
-        badge="Not approved"
-        title="Your partner application wasn't approved"
-        body={
-          application.review_notes ??
-          "You can apply again later with more detail about your audience."
-        }
-      />
-    );
-  }
-
-  return (
-    <div className="mx-auto max-w-2xl px-4 py-10 sm:py-16">
-      <Card className="shadow-elevate-2">
-        <CardHeader className="space-y-2">
-          <Badge className="w-fit">Affiliate programme</Badge>
-          <CardTitle className="font-display text-2xl">Become a Daraven partner</CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Earn recurring commission on every business you bring to Daraven ERP. Commission is paid
-            on collected subscription revenue — not on trials.
-          </p>
-        </CardHeader>
-        <CardContent>
-          <form className="space-y-4" onSubmit={submit}>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Full name" required>
-                <Input
-                  required
-                  value={form.fullName}
-                  onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                />
-              </Field>
-              <Field label="Email" required>
-                <Input
-                  required
-                  type="email"
-                  value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                />
-              </Field>
-              <Field label="Company">
-                <Input
-                  value={form.company}
-                  onChange={(e) => setForm({ ...form, company: e.target.value })}
-                />
-              </Field>
-              <Field label="Website or social profile">
-                <Input
-                  value={form.website}
-                  onChange={(e) => setForm({ ...form, website: e.target.value })}
-                  placeholder="https://"
-                />
-              </Field>
-            </div>
-            <Field label="Who is your audience?">
-              <Textarea
-                rows={3}
-                value={form.audience}
-                onChange={(e) => setForm({ ...form, audience: e.target.value })}
-                placeholder="Retailers, restaurants, bookkeepers…"
-              />
-            </Field>
-            <Field label="How will you promote Daraven?">
-              <Textarea
-                rows={3}
-                value={form.motivation}
-                onChange={(e) => setForm({ ...form, motivation: e.target.value })}
-              />
-            </Field>
-            <Button type="submit" disabled={busy} className="w-full">
-              {busy && <Loader2 className="size-4 animate-spin" />} Submit application
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
-function StatusCard({ badge, title, body }: { badge: string; title: string; body: string }) {
-  return (
-    <div className="mx-auto max-w-lg px-4 py-20">
-      <Card className="text-center shadow-elevate-2">
-        <CardContent className="space-y-3 py-12">
-          <Badge variant="secondary" className="mx-auto w-fit">
-            {badge}
-          </Badge>
-          <h1 className="font-display text-xl font-semibold">{title}</h1>
-          <p className="text-sm text-muted-foreground">{body}</p>
-          <Button asChild variant="outline">
-            <a href="/dashboard">Back to workspace</a>
-          </Button>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  required,
-  children,
-}: {
-  label: string;
-  required?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label>
-        {label}
-        {required && <span className="text-destructive"> *</span>}
-      </Label>
-      {children}
     </div>
   );
 }

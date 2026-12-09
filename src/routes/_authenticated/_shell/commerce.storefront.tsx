@@ -9,7 +9,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useBusiness } from "@/lib/business-context";
 import { buildStorefrontPreviewItems } from "@/lib/commerce/storefront-preview";
-import type { StorefrontPreviewProduct, StorefrontPreviewVariant } from "@/lib/commerce/storefront-preview";
+import type {
+  StorefrontPreviewProduct,
+  StorefrontPreviewVariant,
+} from "@/lib/commerce/storefront-preview";
 import { db } from "@/lib/db";
 import { formatCurrency } from "@/lib/format";
 
@@ -17,9 +20,15 @@ export const Route = createFileRoute("/_authenticated/_shell/commerce/storefront
   head: () => ({
     meta: [
       { title: "Online Storefront | Daraven ERP" },
-      { name: "description", content: "Preview active sellable products for a future Daraven storefront." },
+      {
+        name: "description",
+        content: "Preview active sellable products for a future Daraven storefront.",
+      },
       { property: "og:title", content: "Online Storefront | Daraven ERP" },
-      { property: "og:description", content: "Preview active sellable products for a future Daraven storefront." },
+      {
+        property: "og:description",
+        content: "Preview active sellable products for a future Daraven storefront.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -107,7 +116,10 @@ function StorefrontPage() {
         description="Preview the active catalog and check what is still needed before an online store can be published."
       />
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Storefront readiness">
+      <section
+        className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+        aria-label="Storefront readiness"
+      >
         {checks.map((check) => (
           <div key={check.label} className="surface-card min-w-0 p-4">
             <div className="flex items-center gap-2">
@@ -144,7 +156,8 @@ function StorefrontPage() {
               <Badge variant="outline">Preview only</Badge>
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              This view is not public and does not publish products, reserve stock, or accept payments.
+              This view is not public and does not publish products, reserve stock, or accept
+              payments.
             </p>
           </div>
         </div>
@@ -163,7 +176,8 @@ function StorefrontPage() {
               Catalog preview
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Active sellable products only. Items with variants are shown by active variant SKU and price.
+              Active sellable products only. Items with variants are shown by active variant SKU and
+              price.
             </p>
           </div>
           <div className="relative w-full sm:max-w-xs">
@@ -184,7 +198,9 @@ function StorefrontPage() {
           </p>
         )}
         {catalogQuery.isPending ? (
-          <div className="surface-card p-6 text-sm text-muted-foreground">Loading active catalog…</div>
+          <div className="surface-card p-6 text-sm text-muted-foreground">
+            Loading active catalog…
+          </div>
         ) : filteredItems.length ? (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {filteredItems.map((item) => (
@@ -211,7 +227,9 @@ function StorefrontPage() {
                     </div>
                     <p className="shrink-0 text-right font-semibold tabular-nums">
                       {formatCurrency(item.price, currency)}
-                      <span className="block text-xs font-normal text-muted-foreground">per {item.unit}</span>
+                      <span className="block text-xs font-normal text-muted-foreground">
+                        per {item.unit}
+                      </span>
                     </p>
                   </div>
                 </div>
@@ -222,7 +240,9 @@ function StorefrontPage() {
           <div className="surface-card p-8 text-center">
             <Search className="mx-auto size-6 text-muted-foreground" />
             <p className="mt-3 font-medium">No matching catalog items</p>
-            <p className="mt-1 text-sm text-muted-foreground">Try a different product name or SKU.</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Try a different product name or SKU.
+            </p>
           </div>
         ) : (
           <div className="surface-card p-8 text-center">

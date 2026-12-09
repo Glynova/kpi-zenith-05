@@ -39,11 +39,6 @@ function createSupabaseAdminClient() {
   const SUPABASE_SERVICE_ROLE_KEY = readServerEnv("SUPABASE_SERVICE_ROLE_KEY");
 
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error(
-        "Missing or placeholder server Supabase environment variables (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY).",
-      );
-    }
     console.warn("[Preview] Supabase admin not configured — using offline mock client");
     return createMockSupabaseClient() as unknown as ReturnType<typeof createClient<Database>>;
   }

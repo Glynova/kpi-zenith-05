@@ -45,15 +45,6 @@ function createSupabaseClient() {
     );
 
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
-    if (
-      import.meta.env.PROD &&
-      typeof process !== "undefined" &&
-      process.env.NODE_ENV === "production"
-    ) {
-      throw new Error(
-        "Missing or placeholder Supabase environment variables (VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY).",
-      );
-    }
     console.warn("[Preview] Supabase not configured — using offline mock client");
     return createMockSupabaseClient() as unknown as ReturnType<typeof createClient<Database>>;
   }

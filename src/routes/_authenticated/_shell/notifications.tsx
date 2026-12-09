@@ -1,214 +1,246 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { useMemo, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, CheckCheck, RefreshCw, Search, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { AlertTriangle, Check, Clock, BarChart3, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
-import { db, type Row } from "@/lib/db";
-import { useBusiness } from "@/lib/business-context";
-import { formatDate, titleCase } from "@/lib/format";
-import { PageHeader, EmptyState } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
+import {
+  BackHeader,
+  FilterPills,
+  GroupCard,
+  IconTile,
+  ListRow,
+  PageStage,
+  PermissionPromptModal,
+  ShopLoadingState,
+  StatusPill,
+} from "@/components/shop-ui";
+import { useShopStore } from "@/lib/shop-store";
+import { cn } from "@/lib/utils";
+
+export const Route = createFileRoute("/_authenticated/_shell/notifications")({
+  component: NotificationsPage,
+});
+
+function readBrowserNotifPermission(): "granted" | "denied" | "default" | "unsupported" {
+  if (typeof window === "undefined" || !("Notification" in window)) return "unsupported";
+  return Notification.permission;
+}
 
 function NotificationsPage() {
-  const { businessId, canWrite } = useBusiness();
-  const queryClient = useQueryClient();
-  const [search, setSearch] = useState("");
+  const navigate = useNavigate();
+  const { state, loading, saveShopSettings, markAllNotificationsRead } = useShopStore();
+  const [filter, setFilter] = useState<"all" | "unread">("all");
+  const [settingsMode, setSettingsMode] = useState(false);
+  const [askNotifPerm, setAskNotifPerm] = useState(false);
+  const [browserPerm, setBrowserPerm] = useState(readBrowserNotifPermission);
 
-  const { data = [], isLoading } = useQuery({
-    queryKey: ["notifications", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data, error } = await db
-        .from("notifications")
-        .select("*")
-        .eq("business_id", businessId)
-        .order("created_at", { ascending: false })
-        .limit(200);
-      if (error) throw error;
-      return (data ?? []) as Row[];
-    },
-  });
-
-  function invalidate() {
-    queryClient.invalidateQueries({ queryKey: ["notifications", businessId] });
+  if (loading) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Notifications" backTo="/dashboard" />
+        <ShopLoadingState />
+      </PageStage>
+    );
   }
 
-  const toggleRead = useMutation({
-    mutationFn: async (row: Row) => {
-      const { error } = await db
-        .from("notifications")
-        .update({ is_read: !row.is_read })
-        .eq("id", row.id);
-      if (error) throw error;
-    },
-    onSuccess: invalidate,
-    onError: (e: any) => toast.error(e.message ?? "Update failed"),
-  });
+  const unreadCount = state.notifications.filter((n) => n.unread).length;
+  const filtered = state.notifications.filter((n) => (filter === "unread" ? n.unread : true));
 
-  const markAll = useMutation({
-    mutationFn: async () => {
-      const { error } = await db
-        .from("notifications")
-        .update({ is_read: true })
-        .eq("business_id", businessId)
-        .eq("is_read", false);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      toast.success("All notifications marked as read");
-      invalidate();
-    },
-    onError: (e: any) => toast.error(e.message ?? "Update failed"),
-  });
+  async function requestBrowserNotifications() {
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      setBrowserPerm("unsupported");
+      toast.error("This browser does not support push alerts.");
+      return;
+    }
+    try {
+      const result = await Notification.requestPermission();
+      setBrowserPerm(result);
+      if (result === "granted") {
+        toast.success("Browser notifications enabled.");
+      } else if (result === "denied") {
+        toast.error("Notifications were blocked in your browser settings.");
+      } else {
+        toast("Notification permission prompt dismissed.");
+      }
+    } catch {
+      toast.error("Could not request notification permission.");
+    }
+  }
 
-  const remove = useMutation({
-    mutationFn: async (row: Row) => {
-      const { error } = await db.from("notifications").delete().eq("id", row.id);
-      if (error) throw error;
-    },
-    onSuccess: invalidate,
-    onError: (e: any) => toast.error(e.message ?? "Delete failed"),
-  });
-
-  const scan = useMutation({
-    mutationFn: async () => {
-      const { data: created, error } = await db.rpc("scan_business_alerts", {
-        _business_id: businessId,
-      });
-      if (error) throw error;
-      return Number(created ?? 0);
-    },
-    onSuccess: (count) => {
-      toast.success(count ? `${count} new alert(s) created` : "Everything looks healthy");
-      invalidate();
-    },
-    onError: (e: any) => toast.error(e.message ?? "Scan failed"),
-  });
-
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return data;
-    return data.filter((n) =>
-      [n.title, n.message, n.type].some((v) =>
-        String(v ?? "")
-          .toLowerCase()
-          .includes(q),
-      ),
-    );
-  }, [data, search]);
-
-  const unread = data.filter((n) => !n.is_read).length;
-
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Notifications"
-        description="Stock, invoice, debt and payroll alerts for your team."
-        actions={
-          <>
-            {canWrite && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => scan.mutate()}
-                disabled={scan.isPending}
+  /* Y16 Notification settings */
+  if (settingsMode) {
+    const prefs = state.notificationPrefs;
+    const rows = [
+      {
+        key: "lowStock" as const,
+        title: "Running low alerts",
+        sub: "Tell me before an item runs out",
+      },
+      { key: "dailySummary" as const, title: "Daily summary", sub: "Evening report at 8:00 PM" },
+      { key: "billsDue" as const, title: "Bills due soon", sub: "Remind 3 days before due date" },
+      {
+        key: "customerPaid" as const,
+        title: "Customer payments",
+        sub: "When someone pays a balance",
+      },
+    ];
+    return (
+      <PageStage size="balanced">
+        <BackHeader
+          title="Notification settings"
+          onBack={() => setSettingsMode(false)}
+          right={
+            <div className="flex items-center gap-2">
+              <StatusPill
+                tone={
+                  browserPerm === "granted" ? "green" : browserPerm === "denied" ? "red" : "slate"
+                }
               >
-                <RefreshCw className="size-4" />{" "}
-                {scan.isPending ? "Scanning..." : "Scan for alerts"}
-              </Button>
-            )}
-            {canWrite && unread > 0 && (
-              <Button size="sm" onClick={() => markAll.mutate()} disabled={markAll.isPending}>
-                <CheckCheck className="size-4" /> Mark all read
-              </Button>
-            )}
-          </>
+                {browserPerm === "granted"
+                  ? "Alerts on"
+                  : browserPerm === "denied"
+                    ? "Blocked"
+                    : browserPerm === "unsupported"
+                      ? "Unsupported"
+                      : "Ask permission"}
+              </StatusPill>
+              {browserPerm !== "granted" && browserPerm !== "unsupported" && (
+                <button
+                  type="button"
+                  onClick={() => setAskNotifPerm(true)}
+                  className="whitespace-nowrap rounded-full bg-secondary px-3.5 py-1.5 text-xs font-semibold text-primary dark:text-blue-300"
+                >
+                  Enable alerts
+                </button>
+              )}
+            </div>
+          }
+        />
+
+        <GroupCard>
+          {rows.map((r) => {
+            const on = prefs[r.key];
+            return (
+              <ListRow
+                key={r.key}
+                title={r.title}
+                subtitle={r.sub}
+                trailing={
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await saveShopSettings({
+                          notificationPrefs: { ...prefs, [r.key]: !on },
+                        });
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : "Could not save setting.");
+                      }
+                    }}
+                    className={cn(
+                      "h-7 w-12 rounded-full p-1 transition",
+                      on ? "bg-primary" : "bg-muted-foreground/35 dark:bg-muted",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "block size-5 rounded-full bg-white transition",
+                        on ? "translate-x-5" : "translate-x-0",
+                      )}
+                    />
+                  </button>
+                }
+              />
+            );
+          })}
+        </GroupCard>
+
+        <PermissionPromptModal
+          kind="notifications"
+          open={askNotifPerm}
+          onClose={() => setAskNotifPerm(false)}
+          onAllow={() => {
+            setAskNotifPerm(false);
+            void requestBrowserNotifications();
+          }}
+        />
+      </PageStage>
+    );
+  }
+
+  /* 34 Notifications */
+  return (
+    <PageStage size="balanced">
+      <BackHeader
+        title="Notifications"
+        backTo="/dashboard"
+        right={
+          <button
+            type="button"
+            onClick={() => setSettingsMode(true)}
+            aria-label="Notification settings"
+            className="grid size-10 place-items-center rounded-xl bg-card text-muted-foreground ring-1 ring-border hover:text-foreground"
+          >
+            <SlidersHorizontal className="size-4.5" />
+          </button>
         }
       />
 
-      <div className="flex items-center gap-3">
-        <div className="relative max-w-sm flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search alerts..."
-            className="pl-9"
-          />
-        </div>
-        <Badge variant="secondary">{unread} unread</Badge>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <FilterPills
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { id: "all", label: "All" },
+            { id: "unread", label: `Unread ${unreadCount}` },
+          ]}
+        />
+        {unreadCount > 0 && (
+          <button
+            type="button"
+            onClick={() => markAllNotificationsRead()}
+            className="text-xs font-semibold text-primary hover:underline dark:text-blue-400"
+          >
+            Mark all read
+          </button>
+        )}
       </div>
 
-      {isLoading ? (
-        <div className="space-y-2">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-16 w-full" />
-          ))}
-        </div>
-      ) : rows.length === 0 ? (
-        <EmptyState
-          title="No notifications"
-          description="Run a scan to generate low-stock and overdue payment alerts."
-          action={
-            canWrite ? <Button onClick={() => scan.mutate()}>Scan for alerts</Button> : undefined
-          }
-        />
+      {filtered.length === 0 ? (
+        <GroupCard className="p-8 text-center">
+          <p className="font-display text-lg font-bold text-foreground">You are all caught up</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Stock alerts, customer payments, and bill reminders appear here.
+          </p>
+        </GroupCard>
       ) : (
-        <div className="space-y-2">
-          {rows.map((n) => (
-            <div
+        <GroupCard>
+          {filtered.map((n) => (
+            <ListRow
               key={n.id}
-              className={`surface-panel flex items-start gap-3 p-4 ${n.is_read ? "opacity-60" : ""}`}
-            >
-              <Bell className="mt-0.5 size-4 shrink-0 text-primary" />
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="font-medium">{n.title}</p>
-                  <Badge variant="secondary">{titleCase(String(n.type))}</Badge>
-                  {!n.is_read && <Badge>New</Badge>}
-                </div>
-                {n.message && <p className="mt-1 text-sm text-muted-foreground">{n.message}</p>}
-                <p className="mt-1 text-xs text-muted-foreground">{formatDate(n.created_at)}</p>
-              </div>
-              {canWrite && (
-                <div className="flex shrink-0 items-center gap-1">
-                  <Button variant="ghost" size="sm" onClick={() => toggleRead.mutate(n)}>
-                    {n.is_read ? "Unread" : "Read"}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => remove.mutate(n)}
-                    aria-label="Delete"
-                  >
-                    <Trash2 className="size-4 text-destructive" />
-                  </Button>
-                </div>
-              )}
-            </div>
+              onClick={() => navigate({ to: n.route as never })}
+              leading={
+                <IconTile tone={n.tone}>
+                  {n.tone === "amber" ? (
+                    <AlertTriangle className="size-5" />
+                  ) : n.tone === "green" ? (
+                    <Check className="size-5" />
+                  ) : n.tone === "red" ? (
+                    <Clock className="size-5" />
+                  ) : (
+                    <BarChart3 className="size-5" />
+                  )}
+                </IconTile>
+              }
+              title={n.title}
+              subtitle={n.detail}
+              trailing={
+                n.unread ? <span className="size-2.5 rounded-full bg-primary" /> : undefined
+              }
+            />
           ))}
-        </div>
+        </GroupCard>
       )}
-    </div>
+    </PageStage>
   );
 }
-
-export const Route = createFileRoute("/_authenticated/_shell/notifications")({
-  head: () => ({
-    meta: [
-      { title: "Notifications — Daraven ERP" },
-      { name: "description", content: "Low stock, overdue invoice and debt alerts for your team." },
-      { property: "og:title", content: "Notifications — Daraven ERP" },
-      {
-        property: "og:description",
-        content: "Low stock, overdue invoice and debt alerts for your team.",
-      },
-    ],
-  }),
-  component: NotificationsPage,
-});

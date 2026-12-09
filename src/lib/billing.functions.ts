@@ -35,6 +35,15 @@ export const getBillingHistory = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => businessInput.parse(d))
   .handler(async ({ data, context }) => {
     const { supabase } = context;
+    const { data: membership, error: memberErr } = await supabase
+      .from("user_businesses")
+      .select("role")
+      .eq("business_id", data.businessId)
+      .eq("user_id", context.userId)
+      .eq("status", "active")
+      .maybeSingle();
+    if (memberErr) throw new Error(memberErr.message);
+    if (!membership) throw new Error("You do not have access to this business");
     const [payments, invoices, events] = await Promise.all([
       supabase
         .from("subscription_payments")
@@ -80,16 +89,21 @@ export const getBillingDiagnostics = createServerFn({ method: "GET" })
     const { data: plans } = await context.supabase
       .from("subscription_plans")
       .select("slug, paymongo_plan_id");
-    const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
-    // Scoped to the caller's administered business — never a cross-business read.
-    const { data: lastEvent } = await (sa as any)
-      .from("subscription_events")
-      .select("created_at")
-      .eq("business_id", data.businessId)
-      .not("external_event_id", "is", null)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const { readServerEnv } = await import("@/lib/env");
+    let lastEvent: { created_at?: string } | null = null;
+    if (readServerEnv("SUPABASE_URL") && readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+      const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
+      // Scoped to the caller's administered business — never a cross-business read.
+      const res = await (sa as any)
+        .from("subscription_events")
+        .select("created_at")
+        .eq("business_id", data.businessId)
+        .not("external_event_id", "is", null)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      lastEvent = res?.data ?? null;
+    }
     return {
       secretKeyConfigured: cfg.configured,
       publicKeyConfigured: !!cfg.publicKey,

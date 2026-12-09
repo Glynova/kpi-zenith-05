@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { db, type Row } from "@/lib/db";
 import { supabase } from "@/integrations/supabase/client";
@@ -13,6 +13,12 @@ import {
   type ProductCapability,
 } from "@/lib/business-config";
 import { isCapabilityEnabled } from "@/lib/capabilities";
+import {
+  BUSINESS_CHANGED_EVENT,
+  BUSINESS_STORAGE_KEY,
+  broadcastBusinessSwitch,
+  evictTenantCaches,
+} from "@/lib/tenant-isolation";
 
 export type { AppRole } from "@/lib/permissions";
 import type { AppRole } from "@/lib/permissions";
@@ -68,15 +74,31 @@ const BusinessContext = createContext<Ctx>({
   refreshSettings: () => {},
 });
 
-const STORAGE_KEY = "kpioptiva-business";
-
 export function BusinessProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [userId, setUserId] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => setUserId(data.user?.id ?? null));
-    setSelected(window.localStorage.getItem(STORAGE_KEY));
+    setSelected(window.localStorage.getItem(BUSINESS_STORAGE_KEY));
+
+    const handleBusinessChange = (event: Event) => {
+      const detailId = (event as CustomEvent<{ businessId?: string }>).detail?.businessId;
+      const next = detailId ?? window.localStorage.getItem(BUSINESS_STORAGE_KEY);
+      if (next) setSelected(next);
+    };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === BUSINESS_STORAGE_KEY && event.newValue) {
+        setSelected(event.newValue);
+      }
+    };
+    window.addEventListener(BUSINESS_CHANGED_EVENT, handleBusinessChange);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      window.removeEventListener(BUSINESS_CHANGED_EVENT, handleBusinessChange);
+      window.removeEventListener("storage", handleStorage);
+    };
   }, []);
 
   const { data, isLoading, refetch } = useQuery({
@@ -164,7 +186,9 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     onboarding: onboardingRow ?? null,
     onboardingLoaded: !!businessId && onboardingLoaded,
     switchBusiness: (id: string) => {
-      window.localStorage.setItem(STORAGE_KEY, id);
+      if (!memberships.some((m) => m.business_id === id)) return;
+      evictTenantCaches(queryClient, id);
+      broadcastBusinessSwitch(id);
       setSelected(id);
     },
     refresh: () => void refetch(),

@@ -1,1025 +1,893 @@
-import { useMemo } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import {
-  ChevronDown,
-  TrendingUp,
-  TrendingDown,
-  Wallet,
-  Boxes,
+  Bell,
+  ShoppingCart,
+  Plus,
+  Receipt,
   ArrowDownLeft,
-  ArrowUpRight,
   AlertTriangle,
-  PackageX,
-  Activity,
+  Users,
+  Check,
+  ChevronRight,
+  Search,
+  WifiOff,
+  Store,
+  Package,
+  FileText,
+  Truck,
+  X,
+  Clock,
+  Compass,
 } from "lucide-react";
-
-import { db, type Row } from "@/lib/db";
-import { useBusiness } from "@/lib/business-context";
-import { formatCurrency, formatNumber, formatDate } from "@/lib/format";
 import {
-  addCalendarDays,
-  buildDateBuckets,
-  dateInTimeZone,
-  useBusinessDateRange,
-} from "@/lib/date-range";
-import {
-  salesMetrics,
-  saleNetRevenue,
-  isPostedSale,
-  inventoryValueOf,
-  healthScoreFromRecords,
-  marginPercent,
-} from "@/lib/kpi";
-import { PageHeader } from "@/components/page-header";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { BusinessHealthCard } from "@/components/business-health-card";
-import { DateRangePicker } from "@/components/date-range-picker";
-import { StatCard } from "@/components/stat-card";
-
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+  BusinessSwitcherControl,
+  GroupCard,
+  IconTile,
+  ListRow,
+  PrimaryButton,
+  ShopLoadingState,
+  StatusPill,
+} from "@/components/shop-ui";
+import { useShopStore } from "@/lib/shop-store";
+import { recentSearchesStorageKey } from "@/lib/tenant-isolation";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/dashboard")({
-  head: () => ({
-    meta: [
-      { title: "Dashboard — Daraven ERP" },
-      {
-        name: "description",
-        content:
-          "View your real-time business performance, inventory levels and financial KPIs in one unified dashboard.",
-      },
-      { property: "og:title", content: "Dashboard — Daraven ERP" },
-      {
-        property: "og:description",
-        content:
-          "View your real-time business performance, inventory levels and financial KPIs in one unified dashboard.",
-      },
-      { property: "og:url", content: "https://daraven.com/dashboard" },
-    ],
-    links: [{ rel: "canonical", href: "https://daraven.com/dashboard" }],
-  }),
-  component: Dashboard,
+  component: HomeDashboardPage,
 });
 
-/** Percent change vs. the previous period; null when there is no baseline. */
-function pctChange(current: number, previous: number): number | null {
-  if (!Number.isFinite(previous) || previous === 0) return null;
-  return ((current - previous) / Math.abs(previous)) * 100;
+const QUICK_SEARCH_ROUTES = [
+  {
+    label: "Sell / POS",
+    detail: "Open checkout counter",
+    to: "/pos",
+    keywords: "pos sell cart checkout",
+  },
+  {
+    label: "Stock & products",
+    detail: "Manage items and counts",
+    to: "/stock",
+    keywords: "stock products items inventory",
+  },
+  {
+    label: "Add new item",
+    detail: "Create a product or ingredient",
+    to: "/stock/add",
+    keywords: "add item product new",
+  },
+  {
+    label: "Restock needed",
+    detail: "Low stock items list",
+    to: "/restock",
+    keywords: "restock low alert",
+  },
+  {
+    label: "Sales & receipts",
+    detail: "Order history and refunds",
+    to: "/sales",
+    keywords: "sales receipts orders history",
+  },
+  {
+    label: "Expenses",
+    detail: "Record shop spending",
+    to: "/expenses",
+    keywords: "expenses spending costs",
+  },
+  {
+    label: "Collect payments",
+    detail: "Customer utang & balances",
+    to: "/receivables",
+    keywords: "receivables utang collect debt",
+  },
+  {
+    label: "Customers",
+    detail: "Directory & statements",
+    to: "/customers",
+    keywords: "customers directory points",
+  },
+  {
+    label: "Invoices",
+    detail: "Customer bills & payments",
+    to: "/invoices",
+    keywords: "invoices billing",
+  },
+  {
+    label: "Suppliers",
+    detail: "Vendors & purchase orders",
+    to: "/suppliers",
+    keywords: "suppliers vendors",
+  },
+  {
+    label: "Reports & Z-Reading",
+    detail: "Sales, tax & margin reports",
+    to: "/reports",
+    keywords: "reports z reading analytics vat tax",
+  },
+  {
+    label: "Cash drawer",
+    detail: "Open day & cash in/out",
+    to: "/cash-drawer",
+    keywords: "cash drawer open close day",
+  },
+  {
+    label: "Promos & discounts",
+    detail: "Promotional rules",
+    to: "/promos",
+    keywords: "promos discounts coupons",
+  },
+  {
+    label: "Loyalty & points",
+    detail: "Customer rewards program",
+    to: "/loyalty",
+    keywords: "loyalty points rewards",
+  },
+  {
+    label: "Gift cards",
+    detail: "Issue & redeem gift cards",
+    to: "/gift-cards",
+    keywords: "gift cards voucher",
+  },
+  {
+    label: "Tables",
+    detail: "Dine-in table layout",
+    to: "/tables",
+    keywords: "tables dine in restaurant",
+  },
+  {
+    label: "Settings",
+    detail: "Logo, receipt & printer",
+    to: "/settings",
+    keywords: "settings logo receipt printer account",
+  },
+];
+
+function readRecentHomeSearches(businessId?: string | null): string[] {
+  if (typeof window === "undefined" || !businessId) return [];
+  try {
+    const raw = window.localStorage.getItem(recentSearchesStorageKey(businessId));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string").slice(0, 5) : [];
+  } catch {
+    return [];
+  }
 }
 
-function Dashboard() {
-  const { businessId, currency, role, business } = useBusiness();
-  const timezone = String(business?.timezone ?? "Asia/Manila");
-  const { selection, range, setSelection, isResolvingAllTime, rangeError } = useBusinessDateRange(
-    businessId,
-    timezone,
+function greetingForHour() {
+  const h = new Date().getHours();
+  if (h < 12) return "Good morning";
+  if (h < 18) return "Good afternoon";
+  return "Good evening";
+}
+
+function HomeDashboardPage() {
+  const navigate = useNavigate();
+  const { state, loading, t, formatPhp } = useShopStore();
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator === "undefined" ? true : navigator.onLine,
   );
-  const today = dateInTimeZone(new Date(), timezone);
-  const inventoryFrom = addCalendarDays(today, -180);
-  const healthSalesFrom = addCalendarDays(today, -90);
-  const previousOrCurrentFrom = range.previousFromDate ?? range.fromDate;
-  const aggregateRange = range.bucket === "month" || range.preset === "all";
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [recentSearches, setRecentSearches] = useState<string[]>(() =>
+    readRecentHomeSearches(state.businessId),
+  );
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ["dashboard", businessId, range.from, range.to, range.previousFrom],
-    enabled: !!businessId && !isResolvingAllTime && !rangeError,
-    placeholderData: (previous) => previous,
-    queryFn: async () => {
-      const loadRows = async (
-        name: string,
-        query: PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>,
-      ) => {
-        try {
-          const result = await query;
-          if (result.error) {
-            console.error(`[Dashboard] Failed to load ${name}`, result.error);
-            return { rows: [] as Row[], error: result.error.message };
-          }
-          return { rows: (result.data ?? []) as Row[], error: null as string | null };
-        } catch (loadError) {
-          console.error(`[Dashboard] Failed to load ${name}`, loadError);
-          return {
-            rows: [] as Row[],
-            error: loadError instanceof Error ? loadError.message : String(loadError),
-          };
-        }
-      };
-      const loadAggregate = async (name: string, from: string, to: string) => {
-        try {
-          const result = await db.rpc("get_business_period_aggregate", {
-            _business_id: businessId,
-            _from: from,
-            _to: to,
-            _timezone: timezone,
-            _bucket: range.bucket,
-          });
-          if (result.error) {
-            console.error(`[Dashboard] Failed to load ${name}`, result.error);
-            return { value: null as Row | null, error: result.error.message as string | null };
-          }
-          return { value: (result.data ?? null) as Row | null, error: null as string | null };
-        } catch (loadError) {
-          console.error(`[Dashboard] Failed to load ${name}`, loadError);
-          return {
-            value: null as Row | null,
-            error: loadError instanceof Error ? loadError.message : String(loadError),
-          };
-        }
-      };
-      const [
-        sales,
-        expenses,
-        products,
-        variants,
-        ar,
-        ap,
-        cash,
-        saleItems,
-        healthSaleItems,
-        healthSales,
-        salesHistory,
-        movements,
-        batches,
-        customers,
-        logs,
-        summary,
-        previousSummary,
-      ] = await Promise.all([
-        loadRows(
-          "sales",
-          aggregateRange
-            ? db.from("sales").select("id").eq("business_id", businessId).limit(0)
-            : db
-                .from("sales")
-                .select("*")
-                .eq("business_id", businessId)
-                .gte("sale_date", previousOrCurrentFrom)
-                .lte("sale_date", range.toDate)
-                .limit(5000),
-        ),
-        loadRows(
-          "expenses",
-          aggregateRange
-            ? db.from("expenses").select("id").eq("business_id", businessId).limit(0)
-            : db
-                .from("expenses")
-                .select("*")
-                .eq("business_id", businessId)
-                .gte("expense_date", previousOrCurrentFrom)
-                .lte("expense_date", range.toDate)
-                .limit(5000),
-        ),
-        loadRows("products", db.from("products").select("*").eq("business_id", businessId)),
-        loadRows(
-          "product variants",
-          db
-            .from("product_variants")
-            .select("id,product_id,stock,cost_price,status,created_at")
-            .eq("business_id", businessId),
-        ),
-        loadRows(
-          "receivables",
-          db.from("accounts_receivable").select("*").eq("business_id", businessId),
-        ),
-        loadRows("payables", db.from("accounts_payable").select("*").eq("business_id", businessId)),
-        loadRows(
-          "cash transactions",
-          db.from("cash_transactions").select("*").eq("business_id", businessId),
-        ),
-        loadRows(
-          "sale items",
-          aggregateRange
-            ? db.from("sale_items").select("id").eq("business_id", businessId).limit(0)
-            : db
-                .from("sale_items")
-                .select("*,sales!inner(sale_date)")
-                .eq("business_id", businessId)
-                .gte("sales.sale_date", range.fromDate)
-                .lte("sales.sale_date", range.toDate)
-                .limit(5000),
-        ),
-        loadRows(
-          "health score sale items",
-          db
-            .from("sale_items")
-            .select("*,sales!inner(sale_date)")
-            .eq("business_id", businessId)
-            .gte("sales.sale_date", healthSalesFrom)
-            .lte("sales.sale_date", today)
-            .limit(10000),
-        ),
-        loadRows(
-          "health score recent sales",
-          db
-            .from("sales")
-            .select("*")
-            .eq("business_id", businessId)
-            .gte("sale_date", healthSalesFrom)
-            .lte("sale_date", today),
-        ),
-        loadRows(
-          "sales history",
-          db.from("sales").select("id").eq("business_id", businessId).limit(1),
-        ),
-        loadRows(
-          "inventory movements",
-          db
-            .from("inventory_movements")
-            .select("product_id,variant_id,type,movement_date,created_at")
-            .eq("business_id", businessId)
-            .gte("movement_date", inventoryFrom),
-        ),
-        loadRows(
-          "batches",
-          db
-            .from("batches")
-            .select("product_id,variant_id,remaining_quantity,unit_cost,expiry_date")
-            .eq("business_id", businessId),
-        ),
-        loadRows("customers", db.from("customers").select("*").eq("business_id", businessId)),
-        loadRows(
-          "audit activity",
-          db
-            .from("audit_logs")
-            .select("*")
-            .eq("business_id", businessId)
-            .order("created_at", { ascending: false })
-            .limit(8),
-        ),
-        loadAggregate("selected-period aggregates", range.from, range.to),
-        range.previousFrom && range.previousTo
-          ? loadAggregate("previous-period aggregates", range.previousFrom, range.previousTo)
-          : Promise.resolve({ value: null as Row | null, error: null as string | null }),
-      ]);
+  useEffect(() => {
+    setRecentSearches(readRecentHomeSearches(state.businessId));
+    setSearchOpen(false);
+    setSearchQuery("");
+  }, [state.businessId]);
+
+  useEffect(() => {
+    const goOnline = () => setIsOnline(true);
+    const goOffline = () => setIsOnline(false);
+    window.addEventListener("online", goOnline);
+    window.addEventListener("offline", goOffline);
+    return () => {
+      window.removeEventListener("online", goOnline);
+      window.removeEventListener("offline", goOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    const focusTimer = window.setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 60);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSearchOpen(false);
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [searchOpen]);
+
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+
+  const inlineResults = useMemo(() => {
+    if (!trimmedQuery) {
       return {
-        sales: sales.rows,
-        expenses: expenses.rows,
-        products: products.rows,
-        variants: variants.rows,
-        ar: ar.rows,
-        ap: ap.rows,
-        cash: cash.rows,
-        saleItems: saleItems.rows,
-        healthSaleItems: healthSaleItems.rows,
-        healthSales: healthSales.rows,
-        salesHistory: salesHistory.rows,
-        movements: movements.rows,
-        batches: batches.rows,
-        customers: customers.rows,
-        logs: logs.rows,
-        summary: summary.value,
-        previousSummary: previousSummary.value,
-        errors: {
-          sales: sales.error,
-          expenses: expenses.error,
-          products: products.error,
-          variants: variants.error,
-          receivables: ar.error,
-          payables: ap.error,
-          cash: cash.error,
-          saleItems: saleItems.error,
-          healthSaleItems: healthSaleItems.error,
-          healthSales: healthSales.error,
-          salesHistory: salesHistory.error,
-          movements: movements.error,
-          batches: batches.error,
-          customers: customers.error,
-          logs: logs.error,
-          summary: summary.error,
-          previousSummary: previousSummary.error,
-        },
+        items: [],
+        customers: [],
+        sales: [],
+        invoices: [],
+        suppliers: [],
+        pages: [],
       };
-    },
-  });
-
-  const m = useMemo(() => {
-    const d = data;
-    if (!d) return null;
-    const sum = (rows: Row[], key: string) => rows.reduce((a, r) => a + Number(r[key] ?? 0), 0);
-
-    // The query fetches two windows; everything below the split uses the
-    // current window only, so no existing calculation changes.
-    const curSales = d.sales.filter(
-      (s) =>
-        String(s.sale_date) >= range.fromDate &&
-        String(s.sale_date) <= range.toDate &&
-        isPostedSale(s),
-    );
-    const prevSales = d.sales.filter(
-      (s) =>
-        range.previousFromDate &&
-        range.previousToDate &&
-        String(s.sale_date) >= range.previousFromDate &&
-        String(s.sale_date) <= range.previousToDate &&
-        isPostedSale(s),
-    );
-    const curExpenses = d.expenses.filter(
-      (e) => String(e.expense_date) >= range.fromDate && String(e.expense_date) <= range.toDate,
-    );
-    const prevExpenses = d.expenses.filter(
-      (e) =>
-        range.previousFromDate &&
-        range.previousToDate &&
-        String(e.expense_date) >= range.previousFromDate &&
-        String(e.expense_date) <= range.previousToDate,
-    );
-
-    const periodRaw = salesMetrics(curSales);
-    const previousRaw = salesMetrics(prevSales);
-    const summarySales = d.summary?.sales as Row | undefined;
-    const summaryExpenses = d.summary?.expenses as Row | undefined;
-    const previousSummarySales = d.previousSummary?.sales as Row | undefined;
-    const previousSummaryExpenses = d.previousSummary?.expenses as Row | undefined;
-    const period = {
-      ...periodRaw,
-      revenue: Number(summarySales?.revenue ?? periodRaw.revenue),
-      grossSales: Number(summarySales?.gross_sales ?? periodRaw.grossSales),
-      tax: Number(summarySales?.tax ?? periodRaw.tax),
-      discount: Number(summarySales?.discount ?? periodRaw.discount),
-      cogs: Number(summarySales?.cogs ?? periodRaw.cogs),
-      grossProfit:
-        Number(summarySales?.revenue ?? periodRaw.revenue) -
-        Number(summarySales?.cogs ?? periodRaw.cogs),
-      orders: Number(summarySales?.count ?? periodRaw.orders),
-      aov:
-        Number(summarySales?.count ?? periodRaw.orders) > 0
-          ? Number(summarySales?.revenue ?? periodRaw.revenue) /
-            Number(summarySales?.count ?? periodRaw.orders)
-          : 0,
-    };
-    const prevPeriod = {
-      ...previousRaw,
-      revenue: Number(previousSummarySales?.revenue ?? previousRaw.revenue),
-      cogs: Number(previousSummarySales?.cogs ?? previousRaw.cogs),
-      grossProfit:
-        Number(previousSummarySales?.revenue ?? previousRaw.revenue) -
-        Number(previousSummarySales?.cogs ?? previousRaw.cogs),
-      orders: Number(previousSummarySales?.count ?? previousRaw.orders),
-    };
-    const revenue = period.revenue;
-    const expenseTotal = Number(summaryExpenses?.total ?? sum(curExpenses, "amount"));
-    const prevExpenseTotal = Number(previousSummaryExpenses?.total ?? sum(prevExpenses, "amount"));
-    const grossProfit = period.grossProfit;
-    const netProfit = grossProfit - expenseTotal;
-    const prevNetProfit = prevPeriod.grossProfit - prevExpenseTotal;
-
-    const cashIn = sum(
-      d.cash.filter((c) => c.type === "in"),
-      "amount",
-    );
-    const cashOut = sum(
-      d.cash.filter((c) => c.type === "out"),
-      "amount",
-    );
-    const inventoryValue = inventoryValueOf(d.products);
-    const lowStock = d.products.filter(
-      (p) => Number(p.stock) > 0 && Number(p.stock) <= Number(p.reorder_level ?? 0),
-    );
-    const outOfStock = d.products.filter((p) => Number(p.stock) <= 0);
-    const productsWithVariants = new Set(d.variants.map((v) => v.product_id));
-    const negativeStock = [
-      ...d.products.filter((p) => !productsWithVariants.has(p.id) && Number(p.stock) < 0),
-      ...d.variants.filter((variant) => Number(variant.stock) < 0),
-    ];
-    const receivables = d.ar.reduce((a, r) => a + (Number(r.amount) - Number(r.paid)), 0);
-    const payables = d.ap.reduce((a, r) => a + (Number(r.amount) - Number(r.paid)), 0);
-
-    // Fill missing buckets so the chart axis stays evenly spaced.
-    const byDay = new Map<string, { date: string; sales: number; expenses: number }>();
-    for (const point of (d.summary?.series ?? []) as Row[]) {
-      byDay.set(String(point.date), {
-        date: String(point.date),
-        sales: Number(point.sales ?? 0),
-        expenses: Number(point.expenses ?? 0),
-      });
     }
-    if (!d.summary) {
-      for (const s of curSales) {
-        const net = saleNetRevenue(s);
-        if (!net) continue;
-        const k = s.sale_date;
-        const e = byDay.get(k) ?? { date: k, sales: 0, expenses: 0 };
-        e.sales += net;
-        byDay.set(k, e);
-      }
-      for (const x of curExpenses) {
-        const k = x.expense_date;
-        const e = byDay.get(k) ?? { date: k, sales: 0, expenses: 0 };
-        e.expenses += Number(x.amount ?? 0);
-        byDay.set(k, e);
-      }
+
+    const items = state.items
+      .filter(
+        (i) =>
+          i.name.toLowerCase().includes(trimmedQuery) ||
+          i.category.toLowerCase().includes(trimmedQuery) ||
+          i.barcode.toLowerCase().includes(trimmedQuery) ||
+          (i.sku ?? "").toLowerCase().includes(trimmedQuery),
+      )
+      .slice(0, 5);
+
+    const customers = state.customers
+      .filter(
+        (c) =>
+          c.name.toLowerCase().includes(trimmedQuery) ||
+          c.phone.toLowerCase().includes(trimmedQuery) ||
+          c.email.toLowerCase().includes(trimmedQuery),
+      )
+      .slice(0, 4);
+
+    const sales = state.sales
+      .filter(
+        (s) =>
+          s.receiptNo.toLowerCase().includes(trimmedQuery) ||
+          s.customerName.toLowerCase().includes(trimmedQuery) ||
+          s.method.toLowerCase().includes(trimmedQuery) ||
+          s.items.some((l) => l.name.toLowerCase().includes(trimmedQuery)),
+      )
+      .slice(0, 4);
+
+    const invoices = state.invoices
+      .filter(
+        (inv) =>
+          inv.invoiceNumber.toLowerCase().includes(trimmedQuery) ||
+          inv.customerName.toLowerCase().includes(trimmedQuery),
+      )
+      .slice(0, 4);
+
+    const suppliers = state.suppliers
+      .filter(
+        (sup) =>
+          sup.name.toLowerCase().includes(trimmedQuery) ||
+          sup.contact.toLowerCase().includes(trimmedQuery) ||
+          sup.phone.toLowerCase().includes(trimmedQuery),
+      )
+      .slice(0, 3);
+
+    const pages = QUICK_SEARCH_ROUTES.filter(
+      (p) =>
+        p.label.toLowerCase().includes(trimmedQuery) ||
+        p.detail.toLowerCase().includes(trimmedQuery) ||
+        p.keywords.includes(trimmedQuery),
+    ).slice(0, 4);
+
+    return { items, customers, sales, invoices, suppliers, pages };
+  }, [trimmedQuery, state.items, state.customers, state.sales, state.invoices, state.suppliers]);
+
+  const inlineResultCount =
+    inlineResults.items.length +
+    inlineResults.customers.length +
+    inlineResults.sales.length +
+    inlineResults.invoices.length +
+    inlineResults.suppliers.length +
+    inlineResults.pages.length;
+
+  function persistRecentTerm(term: string) {
+    const clean = term.trim();
+    if (!clean || !state.businessId) return;
+    const next = [
+      clean,
+      ...recentSearches.filter((r) => r.toLowerCase() !== clean.toLowerCase()),
+    ].slice(0, 5);
+    setRecentSearches(next);
+    try {
+      window.localStorage.setItem(recentSearchesStorageKey(state.businessId), JSON.stringify(next));
+    } catch {
+      // ignore storage errors
     }
-    const series = buildDateBuckets(range.fromDate, range.toDate, range.bucket).map((bucket) => {
-      const bucketStart = bucket.key;
-      const matched = Array.from(byDay.values()).filter((point) => {
-        if (range.bucket === "day") return point.date === bucketStart;
-        if (range.bucket === "week") {
-          return point.date >= bucketStart && point.date < addCalendarDays(bucketStart, 7);
-        }
-        return point.date.slice(0, 7) === bucketStart.slice(0, 7);
-      });
-      return {
-        date: bucket.label,
-        sales: matched.reduce((total, point) => total + point.sales, 0),
-        expenses: matched.reduce((total, point) => total + point.expenses, 0),
-      };
-    });
+  }
 
-    // best sellers
-    const byProduct = new Map<string, { name: string; qty: number; revenue: number }>();
-    if (aggregateRange && d.summary) {
-      for (const item of (d.summary.top_items ?? []) as Row[]) {
-        byProduct.set(String(item.item), {
-          name: String(item.item),
-          qty: Number(item.quantity ?? 0),
-          revenue: Number(item.revenue ?? 0),
-        });
-      }
-    }
-    for (const it of d.saleItems) {
-      const k = it.product_name ?? it.product_id ?? "Unknown";
-      const e = byProduct.get(k) ?? { name: k, qty: 0, revenue: 0 };
-      e.qty += Number(it.quantity ?? 0);
-      e.revenue += Number(it.total ?? 0);
-      byProduct.set(k, e);
-    }
-    const bestSellers =
-      aggregateRange && d.summary
-        ? Array.from(byProduct.values())
-        : Array.from(byProduct.values())
-            .sort((a, b) => b.revenue - a.revenue)
-            .slice(0, 5);
+  if (loading) {
+    return <ShopLoadingState label="Loading your shop..." />;
+  }
 
-    // expense mix
-    const byCat = new Map<string, number>();
-    if (aggregateRange && d.summary) {
-      for (const category of (d.summary.expense_categories ?? []) as Row[]) {
-        byCat.set(String(category.category), Number(category.amount ?? 0));
-      }
-    } else {
-      for (const x of curExpenses) {
-        byCat.set(
-          x.category ?? "other",
-          (byCat.get(x.category ?? "other") ?? 0) + Number(x.amount ?? 0),
-        );
-      }
-    }
-    const expenseMix = Array.from(byCat.entries()).map(([name, value]) => ({ name, value }));
-
-    // top customers
-    const byCustomer = new Map<string, number>();
-    for (const s of curSales) {
-      if (!s.customer_id) continue;
-      const net = saleNetRevenue(s);
-      if (!net) continue;
-      byCustomer.set(s.customer_id, (byCustomer.get(s.customer_id) ?? 0) + net);
-    }
-    const topCustomers =
-      aggregateRange && d.summary
-        ? ((d.summary.top_customers ?? []) as Row[]).map((customer) => ({
-            name: String(customer.name ?? "Unknown"),
-            total: Number(customer.amount ?? 0),
-          }))
-        : Array.from(byCustomer.entries())
-            .map(([id, total]) => ({
-              name: d.customers.find((c) => c.id === id)?.name ?? "Unknown",
-              total,
-            }))
-            .sort((a, b) => b.total - a.total)
-            .slice(0, 5);
-
-    const margin = marginPercent(netProfit, revenue);
-    const expenseRatio = revenue > 0 ? (expenseTotal / revenue) * 100 : 0;
-    const aov = period.aov;
-    const makeSummarySale = (summary: Row, id: string, saleDate: string) => ({
-      id,
-      status: "completed",
-      sale_date: saleDate,
-      total: Number(summary.revenue ?? 0) + Number(summary.tax ?? 0),
-      tax: Number(summary.tax ?? 0),
-      shipping: 0,
-      other_charges: 0,
-      cost_total: Number(summary.cogs ?? 0),
-    });
-    const healthPeriodSales =
-      aggregateRange && summarySales
-        ? [
-            makeSummarySale(
-              summarySales,
-              `aggregate-${range.fromDate}-${range.toDate}`,
-              range.toDate,
-            ),
-            ...(range.previousToDate && previousSummarySales
-              ? [
-                  makeSummarySale(
-                    previousSummarySales,
-                    `aggregate-${range.previousFromDate}-${range.previousToDate}`,
-                    range.previousToDate,
-                  ),
-                ]
-              : []),
-          ]
-        : d.sales;
-    const healthPeriodExpenses =
-      aggregateRange && summaryExpenses
-        ? Number(summaryExpenses.count ?? 0) > 0
-          ? [{ expense_date: range.toDate, amount: Number(summaryExpenses.total ?? 0) }]
-          : []
-        : d.expenses;
-
-    const health = healthScoreFromRecords({
-      businessType: business?.type,
-      sales: [
-        ...new Map(
-          [...healthPeriodSales, ...d.healthSales].map((sale) => [sale.id, sale]),
-        ).values(),
-      ],
-      periodSales: healthPeriodSales,
-      cashFlowSales: d.healthSales,
-      expenses: healthPeriodExpenses,
-      cashTransactions: d.cash,
-      receivables: d.ar,
-      payables: d.ap,
-      products: d.products,
-      variants: d.variants,
-      saleItems: d.healthSaleItems,
-      inventoryMovements: d.movements,
-      batches: d.batches,
-      salesHistoryExists: d.salesHistory.length > 0,
-      range: {
-        fromDate: range.fromDate,
-        toDate: range.toDate,
-        previousFromDate: range.previousFromDate,
-        previousToDate: range.previousToDate,
-        hasPreviousPeriod: Boolean(range.previousFromDate && range.previousToDate),
-        timezone,
-      },
-    });
-    const healthError = [
-      "sales",
-      "expenses",
-      "cash",
-      "receivables",
-      "payables",
-      "products",
-      "variants",
-      "healthSaleItems",
-      "healthSales",
-      "salesHistory",
-      ...(aggregateRange ? ["summary"] : []),
-      "movements",
-      "batches",
-    ].some((key) => d.errors[key as keyof typeof d.errors]);
-
-    const revenueTrend = series.map((p) => p.sales);
-    const expenseTrend = series.map((p) => p.expenses);
-    const profitTrend = series.map((p) => p.sales - p.expenses);
-
-    return {
-      revenue,
-      netProfit,
-      grossProfit,
-      expenseTotal,
-      cashOnHand: cashIn - cashOut,
-      inventoryValue,
-      receivables,
-      payables,
-      lowStock,
-      outOfStock,
-      negativeStock,
-      series,
-      hasSeriesData: series.some((p) => p.sales !== 0 || p.expenses !== 0),
-      revenueTrend,
-      expenseTrend,
-      profitTrend,
-      revenueDelta: pctChange(revenue, prevPeriod.revenue),
-      profitDelta: pctChange(netProfit, prevNetProfit),
-      expenseDelta: pctChange(expenseTotal, prevExpenseTotal),
-      ordersDelta: range.previousFromDate ? pctChange(period.orders, prevPeriod.orders) : null,
-      orders: period.orders,
-      bestSellers,
-      expenseMix,
-      topCustomers,
-      margin,
-      expenseRatio,
-      aov,
-      health,
-      healthError,
-      errors: d.errors,
-      logs: d.logs,
-      periodLabel: range.label,
-    };
-  }, [business?.type, data, today, range, timezone, aggregateRange]);
-
-  if (rangeError) {
+  if (!state.businessId) {
     return (
-      <div className="space-y-6">
-        <PageHeader title="Dashboard" description="Could not resolve the selected date range." />
-        <p className="text-sm text-destructive" role="status">
-          {rangeError.message}
+      <GroupCard className="mx-auto max-w-md space-y-4 p-7 text-center">
+        <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-secondary text-primary">
+          <Store className="size-7" />
+        </div>
+        <h1 className="shop-title-fluid font-display font-bold text-foreground">
+          Set up your shop
+        </h1>
+        <p className="shop-body-fluid text-muted-foreground">
+          Finish creating your shop profile to start tracking stock, sales, and cash.
         </p>
-      </div>
+        <PrimaryButton onClick={() => navigate({ to: "/setup" })}>Create my shop</PrimaryButton>
+      </GroupCard>
     );
   }
 
-  if (isError) {
-    return (
-      <div className="space-y-6">
-        <PageHeader title="Dashboard" description="We couldn't load your business data." />
-        <Card className="surface-card border-0">
-          <CardContent className="space-y-3 p-8 text-center">
-            <AlertTriangle className="mx-auto size-8 text-warning" />
-            <p className="text-sm text-muted-foreground">
-              {(error as Error)?.message ?? "Something went wrong while loading your dashboard."}
-            </p>
-            <Button variant="outline" onClick={() => refetch()}>
-              Try again
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
+  const firstName = state.userName.split(" ")[0] || state.userEmail.split("@")[0] || "Owner";
+  const unreadAlerts = state.notifications.filter((n) => n.unread).length;
+  const queuedOfflineCount = state.sales.filter((s) => s.queuedOffline).length;
+  const lowItems = state.items.filter((i) => i.stock <= i.lowStockAlert);
+  const owingCustomers = state.customers.filter((c) => c.balanceOwed > 0);
+  const totalOwed = owingCustomers.reduce((s, c) => s + c.balanceOwed, 0);
 
-  if (isLoading || isResolvingAllTime || !m) {
-    return (
-      <div className="space-y-6">
-        <PageHeader title="Dashboard" description="Loading your business performance..." />
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <Skeleton key={i} className="h-28 rounded-2xl" />
-          ))}
-        </div>
-        <div className="grid gap-4 lg:grid-cols-3">
-          <Skeleton className="h-72 rounded-2xl lg:col-span-2" />
-          <Skeleton className="h-72 rounded-2xl" />
-        </div>
-      </div>
-    );
-  }
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const todaysCompletedSales = state.sales.filter(
+    (s) => s.status !== "Refunded" && s.createdAt.slice(0, 10) === todayStr,
+  );
+  const todaysSales = todaysCompletedSales.reduce((sum, s) => sum + s.total, 0);
+  const maxBar = Math.max(...state.weeklySales.map((d) => d.amount), 1);
+  const hasAnyWeeklySales = state.weeklySales.some((d) => d.amount > 0);
 
-  const hasActivity =
-    m.orders > 0 ||
-    m.expenseTotal !== 0 ||
-    m.inventoryValue !== 0 ||
-    m.cashOnHand !== 0 ||
-    m.receivables !== 0 ||
-    m.payables !== 0;
-
-  const chartColors = [
-    "hsl(var(--chart-1))",
-    "hsl(var(--chart-2))",
-    "hsl(var(--chart-3))",
-    "hsl(var(--chart-4))",
-    "hsl(var(--chart-5))",
+  const checklist = [
+    { id: "shop", label: "Create your shop", done: !!state.businessId, to: "/setup" },
+    { id: "item", label: "Add your first item", done: state.items.length > 0, to: "/stock/add" },
+    { id: "sale", label: "Make your first sale", done: state.sales.length > 0, to: "/pos" },
+    { id: "staff", label: "Invite a staff member", done: state.staff.length > 0, to: "/employees" },
   ];
+  const doneCount = checklist.filter((c) => c.done).length;
+  const showChecklist = doneCount < checklist.length;
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Dashboard"
-        description="Smarter decisions start with the numbers that matter."
-        actions={
-          <DateRangePicker
-            selection={selection}
-            range={range}
-            timezone={timezone}
-            onChange={setSelection}
-          />
-        }
-      />
+    <div className="space-y-5">
+      {/* Unified Top Home Row: Business Switcher (left) + Search & Notification Bell (right) */}
+      <div ref={searchContainerRef} className="relative space-y-3">
+        <div className="flex items-center justify-between gap-2.5">
+          <BusinessSwitcherControl compactLabelOnMobile={searchOpen} />
 
-      {(role === "owner" || role === "admin") && m.negativeStock.length > 0 && (
-        <Card className="border-destructive/40 bg-destructive/5">
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
-            <div className="flex items-center gap-3">
-              <PackageX className="size-5 text-destructive" />
-              <p className="text-sm font-semibold text-destructive">
-                {m.negativeStock.length} items have negative stock
-              </p>
+          <div
+            className={cn(
+              "flex items-center justify-end gap-2",
+              searchOpen ? "min-w-0 flex-1 sm:flex-none" : "shrink-0",
+            )}
+          >
+            {(!isOnline || queuedOfflineCount > 0) && (
+              <Link
+                to="/offline-queue"
+                title="View offline sales queue"
+                aria-label="View offline sales queue"
+                className={cn(
+                  "inline-flex h-11 shrink-0 items-center gap-1.5 rounded-2xl bg-amber-50 px-3 text-xs font-semibold text-amber-800 shadow-sm ring-1 ring-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/40",
+                  searchOpen && "hidden sm:inline-flex",
+                )}
+              >
+                <WifiOff className="size-4" />
+                <span>{!isOnline ? "Offline" : `${queuedOfflineCount} queued`}</span>
+              </Link>
+            )}
+
+            {/* Animated horizontally-expanding inline search pill */}
+            <div
+              className={cn(
+                "flex h-11 items-center overflow-hidden rounded-2xl bg-card shadow-sm ring-1 transition-all duration-200 ease-out",
+                searchOpen
+                  ? "min-w-0 flex-1 pr-2.5 ring-2 ring-primary sm:w-72 sm:flex-none md:w-80 lg:w-96"
+                  : "w-11 shrink-0 ring-border hover:bg-muted/60",
+              )}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  if (!searchOpen) {
+                    setSearchOpen(true);
+                  } else {
+                    searchInputRef.current?.focus();
+                  }
+                }}
+                aria-label={searchOpen ? "Search active" : "Search shop records"}
+                aria-expanded={searchOpen}
+                title="Search items, customers, sales, or sections"
+                className="group grid size-11 shrink-0 place-items-center text-foreground focus:outline-none"
+              >
+                <Search
+                  className={cn(
+                    "size-5 transition-transform duration-200 ease-out",
+                    searchOpen
+                      ? "scale-105 text-primary"
+                      : "group-hover:scale-110 group-hover:-rotate-12",
+                  )}
+                />
+              </button>
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onFocus={() => setSearchOpen(true)}
+                placeholder="Search items, customers, receipts..."
+                aria-label="Search items, customers, receipts, or sections"
+                className={cn(
+                  "h-11 min-w-0 bg-transparent text-sm font-semibold text-foreground placeholder:text-muted-foreground transition-opacity duration-200 focus:outline-none",
+                  searchOpen ? "flex-1 opacity-100" : "pointer-events-none w-0 opacity-0",
+                )}
+              />
+              {searchOpen && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (searchQuery) {
+                      setSearchQuery("");
+                      searchInputRef.current?.focus();
+                    } else {
+                      setSearchOpen(false);
+                    }
+                  }}
+                  aria-label={searchQuery ? "Clear search" : "Close search"}
+                  className="ml-1 grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <X className="size-4" />
+                </button>
+              )}
             </div>
-            <Button asChild size="sm" variant="outline">
-              <Link to="/inventory">View inventory</Link>
-            </Button>
-          </CardContent>
-        </Card>
-      )}
 
-      {!hasActivity && !Object.values(m.errors).some(Boolean) && (
-        <Card className="surface-card border-0">
-          <CardContent className="space-y-2 p-8 text-center">
-            <Activity className="mx-auto size-8 text-muted-foreground" />
-            <h2 className="font-display text-lg font-semibold">No data yet</h2>
-            <p className="mx-auto max-w-md text-sm text-muted-foreground">
-              Once you record sales, expenses or stock for this period, your live performance
-              figures will appear here.
-            </p>
-          </CardContent>
-        </Card>
-      )}
-
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="stagger-grid grid gap-4 sm:grid-cols-2">
-          <StatCard
-            label="Revenue (period)"
-            value={formatCurrency(m.revenue, currency)}
-            sub={`Avg order ${formatCurrency(m.aov, currency)}`}
-            icon={TrendingUp}
-            delta={m.revenueDelta}
-            series={m.revenueTrend}
-            error={!!(m.errors.sales || (aggregateRange && m.errors.summary))}
-          />
-          <StatCard
-            label="Net Profit (period)"
-            value={formatCurrency(m.netProfit, currency)}
-            sub={`${m.margin.toFixed(1)}% margin`}
-            icon={Activity}
-            tone={m.netProfit >= 0 ? "success" : "destructive"}
-            delta={m.profitDelta}
-            series={m.profitTrend}
-            error={!!(m.errors.sales || m.errors.expenses)}
-          />
-          <StatCard
-            label="Cash On Hand"
-            value={formatCurrency(m.cashOnHand, currency)}
-            icon={Wallet}
-            tone="gold"
-            sub="As of today"
-            error={!!m.errors.cash}
-          />
-          <StatCard
-            label="Inventory Value (as of today)"
-            value={formatCurrency(m.inventoryValue, currency)}
-            icon={Boxes}
-            sub={`${formatNumber(m.lowStock.length)} low · ${formatNumber(m.outOfStock.length)} out`}
-            error={!!m.errors.products}
-          />
-        </div>
-        <BusinessHealthCard health={m.health} error={m.healthError} periodLabel={m.periodLabel} />
-      </div>
-
-      <Collapsible>
-        <CollapsibleTrigger asChild>
-          <Button variant="outline" size="sm" className="group gap-2">
-            Show all metrics
-            <ChevronDown className="size-4 transition-transform group-data-[state=open]:rotate-180" />
-          </Button>
-        </CollapsibleTrigger>
-        <CollapsibleContent className="overflow-hidden data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down">
-          <div className="stagger-grid mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard
-              label={`Revenue (${range.label})`}
-              value={formatCurrency(m.revenue, currency)}
-              icon={TrendingUp}
-              tone="success"
-              error={!!m.errors.sales}
-            />
-            <StatCard
-              label={`Expenses (${range.label})`}
-              value={formatCurrency(m.expenseTotal, currency)}
-              icon={TrendingDown}
-              tone="warning"
-              error={!!(m.errors.expenses || (aggregateRange && m.errors.summary))}
-            />
-            <StatCard
-              label={`Net Profit (${range.label})`}
-              value={formatCurrency(m.netProfit, currency)}
-              icon={Activity}
-              error={
-                !!(m.errors.sales || m.errors.expenses || (aggregateRange && m.errors.summary))
-              }
-            />
-            <StatCard
-              label={`Expenses (${range.label})`}
-              value={formatCurrency(m.expenseTotal, currency)}
-              icon={TrendingDown}
-              tone="warning"
-              delta={m.expenseDelta}
-              invertDelta
-              series={m.expenseTrend}
-              error={!!(m.errors.expenses || (aggregateRange && m.errors.summary))}
-            />
-            <StatCard
-              label={`Orders (${range.label})`}
-              value={formatNumber(m.orders)}
-              icon={Activity}
-              delta={m.ordersDelta}
-              error={!!(m.errors.sales || (aggregateRange && m.errors.summary))}
-            />
-            <StatCard
-              label="Receivables (as of today)"
-              value={formatCurrency(m.receivables, currency)}
-              icon={ArrowDownLeft}
-              tone="warning"
-              error={!!m.errors.receivables}
-            />
-            <StatCard
-              label="Payables (as of today)"
-              value={formatCurrency(m.payables, currency)}
-              icon={ArrowUpRight}
-              tone="warning"
-              error={!!m.errors.payables}
-            />
-            <StatCard
-              label="Low Stock Items"
-              value={formatNumber(m.lowStock.length)}
-              icon={AlertTriangle}
-              tone="warning"
-              error={!!m.errors.products}
-            />
-            <StatCard
-              label="Out Of Stock"
-              value={formatNumber(m.outOfStock.length)}
-              icon={PackageX}
-              tone="destructive"
-              error={!!m.errors.products}
-            />
+            <Link
+              to="/notifications"
+              aria-label="Notifications"
+              title="Notifications"
+              className="relative grid size-11 shrink-0 place-items-center rounded-2xl bg-card text-foreground shadow-sm ring-1 ring-border transition hover:bg-muted/60"
+            >
+              <Bell className="size-5" />
+              {unreadAlerts > 0 && (
+                <span className="absolute right-2.5 top-2.5 size-2.5 rounded-full bg-destructive ring-2 ring-card" />
+              )}
+            </Link>
           </div>
-        </CollapsibleContent>
-      </Collapsible>
+        </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="surface-card border-0 lg:col-span-2">
-          <CardHeader>
-            <CardTitle className="text-base">Sales vs Expenses</CardTitle>
-          </CardHeader>
-          <CardContent className="h-72">
-            {m.errors.sales || m.errors.expenses || (aggregateRange && m.errors.summary) ? (
-              <p className="text-sm text-destructive" role="status">
-                Could not load
-              </p>
-            ) : !m.hasSeriesData ? (
-              <p className="text-sm text-muted-foreground">No transactions in this period yet.</p>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={m.series}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                  <XAxis dataKey="date" tick={{ fontSize: 11 }} stroke="var(--muted-foreground)" />
-                  <YAxis tick={{ fontSize: 11 }} stroke="var(--muted-foreground)" />
-                  <Tooltip
-                    contentStyle={{
-                      background: "var(--popover)",
-                      border: "1px solid var(--border)",
-                      borderRadius: 8,
-                      color: "var(--popover-foreground)",
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="sales"
-                    stroke="hsl(var(--chart-1))"
-                    fill="hsl(var(--chart-1))"
-                    fillOpacity={0.15}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="expenses"
-                    stroke="hsl(var(--chart-5))"
-                    fill="hsl(var(--chart-5))"
-                    fillOpacity={0.12}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="surface-card border-0">
-          <CardHeader>
-            <CardTitle className="text-base">Expense Mix</CardTitle>
-          </CardHeader>
-          <CardContent className="h-72">
-            {m.errors.expenses || (aggregateRange && m.errors.summary) ? (
-              <p className="text-sm text-destructive" role="status">
-                Could not load
-              </p>
-            ) : m.expenseMix.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No expenses recorded.</p>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={m.expenseMix}
-                    dataKey="value"
-                    nameKey="name"
-                    innerRadius={50}
-                    outerRadius={90}
+        {/* Inline search results panel anchored beneath Unified Top Row (no redirect while searching) */}
+        {searchOpen && (
+          <GroupCard className="relative z-30 max-h-[65vh] overflow-y-auto border border-border/80 shadow-xl">
+            {!trimmedQuery ? (
+              <div className="space-y-3 p-4">
+                {recentSearches.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wide text-muted-foreground">
+                      Recent searches
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {recentSearches.map((term) => (
+                        <button
+                          key={term}
+                          type="button"
+                          onClick={() => setSearchQuery(term)}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-background px-3 text-xs font-bold text-foreground hover:bg-secondary"
+                        >
+                          <Clock className="size-3 text-muted-foreground" />
+                          {term}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <p className="text-xs font-medium text-muted-foreground">
+                  Type an item name, barcode, customer, receipt #, supplier, or page name to see
+                  results right here.
+                </p>
+              </div>
+            ) : inlineResultCount === 0 ? (
+              <div className="space-y-3 p-5 text-center">
+                <p className="font-display text-sm font-extrabold text-foreground">
+                  No matches for &ldquo;{searchQuery.trim()}&rdquo;
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Try another item, customer, receipt number, or add it to stock.
+                </p>
+                <div className="flex flex-wrap justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => navigate({ to: "/stock/add" })}
+                    className="inline-flex h-9 items-center rounded-full bg-secondary px-4 text-xs font-bold text-primary hover:opacity-90"
                   >
-                    {m.expenseMix.map((_, i) => (
-                      <Cell key={i} fill={chartColors[i % chartColors.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    contentStyle={{
-                      background: "var(--popover)",
-                      border: "1px solid var(--border)",
-                      borderRadius: 8,
+                    + Add as new item
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="divide-y divide-divider">
+                {inlineResults.items.map((item) => (
+                  <ListRow
+                    key={`item-${item.id}`}
+                    onClick={() => {
+                      persistRecentTerm(searchQuery);
+                      navigate({ to: "/products/$productId", params: { productId: item.id } });
                     }}
+                    leading={
+                      <IconTile tone={item.tone}>
+                        <Package className="size-4.5" />
+                      </IconTile>
+                    }
+                    title={item.name}
+                    subtitle={`Item · ${item.category} · ${formatPhp(item.price)}`}
+                    trailing={
+                      <StatusPill tone={item.stock === 0 ? "red" : "green"}>
+                        {item.stock} left
+                      </StatusPill>
+                    }
+                    showChevron
                   />
-                </PieChart>
-              </ResponsiveContainer>
+                ))}
+
+                {inlineResults.customers.map((c) => (
+                  <ListRow
+                    key={`cust-${c.id}`}
+                    onClick={() => {
+                      persistRecentTerm(searchQuery);
+                      navigate({
+                        to: "/customer-statement" as never,
+                        search: { customerId: c.id } as never,
+                      });
+                    }}
+                    leading={
+                      <IconTile tone="blue" rounded="full">
+                        {c.name.slice(0, 2).toUpperCase()}
+                      </IconTile>
+                    }
+                    title={c.name}
+                    subtitle={`Customer · ${c.phone || c.email || `Last visit ${c.lastVisit}`}`}
+                    trailing={
+                      c.balanceOwed > 0 ? (
+                        <StatusPill tone="amber">Owes {formatPhp(c.balanceOwed)}</StatusPill>
+                      ) : (
+                        <StatusPill tone="green">Paid up</StatusPill>
+                      )
+                    }
+                    showChevron
+                  />
+                ))}
+
+                {inlineResults.sales.map((s) => (
+                  <ListRow
+                    key={`sale-${s.id}`}
+                    onClick={() => {
+                      persistRecentTerm(searchQuery);
+                      navigate({ to: "/sales" });
+                    }}
+                    leading={
+                      <IconTile tone="green">
+                        <Receipt className="size-4.5" />
+                      </IconTile>
+                    }
+                    title={`${s.receiptNo} · ${s.customerName}`}
+                    subtitle={`Sale · ${s.timeLabel} · ${s.method}`}
+                    trailing={
+                      <span className="font-display text-sm font-extrabold tabular-nums">
+                        {formatPhp(s.total)}
+                      </span>
+                    }
+                    showChevron
+                  />
+                ))}
+
+                {inlineResults.invoices.map((inv) => (
+                  <ListRow
+                    key={`inv-${inv.id}`}
+                    onClick={() => {
+                      persistRecentTerm(searchQuery);
+                      navigate({ to: "/invoices" });
+                    }}
+                    leading={
+                      <IconTile tone="violet">
+                        <FileText className="size-4.5" />
+                      </IconTile>
+                    }
+                    title={`${inv.invoiceNumber} · ${inv.customerName}`}
+                    subtitle={`Invoice · Issued ${inv.issuedDate}`}
+                    trailing={
+                      <StatusPill tone={inv.status === "Paid" ? "green" : "amber"}>
+                        {formatPhp(inv.amount)}
+                      </StatusPill>
+                    }
+                    showChevron
+                  />
+                ))}
+
+                {inlineResults.suppliers.map((sup) => (
+                  <ListRow
+                    key={`sup-${sup.id}`}
+                    onClick={() => {
+                      persistRecentTerm(searchQuery);
+                      navigate({ to: "/suppliers" });
+                    }}
+                    leading={
+                      <IconTile tone="amber">
+                        <Truck className="size-4.5" />
+                      </IconTile>
+                    }
+                    title={sup.name}
+                    subtitle={`Supplier · ${sup.phone || sup.contact || sup.lastOrder}`}
+                    trailing={
+                      sup.balanceOwed > 0 ? (
+                        <StatusPill tone="amber">Owe {formatPhp(sup.balanceOwed)}</StatusPill>
+                      ) : undefined
+                    }
+                    showChevron
+                  />
+                ))}
+
+                {inlineResults.pages.map((pg) => (
+                  <ListRow
+                    key={`page-${pg.to}`}
+                    onClick={() => {
+                      persistRecentTerm(searchQuery);
+                      navigate({ to: pg.to as never });
+                    }}
+                    leading={
+                      <IconTile tone="slate">
+                        <Compass className="size-4.5" />
+                      </IconTile>
+                    }
+                    title={pg.label}
+                    subtitle={`Section · ${pg.detail}`}
+                    showChevron
+                  />
+                ))}
+              </div>
             )}
-          </CardContent>
-        </Card>
+          </GroupCard>
+        )}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="surface-card border-0">
-          <CardHeader>
-            <CardTitle className="text-base">Best Selling Products</CardTitle>
-          </CardHeader>
-          <CardContent className="h-64">
-            {m.errors.saleItems || (aggregateRange && m.errors.summary) ? (
-              <p className="text-sm text-destructive" role="status">
-                Could not load
-              </p>
-            ) : m.bestSellers.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No sales recorded.</p>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={m.bestSellers}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                  <XAxis dataKey="name" tick={{ fontSize: 10 }} stroke="var(--muted-foreground)" />
-                  <YAxis tick={{ fontSize: 11 }} stroke="var(--muted-foreground)" />
-                  <Tooltip
-                    contentStyle={{
-                      background: "var(--popover)",
-                      border: "1px solid var(--border)",
-                      borderRadius: 8,
-                    }}
+      {/* Home Greeting & Shop Name Header */}
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-muted-foreground">
+          {greetingForHour()}, {firstName}
+        </p>
+        <h1 className="shop-title-fluid break-words font-display font-bold text-foreground">
+          {state.shopName || "My Shop"}
+        </h1>
+      </div>
+
+      {/* Tablet & Desktop 2-column / Mobile stacked responsive layout */}
+      <div className="grid gap-5 md:grid-cols-2 md:items-start lg:grid-cols-[1.15fr_0.85fr]">
+        <div className="min-w-0 space-y-5">
+          {/* Deep Navy Today's sales Card */}
+          <div className="shop-navy-card p-5 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-white/75">{t.todaysSales}</p>
+                <p className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums text-white">
+                  {formatPhp(todaysSales)}
+                </p>
+                <p className="mt-1 text-xs text-white/70">
+                  {todaysCompletedSales.length === 0
+                    ? "Your sales for today will appear here"
+                    : `${todaysCompletedSales.length} sale${todaysCompletedSales.length > 1 ? "s" : ""} today`}
+                </p>
+              </div>
+              {todaysCompletedSales.length > 0 && (
+                <span className="shrink-0 whitespace-nowrap rounded-full bg-[#ECFDF5]/15 px-3 py-1 text-xs font-semibold text-[#6EE7B7]">
+                  Live
+                </span>
+              )}
+            </div>
+
+            {hasAnyWeeklySales && (
+              <div className="mt-6 grid grid-cols-7 items-end gap-2 pt-2">
+                {state.weeklySales.map((bar, idx) => {
+                  const pct =
+                    bar.amount > 0 ? Math.max(18, Math.round((bar.amount / maxBar) * 100)) : 8;
+                  const isToday = idx === state.weeklySales.length - 1;
+                  return (
+                    <div key={`${bar.day}-${idx}`} className="flex flex-col items-center gap-1.5">
+                      <div className="flex h-20 w-full items-end">
+                        <div
+                          className={cn(
+                            "w-full rounded-t-lg transition-all",
+                            isToday ? "bg-[#E3B055]" : "bg-white/25",
+                          )}
+                          style={{ height: `${pct}%` }}
+                        />
+                      </div>
+                      <span className="text-[11px] font-medium text-white/70">{bar.day}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* 4 Quick Action Tiles */}
+          <div className="grid grid-cols-4 gap-2 sm:gap-3">
+            {[
+              {
+                label: t.sell,
+                icon: ShoppingCart,
+                tone: "bg-secondary text-primary dark:text-blue-300",
+                to: "/pos",
+              },
+              {
+                label: t.addItem,
+                icon: Plus,
+                tone: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
+                to: "/stock/add",
+              },
+              {
+                label: t.expense,
+                icon: Receipt,
+                tone: "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
+                to: "/expenses",
+              },
+              {
+                label: t.getPaid,
+                icon: ArrowDownLeft,
+                tone: "bg-purple-50 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300",
+                to: "/receivables",
+              },
+            ].map((act) => {
+              const Icon = act.icon;
+              return (
+                <button
+                  key={act.label}
+                  type="button"
+                  onClick={() => navigate({ to: act.to as never })}
+                  className="shop-card-interactive flex min-w-0 flex-col items-center justify-center gap-1.5 px-1.5 py-2.5 text-center sm:gap-2 sm:px-2 sm:py-3.5"
+                >
+                  <span
+                    className={cn(
+                      "grid size-9 shrink-0 place-items-center rounded-xl sm:size-10 sm:rounded-2xl",
+                      act.tone,
+                    )}
+                  >
+                    <Icon className="size-4 sm:size-[18px]" />
+                  </span>
+                  <span className="w-full break-words text-[11px] font-semibold leading-tight text-foreground sm:text-xs">
+                    {act.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Setup progress checklist for users who haven't completed all steps */}
+          {showChecklist && (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="shop-section-fluid font-display font-bold text-foreground">
+                  Get your shop ready
+                </h2>
+                <StatusPill tone="blue">
+                  {doneCount} of {checklist.length} done
+                </StatusPill>
+              </div>
+              <GroupCard>
+                {checklist.map((step) => (
+                  <ListRow
+                    key={step.id}
+                    onClick={() => navigate({ to: step.to as never })}
+                    leading={
+                      <span
+                        className={cn(
+                          "grid size-9 place-items-center rounded-full text-sm font-bold",
+                          step.done
+                            ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                            : "bg-muted text-muted-foreground",
+                        )}
+                      >
+                        {step.done ? <Check className="size-4" /> : "•"}
+                      </span>
+                    }
+                    title={step.label}
+                    subtitle={step.done ? "Done" : "Tap to do this now"}
+                    showChevron={!step.done}
                   />
-                  <Bar dataKey="revenue" fill="hsl(var(--chart-2))" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </CardContent>
-        </Card>
+                ))}
+              </GroupCard>
+            </div>
+          )}
+        </div>
 
-        <Card className="surface-card border-0">
-          <CardHeader>
-            <CardTitle className="text-base">Top Customers</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {m.errors.sales || m.errors.customers || (aggregateRange && m.errors.summary) ? (
-              <p className="text-sm text-destructive" role="status">
-                Could not load
-              </p>
-            ) : m.topCustomers.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No customer sales yet.</p>
-            ) : (
-              m.topCustomers.map((c) => (
-                <div key={c.name} className="flex items-center justify-between gap-3 text-sm">
-                  <span className="truncate">{c.name}</span>
-                  <span className="shrink-0 font-medium">{formatCurrency(c.total, currency)}</span>
-                </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
+        {/* Right Column: Needs your attention + Recent sales */}
+        <div className="min-w-0 space-y-5">
+          <div className="space-y-2.5">
+            <h2 className="shop-section-fluid font-display font-bold text-foreground">
+              {t.needsAttention}
+            </h2>
+            <GroupCard>
+              <ListRow
+                onClick={() => navigate({ to: "/restock" })}
+                leading={
+                  <IconTile tone="amber">
+                    <AlertTriangle className="size-5" />
+                  </IconTile>
+                }
+                title={`${lowItems.length} item${lowItems.length === 1 ? "" : "s"} running low`}
+                subtitle={
+                  lowItems[0]
+                    ? `${lowItems[0].name} has only ${lowItems[0].stock} left`
+                    : state.items.length === 0
+                      ? "No items added yet"
+                      : "All shelf counts look healthy"
+                }
+                trailing={<StatusPill tone="amber">Check</StatusPill>}
+                showChevron
+              />
+              <ListRow
+                onClick={() => navigate({ to: "/receivables" })}
+                leading={
+                  <IconTile tone="blue">
+                    <Users className="size-5" />
+                  </IconTile>
+                }
+                title={`${owingCustomers.length} customer${owingCustomers.length === 1 ? "" : "s"} owe you`}
+                subtitle={`${formatPhp(totalOwed)} waiting to collect`}
+                trailing={<StatusPill tone="blue">Collect</StatusPill>}
+                showChevron
+              />
+            </GroupCard>
+          </div>
 
-        <Card className="surface-card border-0">
-          <CardHeader>
-            <CardTitle className="text-base">Recent Activity</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {m.errors.logs ? (
-              <p className="text-sm text-destructive" role="status">
-                Could not load
-              </p>
-            ) : m.logs.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No activity logged yet.</p>
-            ) : (
-              m.logs.map((l) => (
-                <div key={l.id} className="flex items-start justify-between gap-3 text-sm">
-                  <div className="min-w-0">
-                    <p className="truncate">{l.action}</p>
-                    <p className="text-xs text-muted-foreground">{formatDate(l.created_at)}</p>
-                  </div>
-                  <Badge variant="secondary" className="shrink-0">
-                    {l.module}
-                  </Badge>
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="shop-section-fluid font-display font-bold text-foreground">
+                {t.recentSales}
+              </h2>
+              <Link
+                to="/sales"
+                className="inline-flex shrink-0 items-center gap-0.5 text-sm font-semibold text-primary dark:text-blue-400"
+              >
+                See all <ChevronRight className="size-4" />
+              </Link>
+            </div>
+            <GroupCard>
+              {state.sales.length === 0 ? (
+                <div className="p-6 text-center">
+                  <p className="font-display text-base font-bold text-foreground">No sales yet</p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Tap Sell to ring up your first order.
+                  </p>
                 </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
+              ) : (
+                state.sales.slice(0, 4).map((sale) => (
+                  <ListRow
+                    key={sale.id}
+                    onClick={() => navigate({ to: "/sales" })}
+                    leading={
+                      <IconTile tone="green" rounded="full">
+                        {sale.receiptNo.replace("#", "").slice(0, 4)}
+                      </IconTile>
+                    }
+                    title={`${sale.items[0]?.name ?? "Sale"}${
+                      sale.items.length > 1 ? ` + ${sale.items.length - 1} more` : ""
+                    }`}
+                    subtitle={`${sale.timeLabel} · ${sale.method}`}
+                    trailing={
+                      <span className="font-display text-[15px] font-bold tabular-nums text-foreground">
+                        {formatPhp(sale.total)}
+                      </span>
+                    }
+                  />
+                ))
+              )}
+            </GroupCard>
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -1,164 +1,131 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { useMemo, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useServerFn } from "@tanstack/react-start";
-
-import { PageHeader } from "@/components/page-header";
-import { StatCard } from "@/components/portal-shell";
-import { DataCard, StatusBadge, TableCell, TableRow } from "@/components/portal-table";
-import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { CreditCard } from "lucide-react";
+import {
+  BackHeader,
+  FilterPills,
+  GroupCard,
+  IconTile,
+  ListRow,
+  PageStage,
+  ShopLoadingState,
+  StatusPill,
+} from "@/components/shop-ui";
+import { PortalErrorState, PortalGuidanceCard } from "@/components/portal-states";
 import { adminSubscriptions } from "@/lib/platform-admin.functions";
-import { peso, shortDate } from "@/lib/partner-format";
 
 export const Route = createFileRoute("/_authenticated/admin/subscriptions")({
-  head: () => ({
-    meta: [
-      { title: "Subscriptions — Daraven ERP" },
-      {
-        name: "description",
-        content: "Subscriptions, invoices and payments across all workspaces.",
-      },
-      { property: "og:title", content: "Subscriptions — Daraven ERP" },
-      {
-        property: "og:description",
-        content: "Subscriptions, invoices and payments across all workspaces.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
-  component: AdminSubscriptions,
+  component: AdminSubscriptionsPage,
 });
 
-function AdminSubscriptions() {
-  const fetchSubs = useServerFn(adminSubscriptions);
-  const { data, isLoading } = useQuery({
-    queryKey: ["admin-subscriptions"],
-    queryFn: () => fetchSubs(),
+function AdminSubscriptionsPage() {
+  const navigate = useNavigate();
+  const [filter, setFilter] = useState<"all" | "active" | "trialing" | "past_due">("all");
+  const query = useQuery({
+    queryKey: ["admin", "subscriptions"],
+    queryFn: () => adminSubscriptions(),
   });
-  const [q, setQ] = useState("");
 
-  const subs = useMemo(() => {
-    const all = (data?.subscriptions ?? []) as any[];
-    const term = q.trim().toLowerCase();
-    return term
-      ? all.filter((s) =>
-          `${s.business_name} ${s.plan_name} ${s.status}`.toLowerCase().includes(term),
-        )
-      : all;
-  }, [data, q]);
+  if (query.isLoading) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Plans & subscriptions" backTo="/admin" />
+        <ShopLoadingState label="Loading subscriptions..." />
+      </PageStage>
+    );
+  }
 
-  const totals = useMemo(() => {
-    const all = (data?.subscriptions ?? []) as any[];
-    const active = all.filter((s) => s.status === "active");
-    return {
-      active: active.length,
-      trialing: all.filter((s) => s.status === "trialing").length,
-      pastDue: all.filter((s) => s.status === "past_due" || s.status === "unpaid").length,
-      mrr: Math.round(active.reduce((sum, s) => sum + Number(s.plan_price ?? 0), 0) * 100) / 100,
-    };
-  }, [data]);
+  if (query.isError) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Plans & subscriptions" backTo="/admin" />
+        <PortalErrorState error={query.error} />
+      </PageStage>
+    );
+  }
 
-  if (isLoading || !data) return <Skeleton className="h-96 w-full" />;
+  const subs = (query.data?.subscriptions ?? []) as Array<{
+    id: string;
+    business_name: string;
+    plan_name: string;
+    plan_price: number;
+    status: string;
+    trial_ends_at?: string | null;
+    current_period_end?: string | null;
+  }>;
+
+  const filtered = subs.filter((s) => (filter === "all" ? true : s.status === filter));
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Subscriptions"
-        description="Every plan, invoice and payment recorded across the platform."
+    <PageStage size="balanced">
+      <BackHeader
+        title="Plans & subscriptions"
+        subtitle={`${subs.length} business subscription${subs.length === 1 ? "" : "s"}`}
+        backTo="/admin"
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Active" value={totals.active} />
-        <StatCard label="Trialing" value={totals.trialing} />
-        <StatCard label="Past due" value={totals.pastDue} />
-        <StatCard label="MRR" value={peso(totals.mrr)} hint="Active plans at list price" />
-      </div>
+      <FilterPills
+        value={filter}
+        onChange={setFilter}
+        options={[
+          { id: "all", label: `All ${subs.length}` },
+          { id: "active", label: "Active" },
+          { id: "trialing", label: "Trialing" },
+          { id: "past_due", label: "Past due" },
+        ]}
+      />
 
-      <Tabs defaultValue="subscriptions" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="subscriptions">Subscriptions</TabsTrigger>
-          <TabsTrigger value="invoices">Invoices</TabsTrigger>
-          <TabsTrigger value="payments">Payments</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="subscriptions">
-          <DataCard
-            title={`${subs.length} subscriptions`}
-            actions={
-              <Input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Search workspace or plan…"
-                className="w-56"
+      {filtered.length === 0 ? (
+        <PortalGuidanceCard
+          icon={CreditCard}
+          title={
+            subs.length === 0 ? "No subscriptions yet" : `No ${filter.replace("_", " ")} plans`
+          }
+          description={
+            subs.length === 0
+              ? "Active plans, trials, and renewal dates appear here as businesses enroll."
+              : "Try switching to another status filter or check registered shops."
+          }
+          actionLabel="View registered shops"
+          onAction={() => navigate({ to: "/admin/businesses" })}
+        />
+      ) : (
+        <GroupCard>
+          {filtered.map((s) => {
+            const tone =
+              s.status === "active"
+                ? ("green" as const)
+                : s.status === "trialing"
+                  ? ("amber" as const)
+                  : s.status === "past_due" || s.status === "unpaid"
+                    ? ("red" as const)
+                    : ("slate" as const);
+            const dateStr = s.current_period_end || s.trial_ends_at;
+            const dateLabel = dateStr
+              ? ` · Ends ${new Date(dateStr).toLocaleDateString("en-PH", {
+                  month: "short",
+                  day: "numeric",
+                })}`
+              : "";
+            const priceLabel =
+              s.plan_price > 0 ? ` ₱${s.plan_price.toLocaleString("en-PH")}/mo` : "";
+            return (
+              <ListRow
+                key={s.id}
+                leading={
+                  <IconTile tone={tone}>
+                    <CreditCard className="size-5" />
+                  </IconTile>
+                }
+                title={s.business_name}
+                subtitle={`${s.plan_name}${priceLabel}${dateLabel}`}
+                trailing={<StatusPill tone={tone}>{s.status}</StatusPill>}
               />
-            }
-            columns={["Workspace", "Plan", "Status", "Price", "Period ends", "Started"]}
-            rows={subs}
-            empty={{ title: "No subscriptions yet" }}
-            renderRow={(s: any) => (
-              <TableRow key={s.id}>
-                <TableCell className="font-medium">{s.business_name}</TableCell>
-                <TableCell>{s.plan_name}</TableCell>
-                <TableCell>
-                  <StatusBadge status={s.status} />
-                </TableCell>
-                <TableCell className="tabular-nums">{peso(s.plan_price)}</TableCell>
-                <TableCell>{shortDate(s.current_period_end ?? s.trial_ends_at)}</TableCell>
-                <TableCell className="text-muted-foreground">{shortDate(s.created_at)}</TableCell>
-              </TableRow>
-            )}
-          />
-        </TabsContent>
-
-        <TabsContent value="invoices">
-          <DataCard
-            title="Recent invoices"
-            columns={["Workspace", "Invoice", "Amount", "Status", "Due", "Paid"]}
-            rows={(data.invoices ?? []) as any[]}
-            empty={{ title: "No invoices yet" }}
-            renderRow={(i: any) => (
-              <TableRow key={i.id}>
-                <TableCell className="font-medium">{i.business_name}</TableCell>
-                <TableCell className="font-mono text-xs text-muted-foreground">
-                  {i.invoice_number ?? i.external_invoice_id ?? "—"}
-                </TableCell>
-                <TableCell className="tabular-nums">{peso(i.amount)}</TableCell>
-                <TableCell>
-                  <StatusBadge status={i.status} />
-                </TableCell>
-                <TableCell className="text-muted-foreground">{shortDate(i.due_date)}</TableCell>
-                <TableCell className="text-muted-foreground">{shortDate(i.paid_at)}</TableCell>
-              </TableRow>
-            )}
-          />
-        </TabsContent>
-
-        <TabsContent value="payments">
-          <DataCard
-            title="Recent payments"
-            columns={["Workspace", "Amount", "Status", "Reference", "Date"]}
-            rows={(data.payments ?? []) as any[]}
-            empty={{ title: "No payments yet" }}
-            renderRow={(p: any) => (
-              <TableRow key={p.id}>
-                <TableCell className="font-medium">{p.business_name}</TableCell>
-                <TableCell className="tabular-nums">{peso(p.amount)}</TableCell>
-                <TableCell>
-                  <StatusBadge status={p.status} />
-                </TableCell>
-                <TableCell className="font-mono text-xs text-muted-foreground">
-                  {p.paymongo_payment_id ?? p.reference ?? "—"}
-                </TableCell>
-                <TableCell className="text-muted-foreground">{shortDate(p.created_at)}</TableCell>
-              </TableRow>
-            )}
-          />
-        </TabsContent>
-      </Tabs>
-    </div>
+            );
+          })}
+        </GroupCard>
+      )}
+    </PageStage>
   );
 }

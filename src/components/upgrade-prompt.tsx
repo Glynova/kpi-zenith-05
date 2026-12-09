@@ -19,7 +19,7 @@ export function UpgradePrompt({
 }) {
   const label = FEATURE_LABEL[feature] ?? feature;
   return (
-    <Card className="mx-auto max-w-lg text-center shadow-elevate-2">
+    <Card className="mx-auto max-w-lg text-center shadow-md">
       <CardContent className="space-y-4 py-12">
         <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
           <Lock className="size-5" />

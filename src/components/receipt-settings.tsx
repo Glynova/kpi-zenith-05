@@ -50,7 +50,7 @@ function SwitchSetting({
   onCheckedChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="flex min-w-0 items-center justify-between gap-4 rounded-2xl border border-card-border bg-muted-surface p-4">
+    <div className="flex min-w-0 items-center justify-between gap-4 rounded-2xl border border-border bg-muted/60 p-4">
       <div className="min-w-0">
         <p className="font-medium">{title}</p>
         <p className="mt-1 text-sm text-muted-foreground">{description}</p>
@@ -213,7 +213,7 @@ export function ReceiptSettings() {
 
             <div className="space-y-2">
               <Label>Print format</Label>
-              <div className="flex h-12 items-center rounded-2xl border border-card-border bg-muted-surface px-4 font-medium">
+              <div className="flex h-12 items-center rounded-2xl border border-border bg-muted/60 px-4 font-medium">
                 Thermal receipt roll
               </div>
               <p className="text-sm text-muted-foreground">Use invoice printing for A4 pages.</p>

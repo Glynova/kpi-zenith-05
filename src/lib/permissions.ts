@@ -11,13 +11,7 @@ export type AppRole =
   | "auditor";
 
 export type Section =
-  | "overview"
-  | "catalog"
-  | "operations"
-  | "commerce"
-  | "finance"
-  | "people"
-  | "system";
+  "overview" | "catalog" | "operations" | "commerce" | "finance" | "people" | "system";
 
 /** Route -> section it belongs to. */
 export const ROUTE_SECTION: Record<string, Section> = {
@@ -33,9 +27,14 @@ export const ROUTE_SECTION: Record<string, Section> = {
   "/batches": "catalog",
   "/serials": "catalog",
   "/units": "catalog",
-  "/locations": "catalog",
   "/inventory/master-data": "catalog",
   "/commerce": "commerce",
+  "/stock": "operations",
+  "/stock/add": "catalog",
+  "/recipes": "operations",
+  "/print-labels": "catalog",
+  "/bulk-edit": "catalog",
+  "/supplier-returns": "operations",
   "/inventory": "operations",
   "/restock": "operations",
   "/wastage": "operations",
@@ -43,13 +42,23 @@ export const ROUTE_SECTION: Record<string, Section> = {
   "/transfers": "operations",
   "/purchase-orders": "operations",
   "/pos": "operations",
+  "/cashier-home": "operations",
+  "/tables": "operations",
+  "/loyalty": "operations",
+  "/gift-cards": "operations",
+  "/promos": "operations",
+  "/open-day": "operations",
+  "/cash-drawer": "operations",
+  "/offline-queue": "operations",
   "/registers": "operations",
   "/sales-analytics": "overview",
   "/sales": "operations",
   "/invoices": "operations",
+  "/money": "finance",
   "/expenses": "finance",
   "/cash-flow": "finance",
   "/receivables": "finance",
+  "/customer-statement": "finance",
   "/payables": "finance",
   "/ar-aging": "finance",
   "/tax": "finance",
@@ -57,6 +66,11 @@ export const ROUTE_SECTION: Record<string, Section> = {
   "/employees": "people",
   "/attendance": "people",
   "/payroll": "people",
+  "/more": "system",
+  "/search": "overview",
+  "/help": "system",
+  "/text-size": "system",
+  "/backup": "system",
   "/notifications": "system",
   "/audit-logs": "system",
   "/settings": "system",
@@ -81,8 +95,8 @@ const ROLE_SECTIONS: Record<AppRole, Section[]> = {
 
 /** Individual routes granted beyond a role's sections. */
 const ROLE_EXTRA_ROUTES: Partial<Record<AppRole, string[]>> = {
-  // Encoders may raise purchase orders for owner approval.
-  inventory_staff: ["/purchase-orders"],
+  // Encoders may open Stock and raise purchase orders for owner approval.
+  inventory_staff: ["/purchase-orders", "/stock"],
 };
 
 /** Routes only these roles may open, regardless of section access. */
@@ -121,6 +135,10 @@ export function canAccessRoute(role: AppRole | null, url: string): boolean {
 
 export function canApprovePurchaseOrders(role: AppRole | null): boolean {
   return role === "owner";
+}
+
+export function canManageTaxSettings(role: AppRole | null): boolean {
+  return role === "owner" || role === "admin" || role === "accountant";
 }
 
 export const APPROVAL_STATUSES = [

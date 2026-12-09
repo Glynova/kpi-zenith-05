@@ -1,1832 +1,2076 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useMemo, useRef, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  CloudOff,
+  Banknote,
+  Bell,
+  Check,
+  Clock,
+  CreditCard,
+  Gift,
   Minus,
-  Pause,
-  Percent,
-  Play,
+  PauseCircle,
   Plus,
-  RefreshCw,
-  Search,
-  Trash2,
-  UserRound,
+  Printer,
+  Receipt as ReceiptIcon,
+  ScanBarcode,
+  ScanLine,
+  Share2,
+  Smartphone,
+  Sparkles,
+  Split,
+  Star,
+  Tag,
+  UtensilsCrossed,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { db, type Row } from "@/lib/db";
-import { useBusiness } from "@/lib/business-context";
-import { formatCurrency, todayISO } from "@/lib/format";
-import { printReceipt } from "@/lib/receipt";
 import {
-  enqueueOfflineSale,
-  listOfflineSales,
-  removeOfflineSale,
-  syncOfflineSalesQueue,
-  type OfflineSalePayload,
-  type OfflineSaleRecord,
-} from "@/lib/pos-queue";
-import {
-  createAndCompletePosSale,
-  fetchAvailability,
-  orderTotals,
-  orderVatBreakdown,
-  resolvePrice,
-  stockLabel,
-  round2,
-  validateStatutoryDiscount,
-  type StatutoryDiscountRule,
-  type CartLine,
-} from "@/lib/sales";
-import {
-  fetchAddonGroups,
-  fetchAddonLinks,
-  RULE_LABEL,
-  type AddonGroup,
-  type ChosenAddon,
-} from "@/lib/addons";
-import { useComponentOptions } from "@/components/made-from-section";
-import { optionCost } from "@/components/addon-groups-section";
-import { PageHeader } from "@/components/page-header";
+  ActionBar,
+  BackHeader,
+  FilterPills,
+  GroupCard,
+  IconTile,
+  ListRow,
+  ManagerPinModal,
+  PageStage,
+  PrimaryButton,
+  SearchField,
+  ShopBannerToast,
+  ShopLoadingState,
+  ShopLogoBadge,
+  StatusPill,
+} from "@/components/shop-ui";
 import { ImageThumb } from "@/components/image-upload";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  HardwareScannerSetupDialog,
+  MobileCameraScannerDialog,
+  type ScanLookupOutcome,
+} from "@/components/pos-barcode-modals";
+import { SendReceiptModal } from "@/components/pos-receipt-modal";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  loadScannerConfig,
+  playScanTone,
+  saveScannerConfig,
+  useHardwareBarcodeScanner,
+  type HardwareScannerConfig,
+} from "@/lib/barcode-scanner";
+import type { Row } from "@/lib/db";
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import { REGEXP_ONLY_DIGITS } from "input-otp";
+  checkPosQrPhPayment,
+  createPosQrPhPayment,
+  type PosQrPhResult,
+} from "@/lib/qrph.functions";
+import {
+  appendLoyaltyEntry,
+  computePromoMatch,
+  fetchRetailModules,
+  getCustomerPointsMap,
+  redeemGiftCard,
+} from "@/lib/retail-modules";
+import { ManagerApprovalRequiredError } from "@/lib/sales";
+import { useShopStore, type DiningTable, type ShopItem, type ShopSale } from "@/lib/shop-store";
+import { printThermalReceipt, type ThermalReceiptPayload } from "@/lib/thermal-printer";
+import { cn } from "@/lib/utils";
 
-type PayLine = { method: string; amount: number; tendered?: number };
+export const Route = createFileRoute("/_authenticated/_shell/pos")({
+  validateSearch: (search: Record<string, unknown>): { tableId?: string } =>
+    typeof search.tableId === "string" ? { tableId: search.tableId } : {},
+  component: SellPosPage,
+});
 
-/** Items that hold their own stock; made-when-sold items, services and non-stock items do not. */
-function isStocked(p: Row) {
-  if (["service", "non_stock", "digital", "non_stocked_item"].includes(p.inventory_model ?? ""))
-    return false;
-  return p.track_stock !== false;
-}
+type PosView =
+  | "sell"
+  | "held"
+  | "tables"
+  | "table-detail"
+  | "discount"
+  | "charge"
+  | "gcash"
+  | "split"
+  | "complete"
+  | "receipt";
 
-type OfflineSale = OfflineSalePayload;
-
-function POSPage() {
-  const { businessId, business, currency, canWrite, userId, settings, role } = useBusiness();
+function SellPosPage() {
+  const { tableId: routeTableId } = Route.useSearch();
   const queryClient = useQueryClient();
-  const complianceQuery = useQuery({
-    queryKey: ["compliance", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data, error } = await db
-        .from("business_compliance")
-        .select("jurisdiction,vat_registration_type,statutory_discount_rules")
-        .eq("business_id", businessId)
-        .maybeSingle();
-      if (error) throw error;
-      return data as Row | null;
-    },
-  });
+  const {
+    state,
+    loading,
+    updateState,
+    addToCart,
+    setCartQty,
+    clearCart,
+    holdCurrentOrder,
+    resumeHeldOrder,
+    completeSale,
+    saveTables,
+    updateCustomerEmail,
+    formatPhp,
+  } = useShopStore();
 
-  const [locationId, setLocationId] = useState<string>("");
+  const [view, setView] = useState<PosView>("sell");
   const [search, setSearch] = useState("");
-  const [online, setOnline] = useState(true);
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
-    update();
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
-    };
-  }, []);
-  const [category, setCategory] = useState<string>("all");
-  const [cart, setCart] = useState<CartLine[]>([]);
-  const [customerId, setCustomerId] = useState<string>("");
-  const [orderDiscount, setOrderDiscount] = useState(0);
-  const [orderDiscountType, setOrderDiscountType] = useState<"amount" | "percent">("amount");
-  const [statutoryDiscountType, setStatutoryDiscountType] = useState("");
-  const [statutoryBuyerName, setStatutoryBuyerName] = useState("");
-  const [statutoryBuyerId, setStatutoryBuyerId] = useState("");
-  const [statutoryBuyerTin, setStatutoryBuyerTin] = useState("");
-  const [statutoryItemsEligible, setStatutoryItemsEligible] = useState(false);
-  const [payOpen, setPayOpen] = useState(false);
-  const [pinDialogOpen, setPinDialogOpen] = useState(false);
-  const [managerPin, setManagerPin] = useState("");
-  const [approvalPending, setApprovalPending] = useState<OfflineSale | null>(null);
-  const [heldOpen, setHeldOpen] = useState(false);
-  const [syncOpen, setSyncOpen] = useState(false);
-  const [discountOpen, setDiscountOpen] = useState(false);
-  const [variantFor, setVariantFor] = useState<Row | null>(null);
-  const [addonFor, setAddonFor] = useState<{ product: Row; variant: Row | null } | null>(null);
-  const [addonPick, setAddonPick] = useState<Record<string, string[]>>({});
-  const [payments, setPayments] = useState<PayLine[]>([{ method: "cash", amount: 0, tendered: 0 }]);
-  const [registerOpen, setRegisterOpen] = useState(false);
-  const [openingCash, setOpeningCash] = useState(0);
-  const searchRef = useRef<HTMLInputElement>(null);
+  const [cat, setCat] = useState("All");
+  const [busy, setBusy] = useState(false);
 
-  const taxInclusive = !!settings.tax_inclusive;
-  const isPhilippines = complianceQuery.data?.jurisdiction === "PH";
-  const taxEnabled =
-    complianceQuery.data?.jurisdiction !== "PH" ||
-    complianceQuery.data?.vat_registration_type === "vat";
-  const defaultTaxRate = taxEnabled ? Number(settings.tax_rate ?? 0) : 0;
-  const allowNegative = !!settings.allow_negative_stock;
-  const allowedNegativeRoles = (settings.negative_stock_allowed_roles ?? [
-    "owner",
-    "admin",
-    "manager",
-    "cashier",
-  ]) as string[];
-  const methods = (settings.payment_methods as string[] | undefined) ?? ["cash", "card"];
-  const discountLimit = Number(settings.discount_limit_percent ?? 100);
-  const canOverrideDiscount = role === "owner" || role === "admin" || role === "manager";
-
-  const { data: locations = [] } = useQuery({
-    queryKey: ["pos-locations", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data } = await db
-        .from("warehouses")
-        .select("id,name,is_default")
-        .eq("business_id", businessId)
-        .order("name");
-      return (data ?? []) as Row[];
-    },
-  });
-
-  useEffect(() => {
-    if (!locationId && locations.length) {
-      setLocationId((locations.find((l) => l.is_default) ?? locations[0]).id);
-    }
-  }, [locations, locationId]);
-
-  const { data: register } = useQuery({
-    queryKey: ["pos-register", businessId, userId, locationId],
-    enabled: !!businessId && !!userId && !!settings.enable_cash_register,
-    queryFn: async () => {
-      const { data } = await db
-        .from("cash_registers")
-        .select("*")
-        .eq("business_id", businessId)
-        .eq("status", "open")
-        .eq("assigned_user", userId)
-        .order("opened_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      return (data ?? null) as Row | null;
-    },
-  });
-
-  const { data: products = [], isLoading } = useQuery({
-    queryKey: ["pos-products", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data, error } = await db
-        .from("products")
-        .select(
-          "id,name,sku,barcode,selling_price,cost_price,tax_rate,default_tax_type,image_url,category_id,reorder_level,has_variants,inventory_model,track_stock,negative_stock_mode,unit,status,product_variants(id,name,sku,barcode,selling_price,cost_price,status)",
-        )
-        .eq("business_id", businessId)
-        .neq("status", "discontinued")
-        .order("name")
-        .limit(2000);
-      if (error) throw error;
-      return (data ?? []) as Row[];
-    },
-  });
-
-  const { data: addonGroups = [] } = useQuery({
-    queryKey: ["addon-groups", businessId],
-    enabled: !!businessId,
-    queryFn: () => fetchAddonGroups(businessId!),
-  });
-  const { data: addonLinks = {} } = useQuery({
-    queryKey: ["addon-links", businessId],
-    enabled: !!businessId,
-    queryFn: () => fetchAddonLinks(businessId!),
-  });
-  const { data: componentCatalog = [] } = useComponentOptions(businessId);
-  const { data: madeFromComponents = [] } = useQuery({
-    queryKey: ["pos-made-from-components", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data, error } = await db
-        .from("bundle_components")
-        .select("bundle_product_id,component_product_id,variant_id")
-        .eq("business_id", businessId);
-      if (error) throw error;
-      return (data ?? []) as Row[];
-    },
-  });
-  const shortageComponentsFor = (productId: string) =>
-    madeFromComponents
-      .filter((component) => component.bundle_product_id === productId)
-      .map((component) =>
-        componentCatalog.find(
-          (option) =>
-            option.productId === component.component_product_id &&
-            option.variantId === (component.variant_id ?? null),
-        ),
-      )
-      .filter((component) => component && component.onHand <= 0)
-      .map((component) => component!.label);
-  const groupsFor = (productId: string) =>
-    (addonLinks[productId] ?? [])
-      .map((id) => addonGroups.find((g) => g.id === id))
-      .filter((g): g is AddonGroup => !!g && g.options.length > 0);
-
-  const { data: categories = [] } = useQuery({
-    queryKey: ["pos-categories", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data } = await db
-        .from("categories")
-        .select("id,name")
-        .eq("business_id", businessId)
-        .order("name");
-      return (data ?? []) as Row[];
-    },
-  });
-
-  const { data: customers = [] } = useQuery({
-    queryKey: ["pos-customers", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data } = await db
-        .from("customers")
-        .select("id,name,type,tax_id,address,price_tier,credit_limit,balance,is_walk_in,status")
-        .eq("business_id", businessId)
-        .neq("status", "blocked")
-        .order("name");
-      return (data ?? []) as Row[];
-    },
-  });
-
-  const { data: priceLists = [] } = useQuery({
-    queryKey: ["pos-price-lists", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data } = await db.from("price_lists").select("*").eq("business_id", businessId);
-      return (data ?? []) as Row[];
-    },
-  });
-
-  const { data: availability } = useQuery({
-    queryKey: ["pos-availability", businessId, locationId],
-    enabled: !!businessId,
-    queryFn: () => fetchAvailability(businessId!, locationId || null),
-  });
-
-  const { data: held = [] } = useQuery({
-    queryKey: ["held-orders", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data } = await db
-        .from("held_orders")
-        .select("*")
-        .eq("business_id", businessId)
-        .eq("status", "held")
-        .order("created_at", { ascending: false });
-      return (data ?? []) as Row[];
-    },
-  });
-
-  // A reusable walk-in customer means the cashier never has to create one.
-  const walkIn = useMemo(() => customers.find((c) => c.is_walk_in), [customers]);
-  const customer = useMemo(
-    () => customers.find((c) => c.id === customerId) ?? walkIn ?? null,
-    [customers, customerId, walkIn],
+  // Dual-mode barcode scanning state (mobile WebRTC camera + desktop/tablet HID hardware)
+  const [cameraScannerOpen, setCameraScannerOpen] = useState(false);
+  const [hwSetupOpen, setHwSetupOpen] = useState(false);
+  const [scannerConfig, setScannerConfig] = useState<HardwareScannerConfig>(() =>
+    loadScannerConfig(),
   );
 
-  const ensureWalkIn = useMutation({
-    mutationFn: async () => {
-      const { data, error } = await db
-        .from("customers")
-        .insert({
-          business_id: businessId,
-          name: "Walk-in Customer",
-          type: "walk_in",
-          is_walk_in: true,
-          status: "active",
-        })
-        .select("*")
-        .single();
-      if (error) throw error;
-      return data as Row;
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["pos-customers", businessId] }),
+  // Table state
+  const [activeTableId, setActiveTableId] = useState<string | null>(null);
+  const [appliedRouteTable, setAppliedRouteTable] = useState<string | null>(null);
+  const [kitchenNote, setKitchenNote] = useState("");
+
+  // Option picker for sized items / add-ons
+  const [optionPickerItem, setOptionPickerItem] = useState<ShopItem | null>(null);
+  const [selectedChoice, setSelectedChoice] = useState<string>("Regular");
+  const [selectedChoiceDelta, setSelectedChoiceDelta] = useState(0);
+
+  // Discount + Rewards + Manager PIN state
+  const [discountTab, setDiscountTab] = useState<"discounts" | "points" | "gift">("discounts");
+  const [customPct, setCustomPct] = useState("10");
+  const [scPwdId, setScPwdId] = useState("");
+  const [rewardCustomerId, setRewardCustomerId] = useState("");
+  const [pointsToUse, setPointsToUse] = useState("0");
+  const [giftCodeInput, setGiftCodeInput] = useState("");
+  const [pendingPointsRedeem, setPendingPointsRedeem] = useState<{
+    customerId: string;
+    customerName: string;
+    points: number;
+    pesoValue: number;
+  } | null>(null);
+  const [pendingGiftCardRedeem, setPendingGiftCardRedeem] = useState<{
+    cardId: string;
+    code: string;
+    amount: number;
+  } | null>(null);
+  const [pinModalMode, setPinModalMode] = useState<null | "discount" | "sale">(null);
+  const [pendingDiscount, setPendingDiscount] = useState<{ pct: number; label: string } | null>(
+    null,
+  );
+  const [pendingSaleRequest, setPendingSaleRequest] = useState<{
+    method: ShopSale["method"];
+    extra?: { cashGiven?: number; gcashRef?: string };
+  } | null>(null);
+
+  // Payment state
+  const [payMethod, setPayMethod] = useState<ShopSale["method"]>("Cash");
+  const [cashTendered, setCashTendered] = useState("");
+  const [payLaterCustomerId, setPayLaterCustomerId] = useState("");
+  const [checkoutCustomerId, setCheckoutCustomerId] = useState("");
+  const [splitCash, setSplitCash] = useState("0");
+  const [lastSale, setLastSale] = useState<ShopSale | null>(null);
+  const [receiptSentToast, setReceiptSentToast] = useState(false);
+  const [receiptSentEmail, setReceiptSentEmail] = useState<string | null>(null);
+  const [printingReceipt, setPrintingReceipt] = useState(false);
+  const [sendReceiptOpen, setSendReceiptOpen] = useState(false);
+
+  // Real PayMongo QR Ph / manual GCash verification state
+  const [qrState, setQrState] = useState<{
+    loading: boolean;
+    error: string | null;
+    result: PosQrPhResult | null;
+  }>({ loading: false, error: null, result: null });
+  const [manualGcashRef, setManualGcashRef] = useState("");
+  const [checkingQr, setCheckingQr] = useState(false);
+
+  const retailQuery = useQuery({
+    queryKey: ["retail-modules", state.businessId],
+    enabled: !!state.businessId,
+    queryFn: () => fetchRetailModules(state.businessId!),
   });
 
   useEffect(() => {
-    if (
-      businessId &&
-      customers.length >= 0 &&
-      !walkIn &&
-      !ensureWalkIn.isPending &&
-      customers.length > 0
-    ) {
-      ensureWalkIn.mutate();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [businessId, walkIn, customers.length]);
-
-  const avail = (productId: string, variantId?: string | null) =>
-    availability ? availability.get(productId, variantId).available : 0;
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return products.filter((p) => {
-      if (category !== "all" && p.category_id !== category) return false;
-      if (!q) return true;
-      const variants = (p.product_variants ?? []) as Row[];
-      return (
-        String(p.name).toLowerCase().includes(q) ||
-        String(p.sku ?? "")
-          .toLowerCase()
-          .includes(q) ||
-        String(p.barcode ?? "")
-          .toLowerCase()
-          .includes(q) ||
-        variants.some(
-          (v) =>
-            String(v.name ?? "")
-              .toLowerCase()
-              .includes(q) ||
-            String(v.sku ?? "")
-              .toLowerCase()
-              .includes(q) ||
-            String(v.barcode ?? "")
-              .toLowerCase()
-              .includes(q),
-        )
-      );
-    });
-  }, [products, search, category]);
-
-  const totals = orderTotals(cart, {
-    taxInclusive,
-    orderDiscount,
-    orderDiscountType,
-  });
-  const vatBreakdown = orderVatBreakdown(cart, { taxInclusive, orderDiscount, orderDiscountType });
-
-  function openAddons(product: Row, variant: Row | null) {
-    // Single-choice groups preselect their first option.
-    const pick: Record<string, string[]> = {};
-    for (const g of groupsFor(product.id))
-      pick[g.id] = g.rule === "pick_any" ? [] : [g.options[0].id!];
-    setAddonPick(pick);
-    setAddonFor({ product, variant });
-  }
-
-  function addToCart(product: Row, variant?: Row | null, addons?: ChosenAddon[]) {
-    if (product.has_variants && !variant) {
-      setVariantFor(product);
-      return;
-    }
-    if (!addons && groupsFor(product.id).length) {
-      setVariantFor(null);
-      openAddons(product, variant ?? null);
-      return;
-    }
-    const chosen = addons ?? [];
-    const key = `${product.id}::${variant?.id ?? ""}::${chosen
-      .map((a) => a.option_id)
-      .sort()
-      .join(",")}`;
-    const stock = avail(product.id, variant?.id ?? null);
-    const stocked = isStocked(product);
-    const productAllowsNegative =
-      product.negative_stock_mode === "allow" ||
-      (product.negative_stock_mode !== "block" && allowNegative);
-    const roleAllowsNegative = allowedNegativeRoles.includes(role ?? "");
-    const existing = cart.find((c) => c.key === key);
-    const nextQty = (existing?.quantity ?? 0) + 1;
-    if (stocked && settings.track_quantity && nextQty > stock) {
-      const negativeQty = nextQty - stock;
-      const maxNegativeQty = settings.max_negative_qty;
-      if (!roleAllowsNegative) {
-        toast.error("Your role is not allowed to sell into negative stock");
-        return;
-      }
-      if (!productAllowsNegative) {
-        toast.error("Insufficient stock", {
-          description: `${product.name}: ${stock} available at this location.`,
-        });
-        return;
-      }
-      if (maxNegativeQty != null && negativeQty > Number(maxNegativeQty)) {
-        toast.error("Maximum negative stock exceeded", {
-          description: `This sale would leave ${negativeQty} units below zero; the limit is ${maxNegativeQty}.`,
-        });
-        return;
+    if (routeTableId && routeTableId !== appliedRouteTable && state.tables.length > 0) {
+      const match = state.tables.find((t) => t.id === routeTableId);
+      if (match) {
+        setActiveTableId(match.id);
+        setAppliedRouteTable(routeTableId);
+        setView("charge");
       }
     }
-    if (existing) {
-      setCart((c) => c.map((l) => (l.key === key ? { ...l, quantity: nextQty } : l)));
-    } else {
-      const price = resolvePrice(product, variant, customer, priceLists, 1);
-      setCart((c) => [
-        ...c,
-        {
-          key,
-          product_id: product.id,
-          variant_id: variant?.id ?? null,
-          product_name:
-            (variant ? `${product.name} — ${variant.name}` : product.name) +
-            (chosen.length ? ` (${chosen.map((a) => a.option_name).join(", ")})` : ""),
-          sku: variant?.sku ?? product.sku,
-          unit: product.unit,
-          quantity: 1,
-          unit_price: round2(price + chosen.reduce((t, a) => t + a.extra_price, 0)),
-          unit_cost:
-            Number(variant?.cost_price ?? product.cost_price ?? 0) +
-            chosen.reduce((t, a) => t + a.extra_cost, 0),
-          addons: chosen,
-          discount: 0,
-          discount_type: "amount",
-          tax_type: product.default_tax_type ?? "VAT",
-          tax_rate:
-            taxEnabled && (product.default_tax_type ?? "VAT") === "VAT"
-              ? Number(product.tax_rate ?? defaultTaxRate)
-              : 0,
-          available: stock,
-          stock_tracked: stocked && !!settings.track_quantity,
-          negative_stock_mode: product.negative_stock_mode ?? "inherit",
-        },
-      ]);
-    }
-    setVariantFor(null);
-    setAddonFor(null);
-  }
-
-  function confirmAddons() {
-    if (!addonFor) return;
-    const chosen: ChosenAddon[] = [];
-    for (const g of groupsFor(addonFor.product.id)) {
-      const ids = addonPick[g.id] ?? [];
-      if (g.rule === "pick1_required" && !ids.length) {
-        toast.error(`Choose a ${g.name}`);
-        return;
-      }
-      for (const id of ids) {
-        const o = g.options.find((x) => x.id === id);
-        if (o)
-          chosen.push({
-            option_id: id,
-            group_name: g.name,
-            option_name: o.name,
-            extra_price: Number(o.extra_price || 0),
-            extra_cost: round2(optionCost(o, componentCatalog)),
-          });
-      }
-    }
-    addToCart(addonFor.product, addonFor.variant, chosen);
-  }
-
-  function setQty(key: string, qty: number) {
-    if (qty <= 0) {
-      setCart((c) => c.filter((l) => l.key !== key));
-      return;
-    }
-    const line = cart.find((l) => l.key === key);
-    const lineProduct = line ? products.find((p) => p.id === line.product_id) : null;
-    if (line && lineProduct && isStocked(lineProduct) && settings.track_quantity) {
-      const stock = avail(line.product_id, line.variant_id);
-      if (qty > stock) {
-        const negativeQty = qty - stock;
-        const productAllowsNegative =
-          lineProduct.negative_stock_mode === "allow" ||
-          (lineProduct.negative_stock_mode !== "block" && allowNegative);
-        const roleAllowsNegative = allowedNegativeRoles.includes(role ?? "");
-        const maxNegativeQty = settings.max_negative_qty;
-        if (!roleAllowsNegative) {
-          toast.error("Your role is not allowed to sell into negative stock");
-          return;
-        }
-        if (!productAllowsNegative) {
-          toast.error("Insufficient stock", { description: `Only ${stock} available.` });
-          return;
-        }
-        if (maxNegativeQty != null && negativeQty > Number(maxNegativeQty)) {
-          toast.error("Maximum negative stock exceeded", {
-            description: `This sale would leave ${negativeQty} units below zero; the limit is ${maxNegativeQty}.`,
-          });
-          return;
-        }
-      }
-    }
-    setCart((c) => c.map((l) => (l.key === key ? { ...l, quantity: qty } : l)));
-  }
-
-  function handleSearchKey(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key !== "Enter") return;
-    const q = search.trim().toLowerCase();
-    if (!q) return;
-    for (const p of products) {
-      const variants = (p.product_variants ?? []) as Row[];
-      const v = variants.find(
-        (x) =>
-          String(x.barcode ?? "").toLowerCase() === q || String(x.sku ?? "").toLowerCase() === q,
-      );
-      if (v) {
-        addToCart(p, v);
-        setSearch("");
-        return;
-      }
-      if (String(p.barcode ?? "").toLowerCase() === q || String(p.sku ?? "").toLowerCase() === q) {
-        addToCart(p);
-        setSearch("");
-        return;
-      }
-    }
-    if (filtered.length === 1) {
-      addToCart(filtered[0]);
-      setSearch("");
-    }
-  }
-
-  const openRegister = useMutation({
-    mutationFn: async () => {
-      const { error } = await db.from("cash_registers").insert({
-        business_id: businessId,
-        location_id: locationId || null,
-        name: `Till — ${new Date().toLocaleDateString()}`,
-        assigned_user: userId,
-        opening_cash: openingCash,
-        status: "open",
-        created_by: userId,
-      });
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      setRegisterOpen(false);
-      toast.success("Register opened");
-      queryClient.invalidateQueries({ queryKey: ["pos-register"] });
-    },
-    onError: (e: any) => toast.error(e.message),
-  });
-
-  const hold = useMutation({
-    mutationFn: async () => {
-      if (!cart.length) throw new Error("Cart is empty");
-      const { error } = await db.from("held_orders").insert({
-        business_id: businessId,
-        location_id: locationId || null,
-        register_id: register?.id ?? null,
-        customer_id: customerId || walkIn?.id || null,
-        label: `${cart.length} item(s) · ${formatCurrency(totals.total, currency)}`,
-        cart: cart as any,
-        meta: {
-          orderDiscount,
-          orderDiscountType,
-          statutoryDiscountType,
-          statutoryBuyerName,
-          statutoryBuyerId,
-          statutoryBuyerTin,
-          statutoryItemsEligible,
-        },
-        held_by: userId,
-      });
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      setCart([]);
-      setOrderDiscount(0);
-      setStatutoryDiscountType("");
-      setStatutoryBuyerName("");
-      setStatutoryBuyerId("");
-      setStatutoryBuyerTin("");
-      toast.success("Order held");
-      queryClient.invalidateQueries({ queryKey: ["held-orders", businessId] });
-    },
-    onError: (e: any) => toast.error(e.message),
-  });
-
-  const resume = useMutation({
-    mutationFn: async (order: Row) => {
-      if (order.held_by && order.held_by !== userId) {
-        throw new Error("This order was suspended by another cashier.");
-      }
-      await db.from("held_orders").update({ status: "resumed" }).eq("id", order.id);
-      return order;
-    },
-    onSuccess: (order) => {
-      setCart((order.cart ?? []) as CartLine[]);
-      setCustomerId(order.customer_id ?? "");
-      setOrderDiscount(Number(order.meta?.orderDiscount ?? 0));
-      setOrderDiscountType(order.meta?.orderDiscountType ?? "amount");
-      setStatutoryDiscountType(order.meta?.statutoryDiscountType ?? "");
-      setStatutoryBuyerName(order.meta?.statutoryBuyerName ?? "");
-      setStatutoryBuyerId(order.meta?.statutoryBuyerId ?? "");
-      setStatutoryBuyerTin(order.meta?.statutoryBuyerTin ?? "");
-      setStatutoryItemsEligible(!!order.meta?.statutoryItemsEligible);
-      setHeldOpen(false);
-      queryClient.invalidateQueries({ queryKey: ["held-orders", businessId] });
-    },
-    onError: (e: any) => toast.error(e.message),
-  });
-
-  const paidTotal = round2(payments.reduce((s, p) => s + Number(p.amount || 0), 0));
-  const balance = round2(totals.total - paidTotal);
-
-  async function postSale(o: OfflineSale, pin: string | null = null) {
-    return createAndCompletePosSale({
-      saleId: o.id,
-      businessId: businessId!,
-      customerId: o.customerId,
-      locationId: o.locationId,
-      registerId: o.registerId,
-      currency,
-      taxInclusive,
-      saleDate: o.saleDate,
-      orderDiscount: o.orderDiscount,
-      orderDiscountType: o.orderDiscountType,
-      statutoryDiscountType: o.statutoryDiscountType,
-      statutoryBuyerName: o.statutoryBuyerName,
-      statutoryBuyerId: o.statutoryBuyerId,
-      statutoryBuyerTin: o.statutoryBuyerTin,
-      statutoryEligibilityConfirmed: o.statutoryItemsEligible,
-      lines: o.lines,
-      payments: o.payments,
-      offline: o.offline,
-      pin,
-    });
-  }
-
-  const [queuedSales, setQueuedSales] = useState<OfflineSaleRecord[]>([]);
-  const [syncingQueue, setSyncingQueue] = useState(false);
-  const syncing = useRef(false);
-
-  async function reloadOfflineQueue() {
-    if (!businessId) return;
-    const records = await listOfflineSales(businessId);
-    setQueuedSales(records);
-  }
-
-  async function runOfflineSync(onlyIds?: string[]) {
-    if (!businessId || syncing.current) return;
-    syncing.current = true;
-    setSyncingQueue(true);
-    try {
-      const activeRegisterScope = onlyIds ? undefined : (register?.id ?? null);
-      const res = await syncOfflineSalesQueue({
-        businessId,
-        registerId: activeRegisterScope,
-        onlyIds,
-        postSale: (record) => postSale(record),
-        onProgress: () => {
-          void reloadOfflineQueue();
-        },
-      });
-      setQueuedSales(res.remaining);
-      if (res.sent > 0) {
-        toast.success(`${res.sent} offline sale${res.sent > 1 ? "s" : ""} synced`);
-        queryClient.invalidateQueries({ queryKey: ["sales"] });
-        queryClient.invalidateQueries({ queryKey: ["pos-availability"] });
-      }
-      if (res.failed > 0 && res.errors[0]) {
-        toast.error(
-          `${res.failed} offline sale${res.failed > 1 ? "s" : ""} need attention: ${res.errors[0].message}`,
-        );
-      }
-    } finally {
-      syncing.current = false;
-      setSyncingQueue(false);
-    }
-  }
+  }, [routeTableId, appliedRouteTable, state.tables]);
 
   useEffect(() => {
-    if (!businessId) return;
-    void reloadOfflineQueue();
-    if (online) {
-      void runOfflineSync();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [online, businessId, register?.id]);
+    setScannerConfig(loadScannerConfig());
+  }, []);
 
-  const checkout = useMutation({
-    mutationFn: async (pin?: string) => {
-      let payload = approvalPending;
-      if (!payload) {
-        if (!cart.length) throw new Error("Cart is empty");
-        if (!complianceQuery.data)
-          throw new Error("Load the business tax registration before checkout");
-        if (
-          isPhilippines &&
-          ["business", "company", "wholesale", "corporate"].includes(String(customer?.type)) &&
-          !String(customer?.tax_id ?? "").trim()
-        ) {
-          throw new Error("A business buyer TIN is required");
-        }
-        if (statutoryDiscountType && !isPhilippines) {
-          throw new Error("Statutory discount rules are available only for Philippines businesses");
-        }
-        if (statutoryDiscountType) {
-          const rule = complianceQuery.data.statutory_discount_rules?.[statutoryDiscountType] as
-            StatutoryDiscountRule | undefined;
-          const validationError = validateStatutoryDiscount({
-            type: statutoryDiscountType,
-            buyerName: statutoryBuyerName,
-            buyerId: statutoryBuyerId,
-            buyerTin: statutoryBuyerTin,
-            rule,
-            orderDiscount,
-            orderDiscountType,
-            eligibleConfirmed: statutoryItemsEligible,
-            lines: cart,
-          });
-          if (validationError) throw new Error(validationError);
-        }
-        const valid = payments.filter((p) => Number(p.amount) > 0);
-        if (paidTotal > totals.total + 0.009) throw new Error("Payments exceed the sale total");
-        if (balance > 0.009 && !customerId && !walkIn?.id)
-          throw new Error("Select a customer for the unpaid balance");
+  const updateScannerConfig = useCallback((next: HardwareScannerConfig) => {
+    setScannerConfig(saveScannerConfig(next));
+  }, []);
 
-        payload = {
-          id: crypto.randomUUID(),
-          businessId: businessId!,
-          customerId: customerId || walkIn?.id || null,
-          customerName: customer?.name ?? "Walk-in",
-          locationId: locationId || null,
-          registerId: register?.id ?? null,
-          saleDate: todayISO(),
-          orderDiscount,
-          orderDiscountType,
-          statutoryDiscountType: statutoryDiscountType || null,
-          statutoryBuyerName: statutoryBuyerName.trim() || null,
-          statutoryBuyerId: statutoryBuyerId.trim() || null,
-          statutoryBuyerTin: statutoryBuyerTin.trim() || null,
-          statutoryItemsEligible,
-          lines: cart,
-          payments: valid,
-          total: totals.total,
-        };
+  const handleBarcodeMatch = useCallback(
+    (rawCode: string): ScanLookupOutcome => {
+      const q = rawCode.trim().toLowerCase();
+      if (!q) return { found: false };
+      const match = state.items.find(
+        (it) =>
+          !it.isIngredientOnly &&
+          (it.barcode.trim().toLowerCase() === q || (it.sku ?? "").trim().toLowerCase() === q),
+      );
+      if (!match) {
+        return { found: false };
       }
-      if (!navigator.onLine) {
-        await enqueueOfflineSale(payload);
-        await reloadOfflineQueue();
-        return { offline: true as const };
+      if (match.stock === 0) {
+        toast.error(`${match.name} is out of stock.`);
+        return { found: false };
       }
-      if (
-        !pin &&
-        settings.negative_stock_requires_approval &&
-        allowedNegativeRoles.includes(role ?? "") &&
-        payload.lines.some((line) => {
-          if (!line.stock_tracked || Number(line.quantity) <= Number(line.available ?? 0)) {
-            return false;
+      addToCart(match);
+      toast.success(`Added ${match.name}`);
+      return { found: true, label: match.name };
+    },
+    [state.items, addToCart],
+  );
+
+  // Background Desktop/Tablet USB/Bluetooth HID keyboard-wedge barcode listener on Sell
+  useHardwareBarcodeScanner({
+    enabled: !loading && view === "sell" && !cameraScannerOpen && !hwSetupOpen && !optionPickerItem,
+    config: scannerConfig,
+    onScan: (result) => {
+      const outcome = handleBarcodeMatch(result.code);
+      if (scannerConfig.soundEnabled) {
+        playScanTone(outcome.found ? "success" : "error");
+      }
+      if (!outcome.found) {
+        toast.error(`No item matches barcode "${result.code}"`);
+      }
+    },
+  });
+
+  const scannerProductRows = useMemo<Row[]>(
+    () =>
+      state.items
+        .filter((it) => !it.isIngredientOnly)
+        .map((it) => ({
+          id: it.id,
+          name: it.name,
+          barcode: it.barcode,
+          sku: it.sku ?? "",
+          selling_price: it.price,
+          product_variants: [],
+        })),
+    [state.items],
+  );
+
+  const activeTable: DiningTable | null = activeTableId
+    ? (state.tables.find((t) => t.id === activeTableId) ?? null)
+    : null;
+
+  const currentLines =
+    activeTable &&
+    (view === "charge" || view === "gcash" || view === "split" || view === "discount")
+      ? activeTable.items
+      : state.cart;
+  const subtotal = currentLines.reduce((sum, l) => sum + l.qty * l.price, 0);
+  const discountPct = state.activeDiscount?.pct ?? 0;
+  const discountAmt = Math.round((subtotal * discountPct) / 100);
+  const totalDue = Math.max(0, subtotal - discountAmt);
+
+  const retailData = retailQuery.data;
+  const promoMatch = useMemo(
+    () => (retailData ? computePromoMatch(retailData.promotions, currentLines, state.items) : null),
+    [retailData, currentLines, state.items],
+  );
+  const customerPointsMap = useMemo(
+    () => (retailData ? getCustomerPointsMap(retailData.loyaltyLedger) : new Map<string, number>()),
+    [retailData],
+  );
+
+  const finalizePayment = useCallback(
+    async (
+      method: ShopSale["method"],
+      extra?: { cashGiven?: number; gcashRef?: string; pin?: string },
+    ) => {
+      const selectedCustId =
+        method === "Pay later"
+          ? payLaterCustomerId || state.customers[0]?.id
+          : checkoutCustomerId || pendingPointsRedeem?.customerId || undefined;
+      const customer = selectedCustId
+        ? state.customers.find((c) => c.id === selectedCustId)
+        : undefined;
+      if (method === "Pay later" && !customer) {
+        toast.error("Add a customer first before using Pay later.");
+        return;
+      }
+      setBusy(true);
+      try {
+        const sale = await completeSale({
+          method,
+          customerName: customer?.name,
+          customerId: customer?.id,
+          cashGiven: extra?.cashGiven,
+          gcashRef: extra?.gcashRef,
+          tableId: activeTable?.id,
+          pin: extra?.pin ?? null,
+        });
+
+        if (state.businessId) {
+          if (pendingPointsRedeem && pendingPointsRedeem.points > 0) {
+            await appendLoyaltyEntry(state.businessId, {
+              customerId: pendingPointsRedeem.customerId,
+              customerName: pendingPointsRedeem.customerName,
+              points: -pendingPointsRedeem.points,
+              note: `Redeemed on ${sale.receiptNo}`,
+              saleId: sale.id,
+              userId: state.userId,
+            }).catch(() => {});
+          } else if (
+            customer &&
+            retailData?.loyaltyConfig.enabled &&
+            sale.total >= retailData.loyaltyConfig.earnPesoPerPoint
+          ) {
+            const earned = Math.floor(sale.total / retailData.loyaltyConfig.earnPesoPerPoint);
+            if (earned > 0) {
+              await appendLoyaltyEntry(state.businessId, {
+                customerId: customer.id,
+                customerName: customer.name,
+                points: earned,
+                note: `Earned on ${sale.receiptNo}`,
+                saleId: sale.id,
+                userId: state.userId,
+              }).catch(() => {});
+            }
           }
-          const canGoNegative =
-            line.negative_stock_mode === "allow" ||
-            (line.negative_stock_mode !== "block" && allowNegative);
-          const resultingNegativeQty = Number(line.quantity) - Number(line.available ?? 0);
-          return (
-            canGoNegative &&
-            (settings.max_negative_qty == null ||
-              resultingNegativeQty <= Number(settings.max_negative_qty))
-          );
-        })
-      ) {
-        setApprovalPending(payload);
-        setManagerPin("");
-        setPinDialogOpen(true);
-        return { approvalRequired: true as const };
-      }
-      let sale: Row;
-      try {
-        sale = await postSale(payload, pin ?? null);
-      } catch (error) {
-        const message =
-          error && typeof error === "object" && "message" in error
-            ? String(error.message)
-            : String(error);
-        if (!pin && message.toLowerCase().includes("manager approval required")) {
-          setApprovalPending(payload);
-          setManagerPin("");
-          setPinDialogOpen(true);
-          return { approvalRequired: true as const };
-        }
-        throw error;
-      }
 
-      const { data: fresh } = await db.from("sales").select("*").eq("id", sale.id).single();
-      const { data: items } = await db.from("sale_items").select("*").eq("sale_id", sale.id);
-      return {
-        sale: (fresh ?? sale) as Row,
-        items: (items ?? []) as Row[],
-        payments: payload.payments,
-      };
-    },
-    onSuccess: async (res) => {
-      if ("approvalRequired" in res) return;
-      if ("offline" in res) {
-        toast.success("Saved on this device. It will be sent when the internet is back.");
-        setCart([]);
-        setPayments([{ method: "cash", amount: 0, tendered: 0 }]);
-        setOrderDiscount(0);
-        setStatutoryDiscountType("");
-        setStatutoryBuyerName("");
-        setStatutoryBuyerId("");
-        setStatutoryBuyerTin("");
-        setStatutoryItemsEligible(false);
-        setStatutoryDiscountType("");
-        setStatutoryBuyerName("");
-        setStatutoryBuyerId("");
-        setStatutoryBuyerTin("");
-        setStatutoryItemsEligible(false);
-        setPayOpen(false);
-        setPinDialogOpen(false);
-        setManagerPin("");
-        setApprovalPending(null);
-        return;
+          if (pendingGiftCardRedeem && pendingGiftCardRedeem.amount > 0) {
+            await redeemGiftCard(state.businessId, {
+              cardId: pendingGiftCardRedeem.cardId,
+              amountToUse: pendingGiftCardRedeem.amount,
+              saleId: sale.id,
+              userId: state.userId,
+            }).catch(() => {});
+          }
+
+          void queryClient.invalidateQueries({ queryKey: ["retail-modules", state.businessId] });
+        }
+
+        setPendingPointsRedeem(null);
+        setPendingGiftCardRedeem(null);
+        setLastSale(sale);
+        setCheckoutCustomerId("");
+        setActiveTableId(null);
+        setReceiptSentToast(false);
+        setReceiptSentEmail(null);
+        setSendReceiptOpen(false);
+        setManualGcashRef("");
+        setQrState({ loading: false, error: null, result: null });
+        setView("complete");
+      } catch (err) {
+        if (
+          err instanceof ManagerApprovalRequiredError ||
+          (err instanceof Error && err.message.toLowerCase().includes("manager approval"))
+        ) {
+          setPendingSaleRequest({ method, extra });
+          setPinModalMode("sale");
+        } else {
+          toast.error(err instanceof Error ? err.message : "Could not complete sale.");
+        }
+      } finally {
+        setBusy(false);
       }
-      const { sale, items, payments: paid } = res;
+    },
+    [
+      payLaterCustomerId,
+      checkoutCustomerId,
+      pendingPointsRedeem,
+      pendingGiftCardRedeem,
+      state.customers,
+      state.businessId,
+      state.userId,
+      retailData,
+      queryClient,
+      completeSale,
+      activeTable?.id,
+    ],
+  );
+
+  const startPosQrPh = useCallback(async () => {
+    if (!state.businessId || totalDue <= 0) return;
+    setQrState({ loading: true, error: null, result: null });
+    try {
+      const res = await createPosQrPhPayment({
+        data: {
+          businessId: state.businessId,
+          amountPhp: totalDue,
+          description: `${state.shopName || "Daraven"} POS checkout`,
+        },
+      });
+      setQrState({ loading: false, error: null, result: res });
+    } catch (err) {
+      setQrState({
+        loading: false,
+        error: err instanceof Error ? err.message : "Could not check PayMongo QR Ph status.",
+        result: null,
+      });
+    }
+  }, [state.businessId, state.shopName, totalDue]);
+
+  useEffect(() => {
+    if (view !== "gcash" || !state.businessId) return;
+    if (!qrState.result || !qrState.result.configured) return;
+    const intentId = qrState.result.payment_intent_id;
+    let active = true;
+    const timer = window.setInterval(async () => {
+      if (!active || busy) return;
       try {
-        const opened = await printReceipt({
-          business,
-          sale,
-          items,
-          payments: paid as any,
-          customer,
-          cashier: null,
-          currency,
-          taxName: settings.tax_name ?? "Tax",
-          receiptSettings: settings.extra?.receipt_print,
+        const res = await checkPosQrPhPayment({
+          data: { businessId: state.businessId!, paymentIntentId: intentId },
         });
-        if (!opened) toast.error("Could not open print preview for this receipt");
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Could not log or print the receipt");
+        if (active && res.paid) {
+          window.clearInterval(timer);
+          await finalizePayment("GCash", {
+            gcashRef: res.paymentId || intentId,
+          });
+        }
+      } catch {
+        // Keep silent during background polling; manual check surfaces any error
       }
-      toast.success(`Sale ${sale.sale_number} completed`);
-      setCart([]);
-      setPayments([{ method: "cash", amount: 0, tendered: 0 }]);
-      setOrderDiscount(0);
-      setStatutoryDiscountType("");
-      setStatutoryBuyerName("");
-      setStatutoryBuyerId("");
-      setStatutoryBuyerTin("");
-      setPayOpen(false);
-      queryClient.invalidateQueries({ queryKey: ["pos-availability"] });
-      queryClient.invalidateQueries({ queryKey: ["sales"] });
-      searchRef.current?.focus();
-    },
-    onError: (e: any) => toast.error(e.message ?? "Could not complete the sale"),
+    }, 3500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [view, qrState.result, state.businessId, busy, finalizePayment]);
+
+  if (loading) {
+    return <ShopLoadingState label="Loading register..." />;
+  }
+
+  const unreadAlerts = state.notifications.filter((n) => n.unread).length;
+  const totalItemsCount = state.cart.reduce((s, l) => s + l.qty, 0);
+
+  const categories = Array.from(
+    new Set([
+      "All",
+      ...state.categories.filter((c) => c.name !== "Ingredients").map((c) => c.name),
+    ]),
+  );
+  const sellableItems = state.items.filter((it) => {
+    if (it.isIngredientOnly) return false;
+    if (cat !== "All" && it.category !== cat) return false;
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      it.name.toLowerCase().includes(q) ||
+      it.barcode.toLowerCase().includes(q) ||
+      (it.sku ?? "").toLowerCase().includes(q)
+    );
   });
 
-  if (!canWrite) {
+  function handleTapItem(item: ShopItem) {
+    if (item.optionGroups && item.optionGroups.length > 0) {
+      setOptionPickerItem(item);
+      setSelectedChoice(item.optionGroups[0].choices[0]?.label ?? "Regular");
+      setSelectedChoiceDelta(item.optionGroups[0].choices[0]?.priceDelta ?? 0);
+      return;
+    }
+    addToCart(item);
+  }
+
+  function applyDiscount(pct: number, label: string, idNumber?: string) {
+    if (pct > 20) {
+      setPendingDiscount({ pct, label });
+      setPinModalMode("discount");
+      return;
+    }
+    updateState((prev) => ({
+      ...prev,
+      activeDiscount: { pct, label, idNumber },
+    }));
+    toast.success(`Applied ${label}`);
+    setView("charge");
+  }
+
+  /* 16 Held orders */
+  if (view === "held") {
     return (
-      <div className="space-y-6">
-        <PageHeader title="Point of Sale" description="Your role cannot record sales." />
-      </div>
+      <PageStage size="narrow">
+        <BackHeader
+          title="Held orders"
+          subtitle="Tap an order to bring it back to Sell."
+          onBack={() => setView("sell")}
+        />
+
+        {state.cart.length > 0 && (
+          <PrimaryButton
+            variant="soft"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await holdCurrentOrder(`Order ${state.heldOrders.length + 1}`);
+                toast.success("Order put on hold");
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Could not hold order.");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Put current cart on hold ({totalItemsCount} items)
+          </PrimaryButton>
+        )}
+
+        <GroupCard>
+          {state.heldOrders.length === 0 ? (
+            <div className="p-7 text-center">
+              <p className="font-display text-base font-bold text-foreground">No held orders</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Put an order on hold when a customer steps aside.
+              </p>
+            </div>
+          ) : (
+            state.heldOrders.map((hold) => {
+              const sum = hold.items.reduce((s, l) => s + l.qty * l.price, 0);
+              return (
+                <ListRow
+                  key={hold.id}
+                  onClick={async () => {
+                    try {
+                      await resumeHeldOrder(hold.id);
+                      toast.success(`Brought back ${hold.label}`);
+                      setView("sell");
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : "Could not resume order.");
+                    }
+                  }}
+                  leading={
+                    <IconTile tone="amber">
+                      <PauseCircle className="size-5" />
+                    </IconTile>
+                  }
+                  title={hold.label}
+                  subtitle={`${hold.items.reduce((s, l) => s + l.qty, 0)} items · ${hold.savedAt}`}
+                  trailing={<StatusPill tone="blue">{formatPhp(sum)}</StatusPill>}
+                  showChevron
+                />
+              );
+            })
+          )}
+        </GroupCard>
+      </PageStage>
     );
   }
 
-  return (
-    <div className="space-y-4">
-      {!online && (
-        <div
-          role="status"
-          className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm"
-        >
-          You&apos;re offline. Sales are saved in IndexedDB on this device and synced idempotently
-          when the internet returns. Stock shown may be out of date.
-        </div>
-      )}
-      {online && queuedSales.some((q) => q.status === "syncing") && (
-        <div role="status" className="rounded-md border border-border bg-muted/40 p-3 text-sm">
-          Syncing {queuedSales.length} queued offline sale{queuedSales.length > 1 ? "s" : ""}…
-        </div>
-      )}
-      <PageHeader
-        title="Point of Sale"
-        description="Scan or search, take payment, print the receipt. Stock leaves through the inventory ledger."
-        actions={
-          <div className="page-actions w-full sm:w-auto">
-            <Select value={locationId} onValueChange={setLocationId}>
-              <SelectTrigger className="min-w-0 flex-1 sm:w-44 sm:flex-none">
-                <SelectValue placeholder="Location" />
-              </SelectTrigger>
-              <SelectContent>
-                {locations.map((l) => (
-                  <SelectItem key={l.id} value={l.id}>
-                    {l.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button variant="outline" onClick={() => setSyncOpen(true)}>
-              <CloudOff className="size-4" /> Sync queue ({queuedSales.length})
-            </Button>
-            <Button variant="outline" onClick={() => setHeldOpen(true)}>
-              <Play className="size-4" /> Held ({held.length})
-            </Button>
-          </div>
-        }
-      />
-
-      {settings.enable_cash_register && !register && (
-        <Card className="grid grid-cols-1 items-start gap-3 border-dashed p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-          <p className="text-sm text-muted-foreground">
-            No register is open for you. Open one to track cash for this shift.
-          </p>
-          <Button onClick={() => setRegisterOpen(true)}>Open register</Button>
-        </Card>
-      )}
-
-      <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-        {/* -------------------------------------------------- catalogue */}
-        <div className="min-w-0 space-y-3">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              ref={searchRef}
-              autoFocus
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={handleSearchKey}
-              placeholder="Scan a barcode or search name / SKU / variant…"
-              className="pl-9"
-            />
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant={category === "all" ? "default" : "outline"}
-              onClick={() => setCategory("all")}
-            >
-              All
-            </Button>
-            {categories.map((c) => (
-              <Button
-                key={c.id}
-                size="sm"
-                variant={category === c.id ? "default" : "outline"}
-                onClick={() => setCategory(c.id)}
-              >
-                {c.name}
-              </Button>
-            ))}
-          </div>
-
-          <ScrollArea className="h-[calc(100vh-320px)] min-h-64 rounded-xl border p-3">
-            {isLoading ? (
-              <p className="p-6 text-center text-sm text-muted-foreground">Loading products…</p>
-            ) : filtered.length === 0 ? (
-              <p className="p-6 text-center text-sm text-muted-foreground">
-                No products match your search.
-              </p>
-            ) : (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-                {filtered.map((p) => {
-                  const stock = avail(p.id);
-                  const tone = stockLabel(stock, Number(p.reorder_level ?? 0));
-                  const stocked = isStocked(p);
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => addToCart(p)}
-                      className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3 text-left transition hover:border-primary hover:shadow-sm"
-                    >
-                      <div className="aspect-square w-full overflow-hidden rounded-md bg-muted">
-                        {p.image_url ? (
-                          <ImageThumb value={p.image_url} alt={p.name} className="size-full" />
-                        ) : (
-                          <div className="grid size-full place-items-center text-xs text-muted-foreground">
-                            {String(p.name).slice(0, 2).toUpperCase()}
-                          </div>
-                        )}
-                      </div>
-                      <span className="line-clamp-2 break-words text-sm font-medium">{p.name}</span>
-                      <span className="break-words text-sm font-semibold">
-                        {formatCurrency(Number(p.selling_price ?? 0), currency)}
-                      </span>
-                      {stocked && settings.track_quantity && (
-                        <Badge variant={tone.tone} className="w-fit text-[10px]">
-                          {tone.label} · {stock}
-                        </Badge>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </ScrollArea>
-        </div>
-
-        {/* -------------------------------------------------------- cart */}
-        <Card className="flex h-fit flex-col gap-3 p-4 xl:sticky xl:top-4">
-          <div className="flex items-center gap-2">
-            <UserRound className="size-4 text-muted-foreground" />
-            <Select value={customerId || walkIn?.id || ""} onValueChange={setCustomerId}>
-              <SelectTrigger className="min-w-0 flex-1">
-                <SelectValue placeholder="Walk-in customer" />
-              </SelectTrigger>
-              <SelectContent>
-                {customers.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.name}
-                    {c.is_walk_in ? " (default)" : ""}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <Separator />
-
-          <ScrollArea className="max-h-[38vh] min-h-24 pr-2">
-            {cart.length === 0 ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">Cart is empty.</p>
-            ) : (
-              <ul className="space-y-2">
-                {cart.map((l) => (
-                  <li key={l.key} className="rounded-lg border p-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">{l.product_name}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {formatCurrency(l.unit_price, currency)} each
-                        </p>
-                      </div>
-                      <Button size="icon" variant="ghost" onClick={() => setQty(l.key, 0)}>
-                        <Trash2 className="size-4" />
-                      </Button>
-                    </div>
-                    <div className="mt-2 grid grid-cols-[auto_minmax(0,4rem)_auto] items-center gap-2 sm:flex sm:flex-wrap">
-                      <Button
-                        size="icon"
-                        variant="outline"
-                        onClick={() => setQty(l.key, l.quantity - 1)}
-                      >
-                        <Minus className="size-3" />
-                      </Button>
-                      <Input
-                        className="h-8 w-full min-w-0 text-center sm:w-16"
-                        type="number"
-                        value={l.quantity}
-                        onChange={(e) => setQty(l.key, Number(e.target.value))}
-                      />
-                      <Button
-                        size="icon"
-                        variant="outline"
-                        onClick={() => setQty(l.key, l.quantity + 1)}
-                      >
-                        <Plus className="size-3" />
-                      </Button>
-                      <span className="col-span-3 min-w-0 break-words text-right text-sm font-semibold sm:flex-1">
-                        {formatCurrency(
-                          l.quantity * l.unit_price - Number(l.discount || 0),
-                          currency,
-                        )}
-                      </span>
-                    </div>
-                    {["owner", "admin", "manager"].includes(String(role)) && (
-                      <div className="mt-2">
-                        <Label className="mb-1 block text-[11px] text-muted-foreground">
-                          Tax type
-                        </Label>
-                        <Select
-                          value={l.tax_type ?? "VAT"}
-                          onValueChange={(taxType) => {
-                            const product = products.find((p) => p.id === l.product_id);
-                            setCart((current) =>
-                              current.map((line) =>
-                                line.key === l.key
-                                  ? {
-                                      ...line,
-                                      tax_type: taxType as CartLine["tax_type"],
-                                      tax_rate:
-                                        taxType === "VAT" && taxEnabled
-                                          ? Number(product?.tax_rate ?? defaultTaxRate)
-                                          : 0,
-                                    }
-                                  : line,
-                              ),
-                            );
-                          }}
-                        >
-                          <SelectTrigger>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="VAT">VATable</SelectItem>
-                            <SelectItem value="VAT_EXEMPT">VAT-exempt</SelectItem>
-                            <SelectItem value="ZERO_RATED">Zero-rated</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    )}
-                    {l.available != null && l.available - l.quantity < 0 && (
-                      <p role="status" className="mt-2 text-xs font-medium text-destructive">
-                        This sale will result in negative stock (−
-                        {(l.available - l.quantity) * -1})
-                      </p>
-                    )}
-                    {shortageComponentsFor(l.product_id).map((componentName) => (
-                      <p
-                        key={componentName}
-                        role="status"
-                        className="mt-1 text-xs font-medium text-warning"
-                      >
-                        Component shortage: {componentName}
-                      </p>
-                    ))}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </ScrollArea>
-
-          <Separator />
-
-          <div className="space-y-1 text-sm">
-            <Row label="Subtotal" value={formatCurrency(totals.subtotal, currency)} />
-            <Row label="Discount" value={`-${formatCurrency(totals.discount, currency)}`} />
-            <Row
-              label={`${settings.tax_name ?? "Tax"}${taxInclusive ? " (incl.)" : ""}`}
-              value={formatCurrency(totals.tax, currency)}
-            />
-            {isPhilippines && cart.length > 0 && (
-              <div className="space-y-0.5 rounded-md border border-border/60 p-2 text-xs text-muted-foreground">
-                <Row label="VATable sales" value={formatCurrency(vatBreakdown.vatable, currency)} />
-                <Row label="VAT amount" value={formatCurrency(vatBreakdown.vat, currency)} />
-                <Row
-                  label="VAT-exempt sales"
-                  value={formatCurrency(vatBreakdown.exempt, currency)}
-                />
-                <Row
-                  label="Zero-rated sales"
-                  value={formatCurrency(vatBreakdown.zeroRated, currency)}
-                />
-              </div>
-            )}
-            <div className="flex items-center justify-between border-t pt-2 text-lg font-semibold">
-              <span>Total</span>
-              <span>{formatCurrency(totals.total, currency)}</span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            <Button variant="outline" onClick={() => hold.mutate()} disabled={!cart.length}>
-              <Pause className="size-4" /> Hold
-            </Button>
-            <Button variant="outline" onClick={() => setDiscountOpen(true)} disabled={!cart.length}>
-              <Percent className="size-4" /> Discount
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setCart([]);
-                setOrderDiscount(0);
+  /* Y5 Tables */
+  if (view === "tables") {
+    return (
+      <PageStage size="balanced">
+        <BackHeader
+          title="Tables"
+          subtitle="Tap a table to take an order or get the bill."
+          onBack={() => setView("sell")}
+          right={
+            <button
+              type="button"
+              onClick={async () => {
+                const nextNum = state.tables.length + 1;
+                const nextTables: DiningTable[] = [
+                  ...state.tables,
+                  {
+                    id: `tbl-${Date.now()}`,
+                    number: `Table ${nextNum}`,
+                    seats: 4,
+                    status: "Free",
+                    items: [],
+                  },
+                ];
+                await saveTables(nextTables);
+                toast.success(`Added Table ${nextNum}`);
               }}
-              disabled={!cart.length}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground"
             >
-              <X className="size-4" /> Clear
-            </Button>
-          </div>
-          <Button
-            size="lg"
-            disabled={!cart.length}
-            onClick={() => {
-              setPayments([
-                { method: methods[0] ?? "cash", amount: totals.total, tendered: totals.total },
-              ]);
-              setPayOpen(true);
-            }}
-          >
-            Pay {formatCurrency(totals.total, currency)}
-          </Button>
-        </Card>
-      </div>
+              <Plus className="size-3.5" />
+              Add table
+            </button>
+          }
+        />
 
-      {/* ------------------------------------------------ variant picker */}
-      <Dialog open={!!variantFor} onOpenChange={(o) => !o && setVariantFor(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Choose a variant</DialogTitle>
-            <DialogDescription>{variantFor?.name}</DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {((variantFor?.product_variants ?? []) as Row[]).map((v) => {
-              const stock = avail(variantFor!.id, v.id);
+        {state.tables.length === 0 ? (
+          <GroupCard className="p-7 text-center">
+            <p className="font-display text-base font-bold text-foreground">No tables set up yet</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Add tables for dine-in orders and table bills.
+            </p>
+          </GroupCard>
+        ) : (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {state.tables.map((tbl) => {
+              const total = tbl.items.reduce((s, l) => s + l.qty * l.price, 0);
               return (
-                <Button
-                  key={v.id}
-                  variant="outline"
-                  className="h-auto flex-col items-start gap-1 py-3"
-                  onClick={() => addToCart(variantFor!, v)}
+                <button
+                  key={tbl.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTableId(tbl.id);
+                    setKitchenNote(tbl.kitchenNote ?? "");
+                    setView("table-detail");
+                  }}
+                  className={cn(
+                    "shop-card-interactive flex flex-col items-start justify-between gap-4 p-4 text-left",
+                    tbl.status === "Bill asked" && "ring-2 ring-[#E3B055]",
+                  )}
                 >
-                  <span className="font-medium">{v.name}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {formatCurrency(
-                      Number(v.selling_price ?? variantFor?.selling_price ?? 0),
-                      currency,
-                    )}{" "}
-                    · {stock} available
-                  </span>
-                </Button>
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="font-display text-lg font-bold text-foreground">
+                      {tbl.number}
+                    </span>
+                    <StatusPill
+                      tone={
+                        tbl.status === "Free"
+                          ? "green"
+                          : tbl.status === "Bill asked"
+                            ? "blue"
+                            : "amber"
+                      }
+                    >
+                      {tbl.status}
+                    </StatusPill>
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {tbl.items.length > 0
+                      ? `${tbl.items.reduce((s, l) => s + l.qty, 0)} items · ${formatPhp(total)}`
+                      : `${tbl.seats} seats · Open`}
+                  </div>
+                </button>
               );
             })}
-            {!((variantFor?.product_variants ?? []) as Row[]).length && (
-              <p className="text-sm text-muted-foreground">
-                No variants defined for this product yet.
-              </p>
-            )}
           </div>
-        </DialogContent>
-      </Dialog>
+        )}
+      </PageStage>
+    );
+  }
 
-      {/* -------------------------------------------------- add-on chooser */}
-      <Dialog open={!!addonFor} onOpenChange={(o) => !o && setAddonFor(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{addonFor?.product.name}</DialogTitle>
-            <DialogDescription>Choose options for this item.</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            {addonFor &&
-              groupsFor(addonFor.product.id).map((g) => (
-                <div key={g.id} className="space-y-2">
-                  <p className="text-sm font-medium">
-                    {g.name}{" "}
-                    <span className="text-xs text-muted-foreground">{RULE_LABEL[g.rule]}</span>
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {g.options.map((o) => {
-                      const on = (addonPick[g.id] ?? []).includes(o.id!);
-                      return (
-                        <Button
-                          key={o.id}
-                          type="button"
-                          size="sm"
-                          variant={on ? "default" : "outline"}
-                          aria-pressed={on}
-                          onClick={() =>
-                            setAddonPick((cur) => {
-                              const ids = cur[g.id] ?? [];
-                              const next =
-                                g.rule === "pick_any"
-                                  ? on
-                                    ? ids.filter((x) => x !== o.id)
-                                    : [...ids, o.id!]
-                                  : on && g.rule === "pick1_optional"
-                                    ? []
-                                    : [o.id!];
-                              return { ...cur, [g.id]: next };
-                            })
-                          }
-                        >
-                          {o.name}
-                          {Number(o.extra_price) > 0 &&
-                            ` +${formatCurrency(Number(o.extra_price), currency)}`}
-                        </Button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setAddonFor(null)}>
-              Cancel
-            </Button>
-            <Button onClick={confirmAddons}>Add to order</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+  /* Y6 Table order */
+  if (view === "table-detail" && activeTable) {
+    const tblTotal = activeTable.items.reduce((s, l) => s + l.qty * l.price, 0);
+    return (
+      <PageStage size="narrow">
+        <BackHeader
+          title={activeTable.number}
+          subtitle={`${activeTable.seats} seats · ${activeTable.status}`}
+          onBack={() => setView("tables")}
+          right={
+            <StatusPill tone={activeTable.status === "Free" ? "green" : "amber"}>
+              {activeTable.status}
+            </StatusPill>
+          }
+        />
 
-      {/* -------------------------------------------------- order discount */}
-      <Dialog open={discountOpen} onOpenChange={setDiscountOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Order discount</DialogTitle>
-            <DialogDescription>
-              Discounts above {discountLimit}% need a manager. You are signed in as {role}.
-            </DialogDescription>
-          </DialogHeader>
+        <GroupCard>
+          {activeTable.items.length === 0 ? (
+            <div className="p-6 text-center text-sm text-muted-foreground">
+              No items yet. Tap below to add an item from your menu.
+            </div>
+          ) : (
+            activeTable.items.map((line, i) => (
+              <ListRow
+                key={`${line.itemId}-${i}`}
+                title={`${line.qty}× ${line.name}`}
+                trailing={
+                  <span className="font-display text-sm font-bold tabular-nums text-foreground">
+                    {formatPhp(line.qty * line.price)}
+                  </span>
+                }
+              />
+            ))
+          )}
+        </GroupCard>
+
+        <GroupCard className="space-y-3 p-4">
           <div className="flex flex-wrap gap-2">
-            {[
-              { label: "Staff 10%", v: 10 },
-              { label: "Promo 5%", v: 5 },
-              { label: "Clear", v: 0 },
-            ].map((p) => (
-              <Button
-                key={p.label}
+            {state.items.slice(0, 6).map((it) => (
+              <button
+                key={it.id}
                 type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setOrderDiscountType("percent");
-                  setOrderDiscount(p.v);
+                onClick={async () => {
+                  const nextTables = state.tables.map((tb) =>
+                    tb.id === activeTable.id
+                      ? {
+                          ...tb,
+                          status: (tb.status === "Free"
+                            ? "Busy"
+                            : tb.status) as DiningTable["status"],
+                          items: [
+                            ...tb.items,
+                            { itemId: it.id, name: it.name, qty: 1, price: it.price },
+                          ],
+                        }
+                      : tb,
+                  );
+                  await saveTables(nextTables);
                 }}
+                className="rounded-full bg-secondary px-3 py-1.5 text-xs font-semibold text-primary dark:text-blue-300"
               >
-                {p.label}
-              </Button>
+                + {it.name}
+              </button>
             ))}
           </div>
-          {isPhilippines && (
-            <div className="space-y-2">
-              <Label>Statutory discount category</Label>
-              <Select
-                value={statutoryDiscountType || "none"}
-                onValueChange={(value) => {
-                  const next = value === "none" ? "" : value;
-                  setStatutoryDiscountType(next);
-                  if (!next) {
-                    setStatutoryBuyerName("");
-                    setStatutoryBuyerId("");
-                    setStatutoryBuyerTin("");
-                    setStatutoryItemsEligible(false);
-                    return;
-                  }
-                  const configured = complianceQuery.data?.statutory_discount_rules?.[next];
-                  if (
-                    configured &&
-                    Number(configured.rate) > 0 &&
-                    configured.vat_treatment !== "manual_review"
-                  ) {
-                    setOrderDiscountType("percent");
-                    setOrderDiscount(Number(configured.rate));
-                    // SC/PWD sales are VAT-exempt: reclassify VAT lines so the
-                    // receipt shows them as VAT-exempt sales with no VAT.
-                    if (configured.vat_treatment === "eligible_items_exempt") {
-                      setCart((c) =>
-                        c.map((line) =>
-                          (line.tax_type ?? "VAT") === "VAT"
-                            ? { ...line, tax_type: "VAT_EXEMPT", tax_rate: 0 }
-                            : line,
-                        ),
-                      );
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground">Kitchen note</label>
+            <input
+              value={kitchenNote}
+              onChange={(e) => setKitchenNote(e.target.value)}
+              placeholder="Add note for kitchen"
+              className="mt-1 h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm text-foreground focus:border-primary focus:outline-none"
+            />
+          </div>
+        </GroupCard>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <PrimaryButton
+            variant="white"
+            onClick={async () => {
+              const nextTables = state.tables.map((tb) =>
+                tb.id === activeTable.id
+                  ? {
+                      ...tb,
+                      status: "Bill asked" as const,
+                      kitchenNote,
+                      sentToKitchen: true,
                     }
+                  : tb,
+              );
+              await saveTables(nextTables);
+              toast.success("Sent to kitchen & bill marked!");
+            }}
+          >
+            Send to kitchen
+          </PrimaryButton>
+          <PrimaryButton
+            disabled={activeTable.items.length === 0}
+            onClick={() => setView("charge")}
+          >
+            Charge {formatPhp(tblTotal)}
+          </PrimaryButton>
+        </div>
+      </PageStage>
+    );
+  }
+
+  /* 15 Add a discount, use points, or redeem gift card */
+  if (view === "discount") {
+    const activeRewardCustId = rewardCustomerId || state.customers[0]?.id || "";
+    const activeRewardCust = state.customers.find((c) => c.id === activeRewardCustId) ?? null;
+    const availPts = activeRewardCust
+      ? Math.max(0, customerPointsMap.get(activeRewardCust.id) ?? 0)
+      : 0;
+    const pesoPerPt = retailData?.loyaltyConfig.redeemPesoPerPoint ?? 1;
+    const ptsChosen = Math.min(availPts, Math.max(0, Number(pointsToUse) || 0));
+    const ptsPeso = ptsChosen * pesoPerPt;
+
+    const cleanCode = giftCodeInput.trim().toUpperCase();
+    const matchedGift = retailData?.giftCards.find(
+      (g) => g.code.toUpperCase() === cleanCode && g.status === "active" && g.remainingBalance > 0,
+    );
+
+    return (
+      <PageStage size="narrow">
+        <BackHeader title="Discounts & rewards" onBack={() => setView("charge")} />
+
+        <FilterPills
+          singleRow
+          value={discountTab}
+          onChange={setDiscountTab}
+          options={[
+            { id: "discounts", label: "Discounts" },
+            { id: "points", label: "Use points" },
+            { id: "gift", label: "Gift card" },
+          ]}
+        />
+
+        {discountTab === "discounts" && (
+          <>
+            {promoMatch && (
+              <GroupCard className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <div className="flex items-center gap-3">
+                  <IconTile tone="amber">
+                    <Sparkles className="size-5" />
+                  </IconTile>
+                  <div>
+                    <p className="font-display text-sm font-extrabold text-foreground">
+                      {promoMatch.promo.name}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Saves {formatPhp(promoMatch.discountAmount)} on this basket
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingPointsRedeem(null);
+                    setPendingGiftCardRedeem(null);
+                    applyDiscount(promoMatch.pctEquivalent, promoMatch.promo.name);
+                  }}
+                  className="h-10 rounded-full bg-primary px-4 text-xs font-bold text-primary-foreground"
+                >
+                  Apply promo
+                </button>
+              </GroupCard>
+            )}
+
+            <GroupCard className="space-y-3 p-4">
+              <p className="text-xs font-semibold text-muted-foreground">
+                Senior / PWD ID (optional for BIR log)
+              </p>
+              <input
+                value={scPwdId}
+                onChange={(e) => setScPwdId(e.target.value)}
+                placeholder="Senior or PWD ID number"
+                className="h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm text-foreground focus:border-primary focus:outline-none"
+              />
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                {[
+                  { pct: 20, label: "Senior / PWD 20%" },
+                  { pct: 10, label: "Staff / Promo 10%" },
+                  { pct: 15, label: "VIP 15%" },
+                  { pct: 0, label: "No discount" },
+                ].map((d) => (
+                  <button
+                    key={d.label}
+                    type="button"
+                    onClick={() => {
+                      setPendingPointsRedeem(null);
+                      setPendingGiftCardRedeem(null);
+                      if (d.pct === 0) {
+                        updateState((p) => ({ ...p, activeDiscount: null }));
+                        setView("charge");
+                        return;
+                      }
+                      applyDiscount(d.pct, d.label, scPwdId);
+                    }}
+                    className="flex h-14 flex-col items-start justify-center rounded-2xl bg-muted/60 px-4 text-left hover:bg-secondary"
+                  >
+                    <span className="font-display text-sm font-bold text-foreground">
+                      {d.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </GroupCard>
+
+            <GroupCard className="space-y-3 p-4">
+              <label className="text-xs font-semibold text-muted-foreground">
+                Custom % (above 20% requires manager PIN)
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  value={customPct}
+                  onChange={(e) => setCustomPct(e.target.value)}
+                  className="h-12 flex-1 rounded-2xl border border-border bg-input-bg px-4 text-base font-bold tabular-nums text-foreground focus:border-primary focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingPointsRedeem(null);
+                    setPendingGiftCardRedeem(null);
+                    applyDiscount(Number(customPct) || 0, `Custom ${customPct}%`);
+                  }}
+                  className="rounded-2xl bg-primary px-5 font-display text-sm font-semibold text-primary-foreground"
+                >
+                  Apply
+                </button>
+              </div>
+            </GroupCard>
+          </>
+        )}
+
+        {discountTab === "points" && (
+          <GroupCard className="space-y-4 p-5">
+            {state.customers.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Add customers first under Customers to earn and redeem loyalty points.
+              </p>
+            ) : (
+              <>
+                <div>
+                  <label className="text-xs font-extrabold text-muted-foreground">Customer</label>
+                  <select
+                    value={activeRewardCustId}
+                    onChange={(e) => {
+                      setRewardCustomerId(e.target.value);
+                      setPointsToUse("0");
+                    }}
+                    className="mt-1 h-12 w-full rounded-[16px] border border-border bg-input-bg px-3.5 text-sm font-bold text-foreground"
+                  >
+                    {state.customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({Math.max(0, customerPointsMap.get(c.id) ?? 0)} pts)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center justify-between rounded-[16px] bg-muted/50 px-4 py-3">
+                  <div className="flex items-center gap-2.5">
+                    <Star className="size-4 text-[#E3B055]" />
+                    <span className="text-sm font-bold text-foreground">
+                      {availPts} points available
+                    </span>
+                  </div>
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    Worth {formatPhp(availPts * pesoPerPt)}
+                  </span>
+                </div>
+
+                <div>
+                  <label className="text-xs font-extrabold text-muted-foreground">
+                    Points to redeem
+                  </label>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {[50, 120, availPts]
+                      .filter((n, i, arr) => n > 0 && n <= availPts && arr.indexOf(n) === i)
+                      .map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => setPointsToUse(String(amt))}
+                          className={cn(
+                            "h-10 rounded-[22px] px-4 text-xs font-bold",
+                            Number(pointsToUse) === amt
+                              ? "bg-pill-active text-pill-active-foreground"
+                              : "border border-border bg-background text-foreground",
+                          )}
+                        >
+                          {amt === availPts ? `All ${amt}` : amt}
+                        </button>
+                      ))}
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    max={availPts}
+                    value={pointsToUse}
+                    onChange={(e) => setPointsToUse(e.target.value)}
+                    className="mt-2.5 h-12 w-full rounded-[16px] border border-border bg-input-bg px-4 font-display text-lg font-bold tabular-nums text-foreground"
+                  />
+                </div>
+
+                <PrimaryButton
+                  disabled={ptsChosen <= 0 || subtotal <= 0}
+                  onClick={() => {
+                    if (!activeRewardCust || ptsChosen <= 0 || subtotal <= 0) return;
+                    const usablePeso = Math.min(subtotal, ptsPeso);
+                    const pct = Math.min(
+                      100,
+                      Math.max(1, Math.round((usablePeso / subtotal) * 100)),
+                    );
+                    setPendingGiftCardRedeem(null);
+                    setPendingPointsRedeem({
+                      customerId: activeRewardCust.id,
+                      customerName: activeRewardCust.name,
+                      points: ptsChosen,
+                      pesoValue: usablePeso,
+                    });
+                    setCheckoutCustomerId(activeRewardCust.id);
+                    updateState((prev) => ({
+                      ...prev,
+                      activeDiscount: { pct, label: `${ptsChosen} loyalty pts` },
+                    }));
+                    toast.success(`Applied ${ptsChosen} points (-${formatPhp(usablePeso)})`);
+                    setView("charge");
+                  }}
+                >
+                  Use {ptsChosen} points (-{formatPhp(Math.min(subtotal, ptsPeso))})
+                </PrimaryButton>
+              </>
+            )}
+          </GroupCard>
+        )}
+
+        {discountTab === "gift" && (
+          <GroupCard className="space-y-4 p-5">
+            <div>
+              <label className="text-xs font-extrabold text-muted-foreground">Gift card code</label>
+              <input
+                value={giftCodeInput}
+                onChange={(e) => setGiftCodeInput(e.target.value)}
+                placeholder="GC-1234"
+                className="mt-1 h-12 w-full rounded-[16px] border border-border bg-input-bg px-4 font-mono text-base font-bold uppercase text-foreground"
+              />
+            </div>
+
+            {matchedGift ? (
+              <div className="flex items-center justify-between rounded-[16px] bg-[#DFF5EC] px-4 py-3 text-[#07684E] dark:bg-[#0F3A33] dark:text-[#5EE0B5]">
+                <div className="flex items-center gap-2">
+                  <Gift className="size-4" />
+                  <span className="text-sm font-bold">{matchedGift.recipientName}</span>
+                </div>
+                <span className="font-display text-sm font-extrabold tabular-nums">
+                  {formatPhp(matchedGift.remainingBalance)} left
+                </span>
+              </div>
+            ) : cleanCode ? (
+              <p className="text-xs font-semibold text-destructive">
+                No active gift card matches &quot;{cleanCode}&quot;.
+              </p>
+            ) : null}
+
+            <PrimaryButton
+              disabled={!matchedGift || subtotal <= 0}
+              onClick={() => {
+                if (!matchedGift || subtotal <= 0) return;
+                const usable = Math.min(subtotal, matchedGift.remainingBalance);
+                const pct = Math.min(100, Math.max(1, Math.round((usable / subtotal) * 100)));
+                setPendingPointsRedeem(null);
+                setPendingGiftCardRedeem({
+                  cardId: matchedGift.id,
+                  code: matchedGift.code,
+                  amount: usable,
+                });
+                updateState((prev) => ({
+                  ...prev,
+                  activeDiscount: { pct, label: `Gift card ${matchedGift.code}` },
+                }));
+                toast.success(`Applied ${matchedGift.code} (-${formatPhp(usable)})`);
+                setView("charge");
+              }}
+            >
+              Redeem gift card
+            </PrimaryButton>
+          </GroupCard>
+        )}
+
+        <ManagerPinModal
+          open={pinModalMode === "discount"}
+          onClose={() => setPinModalMode(null)}
+          onApproved={() => {
+            setPinModalMode(null);
+            if (pendingDiscount) {
+              updateState((prev) => ({
+                ...prev,
+                activeDiscount: pendingDiscount,
+              }));
+              toast.success(`Manager approved ${pendingDiscount.label}`);
+              setPendingDiscount(null);
+              setView("charge");
+            }
+          }}
+        />
+      </PageStage>
+    );
+  }
+
+  /* Y3 Pay with GCash (QR Ph) */
+  if (view === "gcash") {
+    const qrResult = qrState.result;
+    return (
+      <PageStage size="narrow">
+        <BackHeader title="Pay with GCash" onBack={() => setView("charge")} />
+
+        <GroupCard className="space-y-4 p-6 text-center">
+          <div>
+            <p className="text-sm font-medium text-muted-foreground">
+              Amount due via QR Ph / GCash
+            </p>
+            <p className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums text-foreground">
+              {formatPhp(totalDue)}
+            </p>
+          </div>
+
+          {qrState.loading ? (
+            <div className="py-8">
+              <ShopLoadingState label="Generating live PayMongo QR Ph..." />
+            </div>
+          ) : qrResult && qrResult.configured ? (
+            <div className="space-y-3">
+              <div className="mx-auto flex size-52 items-center justify-center rounded-2xl border border-border bg-white p-3">
+                <img
+                  src={qrResult.qr_image}
+                  alt="Live QR Ph payment code"
+                  className="size-full object-contain"
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <StatusPill tone="green">Live PayMongo QR Ph ({qrResult.mode})</StatusPill>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Waiting automatically for customer payment confirmation.
+              </p>
+              <button
+                type="button"
+                disabled={checkingQr || busy}
+                onClick={async () => {
+                  if (!state.businessId) return;
+                  setCheckingQr(true);
+                  try {
+                    const res = await checkPosQrPhPayment({
+                      data: {
+                        businessId: state.businessId,
+                        paymentIntentId: qrResult.payment_intent_id,
+                      },
+                    });
+                    if (res.paid) {
+                      await finalizePayment("GCash", {
+                        gcashRef: res.paymentId || qrResult.payment_intent_id,
+                      });
+                    } else {
+                      toast("Payment is still pending. Ask the customer to complete the scan.");
+                    }
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Could not check payment.");
+                  } finally {
+                    setCheckingQr(false);
                   }
                 }}
+                className="inline-flex h-10 items-center justify-center rounded-full bg-secondary px-4 text-xs font-semibold text-primary hover:bg-secondary/80 dark:text-blue-300"
               >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">None</SelectItem>
-                  <SelectItem value="senior_citizen">Senior Citizen</SelectItem>
-                  <SelectItem value="pwd">Person with Disability (PWD)</SelectItem>
-                  <SelectItem value="athlete">Athlete</SelectItem>
-                  <SelectItem value="solo_parent">Solo Parent</SelectItem>
-                  <SelectItem value="other">Other statutory discount</SelectItem>
-                </SelectContent>
-              </Select>
-              {statutoryDiscountType && (
-                <>
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    <Input
-                      aria-label="Statutory buyer name"
-                      placeholder="Buyer name (required)"
-                      value={statutoryBuyerName}
-                      onChange={(event) => setStatutoryBuyerName(event.target.value)}
-                    />
-                    <Input
-                      aria-label="Statutory buyer ID number"
-                      placeholder="ID number (required)"
-                      value={statutoryBuyerId}
-                      onChange={(event) => setStatutoryBuyerId(event.target.value)}
-                    />
-                    <Input
-                      aria-label="Statutory buyer TIN"
-                      placeholder={
-                        complianceQuery.data?.statutory_discount_rules?.[statutoryDiscountType]
-                          ?.require_tin === false
-                          ? "TIN (if applicable)"
-                          : "TIN (required)"
-                      }
-                      value={statutoryBuyerTin}
-                      onChange={(event) => setStatutoryBuyerTin(event.target.value)}
-                    />
-                  </div>
-                  <label className="flex items-start gap-2 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={statutoryItemsEligible}
-                      onChange={(event) => setStatutoryItemsEligible(event.target.checked)}
-                      className="mt-0.5"
-                    />
-                    <span>
-                      I confirm that every item in this sale qualifies for the selected statutory
-                      discount and configured VAT treatment.
-                    </span>
-                  </label>
-                  <p className="text-xs text-warning">
-                    Confirm the approved discount rate and VAT treatment in the business compliance
-                    configuration before checkout.
-                  </p>
-                </>
+                {checkingQr ? "Checking..." : "Check payment status"}
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3 rounded-2xl bg-muted/50 p-4 text-left">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-display text-sm font-bold text-foreground">
+                  Automated PayMongo QR Ph is not configured
+                </p>
+                <StatusPill tone="amber">Setup needed</StatusPill>
+              </div>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {qrState.error
+                  ? qrState.error
+                  : "Add PayMongo API keys on the server to display live verified QR Ph codes at checkout. If the customer sent money directly to your shop GCash wallet or standee QR, enter their reference number below to record the sale."}
+              </p>
+              {qrState.error && (
+                <button
+                  type="button"
+                  onClick={() => void startPosQrPh()}
+                  className="text-xs font-semibold text-primary hover:underline dark:text-blue-300"
+                >
+                  Retry PayMongo check
+                </button>
               )}
             </div>
           )}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1">
-              <Label>Type</Label>
-              <Select
-                value={orderDiscountType}
-                onValueChange={(v) => setOrderDiscountType(v as any)}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="amount">Fixed amount</SelectItem>
-                  <SelectItem value="percent">Percentage</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label>Value</Label>
-              <Input
-                type="number"
-                value={orderDiscount}
-                onChange={(e) => setOrderDiscount(Number(e.target.value))}
-              />
-            </div>
+        </GroupCard>
+
+        <GroupCard className="space-y-3 p-4">
+          <label htmlFor="pos-gcash-ref" className="text-xs font-semibold text-muted-foreground">
+            Direct GCash / wallet reference number
+          </label>
+          <input
+            id="pos-gcash-ref"
+            value={manualGcashRef}
+            onChange={(e) => setManualGcashRef(e.target.value)}
+            placeholder="Enter customer GCash reference number"
+            className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 font-mono text-sm text-foreground focus:border-primary focus:outline-none"
+          />
+          <PrimaryButton
+            disabled={busy || !manualGcashRef.trim()}
+            onClick={() =>
+              void finalizePayment("GCash", {
+                gcashRef: manualGcashRef.trim(),
+              })
+            }
+          >
+            {busy ? "Recording..." : `Record verified GCash · ${formatPhp(totalDue)}`}
+          </PrimaryButton>
+        </GroupCard>
+
+        <ManagerPinModal
+          open={pinModalMode === "sale"}
+          reason="Some items are out of stock. Enter manager PIN to allow this sale."
+          onClose={() => {
+            setPinModalMode(null);
+            setPendingSaleRequest(null);
+          }}
+          onApproved={(pin) => {
+            const req = pendingSaleRequest;
+            setPinModalMode(null);
+            setPendingSaleRequest(null);
+            if (req) {
+              void finalizePayment(req.method, { ...req.extra, pin });
+            }
+          }}
+        />
+      </PageStage>
+    );
+  }
+
+  /* Y4 Split payment */
+  if (view === "split") {
+    const cashPart = Math.min(totalDue, Math.max(0, Number(splitCash) || 0));
+    const gcashPart = Math.max(0, totalDue - cashPart);
+    return (
+      <PageStage size="narrow">
+        <BackHeader
+          title="Split payment"
+          subtitle={`Total to pay: ${formatPhp(totalDue)}`}
+          onBack={() => setView("charge")}
+        />
+
+        <GroupCard className="space-y-4 p-5">
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground">
+              Cash amount ({state.currency})
+            </label>
+            <input
+              type="number"
+              value={splitCash}
+              onChange={(e) => setSplitCash(e.target.value)}
+              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-lg font-bold tabular-nums text-foreground focus:border-primary focus:outline-none"
+            />
           </div>
-          <DialogFooter>
-            <Button
-              onClick={() => {
-                const pct =
-                  orderDiscountType === "percent"
-                    ? orderDiscount
-                    : totals.subtotal > 0
-                      ? (orderDiscount / totals.subtotal) * 100
-                      : 0;
-                if (pct > discountLimit && !canOverrideDiscount) {
-                  toast.error("Manager authorization required for this discount");
-                  return;
-                }
-                setDiscountOpen(false);
-              }}
+          <div className="flex items-center justify-between rounded-2xl bg-secondary p-4">
+            <span className="text-sm font-semibold text-foreground">Remaining by GCash / Card</span>
+            <span className="font-display text-xl font-bold tabular-nums text-primary dark:text-blue-300">
+              {formatPhp(gcashPart)}
+            </span>
+          </div>
+        </GroupCard>
+
+        <PrimaryButton
+          disabled={busy}
+          onClick={() => void finalizePayment("Split", { cashGiven: cashPart })}
+        >
+          {busy ? "Saving..." : "Complete split sale"}
+        </PrimaryButton>
+
+        <ManagerPinModal
+          open={pinModalMode === "sale"}
+          reason="Some items are out of stock. Enter manager PIN to allow this sale."
+          onClose={() => {
+            setPinModalMode(null);
+            setPendingSaleRequest(null);
+          }}
+          onApproved={(pin) => {
+            const req = pendingSaleRequest;
+            setPinModalMode(null);
+            setPendingSaleRequest(null);
+            if (req) {
+              void finalizePayment(req.method, { ...req.extra, pin });
+            }
+          }}
+        />
+      </PageStage>
+    );
+  }
+
+  /* 3 Charge */
+  if (view === "charge") {
+    const numericCash = cashTendered === "" ? totalDue : Number(cashTendered) || 0;
+    const change = Math.max(0, numericCash - totalDue);
+
+    return (
+      <PageStage size="narrow">
+        <BackHeader
+          title="Charge"
+          onBack={() => setView(activeTable ? "table-detail" : "sell")}
+          right={
+            <button
+              type="button"
+              onClick={() => setView("discount")}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-secondary px-3.5 text-xs font-semibold text-primary dark:text-blue-300"
+            >
+              <Tag className="size-3.5" />
+              {state.activeDiscount ? state.activeDiscount.label : "Add discount"}
+            </button>
+          }
+        />
+
+        <div className="shop-navy-card p-6 text-center">
+          <p className="text-sm text-white/75">Total to pay</p>
+          <p className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums text-white">
+            {formatPhp(totalDue)}
+          </p>
+          {discountAmt > 0 && (
+            <p className="mt-1 text-xs font-semibold text-[#E3B055]">
+              Includes {state.activeDiscount?.label} (-{formatPhp(discountAmt)})
+            </p>
+          )}
+        </div>
+
+        {promoMatch && !state.activeDiscount && (
+          <GroupCard className="flex items-center justify-between gap-3 px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Sparkles className="size-4 shrink-0 text-[#E3B055]" />
+              <span className="truncate text-xs font-bold text-foreground">
+                Promo ready: {promoMatch.promo.name} (-{formatPhp(promoMatch.discountAmount)})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => applyDiscount(promoMatch.pctEquivalent, promoMatch.promo.name)}
+              className="shrink-0 rounded-full bg-secondary px-3 py-1 text-xs font-extrabold text-primary"
             >
               Apply
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            </button>
+          </GroupCard>
+        )}
 
-      {/* --------------------------------------------------------- payment */}
-      <Dialog open={payOpen} onOpenChange={setPayOpen}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Take payment</DialogTitle>
-            <DialogDescription>
-              Total {formatCurrency(totals.total, currency)}. Split across as many methods as you
-              need.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            {payments.map((p, idx) => (
-              <div key={idx} className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2">
-                <div className="space-y-1">
-                  <Label className="text-xs">Method</Label>
-                  <Select
-                    value={p.method}
-                    onValueChange={(v) =>
-                      setPayments((list) =>
-                        list.map((x, i) => (i === idx ? { ...x, method: v } : x)),
-                      )
-                    }
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {methods.map((m) => (
-                        <SelectItem key={m} value={m}>
-                          {m.replace(/_/g, " ")}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Amount</Label>
-                  <Input
-                    type="number"
-                    value={p.amount}
-                    onChange={(e) =>
-                      setPayments((list) =>
-                        list.map((x, i) =>
-                          i === idx ? { ...x, amount: Number(e.target.value) } : x,
-                        ),
-                      )
-                    }
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Tendered</Label>
-                  <Input
-                    type="number"
-                    value={p.tendered ?? ""}
-                    onChange={(e) =>
-                      setPayments((list) =>
-                        list.map((x, i) =>
-                          i === idx ? { ...x, tendered: Number(e.target.value) } : x,
-                        ),
-                      )
-                    }
-                  />
-                </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setPayments((list) => list.filter((_, i) => i !== idx))}
-                >
-                  <Trash2 className="size-4" />
-                </Button>
-              </div>
-            ))}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                setPayments((list) => [...list, { method: methods[0] ?? "cash", amount: balance }])
-              }
+        {state.customers.length > 0 && payMethod !== "Pay later" && (
+          <GroupCard className="flex items-center justify-between gap-3 px-4 py-3">
+            <label
+              htmlFor="pos-loyalty-cust"
+              className="shrink-0 text-xs font-bold text-muted-foreground"
             >
-              <Plus className="size-4" /> Add payment
-            </Button>
-          </div>
-          <div className="space-y-1 rounded-lg border p-3 text-sm">
-            <Row label="Paid" value={formatCurrency(paidTotal, currency)} />
-            <Row
-              label={balance > 0 ? "Balance due" : "Change"}
-              value={formatCurrency(Math.abs(balance) < 0.01 ? 0 : Math.abs(balance), currency)}
-            />
-            <Row
-              label="Status"
-              value={balance <= 0.009 ? "Paid" : paidTotal > 0 ? "Partially paid" : "Unpaid"}
-            />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setPayOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={() => checkout.mutate(undefined)} disabled={checkout.isPending}>
-              {checkout.isPending ? "Completing…" : "Complete sale"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={pinDialogOpen}
-        onOpenChange={(open) => {
-          setPinDialogOpen(open);
-          if (!open) {
-            setManagerPin("");
-            setApprovalPending(null);
-          }
-        }}
-      >
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Manager approval required</DialogTitle>
-            <DialogDescription>
-              This sale will make an item’s stock negative. Enter an enrolled manager PIN to approve
-              and complete the sale.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-center py-2">
-            <InputOTP
-              maxLength={6}
-              pattern={REGEXP_ONLY_DIGITS}
-              value={managerPin}
-              onChange={setManagerPin}
-              disabled={checkout.isPending}
-              aria-label="Six-digit manager PIN"
+              Customer (points)
+            </label>
+            <select
+              id="pos-loyalty-cust"
+              value={checkoutCustomerId}
+              onChange={(e) => setCheckoutCustomerId(e.target.value)}
+              className="h-9 min-w-0 flex-1 rounded-xl border border-border bg-input-bg px-3 text-xs font-bold text-foreground"
             >
-              <InputOTPGroup>
-                {Array.from({ length: 6 }, (_, index) => (
-                  <InputOTPSlot key={index} index={index} />
-                ))}
-              </InputOTPGroup>
-            </InputOTP>
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setPinDialogOpen(false)}
-              disabled={checkout.isPending}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={() => checkout.mutate(managerPin)}
-              disabled={managerPin.length !== 6 || checkout.isPending}
-            >
-              {checkout.isPending ? "Verifying…" : "Approve & complete sale"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+              <option value="">Walk-in (no points)</option>
+              {state.customers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({Math.max(0, customerPointsMap.get(c.id) ?? 0)} pts)
+                </option>
+              ))}
+            </select>
+          </GroupCard>
+        )}
 
-      {/* ---------------------------------------------------- held orders */}
-      <Dialog open={heldOpen} onOpenChange={setHeldOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Held orders</DialogTitle>
-            <DialogDescription>
-              Resume a suspended cart. Only the cashier who held it can resume it.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            {held.length === 0 && <p className="text-sm text-muted-foreground">Nothing on hold.</p>}
-            {held.map((h) => (
-              <div key={h.id} className="flex items-center justify-between rounded-lg border p-3">
-                <div>
-                  <p className="text-sm font-medium">{h.label ?? "Held order"}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {new Date(h.created_at).toLocaleString()}
-                    {h.held_by && h.held_by !== userId ? " · another cashier" : ""}
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  <Button size="sm" onClick={() => resume.mutate(h)}>
-                    Resume
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={async () => {
-                      await db.from("held_orders").update({ status: "cancelled" }).eq("id", h.id);
-                      queryClient.invalidateQueries({ queryKey: ["held-orders", businessId] });
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* ------------------------------------------------- open register */}
-      <Dialog open={registerOpen} onOpenChange={setRegisterOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Open register</DialogTitle>
-            <DialogDescription>Count the opening float before your shift starts.</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-1">
-            <Label>Opening cash</Label>
-            <Input
-              type="number"
-              value={openingCash}
-              onChange={(e) => setOpeningCash(Number(e.target.value))}
-            />
-          </div>
-          <DialogFooter>
-            <Button onClick={() => openRegister.mutate()} disabled={openRegister.isPending}>
-              Open register
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* --------------------------------------------- offline sync panel */}
-      <Sheet open={syncOpen} onOpenChange={setSyncOpen}>
-        <SheetContent className="w-full overflow-y-auto sm:max-w-md">
-          <SheetHeader>
-            <SheetTitle>Offline sync status</SheetTitle>
-            <SheetDescription>
-              Sales saved offline are stored in IndexedDB with a unique sale ID for idempotent
-              replay when back online.
-            </SheetDescription>
-          </SheetHeader>
-          <div className="mt-4 space-y-4">
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm">
-              <div>
-                <p className="font-medium">
-                  {online ? "Online" : "Offline"} · {queuedSales.length} queued
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {register ? `Active till: ${register.name}` : "No till scoped"}
-                </p>
-              </div>
-              <Button
-                size="sm"
-                className="gap-1.5"
-                disabled={!online || syncingQueue || queuedSales.length === 0}
-                onClick={() => void runOfflineSync(queuedSales.map((q) => q.id))}
+        {/* Payment Method Selector */}
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+          {[
+            { id: "Cash" as const, icon: Banknote, label: "Cash" },
+            { id: "GCash" as const, icon: Smartphone, label: "GCash" },
+            { id: "Card" as const, icon: CreditCard, label: "Card" },
+            { id: "Pay later" as const, icon: Clock, label: "Pay later" },
+            { id: "Split" as const, icon: Split, label: "Split" },
+          ].map((m) => {
+            const Icon = m.icon;
+            const active = payMethod === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  if (m.id === "GCash") {
+                    setView("gcash");
+                    void startPosQrPh();
+                    return;
+                  }
+                  if (m.id === "Split") {
+                    setSplitCash(String(Math.floor(totalDue / 2)));
+                    setView("split");
+                    return;
+                  }
+                  setPayMethod(m.id);
+                }}
+                className={cn(
+                  "flex h-16 flex-col items-center justify-center gap-1 rounded-2xl text-xs font-semibold transition",
+                  active
+                    ? "bg-pill-active text-pill-active-foreground shadow-sm"
+                    : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
+                )}
               >
-                <RefreshCw className={syncingQueue ? "size-3.5 animate-spin" : "size-3.5"} />
-                Sync all
-              </Button>
-            </div>
+                <Icon className="size-4.5" />
+                {m.label}
+              </button>
+            );
+          })}
+        </div>
 
-            {queuedSales.length === 0 ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">
-                No offline sales queued on this device.
-              </p>
+        {payMethod === "Cash" && (
+          <GroupCard className="space-y-4 p-5">
+            <div>
+              <label className="text-xs font-semibold text-muted-foreground">
+                Cash received ({state.currency})
+              </label>
+              <input
+                type="number"
+                value={cashTendered === "" ? String(totalDue) : cashTendered}
+                onChange={(e) => setCashTendered(e.target.value)}
+                className="mt-1.5 h-13 w-full rounded-2xl border border-border bg-input-bg px-4 font-display text-2xl font-bold tabular-nums text-foreground focus:border-primary focus:outline-none"
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {[totalDue, 200, 500, 1000].map((amt) => (
+                <button
+                  key={amt}
+                  type="button"
+                  onClick={() => setCashTendered(String(amt))}
+                  className="h-10 rounded-full bg-muted/70 px-4 text-sm font-semibold text-foreground ring-1 ring-border hover:bg-secondary"
+                >
+                  {amt === totalDue ? `Exact (${formatPhp(amt)})` : formatPhp(amt)}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center justify-between rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+              <span>Change to give back</span>
+              <span className="font-display text-xl font-bold tabular-nums">
+                {formatPhp(change)}
+              </span>
+            </div>
+          </GroupCard>
+        )}
+
+        {payMethod === "Pay later" && (
+          <GroupCard className="space-y-3 p-5">
+            <label className="text-xs font-semibold text-muted-foreground">
+              Which customer owes this?
+            </label>
+            {state.customers.length === 0 ? (
+              <div className="rounded-2xl bg-muted/60 p-4 text-sm text-muted-foreground">
+                No saved customers yet. Add one under Customers to allow pay-later tabs.
+              </div>
             ) : (
-              <div className="space-y-2.5">
-                {queuedSales.map((item) => (
-                  <div key={item.id} className="space-y-2 rounded-lg border border-border p-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">
-                          {item.customerName ?? "Walk-in"} · {item.lines.length} item(s)
-                        </p>
-                        <p className="text-xs text-muted-foreground tabular-nums">
-                          {new Date(item.createdAt).toLocaleString()} ·{" "}
-                          {formatCurrency(item.total, currency)}
-                        </p>
-                      </div>
-                      <Badge variant={item.status === "failed" ? "destructive" : "secondary"}>
-                        {item.status}
-                      </Badge>
-                    </div>
-                    {item.lastError && <p className="text-xs text-destructive">{item.lastError}</p>}
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={!online || syncingQueue}
-                        onClick={() => void runOfflineSync([item.id])}
-                      >
-                        Retry
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={syncingQueue}
-                        onClick={async () => {
-                          await removeOfflineSale(item.id);
-                          await reloadOfflineQueue();
-                          toast.success("Offline entry discarded");
-                        }}
-                      >
-                        Discard
-                      </Button>
-                    </div>
-                  </div>
+              <select
+                value={payLaterCustomerId || state.customers[0]?.id || ""}
+                onChange={(e) => setPayLaterCustomerId(e.target.value)}
+                className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground"
+              >
+                {state.customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.balanceOwed > 0 ? `Owes ${formatPhp(c.balanceOwed)}` : "Paid up"})
+                  </option>
                 ))}
+              </select>
+            )}
+          </GroupCard>
+        )}
+
+        <ActionBar>
+          <PrimaryButton
+            inline
+            disabled={busy}
+            onClick={() =>
+              void finalizePayment(payMethod, {
+                cashGiven: payMethod === "Cash" ? numericCash : undefined,
+              })
+            }
+          >
+            {busy ? "Processing..." : `Complete sale · ${formatPhp(totalDue)}`}
+          </PrimaryButton>
+        </ActionBar>
+
+        <ManagerPinModal
+          open={pinModalMode === "sale"}
+          reason="Some items are out of stock. Enter manager PIN to allow this sale."
+          onClose={() => {
+            setPinModalMode(null);
+            setPendingSaleRequest(null);
+          }}
+          onApproved={(pin) => {
+            const req = pendingSaleRequest;
+            setPinModalMode(null);
+            setPendingSaleRequest(null);
+            if (req) {
+              void finalizePayment(req.method, { ...req.extra, pin });
+            }
+          }}
+        />
+      </PageStage>
+    );
+  }
+
+  function buildSaleReceiptPayload(sale: ShopSale): ThermalReceiptPayload {
+    return {
+      receiptNo: sale.receiptNo,
+      shopName: state.shopName || "My Shop",
+      shopAddress: state.address || undefined,
+      shopPhone: state.userPhone || undefined,
+      shopEmail: state.userEmail || undefined,
+      tin: state.tin || undefined,
+      logoUrl: state.businessLogoUrl,
+      createdAt: sale.createdAt,
+      timeLabel: sale.timeLabel,
+      cashierName: sale.cashierName,
+      customerName: sale.customerName,
+      paymentMethod: sale.method,
+      items: sale.items.map((item) => ({
+        name: item.name,
+        qty: item.qty,
+        price: item.price,
+        note: item.note,
+      })),
+      subtotal: sale.subtotal,
+      discountLabel: sale.discountLabel,
+      discountAmount: sale.discountAmount,
+      discountIdNumber: sale.discountIdNumber,
+      total: sale.total,
+      cashGiven: sale.cashGiven,
+      changeGiven: sale.changeGiven,
+      gcashRef: sale.gcashRef,
+      currencyCode: state.currencyCode || "PHP",
+      showVat: state.showVatOnReceipt,
+      footer: state.receiptFooter || state.receiptSettings.footer || undefined,
+    };
+  }
+
+  async function handlePrintSaleReceipt(sale: ShopSale) {
+    setPrintingReceipt(true);
+    try {
+      const payload = buildSaleReceiptPayload(sale);
+      const result = await printThermalReceipt(payload, state.receiptSettings);
+      toast.success(
+        result.mode === "system"
+          ? "Thermal receipt opened for printing"
+          : `Printed on ${result.printerLabel ?? "thermal printer"}`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not print receipt.");
+    } finally {
+      setPrintingReceipt(false);
+    }
+  }
+
+  /* 4 Sale complete */
+  if (view === "complete" && lastSale) {
+    const receiptPayload = buildSaleReceiptPayload(lastSale);
+    return (
+      <PageStage size="narrow" className="py-4">
+        {receiptSentToast && (
+          <ShopBannerToast
+            text={receiptSentEmail ? `Receipt sent to ${receiptSentEmail}!` : "Receipt sent!"}
+          />
+        )}
+
+        <div className="shop-card rounded-[28px] p-7 text-center">
+          <div className="mx-auto grid size-16 place-items-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300">
+            <Check className="size-8 stroke-[2.5]" />
+          </div>
+          <h1 className="mt-5 font-display text-2xl font-extrabold text-foreground">
+            Sale complete!
+          </h1>
+          <p className="mt-1 font-display text-3xl font-extrabold tabular-nums text-primary dark:text-blue-300">
+            {formatPhp(lastSale.total)}
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Receipt {lastSale.receiptNo} · {lastSale.method}
+          </p>
+
+          {lastSale.changeGiven !== undefined && lastSale.changeGiven > 0 && (
+            <div className="mt-4 rounded-2xl bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+              Give change: {formatPhp(lastSale.changeGiven)}
+            </div>
+          )}
+
+          <div className="mt-6 grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => setView("receipt")}
+              className="flex h-12 flex-col items-center justify-center gap-1 rounded-2xl bg-muted/70 text-xs font-semibold text-foreground hover:bg-secondary"
+            >
+              <ReceiptIcon className="size-4 text-primary dark:text-blue-300" />
+              Receipt
+            </button>
+            <button
+              type="button"
+              onClick={() => setSendReceiptOpen(true)}
+              className="flex h-12 flex-col items-center justify-center gap-1 rounded-2xl bg-muted/70 text-xs font-semibold text-foreground hover:bg-secondary"
+            >
+              <Share2 className="size-4 text-primary dark:text-blue-300" />
+              Send
+            </button>
+            <button
+              type="button"
+              disabled={printingReceipt}
+              onClick={() => void handlePrintSaleReceipt(lastSale)}
+              className="flex h-12 flex-col items-center justify-center gap-1 rounded-2xl bg-muted/70 text-xs font-semibold text-foreground hover:bg-secondary disabled:opacity-60"
+            >
+              <Printer className="size-4 text-primary dark:text-blue-300" />
+              {printingReceipt ? "Printing..." : "Print"}
+            </button>
+          </div>
+        </div>
+
+        <ActionBar>
+          <PrimaryButton inline onClick={() => setView("sell")}>
+            New sale
+          </PrimaryButton>
+        </ActionBar>
+
+        <SendReceiptModal
+          open={sendReceiptOpen}
+          sale={lastSale}
+          receiptPayload={receiptPayload}
+          customers={state.customers}
+          businessId={state.businessId}
+          formatPhp={formatPhp}
+          onSaveCustomerEmail={updateCustomerEmail}
+          onSentSuccess={(email) => {
+            setReceiptSentEmail(email);
+            setReceiptSentToast(true);
+            toast.success(`Receipt sent to ${email}`);
+          }}
+          onClose={() => setSendReceiptOpen(false)}
+        />
+      </PageStage>
+    );
+  }
+
+  /* L3 Receipt */
+  if (view === "receipt" && lastSale) {
+    const vatable = Math.round(lastSale.total / 1.12);
+    const vat = lastSale.total - vatable;
+    const receiptPayload = buildSaleReceiptPayload(lastSale);
+    const footerDisplay = state.receiptFooter || state.receiptSettings.footer;
+    return (
+      <PageStage size="narrow">
+        {receiptSentToast && (
+          <ShopBannerToast
+            text={receiptSentEmail ? `Receipt sent to ${receiptSentEmail}!` : "Receipt sent!"}
+          />
+        )}
+
+        <BackHeader title={`Receipt ${lastSale.receiptNo}`} onBack={() => setView("complete")} />
+
+        <div className="shop-card rounded-[24px] p-6 font-mono text-xs text-foreground">
+          <div className="border-b border-dashed border-border pb-3 text-center">
+            <ShopLogoBadge
+              logoUrl={state.businessLogoUrl}
+              name={state.shopName || "My Shop"}
+              size="md"
+              className="mx-auto mb-2"
+            />
+            <p className="font-display text-base font-extrabold">{state.shopName}</p>
+            {state.address && <p className="text-muted-foreground">{state.address}</p>}
+            {state.tin && <p className="text-muted-foreground">VAT Reg TIN: {state.tin}</p>}
+          </div>
+
+          <div className="space-y-1 border-b border-dashed border-border py-3">
+            <div className="flex justify-between">
+              <span>Receipt:</span>
+              <span>{lastSale.receiptNo}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>Cashier:</span>
+              <span>{lastSale.cashierName}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>Customer:</span>
+              <span>{lastSale.customerName || "Walk-in"}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>Payment:</span>
+              <span>{lastSale.method}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>Time:</span>
+              <span>{lastSale.timeLabel}</span>
+            </div>
+          </div>
+
+          <div className="space-y-2 border-b border-dashed border-border py-3">
+            {lastSale.items.map((l, i) => (
+              <div key={i} className="flex justify-between gap-2">
+                <span>
+                  {l.qty}× {l.name}
+                </span>
+                <span className="font-bold tabular-nums">{formatPhp(l.qty * l.price)}</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-1 py-3">
+            {lastSale.discountAmount > 0 && (
+              <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                <span>{lastSale.discountLabel}</span>
+                <span>-{formatPhp(lastSale.discountAmount)}</span>
               </div>
             )}
+            <div className="flex justify-between text-sm font-bold">
+              <span>TOTAL</span>
+              <span className="tabular-nums">{formatPhp(lastSale.total)}</span>
+            </div>
+            {lastSale.cashGiven !== undefined && lastSale.cashGiven > 0 && (
+              <div className="flex justify-between text-muted-foreground">
+                <span>Cash given</span>
+                <span className="tabular-nums">{formatPhp(lastSale.cashGiven)}</span>
+              </div>
+            )}
+            {lastSale.changeGiven !== undefined && lastSale.changeGiven > 0 && (
+              <div className="flex justify-between text-muted-foreground">
+                <span>Change</span>
+                <span className="tabular-nums">{formatPhp(lastSale.changeGiven)}</span>
+              </div>
+            )}
+            {state.showVatOnReceipt && (
+              <>
+                <div className="flex justify-between text-muted-foreground">
+                  <span>VATable sales</span>
+                  <span>{formatPhp(vatable)}</span>
+                </div>
+                <div className="flex justify-between text-muted-foreground">
+                  <span>12% VAT</span>
+                  <span>{formatPhp(vat)}</span>
+                </div>
+              </>
+            )}
           </div>
-        </SheetContent>
-      </Sheet>
-    </div>
-  );
-}
 
-function Row({ label, value }: { label: string; value: string }) {
+          {footerDisplay && (
+            <p className="border-t border-dashed border-border pt-3 text-center text-muted-foreground">
+              {footerDisplay}
+            </p>
+          )}
+        </div>
+
+        <ActionBar>
+          <PrimaryButton
+            inline
+            variant="white"
+            disabled={printingReceipt}
+            onClick={() => void handlePrintSaleReceipt(lastSale)}
+          >
+            <Printer className="size-4 shrink-0" />
+            <span>{printingReceipt ? "Printing..." : "Print"}</span>
+          </PrimaryButton>
+          <PrimaryButton inline variant="white" onClick={() => setSendReceiptOpen(true)}>
+            <Share2 className="size-4 shrink-0" />
+            <span>Send</span>
+          </PrimaryButton>
+          <PrimaryButton inline onClick={() => setView("sell")}>
+            Back to Sell
+          </PrimaryButton>
+        </ActionBar>
+
+        <SendReceiptModal
+          open={sendReceiptOpen}
+          sale={lastSale}
+          receiptPayload={receiptPayload}
+          customers={state.customers}
+          businessId={state.businessId}
+          formatPhp={formatPhp}
+          onSaveCustomerEmail={updateCustomerEmail}
+          onSentSuccess={(email) => {
+            setReceiptSentEmail(email);
+            setReceiptSentToast(true);
+            toast.success(`Receipt sent to ${email}`);
+          }}
+          onClose={() => setSendReceiptOpen(false)}
+        />
+      </PageStage>
+    );
+  }
+
+  /* 2 Sell main POS view */
   return (
-    <div className="flex items-center justify-between text-muted-foreground">
-      <span>{label}</span>
-      <span className="font-medium text-foreground">{value}</span>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <h1 className="shop-title-fluid font-display font-bold text-foreground">Sell</h1>
+        <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+          <button
+            type="button"
+            onClick={() => setCameraScannerOpen(true)}
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+          >
+            <ScanLine className="size-4 text-primary dark:text-blue-300" />
+            Scan
+          </button>
+          <button
+            type="button"
+            onClick={() => setHwSetupOpen(true)}
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+          >
+            <ScanBarcode className="size-4 text-primary dark:text-blue-300" />
+            <span>Scanner</span>
+            <span
+              className={cn(
+                "size-2 rounded-full",
+                scannerConfig.enabled ? "bg-emerald-500" : "bg-muted-foreground",
+              )}
+              aria-hidden
+            />
+          </button>
+          <button
+            type="button"
+            onClick={() => setView("held")}
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+          >
+            <PauseCircle className="size-4 text-amber-600 dark:text-amber-400" />
+            Held · {state.heldOrders.length}
+          </button>
+          <button
+            type="button"
+            onClick={() => setView("tables")}
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+          >
+            <UtensilsCrossed className="size-4 text-emerald-600 dark:text-emerald-400" />
+            Tables
+          </button>
+          <Link
+            to="/daily-close"
+            className="inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-muted-foreground ring-1 ring-border hover:bg-muted/60 hover:text-foreground"
+          >
+            Cash drawer
+          </Link>
+          <Link
+            to="/notifications"
+            aria-label={`Notifications (${unreadAlerts} unread)`}
+            className="relative grid size-10 shrink-0 place-items-center rounded-full bg-card text-foreground ring-1 ring-border hover:bg-muted/60"
+          >
+            <Bell className="size-4.5" />
+            {unreadAlerts > 0 && (
+              <span className="absolute right-2 top-2 size-2 rounded-full bg-destructive ring-2 ring-card" />
+            )}
+          </Link>
+        </div>
+      </div>
+
+      <div className="grid gap-5 md:grid-cols-[1.2fr_0.85fr] md:items-start lg:grid-cols-[1.35fr_0.85fr]">
+        {/* Left: Search, Categories & Item Cards */}
+        <div className="min-w-0 space-y-3.5">
+          <SearchField value={search} onChange={setSearch} placeholder="Search menu or barcode" />
+          <FilterPills
+            singleRow
+            value={cat}
+            onChange={setCat}
+            options={categories.map((c) => ({ id: c, label: c }))}
+          />
+
+          {sellableItems.length === 0 ? (
+            <GroupCard className="space-y-3 p-7 text-center">
+              <p className="font-display text-base font-bold text-foreground">
+                {state.items.length === 0 ? "No items to sell yet" : "No matching items"}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {state.items.length === 0
+                  ? "Add your first item in Stock to start ringing up sales."
+                  : "Try a different category or search term."}
+              </p>
+              {state.items.length === 0 && (
+                <div>
+                  <Link
+                    to="/stock/add"
+                    className="inline-flex h-11 items-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground"
+                  >
+                    Add first item
+                  </Link>
+                </div>
+              )}
+            </GroupCard>
+          ) : (
+            <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+              {sellableItems.map((item) => {
+                const inCart = state.cart
+                  .filter((c) => c.itemId === item.id)
+                  .reduce((s, c) => s + c.qty, 0);
+                const out = item.stock === 0;
+                return (
+                  <div
+                    key={item.id}
+                    className={cn(
+                      "shop-card flex items-center justify-between gap-3 p-3.5",
+                      out && "opacity-60",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      disabled={out}
+                      onClick={() => handleTapItem(item)}
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    >
+                      {item.imageUrl ? (
+                        <ImageThumb
+                          value={item.imageUrl}
+                          alt={item.name}
+                          className="size-11 shrink-0 rounded-2xl ring-1 ring-border/70"
+                        />
+                      ) : (
+                        <IconTile tone={item.tone}>{item.name.slice(0, 2).toUpperCase()}</IconTile>
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate font-display text-[15px] font-bold text-foreground">
+                          {item.name}
+                        </p>
+                        <p className="text-xs tabular-nums text-muted-foreground">
+                          {formatPhp(item.price)} · {out ? "Out of stock" : `${item.stock} left`}
+                        </p>
+                      </div>
+                    </button>
+
+                    {inCart > 0 ? (
+                      <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-secondary p-1">
+                        <button
+                          type="button"
+                          onClick={() => setCartQty(item.id, -1)}
+                          aria-label={`Remove ${item.name}`}
+                          className="grid size-8 place-items-center rounded-full bg-card text-primary shadow-xs dark:text-blue-300"
+                        >
+                          <Minus className="size-3.5" />
+                        </button>
+                        <span className="min-w-5 text-center font-display text-sm font-bold tabular-nums text-primary dark:text-blue-300">
+                          {inCart}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={out}
+                          onClick={() => handleTapItem(item)}
+                          aria-label={`Add ${item.name}`}
+                          className="grid size-8 place-items-center rounded-full bg-primary text-primary-foreground"
+                        >
+                          <Plus className="size-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={out}
+                        onClick={() => handleTapItem(item)}
+                        className="inline-flex h-10 shrink-0 items-center gap-1 rounded-full bg-secondary px-3.5 text-xs font-bold text-primary hover:bg-accent disabled:opacity-40 dark:text-blue-300"
+                      >
+                        <Plus className="size-3.5" />
+                        Add
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Tablet & Desktop Order Summary Card */}
+        <div className="hidden md:sticky md:top-7 md:block">
+          <GroupCard className="space-y-4 p-5">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold text-foreground">Current order</h2>
+              {state.cart.length > 0 && (
+                <button
+                  type="button"
+                  onClick={clearCart}
+                  className="text-xs font-semibold text-destructive hover:underline"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            {state.cart.length === 0 ? (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                Tap items on the left or scan a barcode to start an order.
+              </p>
+            ) : (
+              <>
+                <div className="divide-y divide-divider">
+                  {state.cart.map((line, i) => (
+                    <div
+                      key={`${line.itemId}-${i}`}
+                      className="flex items-center justify-between gap-2 py-2.5 text-sm"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-foreground">{line.name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {line.qty} × {formatPhp(line.price)}
+                        </p>
+                      </div>
+                      <span className="shrink-0 font-display font-bold tabular-nums text-foreground">
+                        {formatPhp(line.qty * line.price)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <PrimaryButton onClick={() => setView("charge")}>
+                  Charge {formatPhp(totalDue)}
+                </PrimaryButton>
+              </>
+            )}
+          </GroupCard>
+        </div>
+      </div>
+
+      {/* Mobile-Only Floating Dark Navy Cart Bar */}
+      {totalItemsCount > 0 && (
+        <div className="fixed inset-x-4 bottom-24 z-30 md:hidden">
+          <button
+            type="button"
+            onClick={() => setView("charge")}
+            className="flex h-15 w-full items-center justify-between rounded-2xl bg-[#08122F] px-5 text-white shadow-[0_16px_36px_-10px_rgba(8,18,47,0.65)] ring-1 ring-white/10"
+          >
+            <div className="text-left">
+              <p className="text-xs text-white/70">
+                {totalItemsCount} item{totalItemsCount === 1 ? "" : "s"}
+              </p>
+              <p className="font-display text-lg font-bold tabular-nums">{formatPhp(totalDue)}</p>
+            </div>
+            <span className="inline-flex h-10 items-center rounded-xl bg-primary px-5 font-display text-sm font-bold text-primary-foreground">
+              Charge &rarr;
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Mobile Camera Barcode Scanner Dialog (WebRTC + @zxing/browser) */}
+      <MobileCameraScannerDialog
+        open={cameraScannerOpen}
+        onOpenChange={setCameraScannerOpen}
+        onBarcodeDetected={handleBarcodeMatch}
+        soundEnabled={scannerConfig.soundEnabled}
+      />
+
+      {/* Desktop & Tablet USB/Bluetooth HID Hardware Barcode Scanner Setup */}
+      <HardwareScannerSetupDialog
+        open={hwSetupOpen}
+        onOpenChange={setHwSetupOpen}
+        config={scannerConfig}
+        onChangeConfig={updateScannerConfig}
+        products={scannerProductRows}
+        currency={state.currencyCode}
+        onAddScannedToCart={handleBarcodeMatch}
+        onSwitchToCamera={() => setCameraScannerOpen(true)}
+      />
+
+      {/* Quick Size / Add-on Picker Sheet */}
+      {optionPickerItem && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#08122F]/55 p-4 backdrop-blur-xs sm:items-center">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[28px] bg-background p-5 text-foreground shadow-2xl ring-1 ring-border">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="font-display text-xl font-bold text-foreground">
+                {optionPickerItem.name}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setOptionPickerItem(null)}
+                className="grid size-10 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border"
+                aria-label="Close options"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+            <GroupCard className="space-y-4 p-4">
+              {optionPickerItem.optionGroups?.map((grp) => (
+                <div key={grp.id} className="space-y-2">
+                  <p className="text-xs font-semibold text-muted-foreground">{grp.name}</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {grp.choices.map((ch) => (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedChoice(ch.label);
+                          setSelectedChoiceDelta(ch.priceDelta);
+                        }}
+                        className={cn(
+                          "flex h-12 items-center justify-between rounded-xl px-3.5 text-sm font-semibold",
+                          selectedChoice === ch.label
+                            ? "bg-pill-active text-pill-active-foreground"
+                            : "bg-muted/70 text-foreground hover:bg-secondary",
+                        )}
+                      >
+                        <span className="truncate">{ch.label}</span>
+                        {ch.priceDelta > 0 && <span>+{formatPhp(ch.priceDelta)}</span>}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </GroupCard>
+            <div className="mt-4">
+              <PrimaryButton
+                onClick={() => {
+                  addToCart(optionPickerItem, selectedChoice, selectedChoiceDelta);
+                  setOptionPickerItem(null);
+                }}
+              >
+                Add · {formatPhp(optionPickerItem.price + selectedChoiceDelta)}
+              </PrimaryButton>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
-
-export const Route = createFileRoute("/_authenticated/_shell/pos")({
-  head: () => ({
-    meta: [
-      { title: "Point of Sale — Daraven ERP" },
-      {
-        name: "description",
-        content: "Fast counter selling with barcode search, split payments and receipts.",
-      },
-      { property: "og:title", content: "Point of Sale — Daraven ERP" },
-      {
-        property: "og:description",
-        content: "Fast counter selling with barcode search, split payments and receipts.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
-  component: POSPage,
-});

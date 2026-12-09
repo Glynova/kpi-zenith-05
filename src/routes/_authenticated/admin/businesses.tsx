@@ -1,90 +1,121 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { useMemo, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useServerFn } from "@tanstack/react-start";
-
-import { PageHeader } from "@/components/page-header";
-import { DataCard, StatusBadge, TableCell, TableRow } from "@/components/portal-table";
-import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Store } from "lucide-react";
+import {
+  BackHeader,
+  GroupCard,
+  IconTile,
+  ListRow,
+  PageStage,
+  SearchField,
+  ShopLoadingState,
+  StatusPill,
+} from "@/components/shop-ui";
+import { PortalErrorState, PortalGuidanceCard } from "@/components/portal-states";
 import { adminBusinesses } from "@/lib/platform-admin.functions";
-import { peso, shortDate } from "@/lib/partner-format";
 
 export const Route = createFileRoute("/_authenticated/admin/businesses")({
-  head: () => ({
-    meta: [
-      { title: "Workspaces — Daraven ERP" },
-      {
-        name: "description",
-        content: "Every workspace on the platform with plan, status and owner.",
-      },
-      { property: "og:title", content: "Workspaces — Daraven ERP" },
-      {
-        property: "og:description",
-        content: "Every workspace on the platform with plan, status and owner.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
-  component: AdminBusinesses,
+  component: AdminBusinessesPage,
 });
 
-function AdminBusinesses() {
-  const fetchBusinesses = useServerFn(adminBusinesses);
-  const { data, isLoading } = useQuery({
-    queryKey: ["admin-businesses"],
-    queryFn: () => fetchBusinesses(),
+function AdminBusinessesPage() {
+  const navigate = useNavigate();
+  const [search, setSearch] = useState("");
+  const query = useQuery({
+    queryKey: ["admin", "businesses"],
+    queryFn: () => adminBusinesses(),
   });
-  const [q, setQ] = useState("");
 
-  const rows = useMemo(() => {
-    const all = (data?.businesses ?? []) as any[];
-    const term = q.trim().toLowerCase();
-    return term
-      ? all.filter((b) =>
-          String(b.name ?? "")
-            .toLowerCase()
-            .includes(term),
-        )
-      : all;
-  }, [data, q]);
+  if (query.isLoading) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Shops" backTo="/admin" />
+        <ShopLoadingState label="Loading shops..." />
+      </PageStage>
+    );
+  }
 
-  if (isLoading || !data) return <Skeleton className="h-96 w-full" />;
+  if (query.isError) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Shops" backTo="/admin" />
+        <PortalErrorState error={query.error} />
+      </PageStage>
+    );
+  }
+
+  const rows = (query.data?.businesses ?? []) as Array<{
+    id: string;
+    name: string;
+    city?: string | null;
+    country?: string | null;
+    plan: string;
+    status: string;
+    members: number;
+  }>;
+
+  const q = search.trim().toLowerCase();
+  const filtered = rows.filter(
+    (s) =>
+      !q ||
+      s.name.toLowerCase().includes(q) ||
+      (s.city ?? "").toLowerCase().includes(q) ||
+      s.plan.toLowerCase().includes(q),
+  );
 
   return (
-    <div className="space-y-6">
-      <PageHeader title="Businesses" description="Every tenant workspace on the platform." />
-      <DataCard
-        title={`${rows.length} businesses`}
-        actions={
-          <Input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search businesses…"
-            className="w-56"
-          />
-        }
-        columns={["Business", "Plan", "Status", "Members", "Renews", "Created"]}
-        rows={rows}
-        empty={{ title: "No businesses found" }}
-        renderRow={(b: any) => (
-          <TableRow key={b.id}>
-            <TableCell className="font-medium">{b.name}</TableCell>
-            <TableCell>
-              {b.plan}{" "}
-              {b.price > 0 && <span className="text-muted-foreground">· {peso(b.price)}</span>}
-            </TableCell>
-            <TableCell>
-              <StatusBadge status={b.status} />
-            </TableCell>
-            <TableCell className="tabular-nums">{b.members}</TableCell>
-            <TableCell>{shortDate(b.current_period_end ?? b.trial_ends_at)}</TableCell>
-            <TableCell className="text-muted-foreground">{shortDate(b.created_at)}</TableCell>
-          </TableRow>
-        )}
+    <PageStage size="balanced">
+      <BackHeader
+        title="Shops"
+        subtitle={`${rows.length} registered shop${rows.length === 1 ? "" : "s"}`}
+        backTo="/admin"
       />
-    </div>
+      <SearchField value={search} onChange={setSearch} placeholder="Search shops or cities" />
+
+      {filtered.length === 0 ? (
+        <PortalGuidanceCard
+          icon={Store}
+          title={rows.length === 0 ? "No shops created yet" : "No matching shops"}
+          description={
+            rows.length === 0
+              ? "When shop owners complete signup and workspace setup, their businesses appear here."
+              : "Try clearing your search filter."
+          }
+          actionLabel={rows.length === 0 ? "Back to admin overview" : "Clear search"}
+          onAction={() => (rows.length === 0 ? navigate({ to: "/admin" }) : setSearch(""))}
+        />
+      ) : (
+        <GroupCard>
+          {filtered.map((s) => (
+            <ListRow
+              key={s.id}
+              leading={
+                <IconTile tone="blue">
+                  <Store className="size-5" />
+                </IconTile>
+              }
+              title={s.name}
+              subtitle={`${s.city || s.country || "No location"} · ${s.plan} · ${s.members} member${s.members === 1 ? "" : "s"}`}
+              trailing={
+                <StatusPill
+                  tone={
+                    s.status === "active"
+                      ? "green"
+                      : s.status === "trialing"
+                        ? "amber"
+                        : s.status === "past_due"
+                          ? "red"
+                          : "slate"
+                  }
+                >
+                  {s.status}
+                </StatusPill>
+              }
+            />
+          ))}
+        </GroupCard>
+      )}
+    </PageStage>
   );
 }

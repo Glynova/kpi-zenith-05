@@ -1,262 +1,188 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { Eye, EyeOff, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 
-import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable/index";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { BrandLogo } from "@/components/brand-logo";
-import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
+import { BackHeader, PrimaryButton } from "@/components/shop-ui";
+import { isSupabaseConfigured } from "@/lib/shop-store";
 import { postAuthDestination } from "@/lib/post-auth";
+import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/auth")({
-  ssr: false,
-  head: () => ({
-    meta: [
-      { title: "Sign in — Daraven ERP" },
-      {
-        name: "description",
-        content:
-          "Sign in to your Daraven ERP workspace to manage inventory, sales, finance and KPIs for your business.",
-      },
-      { property: "og:title", content: "Sign in — Daraven ERP" },
-      {
-        property: "og:description",
-        content:
-          "Sign in to your Daraven ERP workspace to manage inventory, sales, finance and KPIs for your business.",
-      },
-      { property: "og:url", content: "https://daraven.com/auth" },
-    ],
-    links: [{ rel: "canonical", href: "https://daraven.com/auth" }],
-  }),
   component: AuthPage,
 });
 
 function AuthPage() {
   const navigate = useNavigate();
+  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [fullName, setFullName] = useState("");
-  const [acceptedLegal, setAcceptedLegal] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [showPass, setShowPass] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const configured = isSupabaseConfigured();
 
-  useEffect(() => {
-    supabase.auth.getUser().then(async ({ data }) => {
-      if (data.user) navigate({ to: await postAuthDestination(), replace: true });
-    });
-  }, [navigate]);
-
-  async function signIn(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true);
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) {
-      setLoading(false);
-      return toast.error(error.message);
-    }
-    const to = await postAuthDestination();
-    setLoading(false);
-    navigate({ to, replace: true });
-  }
-
-  async function signUp(e: React.FormEvent) {
-    e.preventDefault();
-    if (!acceptedLegal) {
-      return toast.error("Please accept the Terms of Service and Data Privacy Policy.");
-    }
-    setLoading(true);
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        emailRedirectTo: `${window.location.origin}/auth/callback`,
-        data: {
-          full_name: fullName,
-          // Record of explicit acceptance (version + timestamp) in user metadata.
-          legal_acceptance: {
-            terms_version: TERMS_VERSION,
-            privacy_version: PRIVACY_VERSION,
-            accepted_at: new Date().toISOString(),
-          },
-        },
-      },
-    });
-    setLoading(false);
-    if (error) return toast.error(error.message);
-    if (!data.session) {
-      toast.success("Check your email to confirm your account.");
+    if (!configured) {
+      toast.error("Supabase environment keys are not configured yet.");
       return;
     }
-    navigate({ to: "/onboarding", replace: true });
-  }
+    if (!email.trim() || !password.trim()) {
+      toast.error("Please enter your email and password.");
+      return;
+    }
 
-  async function google() {
-    const result = await lovable.auth.signInWithOAuth("google", {
-      redirect_uri: `${window.location.origin}/auth/callback`,
-    });
-    if (result.error) return toast.error("Google sign-in failed. Please try again.");
-    if (result.redirected) return;
-    navigate({ to: await postAuthDestination(), replace: true });
-  }
-
-  async function reset() {
-    if (!email) return toast.error("Enter your email first");
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/reset-password`,
-    });
-    if (error) return toast.error(error.message);
-    toast.success("Password reset link sent.");
+    setSubmitting(true);
+    if (mode === "signin") {
+      const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (error) {
+        setSubmitting(false);
+        toast.error(error.message);
+        return;
+      }
+      const nextRoute = await postAuthDestination();
+      setSubmitting(false);
+      navigate({ to: nextRoute });
+    } else {
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        options: { data: { full_name: name.trim() || undefined } },
+      });
+      setSubmitting(false);
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+      if (!data.session) {
+        toast.success("Account created! Check your email to confirm before signing in.");
+        navigate({ to: "/check-email", search: { email: email.trim() } });
+        return;
+      }
+      toast.success("Account created! Let's set up your shop.");
+      navigate({ to: "/setup" });
+    }
   }
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-2">
-      <div className="hidden flex-col justify-between bg-card p-12 lg:flex">
-        <BrandLogo markClassName="size-10" />
-        <div>
-          <h2 className="max-w-sm text-3xl font-semibold leading-tight">
-            Smarter Decisions. Better Performance.
-          </h2>
-          <p className="mt-4 max-w-sm text-sm text-muted-foreground">
-            Inventory, finance, payroll and KPI analytics for every business you run.
-          </p>
+    <div className="min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
+      <div className="mx-auto w-full max-w-[440px]">
+        <BackHeader
+          title={mode === "signin" ? "Sign in" : "Create account"}
+          subtitle="Use your account email to load your saved shop records."
+          backTo="/"
+        />
+
+        {!configured && (
+          <div className="mb-4 flex items-start gap-3 rounded-2xl bg-amber-50 p-4 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+            <span>
+              Supabase project credentials (VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY) are
+              required before signing in.
+            </span>
+          </div>
+        )}
+
+        {/* Segmented toggle */}
+        <div className="mb-4 grid grid-cols-2 rounded-2xl bg-card p-1.5 shadow-sm ring-1 ring-border">
+          <button
+            type="button"
+            onClick={() => setMode("signin")}
+            className={
+              mode === "signin"
+                ? "h-10 rounded-xl bg-pill-active text-sm font-semibold text-pill-active-foreground"
+                : "h-10 rounded-xl text-sm font-semibold text-muted-foreground hover:text-foreground"
+            }
+          >
+            Sign in
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("signup")}
+            className={
+              mode === "signup"
+                ? "h-10 rounded-xl bg-pill-active text-sm font-semibold text-pill-active-foreground"
+                : "h-10 rounded-xl text-sm font-semibold text-muted-foreground hover:text-foreground"
+            }
+          >
+            New account
+          </button>
         </div>
-        <p className="text-xs text-muted-foreground">Enterprise-grade multi-tenant platform</p>
-      </div>
 
-      <div className="flex items-center justify-center px-6 py-12">
-        <div className="w-full max-w-sm">
-          <h1 className="text-2xl font-semibold">Welcome</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Sign in or create your Daraven ERP account.
-          </p>
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4 rounded-[24px] bg-card p-5 shadow-xs ring-1 ring-border sm:p-6"
+        >
+          {mode === "signup" && (
+            <div className="space-y-1.5">
+              <label className="text-sm font-semibold text-foreground">Your name</label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Enter your full name"
+                className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
+              />
+            </div>
+          )}
 
-          <Button variant="outline" className="mt-6 w-full" onClick={google}>
-            Continue with Google
-          </Button>
-
-          <div className="my-6 flex items-center gap-3 text-xs text-muted-foreground">
-            <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
+          <div className="space-y-1.5">
+            <label className="text-sm font-semibold text-foreground">Email address</label>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
+            />
           </div>
 
-          <Tabs defaultValue="signin">
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="signin">Sign in</TabsTrigger>
-              <TabsTrigger value="signup">Create account</TabsTrigger>
-            </TabsList>
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-sm font-semibold text-foreground">Password</label>
+              <Link
+                to="/forgot-password"
+                className="text-xs font-semibold text-primary dark:text-blue-400"
+              >
+                Forgot password?
+              </Link>
+            </div>
+            <div className="relative">
+              <input
+                type={showPass ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter your password"
+                className="h-12 w-full rounded-2xl border border-border bg-input-bg pl-4 pr-12 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPass((v) => !v)}
+                aria-label="Toggle password visibility"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+              >
+                {showPass ? <EyeOff className="size-4.5" /> : <Eye className="size-4.5" />}
+              </button>
+            </div>
+          </div>
 
-            <TabsContent value="signin">
-              <form className="space-y-4 pt-4" onSubmit={signIn}>
-                <div>
-                  <Label htmlFor="email">Email</Label>
-                  <Input
-                    id="email"
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="mt-1.5"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="password">Password</Label>
-                  <Input
-                    id="password"
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="mt-1.5"
-                  />
-                </div>
-                <Button type="submit" className="w-full" disabled={loading}>
-                  {loading ? "Signing in..." : "Sign in"}
-                </Button>
-                <button
-                  type="button"
-                  onClick={reset}
-                  className="w-full text-xs text-muted-foreground underline-offset-4 hover:underline"
-                >
-                  Forgot your password?
-                </button>
-              </form>
-            </TabsContent>
+          <PrimaryButton type="submit" disabled={submitting}>
+            {submitting
+              ? "Please wait..."
+              : mode === "signin"
+                ? "Sign in to my shop"
+                : "Create account"}
+          </PrimaryButton>
 
-            <TabsContent value="signup">
-              <form className="space-y-4 pt-4" onSubmit={signUp}>
-                <div>
-                  <Label htmlFor="name">Full name</Label>
-                  <Input
-                    id="name"
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    className="mt-1.5"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="email2">Email</Label>
-                  <Input
-                    id="email2"
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="mt-1.5"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="password2">Password</Label>
-                  <Input
-                    id="password2"
-                    type="password"
-                    required
-                    minLength={8}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="mt-1.5"
-                  />
-                </div>
-                <div className="flex items-start gap-2.5">
-                  <Checkbox
-                    id="accept-legal"
-                    checked={acceptedLegal}
-                    onCheckedChange={(v) => setAcceptedLegal(v === true)}
-                    className="mt-0.5"
-                  />
-                  <Label
-                    htmlFor="accept-legal"
-                    className="text-xs font-normal leading-relaxed text-muted-foreground"
-                  >
-                    I agree to the{" "}
-                    <Link
-                      to="/terms"
-                      target="_blank"
-                      className="text-foreground underline-offset-4 hover:underline"
-                    >
-                      Terms of Service
-                    </Link>{" "}
-                    and{" "}
-                    <Link
-                      to="/privacy"
-                      target="_blank"
-                      className="text-foreground underline-offset-4 hover:underline"
-                    >
-                      Data Privacy Policy
-                    </Link>
-                    .
-                  </Label>
-                </div>
-                <Button type="submit" className="w-full" disabled={loading || !acceptedLegal}>
-                  {loading ? "Creating..." : "Create account"}
-                </Button>
-              </form>
-            </TabsContent>
-          </Tabs>
-        </div>
+          <p className="text-center text-xs text-muted-foreground">
+            By continuing, you agree to our{" "}
+            <Link to="/terms" className="font-semibold text-primary dark:text-blue-400">
+              Terms and Privacy Policy
+            </Link>
+            .
+          </p>
+        </form>
       </div>
     </div>
   );

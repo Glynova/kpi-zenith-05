@@ -1,67 +1,158 @@
+import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
+import { Barcode, X } from "lucide-react";
+import { toast } from "sonner";
 
-import { ResourcePage, type Column, type Field } from "@/components/resource-page";
-
-const columns: Column[] = [
-  { key: "serial_number", label: "Serial" },
-  { key: "purchase_date", label: "Purchased", format: "date" },
-  { key: "warranty_expiry", label: "Warranty", format: "date" },
-  { key: "status", label: "Status", format: "badge" },
-];
-
-const fields: Field[] = [
-  {
-    key: "product_id",
-    label: "Product",
-    type: "relation",
-    relation: { table: "products" },
-    required: true,
-  },
-  { key: "serial_number", label: "Serial number", type: "text", required: true },
-  {
-    key: "variant_id",
-    label: "Variant",
-    type: "relation",
-    relation: { table: "product_variants" },
-  },
-  { key: "warehouse_id", label: "Location", type: "relation", relation: { table: "warehouses" } },
-  { key: "supplier_id", label: "Supplier", type: "relation", relation: { table: "suppliers" } },
-  { key: "purchase_date", label: "Purchase date", type: "date" },
-  { key: "warranty_expiry", label: "Warranty expiry", type: "date" },
-  {
-    key: "status",
-    label: "Status",
-    type: "select",
-    options: ["in_stock", "reserved", "sold", "in_repair", "returned", "written_off"],
-    default: "in_stock",
-  },
-  { key: "notes", label: "Notes", type: "textarea" },
-];
-
-const description =
-  "One record per physical unit — serial, supplier, warranty, location and lifecycle status.";
+import {
+  BackHeader,
+  FilterPills,
+  GroupCard,
+  IconTile,
+  InlineAddButton,
+  ListRow,
+  PageStage,
+  PrimaryButton,
+  ShopLoadingState,
+  StatusPill,
+} from "@/components/shop-ui";
+import { useShopStore } from "@/lib/shop-store";
 
 export const Route = createFileRoute("/_authenticated/_shell/serials")({
-  head: () => ({
-    meta: [
-      { title: "Serial Numbers — Daraven ERP" },
-      { name: "description", content: description },
-      { property: "og:title", content: "Serial Numbers — Daraven ERP" },
-      { property: "og:description", content: description },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
-  component: () => (
-    <ResourcePage
-      illustration="inventory"
-      table="serial_numbers"
-      title="Serial Numbers"
-      description={description}
-      columns={columns}
-      fields={fields}
-      searchKeys={["serial_number", "status"]}
-      orderBy="created_at"
-    />
-  ),
+  component: SerialNumbersPage,
 });
+
+function SerialNumbersPage() {
+  const { state, loading, addSerialNumber } = useShopStore();
+  const [filter, setFilter] = useState<"all" | "In stock" | "Sold">("all");
+  const [openAdd, setOpenAdd] = useState(false);
+  const [serialNumber, setSerialNumber] = useState("");
+  const [productId, setProductId] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  if (loading) {
+    return <ShopLoadingState label="Loading serial numbers..." />;
+  }
+
+  const filtered = state.serials.filter((s) => (filter === "all" ? true : s.status === filter));
+
+  async function addSerial(e: React.FormEvent) {
+    e.preventDefault();
+    const targetPid = productId || state.items[0]?.id;
+    if (!targetPid || !serialNumber.trim()) {
+      toast.error("Select an item and enter a serial number.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await addSerialNumber(targetPid, serialNumber.trim());
+      toast.success("Serial number saved");
+      setSerialNumber("");
+      setOpenAdd(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save serial number.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <PageStage size="balanced">
+      <BackHeader
+        title="Serial numbers"
+        subtitle="Track single high-value items or machines by serial."
+        backTo="/stock"
+        right={<InlineAddButton label="Add serial" onClick={() => setOpenAdd(true)} />}
+      />
+
+      <FilterPills
+        value={filter}
+        onChange={setFilter}
+        options={[
+          { id: "all", label: `All ${state.serials.length}` },
+          { id: "In stock", label: "In stock" },
+          { id: "Sold", label: "Sold" },
+        ]}
+      />
+
+      <GroupCard>
+        {filtered.length === 0 ? (
+          <div className="p-7 text-center">
+            <p className="font-display text-base font-bold text-foreground">
+              No serial numbers yet
+            </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Add serial numbers for serialized products to track each unit.
+            </p>
+          </div>
+        ) : (
+          filtered.map((s) => (
+            <ListRow
+              key={s.id}
+              leading={
+                <IconTile tone={s.status === "In stock" ? "green" : "slate"}>
+                  <Barcode className="size-5" />
+                </IconTile>
+              }
+              title={s.serialNumber}
+              subtitle={s.itemName}
+              trailing={
+                <StatusPill tone={s.status === "In stock" ? "green" : "slate"}>
+                  {s.status}
+                </StatusPill>
+              }
+            />
+          ))
+        )}
+      </GroupCard>
+
+      {openAdd && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-4 backdrop-blur-xs sm:items-center">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[28px] border border-border/80 bg-background p-5 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="font-display text-xl font-bold text-foreground">Add serial number</h2>
+              <button
+                type="button"
+                onClick={() => setOpenAdd(false)}
+                className="grid size-10 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border hover:bg-muted"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+            <form onSubmit={addSerial} className="space-y-4">
+              <GroupCard className="space-y-3 p-4">
+                <div>
+                  <label className="text-xs font-semibold text-muted-foreground">Item</label>
+                  <select
+                    value={productId || state.items[0]?.id || ""}
+                    onChange={(e) => setProductId(e.target.value)}
+                    className="mt-1 h-11 w-full rounded-xl border border-border bg-input-bg px-3 text-sm font-semibold text-foreground"
+                  >
+                    {state.items.map((it) => (
+                      <option key={it.id} value={it.id}>
+                        {it.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-muted-foreground">
+                    Serial number
+                  </label>
+                  <input
+                    value={serialNumber}
+                    onChange={(e) => setSerialNumber(e.target.value)}
+                    placeholder="Enter serial number"
+                    className="mt-1 h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 font-mono text-sm text-foreground"
+                  />
+                </div>
+              </GroupCard>
+              <PrimaryButton type="submit" disabled={saving || state.items.length === 0}>
+                {saving ? "Saving..." : "Save serial"}
+              </PrimaryButton>
+            </form>
+          </div>
+        </div>
+      )}
+    </PageStage>
+  );
+}

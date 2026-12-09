@@ -20,11 +20,13 @@ export function PortalShell({
   label,
   tone,
   items,
+  onSignOut,
   children,
 }: {
   label: string;
   tone: "partner" | "admin";
   items: PortalNavItem[];
+  onSignOut?: () => void;
   children: ReactNode;
 }) {
   const pathname = useRouterState({ select: (r) => r.location.pathname });
@@ -32,43 +34,57 @@ export function PortalShell({
 
   return (
     <div className="min-h-screen bg-background">
-      <header
-        className={cn(
-          "sticky top-0 z-40 border-b backdrop-blur",
-          tone === "admin"
-            ? "border-destructive/30 bg-destructive/5"
-            : "border-primary/30 bg-primary/5",
-        )}
-      >
-        <div className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 sm:flex sm:px-6">
-          <BrandIdentity />
-          <Badge
-            variant={tone === "admin" ? "destructive" : "default"}
-            className="col-span-2 row-start-2 w-fit shrink-0 uppercase tracking-wide"
-          >
-            {label}
-          </Badge>
-          <div className="col-start-2 row-start-1 ml-auto flex shrink-0 items-center gap-1">
-            <Button asChild variant="ghost" size="sm">
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#08122F]/95 text-[#eef2ff] backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <BrandIdentity inverse />
+            <Badge
+              variant={tone === "admin" ? "destructive" : "secondary"}
+              className={cn(
+                "hidden shrink-0 rounded-md uppercase tracking-wide sm:inline-flex",
+                tone === "partner" && "border-white/15 bg-white/10 text-white",
+              )}
+            >
+              {label}
+            </Badge>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              className="text-white/80 hover:bg-white/10 hover:text-white"
+            >
               <Link to="/dashboard">
-                <ArrowLeft className="size-4" /> <span className="hidden sm:inline">Workspace</span>
+                <ArrowLeft className="size-4" />
+                <span className="hidden sm:inline">Workspace</span>
               </Link>
             </Button>
-            <Button variant="ghost" size="icon" onClick={toggle} aria-label="Toggle theme">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={toggle}
+              aria-label="Toggle theme"
+              className="text-white/80 hover:bg-white/10 hover:text-white"
+            >
               {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
             </Button>
             <Button
               variant="ghost"
               size="icon"
               aria-label="Sign out"
-              onClick={() => void supabase.auth.signOut()}
+              className="text-white/80 hover:bg-white/10 hover:text-white"
+              onClick={() => {
+                if (onSignOut) onSignOut();
+                else void supabase.auth.signOut();
+              }}
             >
               <LogOut className="size-4" />
             </Button>
           </div>
         </div>
-        <nav className="mx-auto max-w-7xl overflow-x-auto px-4 sm:px-6">
-          <ul className="flex min-w-max gap-1 pb-2">
+        <nav className="mx-auto max-w-7xl overflow-x-auto border-t border-white/8 px-4 sm:px-6">
+          <ul className="flex min-w-max gap-1.5 py-2">
             {items.map((item) => {
               const active = pathname === item.url;
               return (
@@ -76,13 +92,13 @@ export function PortalShell({
                   <Link
                     to={item.url}
                     className={cn(
-                      "flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors",
+                      "flex items-center gap-2 whitespace-nowrap rounded-xl px-3 py-1.5 text-sm font-medium transition-colors",
                       active
-                        ? "bg-primary text-primary-foreground shadow-elevate-1"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                        ? "bg-primary text-primary-foreground shadow-[var(--shadow-fab)]"
+                        : "text-white/70 hover:bg-white/10 hover:text-white",
                     )}
                   >
-                    <item.icon className="size-4" />
+                    <item.icon className="size-4 shrink-0" />
                     {item.title}
                   </Link>
                 </li>
@@ -91,7 +107,9 @@ export function PortalShell({
           </ul>
         </nav>
       </header>
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">{children}</main>
+      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-8">
+        {children}
+      </main>
     </div>
   );
 }
@@ -108,12 +126,18 @@ export function StatCard({
   icon?: LucideIcon;
 }) {
   return (
-    <div className="rounded-xl border border-border bg-card p-4 shadow-elevate-1">
+    <div className="shop-card rounded-[20px] p-5">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-        {Icon && <Icon className="size-4 text-primary" />}
+        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+          {label}
+        </p>
+        {Icon && (
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-muted text-primary">
+            <Icon className="size-4" />
+          </span>
+        )}
       </div>
-      <p className="mt-2 font-display text-2xl font-semibold tabular-nums">{value}</p>
+      <p className="mt-2 font-display text-2xl font-bold tracking-tight tabular-nums">{value}</p>
       {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
     </div>
   );

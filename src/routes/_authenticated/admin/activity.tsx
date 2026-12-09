@@ -1,114 +1,118 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { useMemo, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useServerFn } from "@tanstack/react-start";
-
-import { PageHeader } from "@/components/page-header";
-import { DataCard, TableCell, TableRow } from "@/components/portal-table";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ScrollText } from "lucide-react";
+import {
+  BackHeader,
+  GroupCard,
+  IconTile,
+  ListRow,
+  PageStage,
+  ShopLoadingState,
+} from "@/components/shop-ui";
+import { PortalErrorState, PortalGuidanceCard } from "@/components/portal-states";
 import { adminEvents } from "@/lib/platform-admin.functions";
-import { dateTime } from "@/lib/partner-format";
 
 export const Route = createFileRoute("/_authenticated/admin/activity")({
-  head: () => ({
-    meta: [
-      { title: "Platform Activity — Daraven ERP" },
-      { name: "description", content: "Billing webhook events and the platform audit log." },
-      { property: "og:title", content: "Platform Activity — Daraven ERP" },
-      { property: "og:description", content: "Billing webhook events and the platform audit log." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
-  component: AdminActivity,
+  component: AdminActivityPage,
 });
 
-function AdminActivity() {
-  const fetchEvents = useServerFn(adminEvents);
-  const { data, isLoading } = useQuery({
-    queryKey: ["admin-events"],
-    queryFn: () => fetchEvents(),
+function AdminActivityPage() {
+  const navigate = useNavigate();
+  const query = useQuery({
+    queryKey: ["admin", "activity"],
+    queryFn: () => adminEvents(),
   });
-  const [q, setQ] = useState("");
 
-  const events = useMemo(() => {
-    const all = (data?.events ?? []) as any[];
-    const term = q.trim().toLowerCase();
-    return term
-      ? all.filter((e) => `${e.event_type} ${e.business_name}`.toLowerCase().includes(term))
-      : all;
-  }, [data, q]);
+  if (query.isLoading) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Platform activity" backTo="/admin" />
+        <ShopLoadingState label="Loading activity log..." />
+      </PageStage>
+    );
+  }
 
-  if (isLoading || !data) return <Skeleton className="h-96 w-full" />;
+  if (query.isError) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Platform activity" backTo="/admin" />
+        <PortalErrorState error={query.error} />
+      </PageStage>
+    );
+  }
+
+  const events = (query.data?.events ?? []) as Array<{
+    id: string;
+    event_type?: string | null;
+    business_name?: string;
+    created_at: string;
+  }>;
+  const auditLogs = (query.data?.auditLogs ?? []) as Array<{
+    id: string;
+    action?: string | null;
+    table_name?: string | null;
+    business_name?: string;
+    created_at: string;
+  }>;
+
+  const combined = [
+    ...events.map((e) => ({
+      id: `ev-${e.id}`,
+      title: (e.event_type ?? "Subscription event").replace(/[._]/g, " "),
+      detail: `${e.business_name ?? "Platform"} · ${new Date(e.created_at).toLocaleString("en-PH", {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      })}`,
+      ts: new Date(e.created_at).getTime(),
+    })),
+    ...auditLogs.map((l) => ({
+      id: `log-${l.id}`,
+      title: `${l.action ?? "Change"}${l.table_name ? ` (${l.table_name.replace(/_/g, " ")})` : ""}`,
+      detail: `${l.business_name ?? "Platform"} · ${new Date(l.created_at).toLocaleString("en-PH", {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      })}`,
+      ts: new Date(l.created_at).getTime(),
+    })),
+  ]
+    .sort((a, b) => b.ts - a.ts)
+    .slice(0, 100);
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Activity"
-        description="Billing webhook events and workspace audit trails across the platform."
+    <PageStage size="balanced">
+      <BackHeader
+        title="Platform activity"
+        subtitle="Subscription events and system audit trail."
+        backTo="/admin"
       />
-
-      <Tabs defaultValue="billing" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="billing">Billing events</TabsTrigger>
-          <TabsTrigger value="audit">Audit log</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="billing">
-          <DataCard
-            title={`${events.length} events`}
-            actions={
-              <Input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Search event or workspace…"
-                className="w-56"
-              />
-            }
-            columns={["Event", "Workspace", "External ID", "When"]}
-            rows={events}
-            empty={{ title: "No billing events yet" }}
-            renderRow={(e: any) => (
-              <TableRow key={e.id}>
-                <TableCell>
-                  <Badge variant="outline">{e.event_type}</Badge>
-                </TableCell>
-                <TableCell className="font-medium">{e.business_name}</TableCell>
-                <TableCell className="font-mono text-xs text-muted-foreground">
-                  {e.external_event_id ?? "—"}
-                </TableCell>
-                <TableCell className="text-muted-foreground">{dateTime(e.created_at)}</TableCell>
-              </TableRow>
-            )}
-          />
-        </TabsContent>
-
-        <TabsContent value="audit">
-          <DataCard
-            title="Recent audit entries"
-            columns={["Action", "Module", "Workspace", "User", "When"]}
-            rows={(data.auditLogs ?? []) as any[]}
-            empty={{ title: "No audit entries yet" }}
-            renderRow={(l: any) => (
-              <TableRow key={l.id}>
-                <TableCell className="font-medium capitalize">
-                  {String(l.action ?? "").replace(/_/g, " ")}
-                </TableCell>
-                <TableCell className="capitalize text-muted-foreground">
-                  {l.module ?? "—"}
-                </TableCell>
-                <TableCell>{l.business_name}</TableCell>
-                <TableCell className="text-muted-foreground">{l.user_email ?? "—"}</TableCell>
-                <TableCell className="text-muted-foreground">{dateTime(l.created_at)}</TableCell>
-              </TableRow>
-            )}
-          />
-        </TabsContent>
-      </Tabs>
-    </div>
+      {combined.length === 0 ? (
+        <PortalGuidanceCard
+          icon={ScrollText}
+          title="No platform activity yet"
+          description="Subscription lifecycle updates and business audit events will appear here automatically."
+          actionLabel="Back to admin overview"
+          onAction={() => navigate({ to: "/admin" })}
+        />
+      ) : (
+        <GroupCard>
+          {combined.map((ev) => (
+            <ListRow
+              key={ev.id}
+              leading={
+                <IconTile tone="slate">
+                  <ScrollText className="size-5" />
+                </IconTile>
+              }
+              title={ev.title}
+              subtitle={ev.detail}
+            />
+          ))}
+        </GroupCard>
+      )}
+    </PageStage>
   );
 }

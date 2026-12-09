@@ -1,75 +1,65 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { createFileRoute } from "@tanstack/react-router";
-
-import { PageHeader } from "@/components/page-header";
-import { DataCard, StatusBadge, TableCell, TableRow } from "@/components/portal-table";
-import { Skeleton } from "@/components/ui/skeleton";
-import { usePartnerDashboard } from "@/lib/use-affiliate";
-import { peso, shortDate } from "@/lib/partner-format";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Store } from "lucide-react";
+import { GroupCard, IconTile, ListRow, StatusPill } from "@/components/shop-ui";
+import { PartnerPortalView } from "@/components/partner-portal-guard";
+import { PortalGuidanceCard } from "@/components/portal-states";
+import { computeCommission } from "@/lib/affiliate";
 
 export const Route = createFileRoute("/_authenticated/affiliate/customers")({
-  head: () => ({
-    meta: [
-      { title: "Referred Customers — Daraven ERP" },
-      { name: "description", content: "Paying customers attributed to your referrals." },
-      { property: "og:title", content: "Referred Customers — Daraven ERP" },
-      { property: "og:description", content: "Paying customers attributed to your referrals." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
-  component: CustomersPage,
+  component: PartnerCustomersPage,
 });
 
-function CustomersPage() {
-  const { data, isLoading } = usePartnerDashboard();
-  if (isLoading || !data) return <Skeleton className="h-96 w-full" />;
-
-  const bizById = new Map((data.businesses as any[]).map((b) => [b.id, b]));
-  const subByBiz = new Map((data.subscriptions as any[]).map((s) => [s.business_id, s]));
-  const earnedByBiz = new Map<string, number>();
-  for (const c of data.commissions as any[]) {
-    if (!c.business_id) continue;
-    earnedByBiz.set(
-      c.business_id,
-      (earnedByBiz.get(c.business_id) ?? 0) + Number(c.commission_amount ?? 0),
-    );
-  }
-
-  const rows = (data.referrals as any[]).filter((r) => r.business_id);
+function PartnerCustomersPage() {
+  const navigate = useNavigate();
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Customers"
-        description="Businesses that signed up through you, with their current plan and what you've earned."
-      />
-      <DataCard
-        title="Referred businesses"
-        columns={["Business", "Plan", "Subscription", "Signed up", "Earned"]}
-        rows={rows}
-        empty={{
-          title: "No customers yet",
-          description: "A referral becomes a customer as soon as it creates a workspace.",
-        }}
-        renderRow={(row: any) => {
-          const biz = bizById.get(row.business_id);
-          const sub = subByBiz.get(row.business_id);
+    <PartnerPortalView title="Paying shops">
+      {(data) => {
+        const rate = Number(data.partner.commission_rate ?? 20);
+        const bizMap = new Map(data.businesses.map((b) => [b.id, b]));
+        const paying = data.subscriptions.filter((s) => s.status === "active");
+
+        if (paying.length === 0) {
           return (
-            <TableRow key={row.id}>
-              <TableCell className="font-medium">{biz?.name ?? "—"}</TableCell>
-              <TableCell>{sub?.subscription_plans?.name ?? "Free"}</TableCell>
-              <TableCell>
-                <StatusBadge status={sub?.status ?? row.status} />
-              </TableCell>
-              <TableCell>{shortDate(biz?.created_at ?? row.created_at)}</TableCell>
-              <TableCell className="tabular-nums">
-                {peso(earnedByBiz.get(row.business_id) ?? 0)}
-              </TableCell>
-            </TableRow>
+            <PortalGuidanceCard
+              icon={Store}
+              title="No paying referred shops yet"
+              description="Commissions start accruing automatically as soon as one of your referred shops activates a paid Pro or Business plan."
+              actionLabel="View share kit"
+              onAction={() => navigate({ to: "/affiliate/assets" })}
+            />
           );
-        }}
-      />
-    </div>
+        }
+
+        return (
+          <GroupCard>
+            {paying.map((s) => {
+              const biz = bizMap.get(s.business_id);
+              const plan = s.subscription_plans as { name?: string; price?: number } | null;
+              const price = Number(plan?.price ?? 0);
+              const share = computeCommission(price, rate);
+
+              return (
+                <ListRow
+                  key={s.business_id}
+                  leading={
+                    <IconTile tone="green">
+                      <Store className="size-5" />
+                    </IconTile>
+                  }
+                  title={biz?.name ?? "Shop"}
+                  subtitle={`${plan?.name ?? "Paid"} ₱${price.toLocaleString("en-PH")}/mo`}
+                  trailing={
+                    <StatusPill tone="green">
+                      ₱{Math.round(share).toLocaleString("en-PH")}/mo ({rate}%)
+                    </StatusPill>
+                  }
+                />
+              );
+            })}
+          </GroupCard>
+        );
+      }}
+    </PartnerPortalView>
   );
 }

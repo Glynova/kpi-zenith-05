@@ -54,11 +54,18 @@ export const getPlatformAdminSession = createServerFn({ method: "GET" })
       .maybeSingle();
     if (error) throw new Error(error.message);
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { count } = await (supabaseAdmin as any)
-      .from("platform_admins")
-      .select("user_id", { count: "exact", head: true })
-      .eq("status", "active");
+    const hasAdminCreds = Boolean(
+      readServerEnv("SUPABASE_URL") && readServerEnv("SUPABASE_SERVICE_ROLE_KEY"),
+    );
+    let activeAdminCount: number | null = null;
+    if (hasAdminCreds) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { count } = await (supabaseAdmin as any)
+        .from("platform_admins")
+        .select("user_id", { count: "exact", head: true })
+        .eq("status", "active");
+      activeAdminCount = count ?? 0;
+    }
 
     return {
       isPlatformAdmin: !!data,
@@ -66,7 +73,8 @@ export const getPlatformAdminSession = createServerFn({ method: "GET" })
       email: (context.claims as any)?.email ?? null,
       userId: context.userId as string,
       /** True when nobody has claimed the platform yet (first-admin setup). */
-      needsBootstrap: (count ?? 0) === 0,
+      needsBootstrap: hasAdminCreds ? (activeAdminCount ?? 0) === 0 : false,
+      adminConfigured: hasAdminCreds,
     };
   });
 
@@ -126,6 +134,8 @@ export const bootstrapPlatformAdmin = createServerFn({ method: "POST" })
     z.object({ token: z.string().max(300).optional() }).parse(d ?? {}),
   )
   .handler(async ({ data, context }) => {
+    const { assertSupabaseAdminReady } = await import("@/lib/supabase-recovery.server");
+    assertSupabaseAdminReady();
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const admin = supabaseAdmin as any;
     const claims = context.claims as any;

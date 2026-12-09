@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { EmptyIllustration, type IllustrationKind } from "@/components/empty-illustration";
+import { WorkspaceUtilityActions } from "@/components/workspace-header";
 
 export function PageHeader({
   title,
@@ -12,18 +13,19 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <header className="min-w-0 space-y-5">
-      <div className="min-w-0">
-        <h1 className="break-words font-display text-[32px] font-semibold leading-tight tracking-[-0.02em]">
-          {title}
-        </h1>
-        {description && (
-          <p className="mt-2 max-w-[720px] text-[15px] leading-relaxed text-muted-foreground">
-            {description}
-          </p>
-        )}
+    <header className="min-w-0 space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          {description && (
+            <p className="text-[13px] font-medium text-muted-foreground">{description}</p>
+          )}
+          <h1 className="break-words font-display text-[26px] font-extrabold leading-tight tracking-tight sm:text-[28px]">
+            {title}
+          </h1>
+        </div>
+        <WorkspaceUtilityActions />
       </div>
-      {actions && <div className="page-actions">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
     </header>
   );
 }
@@ -40,10 +42,12 @@ export function EmptyState({
   illustration?: IllustrationKind;
 }) {
   return (
-    <div className="surface-card flex flex-col items-center justify-center px-6 py-14 text-center">
+    <div className="shop-card flex flex-col items-center justify-center px-6 py-14 text-center">
       <EmptyIllustration kind={illustration} />
-      <h3 className="mt-4 font-display text-base font-semibold">{title}</h3>
-      {description && <p className="mt-1 max-w-sm text-sm text-muted-foreground">{description}</p>}
+      <h3 className="mt-4 font-display text-lg font-extrabold">{title}</h3>
+      {description && (
+        <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">{description}</p>
+      )}
       {action && <div className="mt-5">{action}</div>}
     </div>
   );

@@ -1,71 +1,100 @@
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 
+import { BackHeader, PrimaryButton } from "@/components/shop-ui";
+import { isSupabaseConfigured } from "@/lib/shop-store";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 
 export const Route = createFileRoute("/reset-password")({
-  ssr: false,
-  head: () => ({
-    meta: [
-      { title: "Reset password — Daraven ERP" },
-      {
-        name: "description",
-        content:
-          "Set a new password for your Daraven ERP account and get back to managing your business securely.",
-      },
-      { property: "og:title", content: "Reset password — Daraven ERP" },
-      {
-        property: "og:description",
-        content:
-          "Set a new password for your Daraven ERP account and get back to managing your business securely.",
-      },
-      { property: "og:url", content: "https://daraven.com/reset-password" },
-      { name: "robots", content: "noindex" },
-    ],
-    links: [{ rel: "canonical", href: "https://daraven.com/reset-password" }],
-  }),
-  component: ResetPassword,
+  component: ResetPasswordPage,
 });
 
-function ResetPassword() {
+function ResetPasswordPage() {
   const navigate = useNavigate();
-  const [password, setPassword] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [pass, setPass] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [showPass, setShowPass] = useState(false);
+  const [saving, setSaving] = useState(false);
 
-  async function submit(e: React.FormEvent) {
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true);
-    const { error } = await supabase.auth.updateUser({ password });
-    setLoading(false);
-    if (error) return toast.error(error.message);
-    toast.success("Password updated");
-    navigate({ to: "/dashboard", replace: true });
+    if (pass.length < 6) {
+      toast.error("Use at least 6 characters.");
+      return;
+    }
+    if (pass !== confirm) {
+      toast.error("Passwords do not match.");
+      return;
+    }
+
+    if (!isSupabaseConfigured()) {
+      toast.error("Supabase connection is not configured yet.");
+      return;
+    }
+    setSaving(true);
+    const { error } = await supabase.auth.updateUser({ password: pass });
+    setSaving(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+
+    toast.success("New password saved!");
+    navigate({ to: "/auth" });
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-6">
-      <form onSubmit={submit} className="w-full max-w-sm space-y-4">
-        <h1 className="text-2xl font-semibold">Set a new password</h1>
-        <div>
-          <Label htmlFor="pw">New password</Label>
-          <Input
-            id="pw"
-            type="password"
-            required
-            minLength={8}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="mt-1.5"
-          />
-        </div>
-        <Button type="submit" className="w-full" disabled={loading}>
-          {loading ? "Updating..." : "Update password"}
-        </Button>
-      </form>
+    <div className="min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
+      <div className="mx-auto w-full max-w-[440px]">
+        <BackHeader
+          title="New password"
+          subtitle="Pick a strong password you can remember."
+          backTo="/auth"
+        />
+
+        <form
+          onSubmit={handleSave}
+          className="space-y-4 rounded-[24px] bg-card p-5 shadow-xs ring-1 ring-border sm:p-6"
+        >
+          <div className="space-y-1.5">
+            <label className="text-sm font-semibold text-foreground">New password</label>
+            <div className="relative">
+              <input
+                type={showPass ? "text" : "password"}
+                value={pass}
+                onChange={(e) => setPass(e.target.value)}
+                placeholder="At least 6 characters"
+                className="h-12 w-full rounded-2xl border border-border bg-input-bg pl-4 pr-12 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPass((v) => !v)}
+                aria-label="Show password"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+              >
+                {showPass ? <EyeOff className="size-4.5" /> : <Eye className="size-4.5" />}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-sm font-semibold text-foreground">Confirm password</label>
+            <input
+              type={showPass ? "text" : "password"}
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              placeholder="Type it again"
+              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
+            />
+          </div>
+
+          <PrimaryButton type="submit" disabled={saving}>
+            {saving ? "Saving..." : "Save new password"}
+          </PrimaryButton>
+        </form>
+      </div>
     </div>
   );
 }

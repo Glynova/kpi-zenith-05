@@ -17,7 +17,7 @@ import {
   CAPABILITY_USED_BY,
   capabilityLabel,
   capabilityStatus,
-  configurationHealth,
+  configurationTips,
   dependentsOf,
   withPrerequisites,
 } from "@/lib/capabilities";
@@ -72,7 +72,7 @@ export function InventorySettings() {
 
   const flag = (key: FeatureKey) => config[key] ?? settings[key] ?? false;
 
-  const health = configurationHealth(config as any);
+  const tips = configurationTips(config as any);
 
   /** Turning a capability on pulls in its prerequisites; turning it off turns
    *  off whatever depends on it, so a broken combination cannot be saved. */
@@ -287,31 +287,31 @@ export function InventorySettings() {
         </Card>
       ))}
 
-      {health.length > 0 && (
-        <Card className="border-destructive/40">
+      {tips.length > 0 && (
+        <Card className="border-warning/50">
           <CardHeader>
-            <CardTitle className="text-base text-destructive">Configuration health</CardTitle>
+            <CardTitle className="text-base font-extrabold">Setup tips</CardTitle>
             <CardDescription>
-              These are switched on but cannot work until what they depend on is switched on too.
+              These tools need another setting turned on before they can work properly.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
-            {health.map((h) => (
+            {tips.map((tip) => (
               <div
-                key={h.key}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm"
+                key={tip.key}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm"
               >
                 <span>
-                  <span className="font-medium">{h.label}</span> needs{" "}
-                  {h.missing.map(capabilityLabel).join(" and ")}
+                  <span className="font-semibold">{tip.label}</span> needs{" "}
+                  {tip.missing.map(capabilityLabel).join(" and ")}
                 </span>
                 <Button
                   size="sm"
                   variant="outline"
                   disabled={!isAdmin}
-                  onClick={() => toggle(h.key, true)}
+                  onClick={() => toggle(tip.key, true)}
                 >
-                  Fix it
+                  Turn on
                 </Button>
               </div>
             ))}

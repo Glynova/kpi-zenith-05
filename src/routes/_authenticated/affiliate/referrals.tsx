@@ -1,56 +1,65 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { createFileRoute } from "@tanstack/react-router";
-
-import { PageHeader } from "@/components/page-header";
-import { DataCard, StatusBadge, TableCell, TableRow } from "@/components/portal-table";
-import { Skeleton } from "@/components/ui/skeleton";
-import { usePartnerDashboard } from "@/lib/use-affiliate";
-import { dateTime, shortDate } from "@/lib/partner-format";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Users } from "lucide-react";
+import { GroupCard, IconTile, ListRow, StatusPill } from "@/components/shop-ui";
+import { PartnerPortalView } from "@/components/partner-portal-guard";
+import { PortalGuidanceCard } from "@/components/portal-states";
+import { REFERRAL_STATUS_LABEL, type ReferralStatus } from "@/lib/affiliate";
 
 export const Route = createFileRoute("/_authenticated/affiliate/referrals")({
-  head: () => ({
-    meta: [
-      { title: "Referrals — Daraven ERP" },
-      { name: "description", content: "Workspaces attributed to your partner account." },
-      { property: "og:title", content: "Referrals — Daraven ERP" },
-      { property: "og:description", content: "Workspaces attributed to your partner account." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
-  component: ReferralsPage,
+  component: PartnerReferralsPage,
 });
 
-function ReferralsPage() {
-  const { data, isLoading } = usePartnerDashboard();
-  if (isLoading || !data) return <Skeleton className="h-96 w-full" />;
+function PartnerReferralsPage() {
+  const navigate = useNavigate();
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Referrals"
-        description="Every workspace attributed to you, from first click to paying customer."
-      />
-      <DataCard
-        title="All referrals"
-        columns={["Attributed", "Status", "Source", "Converted", "Last update"]}
-        rows={data.referrals as any[]}
-        empty={{
-          title: "No referrals yet",
-          description: "Signups through your link or promo codes appear here.",
-        }}
-        renderRow={(row: any) => (
-          <TableRow key={row.id}>
-            <TableCell>{shortDate(row.created_at)}</TableCell>
-            <TableCell>
-              <StatusBadge status={row.status} />
-            </TableCell>
-            <TableCell className="text-muted-foreground">{row.source ?? "link"}</TableCell>
-            <TableCell>{shortDate(row.converted_at)}</TableCell>
-            <TableCell className="text-muted-foreground">{dateTime(row.updated_at)}</TableCell>
-          </TableRow>
-        )}
-      />
-    </div>
+    <PartnerPortalView title="Signups">
+      {(data) => {
+        if (data.referrals.length === 0) {
+          return (
+            <PortalGuidanceCard
+              icon={Users}
+              title="No referred shops yet"
+              description="Share your referral link or QR code with business owners. Every shop that signs up from your link appears here."
+              actionLabel="Get my share link"
+              onAction={() => navigate({ to: "/affiliate/link" })}
+            />
+          );
+        }
+
+        const bizMap = new Map(data.businesses.map((b) => [b.id, b]));
+        const subMap = new Map(data.subscriptions.map((s) => [s.business_id, s]));
+
+        return (
+          <GroupCard>
+            {data.referrals.map((r) => {
+              const biz = bizMap.get(r.business_id);
+              const sub = subMap.get(r.business_id);
+              const statusKey = (sub?.status ?? r.status ?? "signed_up") as ReferralStatus;
+              const label = REFERRAL_STATUS_LABEL[statusKey] ?? String(statusKey);
+              const isPaying = statusKey === "active" || statusKey === "paid";
+
+              return (
+                <ListRow
+                  key={r.id}
+                  leading={
+                    <IconTile tone="blue">
+                      <Users className="size-5" />
+                    </IconTile>
+                  }
+                  title={biz?.name ?? "Referred shop"}
+                  subtitle={`Joined ${new Date(r.created_at).toLocaleDateString("en-PH", {
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                  })}`}
+                  trailing={<StatusPill tone={isPaying ? "green" : "amber"}>{label}</StatusPill>}
+                />
+              );
+            })}
+          </GroupCard>
+        );
+      }}
+    </PartnerPortalView>
   );
 }

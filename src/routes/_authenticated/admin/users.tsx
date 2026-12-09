@@ -1,81 +1,116 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { useMemo, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useServerFn } from "@tanstack/react-start";
-
-import { PageHeader } from "@/components/page-header";
-import { DataCard, TableCell, TableRow } from "@/components/portal-table";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Users } from "lucide-react";
+import {
+  BackHeader,
+  GroupCard,
+  IconTile,
+  ListRow,
+  PageStage,
+  SearchField,
+  ShopLoadingState,
+  StatusPill,
+} from "@/components/shop-ui";
+import { PortalErrorState, PortalGuidanceCard } from "@/components/portal-states";
 import { adminUsers } from "@/lib/platform-admin.functions";
-import { shortDate } from "@/lib/partner-format";
-import { ROLE_LABEL } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/admin/users")({
-  head: () => ({
-    meta: [
-      { title: "Platform Users — Daraven ERP" },
-      { name: "description", content: "All user accounts and their workspace memberships." },
-      { property: "og:title", content: "Platform Users — Daraven ERP" },
-      { property: "og:description", content: "All user accounts and their workspace memberships." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
-  component: AdminUsers,
+  component: AdminUsersPage,
 });
 
-function AdminUsers() {
-  const fetchUsers = useServerFn(adminUsers);
-  const { data, isLoading } = useQuery({ queryKey: ["admin-users"], queryFn: () => fetchUsers() });
-  const [q, setQ] = useState("");
+function AdminUsersPage() {
+  const navigate = useNavigate();
+  const [search, setSearch] = useState("");
+  const query = useQuery({
+    queryKey: ["admin", "users"],
+    queryFn: () => adminUsers(),
+  });
 
-  const rows = useMemo(() => {
-    const all = (data?.users ?? []) as any[];
-    const term = q.trim().toLowerCase();
-    return term
-      ? all.filter((u) => `${u.full_name ?? ""} ${u.email ?? ""}`.toLowerCase().includes(term))
-      : all;
-  }, [data, q]);
+  if (query.isLoading) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Users" backTo="/admin" />
+        <ShopLoadingState label="Loading users..." />
+      </PageStage>
+    );
+  }
 
-  if (isLoading || !data) return <Skeleton className="h-96 w-full" />;
+  if (query.isError) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Users" backTo="/admin" />
+        <PortalErrorState error={query.error} />
+      </PageStage>
+    );
+  }
+
+  const users = (query.data?.users ?? []) as Array<{
+    id: string;
+    full_name?: string | null;
+    email?: string | null;
+    memberships?: Array<{ business_name?: string; role?: string; status?: string }>;
+  }>;
+
+  const q = search.trim().toLowerCase();
+  const filtered = users.filter((u) => {
+    if (!q) return true;
+    const name = (u.full_name ?? "").toLowerCase();
+    const email = (u.email ?? "").toLowerCase();
+    return name.includes(q) || email.includes(q);
+  });
 
   return (
-    <div className="space-y-6">
-      <PageHeader title="Users" description="Accounts and the workspaces they belong to." />
-      <DataCard
-        title={`${rows.length} users`}
-        actions={
-          <Input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search name or email…"
-            className="w-56"
-          />
-        }
-        columns={["User", "Email", "Workspaces", "Joined"]}
-        rows={rows}
-        empty={{ title: "No users found" }}
-        renderRow={(u: any) => (
-          <TableRow key={u.id}>
-            <TableCell className="font-medium">{u.full_name ?? "—"}</TableCell>
-            <TableCell className="text-muted-foreground">{u.email ?? "—"}</TableCell>
-            <TableCell>
-              <div className="flex flex-wrap gap-1">
-                {u.memberships.length === 0 && <span className="text-muted-foreground">—</span>}
-                {u.memberships.map((m: any) => (
-                  <Badge key={`${m.business_id}-${m.role}`} variant="outline">
-                    {m.business_name} · {ROLE_LABEL[m.role] ?? m.role}
-                  </Badge>
-                ))}
-              </div>
-            </TableCell>
-            <TableCell className="text-muted-foreground">{shortDate(u.created_at)}</TableCell>
-          </TableRow>
-        )}
+    <PageStage size="balanced">
+      <BackHeader
+        title="Users"
+        subtitle={`${users.length} registered account${users.length === 1 ? "" : "s"}`}
+        backTo="/admin"
       />
-    </div>
+      <SearchField
+        value={search}
+        onChange={setSearch}
+        placeholder="Search users by name or email"
+      />
+
+      {filtered.length === 0 ? (
+        <PortalGuidanceCard
+          icon={Users}
+          title={users.length === 0 ? "No user profiles yet" : "No matching users"}
+          description={
+            users.length === 0
+              ? "Registered shop owners and invited staff members appear here once created."
+              : "Try clearing your search filter."
+          }
+          actionLabel={users.length === 0 ? "Back to admin overview" : "Clear search"}
+          onAction={() => (users.length === 0 ? navigate({ to: "/admin" }) : setSearch(""))}
+        />
+      ) : (
+        <GroupCard>
+          {filtered.map((u) => {
+            const displayName = u.full_name?.trim() || u.email?.split("@")[0] || "Account";
+            const primary = u.memberships?.[0];
+            const roleLabel = primary?.role ? primary.role.replace(/_/g, " ") : "No shop yet";
+            return (
+              <ListRow
+                key={u.id}
+                leading={
+                  <IconTile tone="blue" rounded="full">
+                    {displayName.slice(0, 2).toUpperCase()}
+                  </IconTile>
+                }
+                title={displayName}
+                subtitle={
+                  primary?.business_name
+                    ? `${u.email ?? "No email"} · ${primary.business_name}`
+                    : (u.email ?? "No email")
+                }
+                trailing={<StatusPill tone="slate">{roleLabel}</StatusPill>}
+              />
+            );
+          })}
+        </GroupCard>
+      )}
+    </PageStage>
   );
 }

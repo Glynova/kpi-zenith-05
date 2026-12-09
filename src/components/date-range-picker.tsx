@@ -47,7 +47,6 @@ export function DateRangePicker({
   const [validationMessage, setValidationMessage] = useState<string | null>(null);
   const today = dateInTimeZone(new Date(), timezone);
   const earliest = addCalendarDays(today, -365 * 5);
-  const customActive = selection.preset === "custom" && open;
   const currentLabel = selection.preset === "custom" ? range.label : "Custom range";
 
   function applyCustomRange() {
@@ -78,7 +77,7 @@ export function DateRangePicker({
               to: calendarDate(selection.end),
             });
             setValidationMessage(null);
-            setOpen(true);
+            requestAnimationFrame(() => setOpen(true));
           } else {
             onChange({ preset: value as DateRangeSelection["preset"] });
           }

@@ -2,6 +2,7 @@ import { Plus, Trash2 } from "lucide-react";
 
 import type { Row } from "@/lib/db";
 import { formatCurrency } from "@/lib/format";
+import { lineTotals } from "@/lib/sales";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -42,12 +43,26 @@ export function emptyLine(): LineItem {
   };
 }
 
-export function lineTotal(item: LineItem) {
-  return Math.max(0, item.quantity * item.unit_price - item.discount);
+export function lineTotal(item: LineItem, taxInclusive = true) {
+  return lineTotals(
+    {
+      key: item.key,
+      product_id: item.product_id ?? "",
+      product_name: item.product_name,
+      quantity: Number(item.quantity || 0),
+      unit_price: Number(item.unit_price || 0),
+      unit_cost: Number(item.unit_cost || 0),
+      discount: Number(item.discount || 0),
+      discount_type: "amount",
+      tax_rate: Number(item.tax_rate || 0),
+      tax_type: item.tax_type,
+    },
+    taxInclusive,
+  ).total;
 }
 
-export function itemsSubtotal(items: LineItem[]) {
-  return items.reduce((sum, i) => sum + lineTotal(i), 0);
+export function itemsSubtotal(items: LineItem[], taxInclusive = true) {
+  return items.reduce((sum, i) => sum + lineTotal(i, taxInclusive), 0);
 }
 
 export function itemsCost(items: LineItem[]) {
@@ -62,6 +77,7 @@ export function LineItemsEditor({
   currency,
   defaultTaxRate = 0,
   taxEnabled = true,
+  taxInclusive = false,
   canOverrideTaxType = false,
   priceKey = "selling_price",
   priceLabel = "Unit price",
@@ -75,6 +91,7 @@ export function LineItemsEditor({
   currency: string;
   defaultTaxRate?: number;
   taxEnabled?: boolean;
+  taxInclusive?: boolean;
   canOverrideTaxType?: boolean;
   priceKey?: "selling_price" | "cost_price";
   priceLabel?: string;
@@ -255,7 +272,7 @@ export function LineItemsEditor({
               </div>
               <div className="flex items-center justify-between gap-2 sm:justify-end">
                 <span className="text-sm font-medium tabular-nums">
-                  {formatCurrency(lineTotal(item), currency)}
+                  {formatCurrency(lineTotal(item, taxInclusive), currency)}
                 </span>
                 <Button
                   type="button"

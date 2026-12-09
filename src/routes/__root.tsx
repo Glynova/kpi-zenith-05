@@ -8,26 +8,30 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
+import { AlertCircle, Search } from "lucide-react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { ThemeProvider } from "@/lib/theme";
+import { ShopStoreProvider } from "@/lib/shop-store";
 import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
 
 function NotFoundComponent() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-7xl font-bold text-foreground">404</h1>
-        <h2 className="mt-4 text-xl font-semibold text-foreground">Page not found</h2>
+      <div className="w-full max-w-sm rounded-3xl border border-border bg-card p-8 text-center shadow-sm">
+        <div className="mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-secondary text-primary">
+          <Search className="size-6" />
+        </div>
+        <h1 className="font-display text-2xl font-bold text-foreground">Nothing found</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          The page you're looking for doesn't exist or has been moved.
+          This screen does not exist or may have moved. Head back to your shop home.
         </p>
         <div className="mt-6">
           <Link
-            to="/"
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            to="/dashboard"
+            className="inline-flex h-12 w-full items-center justify-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
           >
             Go home
           </Link>
@@ -37,35 +41,75 @@ function NotFoundComponent() {
   );
 }
 
+const CHUNK_RELOAD_STORAGE_KEY = "daraven-chunk-reload-at";
+const CHUNK_RELOAD_COOLDOWN_MS = 15_000;
+
+function isDynamicImportError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk [\w-]+ failed|ChunkLoadError|Unable to preload CSS/i.test(
+    message,
+  );
+}
+
+function tryGuardedChunkReload(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY);
+    const last = raw ? Number(raw) : 0;
+    if (Number.isFinite(last) && Date.now() - last < CHUNK_RELOAD_COOLDOWN_MS) {
+      return false;
+    }
+    window.sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, String(Date.now()));
+    window.location.reload();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function ErrorComponent({ error, reset }: import("@tanstack/react-router").ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
+  const isChunkFailure = isDynamicImportError(error);
+
   useEffect(() => {
+    if (isChunkFailure) {
+      if (tryGuardedChunkReload()) return;
+    }
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
-  }, [error]);
+  }, [error, isChunkFailure]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          This page didn't load
+      <div className="w-full max-w-sm rounded-3xl border border-border bg-card p-8 text-center shadow-sm">
+        <div className="mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-red-50 text-destructive dark:bg-red-500/15">
+          <AlertCircle className="size-6" />
+        </div>
+        <h1 className="font-display text-2xl font-bold text-foreground">
+          {isChunkFailure ? "App update ready" : "Something went wrong"}
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Something went wrong on our end. You can try refreshing or head back home.
+          {isChunkFailure
+            ? "A new version of the app or route module failed to load. Reload to refresh the page."
+            : "We could not open this page right now. You can try again or go back home."}
         </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
+        <div className="mt-6 flex flex-col gap-2.5">
           <button
             onClick={() => {
+              if (isChunkFailure) {
+                window.location.reload();
+                return;
+              }
               router.invalidate();
               reset();
             }}
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            className="inline-flex h-12 w-full items-center justify-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
           >
-            Try again
+            {isChunkFailure ? "Reload app" : "Try again"}
           </button>
           <a
             href="/"
-            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+            className="inline-flex h-12 w-full items-center justify-center rounded-full border border-border bg-card px-5 text-sm font-semibold text-foreground transition hover:bg-muted/60"
           >
             Go home
           </a>
@@ -80,21 +124,21 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Daraven ERP — Business Performance Platform" },
+      { title: "Daraven — Run your shop from your phone" },
       {
         name: "description",
         content:
-          "Daraven ERP unifies inventory, finance, KPIs and business performance management for every type of business.",
+          "Sell fast, track your stock, count your cash and stay ready for tax with Daraven.",
       },
-      { name: "application-name", content: "Daraven ERP" },
+      { name: "application-name", content: "Daraven" },
       { name: "apple-mobile-web-app-title", content: "Daraven" },
       { property: "og:type", content: "website" },
-      { property: "og:site_name", content: "Daraven ERP" },
-      { property: "og:title", content: "Daraven ERP — Business Performance Platform" },
+      { property: "og:site_name", content: "Daraven" },
+      { property: "og:title", content: "Daraven — Run your shop from your phone" },
       {
         property: "og:description",
         content:
-          "Daraven ERP unifies inventory, finance, KPIs and business performance management for every type of business.",
+          "Sell fast, track your stock, count your cash and stay ready for tax with Daraven.",
       },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -104,9 +148,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap",
       },
-      // Daraven ERP raven mark — replaces the template favicon everywhere.
       { rel: "icon", type: "image/png", sizes: "32x32", href: "/favicon-32x32.png" },
       { rel: "icon", type: "image/png", sizes: "16x16", href: "/favicon-16x16.png" },
       { rel: "icon", type: "image/png", sizes: "512x512", href: "/favicon.png" },
@@ -127,7 +170,7 @@ function RootShell({ children }: { children: ReactNode }) {
       <head>
         <HeadContent />
       </head>
-      <body>
+      <body className="bg-background text-foreground">
         {children}
         <Scripts />
       </body>
@@ -140,10 +183,32 @@ function RootComponent() {
   const router = useRouter();
 
   useEffect(() => {
+    const handleResizeObserverNoise = (event: ErrorEvent) => {
+      if (
+        typeof event.message === "string" &&
+        (event.message === "ResizeObserver loop completed with undelivered notifications." ||
+          event.message === "ResizeObserver loop limit exceeded")
+      ) {
+        event.stopImmediatePropagation();
+        event.preventDefault();
+      }
+    };
+    const handlePreloadError = (event: Event) => {
+      event.preventDefault();
+      tryGuardedChunkReload();
+    };
+    window.addEventListener("error", handleResizeObserverNoise, true);
+    window.addEventListener("vite:preloadError", handlePreloadError);
+    return () => {
+      window.removeEventListener("error", handleResizeObserverNoise, true);
+      window.removeEventListener("vite:preloadError", handlePreloadError);
+    };
+  }, []);
+
+  useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
       if (event === "SIGNED_IN" && session) {
-        // One LOGIN audit entry per session, not per token refresh or tab.
         const marker = "daraven-login-logged";
         if (window.localStorage.getItem(marker) !== session.user.id) {
           window.localStorage.setItem(marker, session.user.id);
@@ -160,9 +225,10 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-        <Outlet />
-        <Toaster />
+        <ShopStoreProvider>
+          <Outlet />
+          <Toaster position="top-center" />
+        </ShopStoreProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );

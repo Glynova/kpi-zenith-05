@@ -1,4 +1,6 @@
 import {
+  Home,
+  LayoutGrid,
   Sparkles,
   LayoutDashboard,
   Package,
@@ -94,7 +96,7 @@ export const NAV_GROUPS: NavGroup[] = [
         title: "Master Data",
         url: "/inventory/master-data",
         icon: Tags,
-        keywords: "categories suppliers vendors locations warehouse branch setup",
+        keywords: "categories suppliers vendors units setup",
       },
       { title: "Stock Movements", url: "/inventory", icon: Boxes, keywords: "ledger stock in out" },
       {
@@ -103,7 +105,7 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: ClipboardCheck,
         feature: "enable_stock_counts",
       },
-      { title: "Transfers", url: "/transfers", icon: ArrowLeftRight, feature: "track_locations" },
+      { title: "Transfers", url: "/transfers", icon: ArrowLeftRight },
       {
         title: "Purchase Orders",
         url: "/purchase-orders",
@@ -260,3 +262,221 @@ export function flatNavItems(): (NavItem & { group: string })[] {
       : g.items.map((i) => ({ ...i, group: g.label })),
   );
 }
+
+export type PrimarySidebarItem = {
+  id: string;
+  label: string;
+  url: string;
+  icon: LucideIcon;
+  feature?: FeatureKey;
+  matchPrefixes: string[];
+};
+
+export const PRIMARY_SIDEBAR_ITEMS: PrimarySidebarItem[] = [
+  {
+    id: "home",
+    label: "Home",
+    url: "/dashboard",
+    icon: Home,
+    matchPrefixes: ["/dashboard"],
+  },
+  {
+    id: "sell",
+    label: "Sell",
+    url: "/pos",
+    icon: ShoppingCart,
+    matchPrefixes: [
+      "/pos",
+      "/sales",
+      "/invoices",
+      "/customers",
+      "/tables",
+      "/loyalty",
+      "/gift-cards",
+      "/promos",
+      "/cashier-home",
+    ],
+  },
+  {
+    id: "stock",
+    label: "Stock",
+    url: "/stock",
+    icon: Boxes,
+    matchPrefixes: [
+      "/stock",
+      "/products",
+      "/inventory",
+      "/restock",
+      "/wastage",
+      "/stock-counts",
+      "/transfers",
+      "/purchase-orders",
+      "/categories",
+      "/suppliers",
+      "/units",
+      "/batches",
+      "/serials",
+      "/variants",
+      "/recipes",
+      "/print-labels",
+      "/bulk-edit",
+      "/supplier-returns",
+    ],
+  },
+  {
+    id: "commerce",
+    label: "Commerce",
+    url: "/commerce/sales-channels",
+    icon: Store,
+    matchPrefixes: ["/commerce"],
+  },
+  {
+    id: "money",
+    label: "Money",
+    url: "/money",
+    icon: Wallet,
+    matchPrefixes: [
+      "/money",
+      "/expenses",
+      "/cash-flow",
+      "/receivables",
+      "/payables",
+      "/ar-aging",
+      "/tax",
+      "/daily-close",
+      "/open-day",
+      "/cash-drawer",
+      "/customer-statement",
+    ],
+  },
+  {
+    id: "reports",
+    label: "Reports",
+    url: "/reports",
+    icon: BarChart3,
+    matchPrefixes: ["/reports", "/analytics"],
+  },
+  {
+    id: "more",
+    label: "More",
+    url: "/more",
+    icon: LayoutGrid,
+    matchPrefixes: [
+      "/more",
+      "/employees",
+      "/attendance",
+      "/payroll",
+      "/settings",
+      "/billing",
+      "/upgrade",
+      "/notifications",
+      "/audit-logs",
+      "/backup",
+      "/help",
+      "/search",
+      "/text-size",
+      "/offline-queue",
+    ],
+  },
+];
+
+export type MoreTile = {
+  title: string;
+  subtitle: string;
+  url: string;
+  icon: LucideIcon;
+  bgClass: string;
+  fgClass: string;
+  feature?: FeatureKey;
+};
+
+export const MORE_TILES: MoreTile[] = [
+  {
+    title: "Sales Channels",
+    subtitle: "Marketplaces & sync",
+    url: "/commerce/sales-channels",
+    icon: Store,
+    bgClass: "bg-primary/15",
+    fgClass: "text-primary",
+  },
+  {
+    title: "Supplier Hub",
+    subtitle: "Dropship & sourcing",
+    url: "/commerce/supplier-hub",
+    icon: Truck,
+    bgClass: "bg-sky-500/15",
+    fgClass: "text-sky-600 dark:text-sky-400",
+  },
+  {
+    title: "Online Storefront",
+    subtitle: "Website & catalog",
+    url: "/commerce/storefront",
+    icon: Globe2,
+    bgClass: "bg-indigo-500/15",
+    fgClass: "text-indigo-600 dark:text-indigo-400",
+  },
+  {
+    title: "Reports",
+    subtitle: "Sales & profit",
+    url: "/reports",
+    icon: BarChart3,
+    bgClass: "bg-emerald-500/15",
+    fgClass: "text-emerald-600 dark:text-emerald-400",
+  },
+  {
+    title: "Customers",
+    subtitle: "Buyers & credit",
+    url: "/customers",
+    icon: Users,
+    bgClass: "bg-blue-500/15",
+    fgClass: "text-blue-600 dark:text-blue-400",
+  },
+  {
+    title: "Invoices",
+    subtitle: "Billing & quotes",
+    url: "/invoices",
+    icon: FileText,
+    bgClass: "bg-violet-500/15",
+    fgClass: "text-violet-600 dark:text-violet-400",
+  },
+  {
+    title: "Tax & BIR CAS",
+    subtitle: "VAT, 2307 & books",
+    url: "/tax",
+    icon: Receipt,
+    bgClass: "bg-amber-500/15",
+    fgClass: "text-amber-600 dark:text-amber-400",
+  },
+  {
+    title: "Employees",
+    subtitle: "Staff & roles",
+    url: "/employees",
+    icon: UserCog,
+    bgClass: "bg-cyan-500/15",
+    fgClass: "text-cyan-600 dark:text-cyan-400",
+  },
+  {
+    title: "Payroll",
+    subtitle: "Wages & payslips",
+    url: "/payroll",
+    icon: BadgeDollarSign,
+    bgClass: "bg-emerald-500/15",
+    fgClass: "text-emerald-600 dark:text-emerald-400",
+  },
+  {
+    title: "Settings",
+    subtitle: "Shop & team",
+    url: "/settings",
+    icon: Settings,
+    bgClass: "bg-slate-500/15",
+    fgClass: "text-slate-600 dark:text-slate-300",
+  },
+  {
+    title: "All tools",
+    subtitle: "Full directory",
+    url: "/more",
+    icon: LayoutGrid,
+    bgClass: "bg-primary/15",
+    fgClass: "text-primary",
+  },
+];

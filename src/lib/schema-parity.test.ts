@@ -47,7 +47,7 @@ describe("Supabase schema parity", () => {
     const srcFiles = collectSourceFiles(path.join(root, "src")).filter(
       (file) => !file.endsWith(".test.ts") && !file.endsWith(".test.tsx"),
     );
-    const storageBuckets = new Set(["product-images"]);
+    const storageBuckets = new Set(["product-images", "backups"]);
     const missingTables: string[] = [];
     const missingFunctions: string[] = [];
 

@@ -1,0 +1,78 @@
+import { useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Mail } from "lucide-react";
+import { toast } from "sonner";
+
+import { BackHeader, PrimaryButton } from "@/components/shop-ui";
+import { isSupabaseConfigured } from "@/lib/shop-store";
+import { supabase } from "@/integrations/supabase/client";
+
+export const Route = createFileRoute("/forgot-password")({
+  component: ForgotPasswordPage,
+});
+
+function ForgotPasswordPage() {
+  const navigate = useNavigate();
+  const [email, setEmail] = useState("");
+  const [sending, setSending] = useState(false);
+
+  async function handleSend(e: React.FormEvent) {
+    e.preventDefault();
+    if (!email.trim()) {
+      toast.error("Please enter your email.");
+      return;
+    }
+
+    if (!isSupabaseConfigured()) {
+      toast.error("Supabase connection is not configured yet.");
+      return;
+    }
+    setSending(true);
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    setSending(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+
+    navigate({ to: "/check-email", search: { email: email.trim() } });
+  }
+
+  return (
+    <div className="min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
+      <div className="mx-auto w-full max-w-[440px]">
+        <BackHeader
+          title="Forgot password"
+          subtitle="Enter the email you use for your shop. We will send a reset link."
+          backTo="/auth"
+        />
+
+        <form
+          onSubmit={handleSend}
+          className="space-y-4 rounded-[24px] bg-card p-5 shadow-xs ring-1 ring-border sm:p-6"
+        >
+          <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-secondary text-primary">
+            <Mail className="size-6" />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-sm font-semibold text-foreground">Email address</label>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@yourshop.ph"
+              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
+            />
+          </div>
+
+          <PrimaryButton type="submit" disabled={sending}>
+            {sending ? "Sending link..." : "Send reset link"}
+          </PrimaryButton>
+        </form>
+      </div>
+    </div>
+  );
+}

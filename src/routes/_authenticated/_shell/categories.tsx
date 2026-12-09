@@ -1,8 +1,150 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { useState } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+import { X } from "lucide-react";
+import { toast } from "sonner";
 
-// Moved to Inventory > Master Data. Kept so old links keep working.
+import {
+  BackHeader,
+  GroupCard,
+  InlineAddButton,
+  ListRow,
+  PageStage,
+  PrimaryButton,
+  ShopLoadingState,
+  StatusPill,
+} from "@/components/shop-ui";
+import { useShopStore } from "@/lib/shop-store";
+import { cn } from "@/lib/utils";
+
 export const Route = createFileRoute("/_authenticated/_shell/categories")({
-  beforeLoad: () => {
-    throw redirect({ to: "/inventory/master-data", search: { tab: "categories" } });
-  },
+  component: ItemGroupsPage,
 });
+
+const SWATCHES = [
+  { id: "blue", dot: "bg-[#1E40FF]" },
+  { id: "amber", dot: "bg-[#E0A32E]" },
+  { id: "green", dot: "bg-[#059669]" },
+  { id: "pink", dot: "bg-[#DB2777]" },
+  { id: "violet", dot: "bg-[#7E22CE]" },
+  { id: "red", dot: "bg-[#DC2626]" },
+];
+
+function ItemGroupsPage() {
+  const { state, loading, createCategory } = useShopStore();
+  const [openAdd, setOpenAdd] = useState(false);
+  const [groupName, setGroupName] = useState("");
+  const [color, setColor] = useState("blue");
+  const [saving, setSaving] = useState(false);
+
+  if (loading) {
+    return <ShopLoadingState label="Loading item groups..." />;
+  }
+
+  async function saveGroup(e: React.FormEvent) {
+    e.preventDefault();
+    if (!groupName.trim()) {
+      toast.error("Please enter a group name.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await createCategory(groupName.trim());
+      toast.success(`Added ${groupName.trim()}`);
+      setGroupName("");
+      setOpenAdd(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save group.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <PageStage size="balanced">
+      <BackHeader
+        title="Item groups"
+        subtitle="Organize your menu and stock into simple groups."
+        backTo="/stock"
+        right={<InlineAddButton label="Add group" onClick={() => setOpenAdd(true)} />}
+      />
+
+      <GroupCard>
+        {state.categories.length === 0 ? (
+          <div className="p-7 text-center">
+            <p className="font-display text-base font-bold text-foreground">No item groups yet</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Create groups to organize the items you sell.
+            </p>
+          </div>
+        ) : (
+          state.categories.map((cat) => {
+            const itemCount = state.items.filter((i) => i.category === cat.name).length;
+            const swatch = SWATCHES.find((s) => s.id === cat.color) ?? SWATCHES[0];
+            return (
+              <ListRow
+                key={cat.id}
+                leading={<span className={cn("size-4 rounded-full", swatch.dot)} />}
+                title={cat.name}
+                subtitle={`${itemCount} item${itemCount === 1 ? "" : "s"}`}
+                trailing={<StatusPill tone="slate">{itemCount}</StatusPill>}
+              />
+            );
+          })
+        )}
+      </GroupCard>
+
+      {openAdd && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-4 backdrop-blur-xs sm:items-center">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[28px] border border-border/80 bg-background p-5 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="font-display text-xl font-bold text-foreground">Add a group</h2>
+              <button
+                type="button"
+                onClick={() => setOpenAdd(false)}
+                className="grid size-10 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border hover:bg-muted"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+            <form onSubmit={saveGroup} className="space-y-4">
+              <div className="space-y-4 rounded-2xl bg-card p-4 ring-1 ring-border/80">
+                <div>
+                  <label className="text-xs font-semibold text-muted-foreground">Group name</label>
+                  <input
+                    type="text"
+                    value={groupName}
+                    onChange={(e) => setGroupName(e.target.value)}
+                    placeholder="Enter group name"
+                    className="mt-1 h-12 w-full rounded-xl border border-border bg-input-bg px-3.5 text-[15px] text-foreground"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-muted-foreground">
+                    Pick a color
+                  </label>
+                  <div className="mt-2 flex flex-wrap gap-3">
+                    {SWATCHES.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setColor(s.id)}
+                        className={cn(
+                          "size-9 rounded-full transition",
+                          s.dot,
+                          color === s.id ? "scale-110 ring-4 ring-primary/35" : "opacity-75",
+                        )}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <PrimaryButton type="submit" disabled={saving}>
+                {saving ? "Saving..." : "Save group"}
+              </PrimaryButton>
+            </form>
+          </div>
+        </div>
+      )}
+    </PageStage>
+  );
+}

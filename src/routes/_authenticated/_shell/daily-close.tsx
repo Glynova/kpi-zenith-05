@@ -1,235 +1,308 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { toast } from "sonner";
 
-import { db, type Row } from "@/lib/db";
-import { useBusiness } from "@/lib/business-context";
-import { formatCurrency, formatDateTime, todayISO, titleCase } from "@/lib/format";
-import { fetchAllQueryRows, usePagination } from "@/lib/pagination";
-import { PageHeader } from "@/components/page-header";
-import { TablePagination } from "@/components/table-pagination";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-
-const MONEY: [string, string][] = [
-  ["gross_sales", "Gross sales"],
-  ["discounts", "Discounts"],
-  ["vatable_sales", "VATable sales"],
-  ["vat_amount", "VAT"],
-  ["vat_exempt_sales", "VAT-exempt sales"],
-  ["zero_rated_sales", "Zero-rated sales"],
-  ["non_vat_sales", "Non-VAT sales"],
-  ["voids", "Voids"],
-  ["refunds", "Refunds"],
-  ["net_sales", "Net sales"],
-  ["beginning_grand_total", "Beginning grand total"],
-  ["ending_grand_total", "Ending grand total"],
-];
+  ActionBar,
+  BackHeader,
+  GroupCard,
+  PageStage,
+  PrimaryButton,
+  ShopLoadingState,
+  StatusPill,
+} from "@/components/shop-ui";
+import { useShopStore } from "@/lib/shop-store";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/daily-close")({
-  head: () => ({
-    meta: [
-      { title: "Daily Close (Z Reading) — Daraven ERP" },
-      {
-        name: "description",
-        content: "Close the day with a numbered Z reading that matches posted sales.",
-      },
-      { property: "og:title", content: "Daily Close (Z Reading) — Daraven ERP" },
-      {
-        property: "og:description",
-        content: "Close the day with a numbered Z reading that matches posted sales.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
   component: DailyClosePage,
 });
 
 function DailyClosePage() {
-  const { businessId, currency, role } = useBusiness();
-  const qc = useQueryClient();
-  const [date, setDate] = useState(todayISO());
-  const canClose = ["owner", "admin", "manager"].includes(String(role));
+  const { state, loading, openRegister, addCashTransaction, closeDay, formatPhp } = useShopStore();
+  const [tab, setTab] = useState<"close" | "start" | "cash">("close");
+  const [countedCash, setCountedCash] = useState("");
+  const [openingCashInput, setOpeningCashInput] = useState("");
+  const [cashMoveType, setCashMoveType] = useState<"in" | "out">("out");
+  const [cashMoveAmt, setCashMoveAmt] = useState("");
+  const [cashMoveReason, setCashMoveReason] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const preview = useQuery({
-    queryKey: ["z-preview", businessId, date],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data, error } = await db.rpc("z_reading_preview", {
-        _business_id: businessId,
-        _date: date,
-      });
-      if (error) throw error;
-      return data as Row;
-    },
-  });
-  const history = useQuery({
-    queryKey: ["z-history", businessId],
-    enabled: !!businessId,
-    queryFn: () =>
-      fetchAllQueryRows<Row>((from, to) =>
-        db
-          .from("z_readings")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("reading_date", { ascending: false })
-          .range(from, to),
-      ),
-  });
-  const historyPagination = usePagination(history.data ?? []);
-  const closed = history.data?.find((z) => z.reading_date === date && !z.register_id);
-  const close = useMutation({
-    mutationFn: async () => {
-      const { error } = await db.rpc("close_day_z", { _business_id: businessId, _date: date });
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      toast.success("Day closed. The Z reading is saved and can't be changed.");
-      qc.invalidateQueries({ queryKey: ["z-history", businessId] });
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
+  if (loading) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Close the day" backTo="/tax" />
+        <ShopLoadingState />
+      </PageStage>
+    );
+  }
 
-  const p = closed ?? preview.data ?? {};
-  const pays = Object.entries((p.payment_totals ?? {}) as Record<string, number>);
-  const statutoryDiscounts = Object.entries(
-    (p.statutory_discounts ?? {}) as Record<string, number>,
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const todaysSalesList = state.sales.filter(
+    (s) => s.status !== "Refunded" && s.createdAt.slice(0, 10) === todayStr,
   );
+  const liveSales = todaysSalesList.reduce((s, r) => s + r.total, 0);
+  const cashSales = todaysSalesList
+    .filter((s) => s.method === "Cash")
+    .reduce((s, r) => s + r.total, 0);
+
+  const expectedCash = Math.max(
+    0,
+    state.openingCash + cashSales + state.cashAddedToday - state.cashRemovedToday,
+  );
+  const counted = countedCash === "" ? expectedCash : Number(countedCash) || 0;
+  const diff = counted - expectedCash;
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Daily Close"
-        description="Z reading from posted sales. Once closed, a day's reading can't be edited."
+    <PageStage size="balanced">
+      <BackHeader
+        title={
+          tab === "close" ? "Close the day" : tab === "start" ? "Start your day" : "Cash in or out"
+        }
+        backTo="/tax"
       />
-      <div className="flex flex-wrap items-end gap-3">
-        <div>
-          <Label className="text-xs" htmlFor="zdate">
-            Day
-          </Label>
-          <Input
-            id="zdate"
-            type="date"
-            className="mt-1.5"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-          />
-        </div>
-        {closed ? (
-          <span className="text-sm text-muted-foreground">
-            Closed as Z #{closed.z_number} on {formatDateTime(closed.created_at)}
-          </span>
-        ) : (
-          <Button disabled={!canClose || close.isPending} onClick={() => close.mutate()}>
-            {close.isPending ? "Closing…" : "Close this day"}
-          </Button>
-        )}
-        {!canClose && !closed && (
-          <span className="text-xs text-muted-foreground">
-            Only owners, admins and managers can close the day.
-          </span>
-        )}
+
+      {/* Segmented Switcher */}
+      <div className="grid max-w-xl grid-cols-3 rounded-2xl bg-card p-1.5 shadow-sm ring-1 ring-border">
+        {[
+          { id: "close" as const, label: "Close day" },
+          { id: "start" as const, label: "Start day" },
+          { id: "cash" as const, label: "Cash in/out" },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={cn(
+              "h-10 rounded-xl text-xs font-semibold sm:text-sm",
+              tab === t.id
+                ? "bg-pill-active text-pill-active-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">
-            {closed ? `Z reading #${closed.z_number}` : "Preview"}
-          </CardTitle>
-          <p className="text-xs text-muted-foreground">
-            Receipts {p.beginning_invoice ?? "—"} to {p.ending_invoice ?? "—"} ·{" "}
-            {p.transaction_count ?? 0} sales · {p.void_count ?? 0} voided
-          </p>
-        </CardHeader>
-        <CardContent className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
-          {MONEY.map(([k, label]) => (
-            <div key={k} className="flex justify-between border-b border-border/50 py-1">
-              <span className="text-muted-foreground">{label}</span>
-              <span className="tabular-nums">{formatCurrency(p[k], currency)}</span>
+      {tab === "close" && (
+        <div className="grid gap-5 md:grid-cols-2 md:items-start">
+          <div className="shop-navy-card space-y-4 p-6">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="text-xs text-white/75">Today&apos;s sales</p>
+                <p className="mt-1 font-display text-3xl font-extrabold tabular-nums">
+                  {formatPhp(liveSales)}
+                </p>
+              </div>
+              <StatusPill tone={state.cashDrawerOpen ? "amber" : "green"}>
+                {state.cashDrawerOpen ? "Drawer open" : "Ready"}
+              </StatusPill>
             </div>
-          ))}
-          {statutoryDiscounts.map(([type, amount]) => (
-            <div key={type} className="flex justify-between border-b border-border/50 py-1">
-              <span className="text-muted-foreground">
-                {titleCase(type.replace(/_/g, " "))} statutory discounts
-              </span>
-              <span className="tabular-nums">{formatCurrency(amount, currency)}</span>
+            <div className="grid grid-cols-2 gap-3 border-t border-white/15 pt-4 text-xs">
+              <div>
+                <p className="text-white/70">Started drawer with</p>
+                <p className="mt-0.5 font-display text-base font-bold tabular-nums">
+                  {formatPhp(state.openingCash)}
+                </p>
+              </div>
+              <div>
+                <p className="text-white/70">Expected cash now</p>
+                <p className="mt-0.5 font-display text-base font-bold tabular-nums text-[#E0A32E]">
+                  {formatPhp(expectedCash)}
+                </p>
+              </div>
             </div>
-          ))}
-          {pays.map(([m, v]) => (
-            <div key={m} className="flex justify-between border-b border-border/50 py-1">
-              <span className="text-muted-foreground">Paid by {titleCase(m)}</span>
-              <span className="tabular-nums">{formatCurrency(v, currency)}</span>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Past readings</CardTitle>
-        </CardHeader>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Z #</TableHead>
-                  <TableHead>Day</TableHead>
-                  <TableHead className="text-right">Sales</TableHead>
-                  <TableHead className="text-right">Net sales</TableHead>
-                  <TableHead className="text-right">Ending grand total</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {historyPagination.items.map((z) => (
-                  <TableRow
-                    key={z.id}
-                    className="cursor-pointer"
-                    onClick={() => setDate(z.reading_date)}
-                  >
-                    <TableCell>{z.z_number}</TableCell>
-                    <TableCell>{z.reading_date}</TableCell>
-                    <TableCell className="text-right">{z.transaction_count}</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatCurrency(z.net_sales, currency)}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatCurrency(z.ending_grand_total, currency)}
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {!history.data?.length && (
-                  <TableRow>
-                    <TableCell colSpan={5} className="text-muted-foreground">
-                      No days closed yet.
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
           </div>
-          <TablePagination
-            total={historyPagination.total}
-            page={historyPagination.page}
-            pageSize={historyPagination.pageSize}
-            onPageChange={historyPagination.setPage}
-            onPageSizeChange={historyPagination.setPageSize}
-          />
-        </CardContent>
-      </Card>
-    </div>
+
+          <div className="space-y-4">
+            <GroupCard className="space-y-3 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-sm font-semibold text-foreground">
+                  Count the cash in your drawer
+                </label>
+                <StatusPill tone={diff === 0 ? "green" : diff < 0 ? "red" : "blue"}>
+                  {diff === 0
+                    ? "Exact match"
+                    : diff < 0
+                      ? `${formatPhp(Math.abs(diff))} short`
+                      : `+${formatPhp(diff)} over`}
+                </StatusPill>
+              </div>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={countedCash}
+                onChange={(e) => setCountedCash(e.target.value)}
+                placeholder={String(expectedCash)}
+                className="h-13 w-full rounded-2xl border border-border bg-input-bg px-4 font-display text-2xl font-bold tabular-nums text-foreground"
+              />
+            </GroupCard>
+
+            <ActionBar>
+              <PrimaryButton
+                inline
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await closeDay(counted, "End of day close");
+                    toast.success("Day closed! Z-reading saved.");
+                    setCountedCash("");
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Could not close day.");
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Close the day
+              </PrimaryButton>
+            </ActionBar>
+          </div>
+        </div>
+      )}
+
+      {tab === "start" && (
+        <div className="max-w-lg space-y-4">
+          <GroupCard className="space-y-4 p-5">
+            <label className="text-sm font-semibold text-foreground">
+              How much cash is in the drawer to start?
+            </label>
+            <input
+              type="number"
+              min={0}
+              step="any"
+              value={openingCashInput}
+              onChange={(e) => setOpeningCashInput(e.target.value)}
+              placeholder={String(state.openingCash || 0)}
+              className="h-13 w-full rounded-2xl border border-border bg-input-bg px-4 font-display text-2xl font-bold tabular-nums text-foreground"
+            />
+            <div className="flex flex-wrap gap-2">
+              {[1000, 2500, 5000].map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setOpeningCashInput(String(v))}
+                  className="h-10 rounded-full bg-muted px-4 text-sm font-semibold text-foreground ring-1 ring-border hover:bg-secondary"
+                >
+                  {formatPhp(v)}
+                </button>
+              ))}
+            </div>
+          </GroupCard>
+          <ActionBar>
+            <PrimaryButton
+              inline
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await openRegister(Math.max(0, Number(openingCashInput) || 0));
+                  toast.success("Shift opened!");
+                  setOpeningCashInput("");
+                  setTab("close");
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not open register.");
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Open shift
+            </PrimaryButton>
+          </ActionBar>
+        </div>
+      )}
+
+      {tab === "cash" && (
+        <div className="max-w-lg space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => setCashMoveType("in")}
+              className={cn(
+                "flex h-14 items-center justify-center gap-2 rounded-2xl text-sm font-semibold",
+                cashMoveType === "in"
+                  ? "bg-emerald-600 text-white"
+                  : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
+              )}
+            >
+              <ArrowDownLeft className="size-4" /> Cash in
+            </button>
+            <button
+              type="button"
+              onClick={() => setCashMoveType("out")}
+              className={cn(
+                "flex h-14 items-center justify-center gap-2 rounded-2xl text-sm font-semibold",
+                cashMoveType === "out"
+                  ? "bg-destructive text-white"
+                  : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
+              )}
+            >
+              <ArrowUpRight className="size-4" /> Cash out
+            </button>
+          </div>
+
+          <GroupCard className="space-y-4 p-5">
+            <div>
+              <label className="text-xs font-semibold text-muted-foreground">Amount (₱)</label>
+              <input
+                type="number"
+                min={1}
+                step="any"
+                value={cashMoveAmt}
+                onChange={(e) => setCashMoveAmt(e.target.value)}
+                placeholder="0"
+                className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 font-display text-xl font-bold tabular-nums text-foreground"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-muted-foreground">Reason</label>
+              <input
+                value={cashMoveReason}
+                onChange={(e) => setCashMoveReason(e.target.value)}
+                placeholder="Supplies, petty cash, or deposit"
+                className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground"
+              />
+            </div>
+          </GroupCard>
+
+          <ActionBar>
+            <PrimaryButton
+              inline
+              disabled={busy}
+              onClick={async () => {
+                const amt = Number(cashMoveAmt);
+                if (!Number.isFinite(amt) || amt <= 0) {
+                  toast.error("Enter an amount greater than 0.");
+                  return;
+                }
+                setBusy(true);
+                try {
+                  await addCashTransaction(
+                    cashMoveType === "in" ? "cash_in" : "cash_out",
+                    amt,
+                    cashMoveReason.trim() ||
+                      (cashMoveType === "in" ? "Cash added" : "Cash removed"),
+                  );
+                  toast.success("Cash entry saved!");
+                  setCashMoveAmt("");
+                  setCashMoveReason("");
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not save cash entry.");
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Save cash entry
+            </PrimaryButton>
+          </ActionBar>
+        </div>
+      )}
+    </PageStage>
   );
 }

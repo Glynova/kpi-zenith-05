@@ -55,12 +55,14 @@ export const Route = createFileRoute("/_authenticated/_shell/commerce/sales-chan
       { title: "Sales Channels & Product Mapping | Daraven ERP" },
       {
         name: "description",
-        content: "Manage marketplace stores, match external variants to Daraven SKUs, and set warehouse stock buffers.",
+        content:
+          "Manage marketplace stores, match external variants to Daraven SKUs, and set warehouse stock buffers.",
       },
       { property: "og:title", content: "Sales Channels & Product Mapping | Daraven ERP" },
       {
         property: "og:description",
-        content: "Manage marketplace stores, match external variants to Daraven SKUs, and set warehouse stock buffers.",
+        content:
+          "Manage marketplace stores, match external variants to Daraven SKUs, and set warehouse stock buffers.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -92,7 +94,11 @@ function missingCommerceSchema(error: unknown) {
   const record = error as Record<string, unknown>;
   const code = String(record.code ?? "");
   const message = String(record.message ?? "");
-  return code === "42P01" || code === "PGRST205" || /commerce_(connections|listings|allocations)/i.test(message);
+  return (
+    code === "42P01" ||
+    code === "PGRST205" ||
+    /commerce_(connections|listings|allocations)/i.test(message)
+  );
 }
 
 function statusLabel(status: unknown) {
@@ -129,20 +135,59 @@ function SalesChannelsPage() {
     enabled: !!businessId,
     queryFn: async (): Promise<WorkspaceData> => {
       if (!businessId) throw new Error("Choose a business to view sales channels.");
-      const [connections, listings, allocations, products, variants, warehouses, balances, reservations] =
-        await Promise.all([
-          db.from("commerce_connections").select("id,business_id,provider,external_store_id,display_name,status,created_at").eq("business_id", businessId),
-          db.from("commerce_listings").select("id,business_id,connection_id,external_product_id,external_variant_id,external_sku,product_id,variant_id,status,created_at").eq("business_id", businessId),
-          db.from("commerce_allocations").select("id,business_id,listing_id,warehouse_id,buffer_qty,max_publish_qty,mode").eq("business_id", businessId),
-          db.from("products").select("id,name,sku,stock,status,is_sellable").eq("business_id", businessId),
-          db.from("product_variants").select("id,product_id,name,sku,stock,status").eq("business_id", businessId),
-          db.from("warehouses").select("id,name").eq("business_id", businessId),
-          db.from("inventory_balances").select("product_id,variant_id,warehouse_id,quantity").eq("business_id", businessId),
-          db.from("inventory_reservations").select("product_id,variant_id,warehouse_id,quantity,status").eq("business_id", businessId).eq("status", "active"),
-        ]);
-      const failed = [connections, listings, allocations, products, variants, warehouses, balances, reservations].find(
-        (result) => result.error,
-      );
+      const [
+        connections,
+        listings,
+        allocations,
+        products,
+        variants,
+        warehouses,
+        balances,
+        reservations,
+      ] = await Promise.all([
+        db
+          .from("commerce_connections")
+          .select("id,business_id,provider,external_store_id,display_name,status,created_at")
+          .eq("business_id", businessId),
+        db
+          .from("commerce_listings")
+          .select(
+            "id,business_id,connection_id,external_product_id,external_variant_id,external_sku,product_id,variant_id,status,created_at",
+          )
+          .eq("business_id", businessId),
+        db
+          .from("commerce_allocations")
+          .select("id,business_id,listing_id,warehouse_id,buffer_qty,max_publish_qty,mode")
+          .eq("business_id", businessId),
+        db
+          .from("products")
+          .select("id,name,sku,stock,status,is_sellable")
+          .eq("business_id", businessId),
+        db
+          .from("product_variants")
+          .select("id,product_id,name,sku,stock,status")
+          .eq("business_id", businessId),
+        db.from("warehouses").select("id,name").eq("business_id", businessId),
+        db
+          .from("inventory_balances")
+          .select("product_id,variant_id,warehouse_id,quantity")
+          .eq("business_id", businessId),
+        db
+          .from("inventory_reservations")
+          .select("product_id,variant_id,warehouse_id,quantity,status")
+          .eq("business_id", businessId)
+          .eq("status", "active"),
+      ]);
+      const failed = [
+        connections,
+        listings,
+        allocations,
+        products,
+        variants,
+        warehouses,
+        balances,
+        reservations,
+      ].find((result) => result.error);
       if (failed?.error) throw failed.error;
       return {
         connections: (connections.data ?? []) as Row[],
@@ -159,16 +204,22 @@ function SalesChannelsPage() {
 
   const saveMapping = useMutation({
     mutationFn: async () => {
-      if (!businessId || !mappingListingId || !targetProductId) throw new Error("Choose a Daraven product.");
+      if (!businessId || !mappingListingId || !targetProductId)
+        throw new Error("Choose a Daraven product.");
       const targetVariants = (query.data?.variants ?? []).filter(
-        (variant) => variant.product_id === targetProductId && String(variant.status) !== "archived",
+        (variant) =>
+          variant.product_id === targetProductId && String(variant.status) !== "archived",
       );
       if (!listingTargetIsValid(targetVariants.length > 0, targetVariantId || null)) {
         throw new Error("This product has variants. Choose the exact variant to map.");
       }
       const { error } = await db
         .from("commerce_listings")
-        .update({ product_id: targetProductId, variant_id: targetVariantId || null, status: "mapped" })
+        .update({
+          product_id: targetProductId,
+          variant_id: targetVariantId || null,
+          status: "mapped",
+        })
         .eq("id", mappingListingId)
         .eq("business_id", businessId);
       if (error) throw error;
@@ -178,15 +229,21 @@ function SalesChannelsPage() {
       setMappingOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["commerce-sales-channels", businessId] });
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "Could not save product mapping."),
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : "Could not save product mapping."),
   });
 
   const updateListingStatus = useMutation({
-    mutationFn: async ({ listingId, status }: { listingId: string; status: "paused" | "unmapped" }) => {
+    mutationFn: async ({
+      listingId,
+      status,
+    }: {
+      listingId: string;
+      status: "paused" | "unmapped";
+    }) => {
       if (!businessId) throw new Error("Choose a business first.");
-      const values = status === "unmapped"
-        ? { status, product_id: null, variant_id: null }
-        : { status };
+      const values =
+        status === "unmapped" ? { status, product_id: null, variant_id: null } : { status };
       const { error } = await db
         .from("commerce_listings")
         .update(values)
@@ -198,7 +255,8 @@ function SalesChannelsPage() {
       toast.success("Listing status updated.");
       await queryClient.invalidateQueries({ queryKey: ["commerce-sales-channels", businessId] });
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "Could not update listing."),
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : "Could not update listing."),
   });
 
   const saveAllocation = useMutation({
@@ -208,7 +266,8 @@ function SalesChannelsPage() {
       }
       const buffer = Number(bufferQty);
       const cap = Number(maxPublishQty);
-      if (!Number.isFinite(buffer) || buffer < 0) throw new Error("Stock buffer must be zero or more.");
+      if (!Number.isFinite(buffer) || buffer < 0)
+        throw new Error("Stock buffer must be zero or more.");
       if (maxPublishEnabled && (!Number.isFinite(cap) || cap < 0)) {
         throw new Error("Maximum publish quantity must be zero or more.");
       }
@@ -233,7 +292,8 @@ function SalesChannelsPage() {
       setAllocationOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["commerce-sales-channels", businessId] });
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "Could not save allocation."),
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : "Could not save allocation."),
   });
 
   const data = query.data;
@@ -246,7 +306,8 @@ function SalesChannelsPage() {
     [data?.variants],
   );
   const connectionById = useMemo(
-    () => new Map((data?.connections ?? []).map((connection) => [String(connection.id), connection])),
+    () =>
+      new Map((data?.connections ?? []).map((connection) => [String(connection.id), connection])),
     [data?.connections],
   );
   const warehouseById = useMemo(
@@ -254,7 +315,11 @@ function SalesChannelsPage() {
     [data?.warehouses],
   );
   const activeVariants = useMemo(
-    () => (data?.variants ?? []).filter((variant) => variant.product_id === targetProductId && String(variant.status) !== "archived"),
+    () =>
+      (data?.variants ?? []).filter(
+        (variant) =>
+          variant.product_id === targetProductId && String(variant.status) !== "archived",
+      ),
     [data?.variants, targetProductId],
   );
   const visibleListings = useMemo(() => {
@@ -265,8 +330,21 @@ function SalesChannelsPage() {
       const product = productById.get(String(listing.product_id));
       const variant = variantById.get(String(listing.variant_id));
       const connection = connectionById.get(String(listing.connection_id));
-      return [listing.external_sku, listing.external_variant_id, listing.external_product_id, product?.name, product?.sku, variant?.name, variant?.sku, connection?.display_name, connection?.provider]
-        .some((value) => String(value ?? "").toLowerCase().includes(term));
+      return [
+        listing.external_sku,
+        listing.external_variant_id,
+        listing.external_product_id,
+        product?.name,
+        product?.sku,
+        variant?.name,
+        variant?.sku,
+        connection?.display_name,
+        connection?.provider,
+      ].some((value) =>
+        String(value ?? "")
+          .toLowerCase()
+          .includes(term),
+      );
     });
   }, [data?.listings, filter, search, productById, variantById, connectionById]);
 
@@ -289,9 +367,15 @@ function SalesChannelsPage() {
   }
 
   const schemaMissing = missingCommerceSchema(query.error);
-  const mappedCount = (data?.listings ?? []).filter((listing) => listing.status === "mapped").length;
-  const needsMappingCount = (data?.listings ?? []).filter((listing) => listing.status === "unmapped").length;
-  const connectedCount = (data?.connections ?? []).filter((connection) => connection.status === "active").length;
+  const mappedCount = (data?.listings ?? []).filter(
+    (listing) => listing.status === "mapped",
+  ).length;
+  const needsMappingCount = (data?.listings ?? []).filter(
+    (listing) => listing.status === "unmapped",
+  ).length;
+  const connectedCount = (data?.connections ?? []).filter(
+    (connection) => connection.status === "active",
+  ).length;
 
   return (
     <div className="space-y-6">
@@ -312,18 +396,26 @@ function SalesChannelsPage() {
       />
 
       {schemaMissing && (
-        <div className="flex gap-3 border border-warning/30 bg-warning/10 p-4 text-sm" role="status">
+        <div
+          className="flex gap-3 border border-warning/30 bg-warning/10 p-4 text-sm"
+          role="status"
+        >
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
           <div>
             <p className="font-medium">Commerce setup is awaiting database review</p>
             <p className="mt-1 text-muted-foreground">
-              This workspace is ready, but its store and listing records are not available yet. The four Commerce database files remain review-only and have not been applied. No store connections or stock changes were made.
+              This workspace is ready, but its store and listing records are not available yet. The
+              four Commerce database files remain review-only and have not been applied. No store
+              connections or stock changes were made.
             </p>
           </div>
         </div>
       )}
       {query.error && !schemaMissing && (
-        <div className="flex gap-3 border border-destructive/30 bg-destructive/10 p-4 text-sm" role="alert">
+        <div
+          className="flex gap-3 border border-destructive/30 bg-destructive/10 p-4 text-sm"
+          role="alert"
+        >
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />
           <p>Sales channel data could not be loaded. Check your access and try Refresh again.</p>
         </div>
@@ -351,13 +443,18 @@ function SalesChannelsPage() {
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h2 className="text-lg font-semibold">Marketplace stores</h2>
-              <p className="text-sm text-muted-foreground">Connection authorization is not enabled yet; no credentials are requested or stored here.</p>
+              <p className="text-sm text-muted-foreground">
+                Connection authorization is not enabled yet; no credentials are requested or stored
+                here.
+              </p>
             </div>
             {!isAdmin && <Badge variant="secondary">View only</Badge>}
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             {PROVIDERS.map((provider) => {
-              const stores = (data?.connections ?? []).filter((connection) => connection.provider === provider.id);
+              const stores = (data?.connections ?? []).filter(
+                (connection) => connection.provider === provider.id,
+              );
               return (
                 <Card key={provider.id} className="surface-card">
                   <CardHeader className="flex-row items-start justify-between space-y-0">
@@ -370,19 +467,36 @@ function SalesChannelsPage() {
                         <p className="mt-1 text-xs text-muted-foreground">{provider.detail}</p>
                       </div>
                     </div>
-                    <Badge variant={stores.some((store) => store.status === "active") ? "default" : "secondary"}>
-                      {stores.some((store) => store.status === "active") ? <CheckCircle2 className="mr-1 size-3" /> : <CircleDashed className="mr-1 size-3" />}
-                      {stores.some((store) => store.status === "active") ? "Connected" : "Not connected"}
+                    <Badge
+                      variant={
+                        stores.some((store) => store.status === "active") ? "default" : "secondary"
+                      }
+                    >
+                      {stores.some((store) => store.status === "active") ? (
+                        <CheckCircle2 className="mr-1 size-3" />
+                      ) : (
+                        <CircleDashed className="mr-1 size-3" />
+                      )}
+                      {stores.some((store) => store.status === "active")
+                        ? "Connected"
+                        : "Not connected"}
                     </Badge>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     {stores.length > 0 ? (
                       <div className="space-y-2">
                         {stores.map((store) => (
-                          <div key={String(store.id)} className="flex min-w-0 items-center justify-between gap-3 border-t border-border pt-3 text-sm">
+                          <div
+                            key={String(store.id)}
+                            className="flex min-w-0 items-center justify-between gap-3 border-t border-border pt-3 text-sm"
+                          >
                             <div className="min-w-0">
-                              <p className="truncate font-medium">{String(store.display_name || store.external_store_id)}</p>
-                              <p className="truncate text-xs text-muted-foreground">{String(store.external_store_id)}</p>
+                              <p className="truncate font-medium">
+                                {String(store.display_name || store.external_store_id)}
+                              </p>
+                              <p className="truncate text-xs text-muted-foreground">
+                                {String(store.external_store_id)}
+                              </p>
                             </div>
                             <Badge variant="outline">{statusLabel(store.status)}</Badge>
                           </div>
@@ -391,7 +505,12 @@ function SalesChannelsPage() {
                     ) : (
                       <p className="text-sm text-muted-foreground">No store has been connected.</p>
                     )}
-                    <Button variant="outline" className="w-full" disabled title="Provider authorization is not implemented yet">
+                    <Button
+                      variant="outline"
+                      className="w-full"
+                      disabled
+                      title="Provider authorization is not implemented yet"
+                    >
                       <ArrowUpRight className="size-4" />
                       Authorization setup pending
                     </Button>
@@ -402,7 +521,8 @@ function SalesChannelsPage() {
           </div>
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
             <CheckCircle2 className="size-3.5 shrink-0 text-primary" />
-            Daraven remains the inventory source of truth. This screen does not push quantities or import orders.
+            Daraven remains the inventory source of truth. This screen does not push quantities or
+            import orders.
           </p>
         </TabsContent>
 
@@ -410,12 +530,22 @@ function SalesChannelsPage() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h2 className="text-lg font-semibold">External listings</h2>
-              <p className="text-sm text-muted-foreground">Map each channel variant to one exact Daraven product or sellable variant.</p>
+              <p className="text-sm text-muted-foreground">
+                Map each channel variant to one exact Daraven product or sellable variant.
+              </p>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row">
-              <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search SKU or listing" className="sm:w-56" aria-label="Search external listings" />
+              <Input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search SKU or listing"
+                className="sm:w-56"
+                aria-label="Search external listings"
+              />
               <Select value={filter} onValueChange={setFilter}>
-                <SelectTrigger className="sm:w-40"><SelectValue placeholder="All statuses" /></SelectTrigger>
+                <SelectTrigger className="sm:w-40">
+                  <SelectValue placeholder="All statuses" />
+                </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All statuses</SelectItem>
                   <SelectItem value="unmapped">Needs mapping</SelectItem>
@@ -433,7 +563,8 @@ function SalesChannelsPage() {
                 <Package className="mx-auto size-8 text-muted-foreground" />
                 <p className="mt-3 font-medium">No external listings to map</p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Listings appear here after a marketplace catalog sync is available. Nothing is imported or invented by this screen.
+                  Listings appear here after a marketplace catalog sync is available. Nothing is
+                  imported or invented by this screen.
                 </p>
               </div>
             ) : (
@@ -454,24 +585,87 @@ function SalesChannelsPage() {
                     return (
                       <TableRow key={String(listing.id)}>
                         <TableCell className="min-w-52">
-                          <p className="font-medium">{String(listing.external_sku || listing.external_variant_id)}</p>
-                          <p className="mt-1 text-xs text-muted-foreground">{String(connection?.display_name || connection?.provider || "Channel")} · {String(listing.external_product_id)}</p>
+                          <p className="font-medium">
+                            {String(listing.external_sku || listing.external_variant_id)}
+                          </p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {String(connection?.display_name || connection?.provider || "Channel")}{" "}
+                            · {String(listing.external_product_id)}
+                          </p>
                         </TableCell>
                         <TableCell className="min-w-48">
                           {product ? (
                             <>
                               <p className="font-medium">{String(product.name)}</p>
-                              <p className="mt-1 text-xs text-muted-foreground">{variant ? `${String(variant.name)} · ${String(variant.sku || "No SKU")}` : String(product.sku || "No SKU")}</p>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                {variant
+                                  ? `${String(variant.name)} · ${String(variant.sku || "No SKU")}`
+                                  : String(product.sku || "No SKU")}
+                              </p>
                             </>
-                          ) : <span className="text-muted-foreground">Not mapped</span>}
+                          ) : (
+                            <span className="text-muted-foreground">Not mapped</span>
+                          )}
                         </TableCell>
-                        <TableCell><Badge variant={listing.status === "mapped" ? "default" : "secondary"}>{statusLabel(listing.status)}</Badge></TableCell>
+                        <TableCell>
+                          <Badge variant={listing.status === "mapped" ? "default" : "secondary"}>
+                            {statusLabel(listing.status)}
+                          </Badge>
+                        </TableCell>
                         <TableCell>
                           <div className="flex justify-end gap-2">
-                            {isAdmin && <Button size="sm" variant="outline" onClick={() => openMapping(listing)} disabled={!data || !isAdmin}><Settings2 className="size-4" />Map SKU</Button>}
-                            {isAdmin && listing.status === "mapped" && <Button size="icon" variant="ghost" onClick={() => updateListingStatus.mutate({ listingId: String(listing.id), status: "paused" })} aria-label="Pause mapping" title="Pause mapping"><CircleDashed className="size-4" /></Button>}
-                            {isAdmin && listing.status === "paused" && <Button size="sm" variant="outline" onClick={() => openMapping(listing)}>Edit mapping</Button>}
-                            {isAdmin && listing.status !== "unmapped" && <Button size="icon" variant="ghost" onClick={() => updateListingStatus.mutate({ listingId: String(listing.id), status: "unmapped" })} aria-label="Remove product mapping" title="Remove product mapping"><Unlink className="size-4" /></Button>}
+                            {isAdmin && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openMapping(listing)}
+                                disabled={!data || !isAdmin}
+                              >
+                                <Settings2 className="size-4" />
+                                Map SKU
+                              </Button>
+                            )}
+                            {isAdmin && listing.status === "mapped" && (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                onClick={() =>
+                                  updateListingStatus.mutate({
+                                    listingId: String(listing.id),
+                                    status: "paused",
+                                  })
+                                }
+                                aria-label="Pause mapping"
+                                title="Pause mapping"
+                              >
+                                <CircleDashed className="size-4" />
+                              </Button>
+                            )}
+                            {isAdmin && listing.status === "paused" && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openMapping(listing)}
+                              >
+                                Edit mapping
+                              </Button>
+                            )}
+                            {isAdmin && listing.status !== "unmapped" && (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                onClick={() =>
+                                  updateListingStatus.mutate({
+                                    listingId: String(listing.id),
+                                    status: "unmapped",
+                                  })
+                                }
+                                aria-label="Remove product mapping"
+                                title="Remove product mapping"
+                              >
+                                <Unlink className="size-4" />
+                              </Button>
+                            )}
                           </div>
                         </TableCell>
                       </TableRow>
@@ -481,27 +675,42 @@ function SalesChannelsPage() {
               </Table>
             )}
           </div>
-          {!isAdmin && <p className="text-xs text-muted-foreground">Only business owners and administrators can change product mappings.</p>}
+          {!isAdmin && (
+            <p className="text-xs text-muted-foreground">
+              Only business owners and administrators can change product mappings.
+            </p>
+          )}
         </TabsContent>
 
         <TabsContent value="allocations" className="space-y-4">
           <div>
             <h2 className="text-lg font-semibold">Warehouse stock allocation</h2>
-            <p className="text-sm text-muted-foreground">Set a safety buffer and optional channel cap for mapped listings. These are previews only; no marketplace stock is updated.</p>
+            <p className="text-sm text-muted-foreground">
+              Set a safety buffer and optional channel cap for mapped listings. These are previews
+              only; no marketplace stock is updated.
+            </p>
           </div>
           <div className="surface-card overflow-hidden">
             {(() => {
-              const mapped = (data?.listings ?? []).filter((listing) => listing.status === "mapped" && listing.product_id);
+              const mapped = (data?.listings ?? []).filter(
+                (listing) => listing.status === "mapped" && listing.product_id,
+              );
               const rows = mapped.flatMap<{ listing: Row; allocation: Row | null }>((listing) => {
-                const allocations = (data?.allocations ?? []).filter((allocation) => allocation.listing_id === listing.id);
-                return allocations.length ? allocations.map((allocation) => ({ listing, allocation })) : [{ listing, allocation: null }];
+                const allocations = (data?.allocations ?? []).filter(
+                  (allocation) => allocation.listing_id === listing.id,
+                );
+                return allocations.length
+                  ? allocations.map((allocation) => ({ listing, allocation }))
+                  : [{ listing, allocation: null }];
               });
               if (!rows.length) {
                 return (
                   <div className="p-8 text-center">
                     <Package className="mx-auto size-8 text-muted-foreground" />
                     <p className="mt-3 font-medium">Map a listing before setting a warehouse</p>
-                    <p className="mt-1 text-sm text-muted-foreground">Only mapped product variants can receive stock allocations.</p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Only mapped product variants can receive stock allocations.
+                    </p>
                   </div>
                 );
               }
@@ -522,25 +731,79 @@ function SalesChannelsPage() {
                       const product = productById.get(String(listing.product_id));
                       const variant = variantById.get(String(listing.variant_id));
                       const warehouseId = String(allocation?.warehouse_id ?? "");
-                      const balances = (data?.balances ?? []).filter((balance) =>
-                        balance.product_id === listing.product_id && balance.variant_id === (listing.variant_id ?? null) && balance.warehouse_id === warehouseId,
+                      const balances = (data?.balances ?? []).filter(
+                        (balance) =>
+                          balance.product_id === listing.product_id &&
+                          balance.variant_id === (listing.variant_id ?? null) &&
+                          balance.warehouse_id === warehouseId,
                       );
-                      const onHand = balances.reduce((sum, balance) => sum + Number(balance.quantity ?? 0), 0);
-                      const reserved = (data?.reservations ?? []).filter((reservation) =>
-                        reservation.product_id === listing.product_id && reservation.variant_id === (listing.variant_id ?? null) && reservation.warehouse_id === warehouseId,
-                      ).reduce((sum, reservation) => sum + Number(reservation.quantity ?? 0), 0);
+                      const onHand = balances.reduce(
+                        (sum, balance) => sum + Number(balance.quantity ?? 0),
+                        0,
+                      );
+                      const reserved = (data?.reservations ?? [])
+                        .filter(
+                          (reservation) =>
+                            reservation.product_id === listing.product_id &&
+                            reservation.variant_id === (listing.variant_id ?? null) &&
+                            reservation.warehouse_id === warehouseId,
+                        )
+                        .reduce((sum, reservation) => sum + Number(reservation.quantity ?? 0), 0);
                       const preview = allocation
-                        ? publishableQty(onHand, reserved, Number(allocation.buffer_qty ?? 0), allocation.max_publish_qty == null ? null : Number(allocation.max_publish_qty))
+                        ? publishableQty(
+                            onHand,
+                            reserved,
+                            Number(allocation.buffer_qty ?? 0),
+                            allocation.max_publish_qty == null
+                              ? null
+                              : Number(allocation.max_publish_qty),
+                          )
                         : null;
                       return (
                         <TableRow key={`${String(listing.id)}-${String(allocation?.id ?? "none")}`}>
-                          <TableCell><span className="font-medium">{String(listing.external_sku || listing.external_variant_id)}</span></TableCell>
-                          <TableCell>{product ? `${String(product.name)}${variant ? ` · ${String(variant.name)}` : ""}` : "—"}</TableCell>
-                          <TableCell>{allocation ? String(warehouseById.get(String(allocation.warehouse_id))?.name ?? "Unknown warehouse") : <span className="text-muted-foreground">Not set</span>}</TableCell>
-                          <TableCell>{allocation ? `${String(allocation.buffer_qty)} buffer${allocation.max_publish_qty == null ? " · no cap" : ` · cap ${String(allocation.max_publish_qty)}`}` : "—"}</TableCell>
-                          <TableCell>{preview == null ? "—" : <span className="tabular-nums">{preview}</span>}</TableCell>
+                          <TableCell>
+                            <span className="font-medium">
+                              {String(listing.external_sku || listing.external_variant_id)}
+                            </span>
+                          </TableCell>
+                          <TableCell>
+                            {product
+                              ? `${String(product.name)}${variant ? ` · ${String(variant.name)}` : ""}`
+                              : "—"}
+                          </TableCell>
+                          <TableCell>
+                            {allocation ? (
+                              String(
+                                warehouseById.get(String(allocation.warehouse_id))?.name ??
+                                  "Unknown warehouse",
+                              )
+                            ) : (
+                              <span className="text-muted-foreground">Not set</span>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            {allocation
+                              ? `${String(allocation.buffer_qty)} buffer${allocation.max_publish_qty == null ? " · no cap" : ` · cap ${String(allocation.max_publish_qty)}`}`
+                              : "—"}
+                          </TableCell>
+                          <TableCell>
+                            {preview == null ? (
+                              "—"
+                            ) : (
+                              <span className="tabular-nums">{preview}</span>
+                            )}
+                          </TableCell>
                           <TableCell className="text-right">
-                            {isAdmin && <Button size="sm" variant="outline" onClick={() => openAllocation(listing, allocation ?? undefined)}><Settings2 className="size-4" />{allocation ? "Edit" : "Set allocation"}</Button>}
+                            {isAdmin && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openAllocation(listing, allocation ?? undefined)}
+                              >
+                                <Settings2 className="size-4" />
+                                {allocation ? "Edit" : "Set allocation"}
+                              </Button>
+                            )}
                           </TableCell>
                         </TableRow>
                       );
@@ -550,7 +813,11 @@ function SalesChannelsPage() {
               );
             })()}
           </div>
-          {!isAdmin && <p className="text-xs text-muted-foreground">Only business owners and administrators can change stock allocations.</p>}
+          {!isAdmin && (
+            <p className="text-xs text-muted-foreground">
+              Only business owners and administrators can change stock allocations.
+            </p>
+          )}
         </TabsContent>
       </Tabs>
 
@@ -558,17 +825,34 @@ function SalesChannelsPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Map channel listing</DialogTitle>
-            <DialogDescription>Choose the exact Daraven item identity represented by this external variant.</DialogDescription>
+            <DialogDescription>
+              Choose the exact Daraven item identity represented by this external variant.
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="mapping-product">Daraven product</Label>
-              <Select value={targetProductId} onValueChange={(value) => { setTargetProductId(value); setTargetVariantId(""); }}>
-                <SelectTrigger id="mapping-product"><SelectValue placeholder="Select a product" /></SelectTrigger>
+              <Select
+                value={targetProductId}
+                onValueChange={(value) => {
+                  setTargetProductId(value);
+                  setTargetVariantId("");
+                }}
+              >
+                <SelectTrigger id="mapping-product">
+                  <SelectValue placeholder="Select a product" />
+                </SelectTrigger>
                 <SelectContent>
-                  {(data?.products ?? []).filter((product) => product.status === "active" && product.is_sellable !== false).map((product) => (
-                    <SelectItem key={String(product.id)} value={String(product.id)}>{String(product.name)}{product.sku ? ` · ${String(product.sku)}` : ""}</SelectItem>
-                  ))}
+                  {(data?.products ?? [])
+                    .filter(
+                      (product) => product.status === "active" && product.is_sellable !== false,
+                    )
+                    .map((product) => (
+                      <SelectItem key={String(product.id)} value={String(product.id)}>
+                        {String(product.name)}
+                        {product.sku ? ` · ${String(product.sku)}` : ""}
+                      </SelectItem>
+                    ))}
                 </SelectContent>
               </Select>
             </div>
@@ -576,20 +860,36 @@ function SalesChannelsPage() {
               <div className="space-y-2">
                 <Label htmlFor="mapping-variant">Sellable variant</Label>
                 <Select value={targetVariantId} onValueChange={setTargetVariantId}>
-                  <SelectTrigger id="mapping-variant"><SelectValue placeholder="Select exact variant" /></SelectTrigger>
+                  <SelectTrigger id="mapping-variant">
+                    <SelectValue placeholder="Select exact variant" />
+                  </SelectTrigger>
                   <SelectContent>
                     {activeVariants.map((variant) => (
-                      <SelectItem key={String(variant.id)} value={String(variant.id)}>{String(variant.name)}{variant.sku ? ` · ${String(variant.sku)}` : ""}</SelectItem>
+                      <SelectItem key={String(variant.id)} value={String(variant.id)}>
+                        {String(variant.name)}
+                        {variant.sku ? ` · ${String(variant.sku)}` : ""}
+                      </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground">Variant products cannot be mapped to the parent stock total.</p>
+                <p className="text-xs text-muted-foreground">
+                  Variant products cannot be mapped to the parent stock total.
+                </p>
               </div>
             )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setMappingOpen(false)}>Cancel</Button>
-            <Button onClick={() => saveMapping.mutate()} disabled={!targetProductId || (activeVariants.length > 0 && !targetVariantId) || saveMapping.isPending}>
+            <Button variant="outline" onClick={() => setMappingOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => saveMapping.mutate()}
+              disabled={
+                !targetProductId ||
+                (activeVariants.length > 0 && !targetVariantId) ||
+                saveMapping.isPending
+              }
+            >
               {saveMapping.isPending ? "Saving…" : "Save mapping"}
             </Button>
           </DialogFooter>
@@ -599,39 +899,73 @@ function SalesChannelsPage() {
       <Dialog open={allocationOpen} onOpenChange={setAllocationOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{allocationId ? "Edit stock allocation" : "Set stock allocation"}</DialogTitle>
-            <DialogDescription>Allocation rules affect only this channel listing and warehouse. They do not move or reserve stock.</DialogDescription>
+            <DialogTitle>
+              {allocationId ? "Edit stock allocation" : "Set stock allocation"}
+            </DialogTitle>
+            <DialogDescription>
+              Allocation rules affect only this channel listing and warehouse. They do not move or
+              reserve stock.
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="allocation-listing">Mapped listing</Label>
-              <Select value={allocationListingId} onValueChange={setAllocationListingId} disabled={!!allocationId}>
-                <SelectTrigger id="allocation-listing"><SelectValue placeholder="Choose a listing" /></SelectTrigger>
+              <Select
+                value={allocationListingId}
+                onValueChange={setAllocationListingId}
+                disabled={!!allocationId}
+              >
+                <SelectTrigger id="allocation-listing">
+                  <SelectValue placeholder="Choose a listing" />
+                </SelectTrigger>
                 <SelectContent>
-                  {(data?.listings ?? []).filter((listing) => listing.status === "mapped").map((listing) => (
-                    <SelectItem key={String(listing.id)} value={String(listing.id)}>{String(listing.external_sku || listing.external_variant_id)}</SelectItem>
-                  ))}
+                  {(data?.listings ?? [])
+                    .filter((listing) => listing.status === "mapped")
+                    .map((listing) => (
+                      <SelectItem key={String(listing.id)} value={String(listing.id)}>
+                        {String(listing.external_sku || listing.external_variant_id)}
+                      </SelectItem>
+                    ))}
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-2">
               <Label htmlFor="allocation-warehouse">Warehouse</Label>
-              <Select value={allocationWarehouseId} onValueChange={setAllocationWarehouseId} disabled={!!allocationId}>
-                <SelectTrigger id="allocation-warehouse"><SelectValue placeholder="Choose a warehouse" /></SelectTrigger>
+              <Select
+                value={allocationWarehouseId}
+                onValueChange={setAllocationWarehouseId}
+                disabled={!!allocationId}
+              >
+                <SelectTrigger id="allocation-warehouse">
+                  <SelectValue placeholder="Choose a warehouse" />
+                </SelectTrigger>
                 <SelectContent>
-                  {(data?.warehouses ?? []).map((warehouse) => <SelectItem key={String(warehouse.id)} value={String(warehouse.id)}>{String(warehouse.name)}</SelectItem>)}
+                  {(data?.warehouses ?? []).map((warehouse) => (
+                    <SelectItem key={String(warehouse.id)} value={String(warehouse.id)}>
+                      {String(warehouse.name)}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="allocation-buffer">Safety buffer</Label>
-                <Input id="allocation-buffer" type="number" min="0" step="1" value={bufferQty} onChange={(event) => setBufferQty(event.target.value)} />
+                <Input
+                  id="allocation-buffer"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={bufferQty}
+                  onChange={(event) => setBufferQty(event.target.value)}
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="allocation-mode">Allocation mode</Label>
                 <Select value={allocationMode} onValueChange={setAllocationMode}>
-                  <SelectTrigger id="allocation-mode"><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="allocation-mode">
+                    <SelectValue />
+                  </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="share">Share available stock</SelectItem>
                     <SelectItem value="fixed">Fixed channel cap</SelectItem>
@@ -640,19 +974,41 @@ function SalesChannelsPage() {
               </div>
             </div>
             <label className="flex items-center gap-3 text-sm">
-              <input type="checkbox" checked={maxPublishEnabled} onChange={(event) => setMaxPublishEnabled(event.target.checked)} className="size-4 accent-primary" />
+              <input
+                type="checkbox"
+                checked={maxPublishEnabled}
+                onChange={(event) => setMaxPublishEnabled(event.target.checked)}
+                className="size-4 accent-primary"
+              />
               Limit quantity available to this channel
             </label>
             {maxPublishEnabled && (
               <div className="space-y-2">
                 <Label htmlFor="allocation-cap">Maximum publish quantity</Label>
-                <Input id="allocation-cap" type="number" min="0" step="1" value={maxPublishQty} onChange={(event) => setMaxPublishQty(event.target.value)} />
+                <Input
+                  id="allocation-cap"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={maxPublishQty}
+                  onChange={(event) => setMaxPublishQty(event.target.value)}
+                />
               </div>
             )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setAllocationOpen(false)}>Cancel</Button>
-            <Button onClick={() => saveAllocation.mutate()} disabled={!allocationListingId || !allocationWarehouseId || saveAllocation.isPending || (allocationMode === "fixed" && !maxPublishEnabled)}>
+            <Button variant="outline" onClick={() => setAllocationOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => saveAllocation.mutate()}
+              disabled={
+                !allocationListingId ||
+                !allocationWarehouseId ||
+                saveAllocation.isPending ||
+                (allocationMode === "fixed" && !maxPublishEnabled)
+              }
+            >
               {saveAllocation.isPending ? "Saving…" : "Save allocation"}
             </Button>
           </DialogFooter>
@@ -662,11 +1018,21 @@ function SalesChannelsPage() {
   );
 }
 
-function Metric({ label, value, icon: Icon }: { label: string; value: string; icon: typeof Store }) {
+function Metric({
+  label,
+  value,
+  icon: Icon,
+}: {
+  label: string;
+  value: string;
+  icon: typeof Store;
+}) {
   return (
     <Card className="surface-card">
       <CardContent className="flex items-center gap-3 p-4">
-        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><Icon className="size-5" /></span>
+        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+          <Icon className="size-5" />
+        </span>
         <div className="min-w-0">
           <p className="text-xs text-muted-foreground">{label}</p>
           <p className="mt-1 text-xl font-semibold tabular-nums">{value}</p>

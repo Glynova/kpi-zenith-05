@@ -8,7 +8,13 @@ import { StatCard } from "@/components/stat-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { db } from "@/lib/db";
 import { formatCurrency, formatDate, formatNumber } from "@/lib/format";
 import { useBusiness } from "@/lib/business-context";
@@ -56,9 +62,15 @@ export const Route = createFileRoute("/_authenticated/_shell/commerce/supplier-h
   head: () => ({
     meta: [
       { title: "Supplier Hub | Daraven ERP" },
-      { name: "description", content: "Review supplier catalog links and prepare purchasing in Daraven ERP." },
+      {
+        name: "description",
+        content: "Review supplier catalog links and prepare purchasing in Daraven ERP.",
+      },
       { property: "og:title", content: "Supplier Hub | Daraven ERP" },
-      { property: "og:description", content: "Review supplier catalog links and prepare purchasing in Daraven ERP." },
+      {
+        property: "og:description",
+        content: "Review supplier catalog links and prepare purchasing in Daraven ERP.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -121,7 +133,8 @@ function SupplierHubPage() {
   const entries = catalogQuery.data?.entries ?? [];
   const preferredCount = entries.filter(({ offer }) => offer.is_preferred).length;
   const supplierOptions = useMemo(
-    () => suppliers.filter((supplier) => entries.some((entry) => entry.supplier?.id === supplier.id)),
+    () =>
+      suppliers.filter((supplier) => entries.some((entry) => entry.supplier?.id === supplier.id)),
     [entries, suppliers],
   );
   const visibleEntries = useMemo(() => {
@@ -212,7 +225,9 @@ function SupplierHubPage() {
         )}
 
         {catalogQuery.isPending ? (
-          <div className="surface-card p-6 text-sm text-muted-foreground">Loading supplier catalog…</div>
+          <div className="surface-card p-6 text-sm text-muted-foreground">
+            Loading supplier catalog…
+          </div>
         ) : visibleEntries.length ? (
           <div className="grid gap-3">
             {visibleEntries.map(({ offer, supplier, product }) => {
@@ -242,13 +257,15 @@ function SupplierHubPage() {
                       <div>
                         <p className="text-xs text-muted-foreground">Supplier cost</p>
                         <p className="mt-1 font-medium tabular-nums">
-                          {formatCurrency(offer.unit_cost, offerCurrency)} / {offer.purchase_unit || itemUnit}
+                          {formatCurrency(offer.unit_cost, offerCurrency)} /{" "}
+                          {offer.purchase_unit || itemUnit}
                         </p>
                       </div>
                       <div>
                         <p className="text-xs text-muted-foreground">Lead time · minimum</p>
                         <p className="mt-1 font-medium">
-                          {formatNumber(offer.lead_time_days)} days · {formatNumber(offer.min_order_quantity)}
+                          {formatNumber(offer.lead_time_days)} days ·{" "}
+                          {formatNumber(offer.min_order_quantity)}
                         </p>
                       </div>
                       <div>
@@ -275,16 +292,25 @@ function SupplierHubPage() {
                       )}
                     </div>
                   </div>
-                  {offer.notes && <p className="mt-3 border-t border-border pt-3 text-sm text-muted-foreground">{offer.notes}</p>}
+                  {offer.notes && (
+                    <p className="mt-3 border-t border-border pt-3 text-sm text-muted-foreground">
+                      {offer.notes}
+                    </p>
+                  )}
                   {product?.status !== "active" && product && (
-                    <p className="mt-2 text-xs text-warning">This linked item is not currently active.</p>
+                    <p className="mt-2 text-xs text-warning">
+                      This linked item is not currently active.
+                    </p>
                   )}
                 </article>
               );
             })}
           </div>
         ) : catalogQuery.isError ? null : entries.length ? (
-          <EmptyState title="No matching supplier items" description="Try another search or supplier filter." />
+          <EmptyState
+            title="No matching supplier items"
+            description="Try another search or supplier filter."
+          />
         ) : (
           <EmptyState
             title="No supplier catalog links yet"
@@ -311,7 +337,8 @@ function SupplierHubPage() {
                 <Badge variant="outline">Not connected</Badge>
               </div>
               <p className="mt-1 text-sm text-muted-foreground">
-                API access and sandbox confirmation are still required. No account, order, or API request is configured here.
+                API access and sandbox confirmation are still required. No account, order, or API
+                request is configured here.
               </p>
             </div>
           </div>
@@ -323,7 +350,8 @@ function SupplierHubPage() {
                 <Badge variant="outline">Access unverified</Badge>
               </div>
               <p className="mt-1 text-sm text-muted-foreground">
-                Integration remains blocked until current seller API access and permitted use are confirmed.
+                Integration remains blocked until current seller API access and permitted use are
+                confirmed.
               </p>
             </div>
           </div>

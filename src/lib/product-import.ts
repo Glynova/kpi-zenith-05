@@ -200,9 +200,7 @@ export async function importProducts(businessId: string, rows: string[][]): Prom
         ? await ensure("categories", rec.category, "Category")
         : null;
       const supplier_id = rec.supplier ? await ensure("suppliers", rec.supplier, "Supplier") : null;
-      const warehouse_id = rec.warehouse
-        ? await ensure("warehouses", rec.warehouse, "Location")
-        : defaultWh;
+      const warehouse_id = defaultWh;
       const cost = nums.cost_price ?? 0;
       const { data: product, error } = await db
         .from("products")
