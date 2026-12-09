@@ -429,6 +429,7 @@ export function TaxSettingsPanel() {
     try {
       await saveBusinessTaxProfile(profile, workspace.profile, state.userEmail);
       await qc.invalidateQueries({ queryKey: ["tax-workspace", businessId] });
+      setDraft(null);
       refreshShop();
       toast.success("Tax configuration saved forward-effectively.");
     } catch (err) {

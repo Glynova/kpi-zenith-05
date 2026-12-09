@@ -12,7 +12,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { db, callRpc, type Row } from "@/lib/db";
-import { readConfiguredEnv } from "@/lib/env";
+import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import { createAndCompletePosSale } from "@/lib/sales";
 import { enqueueOfflineSale, listOfflineSales, syncOfflineSalesQueue } from "@/lib/pos-queue";
 import { fetchAddonGroups, fetchAddonLinks } from "@/lib/addons";
@@ -33,14 +33,29 @@ import {
   broadcastBusinessSwitch,
   evictTenantCaches,
 } from "@/lib/tenant-isolation";
-import { getCountryPack } from "@/lib/tax/packs";
+import { getCurrencySymbol, resolvePackCountryCode } from "@/lib/locale-catalog";
+import {
+  createDefaultBusinessTaxProfile,
+  createDefaultOtherSettings,
+  getCountryPack,
+} from "@/lib/tax/packs";
+import type { CountryCode, TaxStatus } from "@/lib/tax/types";
 import { getTaxProviderForCountry } from "@/lib/tax/provider";
 import { formatRunningInvoiceNumber, parseInvoiceNumberParts } from "@/lib/tax/reporting";
+import {
+  completeLocalPreviewOnboardingSetup,
+  loadLocalPreviewShop,
+  loadLocalTaxWorkspace,
+  PREVIEW_AUTH_USER,
+  updateLocalPreviewShop,
+} from "@/lib/tax/local-fallback";
 import {
   bumpNextSalesSequence,
   loadBusinessTaxWorkspace,
   persistPostedTaxArtifacts,
   recordDocumentVoidLog,
+  saveBusinessTaxProfile,
+  TAX_TABLES,
 } from "@/lib/tax/service";
 
 export type ShopLanguage = "en" | "tl" | "ceb";
@@ -330,6 +345,9 @@ export type ShopState = {
   userPhone: string;
   shopName: string;
   businessType: BusinessTypeOption;
+  country: string;
+  timezone: string;
+  taxStatus: TaxStatus | "";
   city: string;
   address: string;
   tin: string;
@@ -392,38 +410,11 @@ export type ShopState = {
 };
 
 export function isSupabaseConfigured(): boolean {
-  const url =
-    readConfiguredEnv(import.meta.env.VITE_SUPABASE_URL) ||
-    readConfiguredEnv(typeof process !== "undefined" ? process.env.SUPABASE_URL : undefined);
-  const key =
-    readConfiguredEnv(import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY) ||
-    readConfiguredEnv(
-      typeof process !== "undefined" ? process.env.SUPABASE_PUBLISHABLE_KEY : undefined,
-    );
-  return Boolean(url && key);
+  return hasConfiguredSupabaseEnv();
 }
 
-const CURRENCY_SYMBOL: Record<string, string> = {
-  PHP: "₱",
-  USD: "$",
-  EUR: "€",
-  GBP: "£",
-  SGD: "S$",
-  AUD: "A$",
-  CAD: "C$",
-  JPY: "¥",
-  MYR: "RM",
-  THB: "฿",
-  IDR: "Rp",
-  VND: "₫",
-  INR: "₹",
-  AED: "AED ",
-  SAR: "SAR ",
-};
-
 function currencySymbol(code?: string | null): string {
-  const clean = String(code ?? "PHP").toUpperCase();
-  return CURRENCY_SYMBOL[clean] ?? "₱";
+  return getCurrencySymbol(code);
 }
 
 function mapBusinessTypeToLabel(type?: string | null): BusinessTypeOption {
@@ -521,6 +512,9 @@ export const EMPTY_STATE: ShopState = {
   userPhone: "",
   shopName: "",
   businessType: "Store or shop",
+  country: "",
+  timezone: "",
+  taxStatus: "",
   city: "",
   address: "",
   tin: "",
@@ -531,8 +525,8 @@ export const EMPTY_STATE: ShopState = {
   receiptSettings: DEFAULT_RECEIPT_SETTINGS,
   showVatOnReceipt: true,
   autoPrintReceipt: false,
-  currency: "₱",
-  currencyCode: "PHP",
+  currency: "",
+  currencyCode: "",
   language: "en",
   onboardingCompleted: false,
   tourCompleted: false,
@@ -794,7 +788,12 @@ type ShopStoreCtx = {
   completeOnboardingSetup: (input: {
     businessType: BusinessTypeOption;
     shopName: string;
-    vatRegistered: boolean;
+    country: string;
+    countryName: string;
+    packCountryCode: CountryCode;
+    taxStatus: TaxStatus;
+    currencyCode: string;
+    timezone: string;
     city: string;
     multiShop: boolean;
     createNew?: boolean;
@@ -868,6 +867,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (!hasConfiguredSupabaseEnv()) {
+      const previewShop = loadLocalPreviewShop();
+      setAuthUser({ ...PREVIEW_AUTH_USER });
+      setSelectedBusinessId(previewShop.businessId);
+      setAuthChecked(true);
+      return;
+    }
     let active = true;
     supabase.auth
       .getUser()
@@ -912,6 +918,75 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     queryKey: ["shop-workspace", authUser?.id, selectedBusinessId, selectedWarehouseId],
     enabled: authChecked && !!authUser?.id,
     queryFn: async (): Promise<ShopState> => {
+      if (!hasConfiguredSupabaseEnv()) {
+        const shop = loadLocalPreviewShop();
+        const taxWs = loadLocalTaxWorkspace(shop.businessId);
+        const pack = getCountryPack(taxWs.profile.countryCode);
+        const code = shop.currencyCode || pack.currencyCode || "USD";
+        const tz = shop.timezone || pack.timezone || "UTC";
+        const countryIso =
+          shop.countryIso ?? (taxWs.profile.countryCode === "XX" ? "" : taxWs.profile.countryCode);
+        return {
+          ...EMPTY_STATE,
+          signedIn: true,
+          userId: PREVIEW_AUTH_USER.id,
+          businessId: shop.businessId,
+          businessRole: "owner",
+          businesses: [
+            {
+              id: shop.businessId,
+              name: taxWs.profile.legalEntityName || shop.shopName,
+              role: "owner",
+              logoUrl: null,
+              currencyCode: code,
+              currency: currencySymbol(code),
+              businessType: (shop.businessType as BusinessTypeOption) || "Store or shop",
+            },
+          ],
+          activeWarehouseId: "preview-wh-1",
+          userName: PREVIEW_AUTH_USER.name,
+          userEmail: PREVIEW_AUTH_USER.email,
+          userPhone: shop.userPhone,
+          shopName: taxWs.profile.legalEntityName || shop.shopName,
+          businessType: (shop.businessType as BusinessTypeOption) || "Store or shop",
+          country: countryIso,
+          timezone: tz,
+          taxStatus: taxWs.profile.taxStatus,
+          city: shop.city ?? "",
+          address: taxWs.profile.registeredAddress || shop.address,
+          tin: taxWs.profile.countryCode === "PH" ? taxWs.profile.tin : "",
+          vatRegistered:
+            taxWs.profile.countryCode === "PH" && taxWs.profile.taxStatus === "vat_registered",
+          currency: currencySymbol(code),
+          currencyCode: code,
+          onboardingCompleted: true,
+          tourCompleted: true,
+          planSlug: "business",
+          accountantEmail: shop.accountantEmail,
+          categories: [
+            { id: "preview-cat-1", name: "Coffee", color: "blue", count: 1 },
+            { id: "preview-cat-2", name: "Cafe", color: "amber", count: 1 },
+            { id: "preview-cat-3", name: "Bakery", color: "green", count: 1 },
+          ],
+          items: shop.items,
+          customers: shop.customers,
+          suppliers: shop.suppliers,
+          sales: shop.sales,
+          branches: [
+            {
+              id: "preview-wh-1",
+              name: "Main Store",
+              address: taxWs.profile.registeredAddress || shop.address,
+              salesToday: shop.sales
+                .filter((s) => s.status !== "Refunded")
+                .reduce((sum, s) => sum + s.total, 0),
+              isCurrent: true,
+            },
+          ],
+          cart: localCart,
+          activeDiscount: localDiscount,
+        };
+      }
       const uid = authUser!.id;
       const [{ data: profile }, { data: memberships }] = await Promise.all([
         db.from("profiles").select("*").eq("id", uid).maybeSingle(),
@@ -969,6 +1044,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
       const [
         complianceRes,
+        taxProfileRes,
         settingsRes,
         onboardingRes,
         subRes,
@@ -1007,6 +1083,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         offlineQueue,
       ] = await Promise.all([
         db.from("business_compliance").select("*").eq("business_id", businessId).maybeSingle(),
+        Promise.resolve(
+          db
+            .from(TAX_TABLES.businessTaxProfiles)
+            .select("country_code, tax_status")
+            .eq("business_id", businessId)
+            .maybeSingle(),
+        ).catch(() => ({ data: null })),
         db.from("business_settings").select("*").eq("business_id", businessId).maybeSingle(),
         db.from("business_onboarding").select("*").eq("business_id", businessId).maybeSingle(),
         db.from("subscriptions").select("*").eq("business_id", businessId).maybeSingle(),
@@ -1129,6 +1212,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       ]);
 
       const compliance = (complianceRes.data ?? null) as Row | null;
+      const taxProfileRow = (taxProfileRes?.data ?? null) as Row | null;
       const settings = (settingsRes.data ?? null) as Row | null;
       const onboarding = (onboardingRes.data ?? null) as Row | null;
       const extra = (settings?.extra as Record<string, any>) ?? {};
@@ -1777,6 +1861,35 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const businessLogoUrl = extractBucketObjectPath(rawLogo) ?? (rawLogo || null);
       const businessRole = (activeMember?.role as AppRole) ?? null;
 
+      const resolvedCountry = String(
+        business?.country ?? taxProfileRow?.country_code ?? compliance?.jurisdiction ?? "",
+      );
+      const resolvedPackCode = resolvedCountry
+        ? resolvePackCountryCode(resolvedCountry)
+        : resolvePackCountryCode(String(compliance?.jurisdiction ?? "PH"));
+      const resolvedPack = getCountryPack(resolvedPackCode);
+      const resolvedCurrencyCode = String(
+        business?.currency ?? compliance?.base_currency ?? resolvedPack.currencyCode,
+      );
+      const resolvedTimezone = String(
+        business?.timezone ?? compliance?.timezone ?? resolvedPack.timezone,
+      );
+      const resolvedTaxStatus: TaxStatus | "" =
+        (taxProfileRow?.tax_status as TaxStatus | undefined) ??
+        (compliance
+          ? compliance.vat_registration_type === "vat_exempt"
+            ? "exempt"
+            : compliance.is_vat_registered || compliance.vat_registration_type === "vat"
+              ? resolvedPack.defaultTaxStatus
+              : resolvedPackCode === "PH"
+                ? "non_vat"
+                : resolvedPackCode === "SG"
+                  ? "non_gst"
+                  : resolvedPackCode === "US"
+                    ? "not_collecting"
+                    : "not_registered"
+          : "");
+
       return {
         signedIn: true,
         userId: uid,
@@ -1790,6 +1903,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         userPhone: String(business?.phone ?? ""),
         shopName: String(business?.name ?? ""),
         businessType: mapBusinessTypeToLabel(String(business?.type ?? "")),
+        country: resolvedCountry,
+        timezone: resolvedTimezone,
+        taxStatus: resolvedTaxStatus,
         city: String(currentWarehouse?.location ?? business?.address ?? ""),
         address: String(compliance?.business_address ?? business?.address ?? ""),
         tin: String(compliance?.tin ?? ""),
@@ -1800,8 +1916,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         receiptSettings: normalizeReceiptSettings(extra.receipt_print),
         showVatOnReceipt: extra.show_vat_on_receipt !== false,
         autoPrintReceipt: !!extra.auto_print_receipt,
-        currency: currencySymbol(String(business?.currency ?? "PHP")),
-        currencyCode: String(business?.currency ?? "PHP"),
+        currency: currencySymbol(resolvedCurrencyCode),
+        currencyCode: resolvedCurrencyCode,
         language: (extra.language as ShopLanguage) || "en",
         onboardingCompleted: !!onboarding?.completed || memberList.length > 0,
         tourCompleted: extra.tour_completed !== false,
@@ -1875,6 +1991,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
   // Auto-sync missing or legacy Storage business logo into state & DB (owners/admins).
   useEffect(() => {
+    if (!hasConfiguredSupabaseEnv()) return;
     const bizId = baseState.businessId;
     if (!authUser?.id || !baseState.signedIn || !bizId) return;
 
@@ -2116,8 +2233,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const lines = table ? table.items : localCart;
       if (lines.length === 0) throw new Error("Cart is empty.");
 
+      const appliedDiscount = localDiscount;
       const subtotal = lines.reduce((sum, l) => sum + l.qty * l.price, 0);
-      const pct = localDiscount?.pct ?? 0;
+      const pct = appliedDiscount?.pct ?? 0;
       const discountAmount = Math.round((subtotal * pct) / 100);
       const total = Math.max(0, subtotal - discountAmount);
       const saleId = crypto.randomUUID();
@@ -2146,7 +2264,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           ? []
           : [{ method: dbMethod, amount: total, tendered: input.cashGiven ?? null }];
 
-      const shouldQueue = typeof navigator !== "undefined" && !navigator.onLine;
+      const isLocalPreview = !hasConfiguredSupabaseEnv();
+      const shouldQueue = !isLocalPreview && typeof navigator !== "undefined" && !navigator.onLine;
       if (shouldQueue) {
         await enqueueOfflineSale({
           id: saleId,
@@ -2158,9 +2277,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           saleDate,
           orderDiscount: pct,
           orderDiscountType: "percent",
-          statutoryDiscountType: localDiscount?.idNumber ? localDiscount.label : null,
+          statutoryDiscountType: appliedDiscount?.idNumber ? appliedDiscount.label : null,
           statutoryBuyerName: input.customerName ?? null,
-          statutoryBuyerId: localDiscount?.idNumber ?? null,
+          statutoryBuyerId: appliedDiscount?.idNumber ?? null,
           statutoryBuyerTin: null,
           statutoryItemsEligible: false,
           lines: cartLines,
@@ -2168,7 +2287,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           total,
           offline: true,
         });
-      } else {
+      } else if (!isLocalPreview) {
         await createAndCompletePosSale({
           saleId,
           businessId: state.businessId,
@@ -2180,10 +2299,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           saleDate,
           orderDiscount: pct,
           orderDiscountType: "percent",
-          statutoryDiscountType: localDiscount?.idNumber ? localDiscount.label : null,
+          statutoryDiscountType: appliedDiscount?.idNumber ? appliedDiscount.label : null,
           statutoryBuyerName: input.customerName ?? null,
-          statutoryBuyerId: localDiscount?.idNumber ?? null,
-          statutoryEligibilityConfirmed: !!localDiscount?.idNumber,
+          statutoryBuyerId: appliedDiscount?.idNumber ?? null,
+          statutoryEligibilityConfirmed: !!appliedDiscount?.idNumber,
           lines: cartLines,
           payments,
           pin: input.pin ?? null,
@@ -2251,12 +2370,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             customerName: input.customerName?.trim() || attachedCustomer?.name || "Walk-in",
             customerTaxId,
             shipToState,
-            statutoryDiscountType: localDiscount?.idNumber
-              ? localDiscount.label.toLowerCase().includes("pwd")
+            statutoryDiscountType: appliedDiscount?.idNumber
+              ? appliedDiscount.label.toLowerCase().includes("pwd")
                 ? ("pwd" as const)
                 : ("senior_citizen" as const)
               : null,
-            statutoryBuyerId: localDiscount?.idNumber ?? null,
+            statutoryBuyerId: appliedDiscount?.idNumber ?? null,
             profile: taxWs.profile,
             countryPack: getCountryPack(taxWs.profile.countryCode),
             regimes: taxWs.regimes,
@@ -2292,7 +2411,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 "PHP",
               buyerName: input.customerName?.trim() || attachedCustomer?.name || "Walk-in",
               buyerTin: customerTaxId,
-              statutoryId: localDiscount?.idNumber ?? null,
+              statutoryId: appliedDiscount?.idNumber ?? null,
               vatableSales: calc.totals.vatableSales,
               vatAmount: calc.totals.taxAmount,
               vatExemptSales: calc.totals.exemptSales,
@@ -2321,8 +2440,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      refresh();
-
       const nowTime = new Date().toLocaleTimeString("en-PH", {
         hour: "numeric",
         minute: "2-digit",
@@ -2330,7 +2447,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const attachedCust = input.customerId
         ? state.customers.find((c) => c.id === input.customerId)
         : undefined;
-      return {
+      const completedSale: ShopSale = {
         id: saleId,
         receiptNo: cleanInvoiceNo,
         createdAt: new Date().toISOString(),
@@ -2342,9 +2459,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         method: input.method,
         items: lines,
         subtotal,
-        discountLabel: localDiscount?.label,
+        discountLabel: appliedDiscount?.label,
         discountAmount,
-        discountIdNumber: localDiscount?.idNumber,
+        discountIdNumber: appliedDiscount?.idNumber,
         total,
         cashGiven: input.cashGiven,
         changeGiven:
@@ -2355,14 +2472,37 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         status: input.method === "Pay later" ? "Pay later" : "Paid",
         queuedOffline: shouldQueue,
       };
+
+      if (isLocalPreview) {
+        const curShop = loadLocalPreviewShop();
+        const safeMethod: "Cash" | "GCash" | "Card" | "Pay later" =
+          input.method === "Split" ? "Cash" : input.method;
+        updateLocalPreviewShop({
+          sales: [
+            {
+              ...completedSale,
+              method: safeMethod,
+              status: completedSale.status,
+            },
+            ...curShop.sales,
+          ],
+        });
+        void queryClient.invalidateQueries({ queryKey: ["tax-workspace"] });
+      }
+
+      refresh();
+
+      return completedSale;
     },
-    [state, localCart, localDiscount, refresh],
+    [state, localCart, localDiscount, refresh, queryClient],
   );
 
   const refundSale = useCallback(
     async (saleId: string, reason = "Customer refund") => {
-      const { error } = await callRpc("void_sale", { _sale_id: saleId, _reason: reason });
-      if (error) throw error;
+      if (hasConfiguredSupabaseEnv()) {
+        const { error } = await callRpc("void_sale", { _sale_id: saleId, _reason: reason });
+        if (error) throw error;
+      }
       if (state.businessId) {
         const matched = state.sales.find((s) => s.id === saleId);
         await recordDocumentVoidLog({
@@ -2373,9 +2513,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           reason,
         });
       }
+      if (!hasConfiguredSupabaseEnv()) {
+        void queryClient.invalidateQueries({ queryKey: ["tax-workspace"] });
+      }
       refresh();
     },
-    [refresh, state.businessId, state.sales],
+    [refresh, state.businessId, state.sales, queryClient],
   );
 
   const collectCustomerBalance = useCallback(
@@ -2668,6 +2811,26 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       sellOnline?: boolean;
     }) => {
       if (!state.businessId) throw new Error("Complete shop setup first.");
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const nextItem = {
+          id: `preview-item-${crypto.randomUUID().slice(0, 8)}`,
+          name: input.name.trim(),
+          category: input.categoryName || "General",
+          categoryId: input.categoryId || "preview-cat-1",
+          sellBy: input.sellBy || "pc",
+          price: input.price,
+          cost: input.cost,
+          stock: input.stock,
+          lowStockAlert: input.lowStockAlert,
+          barcode: input.barcode?.trim() || "",
+          sku: `ITM-${Date.now().toString().slice(-4)}`,
+          tone: "blue" as const,
+        };
+        updateLocalPreviewShop({ items: [...curShop.items, nextItem] });
+        refresh();
+        return;
+      }
       let catId = input.categoryId ?? null;
       if (!catId && input.categoryName) {
         const match = state.categories.find(
@@ -2838,6 +3001,26 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   const createCustomer = useCallback(
     async (input: { name: string; phone?: string; email?: string; notes?: string }) => {
       if (!state.businessId) return;
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          customers: [
+            ...curShop.customers,
+            {
+              id: `preview-cust-${crypto.randomUUID().slice(0, 8)}`,
+              name: input.name.trim(),
+              phone: input.phone?.trim() || "",
+              email: input.email?.trim() || "",
+              notes: input.notes?.trim() || undefined,
+              lastVisit: "Today",
+              balanceOwed: 0,
+              daysOverdue: 0,
+            },
+          ],
+        });
+        refresh();
+        return;
+      }
       const { error } = await db.from("customers").insert({
         business_id: state.businessId,
         name: input.name.trim(),
@@ -3288,6 +3471,20 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     async (patch: Partial<ShopState>) => {
       if (!state.businessId) return;
       const merged = { ...state, ...patch };
+      if (!hasConfiguredSupabaseEnv()) {
+        updateLocalPreviewShop({
+          shopName: merged.shopName,
+          address: merged.address,
+          userPhone: merged.userPhone,
+          tin: merged.tin,
+          vatRegistered: merged.vatRegistered,
+          currencyCode: merged.currencyCode,
+          accountantEmail: merged.accountantEmail,
+        });
+        void queryClient.invalidateQueries({ queryKey: ["memberships"] });
+        refresh();
+        return;
+      }
       if (
         patch.shopName !== undefined ||
         patch.userPhone !== undefined ||
@@ -3389,15 +3586,85 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     async (input: {
       businessType: BusinessTypeOption;
       shopName: string;
-      vatRegistered: boolean;
+      country: string;
+      countryName: string;
+      packCountryCode: CountryCode;
+      taxStatus: TaxStatus;
+      currencyCode: string;
+      timezone: string;
       city: string;
       multiShop: boolean;
       createNew?: boolean;
     }) => {
       if (!authUser?.id) throw new Error("Sign in to continue.");
-      const dbType = mapLabelToBusinessType(input.businessType);
       const cleanName = input.shopName.trim();
       if (!cleanName) throw new Error("Enter your shop name.");
+      const cleanCountry = input.country.trim().toUpperCase();
+      const cleanCurrency = input.currencyCode.trim().toUpperCase();
+      const cleanTimezone = input.timezone.trim();
+      const cleanCity = input.city.trim();
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const result = completeLocalPreviewOnboardingSetup({
+          businessType: input.businessType,
+          shopName: cleanName,
+          country: cleanCountry,
+          countryName: input.countryName,
+          packCountryCode: input.packCountryCode,
+          taxStatus: input.taxStatus,
+          currencyCode: cleanCurrency,
+          timezone: cleanTimezone,
+          city: cleanCity,
+          createNew: input.createNew,
+        });
+        setLocalCart([]);
+        setLocalDiscount(null);
+        setLocalUiOverrides({});
+        setSelectedWarehouseId(null);
+        evictTenantCaches(queryClient, result.businessId);
+        broadcastBusinessSwitch(result.businessId);
+        setSelectedBusinessId(result.businessId);
+        void queryClient.invalidateQueries({ queryKey: ["memberships"] });
+        void queryClient.invalidateQueries({ queryKey: ["tax-workspace"] });
+        refresh();
+        return;
+      }
+
+      const dbType = mapLabelToBusinessType(input.businessType);
+      const pack = getCountryPack(input.packCountryCode);
+
+      let taxName = "Tax";
+      let taxRate = 0;
+      let taxInclusive = false;
+      if (input.packCountryCode === "PH" && input.taxStatus === "vat_registered") {
+        taxName = "VAT";
+        taxRate = 12;
+        taxInclusive = true;
+      } else if (input.packCountryCode === "SG" && input.taxStatus === "gst_registered") {
+        taxName = "GST";
+        taxRate = 9;
+        taxInclusive = true;
+      } else if (input.packCountryCode === "US" && input.taxStatus === "sales_tax_registered") {
+        taxName = "Sales tax";
+        taxRate = Number(pack.statutoryConfig.standardRate ?? 8.25);
+        taxInclusive = false;
+      } else if (input.packCountryCode === "XX" && input.taxStatus === "vat_registered") {
+        taxName = "VAT / GST";
+        taxRate = Number(pack.statutoryConfig.standardRate ?? 10);
+        taxInclusive = true;
+      }
+
+      const isPhVat = input.packCountryCode === "PH" && input.taxStatus === "vat_registered";
+      const complianceVatType =
+        input.packCountryCode === "PH"
+          ? isPhVat
+            ? "vat"
+            : input.taxStatus === "exempt"
+              ? "vat_exempt"
+              : "non_vat"
+          : input.taxStatus === "exempt"
+            ? "vat_exempt"
+            : "non_vat";
 
       let bizId = input.createNew ? null : state.businessId;
       if (!bizId) {
@@ -3406,10 +3673,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .insert({
             name: cleanName,
             type: dbType,
-            country: "PH",
-            currency: "PHP",
-            timezone: "Asia/Manila",
-            address: input.city.trim() || null,
+            country: cleanCountry,
+            currency: cleanCurrency,
+            timezone: cleanTimezone,
+            address: cleanCity || null,
             created_by: authUser.id,
           })
           .select("id")
@@ -3435,7 +3702,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       } else {
         await db
           .from("businesses")
-          .update({ name: cleanName, type: dbType, address: input.city.trim() || null })
+          .update({
+            name: cleanName,
+            type: dbType,
+            country: cleanCountry,
+            currency: cleanCurrency,
+            timezone: cleanTimezone,
+            address: cleanCity || null,
+          })
           .eq("id", bizId);
       }
 
@@ -3446,9 +3720,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           ...DEFAULT_SETTINGS,
           ...preset,
           track_locations: input.multiShop || preset.track_locations,
-          tax_name: input.vatRegistered ? "VAT" : "Tax",
-          tax_rate: input.vatRegistered ? 12 : 0,
-          tax_inclusive: input.vatRegistered,
+          tax_name: taxName,
+          tax_rate: taxRate,
+          tax_inclusive: taxInclusive,
           extra: { tour_completed: false },
         },
         { onConflict: "business_id" },
@@ -3457,14 +3731,35 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       await db.from("business_compliance").upsert(
         {
           business_id: bizId,
-          jurisdiction: "PH",
+          jurisdiction: input.packCountryCode,
           legal_name: cleanName,
-          is_vat_registered: input.vatRegistered,
-          vat_registration_type: input.vatRegistered ? "vat" : "non_vat",
-          business_address: input.city.trim() || null,
+          is_vat_registered: isPhVat,
+          vat_registration_type: complianceVatType,
+          business_address: cleanCity || null,
+          base_currency: cleanCurrency,
+          timezone: cleanTimezone,
         },
         { onConflict: "business_id" },
       );
+
+      const defaultTaxProfile = createDefaultBusinessTaxProfile(bizId, {
+        countryCode: input.packCountryCode,
+        taxStatus: input.taxStatus,
+        legalEntityName: cleanName,
+        registeredAddress: cleanCity,
+        ...(input.packCountryCode === "XX"
+          ? {
+              other: {
+                ...createDefaultOtherSettings(),
+                jurisdictionName: input.countryName,
+              },
+            }
+          : {}),
+      });
+      await saveBusinessTaxProfile(defaultTaxProfile, null, authUser.email, {
+        currencyCode: cleanCurrency,
+        timezone: cleanTimezone,
+      });
 
       const { data: whRows } = await db
         .from("warehouses")
@@ -3475,7 +3770,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         await db.from("warehouses").insert({
           business_id: bizId,
           name: cleanName,
-          location: input.city.trim() || null,
+          location: cleanCity || null,
           type: "store",
           is_default: true,
           is_active: true,
@@ -3493,13 +3788,19 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       );
 
       void queryClient.invalidateQueries({ queryKey: ["memberships"] });
+      void queryClient.invalidateQueries({ queryKey: ["tax-workspace"] });
       refresh();
     },
-    [authUser?.id, state.businessId, queryClient, refresh],
+    [authUser?.id, authUser?.email, state.businessId, queryClient, refresh],
   );
 
   const formatPhp = useCallback(
-    (amount: number) => `${state.currency}${Math.round(amount).toLocaleString("en-PH")}`,
+    (amount: number) => {
+      const num = Math.round(Number.isFinite(amount) ? amount : 0).toLocaleString("en-US");
+      if (!state.currency) return num;
+      if (/^[A-Z]{2,}$/.test(state.currency)) return `${state.currency} ${num}`;
+      return `${state.currency}${num}`;
+    },
     [state.currency],
   );
 

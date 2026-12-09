@@ -30,3 +30,17 @@ export function readServerEnv(name: string): string | null {
 export function readPublicConfig(value: string | null | undefined, fallback: string): string {
   return readConfiguredEnv(value) ?? fallback;
 }
+
+/** True when Supabase client credentials are configured (excluding template placeholders). */
+export function hasConfiguredSupabaseEnv(): boolean {
+  const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+  const url =
+    readConfiguredEnv(metaEnv?.VITE_SUPABASE_URL) ||
+    readConfiguredEnv(typeof process !== "undefined" ? process.env.SUPABASE_URL : undefined);
+  const key =
+    readConfiguredEnv(metaEnv?.VITE_SUPABASE_PUBLISHABLE_KEY) ||
+    readConfiguredEnv(
+      typeof process !== "undefined" ? process.env.SUPABASE_PUBLISHABLE_KEY : undefined,
+    );
+  return Boolean(url && key);
+}

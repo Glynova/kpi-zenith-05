@@ -75,12 +75,17 @@ function AuthPage() {
         />
 
         {!configured && (
-          <div className="mb-4 flex items-start gap-3 rounded-2xl bg-amber-50 p-4 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-            <span>
-              Supabase project credentials (VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY) are
-              required before signing in.
-            </span>
+          <div className="mb-4 space-y-3 rounded-2xl bg-amber-50 p-4 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+              <span>
+                Supabase project credentials (VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY)
+                are not set. Test Tax settings and Receipts in local browser storage instead.
+              </span>
+            </div>
+            <PrimaryButton type="button" onClick={() => navigate({ to: "/tax" })}>
+              Continue in local preview mode
+            </PrimaryButton>
           </div>
         )}
 

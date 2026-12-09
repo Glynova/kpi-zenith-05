@@ -558,7 +558,13 @@ export const COUNTRY_PACKS: Record<string, CountryPackConfig> = {
               kind: "money",
               totalable: true,
             },
-            { key: "percentageTax3", label: "Percentage tax 3%", kind: "money", totalable: true },
+            {
+              key: "percentageTax3",
+              label: "Percentage tax 3%",
+              kind: "money",
+              totalable: true,
+              when: (p) => !p.eightPercentIncomeTaxOption,
+            },
             { key: "total", label: "Total", kind: "money", totalable: true },
             { key: "status", label: "Status", kind: "status" },
           ],
@@ -1981,6 +1987,10 @@ export function resolveCountryPackVariant(
     (row) => !row.when || (evalProfile ? row.when(evalProfile) : true),
   );
 
+  const salesJournalColumns = (baseVariant.salesJournal.columns as SalesJournalColumnDef[]).filter(
+    (col) => !col.when || (evalProfile ? col.when(evalProfile) : true),
+  );
+
   return {
     ...baseVariant,
     statusLabel: statusMeta?.label ?? baseVariant.statusLabel,
@@ -2003,7 +2013,7 @@ export function resolveCountryPackVariant(
     },
     salesJournal: {
       ...baseVariant.salesJournal,
-      columns: baseVariant.salesJournal.columns as SalesJournalColumnDef[],
+      columns: salesJournalColumns,
     },
   };
 }
@@ -2411,4 +2421,67 @@ export function sanitizeProfileForSave(profile: BusinessTaxProfile): BusinessTax
     optionalEInvoiceId: other.optionalEInvoiceId.trim(),
   };
   return base;
+}
+
+export function buildSanitizedTaxProfilePayload(profileInput: BusinessTaxProfile) {
+  const profile = sanitizeProfileForSave(profileInput);
+  const pack = getCountryPack(profile.countryCode);
+
+  const dbEisConfig =
+    profile.countryCode === "PH"
+      ? profile.eisConfig
+      : profile.countryCode === "SG"
+        ? { sg: profile.sg }
+        : profile.countryCode === "US"
+          ? { us: profile.us }
+          : { other: profile.other };
+
+  // Keep Postgres trigger `guard_business_tax_profile` happy when XX is Registered (`vat_registered`)
+  const dbTin =
+    profile.countryCode === "PH"
+      ? profile.tin || null
+      : profile.countryCode === "XX" && profile.taxStatus === "vat_registered"
+        ? profile.other?.vatGstNumber || null
+        : null;
+
+  return {
+    sanitized: profile,
+    pack,
+    dbPayload: {
+      business_id: profile.businessId,
+      country_code: profile.countryCode,
+      legal_entity_name: profile.legalEntityName,
+      tin: dbTin,
+      tin_branch_code: profile.countryCode === "PH" ? profile.tinBranchCode || null : null,
+      rdo_code: profile.countryCode === "PH" ? profile.rdoCode || null : null,
+      registered_address: profile.registeredAddress || null,
+      regime_id: profile.regimeId || null,
+      tax_status: profile.taxStatus,
+      status_effective_from: profile.statusEffectiveFrom,
+      price_includes_tax: profile.priceIncludesTax,
+      rounding_mode: profile.roundingMode,
+      default_sales_tax_code_id:
+        profile.defaultSalesTaxCodeId && !profile.defaultSalesTaxCodeId.startsWith("preset-")
+          ? profile.defaultSalesTaxCodeId
+          : null,
+      default_purchase_tax_code_id:
+        profile.defaultPurchaseTaxCodeId && !profile.defaultPurchaseTaxCodeId.startsWith("preset-")
+          ? profile.defaultPurchaseTaxCodeId
+          : null,
+      is_withholding_agent: profile.countryCode === "PH" ? profile.isWithholdingAgent : false,
+      enabled_withholding_category_ids:
+        profile.countryCode === "PH" ? profile.enabledWithholdingCategoryIds : [],
+      statutory_discount_config:
+        profile.countryCode === "PH"
+          ? {
+              ...profile.statutoryDiscountConfig,
+              eightPercentIncomeTaxOption:
+                profile.taxStatus === "non_vat" ? !!profile.eightPercentIncomeTaxOption : false,
+            }
+          : {},
+      number_series_config: profile.numberSeriesConfig,
+      invoice_template_config: profile.invoiceTemplateConfig,
+      eis_config: dbEisConfig,
+    },
+  };
 }

@@ -1,16 +1,31 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { ShoppingBag, Coffee, Globe2, Wrench, Truck, Sparkles, Check } from "lucide-react";
+import { Check, Coffee, Globe2, ShoppingBag, Sparkles, Truck, Wrench } from "lucide-react";
 import { toast } from "sonner";
 
 import { BrandIdentity } from "@/components/brand-logo";
 import { ActionBar, BackHeader, PrimaryButton, StatusPill } from "@/components/shop-ui";
+import {
+  getAllCountryOptions,
+  getAllCurrencyOptions,
+  getAllTimezoneOptions,
+  getCountryEntry,
+} from "@/lib/locale-catalog";
 import { useShopStore, type BusinessTypeOption } from "@/lib/shop-store";
+import { getCountryPack } from "@/lib/tax/packs";
+import type { TaxStatus } from "@/lib/tax/types";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/setup")({
   validateSearch: (search: Record<string, unknown>): { new?: string } => ({
-    new: search.new === "1" || search.new === "true" || search.new === true ? "1" : undefined,
+    new:
+      search.new === "1" ||
+      search.new === 1 ||
+      search.new === '"1"' ||
+      search.new === "true" ||
+      search.new === true
+        ? "1"
+        : undefined,
   }),
   component: SetupWizardPage,
 });
@@ -53,14 +68,46 @@ export function SetupWizardPage() {
   const { new: isNewFlag } = Route.useSearch();
   const isNewBusiness = isNewFlag === "1";
   const { state, completeOnboardingSetup } = useShopStore();
+  const isFreshSetup = isNewBusiness || !state.businessId;
+
+  const countryOptions = useMemo(() => getAllCountryOptions(), []);
+  const currencyOptions = useMemo(() => getAllCurrencyOptions(), []);
+  const timezoneOptions = useMemo(() => getAllTimezoneOptions(), []);
+
   const [step, setStep] = useState<1 | 2>(1);
   const [businessType, setBusinessType] = useState<BusinessTypeOption>(
-    isNewBusiness ? "Store or shop" : state.businessType,
+    isFreshSetup ? "Store or shop" : state.businessType,
   );
-  const [shopName, setShopName] = useState(isNewBusiness ? "" : state.shopName);
-  const [vatRegistered, setVatRegistered] = useState(isNewBusiness ? false : state.vatRegistered);
-  const [city, setCity] = useState(isNewBusiness ? "" : state.city);
+  const [shopName, setShopName] = useState(isFreshSetup ? "" : state.shopName);
+  const [countryIso, setCountryIso] = useState(isFreshSetup ? "" : state.country);
+  const [taxStatus, setTaxStatus] = useState<TaxStatus | "">(isFreshSetup ? "" : state.taxStatus);
+  const [currencyCode, setCurrencyCode] = useState(isFreshSetup ? "" : state.currencyCode);
+  const [timezone, setTimezone] = useState(isFreshSetup ? "" : state.timezone);
+  const [city, setCity] = useState(isFreshSetup ? "" : state.city);
   const [saving, setSaving] = useState(false);
+
+  const selectedCountry = useMemo(
+    () => (countryIso ? getCountryEntry(countryIso) : null),
+    [countryIso],
+  );
+  const activePack = useMemo(
+    () => (selectedCountry ? getCountryPack(selectedCountry.packCountryCode) : null),
+    [selectedCountry],
+  );
+
+  function handleCountryChange(nextIso: string) {
+    setCountryIso(nextIso);
+    const entry = getCountryEntry(nextIso);
+    if (!entry) {
+      setTaxStatus("");
+      setCurrencyCode("");
+      setTimezone("");
+      return;
+    }
+    setCurrencyCode(entry.defaultCurrency);
+    setTimezone(entry.defaultTimezone);
+    setTaxStatus("");
+  }
 
   async function finishSetup() {
     if (!shopName.trim()) {
@@ -68,12 +115,34 @@ export function SetupWizardPage() {
       setStep(1);
       return;
     }
+    if (!selectedCountry || !activePack) {
+      toast.error("Please select your country.");
+      return;
+    }
+    if (!taxStatus) {
+      toast.error("Please select the tax rules that apply to your business.");
+      return;
+    }
+    if (!currencyCode) {
+      toast.error("Please select your currency.");
+      return;
+    }
+    if (!timezone) {
+      toast.error("Please select your timezone.");
+      return;
+    }
+
     setSaving(true);
     try {
       await completeOnboardingSetup({
         businessType,
         shopName: shopName.trim(),
-        vatRegistered,
+        country: selectedCountry.code,
+        countryName: selectedCountry.name,
+        packCountryCode: selectedCountry.packCountryCode,
+        taxStatus,
+        currencyCode,
+        timezone,
         city: city.trim(),
         multiShop: false,
         createNew: isNewBusiness,
@@ -101,7 +170,7 @@ export function SetupWizardPage() {
               ? isNewBusiness
                 ? "Create a new business"
                 : "Tell us about your shop"
-              : "A few more details"
+              : "Country, tax rules & currency"
           }
           subtitle={`Step ${step} of 2`}
           onBack={() =>
@@ -177,47 +246,133 @@ export function SetupWizardPage() {
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="rounded-[24px] bg-card p-5 shadow-xs ring-1 ring-border">
-              <p className="text-sm font-semibold text-foreground">Do you charge VAT?</p>
-              <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {[
-                  { val: true, label: "Yes, VAT registered" },
-                  { val: false, label: "No, non-VAT" },
-                ].map((opt) => (
-                  <button
-                    key={opt.label}
-                    type="button"
-                    onClick={() => setVatRegistered(opt.val)}
-                    className={cn(
-                      "h-12 rounded-2xl px-3 text-sm font-semibold transition",
-                      vatRegistered === opt.val
-                        ? "bg-pill-active text-pill-active-foreground"
-                        : "bg-muted text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid gap-4 rounded-[24px] bg-card p-5 shadow-xs ring-1 ring-border sm:grid-cols-2">
+            <div className="space-y-4 rounded-[24px] bg-card p-5 shadow-xs ring-1 ring-border">
               <div className="space-y-1.5">
-                <label className="text-sm font-semibold text-foreground">City</label>
+                <label htmlFor="setup-country" className="text-sm font-semibold text-foreground">
+                  Country
+                </label>
+                <select
+                  id="setup-country"
+                  aria-label="Country"
+                  value={countryIso}
+                  onChange={(e) => handleCountryChange(e.target.value)}
+                  className="h-12 w-full rounded-2xl border border-border bg-input-bg px-3.5 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
+                >
+                  <option value="">Select your country</option>
+                  {countryOptions.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                {selectedCountry && activePack && (
+                  <p className="text-xs text-muted-foreground">
+                    {selectedCountry.packCountryCode === "XX"
+                      ? `${selectedCountry.name} · Uses generic VAT / GST rules`
+                      : `${selectedCountry.name} · Uses ${activePack.countryName} (${activePack.authorityName}) tax rules`}
+                  </p>
+                )}
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label htmlFor="setup-currency" className="text-sm font-semibold text-foreground">
+                    Currency
+                  </label>
+                  <select
+                    id="setup-currency"
+                    aria-label="Currency"
+                    value={currencyCode}
+                    onChange={(e) => setCurrencyCode(e.target.value)}
+                    className="h-12 w-full rounded-2xl border border-border bg-input-bg px-3.5 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
+                  >
+                    <option value="">Select currency</option>
+                    {currencyOptions.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="setup-timezone" className="text-sm font-semibold text-foreground">
+                    Timezone
+                  </label>
+                  <select
+                    id="setup-timezone"
+                    aria-label="Timezone"
+                    value={timezone}
+                    onChange={(e) => setTimezone(e.target.value)}
+                    className="h-12 w-full rounded-2xl border border-border bg-input-bg px-3.5 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
+                  >
+                    <option value="">Select timezone</option>
+                    {timezoneOptions.map((tz) => (
+                      <option key={tz.id} value={tz.id}>
+                        {tz.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="setup-city" className="text-sm font-semibold text-foreground">
+                  City
+                </label>
                 <input
+                  id="setup-city"
                   type="text"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  placeholder="Enter your city"
+                  placeholder="Enter your city (optional)"
                   className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
                 />
               </div>
-              <div className="space-y-1.5">
-                <label className="text-sm font-semibold text-foreground">Currency</label>
-                <div className="flex h-12 items-center rounded-2xl border border-border bg-muted px-4 text-[15px] font-semibold text-foreground">
-                  {state.currency} {state.currencyCode}
+            </div>
+
+            <div className="rounded-[24px] bg-card p-5 shadow-xs ring-1 ring-border">
+              <p className="text-sm font-semibold text-foreground">
+                What tax rules apply to your business?
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {activePack && selectedCountry
+                  ? selectedCountry.packCountryCode === "XX"
+                    ? `Choose your tax status for ${selectedCountry.name}. This becomes your account's default.`
+                    : `Choose your ${activePack.countryName} tax status. This becomes your account's default.`
+                  : "Select your country above to view and choose your matching tax rules."}
+              </p>
+
+              {activePack && (
+                <div className="mt-3 space-y-2.5">
+                  {activePack.statuses.map((opt) => {
+                    const selected = taxStatus === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setTaxStatus(opt.value)}
+                        className={cn(
+                          "flex w-full items-start justify-between gap-3 rounded-2xl px-4 py-3 text-left transition",
+                          selected
+                            ? "bg-primary/10 ring-2 ring-primary text-foreground"
+                            : "bg-muted/60 text-foreground ring-1 ring-border hover:bg-muted",
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold">{opt.label}</p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">{opt.helpText}</p>
+                        </div>
+                        {selected && (
+                          <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
+                            <Check className="size-3" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
+              )}
             </div>
 
             <ActionBar>

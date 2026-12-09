@@ -3,7 +3,13 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { db, type Row } from "@/lib/db";
+import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  loadLocalPreviewShop,
+  PREVIEW_AUTH_USER,
+  PREVIEW_BUSINESS_ID,
+} from "@/lib/tax/local-fallback";
 import {
   DEFAULT_SETTINGS,
   DEFAULT_PRODUCT_CAPABILITIES,
@@ -80,6 +86,11 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
   const [selected, setSelected] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!hasConfiguredSupabaseEnv()) {
+      setUserId(PREVIEW_AUTH_USER.id);
+      setSelected(PREVIEW_BUSINESS_ID);
+      return;
+    }
     supabase.auth.getUser().then(({ data }) => setUserId(data.user?.id ?? null));
     setSelected(window.localStorage.getItem(BUSINESS_STORAGE_KEY));
 
@@ -105,6 +116,23 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     queryKey: ["memberships", userId],
     enabled: !!userId,
     queryFn: async () => {
+      if (!hasConfiguredSupabaseEnv()) {
+        const localShop = loadLocalPreviewShop();
+        return [
+          {
+            id: "preview-membership-1",
+            role: "owner" as AppRole,
+            business_id: localShop.businessId,
+            businesses: {
+              id: localShop.businessId,
+              name: localShop.shopName,
+              currency: localShop.currencyCode,
+              type: "retail",
+              address: localShop.address,
+            },
+          },
+        ] as Membership[];
+      }
       const { data, error } = await db
         .from("user_businesses")
         .select("id, role, business_id, businesses(*)")
@@ -127,6 +155,7 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     queryKey: ["business-settings", businessId],
     enabled: !!businessId,
     queryFn: async () => {
+      if (!hasConfiguredSupabaseEnv()) return null;
       const { data, error } = await db
         .from("business_settings")
         .select("*")
@@ -158,6 +187,9 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     queryKey: ["business-onboarding", businessId],
     enabled: !!businessId,
     queryFn: async () => {
+      if (!hasConfiguredSupabaseEnv()) {
+        return { business_id: businessId, completed: true };
+      }
       const { data, error } = await db
         .from("business_onboarding")
         .select("*")

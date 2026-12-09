@@ -32,7 +32,9 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { TablePagination } from "@/components/table-pagination";
 import { logDocumentEvent } from "@/lib/audit";
+import { usePagination } from "@/lib/pagination";
 import { canManageTaxSettings } from "@/lib/permissions";
 import { printHtmlDocument } from "@/lib/print-frame";
 import { useShopStore } from "@/lib/shop-store";
@@ -51,11 +53,14 @@ import {
 import { generateCasDocumentationPack } from "@/lib/tax/cas-docs";
 import { canTransmitLiveEis } from "@/lib/tax/eis";
 import { formatManilaTimestamp, round2 } from "@/lib/tax/engine";
+import { getCountryEntry, resolvePackCountryCode } from "@/lib/locale-catalog";
 import {
   createDefaultBusinessTaxProfile,
+  createDefaultOtherSettings,
   getCountryPack,
   resolveCountryPackVariant,
 } from "@/lib/tax/packs";
+import type { CountryCode } from "@/lib/tax/types";
 import {
   aggregateSnapshotsToInvoices,
   analyzeSalesJournalProblems,
@@ -84,6 +89,30 @@ function downloadFile(filename: string, content: string, mime: string) {
   URL.revokeObjectURL(url);
 }
 
+function formatTimestampInTimezone(
+  timeZone: string,
+  dateInput: Date | string = new Date(),
+): string {
+  const d = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+  if (Number.isNaN(d.getTime())) return String(dateInput);
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    })
+      .format(d)
+      .replace(", ", " ");
+  } catch {
+    return formatManilaTimestamp(d);
+  }
+}
+
 export function StatusChangeNotice({ banner }: { banner: StatusChangeBanner | null }) {
   if (!banner) return null;
   return (
@@ -108,19 +137,46 @@ export function useTaxHubDatasets() {
   });
 
   const derived = useMemo(() => {
+    const fallbackCountryCode: CountryCode = state.country
+      ? resolvePackCountryCode(state.country)
+      : "PH";
+    const fallbackPack = getCountryPack(fallbackCountryCode);
+    const fallbackTaxStatus =
+      state.taxStatus && fallbackPack.statuses.some((s) => s.value === state.taxStatus)
+        ? state.taxStatus
+        : state.vatRegistered && fallbackCountryCode === "PH"
+          ? "vat_registered"
+          : fallbackPack.defaultTaxStatus;
+
     const activeProfile =
       query.data?.profile ??
       (businessId
         ? createDefaultBusinessTaxProfile(businessId, {
-            countryCode: "PH",
-            taxStatus: state.vatRegistered ? "vat_registered" : "non_vat",
-            tin: state.tin,
+            countryCode: fallbackCountryCode,
+            taxStatus: fallbackTaxStatus,
+            tin: fallbackCountryCode === "PH" ? state.tin : "",
             legalEntityName: state.shopName,
             registeredAddress: state.address,
+            ...(fallbackCountryCode === "XX" && state.country
+              ? {
+                  other: {
+                    ...createDefaultOtherSettings(),
+                    jurisdictionName: getCountryEntry(state.country)?.name ?? state.country,
+                  },
+                }
+              : {}),
           })
         : null);
 
-    const activePack = getCountryPack(activeProfile?.countryCode ?? "PH");
+    const resolvedCode = activeProfile?.countryCode ?? fallbackCountryCode;
+    const packFromWorkspace = query.data?.countryPacks?.find((p) => p.countryCode === resolvedCode);
+    const rawActivePack = packFromWorkspace ?? getCountryPack(resolvedCode);
+    const activePack = {
+      ...rawActivePack,
+      currencyCode:
+        packFromWorkspace?.currencyCode || state.currencyCode || rawActivePack.currencyCode,
+      timezone: packFromWorkspace?.timezone || state.timezone || rawActivePack.timezone,
+    };
 
     const frozenInvoices: FrozenSalesInvoice[] = activeProfile
       ? aggregateSnapshotsToInvoices({
@@ -128,6 +184,7 @@ export function useTaxHubDatasets() {
           sales: state.sales,
           customers: state.customers,
           activeProfile,
+          currencyCodeOverride: activePack.currencyCode,
         })
       : [];
 
@@ -265,6 +322,10 @@ export function useTaxHubDatasets() {
     state.expenses,
     state.customers,
     state.suppliers,
+    state.country,
+    state.currencyCode,
+    state.taxStatus,
+    state.timezone,
     state.vatRegistered,
     state.tin,
     state.shopName,
@@ -295,7 +356,33 @@ export function BooksOfAccountsPanel() {
   const [problems, setProblems] = useState<SalesJournalProblem[] | null>(null);
   const [selectedSnapshot, setSelectedSnapshot] = useState<FrozenSalesInvoice | null>(null);
 
-  if (query.isLoading || !query.data || !activeProfile) {
+  const variant = activeProfile
+    ? resolveCountryPackVariant(activeProfile.countryCode, activeProfile.taxStatus, activeProfile)
+    : null;
+
+  const filteredInvoices = frozenInvoices.filter((inv) => {
+    if (dateFrom && inv.date < dateFrom) return false;
+    if (dateTo && inv.date > dateTo) return false;
+    if (statusFilter !== "all" && inv.status.toLowerCase() !== statusFilter.toLowerCase()) {
+      return false;
+    }
+    return true;
+  });
+
+  const report = activeProfile
+    ? buildBookReport(selectedBook, {
+        sales,
+        purchases,
+        expenses,
+        journals,
+        profile: activeProfile,
+        frozenInvoices: selectedBook === "sales_journal" ? filteredInvoices : frozenInvoices,
+      })
+    : null;
+
+  const pagination = usePagination(report?.rows ?? [], 20);
+
+  if (query.isLoading || !query.data || !activeProfile || !variant || !report) {
     return <ShopLoadingState label="Compiling books of accounts..." />;
   }
 
@@ -310,34 +397,11 @@ export function BooksOfAccountsPanel() {
     { key: "ap_subsidiary", label: "AP Subsidiary" },
   ];
 
-  const variant = resolveCountryPackVariant(
-    activeProfile.countryCode,
-    activeProfile.taxStatus,
-    activeProfile,
-  );
-
-  const filteredInvoices = frozenInvoices.filter((inv) => {
-    if (dateFrom && inv.date < dateFrom) return false;
-    if (dateTo && inv.date > dateTo) return false;
-    if (statusFilter !== "all" && inv.status.toLowerCase() !== statusFilter.toLowerCase()) {
-      return false;
-    }
-    return true;
-  });
-
-  const report = buildBookReport(selectedBook, {
-    sales,
-    purchases,
-    expenses,
-    journals,
-    profile: activeProfile,
-    frozenInvoices: selectedBook === "sales_journal" ? filteredInvoices : frozenInvoices,
-  });
-
   const isSalesJournal = selectedBook === "sales_journal";
   const currencyCode = report.currencyCode ?? activePack.currencyCode;
-  const formatCellMoney = (amount: number) =>
-    isSalesJournal ? formatTaxCurrency(amount, currencyCode) : formatPhp(amount);
+  const formatCellMoney = (amount: number, rowCurrency?: string) =>
+    isSalesJournal ? formatTaxCurrency(amount, rowCurrency ?? currencyCode) : formatPhp(amount);
+  const rowOffset = pagination.start > 0 ? pagination.start - 1 : 0;
 
   async function handleExport(kind: "csv" | "json" | "print") {
     if (!query.data || !state.businessId) return;
@@ -375,9 +439,9 @@ export function BooksOfAccountsPanel() {
   }
 
   function handleFindProblems() {
-    if (!activeProfile) return;
+    if (!activeProfile || !variant) return;
     const found = analyzeSalesJournalProblems({
-      invoices: filteredInvoices,
+      invoices: frozenInvoices,
       profile: activeProfile,
       variant,
     });
@@ -397,6 +461,7 @@ export function BooksOfAccountsPanel() {
             onClick={() => {
               setSelectedBook(b.key);
               setProblems(null);
+              pagination.resetPage();
             }}
             className={cn(
               "h-9 rounded-full px-3.5 text-xs font-bold transition",
@@ -419,7 +484,7 @@ export function BooksOfAccountsPanel() {
             <p className="text-xs text-muted-foreground">
               {isSalesJournal
                 ? `${variant.salesJournal.subtitle} · ${report.rows.length} entries`
-                : `Generated (Asia/Manila): ${formatManilaTimestamp()} · ${report.rows.length} entries`}
+                : `Generated (${activePack.timezone}): ${formatTimestampInTimezone(activePack.timezone)} · ${report.rows.length} entries`}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -464,7 +529,10 @@ export function BooksOfAccountsPanel() {
                 type="date"
                 aria-label="Sales journal from date"
                 value={dateFrom}
-                onChange={(e) => setDateFrom(e.target.value)}
+                onChange={(e) => {
+                  setDateFrom(e.target.value);
+                  pagination.resetPage();
+                }}
                 className="mt-1 h-9 rounded-xl border border-border bg-input-bg px-2.5 text-xs text-foreground"
               />
             </div>
@@ -474,7 +542,10 @@ export function BooksOfAccountsPanel() {
                 type="date"
                 aria-label="Sales journal to date"
                 value={dateTo}
-                onChange={(e) => setDateTo(e.target.value)}
+                onChange={(e) => {
+                  setDateTo(e.target.value);
+                  pagination.resetPage();
+                }}
                 className="mt-1 h-9 rounded-xl border border-border bg-input-bg px-2.5 text-xs text-foreground"
               />
             </div>
@@ -485,7 +556,10 @@ export function BooksOfAccountsPanel() {
               <select
                 aria-label="Sales journal status filter"
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  pagination.resetPage();
+                }}
                 className="mt-1 h-9 rounded-xl border border-border bg-input-bg px-3 text-xs font-semibold text-foreground"
               >
                 <option value="all">All statuses</option>
@@ -506,6 +580,7 @@ export function BooksOfAccountsPanel() {
                   setDateFrom("");
                   setDateTo("");
                   setStatusFilter("all");
+                  pagination.resetPage();
                 }}
                 className="h-9 rounded-full border border-border bg-card px-3 text-xs font-semibold text-muted-foreground hover:text-foreground"
               >
@@ -522,6 +597,9 @@ export function BooksOfAccountsPanel() {
                 {problems.length === 0
                   ? "No Sales Journal issues found"
                   : `${problems.length} issue(s) flagged in Sales Journal`}
+                {frozenInvoices.length !== filteredInvoices.length
+                  ? ` · Checked all ${frozenInvoices.length} invoices across all dates`
+                  : ""}
               </p>
               <button
                 type="button"
@@ -577,25 +655,27 @@ export function BooksOfAccountsPanel() {
                     </th>
                   );
                 })}
+                {isSalesJournal && <th className="hidden">Internal ID</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {report.rows.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={report.columns.length}
+                    colSpan={report.columns.length + (isSalesJournal ? 1 : 0)}
                     className="px-4 py-8 text-center text-muted-foreground"
                   >
                     No records available for {report.title}.
                   </td>
                 </tr>
               ) : (
-                report.rows.slice(0, 100).map((row, idx) => {
-                  const meta = report.rowMeta?.[idx];
+                pagination.items.map((row, idx) => {
+                  const realIndex = rowOffset + idx;
+                  const meta = report.rowMeta?.[realIndex];
                   const matchedInvoice = meta ? invoiceById.get(meta.invoiceId) : undefined;
                   return (
                     <tr
-                      key={meta?.invoiceId ?? idx}
+                      key={meta?.invoiceId ?? realIndex}
                       data-internal-id={meta?.internalId}
                       className="hover:bg-muted/20"
                     >
@@ -644,10 +724,13 @@ export function BooksOfAccountsPanel() {
                               isNum && "text-right font-mono tabular-nums",
                             )}
                           >
-                            {isNum ? formatCellMoney(val) : String(val ?? "—")}
+                            {isNum ? formatCellMoney(val, meta?.currencyCode) : String(val ?? "—")}
                           </td>
                         );
                       })}
+                      {isSalesJournal && (
+                        <td className="hidden font-mono">{meta?.internalId ?? "—"}</td>
+                      )}
                     </tr>
                   );
                 })
@@ -676,11 +759,19 @@ export function BooksOfAccountsPanel() {
                     }
                     return <td key={c} className="whitespace-nowrap px-3.5 py-2.5" />;
                   })}
+                  <td className="hidden" />
                 </tr>
               </tfoot>
             )}
           </table>
         </div>
+        <TablePagination
+          total={pagination.total}
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+        />
       </GroupCard>
 
       {/* Receipt Snapshot Modal */}
@@ -902,13 +993,16 @@ export function ReturnsAndPeriodsPanel() {
   const currencyCode = activePack.currencyCode;
   const periodPurchases = purchases.filter((p) => p.date >= periodStart && p.date <= periodEnd);
 
-  const summary = buildBirReturnSummary(
-    `${periodStart} to ${periodEnd}`,
-    activeProfile,
-    sales,
-    purchases,
-    query.data.snapshots,
-  );
+  const summary =
+    countryCode === "PH"
+      ? buildBirReturnSummary(
+          `${periodStart} to ${periodEnd}`,
+          activeProfile,
+          sales,
+          purchases,
+          query.data.snapshots,
+        )
+      : null;
 
   async function handleClosePeriod() {
     if (!state.businessId) return;
@@ -942,7 +1036,7 @@ export function ReturnsAndPeriodsPanel() {
 
   return (
     <div className="space-y-4">
-      {countryCode === "PH" && (
+      {countryCode === "PH" && summary && (
         <div className="grid gap-4 md:grid-cols-2">
           <GroupCard className="p-5 space-y-3">
             <p className="text-sm font-bold text-foreground">

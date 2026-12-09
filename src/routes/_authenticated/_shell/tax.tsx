@@ -129,6 +129,7 @@ function ReceiptsAndTaxPage() {
     month: selectedMonth,
     activeProfile,
     statusChangeBanner: statusBanner,
+    currencyCodeOverride: activePack.currencyCode,
   });
 
   const seniorSales = state.sales.filter(
@@ -308,18 +309,22 @@ function ReceiptsAndTaxPage() {
           </GroupCard>
         ) : (
           <GroupCard>
-            {seniorSales.map((sale) => (
-              <ListRow
-                key={sale.id}
-                title={sale.customerName}
-                subtitle={`ID: ${sale.discountIdNumber || "Not recorded"} · Receipt ${sale.receiptNo}`}
-                trailing={
-                  <StatusPill tone="green">
-                    -{formatTaxCurrency(sale.discountAmount, activePack.currencyCode)}
-                  </StatusPill>
-                }
-              />
-            ))}
+            {seniorSales.map((sale) => {
+              const matchedInvoice = frozenInvoices.find((inv) => inv.id === sale.id);
+              const displayInvoiceNo = matchedInvoice?.invoiceNo ?? sale.receiptNo;
+              return (
+                <ListRow
+                  key={sale.id}
+                  title={sale.customerName}
+                  subtitle={`ID: ${sale.discountIdNumber || "Not recorded"} · Invoice ${displayInvoiceNo}`}
+                  trailing={
+                    <StatusPill tone="green">
+                      -{formatTaxCurrency(sale.discountAmount, activePack.currencyCode)}
+                    </StatusPill>
+                  }
+                />
+              );
+            })}
           </GroupCard>
         )}
       </PageStage>

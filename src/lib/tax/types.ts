@@ -193,6 +193,7 @@ export type SalesJournalColumnDef = {
   label: string;
   kind: "text" | "money" | "percent" | "status" | "invoiceLink";
   totalable?: boolean;
+  when?: (profile: BusinessTaxProfile) => boolean;
 };
 
 export type TaxPackVariantConfig = {

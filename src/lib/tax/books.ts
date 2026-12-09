@@ -89,6 +89,7 @@ export type BookReportResult = {
     invoiceId: string;
     internalId: string;
     rawDocumentNumber: string;
+    currencyCode?: string;
   }>;
   totals: Record<string, number>;
 };
@@ -210,6 +211,7 @@ export function buildBookReport(
             primaryRateLabel: inv.primaryRateLabel,
             status: inv.status,
             isVoided: inv.isVoided,
+            currencyCode: inv.currencyCode,
           }))
         : sales.map((s) => ({
             invoiceId: s.id,
@@ -278,6 +280,7 @@ export function buildBookReport(
         invoiceId: r.invoiceId,
         internalId: r.internalId,
         rawDocumentNumber: r.rawDocumentNumber,
+        currencyCode: "currencyCode" in r ? r.currencyCode : activePack.currencyCode,
       })),
       totals,
     };

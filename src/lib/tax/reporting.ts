@@ -1,3 +1,4 @@
+import { getCurrencySymbol } from "../locale-catalog";
 import { round2 } from "./engine";
 import {
   COUNTRY_PACKS,
@@ -22,10 +23,9 @@ export function formatTaxCurrency(amount: number, currencyCode = "PHP"): string 
     maximumFractionDigits: 2,
   });
   const code = (currencyCode || "PHP").toUpperCase();
-  if (code === "PHP") return `₱${formatted}`;
-  if (code === "SGD") return `S$${formatted}`;
-  if (code === "USD") return `$${formatted}`;
-  return `${code} ${formatted}`;
+  const sym = getCurrencySymbol(code);
+  if (/^[A-Z]{2,}$/.test(sym)) return `${sym} ${formatted}`;
+  return `${sym}${formatted}`;
 }
 
 export function normalizeSalesPrefix(prefix?: string | null, countryCode?: CountryCode): string {
@@ -241,8 +241,9 @@ export function aggregateSnapshotsToInvoices(input: {
   sales?: FallbackSaleInput[];
   customers?: FallbackCustomerInput[];
   activeProfile: BusinessTaxProfile;
+  currencyCodeOverride?: string;
 }): FrozenSalesInvoice[] {
-  const { snapshots, sales = [], customers = [], activeProfile } = input;
+  const { snapshots, sales = [], customers = [], activeProfile, currencyCodeOverride } = input;
   const custById = new Map(customers.map((c) => [c.id, c]));
   const saleById = new Map(sales.map((s) => [s.id, s]));
 
@@ -272,7 +273,8 @@ export function aggregateSnapshotsToInvoices(input: {
     const pack = getCountryPack(countryCode);
     const taxStatus = ((json0.taxStatus as string) || activeProfile.taxStatus) as TaxStatus;
     const eightPct = Boolean(json0.eightPercentIncomeTaxOption);
-    const currencyCode = (json0.currencyCode as string) || pack.currencyCode;
+    const currencyCode =
+      (json0.currencyCode as string) || currencyCodeOverride || pack.currencyCode;
     const invoiceTitle =
       (json0.invoiceTitle as string) ||
       resolveCountryPackVariant(countryCode, taxStatus, activeProfile).statusLabel;
@@ -570,7 +572,7 @@ export function aggregateSnapshotsToInvoices(input: {
       countryCode: activeProfile.countryCode,
       taxStatus: activeProfile.taxStatus,
       eightPercentIncomeTaxOption: eightPct,
-      currencyCode: activePack.currencyCode,
+      currencyCode: currencyCodeOverride || activePack.currencyCode,
       invoiceTitle: resolveCountryPackVariant(
         activeProfile.countryCode,
         activeProfile.taxStatus,
@@ -761,8 +763,9 @@ export function computeMonthlyTaxSummary(input: {
   month: string; // YYYY-MM
   activeProfile: BusinessTaxProfile;
   statusChangeBanner?: StatusChangeBanner | null;
+  currencyCodeOverride?: string;
 }): MonthlyTaxSummary {
-  const { invoices, month, activeProfile, statusChangeBanner } = input;
+  const { invoices, month, activeProfile, statusChangeBanner, currencyCodeOverride } = input;
   const activeInMonth = invoices.filter((inv) => inv.month === month && !inv.isVoided);
 
   // Use frozen pack/status if this historical month has frozen snapshots from a prior regime,
@@ -795,7 +798,10 @@ export function computeMonthlyTaxSummary(input: {
   };
   const variant = resolveCountryPackVariant(effectiveCountry, effectiveStatus, evalProfile);
   const taxId = getTaxIdDisplayForProfile(evalProfile);
-  const currencyCode = firstFrozen?.currencyCode ?? getCountryPack(effectiveCountry).currencyCode;
+  const currencyCode =
+    firstFrozen?.currencyCode ??
+    currencyCodeOverride ??
+    getCountryPack(effectiveCountry).currencyCode;
 
   const totalSales = round2(activeInMonth.reduce((s, i) => s + i.total, 0));
   const vatableSales = round2(activeInMonth.reduce((s, i) => s + i.vatableSales, 0));
@@ -906,7 +912,10 @@ export function computeMonthlyTaxSummary(input: {
         }
       }
       if (byRate.size === 0) {
-        const stdRate = Number(evalProfile.other?.rateTable?.standard ?? 10);
+        const stdRate =
+          evalProfile.taxStatus === "vat_registered"
+            ? Number(evalProfile.other?.rateTable?.standard ?? 10)
+            : 0;
         rows.push({
           key: `rate_${stdRate}`,
           label: `Tax collected (${stdRate}%)`,

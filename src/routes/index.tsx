@@ -155,8 +155,14 @@ function WelcomePage() {
           {/* Auth Buttons Card */}
           <div className="min-w-0 space-y-3 rounded-[24px] bg-card p-5 shadow-xs ring-1 ring-border sm:p-6">
             {!configured && (
-              <div className="rounded-2xl bg-amber-50 p-3.5 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
-                Connect your Supabase project keys to sign in and restore existing user records.
+              <div className="space-y-2.5 rounded-2xl bg-amber-50 p-3.5 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+                <p>
+                  Supabase keys are not connected yet. You can test Tax settings, Receipts &amp;
+                  tax, and Books using local browser storage.
+                </p>
+                <PrimaryButton onClick={() => navigate({ to: "/tax" })}>
+                  Continue in local preview mode
+                </PrimaryButton>
               </div>
             )}
 

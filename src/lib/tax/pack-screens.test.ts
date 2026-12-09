@@ -5,7 +5,14 @@ import {
   bookReportToPrintableHtml,
   buildBookReport,
 } from "./books";
+import { generateCasDocumentationPack } from "./cas-docs";
 import { buildTaxPostingArtifacts, calculateTax } from "./engine";
+import {
+  clearLocalPreviewTaxStorage,
+  loadLocalTaxWorkspace,
+  persistLocalPostedTaxArtifacts,
+  saveLocalTaxProfile,
+} from "./local-fallback";
 import {
   buildPackTaxCodesForProfile,
   createDefaultBusinessTaxProfile,
@@ -204,6 +211,21 @@ describe("Pack-driven Receipts Hub, Tax Summary, and Sales Journal", () => {
       "Gross sales",
       "Senior and PWD sales included",
     ]);
+
+    const variant8 = resolveCountryPackVariant("PH", "non_vat", phEightPct);
+    expect(variant8.salesJournal.columns.some((c) => c.label === "Percentage tax 3%")).toBe(false);
+
+    const sj8 = buildBookReport("sales_journal", {
+      sales: [],
+      purchases: [],
+      expenses: [],
+      journals: [],
+      profile: phEightPct,
+      frozenInvoices: invoices8,
+    });
+    expect(sj8.columns).not.toContain("Percentage tax 3%");
+    expect(bookReportToCsv(sj8)).not.toContain("Percentage tax 3%");
+    expect(bookReportToPrintableHtml(sj8, phEightPct)).not.toContain("Percentage tax 3%");
   });
 
   it("Check 3: 390.00 sample sale produces exact pack figures for PH VAT, SG, US, and Other country", () => {
@@ -601,5 +623,190 @@ describe("Pack-driven Receipts Hub, Tax Summary, and Sales Journal", () => {
     expect(juneSummary.taxStatus).toBe("vat_registered");
     expect(juneSummary.rows.find((r) => r.key === "vatableSales")?.amount).toBe(1000);
     expect(juneSummary.rows.find((r) => r.key === "outputTax")?.amount).toBe(120);
+  });
+
+  it("Check 8: Non-collecting statuses reuse active pack layout with zero tax", () => {
+    const cases: Array<{
+      profile: BusinessTaxProfile;
+      expectedTaxColLabel: string;
+    }> = [
+      {
+        profile: createDefaultBusinessTaxProfile("b-sg-nc", {
+          countryCode: "SG",
+          taxStatus: "other",
+          statusEffectiveFrom: "2026-01-01",
+          sg: {
+            uen: "202012345Z",
+            gstRegistrationNumber: "",
+            invoiceNow: { providerName: "", peppolId: "", startDate: "", status: "not_registered" },
+          },
+        }),
+        expectedTaxColLabel: "GST 9%",
+      },
+      {
+        profile: createDefaultBusinessTaxProfile("b-ph-ex", {
+          countryCode: "PH",
+          taxStatus: "exempt",
+          statusEffectiveFrom: "2026-01-01",
+          tin: "123-456-789",
+          tinBranchCode: "000",
+        }),
+        expectedTaxColLabel: "Percentage tax 3%",
+      },
+      {
+        profile: createDefaultBusinessTaxProfile("b-us-ex", {
+          countryCode: "US",
+          taxStatus: "exempt",
+          statusEffectiveFrom: "2026-01-01",
+          us: {
+            ein: "12-3456789",
+            homeState: "TX",
+            permits: [],
+            calculateTaxByShipTo: true,
+            track1099Vendors: false,
+          },
+        }),
+        expectedTaxColLabel: "State tax",
+      },
+      {
+        profile: createDefaultBusinessTaxProfile("b-xx-nv", {
+          countryCode: "XX",
+          taxStatus: "non_vat",
+          statusEffectiveFrom: "2026-01-01",
+        }),
+        expectedTaxColLabel: "Tax",
+      },
+    ];
+
+    for (const { profile, expectedTaxColLabel } of cases) {
+      const snaps = buildSnapshots(profile, `s-${profile.businessId}`, "INV-000001", "2026-06-15", [
+        { lineId: "l1", description: "Sample", quantity: 1, unitPrice: 390 },
+      ]);
+      const invoices = aggregateSnapshotsToInvoices({ snapshots: snaps, activeProfile: profile });
+      const summary = computeMonthlyTaxSummary({
+        invoices,
+        month: "2026-06",
+        activeProfile: profile,
+      });
+      expect(summary.totalSales).toBe(390);
+
+      const sj = buildBookReport("sales_journal", {
+        sales: [],
+        purchases: [],
+        expenses: [],
+        journals: [],
+        profile,
+        frozenInvoices: invoices,
+      });
+      expect(sj.columns).toContain(expectedTaxColLabel);
+      expect(sj.totals[expectedTaxColLabel]).toBe(0);
+    }
+  });
+
+  it("Check 9: Records documentation packs for SG, US, and XX exclude BIR, CAS, RELIEF, TIN, RDO, and EIS terminology", () => {
+    const nonPhProfiles = [
+      createDefaultBusinessTaxProfile("doc-sg", {
+        countryCode: "SG",
+        taxStatus: "gst_registered",
+        legalEntityName: "Merlion Retail Pte Ltd",
+        sg: {
+          uen: "201912345A",
+          gstRegistrationNumber: "M90123456X",
+          invoiceNow: { providerName: "", peppolId: "", startDate: "", status: "not_registered" },
+        },
+      }),
+      createDefaultBusinessTaxProfile("doc-us", {
+        countryCode: "US",
+        taxStatus: "sales_tax_registered",
+        legalEntityName: "Lone Star Goods LLC",
+        us: {
+          ein: "99-1234567",
+          homeState: "TX",
+          permits: [],
+          calculateTaxByShipTo: true,
+          track1099Vendors: true,
+        },
+      }),
+      createDefaultBusinessTaxProfile("doc-xx", {
+        countryCode: "XX",
+        taxStatus: "vat_registered",
+        legalEntityName: "Southern Cross Imports Pty Ltd",
+        other: {
+          vatGstNumber: "AU987654321",
+          jurisdictionName: "Australia",
+          rateTable: { standard: 10, reduced: 5, zero: 0, exempt: 0 },
+          reverseCharge: false,
+          optionalEInvoiceId: "",
+        },
+      }),
+    ];
+
+    for (const profile of nonPhProfiles) {
+      const docs = generateCasDocumentationPack(profile, getCountryPack(profile.countryCode));
+      const allText = [
+        docs.userManualMarkdown,
+        docs.dataDictionaryMarkdown,
+        docs.booksAndReportsMarkdown,
+        docs.systemControlsAndReleaseLogMarkdown,
+      ].join("\n");
+      expect(allText).not.toMatch(/\bBIR\b|\bCAS\b|RELIEF|\bRDO\b|\bEIS\b|TIN:/i);
+    }
+  });
+
+  it("Check 10: Local storage preview fallback persists tax status switches and preserves frozen snapshots", () => {
+    clearLocalPreviewTaxStorage();
+    const businessId = "local-test-biz";
+    const initial = loadLocalTaxWorkspace(businessId);
+
+    const nonVatProfile: BusinessTaxProfile = {
+      ...initial.profile,
+      countryCode: "PH",
+      taxStatus: "non_vat",
+      tin: "123-456-789",
+      tinBranchCode: "000",
+      statusEffectiveFrom: "2026-05-01",
+    };
+    saveLocalTaxProfile(nonVatProfile, initial.profile, "owner@daraven.local");
+
+    const mayCtx = makeContext(nonVatProfile, "2026-05-20", {
+      documentId: "loc-may-1",
+      documentNumber: "SI-000001",
+    });
+    const mayLines: TaxCalculationLineInput[] = [
+      { lineId: "l1", description: "Brew", quantity: 1, unitPrice: 1000 },
+    ];
+    const mayCalc = calculateTax(mayCtx, mayLines);
+    persistLocalPostedTaxArtifacts({ ctx: mayCtx, lines: mayLines, calculation: mayCalc });
+
+    const vatProfile: BusinessTaxProfile = {
+      ...nonVatProfile,
+      taxStatus: "vat_registered",
+      statusEffectiveFrom: "2026-06-01",
+    };
+    saveLocalTaxProfile(vatProfile, nonVatProfile, "owner@daraven.local");
+
+    const reloaded = loadLocalTaxWorkspace(businessId);
+    const invoices = aggregateSnapshotsToInvoices({
+      snapshots: reloaded.snapshots,
+      activeProfile: reloaded.profile,
+    });
+    const banner = resolveStatusChangeBanner({
+      profile: reloaded.profile,
+      auditLogs: reloaded.auditLogs,
+      snapshots: reloaded.snapshots,
+    });
+    expect(banner?.message).toBe("Before 2026-06-01 these figures use Non-VAT (percentage tax).");
+
+    const maySummary = computeMonthlyTaxSummary({
+      invoices,
+      month: "2026-05",
+      activeProfile: reloaded.profile,
+      statusChangeBanner: banner,
+    });
+    expect(maySummary.taxStatus).toBe("non_vat");
+    expect(maySummary.rows.find((r) => r.key === "grossSales")?.amount).toBe(1000);
+    expect(maySummary.rows.find((r) => r.key === "percentageTax3")?.amount).toBe(30);
+
+    clearLocalPreviewTaxStorage();
   });
 });

@@ -1,0 +1,937 @@
+import { getCountryEntry, getCurrencySymbol, resolvePackCountryCode } from "../locale-catalog";
+import { buildTaxPostingArtifacts, formatManilaTimestamp } from "./engine";
+import {
+  mapInvoiceToEisAdapterPayload,
+  type EisMappingInput,
+  type EisTransmissionRecord,
+} from "./eis";
+import {
+  buildPackTaxCodesForProfile,
+  buildPresetBusinessTaxCodes,
+  buildSanitizedTaxProfilePayload,
+  COUNTRY_PACKS,
+  createDefaultBusinessTaxProfile,
+  createDefaultOtherSettings,
+  getCountryPack,
+  SEEDED_REGIMES,
+  SEEDED_RULES,
+  SEEDED_WITHHOLDING_CATEGORIES,
+} from "./packs";
+import type { AccountingPeriod, DocumentVoidLog, TaxWorkspaceData } from "./service";
+import type {
+  BusinessTaxCode,
+  BusinessTaxProfile,
+  CountryCode,
+  DocumentTaxSnapshot,
+  SettingsAuditEntry,
+  TaxCalculationContext,
+  TaxCalculationLineInput,
+  TaxCalculationResult,
+  TaxOverride,
+  TaxStatus,
+} from "./types";
+
+export const PREVIEW_AUTH_USER = {
+  id: "preview-owner",
+  email: "owner@daraven.local",
+  name: "Preview Owner",
+} as const;
+
+export const PREVIEW_BUSINESS_ID = "preview-shop-1";
+
+const TAX_STORAGE_PREFIX = "daraven:preview:tax:";
+const SHOP_STORAGE_KEY = "daraven:preview:shop";
+
+const memoryFallbackStore = new Map<string, string>();
+
+function readStorageItem(key: string): string | null {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      return window.localStorage.getItem(key);
+    }
+  } catch {
+    // Fallback to memory store
+  }
+  return memoryFallbackStore.get(key) ?? null;
+}
+
+function writeStorageItem(key: string, value: string): void {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(key, value);
+      return;
+    }
+  } catch {
+    // Fallback to memory store
+  }
+  memoryFallbackStore.set(key, value);
+}
+
+export function clearLocalPreviewTaxStorage(): void {
+  memoryFallbackStore.clear();
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        if (k && (k.startsWith(TAX_STORAGE_PREFIX) || k === SHOP_STORAGE_KEY)) {
+          keysToRemove.push(k);
+        }
+      }
+      for (const k of keysToRemove) {
+        window.localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
+type StoredTaxState = {
+  profile: BusinessTaxProfile;
+  customCodes: BusinessTaxCode[];
+  overrides: TaxOverride[];
+  snapshots: DocumentTaxSnapshot[];
+  auditLogs: SettingsAuditEntry[];
+  periods: AccountingPeriod[];
+  voidLogs: DocumentVoidLog[];
+  eisTransmissions: EisTransmissionRecord[];
+  journalRows: TaxWorkspaceData["journalRows"];
+};
+
+function createInitialTaxState(businessId: string): StoredTaxState {
+  const shop = loadLocalPreviewShop();
+  const matchesShop = shop.businessId === businessId;
+  const countryCode: CountryCode = matchesShop
+    ? (shop.countryCode ?? (shop.countryIso ? resolvePackCountryCode(shop.countryIso) : "PH"))
+    : "PH";
+  const pack = getCountryPack(countryCode);
+  const taxStatus: TaxStatus =
+    matchesShop && shop.taxStatus ? shop.taxStatus : pack.defaultTaxStatus;
+  const countryName =
+    matchesShop && shop.countryIso ? (getCountryEntry(shop.countryIso)?.name ?? "") : "";
+  const profile = createDefaultBusinessTaxProfile(businessId, {
+    countryCode,
+    taxStatus,
+    legalEntityName: matchesShop ? shop.shopName : "Daraven Preview Shop",
+    tin: countryCode === "PH" ? (matchesShop ? shop.tin || "123-456-789" : "123-456-789") : "",
+    tinBranchCode: countryCode === "PH" ? "000" : "",
+    rdoCode: countryCode === "PH" ? "044" : "",
+    registeredAddress: matchesShop ? shop.address || shop.city || "" : "",
+    ...(countryCode === "XX" && countryName
+      ? {
+          other: {
+            ...createDefaultOtherSettings(),
+            jurisdictionName: countryName,
+          },
+        }
+      : {}),
+  });
+  return {
+    profile,
+    customCodes: buildPackTaxCodesForProfile(profile, [], SEEDED_RULES, SEEDED_REGIMES),
+    overrides: [],
+    snapshots: [],
+    auditLogs: [],
+    periods: [],
+    voidLogs: [],
+    eisTransmissions: [],
+    journalRows: [],
+  };
+}
+
+function readStoredTaxState(businessId: string): StoredTaxState {
+  const raw = readStorageItem(`${TAX_STORAGE_PREFIX}${businessId}`);
+  if (!raw) {
+    const initial = createInitialTaxState(businessId);
+    writeStorageItem(`${TAX_STORAGE_PREFIX}${businessId}`, JSON.stringify(initial));
+    return initial;
+  }
+  try {
+    return JSON.parse(raw) as StoredTaxState;
+  } catch {
+    const initial = createInitialTaxState(businessId);
+    writeStorageItem(`${TAX_STORAGE_PREFIX}${businessId}`, JSON.stringify(initial));
+    return initial;
+  }
+}
+
+function writeStoredTaxState(businessId: string, state: StoredTaxState): void {
+  writeStorageItem(`${TAX_STORAGE_PREFIX}${businessId}`, JSON.stringify(state));
+}
+
+export function loadLocalTaxWorkspace(businessId: string): TaxWorkspaceData {
+  const stored = readStoredTaxState(businessId);
+  const shop = loadLocalPreviewShop();
+  const businessTaxCodes = buildPackTaxCodesForProfile(
+    stored.profile,
+    stored.customCodes,
+    SEEDED_RULES,
+    SEEDED_REGIMES,
+  );
+  const countryPacks = Object.values(COUNTRY_PACKS).map((pack) => {
+    if (shop.businessId === businessId && pack.countryCode === stored.profile.countryCode) {
+      return {
+        ...pack,
+        currencyCode: shop.currencyCode || pack.currencyCode,
+        timezone: shop.timezone || pack.timezone,
+      };
+    }
+    return pack;
+  });
+  return {
+    countryPacks,
+    regimes: SEEDED_REGIMES,
+    rules: SEEDED_RULES,
+    withholdingCategories: SEEDED_WITHHOLDING_CATEGORIES,
+    profile: stored.profile,
+    businessTaxCodes,
+    overrides: stored.overrides,
+    snapshots: stored.snapshots,
+    auditLogs: stored.auditLogs,
+    periods: stored.periods,
+    voidLogs: stored.voidLogs,
+    eisTransmissions: stored.eisTransmissions,
+    journalRows: stored.journalRows,
+    hostedEisFlag: {
+      hosted_eis_provider_mode: false,
+      accreditation_status: "not_accredited",
+      compliance_note:
+        "Preview local storage fallback active. Connect live Supabase credentials for cloud persistence.",
+    },
+  };
+}
+
+export function appendLocalSettingsAuditLog(input: {
+  businessId: string | null;
+  actorEmail?: string | null;
+  entityName: string;
+  entityId: string;
+  fieldName: string;
+  oldValue: unknown;
+  newValue: unknown;
+  effectiveDate?: string | null;
+  reason?: string | null;
+}): void {
+  if (!input.businessId) return;
+  const stored = readStoredTaxState(input.businessId);
+  const nowIso = new Date().toISOString();
+  const entry: SettingsAuditEntry = {
+    id: crypto.randomUUID(),
+    businessId: input.businessId,
+    actorUserId: PREVIEW_AUTH_USER.id,
+    actorEmail: input.actorEmail ?? PREVIEW_AUTH_USER.email,
+    entityName: input.entityName,
+    entityId: input.entityId,
+    fieldName: input.fieldName,
+    oldValue: input.oldValue ?? null,
+    newValue: input.newValue ?? null,
+    effectiveDate: input.effectiveDate ?? null,
+    reason: input.reason ?? null,
+    createdAt: nowIso,
+    manilaCreatedAt: formatManilaTimestamp(nowIso),
+  };
+  stored.auditLogs = [entry, ...stored.auditLogs];
+  writeStoredTaxState(input.businessId, stored);
+}
+
+export function saveLocalTaxProfile(
+  rawProfile: BusinessTaxProfile,
+  prevProfile: BusinessTaxProfile | null,
+  actorEmail?: string | null,
+  options?: { currencyCode?: string; timezone?: string },
+): void {
+  const { sanitized: profile, pack } = buildSanitizedTaxProfilePayload(rawProfile);
+  const stored = readStoredTaxState(profile.businessId);
+  const previous = prevProfile ?? stored.profile;
+
+  const packCodes = buildPresetBusinessTaxCodes(
+    profile.businessId,
+    profile.countryCode,
+    SEEDED_RULES,
+    SEEDED_REGIMES,
+    profile.other?.rateTable,
+  );
+  const retainedCustomCodes = pack.codesEditable
+    ? stored.customCodes.filter((c) => !c.presetRuleId && !c.isArchived)
+    : [];
+
+  stored.profile = {
+    ...profile,
+    id: profile.id ?? `profile-${profile.businessId}`,
+    updatedBy: PREVIEW_AUTH_USER.id,
+    updatedAt: new Date().toISOString(),
+  };
+  stored.customCodes = [...packCodes, ...retainedCustomCodes];
+  writeStoredTaxState(profile.businessId, stored);
+
+  // Keep preview shop summary aligned while preserving custom XX/account currency and timezone
+  const shop = loadLocalPreviewShop();
+  const packChanged = !!previous && previous.countryCode !== profile.countryCode;
+  const nextCurrencyCode =
+    options?.currencyCode ||
+    (packChanged && profile.countryCode !== "XX"
+      ? pack.currencyCode
+      : shop.currencyCode || pack.currencyCode);
+  const nextTimezone =
+    options?.timezone ||
+    (packChanged && profile.countryCode !== "XX" ? pack.timezone : shop.timezone || pack.timezone);
+
+  updateLocalPreviewShop({
+    shopName: profile.legalEntityName || shop.shopName,
+    countryCode: profile.countryCode,
+    taxStatus: profile.taxStatus,
+    address: profile.registeredAddress || shop.address,
+    tin: profile.countryCode === "PH" ? profile.tin || "" : "",
+    vatRegistered: profile.countryCode === "PH" && profile.taxStatus === "vat_registered",
+    currencyCode: nextCurrencyCode,
+    timezone: nextTimezone,
+  });
+
+  const fields: Array<keyof BusinessTaxProfile> = [
+    "countryCode",
+    "taxStatus",
+    "legalEntityName",
+    "registeredAddress",
+    "statusEffectiveFrom",
+    "priceIncludesTax",
+    "roundingMode",
+    "defaultSalesTaxCodeId",
+    "defaultPurchaseTaxCodeId",
+    "numberSeriesConfig",
+    "invoiceTemplateConfig",
+    "tin",
+    "tinBranchCode",
+    "rdoCode",
+    "isWithholdingAgent",
+    "eightPercentIncomeTaxOption",
+    "enabledWithholdingCategoryIds",
+    "eisConfig",
+    "sg",
+    "us",
+    "other",
+  ];
+  let auditWritten = 0;
+  for (const field of fields) {
+    const oldVal = previous?.[field];
+    const newVal = profile[field];
+    if (JSON.stringify(oldVal ?? null) !== JSON.stringify(newVal ?? null)) {
+      appendLocalSettingsAuditLog({
+        businessId: profile.businessId,
+        actorEmail,
+        entityName: "business_tax_profiles",
+        entityId: profile.businessId,
+        fieldName: field,
+        oldValue: oldVal ?? null,
+        newValue: newVal ?? null,
+        effectiveDate: profile.statusEffectiveFrom,
+        reason: `Updated ${field} (${pack.countryCode})`,
+      });
+      auditWritten += 1;
+    }
+  }
+
+  if (auditWritten === 0) {
+    appendLocalSettingsAuditLog({
+      businessId: profile.businessId,
+      actorEmail,
+      entityName: "business_tax_profiles",
+      entityId: profile.businessId,
+      fieldName: "tax_configuration_saved",
+      oldValue: previous
+        ? { countryCode: previous.countryCode, taxStatus: previous.taxStatus }
+        : null,
+      newValue: { countryCode: profile.countryCode, taxStatus: profile.taxStatus },
+      effectiveDate: profile.statusEffectiveFrom,
+      reason: `Confirmed ${pack.countryName} tax configuration`,
+    });
+  }
+}
+
+export function updateLocalGenericTaxCodeRate(
+  businessId: string,
+  code: BusinessTaxCode,
+  nextRate: number,
+  actorEmail?: string | null,
+): void {
+  const rateNum = Number(nextRate);
+  if (!Number.isFinite(rateNum) || rateNum < 0 || rateNum > 100) {
+    throw new Error("Tax rate must be between 0% and 100%.");
+  }
+  const stored = readStoredTaxState(businessId);
+  const existingIdx = stored.customCodes.findIndex(
+    (c) => c.id === code.id || c.code.toUpperCase() === code.code.toUpperCase(),
+  );
+  if (existingIdx >= 0) {
+    stored.customCodes[existingIdx] = {
+      ...stored.customCodes[existingIdx],
+      rate: rateNum,
+      customRate: rateNum,
+    };
+  } else {
+    stored.customCodes.push({
+      ...code,
+      id: `custom-${code.code.toLowerCase()}-${crypto.randomUUID().slice(0, 6)}`,
+      presetRuleId: null,
+      rate: rateNum,
+      customRate: rateNum,
+      isLocked: false,
+    });
+  }
+  const keyMap: Record<string, "standard" | "reduced" | "zero" | "exempt"> = {
+    STD: "standard",
+    RED: "reduced",
+    ZERO: "zero",
+    EXEMPT: "exempt",
+  };
+  const rtKey = keyMap[code.code.toUpperCase()];
+  if (rtKey && stored.profile.other) {
+    stored.profile = {
+      ...stored.profile,
+      other: {
+        ...stored.profile.other,
+        rateTable: {
+          ...stored.profile.other.rateTable,
+          [rtKey]: rateNum,
+        },
+      },
+    };
+  }
+  writeStoredTaxState(businessId, stored);
+
+  appendLocalSettingsAuditLog({
+    businessId,
+    actorEmail,
+    entityName: "business_tax_codes",
+    entityId: code.code,
+    fieldName: `rate_${code.code}`,
+    oldValue: code.rate,
+    newValue: rateNum,
+    effectiveDate: code.validFrom,
+    reason: `Updated ${code.code} rate to ${rateNum}%`,
+  });
+}
+
+export function saveLocalCustomTaxCode(
+  input: Omit<BusinessTaxCode, "id" | "isLocked" | "isArchived">,
+  actorEmail?: string | null,
+): BusinessTaxCode {
+  const stored = readStoredTaxState(input.businessId);
+  const created: BusinessTaxCode = {
+    ...input,
+    id: crypto.randomUUID(),
+    code: input.code.trim().toUpperCase(),
+    name: input.name.trim(),
+    customRate: Number(input.customRate ?? input.rate),
+    rate: Number(input.customRate ?? input.rate),
+    isLocked: false,
+    isArchived: false,
+  };
+  stored.customCodes.push(created);
+  writeStoredTaxState(input.businessId, stored);
+
+  appendLocalSettingsAuditLog({
+    businessId: input.businessId,
+    actorEmail,
+    entityName: "business_tax_codes",
+    entityId: created.id,
+    fieldName: "create_custom_code",
+    oldValue: null,
+    newValue: { code: created.code, rate: created.rate },
+    effectiveDate: created.validFrom,
+    reason: `Created custom tax code ${created.code}`,
+  });
+
+  return created;
+}
+
+export function saveLocalTaxOverride(
+  input: Omit<TaxOverride, "id" | "isArchived">,
+  actorEmail?: string | null,
+): TaxOverride {
+  const stored = readStoredTaxState(input.businessId);
+  const created: TaxOverride = {
+    ...input,
+    id: crypto.randomUUID(),
+    isArchived: false,
+    createdBy: PREVIEW_AUTH_USER.id,
+    createdAt: new Date().toISOString(),
+  };
+  stored.overrides = [created, ...stored.overrides];
+  writeStoredTaxState(input.businessId, stored);
+
+  appendLocalSettingsAuditLog({
+    businessId: input.businessId,
+    actorEmail,
+    entityName: "tax_overrides",
+    entityId: created.id,
+    fieldName: "create_override",
+    oldValue: null,
+    newValue: created,
+    effectiveDate: input.validFrom,
+    reason: input.reason,
+  });
+
+  return created;
+}
+
+export function archiveLocalTaxOverride(
+  businessId: string,
+  overrideId: string,
+  actorEmail?: string | null,
+): void {
+  const stored = readStoredTaxState(businessId);
+  stored.overrides = stored.overrides.map((o) =>
+    o.id === overrideId ? { ...o, isArchived: true } : o,
+  );
+  writeStoredTaxState(businessId, stored);
+
+  appendLocalSettingsAuditLog({
+    businessId,
+    actorEmail,
+    entityName: "tax_overrides",
+    entityId: overrideId,
+    fieldName: "is_archived",
+    oldValue: false,
+    newValue: true,
+    reason: "Archived tax override",
+  });
+}
+
+export function closeLocalAccountingPeriod(
+  businessId: string,
+  periodStart: string,
+  periodEnd: string,
+  notes: string,
+  actorEmail?: string | null,
+): void {
+  const stored = readStoredTaxState(businessId);
+  const nowIso = new Date().toISOString();
+  const nextPeriod: AccountingPeriod = {
+    id: `${periodStart}_${periodEnd}`,
+    businessId,
+    periodStart,
+    periodEnd,
+    status: "closed",
+    closedBy: PREVIEW_AUTH_USER.id,
+    closedAt: nowIso,
+    manilaClosedAt: formatManilaTimestamp(nowIso),
+    notes: notes || null,
+  };
+  const existingIdx = stored.periods.findIndex(
+    (p) => p.periodStart === periodStart && p.periodEnd === periodEnd,
+  );
+  if (existingIdx >= 0) {
+    stored.periods[existingIdx] = nextPeriod;
+  } else {
+    stored.periods = [nextPeriod, ...stored.periods];
+  }
+  writeStoredTaxState(businessId, stored);
+
+  appendLocalSettingsAuditLog({
+    businessId,
+    actorEmail,
+    entityName: "accounting_periods",
+    entityId: `${periodStart}_${periodEnd}`,
+    fieldName: "status",
+    oldValue: "open",
+    newValue: "closed",
+    effectiveDate: periodEnd,
+    reason: notes || "Closed accounting period",
+  });
+}
+
+export function persistLocalPostedTaxArtifacts(input: {
+  ctx: TaxCalculationContext;
+  lines: TaxCalculationLineInput[];
+  calculation: TaxCalculationResult;
+  eisInput?: EisMappingInput;
+}) {
+  const artifacts = buildTaxPostingArtifacts(input.ctx, input.calculation);
+  const stored = readStoredTaxState(input.ctx.businessId);
+
+  const newSnaps: DocumentTaxSnapshot[] = artifacts.snapshots.map((s) => ({
+    ...s,
+    id: crypto.randomUUID(),
+  }));
+  stored.snapshots = [...newSnaps, ...stored.snapshots];
+
+  if (artifacts.journalEntry.lines.length > 0) {
+    const entryNo = `JE-${input.ctx.documentNumber ?? Date.now()}`;
+    const newJournalRows = artifacts.journalEntry.lines.map((l) => ({
+      entryNumber: entryNo,
+      entryDate: artifacts.journalEntry.entryDate,
+      journalType: artifacts.journalEntry.journalType,
+      reference: artifacts.journalEntry.reference,
+      memo: artifacts.journalEntry.memo,
+      accountCode: l.accountCode,
+      accountName: l.accountName,
+      counterpartyName: l.counterpartyName ?? undefined,
+      debit: l.debit,
+      credit: l.credit,
+      isVoided: false,
+    }));
+    stored.journalRows = [...newJournalRows, ...stored.journalRows];
+  }
+
+  if (input.eisInput) {
+    const mapped = mapInvoiceToEisAdapterPayload(
+      input.ctx.profile.countryCode,
+      input.ctx.profile,
+      input.eisInput,
+    );
+    const shouldQueue =
+      (input.ctx.profile.countryCode === "PH" &&
+        input.ctx.profile.eisConfig.enabled &&
+        input.ctx.profile.eisConfig.hasPtiPermit) ||
+      (input.ctx.profile.countryCode === "SG" &&
+        input.ctx.profile.taxStatus === "gst_registered" &&
+        Boolean(input.ctx.profile.sg?.invoiceNow?.peppolId?.trim())) ||
+      (input.ctx.profile.countryCode === "XX" &&
+        Boolean(input.ctx.profile.other?.optionalEInvoiceId?.trim()));
+
+    const nowIso = new Date().toISOString();
+    const record: EisTransmissionRecord = {
+      id: crypto.randomUUID(),
+      businessId: input.ctx.businessId,
+      documentType: input.ctx.documentType,
+      documentId: input.eisInput.documentId,
+      documentNumber: input.eisInput.documentNumber,
+      adapterKey: mapped.adapterKey,
+      payloadJson: mapped.payload,
+      status: shouldQueue ? "queued" : "disabled",
+      attemptCount: 0,
+      lastError: null,
+      externalReferenceId: null,
+      nextRetryAt: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    const existingIdx = stored.eisTransmissions.findIndex(
+      (e) => e.documentId === record.documentId && e.adapterKey === record.adapterKey,
+    );
+    if (existingIdx >= 0) {
+      stored.eisTransmissions[existingIdx] = record;
+    } else {
+      stored.eisTransmissions = [record, ...stored.eisTransmissions];
+    }
+  }
+
+  writeStoredTaxState(input.ctx.businessId, stored);
+  return artifacts;
+}
+
+export function recordLocalDocumentVoidLog(input: {
+  businessId: string;
+  documentType: string;
+  documentNumber: string;
+  documentId: string;
+  reason: string;
+}): void {
+  const stored = readStoredTaxState(input.businessId);
+  const nowIso = new Date().toISOString();
+  stored.voidLogs = [
+    {
+      id: crypto.randomUUID(),
+      businessId: input.businessId,
+      documentType: input.documentType,
+      documentNumber: input.documentNumber,
+      documentId: input.documentId,
+      voidReason: input.reason,
+      reversalDocumentId: null,
+      voidedBy: PREVIEW_AUTH_USER.id,
+      voidedAt: nowIso,
+      manilaVoidedAt: formatManilaTimestamp(nowIso),
+    },
+    ...stored.voidLogs,
+  ];
+  stored.snapshots = stored.snapshots.map((s) =>
+    s.documentId === input.documentId ? { ...s, isVoided: true } : s,
+  );
+  writeStoredTaxState(input.businessId, stored);
+
+  const shop = loadLocalPreviewShop();
+  updateLocalPreviewShop({
+    sales: shop.sales.map((s) => (s.id === input.documentId ? { ...s, status: "Refunded" } : s)),
+  });
+}
+
+export function retryLocalEisTransmission(businessId: string, transmissionId: string): void {
+  const stored = readStoredTaxState(businessId);
+  const idx = stored.eisTransmissions.findIndex((t) => t.id === transmissionId);
+  if (idx < 0) throw new Error("Transmission record not found.");
+  const row = stored.eisTransmissions[idx];
+  const isPhEis = row.adapterKey === "ph_bir_eis";
+  stored.eisTransmissions[idx] = {
+    ...row,
+    status: "queued",
+    attemptCount: row.attemptCount + 1,
+    lastError: isPhEis
+      ? "Queued for BIR EIS gateway dispatch (requires live Accredited EIS / API endpoint credentials)."
+      : "Queued for e-invoice gateway dispatch (requires live Access Point / API credentials).",
+    updatedAt: new Date().toISOString(),
+  };
+  writeStoredTaxState(businessId, stored);
+}
+
+export function bumpLocalNextSalesSequence(
+  businessId: string,
+  numberSeriesConfig: BusinessTaxProfile["numberSeriesConfig"],
+  nextSalesSequence: number,
+): void {
+  const stored = readStoredTaxState(businessId);
+  stored.profile = {
+    ...stored.profile,
+    numberSeriesConfig: {
+      ...stored.profile.numberSeriesConfig,
+      ...numberSeriesConfig,
+      nextSalesSequence,
+    },
+  };
+  writeStoredTaxState(businessId, stored);
+}
+
+export type LocalPreviewSale = {
+  id: string;
+  receiptNo: string;
+  createdAt: string;
+  timeLabel: string;
+  customerId?: string;
+  customerName: string;
+  customerEmail?: string;
+  cashierName: string;
+  method: "Cash" | "GCash" | "Card" | "Pay later";
+  items: Array<{ itemId: string; name: string; qty: number; price: number; note?: string }>;
+  subtotal: number;
+  discountLabel?: string;
+  discountAmount: number;
+  discountIdNumber?: string;
+  total: number;
+  cashGiven?: number;
+  changeGiven?: number;
+  gcashRef?: string;
+  status: "Paid" | "Pay later" | "Refunded";
+  queuedOffline?: boolean;
+};
+
+export type LocalPreviewShop = {
+  businessId: string;
+  shopName: string;
+  businessType?: string;
+  countryIso?: string;
+  countryCode?: CountryCode;
+  taxStatus?: TaxStatus;
+  timezone?: string;
+  city?: string;
+  address: string;
+  userPhone: string;
+  tin: string;
+  vatRegistered: boolean;
+  currencyCode: string;
+  accountantEmail: string;
+  items: Array<{
+    id: string;
+    name: string;
+    category: string;
+    categoryId: string;
+    sellBy: string;
+    price: number;
+    cost: number;
+    stock: number;
+    lowStockAlert: number;
+    barcode: string;
+    sku: string;
+    tone: "blue" | "amber" | "green" | "pink" | "violet";
+  }>;
+  customers: Array<{
+    id: string;
+    name: string;
+    phone: string;
+    email: string;
+    notes?: string;
+    lastVisit: string;
+    balanceOwed: number;
+    daysOverdue: number;
+  }>;
+  suppliers: Array<{
+    id: string;
+    name: string;
+    contact: string;
+    phone: string;
+    balanceOwed: number;
+    lastOrder: string;
+  }>;
+  sales: LocalPreviewSale[];
+};
+
+function createInitialLocalPreviewShop(): LocalPreviewShop {
+  return {
+    businessId: PREVIEW_BUSINESS_ID,
+    shopName: "Daraven Preview Shop",
+    businessType: "Store or shop",
+    countryIso: "PH",
+    countryCode: "PH",
+    taxStatus: "vat_registered",
+    timezone: "Asia/Manila",
+    city: "Makati City",
+    address: "Makati City, Metro Manila",
+    userPhone: "",
+    tin: "123-456-789",
+    vatRegistered: true,
+    currencyCode: "PHP",
+    accountantEmail: "",
+    items: [
+      {
+        id: "preview-item-390",
+        name: "Roaster Gift Set",
+        category: "Coffee",
+        categoryId: "preview-cat-1",
+        sellBy: "pc",
+        price: 390,
+        cost: 180,
+        stock: 50,
+        lowStockAlert: 5,
+        barcode: "480000000390",
+        sku: "SET-390",
+        tone: "blue",
+      },
+      {
+        id: "preview-item-331",
+        name: "Specialty Latte & Pastry",
+        category: "Cafe",
+        categoryId: "preview-cat-2",
+        sellBy: "set",
+        price: 331,
+        cost: 145,
+        stock: 50,
+        lowStockAlert: 5,
+        barcode: "480000000331",
+        sku: "CAFE-331",
+        tone: "amber",
+      },
+      {
+        id: "preview-item-59",
+        name: "Artisan Loaf",
+        category: "Bakery",
+        categoryId: "preview-cat-3",
+        sellBy: "pc",
+        price: 59,
+        cost: 25,
+        stock: 50,
+        lowStockAlert: 5,
+        barcode: "480000000059",
+        sku: "LOAF-059",
+        tone: "green",
+      },
+    ],
+    customers: [
+      {
+        id: "preview-cust-1",
+        name: "Northside Trading",
+        phone: "",
+        email: "billing@northside.example",
+        notes: "TIN: 987-654-321 State: TX",
+        lastVisit: "Today",
+        balanceOwed: 0,
+        daysOverdue: 0,
+      },
+    ],
+    suppliers: [
+      {
+        id: "preview-sup-1",
+        name: "Roastworks Supply Co.",
+        contact: "W-9 on file · TIN: 444-555-666",
+        phone: "",
+        balanceOwed: 0,
+        lastOrder: "No orders yet",
+      },
+    ],
+    sales: [],
+  };
+}
+
+export function loadLocalPreviewShop(): LocalPreviewShop {
+  const raw = readStorageItem(SHOP_STORAGE_KEY);
+  if (!raw) {
+    const initial = createInitialLocalPreviewShop();
+    writeStorageItem(SHOP_STORAGE_KEY, JSON.stringify(initial));
+    return initial;
+  }
+  try {
+    return JSON.parse(raw) as LocalPreviewShop;
+  } catch {
+    const initial = createInitialLocalPreviewShop();
+    writeStorageItem(SHOP_STORAGE_KEY, JSON.stringify(initial));
+    return initial;
+  }
+}
+
+export function updateLocalPreviewShop(patch: Partial<LocalPreviewShop>): LocalPreviewShop {
+  const current = loadLocalPreviewShop();
+  const next = { ...current, ...patch };
+  writeStorageItem(SHOP_STORAGE_KEY, JSON.stringify(next));
+  return next;
+}
+
+export function completeLocalPreviewOnboardingSetup(input: {
+  businessType: string;
+  shopName: string;
+  country: string;
+  countryName: string;
+  packCountryCode: CountryCode;
+  taxStatus: TaxStatus;
+  currencyCode: string;
+  timezone: string;
+  city: string;
+  createNew?: boolean;
+}): { businessId: string; profile: BusinessTaxProfile } {
+  const current = loadLocalPreviewShop();
+  const nextBusinessId = input.createNew
+    ? `preview-shop-${Date.now().toString(36)}`
+    : current.businessId;
+  const cleanName = input.shopName.trim();
+  const cleanCity = input.city.trim();
+
+  updateLocalPreviewShop({
+    businessId: nextBusinessId,
+    shopName: cleanName,
+    businessType: input.businessType,
+    countryIso: input.country.toUpperCase(),
+    countryCode: input.packCountryCode,
+    taxStatus: input.taxStatus,
+    currencyCode: input.currencyCode.toUpperCase(),
+    timezone: input.timezone,
+    city: cleanCity,
+    address: cleanCity || current.address,
+    tin: input.packCountryCode === "PH" ? current.tin : "",
+    vatRegistered: input.packCountryCode === "PH" && input.taxStatus === "vat_registered",
+    ...(input.createNew ? { sales: [] } : {}),
+  });
+
+  const defaultProfile = createDefaultBusinessTaxProfile(nextBusinessId, {
+    countryCode: input.packCountryCode,
+    taxStatus: input.taxStatus,
+    legalEntityName: cleanName,
+    registeredAddress: cleanCity,
+    ...(input.packCountryCode === "XX"
+      ? {
+          other: {
+            ...createDefaultOtherSettings(),
+            jurisdictionName: input.countryName,
+          },
+        }
+      : {}),
+  });
+
+  saveLocalTaxProfile(defaultProfile, null, PREVIEW_AUTH_USER.email, {
+    currencyCode: input.currencyCode.toUpperCase(),
+    timezone: input.timezone,
+  });
+
+  const saved = readStoredTaxState(nextBusinessId);
+  return { businessId: nextBusinessId, profile: saved.profile };
+}
+
+export function getCurrencySymbolForCode(code?: string): string {
+  return getCurrencySymbol(code);
+}

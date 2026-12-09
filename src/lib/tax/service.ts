@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { db, type Row } from "@/lib/db";
+import { hasConfiguredSupabaseEnv } from "@/lib/env";
+import { getCountryEntry, resolvePackCountryCode } from "@/lib/locale-catalog";
 import { buildTaxPostingArtifacts, formatManilaTimestamp } from "./engine";
 import {
   mapInvoiceToEisAdapterPayload,
@@ -7,8 +9,23 @@ import {
   type EisTransmissionRecord,
 } from "./eis";
 import {
+  appendLocalSettingsAuditLog,
+  archiveLocalTaxOverride,
+  bumpLocalNextSalesSequence,
+  closeLocalAccountingPeriod,
+  loadLocalTaxWorkspace,
+  persistLocalPostedTaxArtifacts,
+  recordLocalDocumentVoidLog,
+  retryLocalEisTransmission,
+  saveLocalCustomTaxCode,
+  saveLocalTaxOverride,
+  saveLocalTaxProfile,
+  updateLocalGenericTaxCodeRate,
+} from "./local-fallback";
+import {
   buildPackTaxCodesForProfile,
   buildPresetBusinessTaxCodes,
+  buildSanitizedTaxProfilePayload,
   COUNTRY_PACKS,
   createDefaultBusinessTaxProfile,
   createDefaultOtherSettings,
@@ -23,6 +40,7 @@ import {
 import type {
   BusinessTaxCode,
   BusinessTaxProfile,
+  CountryCode,
   CountryPackConfig,
   DocumentTaxSnapshot,
   SettingsAuditEntry,
@@ -32,6 +50,7 @@ import type {
   TaxOverride,
   TaxRegime,
   TaxRule,
+  TaxStatus,
   WithholdingCategory,
 } from "./types";
 
@@ -206,7 +225,26 @@ function mapWithholding(r: Row): WithholdingCategory {
   };
 }
 
+function inferFallbackTaxStatus(countryCode: CountryCode, compRow?: Row | null): TaxStatus {
+  const pack = getCountryPack(countryCode);
+  if (!compRow) return pack.defaultTaxStatus;
+  const vatType = String(compRow.vat_registration_type ?? "").toLowerCase();
+  if (vatType === "vat_exempt" || vatType === "exempt") {
+    return pack.statuses.some((s) => s.value === "exempt") ? "exempt" : pack.defaultTaxStatus;
+  }
+  if (vatType === "non_vat" || compRow.is_vat_registered === false) {
+    if (countryCode === "PH") return "non_vat";
+    if (countryCode === "SG") return "non_gst";
+    if (countryCode === "US") return "not_collecting";
+    return "not_registered";
+  }
+  return pack.defaultTaxStatus;
+}
+
 export async function loadBusinessTaxWorkspace(businessId: string): Promise<TaxWorkspaceData> {
+  if (!hasConfiguredSupabaseEnv()) {
+    return loadLocalTaxWorkspace(businessId);
+  }
   const [
     packRows,
     regimeRows,
@@ -214,6 +252,7 @@ export async function loadBusinessTaxWorkspace(businessId: string): Promise<TaxW
     whtRows,
     profileRows,
     complianceRows,
+    businessRows,
     codeRows,
     overrideRows,
     snapshotRows,
@@ -231,6 +270,7 @@ export async function loadBusinessTaxWorkspace(businessId: string): Promise<TaxW
     safeSelect(db.from(TAX_TABLES.withholdingCategories).select("*").order("atc_code")),
     safeSelect(db.from(TAX_TABLES.businessTaxProfiles).select("*").eq("business_id", businessId)),
     safeSelect(db.from("business_compliance").select("*").eq("business_id", businessId)),
+    safeSelect(db.from("businesses").select("country, currency, timezone").eq("id", businessId)),
     safeSelect(
       db.from(TAX_TABLES.businessTaxCodes).select("*").eq("business_id", businessId).order("code"),
     ),
@@ -294,7 +334,7 @@ export async function loadBusinessTaxWorkspace(businessId: string): Promise<TaxW
     safeSelect(db.from("platform_settings").select("*").eq("key", "rmc_110_2026_hosted_eis")),
   ]);
 
-  const countryPacks =
+  const rawCountryPacks =
     packRows.length > 0 ? packRows.map(mapCountryPack) : Object.values(COUNTRY_PACKS);
   const regimes = regimeRows.length > 0 ? regimeRows.map(mapRegime) : SEEDED_REGIMES;
   const rules = ruleRows.length > 0 ? ruleRows.map(mapRule) : SEEDED_RULES;
@@ -303,12 +343,31 @@ export async function loadBusinessTaxWorkspace(businessId: string): Promise<TaxW
 
   const pRow = profileRows[0];
   const compRow = complianceRows[0];
-  const resolvedCountryCode = pRow?.country_code ?? compRow?.jurisdiction ?? "PH";
+  const bizRow = businessRows[0];
+  const rawJurisdiction = String(
+    pRow?.country_code ?? compRow?.jurisdiction ?? bizRow?.country ?? "PH",
+  );
+  const resolvedCountryCode = resolvePackCountryCode(rawJurisdiction);
   const resolvedTaxStatus =
-    pRow?.tax_status ??
-    (compRow?.is_vat_registered || compRow?.vat_registration_type === "vat"
-      ? "vat_registered"
-      : getCountryPack(resolvedCountryCode).defaultTaxStatus);
+    (pRow?.tax_status as TaxStatus | undefined) ??
+    inferFallbackTaxStatus(resolvedCountryCode, compRow);
+
+  const countryPacks = rawCountryPacks.map((pack) => {
+    if (pack.countryCode === resolvedCountryCode) {
+      return {
+        ...pack,
+        currencyCode:
+          (bizRow?.currency ? String(bizRow.currency) : "") ||
+          (compRow?.base_currency ? String(compRow.base_currency) : "") ||
+          pack.currencyCode,
+        timezone:
+          (bizRow?.timezone ? String(bizRow.timezone) : "") ||
+          (compRow?.timezone ? String(compRow.timezone) : "") ||
+          pack.timezone,
+      };
+    }
+    return pack;
+  });
 
   const rawEis = (pRow?.eis_config ?? {}) as Record<string, any>;
   const isPh = resolvedCountryCode === "PH";
@@ -346,10 +405,14 @@ export async function loadBusinessTaxWorkspace(businessId: string): Promise<TaxW
     : undefined;
 
   const xxDefaults = createDefaultOtherSettings();
+  const bizCountryName = bizRow?.country
+    ? (getCountryEntry(String(bizRow.country))?.name ?? String(bizRow.country))
+    : "";
   const otherHydrated = isXx
     ? {
         ...xxDefaults,
         ...(rawEis.other ?? {}),
+        jurisdictionName: rawEis.other?.jurisdictionName || bizCountryName || "",
         vatGstNumber: rawEis.other?.vatGstNumber ?? pRow?.tin ?? "",
         rateTable: {
           ...xxDefaults.rateTable,
@@ -586,6 +649,10 @@ export async function appendSettingsAuditLog(input: {
   effectiveDate?: string | null;
   reason?: string | null;
 }) {
+  if (!hasConfiguredSupabaseEnv()) {
+    appendLocalSettingsAuditLog(input);
+    return;
+  }
   try {
     await db.from(TAX_TABLES.settingsAuditLogs).insert({
       business_id: input.businessId,
@@ -603,75 +670,45 @@ export async function appendSettingsAuditLog(input: {
   }
 }
 
-export function buildSanitizedTaxProfilePayload(profileInput: BusinessTaxProfile) {
-  const profile = sanitizeProfileForSave(profileInput);
-  const pack = getCountryPack(profile.countryCode);
-
-  const dbEisConfig =
-    profile.countryCode === "PH"
-      ? profile.eisConfig
-      : profile.countryCode === "SG"
-        ? { sg: profile.sg }
-        : profile.countryCode === "US"
-          ? { us: profile.us }
-          : { other: profile.other };
-
-  // Keep Postgres trigger `guard_business_tax_profile` happy when XX is Registered (`vat_registered`)
-  const dbTin =
-    profile.countryCode === "PH"
-      ? profile.tin || null
-      : profile.countryCode === "XX" && profile.taxStatus === "vat_registered"
-        ? profile.other?.vatGstNumber || null
-        : null;
-
-  return {
-    sanitized: profile,
-    pack,
-    dbPayload: {
-      business_id: profile.businessId,
-      country_code: profile.countryCode,
-      legal_entity_name: profile.legalEntityName,
-      tin: dbTin,
-      tin_branch_code: profile.countryCode === "PH" ? profile.tinBranchCode || null : null,
-      rdo_code: profile.countryCode === "PH" ? profile.rdoCode || null : null,
-      registered_address: profile.registeredAddress || null,
-      regime_id: profile.regimeId || null,
-      tax_status: profile.taxStatus,
-      status_effective_from: profile.statusEffectiveFrom,
-      price_includes_tax: profile.priceIncludesTax,
-      rounding_mode: profile.roundingMode,
-      default_sales_tax_code_id:
-        profile.defaultSalesTaxCodeId && !profile.defaultSalesTaxCodeId.startsWith("preset-")
-          ? profile.defaultSalesTaxCodeId
-          : null,
-      default_purchase_tax_code_id:
-        profile.defaultPurchaseTaxCodeId && !profile.defaultPurchaseTaxCodeId.startsWith("preset-")
-          ? profile.defaultPurchaseTaxCodeId
-          : null,
-      is_withholding_agent: profile.countryCode === "PH" ? profile.isWithholdingAgent : false,
-      enabled_withholding_category_ids:
-        profile.countryCode === "PH" ? profile.enabledWithholdingCategoryIds : [],
-      statutory_discount_config:
-        profile.countryCode === "PH"
-          ? {
-              ...profile.statutoryDiscountConfig,
-              eightPercentIncomeTaxOption:
-                profile.taxStatus === "non_vat" ? !!profile.eightPercentIncomeTaxOption : false,
-            }
-          : {},
-      number_series_config: profile.numberSeriesConfig,
-      invoice_template_config: profile.invoiceTemplateConfig,
-      eis_config: dbEisConfig,
-    },
-  };
-}
+export { buildSanitizedTaxProfilePayload };
 
 export async function saveBusinessTaxProfile(
   rawProfile: BusinessTaxProfile,
   prevProfile: BusinessTaxProfile | null,
   actorEmail?: string | null,
+  options?: { currencyCode?: string; timezone?: string },
 ) {
+  if (!hasConfiguredSupabaseEnv()) {
+    saveLocalTaxProfile(rawProfile, prevProfile, actorEmail, options);
+    return;
+  }
   const { sanitized: profile, pack, dbPayload } = buildSanitizedTaxProfilePayload(rawProfile);
+
+  const packChanged = !!prevProfile && prevProfile.countryCode !== profile.countryCode;
+  const shouldSyncPackCurrency =
+    Boolean(options?.currencyCode || options?.timezone) ||
+    (packChanged && profile.countryCode !== "XX");
+
+  let nextCurrencyCode = options?.currencyCode || "";
+  let nextTimezone = options?.timezone || "";
+
+  if (shouldSyncPackCurrency) {
+    nextCurrencyCode = nextCurrencyCode || pack.currencyCode;
+    nextTimezone = nextTimezone || pack.timezone;
+  } else {
+    try {
+      const { data: bizRow } = await db
+        .from("businesses")
+        .select("currency, timezone")
+        .eq("id", profile.businessId)
+        .maybeSingle();
+      nextCurrencyCode = String(bizRow?.currency || pack.currencyCode);
+      nextTimezone = String(bizRow?.timezone || pack.timezone);
+    } catch {
+      nextCurrencyCode = pack.currencyCode;
+      nextTimezone = pack.timezone;
+    }
+  }
 
   // Sync legacy business_compliance fields so POS & receipts remain aligned with the active pack
   const complianceVatType =
@@ -712,8 +749,8 @@ export async function saveBusinessTaxProfile(
       profile.countryCode === "PH"
         ? profile.invoiceTemplateConfig.acknowledgementCertificateDate || null
         : null,
-    base_currency: pack.currencyCode,
-    timezone: pack.timezone,
+    base_currency: nextCurrencyCode,
+    timezone: nextTimezone,
   });
 
   const { error: profileErr } = await db
@@ -724,14 +761,16 @@ export async function saveBusinessTaxProfile(
   const { error: compErr } = await complianceSync;
   if (compErr) throw compErr;
 
-  // Keep businesses.currency and timezone aligned with selected country pack (best-effort)
-  try {
-    await db
-      .from("businesses")
-      .update({ currency: pack.currencyCode, timezone: pack.timezone })
-      .eq("id", profile.businessId);
-  } catch {
-    // Non-blocking if column/policy differs
+  // Sync businesses.currency and timezone when explicitly requested or switching into a dedicated pack
+  if (shouldSyncPackCurrency) {
+    try {
+      await db
+        .from("businesses")
+        .update({ currency: nextCurrencyCode, timezone: nextTimezone })
+        .eq("id", profile.businessId);
+    } catch {
+      // Non-blocking if column/policy differs
+    }
   }
 
   // Materialize & synchronize business_tax_codes for the selected country pack (never hard-delete)
@@ -867,6 +906,10 @@ export async function updateGenericTaxCodeRate(
   nextRate: number,
   actorEmail?: string | null,
 ) {
+  if (!hasConfiguredSupabaseEnv()) {
+    updateLocalGenericTaxCodeRate(businessId, code, nextRate, actorEmail);
+    return;
+  }
   const rateNum = Number(nextRate);
   if (!Number.isFinite(rateNum) || rateNum < 0 || rateNum > 100) {
     throw new Error("Tax rate must be between 0% and 100%.");
@@ -916,6 +959,9 @@ export async function saveCustomBusinessTaxCode(
   input: Omit<BusinessTaxCode, "id" | "isLocked" | "isArchived">,
   actorEmail?: string | null,
 ) {
+  if (!hasConfiguredSupabaseEnv()) {
+    return saveLocalCustomTaxCode(input, actorEmail);
+  }
   const { data, error } = await db
     .from(TAX_TABLES.businessTaxCodes)
     .insert({
@@ -955,6 +1001,9 @@ export async function saveTaxOverrideRecord(
   input: Omit<TaxOverride, "id" | "isArchived">,
   actorEmail?: string | null,
 ) {
+  if (!hasConfiguredSupabaseEnv()) {
+    return saveLocalTaxOverride(input, actorEmail);
+  }
   const { data, error } = await db
     .from(TAX_TABLES.taxOverrides)
     .insert({
@@ -992,6 +1041,10 @@ export async function archiveTaxOverrideRecord(
   overrideId: string,
   actorEmail?: string | null,
 ) {
+  if (!hasConfiguredSupabaseEnv()) {
+    archiveLocalTaxOverride(businessId, overrideId, actorEmail);
+    return;
+  }
   const { error } = await db
     .from(TAX_TABLES.taxOverrides)
     .update({ is_archived: true })
@@ -1018,6 +1071,10 @@ export async function closeAccountingPeriodRecord(
   notes: string,
   actorEmail?: string | null,
 ) {
+  if (!hasConfiguredSupabaseEnv()) {
+    closeLocalAccountingPeriod(businessId, periodStart, periodEnd, notes, actorEmail);
+    return;
+  }
   const nowIso = new Date().toISOString();
   const { error } = await db.from(TAX_TABLES.accountingPeriods).upsert(
     {
@@ -1052,6 +1109,9 @@ export async function persistPostedTaxArtifacts(input: {
   calculation: TaxCalculationResult;
   eisInput?: EisMappingInput;
 }) {
+  if (!hasConfiguredSupabaseEnv()) {
+    return persistLocalPostedTaxArtifacts(input);
+  }
   const artifacts = buildTaxPostingArtifacts(input.ctx, input.calculation);
 
   // 1) Immutable Document Tax Snapshots
@@ -1163,6 +1223,10 @@ export async function recordDocumentVoidLog(input: {
   documentId: string;
   reason: string;
 }) {
+  if (!hasConfiguredSupabaseEnv()) {
+    recordLocalDocumentVoidLog(input);
+    return;
+  }
   try {
     await db.from(TAX_TABLES.documentVoidLogs).insert({
       business_id: input.businessId,
@@ -1182,6 +1246,10 @@ export async function recordDocumentVoidLog(input: {
 }
 
 export async function retryEisTransmissionRecord(businessId: string, transmissionId: string) {
+  if (!hasConfiguredSupabaseEnv()) {
+    retryLocalEisTransmission(businessId, transmissionId);
+    return;
+  }
   const { data: row, error } = await db
     .from(TAX_TABLES.eisTransmissions)
     .select("*")
@@ -1212,6 +1280,10 @@ export async function bumpNextSalesSequence(
   numberSeriesConfig: BusinessTaxProfile["numberSeriesConfig"],
   nextSalesSequence: number,
 ) {
+  if (!hasConfiguredSupabaseEnv()) {
+    bumpLocalNextSalesSequence(businessId, numberSeriesConfig, nextSalesSequence);
+    return;
+  }
   try {
     await db
       .from(TAX_TABLES.businessTaxProfiles)
