@@ -30,7 +30,7 @@ export type PlanSlug = AllAccessSlug | LegacyPlanSlug;
 
 export const ALL_ACCESS_BASE_MONTHLY_USD = 20;
 export const ALL_ACCESS_TRIAL_DAYS = 14;
-export const DEFAULT_ALL_ACCESS_SLUG: AllAccessSlug = "all_access_1y";
+export const DEFAULT_ALL_ACCESS_SLUG: AllAccessSlug = "all_access_1m";
 export const DEFAULT_USD_TO_PHP_FALLBACK = 58;
 
 export type AllAccessTermSpec = {
@@ -161,6 +161,17 @@ export const ALL_ACCESS_TERMS: readonly AllAccessTermSpec[] = [
       "Five-year All-Access best value — 20% off ($16/mo effective) for long-term price protection.",
   },
 ] as const;
+
+export const ALL_ACCESS_OTHER_TERMS: readonly AllAccessTermSpec[] = ALL_ACCESS_TERMS.filter(
+  (t) => t.slug !== "all_access_1m",
+);
+
+export function formatAllAccessDropdownLabel(term: AllAccessTermSpec): string {
+  const base = `${term.label} — ${formatUSD(term.totalUsd)} total · ${formatUSD(term.monthlyUsd)}/mo`;
+  return term.discountPct > 0
+    ? `${base} · Save ${term.discountPct}% (${formatUSD(term.savingsUsd)})`
+    : `${base} · Standard rate`;
+}
 
 const TERM_BY_SLUG = new Map<string, AllAccessTermSpec>(ALL_ACCESS_TERMS.map((t) => [t.slug, t]));
 

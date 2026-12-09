@@ -15,11 +15,18 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { previewPromoCode } from "@/lib/affiliate.functions";
 import {
   ALL_ACCESS_BASE_MONTHLY_USD,
   ALL_ACCESS_CAPABILITY_GROUPS,
-  ALL_ACCESS_TERMS,
+  ALL_ACCESS_OTHER_TERMS,
   ALL_ACCESS_TRIAL_DAYS,
   DEFAULT_ALL_ACCESS_SLUG,
   DEFAULT_USD_TO_PHP_FALLBACK,
@@ -27,6 +34,7 @@ import {
   LIMIT_KEYS,
   STATUS_LABEL,
   convertUsdToPhp,
+  formatAllAccessDropdownLabel,
   formatDate,
   formatMoney,
   formatPHP,
@@ -92,6 +100,9 @@ export function PlanAndBillingPage() {
 
   const fxRate = fxQuery.data?.rate ?? DEFAULT_USD_TO_PHP_FALLBACK;
   const fxSource = fxQuery.data?.source ?? "fallback";
+
+  const monthlySpec = termSpecForSlug("all_access_1m")!;
+  const isMonthlySelected = selectedTerm === "all_access_1m";
 
   const selectedSpec = useMemo(
     () => termSpecForSlug(selectedTerm) ?? termSpecForSlug(DEFAULT_ALL_ACCESS_SLUG)!,
@@ -499,7 +510,7 @@ export function PlanAndBillingPage() {
           </div>
         </div>
 
-        {/* Right column: Unified All-Access Plan Card with 7 Duration Selector Tabs */}
+        {/* Right column: Unified All-Access Plan Card ($20/mo Monthly in card + Other Plans dropdown) */}
         <div className="min-w-0 rounded-[22px] border border-border/80 bg-card p-5 text-card-foreground shadow-[var(--shadow-card)] sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -520,53 +531,94 @@ export function PlanAndBillingPage() {
             )}
           </div>
 
-          {/* 7-Term Segmented Duration Selector */}
-          <div className="mt-4">
-            <p className="mb-2 text-xs font-semibold text-muted-foreground">Choose billing term</p>
-            <div
-              role="tablist"
-              aria-label="Billing term selector"
-              className="grid grid-cols-4 gap-1.5 rounded-2xl border border-border/80 bg-muted/50 p-1.5 sm:grid-cols-7"
+          {/* Highlighted $20/mo Card Tier + Dropdown for All Other Terms */}
+          <div className="mt-4 space-y-3.5">
+            <button
+              type="button"
+              aria-pressed={isMonthlySelected}
+              onClick={() => setSelectedTerm("all_access_1m")}
+              className={cn(
+                "flex w-full items-center justify-between gap-4 rounded-2xl p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                isMonthlySelected
+                  ? "border-2 border-primary bg-primary/8 dark:bg-primary/15"
+                  : "border border-border/80 bg-muted/25 hover:border-primary/50 hover:bg-muted/45",
+              )}
             >
-              {ALL_ACCESS_TERMS.map((term) => {
-                const active = term.slug === selectedTerm;
-                return (
-                  <button
-                    key={term.slug}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setSelectedTerm(term.slug)}
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 text-sm font-bold text-foreground">
+                  <span>All-Access Monthly (1 Month)</span>
+                  <span aria-hidden="true" className="text-muted-foreground">
+                    ·
+                  </span>
+                  <span
                     className={cn(
-                      "flex min-h-12 flex-col items-center justify-center rounded-xl px-1.5 py-1.5 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                      active
-                        ? "bg-primary text-primary-foreground shadow-sm"
-                        : "text-foreground hover:bg-card",
+                      "text-xs font-semibold whitespace-nowrap",
+                      isMonthlySelected ? "text-primary" : "text-muted-foreground",
                     )}
                   >
-                    <span className="whitespace-nowrap text-xs font-bold">{term.shortLabel}</span>
-                    {term.discountPct > 0 ? (
-                      <span
-                        className={cn(
-                          "mt-0.5 whitespace-nowrap text-[10px] font-bold tabular-nums",
-                          active ? "text-white/90" : "text-emerald-700 dark:text-emerald-400",
-                        )}
-                      >
-                        -{term.discountPct}%
-                      </span>
-                    ) : (
-                      <span
-                        className={cn(
-                          "mt-0.5 whitespace-nowrap text-[10px] font-medium tabular-nums",
-                          active ? "text-white/75" : "text-muted-foreground",
-                        )}
-                      >
-                        $20/mo
-                      </span>
-                    )}
+                    {isMonthlySelected ? "Selected plan" : "Click to switch back"}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  {monthlySpec.description}
+                </p>
+              </div>
+              <div className="shrink-0 text-right tabular-nums">
+                <div className="flex items-baseline justify-end gap-0.5">
+                  <span className="font-display text-2xl font-extrabold text-foreground">
+                    {formatUSD(ALL_ACCESS_BASE_MONTHLY_USD)}
+                  </span>
+                  <span className="text-xs font-semibold text-muted-foreground">/mo</span>
+                </div>
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  {formatUSD(monthlySpec.totalUsd)} USD total
+                </p>
+              </div>
+            </button>
+
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="all-access-other-plans"
+                  className="text-xs font-semibold text-muted-foreground"
+                >
+                  Other plans (3 months – 5 years)
+                </label>
+                {!isMonthlySelected && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTerm("all_access_1m")}
+                    className="whitespace-nowrap text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    Reset to $20/mo
                   </button>
-                );
-              })}
+                )}
+              </div>
+              <Select
+                value={isMonthlySelected ? "" : selectedTerm}
+                onValueChange={(value) => {
+                  if (value) setSelectedTerm(value as AllAccessSlug);
+                }}
+              >
+                <SelectTrigger
+                  id="all-access-other-plans"
+                  aria-label="Other billing plans"
+                  className="h-11 rounded-xl border-border/80 bg-card px-3.5 text-xs font-semibold tabular-nums sm:text-sm"
+                >
+                  <SelectValue placeholder="Choose another plan — 3 mos to 5 yrs (save up to 20%)" />
+                </SelectTrigger>
+                <SelectContent className="rounded-2xl">
+                  {ALL_ACCESS_OTHER_TERMS.map((term) => (
+                    <SelectItem
+                      key={term.slug}
+                      value={term.slug}
+                      className="cursor-pointer rounded-xl py-2.5 pl-3 pr-9 text-xs font-medium tabular-nums sm:text-sm"
+                    >
+                      {formatAllAccessDropdownLabel(term)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
 

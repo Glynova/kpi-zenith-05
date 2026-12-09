@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ALL_ACCESS_OTHER_TERMS,
   ALL_ACCESS_TERMS,
   DEFAULT_ALL_ACCESS_SLUG,
   FEATURE_KEYS,
   LIMIT_KEYS,
   buildPreviewAllAccessCatalog,
   convertUsdToPhp,
+  formatAllAccessDropdownLabel,
   resolveAccess,
   resolvePlanPhpAmount,
   resolvePlanUsdAmount,
@@ -49,8 +51,8 @@ function sub(overrides: Partial<Subscription> & { status: SubscriptionStatus }):
 }
 
 describe("All-Access pricing schedule & FX conversion", () => {
-  it("defines the canonical 7 billing terms with 1y as default", () => {
-    expect(DEFAULT_ALL_ACCESS_SLUG).toBe("all_access_1y");
+  it("defines the canonical 7 billing terms with 1m ($20/mo) as default and 6 longer plans for the dropdown", () => {
+    expect(DEFAULT_ALL_ACCESS_SLUG).toBe("all_access_1m");
     expect(
       ALL_ACCESS_TERMS.map((t) => [t.slug, t.months, t.discountPct, t.totalUsd, t.monthlyUsd]),
     ).toEqual([
@@ -61,6 +63,24 @@ describe("All-Access pricing schedule & FX conversion", () => {
       ["all_access_2y", 24, 10, 432, 18],
       ["all_access_3y", 36, 15, 612, 17],
       ["all_access_5y", 60, 20, 960, 16],
+    ]);
+
+    expect(ALL_ACCESS_OTHER_TERMS.map((t) => t.slug)).toEqual([
+      "all_access_3m",
+      "all_access_6m",
+      "all_access_1y",
+      "all_access_2y",
+      "all_access_3y",
+      "all_access_5y",
+    ]);
+
+    expect(ALL_ACCESS_OTHER_TERMS.map((t) => formatAllAccessDropdownLabel(t))).toEqual([
+      "3 Months — $60 total · $20/mo · Standard rate",
+      "6 Months — $120 total · $20/mo · Standard rate",
+      "1 Year — $216 total · $18/mo · Save 10% ($24)",
+      "2 Years — $432 total · $18/mo · Save 10% ($48)",
+      "3 Years — $612 total · $17/mo · Save 15% ($108)",
+      "5 Years — $960 total · $16/mo · Save 20% ($240)",
     ]);
   });
 
