@@ -13,8 +13,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { db, callRpc, type Row } from "@/lib/db";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
-import { createAndCompletePosSale } from "@/lib/sales";
+import { createAndCompletePosSale, orderTotals } from "@/lib/sales";
 import { enqueueOfflineSale, listOfflineSales, syncOfflineSalesQueue } from "@/lib/pos-queue";
+import {
+  computeDiscountAmount,
+  type ActiveDiscount,
+  type ActiveDiscountSource,
+} from "@/lib/pos-discount";
 import { fetchAddonGroups, fetchAddonLinks } from "@/lib/addons";
 import { defaultsForType, DEFAULT_SETTINGS } from "@/lib/business-config";
 import { isAllAccessSlug, type AllAccessSlug } from "@/lib/billing";
@@ -58,6 +63,8 @@ import {
   saveBusinessTaxProfile,
   TAX_TABLES,
 } from "@/lib/tax/service";
+import { fetchAllQueryRows } from "@/lib/pagination";
+import type { BulkImportItemInput } from "@/lib/stock-bulk-import";
 
 export type ShopLanguage = "en" | "tl" | "ceb";
 
@@ -199,13 +206,20 @@ export type ShopSale = {
   queuedOffline?: boolean;
 };
 
+export type { ActiveDiscount, ActiveDiscountSource };
+export { computeDiscountAmount };
+
 export type HeldOrder = {
   id: string;
   label: string;
   savedAt: string;
   items: SaleItemLine[];
   discountPct: number;
+  discountAmount?: number;
   discountLabel?: string;
+  discountPromoId?: string;
+  discountSource?: ActiveDiscountSource;
+  discountSourceMaxAmount?: number;
 };
 
 export type DiningTable = {
@@ -406,7 +420,7 @@ export type ShopState = {
   channels: OnlineChannel[];
   zReadings: ZReadingSummary[];
   cart: SaleItemLine[];
-  activeDiscount: { pct: number; label: string; idNumber?: string } | null;
+  activeDiscount: ActiveDiscount | null;
   weeklySales: { day: string; amount: number }[];
 };
 
@@ -683,7 +697,8 @@ type ShopStoreCtx = {
   updateState: (updater: (prev: ShopState) => ShopState) => void;
   signOut: () => Promise<void>;
   addToCart: (item: ShopItem, note?: string, extraPrice?: number) => void;
-  setCartQty: (itemId: string, delta: number) => void;
+  setCartQty: (itemId: string, delta: number, note?: string) => void;
+  removeCartLine: (itemId: string, note?: string) => void;
   clearCart: () => void;
   holdCurrentOrder: (label: string) => Promise<void>;
   resumeHeldOrder: (holdId: string) => Promise<void>;
@@ -718,6 +733,17 @@ type ShopStoreCtx = {
     isIngredientOnly?: boolean;
     sellOnline?: boolean;
   }) => Promise<void>;
+  bulkCreateItems: (
+    items: BulkImportItemInput[],
+    onProgress?: (progress: { processed: number; total: number }) => void,
+  ) => Promise<{
+    importedCount: number;
+    failedCount: number;
+    createdCategories: string[];
+    autoSkuCount: number;
+    duplicateSkuAdjustedCount: number;
+    errors: string[];
+  }>;
   updateItem: (itemId: string, patch: Partial<ShopItem>) => Promise<void>;
   deleteItem: (itemId: string) => Promise<void>;
   addOptionToItem: (
@@ -819,11 +845,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
   // Ephemeral register/POS session state (cart, active discount)
   const [localCart, setLocalCart] = useState<SaleItemLine[]>([]);
-  const [localDiscount, setLocalDiscount] = useState<{
-    pct: number;
-    label: string;
-    idNumber?: string;
-  } | null>(null);
+  const [localDiscount, setLocalDiscount] = useState<ActiveDiscount | null>(null);
   const [localUiOverrides, setLocalUiOverrides] = useState<Partial<ShopState>>({});
 
   // Purge legacy fake localStorage blob on boot & keep BusinessProvider in sync
@@ -966,11 +988,36 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           trialDaysLeft: 14,
           trialEnded: false,
           accountantEmail: shop.accountantEmail,
-          categories: [
-            { id: "preview-cat-1", name: "Coffee", color: "blue", count: 1 },
-            { id: "preview-cat-2", name: "Cafe", color: "amber", count: 1 },
-            { id: "preview-cat-3", name: "Bakery", color: "green", count: 1 },
-          ],
+          categories: (() => {
+            const catMap = new Map<string, { id: string; name: string; count: number }>([
+              ["preview-cat-1", { id: "preview-cat-1", name: "Coffee", count: 0 }],
+              ["preview-cat-2", { id: "preview-cat-2", name: "Cafe", count: 0 }],
+              ["preview-cat-3", { id: "preview-cat-3", name: "Bakery", count: 0 }],
+            ]);
+            for (const item of shop.items) {
+              const catName = (item.category || "").trim();
+              if (!catName) continue;
+              const existingById = item.categoryId ? catMap.get(item.categoryId) : undefined;
+              const existingByName = [...catMap.values()].find(
+                (c) => c.name.toLowerCase() === catName.toLowerCase(),
+              );
+              const target = existingById ?? existingByName;
+              if (target) {
+                target.count += 1;
+              } else {
+                const cid =
+                  item.categoryId ||
+                  `preview-cat-${catName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+                catMap.set(cid, { id: cid, name: catName, count: 1 });
+              }
+            }
+            return [...catMap.values()].map((c, idx) => ({
+              id: c.id,
+              name: c.name,
+              color: CAT_COLORS[idx % CAT_COLORS.length],
+              count: c.count,
+            }));
+          })(),
           items: shop.items,
           customers: shop.customers,
           suppliers: shop.suppliers,
@@ -1105,13 +1152,24 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .order("created_at"),
         db.from("categories").select("*").eq("business_id", businessId).order("name"),
         db.from("units_of_measure").select("*").eq("business_id", businessId).order("name"),
-        db
-          .from("products")
-          .select("*")
-          .eq("business_id", businessId)
-          .neq("status", "archived")
-          .order("name"),
-        db.from("inventory_balances").select("*").eq("business_id", businessId),
+        fetchAllQueryRows<Row>((from, to) =>
+          db
+            .from("products")
+            .select("*")
+            .eq("business_id", businessId)
+            .neq("status", "archived")
+            .order("name")
+            .order("id")
+            .range(from, to),
+        ).then((data) => ({ data })),
+        fetchAllQueryRows<Row>((from, to) =>
+          db
+            .from("inventory_balances")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("id")
+            .range(from, to),
+        ).then((data) => ({ data })),
         db.from("bundle_components").select("*").eq("business_id", businessId),
         db
           .from("serial_numbers")
@@ -1597,7 +1655,23 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             note: c.note ? String(c.note) : undefined,
           })),
           discountPct: Number(meta.discountPct ?? 0),
+          discountAmount:
+            meta.discountAmount != null && Number.isFinite(Number(meta.discountAmount))
+              ? Number(meta.discountAmount)
+              : undefined,
           discountLabel: meta.discountLabel ? String(meta.discountLabel) : undefined,
+          discountPromoId: meta.discountPromoId ? String(meta.discountPromoId) : undefined,
+          discountSource:
+            meta.discountSource === "promo" ||
+            meta.discountSource === "loyalty" ||
+            meta.discountSource === "gift"
+              ? meta.discountSource
+              : undefined,
+          discountSourceMaxAmount:
+            meta.discountSourceMaxAmount != null &&
+            Number.isFinite(Number(meta.discountSourceMaxAmount))
+              ? Number(meta.discountSourceMaxAmount)
+              : undefined,
         };
       });
 
@@ -2159,11 +2233,21 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const setCartQty = useCallback((itemId: string, delta: number) => {
+  const setCartQty = useCallback((itemId: string, delta: number, note?: string) => {
     setLocalCart((prev) =>
       prev
-        .map((c) => (c.itemId === itemId ? { ...c, qty: c.qty + delta } : c))
+        .map((c) => {
+          const matchesId = c.itemId === itemId;
+          const matchesNote = note === undefined || (c.note ?? "") === note;
+          return matchesId && matchesNote ? { ...c, qty: c.qty + delta } : c;
+        })
         .filter((c) => c.qty > 0),
+    );
+  }, []);
+
+  const removeCartLine = useCallback((itemId: string, note?: string) => {
+    setLocalCart((prev) =>
+      prev.filter((c) => !(c.itemId === itemId && (note === undefined || (c.note ?? "") === note))),
     );
   }, []);
 
@@ -2184,7 +2268,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         cart: localCart,
         meta: {
           discountPct: localDiscount?.pct ?? 0,
+          ...(localDiscount?.amount != null ? { discountAmount: localDiscount.amount } : {}),
           discountLabel: localDiscount?.label ?? null,
+          ...(localDiscount?.promoId ? { discountPromoId: localDiscount.promoId } : {}),
+          ...(localDiscount?.source ? { discountSource: localDiscount.source } : {}),
+          ...(localDiscount?.sourceMaxAmount != null
+            ? { discountSourceMaxAmount: localDiscount.sourceMaxAmount }
+            : {}),
         },
         status: "held",
       });
@@ -2211,8 +2301,17 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (!found) return;
       setLocalCart(found.items);
       setLocalDiscount(
-        found.discountPct
-          ? { pct: found.discountPct, label: found.discountLabel ?? `${found.discountPct}% off` }
+        found.discountPct || (found.discountAmount != null && found.discountAmount > 0)
+          ? {
+              pct: found.discountPct,
+              ...(found.discountAmount != null ? { amount: found.discountAmount } : {}),
+              label: found.discountLabel ?? `${found.discountPct}% off`,
+              ...(found.discountPromoId ? { promoId: found.discountPromoId } : {}),
+              ...(found.discountSource ? { source: found.discountSource } : {}),
+              ...(found.discountSourceMaxAmount != null
+                ? { sourceMaxAmount: found.discountSourceMaxAmount }
+                : {}),
+            }
           : null,
       );
       await db
@@ -2243,7 +2342,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const appliedDiscount = localDiscount;
       const subtotal = lines.reduce((sum, l) => sum + l.qty * l.price, 0);
       const pct = appliedDiscount?.pct ?? 0;
-      const discountAmount = Math.round((subtotal * pct) / 100);
+      const discountAmount = computeDiscountAmount(subtotal, appliedDiscount);
       const total = Math.max(0, subtotal - discountAmount);
       const saleId = crypto.randomUUID();
       const saleDate = new Date().toISOString().slice(0, 10);
@@ -2265,6 +2364,23 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         };
       });
 
+      const hasExactAmount = appliedDiscount?.amount != null;
+      let orderDiscountValue = pct;
+      let orderDiscountType: "amount" | "percent" = "percent";
+      if (hasExactAmount) {
+        orderDiscountType = "amount";
+        if (discountAmount > 0 && subtotal > 0) {
+          const totalsBeforeOrder = orderTotals(cartLines, { taxInclusive: true });
+          const netSub = totalsBeforeOrder.subtotal;
+          orderDiscountValue =
+            netSub > 0 && Math.abs(netSub - subtotal) > 0.005
+              ? Math.round(((discountAmount * netSub) / subtotal) * 100) / 100
+              : discountAmount;
+        } else {
+          orderDiscountValue = 0;
+        }
+      }
+
       const dbMethod = toDbPaymentMethod(input.method);
       const payments =
         input.method === "Pay later"
@@ -2282,8 +2398,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           locationId: state.activeWarehouseId,
           registerId: state.activeRegisterId,
           saleDate,
-          orderDiscount: pct,
-          orderDiscountType: "percent",
+          orderDiscount: orderDiscountValue,
+          orderDiscountType,
           statutoryDiscountType: appliedDiscount?.idNumber ? appliedDiscount.label : null,
           statutoryBuyerName: input.customerName ?? null,
           statutoryBuyerId: appliedDiscount?.idNumber ?? null,
@@ -2304,8 +2420,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           currency: state.currencyCode,
           taxInclusive: true,
           saleDate,
-          orderDiscount: pct,
-          orderDiscountType: "percent",
+          orderDiscount: orderDiscountValue,
+          orderDiscountType,
           statutoryDiscountType: appliedDiscount?.idNumber ? appliedDiscount.label : null,
           statutoryBuyerName: input.customerName ?? null,
           statutoryBuyerId: appliedDiscount?.idNumber ?? null,
@@ -2887,6 +3003,331 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       refresh();
     },
     [state.businessId, state.activeWarehouseId, state.userId, state.categories, refresh],
+  );
+
+  const bulkCreateItems = useCallback(
+    async (
+      itemsInput: BulkImportItemInput[],
+      onProgress?: (progress: { processed: number; total: number }) => void,
+    ) => {
+      if (!state.businessId) throw new Error("Complete shop setup first.");
+      const total = itemsInput.length;
+      if (total === 0) {
+        return {
+          importedCount: 0,
+          failedCount: 0,
+          createdCategories: [],
+          autoSkuCount: 0,
+          duplicateSkuAdjustedCount: 0,
+          errors: [],
+        };
+      }
+
+      const ensureUniqueSku = (requested: string, used: Set<string>) => {
+        const clean = requested.trim();
+        if (!clean) {
+          let candidate = `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+          while (used.has(candidate.toLowerCase())) {
+            candidate = `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+          }
+          used.add(candidate.toLowerCase());
+          return { sku: candidate, auto: true, adjusted: false };
+        }
+        if (!used.has(clean.toLowerCase())) {
+          used.add(clean.toLowerCase());
+          return { sku: clean, auto: false, adjusted: false };
+        }
+        let suffix = 2;
+        let candidate = `${clean}-${suffix}`;
+        while (used.has(candidate.toLowerCase())) {
+          suffix += 1;
+          candidate = `${clean}-${suffix}`;
+        }
+        used.add(candidate.toLowerCase());
+        return { sku: candidate, auto: false, adjusted: true };
+      };
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const usedSkus = new Set(
+          curShop.items.map((it) => (it.sku ?? "").trim().toLowerCase()).filter(Boolean),
+        );
+        const catIdByName = new Map<string, string>([
+          ["coffee", "preview-cat-1"],
+          ["cafe", "preview-cat-2"],
+          ["bakery", "preview-cat-3"],
+        ]);
+        for (const existing of curShop.items) {
+          if (existing.category && existing.categoryId) {
+            catIdByName.set(existing.category.trim().toLowerCase(), existing.categoryId);
+          }
+        }
+        const createdCategories: string[] = [];
+        let autoSkuCount = 0;
+        let duplicateSkuAdjustedCount = 0;
+        const baseCount = curShop.items.length;
+
+        const appended: ShopItem[] = itemsInput.map((input, idx) => {
+          const catName = input.categoryName.trim() || "General";
+          const catKey = catName.toLowerCase();
+          let catId = catIdByName.get(catKey);
+          if (!catId) {
+            catId = `preview-cat-${catKey.replace(/[^a-z0-9]+/g, "-") || crypto.randomUUID().slice(0, 6)}`;
+            catIdByName.set(catKey, catId);
+            if (catKey !== "general") createdCategories.push(catName);
+          }
+          const skuRes = ensureUniqueSku(input.sku, usedSkus);
+          if (skuRes.auto || input.skuWasAutoGenerated) autoSkuCount += 1;
+          if (skuRes.adjusted || input.skuWasDeduplicated) duplicateSkuAdjustedCount += 1;
+
+          return {
+            id: `preview-item-${crypto.randomUUID().slice(0, 8)}`,
+            name: input.name.trim(),
+            category: catName,
+            categoryId: catId,
+            sellBy: input.sellBy || "pc",
+            price: Math.max(0, Number(input.price) || 0),
+            cost: Math.max(0, Number(input.cost) || 0),
+            stock: Math.max(0, Number(input.stock) || 0),
+            lowStockAlert: Math.max(0, Number(input.lowStockAlert) || 0),
+            barcode: input.barcode.trim(),
+            sku: skuRes.sku,
+            tone: TONES[(baseCount + idx) % TONES.length],
+          };
+        });
+
+        updateLocalPreviewShop({ items: [...curShop.items, ...appended] });
+        onProgress?.({ processed: total, total });
+        refresh();
+        return {
+          importedCount: appended.length,
+          failedCount: 0,
+          createdCategories,
+          autoSkuCount,
+          duplicateSkuAdjustedCount,
+          errors: [],
+        };
+      }
+
+      const businessId = state.businessId;
+      const [{ data: existingCats }, existingProdSkus] = await Promise.all([
+        db.from("categories").select("id,name").eq("business_id", businessId),
+        fetchAllQueryRows<Row>((from, to) =>
+          db
+            .from("products")
+            .select("sku")
+            .eq("business_id", businessId)
+            .not("sku", "is", null)
+            .range(from, to),
+        ),
+      ]);
+
+      const catIdByName = new Map<string, string>(
+        ((existingCats ?? []) as Row[]).map((c) => [
+          String(c.name ?? "")
+            .trim()
+            .toLowerCase(),
+          String(c.id),
+        ]),
+      );
+      const usedSkus = new Set(
+        existingProdSkus
+          .map((p) =>
+            String(p.sku ?? "")
+              .trim()
+              .toLowerCase(),
+          )
+          .filter(Boolean),
+      );
+
+      // Resolve or batch-create any missing categories
+      const missingCatNames: string[] = [];
+      const seenMissingCat = new Set<string>();
+      for (const item of itemsInput) {
+        const cleanCat = item.categoryName.trim();
+        if (!cleanCat) continue;
+        const key = cleanCat.toLowerCase();
+        if (!catIdByName.has(key) && !seenMissingCat.has(key)) {
+          seenMissingCat.add(key);
+          missingCatNames.push(cleanCat);
+        }
+      }
+
+      const createdCategories: string[] = [];
+      const CAT_CHUNK = 100;
+      for (let i = 0; i < missingCatNames.length; i += CAT_CHUNK) {
+        const batchNames = missingCatNames.slice(i, i + CAT_CHUNK);
+        const { data: insertedCats, error: catErr } = await db
+          .from("categories")
+          .insert(batchNames.map((name) => ({ business_id: businessId, name })))
+          .select("id,name");
+        if (!catErr && Array.isArray(insertedCats)) {
+          for (const c of insertedCats as Row[]) {
+            const cname = String(c.name ?? "").trim();
+            catIdByName.set(cname.toLowerCase(), String(c.id));
+            createdCategories.push(cname);
+          }
+        }
+      }
+
+      let warehouseId = state.activeWarehouseId;
+      if (!warehouseId) {
+        const { data: wh } = await db
+          .from("warehouses")
+          .select("id")
+          .eq("business_id", businessId)
+          .order("is_default", { ascending: false })
+          .order("created_at")
+          .limit(1)
+          .maybeSingle();
+        warehouseId = wh?.id ? String(wh.id) : null;
+      }
+
+      const today = new Date().toISOString().slice(0, 10);
+      const CHUNK_SIZE = 150;
+      let importedCount = 0;
+      let failedCount = 0;
+      let autoSkuCount = 0;
+      let duplicateSkuAdjustedCount = 0;
+      const errors: string[] = [];
+
+      for (let start = 0; start < itemsInput.length; start += CHUNK_SIZE) {
+        const slice = itemsInput.slice(start, start + CHUNK_SIZE);
+        const prepared = slice.map((item) => {
+          const catKey = item.categoryName.trim().toLowerCase();
+          const categoryId = catKey ? (catIdByName.get(catKey) ?? null) : null;
+          const skuRes = ensureUniqueSku(item.sku, usedSkus);
+          if (skuRes.auto || item.skuWasAutoGenerated) autoSkuCount += 1;
+          if (skuRes.adjusted || item.skuWasDeduplicated) duplicateSkuAdjustedCount += 1;
+
+          const price = Math.max(0, Number(item.price) || 0);
+          const cost = Math.max(0, Number(item.cost) || 0);
+          const stock = Math.max(0, Number(item.stock) || 0);
+          const lowAlert = Math.max(0, Number(item.lowStockAlert) || 0);
+
+          return {
+            stock,
+            cost,
+            payload: {
+              business_id: businessId,
+              name: item.name.trim(),
+              sku: skuRes.sku,
+              barcode: item.barcode.trim() || null,
+              category_id: categoryId,
+              unit: item.sellBy || "pc",
+              selling_price: price,
+              cost_price: cost,
+              average_cost: cost,
+              reorder_level: lowAlert,
+              min_stock: lowAlert,
+              track_stock: true,
+              negative_stock_mode: "inherit",
+              inventory_model: "stocked_item",
+              product_type: "standard",
+              item_type: "product",
+              item_subtype: "standard_product",
+              consumption_mode: "on_sale",
+              default_location_id: warehouseId,
+              is_sellable: true,
+              is_purchasable: true,
+              status: "active",
+            },
+          };
+        });
+
+        const { data: insertedProds, error: prodErr } = await db
+          .from("products")
+          .insert(prepared.map((p) => p.payload))
+          .select("id");
+
+        const openingMovements: Record<string, any>[] = [];
+
+        if (!prodErr && Array.isArray(insertedProds)) {
+          importedCount += insertedProds.length;
+          insertedProds.forEach((row: Row, idx: number) => {
+            const meta = prepared[idx];
+            if (meta && meta.stock > 0 && warehouseId && row?.id) {
+              openingMovements.push({
+                business_id: businessId,
+                product_id: String(row.id),
+                warehouse_id: warehouseId,
+                type: "opening_balance",
+                quantity: meta.stock,
+                base_quantity: meta.stock,
+                unit_cost: meta.cost,
+                total_cost: meta.stock * meta.cost,
+                reference: "Opening stock",
+                reference_type: "opening",
+                reason: "Bulk import",
+                movement_date: today,
+                created_by: state.userId,
+              });
+            }
+          });
+        } else {
+          // Chunk fallback: isolate any failing row without blocking valid rows
+          for (const entry of prepared) {
+            const { data: singleProd, error: singleErr } = await db
+              .from("products")
+              .insert(entry.payload)
+              .select("id")
+              .single();
+            if (singleErr || !singleProd?.id) {
+              failedCount += 1;
+              if (errors.length < 10) {
+                errors.push(`${entry.payload.name}: ${singleErr?.message ?? "insert failed"}`);
+              }
+              continue;
+            }
+            importedCount += 1;
+            if (entry.stock > 0 && warehouseId) {
+              openingMovements.push({
+                business_id: businessId,
+                product_id: String(singleProd.id),
+                warehouse_id: warehouseId,
+                type: "opening_balance",
+                quantity: entry.stock,
+                base_quantity: entry.stock,
+                unit_cost: entry.cost,
+                total_cost: entry.stock * entry.cost,
+                reference: "Opening stock",
+                reference_type: "opening",
+                reason: "Bulk import",
+                movement_date: today,
+                created_by: state.userId,
+              });
+            }
+          }
+        }
+
+        if (openingMovements.length > 0) {
+          await db.from("inventory_movements").insert(openingMovements);
+        }
+
+        onProgress?.({
+          processed: Math.min(start + slice.length, total),
+          total,
+        });
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["stock-hub"] }),
+        queryClient.invalidateQueries({ queryKey: ["pos-products"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-data"] }),
+        queryClient.invalidateQueries({ queryKey: ["resource", "products"] }),
+      ]);
+      refresh();
+
+      return {
+        importedCount,
+        failedCount,
+        createdCategories,
+        autoSkuCount,
+        duplicateSkuAdjustedCount,
+        errors,
+      };
+    },
+    [state.businessId, state.activeWarehouseId, state.userId, queryClient, refresh],
   );
 
   const updateItem = useCallback(
@@ -3824,6 +4265,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         signOut,
         addToCart,
         setCartQty,
+        removeCartLine,
         clearCart,
         holdCurrentOrder,
         resumeHeldOrder,
@@ -3837,6 +4279,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         recordWastage,
         moveStock,
         createItem,
+        bulkCreateItems,
         updateItem,
         deleteItem,
         addOptionToItem,

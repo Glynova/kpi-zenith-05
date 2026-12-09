@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap");
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
@@ -12,8 +12,8 @@
 }
 
 @theme inline {
-  --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
 
   --radius-sm: 10px;
   --radius-md: 14px;
@@ -67,26 +67,26 @@
   --text-fluid-body: clamp(0.875rem, 0.84rem + 0.16vw, 0.96875rem);
   --text-fluid-caption: clamp(0.75rem, 0.72rem + 0.14vw, 0.8125rem);
 
-  /* Daraven Manrope Light Theme Tokens (Default) */
-  --background: 222 44% 97%; /* #F4F6FB */
-  --foreground: 224 63% 11%; /* #0B1530 */
+  /* Crisp Cool-Light POS Theme Tokens (Default) */
+  --background: 228 28% 96%; /* #F2F4F8 */
+  --foreground: 225 22% 11%; /* #161922 */
   --card: 0 0% 100%; /* #FFFFFF */
-  --card-foreground: 224 63% 11%;
+  --card-foreground: 225 22% 11%;
   --popover: 0 0% 100%;
-  --popover-foreground: 224 63% 11%;
+  --popover-foreground: 225 22% 11%;
 
-  --primary: 227 91% 56%; /* #2A57F5 */
+  --primary: 233 66% 52%; /* #3446D4 Royal Indigo */
   --primary-foreground: 0 0% 100%;
-  --navy: 225 71% 11%; /* #08122F */
+  --navy: 225 71% 11%; /* #08122F Sidebar Navy */
   --gold: 38 72% 61%; /* #E3B055 */
   --gold-foreground: 225 71% 11%;
 
-  --secondary: 224 100% 95%; /* #E8EEFF */
-  --secondary-foreground: 224 74% 29%; /* #13307F */
-  --muted: 222 44% 96%; /* #F2F4FA */
-  --muted-foreground: 225 17% 42%; /* #59627E */
-  --accent: 224 100% 95%;
-  --accent-foreground: 227 91% 56%;
+  --secondary: 232 68% 96%; /* #EEF0FC Soft Lavender Tint */
+  --secondary-foreground: 233 58% 42%; /* #2D3CA8 */
+  --muted: 228 24% 95%; /* #EFEFF5 */
+  --muted-foreground: 224 12% 46%; /* #686E82 */
+  --accent: 232 64% 93%;
+  --accent-foreground: 233 66% 52%;
 
   --destructive: 355 59% 49%; /* #C73440 */
   --destructive-foreground: 0 0% 100%;
@@ -95,43 +95,43 @@
   --warning: 35 100% 30%; /* #9A5A00 */
   --warning-foreground: 0 0% 100%;
 
-  --border: 223 33% 92%; /* #E4E8F2 */
-  --divider: 223 33% 92%; /* #E4E8F2 */
-  --input: 223 33% 90%;
+  --border: 228 24% 90%; /* #E1E4EE */
+  --divider: 228 24% 91%; /* #E4E6F0 */
+  --input: 228 22% 88%;
   --input-bg: 0 0% 100%; /* #FFFFFF */
-  --ring: 227 91% 56%;
-  --pill-active: 225 71% 11%; /* #08122F */
+  --ring: 233 66% 52%;
+  --pill-active: 225 14% 11%; /* #181A20 Ink Charcoal */
   --pill-active-foreground: 0 0% 100%;
 
-  --shadow-card: 0 4px 16px rgba(8, 30, 80, 0.07);
-  --shadow-card-hover: 0 10px 26px rgba(8, 30, 80, 0.11);
-  --shadow-fab: 0 12px 32px rgba(42, 87, 245, 0.34);
-  --shadow-navy: 0 12px 32px rgba(8, 18, 47, 0.28);
+  --shadow-card: 0 2px 12px rgba(17, 24, 39, 0.045);
+  --shadow-card-hover: 0 10px 26px rgba(17, 24, 39, 0.085);
+  --shadow-fab: 0 12px 32px rgba(52, 70, 212, 0.34);
+  --shadow-navy: 0 12px 32px rgba(8, 18, 47, 0.24);
 }
 
 .dark {
   color-scheme: dark;
 
-  /* Daraven Manrope Dark Theme Tokens */
+  /* Paired Dark Theme Tokens */
   --background: 225 58% 9%; /* #0A1126 */
   --foreground: 227 100% 97%; /* #F1F4FF */
-  --card: 227 53% 15%; /* #121B3A */
+  --card: 227 48% 14%; /* #131B36 */
   --card-foreground: 227 100% 97%;
-  --popover: 227 53% 16%;
+  --popover: 227 48% 16%;
   --popover-foreground: 227 100% 97%;
 
-  --primary: 227 91% 56%; /* #2A57F5 */
+  --primary: 233 78% 60%; /* #475EE8 */
   --primary-foreground: 0 0% 100%;
   --navy: 225 71% 11%; /* #08122F */
   --gold: 38 72% 61%; /* #E3B055 */
   --gold-foreground: 225 71% 11%;
 
-  --secondary: 227 55% 24%; /* #1B2A5E */
-  --secondary-foreground: 226 100% 78%; /* #8EA8FF */
-  --muted: 227 46% 18%; /* #192443 */
-  --muted-foreground: 225 27% 72%; /* #A3ADCB */
-  --accent: 227 55% 24%;
-  --accent-foreground: 226 100% 78%;
+  --secondary: 229 45% 23%; /* #202B55 */
+  --secondary-foreground: 229 100% 82%; /* #A3B3FF */
+  --muted: 227 42% 18%; /* #1A2342 */
+  --muted-foreground: 225 25% 72%; /* #A5AECB */
+  --accent: 229 45% 25%;
+  --accent-foreground: 229 100% 82%;
 
   --destructive: 356 100% 75%; /* #FF8089 */
   --destructive-foreground: 225 58% 9%;
@@ -140,17 +140,17 @@
   --warning: 37 84% 64%; /* #F0B456 */
   --warning-foreground: 225 58% 9%;
 
-  --border: 227 41% 25%; /* #26315A */
-  --divider: 227 41% 25%; /* #26315A */
-  --input: 227 41% 27%;
-  --input-bg: 227 53% 15%; /* #121B3A */
-  --ring: 227 91% 56%;
-  --pill-active: 227 91% 56%; /* #2A57F5 */
+  --border: 227 38% 24%; /* #263156 */
+  --divider: 227 38% 24%; /* #263156 */
+  --input: 227 38% 27%;
+  --input-bg: 227 48% 15%;
+  --ring: 233 78% 60%;
+  --pill-active: 233 78% 60%;
   --pill-active-foreground: 0 0% 100%;
 
   --shadow-card: 0 6px 22px rgba(4, 9, 24, 0.45);
   --shadow-card-hover: 0 12px 28px rgba(4, 9, 24, 0.58);
-  --shadow-fab: 0 12px 32px rgba(42, 87, 245, 0.42);
+  --shadow-fab: 0 12px 32px rgba(71, 94, 232, 0.42);
   --shadow-navy: 0 16px 36px rgba(4, 9, 24, 0.65);
 }
 
@@ -183,6 +183,10 @@ html.text-scale-xl {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     overflow-x: clip;
+  }
+
+  .dark body {
+    letter-spacing: 0.01em;
   }
 
   h1,
@@ -255,7 +259,7 @@ html.text-scale-xl {
   color: hsl(var(--card-foreground));
   border-radius: 20px;
   box-shadow: var(--shadow-card);
-  border: 1px solid hsl(var(--border) / 0.85);
+  border: 1px solid hsl(var(--border) / 0.9);
   overflow-wrap: anywhere;
 }
 
@@ -266,7 +270,7 @@ html.text-scale-xl {
   color: hsl(var(--card-foreground));
   border-radius: 20px;
   box-shadow: var(--shadow-card);
-  border: 1px solid hsl(var(--border) / 0.85);
+  border: 1px solid hsl(var(--border) / 0.9);
   overflow-wrap: anywhere;
   transition:
     transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -275,7 +279,7 @@ html.text-scale-xl {
 }
 
 .shop-card-interactive:hover {
-  transform: translateY(-1px);
+  transform: translateY(-2px);
   box-shadow: var(--shadow-card-hover);
   border-color: hsl(var(--primary) / 0.38);
 }
@@ -283,7 +287,7 @@ html.text-scale-xl {
 .shop-navy-card {
   max-width: 100%;
   min-width: 0;
-  background: linear-gradient(145deg, #08122f 0%, #13307f 100%);
+  background: linear-gradient(145deg, #08122f 0%, #1d2b6b 100%);
   color: #ffffff;
   border-radius: 24px;
   box-shadow: var(--shadow-navy);
@@ -291,7 +295,7 @@ html.text-scale-xl {
 }
 
 .dark .shop-navy-card {
-  background: linear-gradient(145deg, #08122f 0%, #1b388c 100%);
+  background: linear-gradient(145deg, #08122f 0%, #24368a 100%);
 }
 
 .shop-fab {

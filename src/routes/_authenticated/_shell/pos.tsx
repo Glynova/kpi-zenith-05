@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  BadgePercent,
   Banknote,
   Bell,
   Check,
@@ -21,6 +22,7 @@ import {
   Split,
   Star,
   Tag,
+  Trash2,
   UtensilsCrossed,
   X,
 } from "lucide-react";
@@ -42,7 +44,7 @@ import {
   ShopLogoBadge,
   StatusPill,
 } from "@/components/shop-ui";
-import { ImageThumb } from "@/components/image-upload";
+import { useImageSrc } from "@/components/image-upload";
 import {
   HardwareScannerSetupDialog,
   MobileCameraScannerDialog,
@@ -65,10 +67,20 @@ import {
 import {
   appendLoyaltyEntry,
   computePromoMatch,
+  createShopPromotion,
+  evaluatePromoDeal,
   fetchRetailModules,
   getCustomerPointsMap,
   redeemGiftCard,
+  toggleShopPromotion,
+  type ShopPromoRecord,
 } from "@/lib/retail-modules";
+import {
+  computeDiscountAmount,
+  computeInclusiveVat,
+  reconcileActiveDiscount,
+  type ActiveDiscountSource,
+} from "@/lib/pos-discount";
 import { ManagerApprovalRequiredError } from "@/lib/sales";
 import { useShopStore, type DiningTable, type ShopItem, type ShopSale } from "@/lib/shop-store";
 import { printThermalReceipt, type ThermalReceiptPayload } from "@/lib/thermal-printer";
@@ -101,6 +113,7 @@ function SellPosPage() {
     updateState,
     addToCart,
     setCartQty,
+    removeCartLine,
     clearCart,
     holdCurrentOrder,
     resumeHeldOrder,
@@ -132,8 +145,22 @@ function SellPosPage() {
   const [selectedChoice, setSelectedChoice] = useState<string>("Regular");
   const [selectedChoiceDelta, setSelectedChoiceDelta] = useState(0);
 
-  // Discount + Rewards + Manager PIN state
-  const [discountTab, setDiscountTab] = useState<"discounts" | "points" | "gift">("discounts");
+  // Discount + Promo Deals + Rewards + Manager PIN state
+  const [discountTab, setDiscountTab] = useState<"promos" | "discounts" | "points" | "gift">(
+    "promos",
+  );
+  const [discountReturnView, setDiscountReturnView] = useState<"sell" | "charge">("charge");
+  const [promoCreatorOpen, setPromoCreatorOpen] = useState(false);
+  const [newPromoName, setNewPromoName] = useState("");
+  const [newPromoType, setNewPromoType] = useState<ShopPromoRecord["promoType"]>("percent");
+  const [newPromoValue, setNewPromoValue] = useState("10");
+  const [newPromoScope, setNewPromoScope] = useState<ShopPromoRecord["scope"]>("all");
+  const [newPromoScopeLabel, setNewPromoScopeLabel] = useState("All items");
+  const [newPromoSchedule, setNewPromoSchedule] =
+    useState<ShopPromoRecord["schedule"]>("every_day");
+  const [newPromoTimeWindow, setNewPromoTimeWindow] = useState("All day");
+  const [savingPromo, setSavingPromo] = useState(false);
+  const [togglingPromoId, setTogglingPromoId] = useState<string | null>(null);
   const [customPct, setCustomPct] = useState("10");
   const [scPwdId, setScPwdId] = useState("");
   const [rewardCustomerId, setRewardCustomerId] = useState("");
@@ -151,9 +178,16 @@ function SellPosPage() {
     amount: number;
   } | null>(null);
   const [pinModalMode, setPinModalMode] = useState<null | "discount" | "sale">(null);
-  const [pendingDiscount, setPendingDiscount] = useState<{ pct: number; label: string } | null>(
-    null,
-  );
+  const [pendingDiscount, setPendingDiscount] = useState<{
+    pct: number;
+    amount?: number;
+    label: string;
+    idNumber?: string;
+    promoId?: string;
+    source?: ActiveDiscountSource;
+    sourceMaxAmount?: number;
+    returnTo?: "sell" | "charge";
+  } | null>(null);
   const [pendingSaleRequest, setPendingSaleRequest] = useState<{
     method: ShopSale["method"];
     extra?: { cashGiven?: number; gcashRef?: string };
@@ -243,6 +277,14 @@ function SellPosPage() {
     },
   });
 
+  const itemById = useMemo(() => {
+    const map = new Map<string, ShopItem>();
+    for (const item of state.items) {
+      map.set(item.id, item);
+    }
+    return map;
+  }, [state.items]);
+
   const scannerProductRows = useMemo<Row[]>(
     () =>
       state.items
@@ -268,8 +310,7 @@ function SellPosPage() {
       ? activeTable.items
       : state.cart;
   const subtotal = currentLines.reduce((sum, l) => sum + l.qty * l.price, 0);
-  const discountPct = state.activeDiscount?.pct ?? 0;
-  const discountAmt = Math.round((subtotal * discountPct) / 100);
+  const discountAmt = computeDiscountAmount(subtotal, state.activeDiscount);
   const totalDue = Math.max(0, subtotal - discountAmt);
 
   const retailData = retailQuery.data;
@@ -281,6 +322,54 @@ function SellPosPage() {
     () => (retailData ? getCustomerPointsMap(retailData.loyaltyLedger) : new Map<string, number>()),
     [retailData],
   );
+
+  const promoPesoPerPt = retailData?.loyaltyConfig.redeemPesoPerPoint ?? 1;
+  useEffect(() => {
+    if (!state.activeDiscount) return;
+    const res = reconcileActiveDiscount({
+      activeDiscount: state.activeDiscount,
+      lines: currentLines,
+      items: state.items,
+      promotions: retailData?.promotions ?? [],
+      promotionsLoaded: retailData !== undefined,
+    });
+    if (res.action === "unchanged") return;
+    if (res.action === "cleared") {
+      setPendingPointsRedeem(null);
+      setPendingGiftCardRedeem(null);
+      updateState((prev) => ({ ...prev, activeDiscount: null }));
+      if (res.message) toast.info(res.message);
+      return;
+    }
+    if (res.action === "updated" && res.nextDiscount) {
+      const nextDisc = res.nextDiscount;
+      updateState((prev) => ({ ...prev, activeDiscount: nextDisc }));
+      if (nextDisc.source === "gift" && nextDisc.amount != null) {
+        const nextAmt = nextDisc.amount;
+        setPendingGiftCardRedeem((prev) => (prev ? { ...prev, amount: nextAmt } : prev));
+      } else if (nextDisc.source === "loyalty" && nextDisc.amount != null) {
+        const nextAmt = nextDisc.amount;
+        setPendingPointsRedeem((prev) => {
+          if (!prev) return prev;
+          const nextPts =
+            promoPesoPerPt > 0
+              ? Math.min(prev.points, Math.max(1, Math.ceil(nextAmt / promoPesoPerPt)))
+              : prev.points;
+          return { ...prev, pesoValue: nextAmt, points: nextPts };
+        });
+      } else if (nextDisc.source === "promo" && nextDisc.amount != null) {
+        toast.info(`${nextDisc.label} updated (-${formatPhp(nextDisc.amount)})`);
+      }
+    }
+  }, [
+    currentLines,
+    state.activeDiscount,
+    state.items,
+    retailData,
+    promoPesoPerPt,
+    updateState,
+    formatPhp,
+  ]);
 
   const finalizePayment = useCallback(
     async (
@@ -339,12 +428,18 @@ function SellPosPage() {
           }
 
           if (pendingGiftCardRedeem && pendingGiftCardRedeem.amount > 0) {
-            await redeemGiftCard(state.businessId, {
-              cardId: pendingGiftCardRedeem.cardId,
-              amountToUse: pendingGiftCardRedeem.amount,
-              saleId: sale.id,
-              userId: state.userId,
-            }).catch(() => {});
+            const redeemedAmount =
+              sale.discountAmount > 0
+                ? Math.min(pendingGiftCardRedeem.amount, sale.discountAmount)
+                : 0;
+            if (redeemedAmount > 0) {
+              await redeemGiftCard(state.businessId, {
+                cardId: pendingGiftCardRedeem.cardId,
+                amountToUse: redeemedAmount,
+                saleId: sale.id,
+                userId: state.userId,
+              }).catch(() => {});
+            }
           }
 
           void queryClient.invalidateQueries({ queryKey: ["retail-modules", state.businessId] });
@@ -473,18 +568,40 @@ function SellPosPage() {
     addToCart(item);
   }
 
-  function applyDiscount(pct: number, label: string, idNumber?: string) {
+  function openRewardsView(
+    from: "sell" | "charge",
+    tab?: "promos" | "discounts" | "points" | "gift",
+  ) {
+    setDiscountReturnView(from);
+    if (tab) {
+      setDiscountTab(tab);
+    }
+    setView("discount");
+  }
+
+  function applyDiscount(
+    pct: number,
+    label: string,
+    idNumber?: string,
+    returnTo: "sell" | "charge" = discountReturnView,
+    extra?: {
+      amount?: number;
+      promoId?: string;
+      source?: ActiveDiscountSource;
+      sourceMaxAmount?: number;
+    },
+  ) {
     if (pct > 20) {
-      setPendingDiscount({ pct, label });
+      setPendingDiscount({ pct, label, idNumber, returnTo, ...extra });
       setPinModalMode("discount");
       return;
     }
     updateState((prev) => ({
       ...prev,
-      activeDiscount: { pct, label, idNumber },
+      activeDiscount: { pct, label, idNumber, ...extra },
     }));
     toast.success(`Applied ${label}`);
-    setView("charge");
+    setView(returnTo);
   }
 
   /* 16 Held orders */
@@ -754,8 +871,14 @@ function SellPosPage() {
     );
   }
 
-  /* 15 Add a discount, use points, or redeem gift card */
+  /* 15 Business promo deals, discounts, use points, or redeem gift card */
   if (view === "discount") {
+    const promos = retailData?.promotions ?? [];
+    const promoEvaluations = promos.map((promo) => ({
+      promo,
+      evalRes: evaluatePromoDeal(promo, currentLines, state.items),
+    }));
+
     const activeRewardCustId = rewardCustomerId || state.customers[0]?.id || "";
     const activeRewardCust = state.customers.find((c) => c.id === activeRewardCustId) ?? null;
     const availPts = activeRewardCust
@@ -772,18 +895,390 @@ function SellPosPage() {
 
     return (
       <PageStage size="narrow">
-        <BackHeader title="Discounts & rewards" onBack={() => setView("charge")} />
+        <BackHeader
+          title="Promos, discounts & rewards"
+          onBack={() => setView(discountReturnView)}
+          right={
+            state.activeDiscount ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingPointsRedeem(null);
+                  setPendingGiftCardRedeem(null);
+                  updateState((prev) => ({ ...prev, activeDiscount: null }));
+                  toast.success("Removed active discount");
+                }}
+                className="inline-flex h-10 cursor-pointer items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-destructive hover:bg-destructive/10"
+              >
+                Clear applied
+              </button>
+            ) : undefined
+          }
+        />
 
         <FilterPills
           singleRow
           value={discountTab}
           onChange={setDiscountTab}
           options={[
+            {
+              id: "promos",
+              label: promos.length > 0 ? `Promo deals (${promos.length})` : "Promo deals",
+            },
             { id: "discounts", label: "Discounts" },
             { id: "points", label: "Use points" },
             { id: "gift", label: "Gift card" },
           ]}
         />
+
+        {discountTab === "promos" && (
+          <div className="space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <p className="text-xs font-medium text-muted-foreground">
+                Apply active business deals to this order or launch a quick promo.
+              </p>
+              <button
+                type="button"
+                onClick={() => setPromoCreatorOpen((open) => !open)}
+                className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-xs hover:opacity-95"
+              >
+                {promoCreatorOpen ? (
+                  <>
+                    <X className="size-3.5" />
+                    <span>Close</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="size-3.5" />
+                    <span>New promo</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {promoCreatorOpen && (
+              <GroupCard className="space-y-4 p-4 sm:p-5">
+                <div>
+                  <label
+                    htmlFor="sell-promo-name"
+                    className="block text-xs font-bold text-muted-foreground"
+                  >
+                    Deal name
+                  </label>
+                  <input
+                    id="sell-promo-name"
+                    value={newPromoName}
+                    onChange={(e) => setNewPromoName(e.target.value)}
+                    placeholder="Happy hour, Weekend treat, Bundle deal..."
+                    className="mt-1.5 h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm font-semibold text-foreground focus:border-primary focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <p className="mb-2 text-xs font-bold text-muted-foreground">What is the deal?</p>
+                  <div className="flex flex-wrap gap-2">
+                    {(
+                      [
+                        { id: "percent", label: "Percent off" },
+                        { id: "amount", label: "Amount off" },
+                        { id: "bxgy", label: "Buy 2 get 1" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setNewPromoType(opt.id)}
+                        className={cn(
+                          "inline-flex h-10 cursor-pointer items-center rounded-full px-4 text-xs font-semibold transition",
+                          newPromoType === opt.id
+                            ? "bg-pill-active text-pill-active-foreground"
+                            : "border border-border bg-card text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {newPromoType !== "bxgy" && (
+                  <div>
+                    <label
+                      htmlFor="sell-promo-value"
+                      className="block text-xs font-bold text-muted-foreground"
+                    >
+                      {newPromoType === "percent"
+                        ? "How much off? (%)"
+                        : `How much off? (${state.currency})`}
+                    </label>
+                    <input
+                      id="sell-promo-value"
+                      type="number"
+                      min={1}
+                      value={newPromoValue}
+                      onChange={(e) => setNewPromoValue(e.target.value)}
+                      className="mt-1.5 h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-base font-bold tabular-nums text-foreground focus:border-primary focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <p className="mb-2 text-xs font-bold text-muted-foreground">Which items?</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewPromoScope("all");
+                        setNewPromoScopeLabel("All items");
+                      }}
+                      className={cn(
+                        "inline-flex h-10 cursor-pointer items-center rounded-full px-3.5 text-xs font-semibold transition",
+                        newPromoScope === "all"
+                          ? "bg-pill-active text-pill-active-foreground"
+                          : "border border-border bg-card text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      All items
+                    </button>
+                    {state.categories
+                      .filter((c) => c.name !== "Ingredients")
+                      .slice(0, 6)
+                      .map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            setNewPromoScope("category");
+                            setNewPromoScopeLabel(c.name);
+                          }}
+                          className={cn(
+                            "inline-flex h-10 cursor-pointer items-center rounded-full px-3.5 text-xs font-semibold transition",
+                            newPromoScope === "category" && newPromoScopeLabel === c.name
+                              ? "bg-pill-active text-pill-active-foreground"
+                              : "border border-border bg-card text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          {c.name}
+                        </button>
+                      ))}
+                  </div>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <p className="mb-2 text-xs font-bold text-muted-foreground">Schedule</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { id: "every_day", label: "Every day" },
+                          { id: "weekdays", label: "Weekdays" },
+                          { id: "weekends", label: "Weekends" },
+                        ] as const
+                      ).map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => setNewPromoSchedule(s.id)}
+                          className={cn(
+                            "inline-flex h-9 cursor-pointer items-center rounded-full px-3 text-xs font-semibold transition",
+                            newPromoSchedule === s.id
+                              ? "bg-pill-active text-pill-active-foreground"
+                              : "border border-border bg-card text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          {s.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="sell-promo-window"
+                      className="block text-xs font-bold text-muted-foreground"
+                    >
+                      Time window
+                    </label>
+                    <input
+                      id="sell-promo-window"
+                      value={newPromoTimeWindow}
+                      onChange={(e) => setNewPromoTimeWindow(e.target.value)}
+                      placeholder="e.g. 2:00 PM - 5:00 PM or All day"
+                      className="mt-1.5 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-semibold text-foreground focus:border-primary focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <PrimaryButton
+                  disabled={savingPromo}
+                  onClick={async () => {
+                    if (!state.businessId) return;
+                    if (!newPromoName.trim()) {
+                      toast.error("Enter a promo name.");
+                      return;
+                    }
+                    setSavingPromo(true);
+                    try {
+                      await createShopPromotion(state.businessId, {
+                        name: newPromoName.trim(),
+                        promoType: newPromoType,
+                        value:
+                          newPromoType === "bxgy" ? 1 : Math.max(1, Number(newPromoValue) || 10),
+                        scope: newPromoScope,
+                        scopeLabel: newPromoScopeLabel,
+                        schedule: newPromoSchedule,
+                        timeWindow: newPromoTimeWindow.trim() || "All day",
+                        active: true,
+                        userId: state.userId,
+                      });
+                      await queryClient.invalidateQueries({
+                        queryKey: ["retail-modules", state.businessId],
+                      });
+                      toast.success(`Added promo "${newPromoName.trim()}"`);
+                      setNewPromoName("");
+                      setPromoCreatorOpen(false);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : "Could not save promo.");
+                    } finally {
+                      setSavingPromo(false);
+                    }
+                  }}
+                >
+                  {savingPromo ? "Saving..." : "Save promo deal"}
+                </PrimaryButton>
+              </GroupCard>
+            )}
+
+            {promoEvaluations.length === 0 ? (
+              <GroupCard className="space-y-3 p-7 text-center">
+                <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-secondary text-primary">
+                  <Sparkles className="size-5" />
+                </div>
+                <div className="space-y-1">
+                  <p className="font-display text-base font-bold text-foreground">
+                    No business promo deals yet
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    Create happy hours, category discounts, or buy-2-get-1 offers for your shop.
+                  </p>
+                </div>
+                {!promoCreatorOpen && (
+                  <div className="pt-1">
+                    <PrimaryButton inline onClick={() => setPromoCreatorOpen(true)}>
+                      Create first promo
+                    </PrimaryButton>
+                  </div>
+                )}
+              </GroupCard>
+            ) : (
+              <GroupCard className="divide-y divide-divider">
+                {promoEvaluations.map(({ promo, evalRes }) => {
+                  const isApplied = state.activeDiscount?.label === promo.name;
+                  const ruleText =
+                    promo.promoType === "percent"
+                      ? `${promo.value}% off`
+                      : promo.promoType === "amount"
+                        ? `${formatPhp(promo.value)} off`
+                        : "Buy 2 get 1";
+
+                  return (
+                    <div
+                      key={promo.id}
+                      className="flex flex-wrap items-center justify-between gap-3 p-4"
+                    >
+                      <div className="flex min-w-0 flex-1 items-start gap-3">
+                        <IconTile tone={promo.active ? "blue" : "slate"}>
+                          <Sparkles className="size-5" />
+                        </IconTile>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="truncate font-display text-sm font-bold text-foreground">
+                              {promo.name}
+                            </p>
+                            {isApplied && <StatusPill tone="green">Applied</StatusPill>}
+                          </div>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            {ruleText} · {promo.scopeLabel} ·{" "}
+                            {promo.timeWindow || promo.schedule.replace("_", " ")}
+                          </p>
+                          <p
+                            className={cn(
+                              "mt-1 text-xs font-semibold tabular-nums",
+                              evalRes.eligible
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-muted-foreground",
+                            )}
+                          >
+                            {evalRes.eligible
+                              ? `Saves ${formatPhp(evalRes.discountAmount)} on this order`
+                              : evalRes.reason}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={togglingPromoId === promo.id}
+                          onClick={async () => {
+                            if (!state.businessId) return;
+                            setTogglingPromoId(promo.id);
+                            try {
+                              await toggleShopPromotion(state.businessId, promo.id, !promo.active);
+                              await queryClient.invalidateQueries({
+                                queryKey: ["retail-modules", state.businessId],
+                              });
+                              toast.success(
+                                promo.active ? `Paused ${promo.name}` : `Activated ${promo.name}`,
+                              );
+                            } catch (err) {
+                              toast.error(
+                                err instanceof Error ? err.message : "Could not update promo.",
+                              );
+                            } finally {
+                              setTogglingPromoId(null);
+                            }
+                          }}
+                          className={cn(
+                            "h-9 cursor-pointer rounded-full px-3 text-xs font-semibold transition disabled:opacity-50",
+                            promo.active
+                              ? "bg-[#DFF5EC] text-[#07684E] hover:opacity-85 dark:bg-[#0F3A33] dark:text-[#5EE0B5]"
+                              : "border border-border bg-muted text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          {promo.active ? "Running" : "Off"}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={!evalRes.eligible || isApplied}
+                          onClick={() => {
+                            setPendingPointsRedeem(null);
+                            setPendingGiftCardRedeem(null);
+                            applyDiscount(
+                              evalRes.pctEquivalent,
+                              promo.name,
+                              undefined,
+                              discountReturnView,
+                              {
+                                amount: evalRes.discountAmount,
+                                promoId: promo.id,
+                                source: "promo",
+                              },
+                            );
+                          }}
+                          className="h-9 cursor-pointer rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-xs transition hover:opacity-95 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
+                        >
+                          {isApplied ? "Applied" : "Apply deal"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </GroupCard>
+            )}
+          </div>
+        )}
 
         {discountTab === "discounts" && (
           <>
@@ -807,9 +1302,19 @@ function SellPosPage() {
                   onClick={() => {
                     setPendingPointsRedeem(null);
                     setPendingGiftCardRedeem(null);
-                    applyDiscount(promoMatch.pctEquivalent, promoMatch.promo.name);
+                    applyDiscount(
+                      promoMatch.pctEquivalent,
+                      promoMatch.promo.name,
+                      undefined,
+                      discountReturnView,
+                      {
+                        amount: promoMatch.discountAmount,
+                        promoId: promoMatch.promo.id,
+                        source: "promo",
+                      },
+                    );
                   }}
-                  className="h-10 rounded-full bg-primary px-4 text-xs font-bold text-primary-foreground"
+                  className="h-10 cursor-pointer rounded-full bg-primary px-4 text-xs font-bold text-primary-foreground"
                 >
                   Apply promo
                 </button>
@@ -841,12 +1346,12 @@ function SellPosPage() {
                       setPendingGiftCardRedeem(null);
                       if (d.pct === 0) {
                         updateState((p) => ({ ...p, activeDiscount: null }));
-                        setView("charge");
+                        setView(discountReturnView);
                         return;
                       }
                       applyDiscount(d.pct, d.label, scPwdId);
                     }}
-                    className="flex h-14 flex-col items-start justify-center rounded-2xl bg-muted/60 px-4 text-left hover:bg-secondary"
+                    className="flex h-14 cursor-pointer flex-col items-start justify-center rounded-2xl bg-muted/60 px-4 text-left hover:bg-secondary"
                   >
                     <span className="font-display text-sm font-bold text-foreground">
                       {d.label}
@@ -874,7 +1379,7 @@ function SellPosPage() {
                     setPendingGiftCardRedeem(null);
                     applyDiscount(Number(customPct) || 0, `Custom ${customPct}%`);
                   }}
-                  className="rounded-2xl bg-primary px-5 font-display text-sm font-semibold text-primary-foreground"
+                  className="cursor-pointer rounded-2xl bg-primary px-5 font-display text-sm font-semibold text-primary-foreground"
                 >
                   Apply
                 </button>
@@ -934,7 +1439,7 @@ function SellPosPage() {
                           type="button"
                           onClick={() => setPointsToUse(String(amt))}
                           className={cn(
-                            "h-10 rounded-[22px] px-4 text-xs font-bold",
+                            "h-10 cursor-pointer rounded-[22px] px-4 text-xs font-bold",
                             Number(pointsToUse) === amt
                               ? "bg-pill-active text-pill-active-foreground"
                               : "border border-border bg-background text-foreground",
@@ -954,33 +1459,49 @@ function SellPosPage() {
                   />
                 </div>
 
-                <PrimaryButton
-                  disabled={ptsChosen <= 0 || subtotal <= 0}
-                  onClick={() => {
-                    if (!activeRewardCust || ptsChosen <= 0 || subtotal <= 0) return;
-                    const usablePeso = Math.min(subtotal, ptsPeso);
-                    const pct = Math.min(
-                      100,
-                      Math.max(1, Math.round((usablePeso / subtotal) * 100)),
-                    );
-                    setPendingGiftCardRedeem(null);
-                    setPendingPointsRedeem({
-                      customerId: activeRewardCust.id,
-                      customerName: activeRewardCust.name,
-                      points: ptsChosen,
-                      pesoValue: usablePeso,
-                    });
-                    setCheckoutCustomerId(activeRewardCust.id);
-                    updateState((prev) => ({
-                      ...prev,
-                      activeDiscount: { pct, label: `${ptsChosen} loyalty pts` },
-                    }));
-                    toast.success(`Applied ${ptsChosen} points (-${formatPhp(usablePeso)})`);
-                    setView("charge");
-                  }}
-                >
-                  Use {ptsChosen} points (-{formatPhp(Math.min(subtotal, ptsPeso))})
-                </PrimaryButton>
+                {(() => {
+                  const usablePeso = Math.min(subtotal, Math.round(ptsPeso));
+                  const effectivePoints =
+                    pesoPerPt > 0
+                      ? Math.min(ptsChosen, Math.ceil(usablePeso / pesoPerPt))
+                      : ptsChosen;
+                  return (
+                    <PrimaryButton
+                      disabled={effectivePoints <= 0 || usablePeso <= 0 || subtotal <= 0}
+                      onClick={() => {
+                        if (!activeRewardCust || effectivePoints <= 0 || subtotal <= 0) return;
+                        const pct = Math.min(
+                          100,
+                          Math.max(1, Math.round((usablePeso / subtotal) * 100)),
+                        );
+                        setPendingGiftCardRedeem(null);
+                        setPendingPointsRedeem({
+                          customerId: activeRewardCust.id,
+                          customerName: activeRewardCust.name,
+                          points: effectivePoints,
+                          pesoValue: usablePeso,
+                        });
+                        setCheckoutCustomerId(activeRewardCust.id);
+                        updateState((prev) => ({
+                          ...prev,
+                          activeDiscount: {
+                            pct,
+                            amount: usablePeso,
+                            label: `${effectivePoints} loyalty pts`,
+                            source: "loyalty",
+                            sourceMaxAmount: ptsPeso,
+                          },
+                        }));
+                        toast.success(
+                          `Applied ${effectivePoints} points (-${formatPhp(usablePeso)})`,
+                        );
+                        setView(discountReturnView);
+                      }}
+                    >
+                      Use {effectivePoints} points (-{formatPhp(usablePeso)})
+                    </PrimaryButton>
+                  );
+                })()}
               </>
             )}
           </GroupCard>
@@ -1018,7 +1539,10 @@ function SellPosPage() {
               disabled={!matchedGift || subtotal <= 0}
               onClick={() => {
                 if (!matchedGift || subtotal <= 0) return;
-                const usable = Math.min(subtotal, matchedGift.remainingBalance);
+                const usable = Math.min(
+                  subtotal,
+                  Math.max(0, Math.round(matchedGift.remainingBalance)),
+                );
                 const pct = Math.min(100, Math.max(1, Math.round((usable / subtotal) * 100)));
                 setPendingPointsRedeem(null);
                 setPendingGiftCardRedeem({
@@ -1028,10 +1552,16 @@ function SellPosPage() {
                 });
                 updateState((prev) => ({
                   ...prev,
-                  activeDiscount: { pct, label: `Gift card ${matchedGift.code}` },
+                  activeDiscount: {
+                    pct,
+                    amount: usable,
+                    label: `Gift card ${matchedGift.code}`,
+                    source: "gift",
+                    sourceMaxAmount: matchedGift.remainingBalance,
+                  },
                 }));
                 toast.success(`Applied ${matchedGift.code} (-${formatPhp(usable)})`);
-                setView("charge");
+                setView(discountReturnView);
               }}
             >
               Redeem gift card
@@ -1047,11 +1577,22 @@ function SellPosPage() {
             if (pendingDiscount) {
               updateState((prev) => ({
                 ...prev,
-                activeDiscount: pendingDiscount,
+                activeDiscount: {
+                  pct: pendingDiscount.pct,
+                  ...(pendingDiscount.amount != null ? { amount: pendingDiscount.amount } : {}),
+                  label: pendingDiscount.label,
+                  idNumber: pendingDiscount.idNumber,
+                  ...(pendingDiscount.promoId ? { promoId: pendingDiscount.promoId } : {}),
+                  ...(pendingDiscount.source ? { source: pendingDiscount.source } : {}),
+                  ...(pendingDiscount.sourceMaxAmount != null
+                    ? { sourceMaxAmount: pendingDiscount.sourceMaxAmount }
+                    : {}),
+                },
               }));
               toast.success(`Manager approved ${pendingDiscount.label}`);
+              const returnTarget = pendingDiscount.returnTo ?? discountReturnView;
               setPendingDiscount(null);
-              setView("charge");
+              setView(returnTarget);
             }
           }}
         />
@@ -1267,11 +1808,16 @@ function SellPosPage() {
           right={
             <button
               type="button"
-              onClick={() => setView("discount")}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-secondary px-3.5 text-xs font-semibold text-primary dark:text-blue-300"
+              onClick={() =>
+                openRewardsView(
+                  "charge",
+                  state.activeDiscount ? "discounts" : promoMatch ? "promos" : "discounts",
+                )
+              }
+              className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-secondary px-3.5 text-xs font-semibold text-primary dark:text-blue-300"
             >
               <Tag className="size-3.5" />
-              {state.activeDiscount ? state.activeDiscount.label : "Add discount"}
+              {state.activeDiscount ? state.activeDiscount.label : "Promos & discounts"}
             </button>
           }
         />
@@ -1298,8 +1844,22 @@ function SellPosPage() {
             </div>
             <button
               type="button"
-              onClick={() => applyDiscount(promoMatch.pctEquivalent, promoMatch.promo.name)}
-              className="shrink-0 rounded-full bg-secondary px-3 py-1 text-xs font-extrabold text-primary"
+              onClick={() => {
+                setPendingPointsRedeem(null);
+                setPendingGiftCardRedeem(null);
+                applyDiscount(
+                  promoMatch.pctEquivalent,
+                  promoMatch.promo.name,
+                  undefined,
+                  "charge",
+                  {
+                    amount: promoMatch.discountAmount,
+                    promoId: promoMatch.promo.id,
+                    source: "promo",
+                  },
+                );
+              }}
+              className="shrink-0 cursor-pointer rounded-full bg-secondary px-3 py-1 text-xs font-extrabold text-primary"
             >
               Apply
             </button>
@@ -1603,8 +2163,8 @@ function SellPosPage() {
 
   /* L3 Receipt */
   if (view === "receipt" && lastSale) {
-    const vatable = Math.round(lastSale.total / 1.12);
-    const vat = lastSale.total - vatable;
+    const vat = computeInclusiveVat(lastSale.total);
+    const vatable = lastSale.total - vat;
     const receiptPayload = buildSaleReceiptPayload(lastSale);
     const footerDisplay = state.receiptFooter || state.receiptSettings.footer;
     return (
@@ -1747,82 +2307,101 @@ function SellPosPage() {
   }
 
   /* 2 Sell main POS view */
+  const vatIncluded = state.showVatOnReceipt ? computeInclusiveVat(totalDue) : 0;
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <h1 className="shop-title-fluid font-display font-bold text-foreground">Sell</h1>
+      {/* Top Register Bar: Search by product + Register quick utilities */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-[220px] flex-1 sm:max-w-md">
+          <SearchField value={search} onChange={setSearch} placeholder="Search by product" />
+        </div>
+
         <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
           <button
             type="button"
             onClick={() => setCameraScannerOpen(true)}
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+            className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60"
           >
-            <ScanLine className="size-4 text-primary dark:text-blue-300" />
-            Scan
+            <ScanLine className="size-4 text-primary" />
+            <span>Scan</span>
           </button>
           <button
             type="button"
             onClick={() => setHwSetupOpen(true)}
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+            className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60"
           >
-            <ScanBarcode className="size-4 text-primary dark:text-blue-300" />
+            <ScanBarcode className="size-4 text-primary" />
             <span>Scanner</span>
-            <span
-              className={cn(
-                "size-2 rounded-full",
-                scannerConfig.enabled ? "bg-emerald-500" : "bg-muted-foreground",
-              )}
-              aria-hidden
-            />
+            <span className="text-[11px] font-medium text-muted-foreground">
+              {scannerConfig.enabled ? "On" : "Off"}
+            </span>
           </button>
           <button
             type="button"
             onClick={() => setView("held")}
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+            className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60"
           >
             <PauseCircle className="size-4 text-amber-600 dark:text-amber-400" />
-            Held · {state.heldOrders.length}
+            <span className="tabular-nums">Held · {state.heldOrders.length}</span>
           </button>
           <button
             type="button"
             onClick={() => setView("tables")}
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+            className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60"
           >
             <UtensilsCrossed className="size-4 text-emerald-600 dark:text-emerald-400" />
-            Tables
+            <span>Tables</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openRewardsView("sell", "promos")}
+            className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60"
+          >
+            <BadgePercent className="size-4 text-primary" />
+            <span>
+              Promos
+              {(retailData?.promotions.filter((p) => p.active).length ?? 0) > 0
+                ? ` · ${retailData?.promotions.filter((p) => p.active).length}`
+                : ""}
+            </span>
           </button>
           <Link
             to="/daily-close"
-            className="inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-muted-foreground ring-1 ring-border hover:bg-muted/60 hover:text-foreground"
+            className="inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-muted-foreground shadow-xs hover:bg-muted/60 hover:text-foreground"
           >
             Cash drawer
           </Link>
           <Link
             to="/notifications"
             aria-label={`Notifications (${unreadAlerts} unread)`}
-            className="relative grid size-10 shrink-0 place-items-center rounded-full bg-card text-foreground ring-1 ring-border hover:bg-muted/60"
+            className="relative grid size-10 shrink-0 place-items-center rounded-full border border-border bg-card text-foreground shadow-xs hover:bg-muted/60"
           >
             <Bell className="size-4.5" />
             {unreadAlerts > 0 && (
-              <span className="absolute right-2 top-2 size-2 rounded-full bg-destructive ring-2 ring-card" />
+              <span className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground tabular-nums">
+                {unreadAlerts}
+              </span>
             )}
           </Link>
         </div>
       </div>
 
-      <div className="grid gap-5 md:grid-cols-[1.2fr_0.85fr] md:items-start lg:grid-cols-[1.35fr_0.85fr]">
-        {/* Left: Search, Categories & Item Cards */}
-        <div className="min-w-0 space-y-3.5">
-          <SearchField value={search} onChange={setSearch} placeholder="Search menu or barcode" />
+      <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_320px] md:items-start lg:grid-cols-[minmax(0,1fr)_348px] xl:grid-cols-[minmax(0,1fr)_372px]">
+        {/* Left: Category Filter Pills & Visual Product Card Grid */}
+        <div className="min-w-0 space-y-4">
           <FilterPills
             singleRow
             value={cat}
             onChange={setCat}
-            options={categories.map((c) => ({ id: c, label: c }))}
+            options={categories.map((c) => ({
+              id: c,
+              label: c === "All" ? "All products" : c,
+            }))}
           />
 
           {sellableItems.length === 0 ? (
-            <GroupCard className="space-y-3 p-7 text-center">
+            <GroupCard className="space-y-3 p-8 text-center">
               <p className="font-display text-base font-bold text-foreground">
                 {state.items.length === 0 ? "No items to sell yet" : "No matching items"}
               </p>
@@ -1843,56 +2422,77 @@ function SellPosPage() {
               )}
             </GroupCard>
           ) : (
-            <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
               {sellableItems.map((item) => {
                 const inCart = state.cart
                   .filter((c) => c.itemId === item.id)
                   .reduce((s, c) => s + c.qty, 0);
-                const out = item.stock === 0;
+                const out = item.stock <= 0;
+                const hasMultipleVariants = Boolean(
+                  item.optionGroups && item.optionGroups.length > 0,
+                );
                 return (
                   <div
                     key={item.id}
                     className={cn(
-                      "shop-card flex items-center justify-between gap-3 p-3.5",
-                      out && "opacity-60",
+                      "group flex flex-col justify-between rounded-[20px] border border-border/90 bg-card p-3 shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-[var(--shadow-card-hover)] sm:p-3.5",
+                      out && "opacity-70",
                     )}
                   >
                     <button
                       type="button"
                       disabled={out}
                       onClick={() => handleTapItem(item)}
-                      className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                      className="block w-full cursor-pointer text-left disabled:cursor-not-allowed"
                     >
-                      {item.imageUrl ? (
-                        <ImageThumb
-                          value={item.imageUrl}
-                          alt={item.name}
-                          className="size-11 shrink-0 rounded-2xl ring-1 ring-border/70"
+                      <div className="relative mb-3 aspect-[4/3] w-full overflow-hidden rounded-2xl bg-[#F6F7FB] dark:bg-muted/40">
+                        <span
+                          className={cn(
+                            "absolute left-2.5 top-2.5 z-10 rounded-md px-2 py-0.5 text-[11px] font-semibold leading-tight tabular-nums",
+                            out
+                              ? "bg-[#FDE8EA] text-[#C73440] dark:bg-[#3F1B22] dark:text-[#FF8089]"
+                              : "bg-[#EAEFFB] text-[#3F4FA6] dark:bg-secondary dark:text-secondary-foreground",
+                          )}
+                        >
+                          {out ? "Out of stock" : `${item.stock} Stock`}
+                        </span>
+                        <PosProductVisual
+                          imageUrl={item.imageUrl}
+                          name={item.name}
+                          category={item.category}
+                          tone={item.tone}
+                          size="card"
                         />
-                      ) : (
-                        <IconTile tone={item.tone}>{item.name.slice(0, 2).toUpperCase()}</IconTile>
-                      )}
-                      <div className="min-w-0">
-                        <p className="truncate font-display text-[15px] font-bold text-foreground">
+                      </div>
+
+                      <div className="mb-3 space-y-0.5">
+                        <p className="truncate font-display text-[14px] font-semibold leading-snug text-foreground sm:text-[15px]">
                           {item.name}
                         </p>
-                        <p className="text-xs tabular-nums text-muted-foreground">
-                          {formatPhp(item.price)} · {out ? "Out of stock" : `${item.stock} left`}
-                        </p>
+                        <div className="flex items-baseline gap-1.5 tabular-nums">
+                          <span className="font-display text-[15px] font-bold text-foreground">
+                            {formatPhp(item.price)}
+                          </span>
+                          {item.sellBy && item.sellBy !== "piece" && (
+                            <span className="text-xs font-medium text-muted-foreground">
+                              / {item.sellBy}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </button>
 
                     {inCart > 0 ? (
-                      <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-secondary p-1">
+                      <div className="flex min-h-11 w-full items-center justify-between rounded-xl bg-primary px-1.5 text-primary-foreground shadow-[0_6px_16px_-6px_rgba(52,70,212,0.45)] md:min-h-10">
                         <button
                           type="button"
                           onClick={() => setCartQty(item.id, -1)}
                           aria-label={`Remove ${item.name}`}
-                          className="grid size-8 place-items-center rounded-full bg-card text-primary shadow-xs dark:text-blue-300"
+                          className="grid size-8 cursor-pointer place-items-center rounded-lg transition hover:bg-white/15"
                         >
-                          <Minus className="size-3.5" />
+                          <Minus className="size-3.5 stroke-[2.4]" />
                         </button>
-                        <span className="min-w-5 text-center font-display text-sm font-bold tabular-nums text-primary dark:text-blue-300">
+                        <span className="font-display text-sm font-bold tabular-nums">
                           {inCart}
                         </span>
                         <button
@@ -1900,9 +2500,9 @@ function SellPosPage() {
                           disabled={out}
                           onClick={() => handleTapItem(item)}
                           aria-label={`Add ${item.name}`}
-                          className="grid size-8 place-items-center rounded-full bg-primary text-primary-foreground"
+                          className="grid size-8 cursor-pointer place-items-center rounded-lg transition hover:bg-white/15 disabled:opacity-40"
                         >
-                          <Plus className="size-3.5" />
+                          <Plus className="size-3.5 stroke-[2.4]" />
                         </button>
                       </div>
                     ) : (
@@ -1910,10 +2510,16 @@ function SellPosPage() {
                         type="button"
                         disabled={out}
                         onClick={() => handleTapItem(item)}
-                        className="inline-flex h-10 shrink-0 items-center gap-1 rounded-full bg-secondary px-3.5 text-xs font-bold text-primary hover:bg-accent disabled:opacity-40 dark:text-blue-300"
+                        className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-primary/80 bg-transparent px-3 text-[13px] font-semibold text-primary transition hover:bg-primary/6 disabled:cursor-not-allowed disabled:border-border disabled:text-muted-foreground md:min-h-10"
                       >
-                        <Plus className="size-3.5" />
-                        Add
+                        <Plus className="size-3.5 shrink-0" />
+                        <span className="truncate">
+                          {out
+                            ? "Out of stock"
+                            : hasMultipleVariants
+                              ? "Choose option"
+                              : "Add to Order"}
+                        </span>
                       </button>
                     )}
                   </div>
@@ -1923,62 +2529,234 @@ function SellPosPage() {
           )}
         </div>
 
-        {/* Tablet & Desktop Order Summary Card */}
-        <div className="hidden md:sticky md:top-7 md:block">
-          <GroupCard className="space-y-4 p-5">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-bold text-foreground">Current order</h2>
+        {/* Tablet & Desktop Order Details Card */}
+        <aside className="hidden md:sticky md:top-6 md:block">
+          <div className="rounded-[24px] border border-border/90 bg-card p-5 text-card-foreground shadow-[var(--shadow-card)]">
+            <div className="flex items-center justify-between gap-2 pb-4">
+              <h2 className="font-display text-[19px] font-bold tracking-tight text-foreground">
+                Order details
+              </h2>
               {state.cart.length > 0 && (
                 <button
                   type="button"
                   onClick={clearCart}
-                  className="text-xs font-semibold text-destructive hover:underline"
+                  aria-label="Clear order"
+                  title="Clear order"
+                  className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground"
                 >
-                  Clear
+                  <X className="size-4.5" />
                 </button>
               )}
             </div>
 
             {state.cart.length === 0 ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">
-                Tap items on the left or scan a barcode to start an order.
-              </p>
+              <div className="rounded-2xl border border-dashed border-border bg-muted/35 px-4 py-10 text-center">
+                <p className="text-sm font-medium text-muted-foreground">
+                  Tap items on the left or scan a barcode to start an order.
+                </p>
+              </div>
             ) : (
               <>
-                <div className="divide-y divide-divider">
-                  {state.cart.map((line, i) => (
-                    <div
-                      key={`${line.itemId}-${i}`}
-                      className="flex items-center justify-between gap-2 py-2.5 text-sm"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold text-foreground">{line.name}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {line.qty} × {formatPhp(line.price)}
-                        </p>
+                <div className="max-h-[38vh] space-y-3.5 overflow-y-auto pr-1">
+                  {state.cart.map((line, i) => {
+                    const catalogItem = itemById.get(line.itemId);
+                    const noteKey = line.note ?? "";
+                    return (
+                      <div
+                        key={`${line.itemId}-${noteKey}-${i}`}
+                        className="flex items-start gap-3"
+                      >
+                        <div className="size-13 shrink-0 overflow-hidden rounded-xl bg-[#F6F7FB] dark:bg-muted/40">
+                          <PosProductVisual
+                            imageUrl={catalogItem?.imageUrl}
+                            name={line.name}
+                            category={catalogItem?.category}
+                            tone={catalogItem?.tone ?? "blue"}
+                            size="thumb"
+                          />
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <p className="truncate font-display text-sm font-semibold text-foreground">
+                              {line.name}
+                            </p>
+                          </div>
+                          <p className="mt-0.5 text-[13px] font-bold tabular-nums text-foreground">
+                            {formatPhp(line.price * line.qty)}
+                            {line.qty > 1 && (
+                              <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                                ({formatPhp(line.price)} ea)
+                              </span>
+                            )}
+                          </p>
+
+                          <div className="mt-2 flex items-center justify-between gap-2">
+                            <div className="inline-flex h-8 items-center gap-1 rounded-full border border-border bg-muted/40 px-1">
+                              <button
+                                type="button"
+                                onClick={() => setCartQty(line.itemId, -1, noteKey)}
+                                aria-label={`Decrease ${line.name}`}
+                                className="grid size-6 cursor-pointer place-items-center rounded-full text-foreground/80 hover:bg-card"
+                              >
+                                <Minus className="size-3" />
+                              </button>
+                              <span className="min-w-5 text-center text-xs font-bold tabular-nums text-foreground">
+                                {line.qty}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setCartQty(line.itemId, 1, noteKey)}
+                                aria-label={`Increase ${line.name}`}
+                                className="grid size-6 cursor-pointer place-items-center rounded-full text-foreground/80 hover:bg-card"
+                              >
+                                <Plus className="size-3" />
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => removeCartLine(line.itemId, noteKey)}
+                              aria-label={`Delete ${line.name}`}
+                              title="Remove item"
+                              className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
+                            >
+                              <Trash2 className="size-4" />
+                            </button>
+                          </div>
+                        </div>
                       </div>
-                      <span className="shrink-0 font-display font-bold tabular-nums text-foreground">
-                        {formatPhp(line.qty * line.price)}
+                    );
+                  })}
+                </div>
+
+                {/* Promo deals / Discount / Rewards Selector Row */}
+                <div className="mt-4 rounded-2xl bg-muted/75 px-3.5 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      {promoMatch && !state.activeDiscount ? (
+                        <Sparkles className="size-4 shrink-0 text-[#E3B055]" />
+                      ) : (
+                        <BadgePercent className="size-4 shrink-0 text-foreground/75" />
+                      )}
+                      <div className="min-w-0">
+                        <span className="block truncate text-xs font-semibold text-foreground">
+                          {state.activeDiscount
+                            ? state.activeDiscount.label
+                            : promoMatch
+                              ? promoMatch.promo.name
+                              : "Promos, discounts & rewards"}
+                        </span>
+                        {promoMatch && !state.activeDiscount && (
+                          <span className="block text-[11px] font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
+                            Saves {formatPhp(promoMatch.discountAmount)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {promoMatch && !state.activeDiscount && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPendingPointsRedeem(null);
+                            setPendingGiftCardRedeem(null);
+                            applyDiscount(
+                              promoMatch.pctEquivalent,
+                              promoMatch.promo.name,
+                              undefined,
+                              "sell",
+                              {
+                                amount: promoMatch.discountAmount,
+                                promoId: promoMatch.promo.id,
+                                source: "promo",
+                              },
+                            );
+                          }}
+                          className="cursor-pointer rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground transition hover:opacity-95"
+                        >
+                          Apply
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openRewardsView("sell", state.activeDiscount ? "discounts" : "promos")
+                        }
+                        className="cursor-pointer rounded-full bg-pill-active px-3 py-1 text-xs font-semibold text-pill-active-foreground transition hover:opacity-90"
+                      >
+                        {state.activeDiscount ? "Change" : promoMatch ? "Deals" : "Add"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Subtotal / Tax / Discount / Total Breakdown */}
+                <div className="mt-4 space-y-2 text-[13px]">
+                  <div className="flex items-center justify-between text-muted-foreground">
+                    <span>Subtotal</span>
+                    <span className="font-semibold tabular-nums text-foreground">
+                      {formatPhp(subtotal)}
+                    </span>
+                  </div>
+                  {state.showVatOnReceipt && totalDue > 0 && (
+                    <div className="flex items-center justify-between text-muted-foreground">
+                      <span>Tax (12% VAT incl.)</span>
+                      <span className="font-semibold tabular-nums text-foreground">
+                        {formatPhp(vatIncluded)}
                       </span>
                     </div>
-                  ))}
+                  )}
+                  {discountAmt > 0 && (
+                    <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400">
+                      <span>Discount</span>
+                      <span className="font-semibold tabular-nums">-{formatPhp(discountAmt)}</span>
+                    </div>
+                  )}
+
+                  <div className="flex items-baseline justify-between border-t border-dashed border-border pt-3">
+                    <span className="font-display text-base font-bold text-foreground">Total</span>
+                    <span className="font-display text-[22px] font-extrabold tabular-nums text-foreground">
+                      {formatPhp(totalDue)}
+                    </span>
+                  </div>
                 </div>
-                <PrimaryButton onClick={() => setView("charge")}>
-                  Charge {formatPhp(totalDue)}
-                </PrimaryButton>
+
+                <div className="mt-4 space-y-2">
+                  <PrimaryButton onClick={() => setView("charge")}>Continue</PrimaryButton>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        await holdCurrentOrder(`Order ${state.heldOrders.length + 1}`);
+                        toast.success("Order put on hold");
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : "Could not hold order.");
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className="flex h-10 w-full cursor-pointer items-center justify-center rounded-xl text-xs font-semibold text-muted-foreground transition hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
+                  >
+                    Hold order for later
+                  </button>
+                </div>
               </>
             )}
-          </GroupCard>
-        </div>
+          </div>
+        </aside>
       </div>
 
-      {/* Mobile-Only Floating Dark Navy Cart Bar */}
+      {/* Mobile-Only Floating Order Bar */}
       {totalItemsCount > 0 && (
         <div className="fixed inset-x-4 bottom-24 z-30 md:hidden">
           <button
             type="button"
             onClick={() => setView("charge")}
-            className="flex h-15 w-full items-center justify-between rounded-2xl bg-[#08122F] px-5 text-white shadow-[0_16px_36px_-10px_rgba(8,18,47,0.65)] ring-1 ring-white/10"
+            className="flex h-15 w-full cursor-pointer items-center justify-between rounded-2xl bg-[#181A20] px-5 text-white shadow-[0_16px_36px_-10px_rgba(24,26,32,0.55)] ring-1 ring-white/10"
           >
             <div className="text-left">
               <p className="text-xs text-white/70">
@@ -1986,8 +2764,8 @@ function SellPosPage() {
               </p>
               <p className="font-display text-lg font-bold tabular-nums">{formatPhp(totalDue)}</p>
             </div>
-            <span className="inline-flex h-10 items-center rounded-xl bg-primary px-5 font-display text-sm font-bold text-primary-foreground">
-              Charge &rarr;
+            <span className="inline-flex h-10 items-center rounded-xl bg-primary px-5 font-display text-sm font-semibold text-primary-foreground">
+              Continue &rarr;
             </span>
           </button>
         </div>
@@ -2070,6 +2848,92 @@ function SellPosPage() {
             </div>
           </div>
         </div>
+      )}
+    </div>
+  );
+}
+
+const POS_TILE_TONES: Record<ShopItem["tone"], string> = {
+  blue: "bg-[#EAEFFB] text-[#3446D4] dark:bg-[#202B55] dark:text-[#A3B3FF]",
+  amber: "bg-[#FFF4DA] text-[#9A5A00] dark:bg-[#3A2C10] dark:text-[#F0B456]",
+  green: "bg-[#DFF5EC] text-[#07684E] dark:bg-[#0F3A33] dark:text-[#5EE0B5]",
+  pink: "bg-[#FDE8F3] text-[#B5286B] dark:bg-[#3A172C] dark:text-[#F48BB9]",
+  violet: "bg-[#EFEAFF] text-[#5B35D5] dark:bg-[#261D4A] dark:text-[#B49EFF]",
+};
+
+function PosProductVisual({
+  imageUrl,
+  name,
+  category,
+  tone,
+  size,
+}: {
+  imageUrl?: string | null;
+  name: string;
+  category?: string;
+  tone: ShopItem["tone"];
+  size: "card" | "thumb";
+}) {
+  const src = useImageSrc(imageUrl);
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [src]);
+
+  if (src && !imgFailed) {
+    return (
+      <img
+        src={src}
+        alt={name}
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
+        className={cn(
+          "size-full object-contain transition duration-200",
+          size === "card" ? "p-3 group-hover:scale-[1.03]" : "p-1",
+        )}
+      />
+    );
+  }
+
+  const monogram =
+    name
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0])
+      .join("")
+      .toUpperCase() || name.slice(0, 2).toUpperCase();
+
+  if (size === "thumb") {
+    return (
+      <div
+        className={cn(
+          "grid size-full place-items-center font-display text-xs font-bold",
+          POS_TILE_TONES[tone],
+        )}
+      >
+        {monogram}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex size-full flex-col items-center justify-center gap-1 px-3 pt-4 text-center">
+      <div
+        className={cn(
+          "grid size-13 place-items-center rounded-2xl font-display text-lg font-bold shadow-xs",
+          POS_TILE_TONES[tone],
+        )}
+      >
+        {monogram}
+      </div>
+      {category && (
+        <span className="max-w-full truncate text-[11px] font-medium text-muted-foreground">
+          {category}
+        </span>
       )}
     </div>
   );

@@ -2,11 +2,12 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 
 export type Theme = "light" | "dark";
 export type TextScale = "normal" | "large" | "xl";
+export type SidebarMode = "auto" | "expanded" | "compact";
 
 const STORAGE_KEY = "daraven-theme";
 const TEXT_SCALE_KEY = "daraven-text-scale";
 const SIMPLE_MODE_KEY = "daraven-simple-mode";
-const SIDEBAR_HIDDEN_KEY = "daraven-sidebar-hidden";
+const SIDEBAR_MODE_KEY = "daraven-sidebar-mode";
 
 function readInitialTheme(): Theme {
   if (typeof window === "undefined") return "light";
@@ -37,12 +38,13 @@ function readInitialSimpleMode(): boolean {
   }
 }
 
-function readInitialSidebarHidden(): boolean {
-  if (typeof window === "undefined") return false;
+function readInitialSidebarMode(): SidebarMode {
+  if (typeof window === "undefined") return "auto";
   try {
-    return window.localStorage.getItem(SIDEBAR_HIDDEN_KEY) === "1";
+    const saved = window.localStorage.getItem(SIDEBAR_MODE_KEY);
+    return saved === "expanded" || saved === "compact" ? saved : "auto";
   } catch {
-    return false;
+    return "auto";
   }
 }
 
@@ -68,9 +70,8 @@ const ThemeContext = createContext<{
   setTextScale: (scale: TextScale) => void;
   simpleMode: boolean;
   setSimpleMode: (enabled: boolean) => void;
-  sidebarHidden: boolean;
-  setSidebarHidden: (hidden: boolean) => void;
-  toggleSidebar: () => void;
+  sidebarMode: SidebarMode;
+  setSidebarMode: (mode: SidebarMode) => void;
 }>({
   theme: "light",
   setTheme: () => {},
@@ -79,9 +80,8 @@ const ThemeContext = createContext<{
   setTextScale: () => {},
   simpleMode: false,
   setSimpleMode: () => {},
-  sidebarHidden: false,
-  setSidebarHidden: () => {},
-  toggleSidebar: () => {},
+  sidebarMode: "auto",
+  setSidebarMode: () => {},
 });
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
@@ -89,13 +89,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>("light");
   const [textScale, setTextScaleState] = useState<TextScale>("normal");
   const [simpleMode, setSimpleModeState] = useState<boolean>(false);
-  const [sidebarHidden, setSidebarHiddenState] = useState<boolean>(false);
+  const [sidebarMode, setSidebarModeState] = useState<SidebarMode>("auto");
 
   useEffect(() => {
     const savedTheme = readInitialTheme();
     const savedTextScale = readInitialTextScale();
     const savedSimpleMode = readInitialSimpleMode();
-    const savedSidebarHidden = readInitialSidebarHidden();
+    const savedSidebarMode = readInitialSidebarMode();
 
     applyThemeClass(savedTheme);
     applyTextScaleClass(savedTextScale);
@@ -103,7 +103,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setThemeState(savedTheme);
     setTextScaleState(savedTextScale);
     setSimpleModeState(savedSimpleMode);
-    setSidebarHiddenState(savedSidebarHidden);
+    setSidebarModeState(savedSidebarMode);
     setHydrated(true);
   }, []);
 
@@ -139,11 +139,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(SIDEBAR_HIDDEN_KEY, sidebarHidden ? "1" : "0");
+      window.localStorage.setItem(SIDEBAR_MODE_KEY, sidebarMode);
     } catch {
       // Ignore storage errors in restricted contexts
     }
-  }, [sidebarHidden, hydrated]);
+  }, [sidebarMode, hydrated]);
 
   function setTheme(next: Theme) {
     setThemeState(next);
@@ -161,12 +161,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setSimpleModeState(next);
   }
 
-  function setSidebarHidden(next: boolean) {
-    setSidebarHiddenState(next);
-  }
-
-  function toggleSidebar() {
-    setSidebarHiddenState((prev) => !prev);
+  function setSidebarMode(next: SidebarMode) {
+    setSidebarModeState(next);
   }
 
   return (
@@ -179,9 +175,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         setTextScale,
         simpleMode,
         setSimpleMode,
-        sidebarHidden,
-        setSidebarHidden,
-        toggleSidebar,
+        sidebarMode,
+        setSidebarMode,
       }}
     >
       {children}

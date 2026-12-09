@@ -464,56 +464,138 @@ export async function toggleShopPromotion(businessId: string, promoId: string, a
   }
 }
 
+export type PromoDealEvaluation = {
+  promo: ShopPromoRecord;
+  eligible: boolean;
+  discountAmount: number;
+  pctEquivalent: number;
+  reason?: string;
+};
+
+export function evaluatePromoDeal(
+  promo: ShopPromoRecord,
+  lines: SaleItemLine[],
+  items: ShopItem[],
+): PromoDealEvaluation {
+  if (!promo.active) {
+    return { promo, eligible: false, discountAmount: 0, pctEquivalent: 0, reason: "Paused" };
+  }
+
+  const day = new Date().getDay();
+  const isWeekend = day === 0 || day === 6;
+  if (promo.schedule === "weekdays" && isWeekend) {
+    return {
+      promo,
+      eligible: false,
+      discountAmount: 0,
+      pctEquivalent: 0,
+      reason: "Weekdays only",
+    };
+  }
+  if (promo.schedule === "weekends" && !isWeekend) {
+    return {
+      promo,
+      eligible: false,
+      discountAmount: 0,
+      pctEquivalent: 0,
+      reason: "Weekends only",
+    };
+  }
+
+  const cartSubtotal = lines.reduce((s, l) => s + l.qty * l.price, 0);
+  if (lines.length === 0 || cartSubtotal <= 0) {
+    return {
+      promo,
+      eligible: false,
+      discountAmount: 0,
+      pctEquivalent: 0,
+      reason: "Add items to order",
+    };
+  }
+
+  const matchingLines = lines.filter((line) => {
+    if (promo.scope === "all") return true;
+    const item = items.find((i) => i.id === line.itemId);
+    if (promo.scope === "category") {
+      return (item?.category ?? "").toLowerCase() === promo.scopeLabel.toLowerCase();
+    }
+    return line.name.toLowerCase().includes(promo.scopeLabel.toLowerCase());
+  });
+
+  if (matchingLines.length === 0) {
+    return {
+      promo,
+      eligible: false,
+      discountAmount: 0,
+      pctEquivalent: 0,
+      reason:
+        promo.scope === "category"
+          ? `Requires ${promo.scopeLabel} items`
+          : `Requires ${promo.scopeLabel}`,
+    };
+  }
+
+  const matchingSubtotal = matchingLines.reduce((s, l) => s + l.qty * l.price, 0);
+  let discountAmount = 0;
+
+  if (promo.promoType === "percent") {
+    discountAmount = Math.round((matchingSubtotal * promo.value) / 100);
+  } else if (promo.promoType === "amount") {
+    discountAmount = Math.min(matchingSubtotal, Math.round(promo.value));
+  } else if (promo.promoType === "bxgy") {
+    for (const l of matchingLines) {
+      const freeUnits = Math.floor(l.qty / 3);
+      discountAmount += freeUnits * l.price;
+    }
+    if (discountAmount <= 0) {
+      return {
+        promo,
+        eligible: false,
+        discountAmount: 0,
+        pctEquivalent: 0,
+        reason: "Add 3 of a matching item",
+      };
+    }
+  }
+
+  if (discountAmount <= 0) {
+    return {
+      promo,
+      eligible: false,
+      discountAmount: 0,
+      pctEquivalent: 0,
+      reason: "Order does not qualify",
+    };
+  }
+
+  const pctEquivalent = Math.min(
+    100,
+    Math.max(1, Math.round((discountAmount / cartSubtotal) * 100)),
+  );
+  return {
+    promo,
+    eligible: true,
+    discountAmount,
+    pctEquivalent,
+  };
+}
+
 export function computePromoMatch(
   promos: ShopPromoRecord[],
   lines: SaleItemLine[],
   items: ShopItem[],
 ): { promo: ShopPromoRecord; discountAmount: number; pctEquivalent: number } | null {
-  if (lines.length === 0) return null;
-  const activePromos = promos.filter((p) => p.active);
-  if (activePromos.length === 0) return null;
-
-  const day = new Date().getDay();
-  const isWeekend = day === 0 || day === 6;
-
   let best: { promo: ShopPromoRecord; discountAmount: number; pctEquivalent: number } | null = null;
-  const cartSubtotal = lines.reduce((s, l) => s + l.qty * l.price, 0);
-  if (cartSubtotal <= 0) return null;
-
-  for (const promo of activePromos) {
-    if (promo.schedule === "weekdays" && isWeekend) continue;
-    if (promo.schedule === "weekends" && !isWeekend) continue;
-
-    const matchingLines = lines.filter((line) => {
-      if (promo.scope === "all") return true;
-      const item = items.find((i) => i.id === line.itemId);
-      if (promo.scope === "category") {
-        return (item?.category ?? "").toLowerCase() === promo.scopeLabel.toLowerCase();
-      }
-      return line.name.toLowerCase().includes(promo.scopeLabel.toLowerCase());
-    });
-    if (matchingLines.length === 0) continue;
-
-    const matchingSubtotal = matchingLines.reduce((s, l) => s + l.qty * l.price, 0);
-    let discountAmount = 0;
-
-    if (promo.promoType === "percent") {
-      discountAmount = Math.round((matchingSubtotal * promo.value) / 100);
-    } else if (promo.promoType === "amount") {
-      discountAmount = Math.min(matchingSubtotal, Math.round(promo.value));
-    } else if (promo.promoType === "bxgy") {
-      for (const l of matchingLines) {
-        const freeUnits = Math.floor(l.qty / 3);
-        discountAmount += freeUnits * l.price;
-      }
-    }
-
-    if (discountAmount > 0 && (!best || discountAmount > best.discountAmount)) {
-      const pctEquivalent = Math.min(100, Math.round((discountAmount / cartSubtotal) * 100));
-      best = { promo, discountAmount, pctEquivalent };
+  for (const promo of promos) {
+    const evalRes = evaluatePromoDeal(promo, lines, items);
+    if (evalRes.eligible && (!best || evalRes.discountAmount > best.discountAmount)) {
+      best = {
+        promo: evalRes.promo,
+        discountAmount: evalRes.discountAmount,
+        pctEquivalent: evalRes.pctEquivalent,
+      };
     }
   }
-
   return best;
 }
 

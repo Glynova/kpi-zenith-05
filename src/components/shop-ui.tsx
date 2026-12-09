@@ -20,8 +20,8 @@ import {
   Moon,
   Sun,
   ChevronsUpDown,
-  PanelLeftClose,
-  PanelLeftOpen,
+  Menu,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { BrandIdentity, BrandMark } from "@/components/brand-logo";
@@ -44,16 +44,16 @@ const TONE_MAP: Record<BadgeTone, string> = {
   green: "bg-[#DFF5EC] text-[#07684E] dark:bg-[#0F3A33] dark:text-[#5EE0B5]",
   amber: "bg-[#FFF4DA] text-[#9A5A00] dark:bg-[#3A2C10] dark:text-[#F0B456]",
   red: "bg-[#FDE8EA] text-[#C73440] dark:bg-[#3F1B22] dark:text-[#FF8089]",
-  blue: "bg-[#E8EEFF] text-[#2A57F5] dark:bg-[#1B2A5E] dark:text-[#8EA8FF]",
+  blue: "bg-[#EEF0FC] text-[#3446D4] dark:bg-[#202B55] dark:text-[#A3B3FF]",
   slate: "bg-muted text-muted-foreground",
-  navy: "bg-[#08122F] text-white dark:bg-primary dark:text-primary-foreground",
+  navy: "bg-[#181A20] text-white dark:bg-primary dark:text-primary-foreground",
 };
 
 const ICON_TONE_MAP: Record<
   "blue" | "amber" | "green" | "pink" | "violet" | "red" | "slate",
   string
 > = {
-  blue: "bg-[#E8EEFF] text-[#2A57F5] dark:bg-[#1B2A5E] dark:text-[#8EA8FF]",
+  blue: "bg-[#EEF0FC] text-[#3446D4] dark:bg-[#202B55] dark:text-[#A3B3FF]",
   amber: "bg-[#FFF4DA] text-[#9A5A00] dark:bg-[#3A2C10] dark:text-[#F0B456]",
   green: "bg-[#DFF5EC] text-[#07684E] dark:bg-[#0F3A33] dark:text-[#5EE0B5]",
   pink: "bg-[#FDE8F3] text-[#B5286B] dark:bg-[#3A172C] dark:text-[#F48BB9]",
@@ -221,17 +221,17 @@ export function SearchField({
   return (
     <label
       className={cn(
-        "flex h-13 w-full min-w-0 items-center gap-3 rounded-[20px] bg-card px-4 shadow-[var(--shadow-card)] ring-1 ring-border focus-within:ring-2 focus-within:ring-primary",
+        "flex h-12 w-full min-w-0 items-center gap-3 rounded-full border border-border/90 bg-card px-4 shadow-[var(--shadow-card)] transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20",
         className,
       )}
     >
-      <Search className="size-5 shrink-0 text-muted-foreground" />
+      <Search className="size-[18px] shrink-0 text-muted-foreground" />
       <input
         type="search"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full min-w-0 bg-transparent text-[15px] font-semibold text-foreground placeholder:text-muted-foreground focus:outline-none"
+        className="w-full min-w-0 bg-transparent text-sm font-medium text-foreground placeholder:text-muted-foreground focus:outline-none"
       />
     </label>
   );
@@ -263,11 +263,11 @@ export function FilterPills<T extends string>({
             type="button"
             onClick={() => onChange(opt.id)}
             className={cn(
-              "inline-flex min-h-11 max-w-full shrink-0 items-center rounded-[22px] px-4.5 py-1.5 text-[14px] font-bold transition",
+              "inline-flex min-h-10 max-w-full shrink-0 cursor-pointer items-center rounded-full px-4 py-1.5 text-[13px] font-semibold transition sm:text-sm",
               singleRow && "whitespace-nowrap",
               active
-                ? "bg-pill-active text-pill-active-foreground shadow-[0_6px_16px_-6px_rgba(8,18,47,0.45)]"
-                : "border border-border bg-card text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                ? "bg-pill-active text-pill-active-foreground shadow-[0_6px_16px_-6px_rgba(24,26,32,0.35)]"
+                : "border border-border bg-card text-foreground/75 hover:border-foreground/25 hover:text-foreground",
             )}
           >
             {opt.label}
@@ -460,8 +460,8 @@ export function PrimaryButton({
 }) {
   const variants = {
     primary:
-      "bg-primary text-primary-foreground shadow-[0_12px_28px_-8px_rgba(42,87,245,0.45)] hover:opacity-95",
-    navy: "bg-[#08122F] text-white shadow-[0_12px_26px_-10px_rgba(8,18,47,0.45)] hover:bg-[#13307F] dark:bg-primary dark:text-primary-foreground",
+      "bg-primary text-primary-foreground shadow-[0_10px_24px_-8px_rgba(52,70,212,0.45)] hover:opacity-95",
+    navy: "bg-[#181A20] text-white shadow-[0_10px_24px_-10px_rgba(24,26,32,0.4)] hover:bg-[#252832] dark:bg-primary dark:text-primary-foreground",
     white: "border border-border bg-card text-foreground hover:bg-muted/60",
     soft: "bg-secondary text-primary hover:bg-accent dark:text-secondary-foreground",
     danger:
@@ -474,7 +474,7 @@ export function PrimaryButton({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "inline-flex min-h-13 max-w-full items-center justify-center gap-2 rounded-[18px] px-6 py-2.5 text-center font-display text-[15px] font-bold leading-snug disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex min-h-12 max-w-full cursor-pointer items-center justify-center gap-2 rounded-2xl px-6 py-2.5 text-center font-display text-[15px] font-semibold leading-snug disabled:cursor-not-allowed disabled:opacity-50",
         inline ? "w-full sm:w-auto sm:min-w-[180px]" : "w-full",
         variants[variant],
         className,
@@ -908,7 +908,29 @@ export function BusinessSwitcherControl({
 export function AppNavShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { state, t, formatPhp } = useShopStore();
-  const { theme, toggle: toggleTheme, simpleMode, sidebarHidden, setSidebarHidden } = useTheme();
+  const { theme, toggle: toggleTheme, simpleMode, sidebarMode, setSidebarMode } = useTheme();
+  const isCompact = sidebarMode === "compact";
+  const [tabletMenuOpen, setTabletMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setTabletMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!tabletMenuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setTabletMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [tabletMenuOpen]);
+
+  function handleSlideSidebar() {
+    setSidebarMode(isCompact ? "expanded" : "compact");
+  }
+
   const isPrimaryTab = PRIMARY_TABS.has(pathname) || pathname === "/home" || pathname === "/sell";
   const cartCount = state.cart.reduce((s, c) => s + c.qty, 0);
   const unreadCount = state.notifications.filter((n) => n.unread).length;
@@ -971,181 +993,331 @@ export function AppNavShell({ children }: { children: ReactNode }) {
 
   const isHomeRoute = pathname === "/dashboard" || pathname === "/home";
 
-  return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-background text-foreground md:flex">
-      {/* Tablet Compact Icon Rail (76px) -> Desktop Full Navy Sidebar (240px) */}
-      {!sidebarHidden && (
-        <aside className="hidden md:sticky md:top-0 md:flex md:h-screen md:w-[76px] md:shrink-0 md:flex-col md:items-center md:justify-between md:border-r md:border-white/10 md:bg-[#08122F] md:px-2.5 md:py-5 md:text-white lg:w-[240px] lg:items-stretch lg:px-4 lg:py-6">
-          <div className="flex w-full flex-col items-center space-y-5 lg:items-stretch">
-            <div className="flex w-full items-center justify-center gap-2 lg:justify-between lg:px-2">
-              <Link
-                to="/dashboard"
-                title={state.shopName || "Daraven"}
-                className="flex min-w-0 items-center gap-2.5"
-              >
-                <span className="lg:hidden">
-                  <BrandMark inverse className="size-8" />
+  const showExpandedInline = isCompact ? "hidden" : "inline";
+  const showExpandedBlock = isCompact ? "hidden" : "block";
+  const showExpandedFlex = isCompact ? "hidden" : "flex";
+  const showCompactOnly = isCompact ? "block" : "hidden";
+
+  function renderBottomTabItems(onNavigate?: () => void, focusable = true) {
+    return navItems.map((item) => {
+      const Icon = item.icon;
+      const tabIndex = focusable ? undefined : -1;
+      if (item.isCenter) {
+        return (
+          <Link
+            key={item.to}
+            to={item.to}
+            tabIndex={tabIndex}
+            onClick={onNavigate}
+            className="flex flex-col items-center justify-end gap-1 pb-1"
+          >
+            <span className="relative -mt-6 grid size-14 place-items-center rounded-full border-4 border-card bg-primary text-primary-foreground shadow-[0_10px_24px_-6px_rgba(42,87,245,0.55)]">
+              <Icon className="size-6" />
+              {cartCount > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 grid min-w-5 place-items-center rounded-full bg-[#E3B055] px-1 text-[11px] font-extrabold text-[#08122F] tabular-nums">
+                  {cartCount}
                 </span>
-                <span className="hidden min-w-0 lg:block">
-                  <BrandIdentity inverse />
-                </span>
-              </Link>
-              {!isHomeRoute && (
-                <div className="hidden items-center gap-1 lg:flex">
-                  <Link
-                    to={"/search" as never}
-                    className="grid size-8 place-items-center rounded-xl bg-white/10 text-white/80 hover:bg-white/20 hover:text-white"
-                    aria-label="Search everything"
-                    title="Search everything"
-                  >
-                    <Search className="size-4" />
-                  </Link>
-                  <Link
-                    to="/notifications"
-                    className="relative grid size-8 place-items-center rounded-xl bg-white/10 text-white/80 hover:bg-white/20 hover:text-white"
-                    aria-label="Notifications"
-                    title="Notifications"
-                  >
-                    <Bell className="size-4" />
-                    {unreadCount > 0 && (
-                      <span className="absolute right-1.5 top-1.5 size-2 rounded-full bg-[#C73440]" />
-                    )}
-                  </Link>
-                </div>
               )}
-            </div>
+            </span>
+            <span
+              className={cn(
+                "text-xs font-bold",
+                item.active ? "text-primary" : "text-muted-foreground",
+              )}
+            >
+              {item.label}
+            </span>
+          </Link>
+        );
+      }
+      return (
+        <Link
+          key={item.to}
+          to={item.to}
+          tabIndex={tabIndex}
+          onClick={onNavigate}
+          className="flex min-h-12 flex-col items-center justify-center gap-1 py-1"
+        >
+          <span
+            className={cn(
+              "grid h-8 w-12 place-items-center rounded-full transition",
+              item.active
+                ? "bg-secondary text-primary dark:text-secondary-foreground"
+                : "text-muted-foreground",
+            )}
+          >
+            <Icon className="size-5" />
+          </span>
+          <span
+            className={cn(
+              "text-xs font-bold",
+              item.active ? "text-primary" : "text-muted-foreground",
+            )}
+          >
+            {item.label}
+          </span>
+        </Link>
+      );
+    });
+  }
 
-            <nav className="w-full space-y-1" aria-label="Main navigation">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    title={item.label}
-                    aria-label={item.label}
-                    className={cn(
-                      "relative flex h-[46px] items-center justify-center rounded-[14px] text-[15px] font-bold transition lg:justify-between lg:px-3.5",
-                      item.active
-                        ? "bg-white/15 text-white"
-                        : "text-white/75 hover:bg-white/10 hover:text-white",
-                    )}
-                  >
-                    <span className="flex items-center gap-3">
-                      <Icon className="size-5 shrink-0" />
-                      <span className="hidden lg:inline">{item.label}</span>
-                    </span>
-                    {item.isCenter && cartCount > 0 && (
-                      <>
-                        <span className="absolute right-1.5 top-1.5 grid min-w-4.5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground tabular-nums lg:hidden">
-                          {cartCount}
-                        </span>
-                        <span className="hidden rounded-full bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground tabular-nums lg:inline">
-                          {cartCount}
-                        </span>
-                      </>
-                    )}
-                  </Link>
-                );
-              })}
-            </nav>
+  return (
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-background text-foreground lg:flex">
+      {/* Desktop-Only Slideable Navy Sidebar (>= 1024px): Compact Icon Rail (76px) <-> Full Sidebar (240px) */}
+      <aside
+        className={cn(
+          "relative hidden transition-[width,padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:sticky lg:top-0 lg:z-30 lg:flex lg:h-screen lg:shrink-0 lg:flex-col lg:justify-between lg:border-r lg:border-white/10 lg:bg-[#08122F] lg:text-white",
+          isCompact
+            ? "lg:w-[76px] lg:items-center lg:px-2.5 lg:py-5"
+            : "lg:w-[240px] lg:items-stretch lg:px-4 lg:py-6",
+        )}
+      >
+        <button
+          type="button"
+          onClick={handleSlideSidebar}
+          title="Slide sidebar"
+          aria-label="Slide sidebar"
+          className="absolute -right-3.5 top-7 z-40 hidden size-7 cursor-pointer place-items-center rounded-full border border-border bg-card text-foreground shadow-sm transition hover:scale-105 hover:bg-muted lg:grid"
+        >
+          <ChevronLeft
+            className={cn(
+              "size-3.5 transition-transform duration-300",
+              isCompact ? "rotate-180" : "rotate-0",
+            )}
+          />
+        </button>
 
-            {/* Gold-accented Trial / Plan card */}
-            <div className="hidden rounded-[16px] bg-[#E3B055]/15 p-3.5 lg:block">
-              <p className="text-[13px] font-extrabold text-[#E3B055]">
-                {state.planSlug === "all_access_trial"
-                  ? "All-Access trial"
-                  : state.planSlug === "inactive"
-                    ? "All-Access"
-                    : "All-Access active"}
-              </p>
-              <p className="mt-0.5 text-xs text-white/80">
-                {state.planSlug === "all_access_trial"
-                  ? `${state.trialDaysLeft} days left`
-                  : state.planSlug === "inactive"
-                    ? "Activate for $20/mo"
-                    : `Today · ${formatPhp(todaySalesTotal)}`}
-              </p>
-              <div className="mt-2.5 flex items-center justify-between text-xs font-extrabold">
-                <Link to="/billing" className="text-white hover:underline">
-                  {state.planSlug === "inactive" ? "Activate" : "Manage plan"}
+        <div
+          className={cn(
+            "flex w-full flex-col space-y-5 overflow-x-hidden",
+            isCompact ? "items-center" : "items-stretch",
+          )}
+        >
+          <div
+            className={cn(
+              "flex w-full items-center gap-2",
+              isCompact ? "justify-center" : "justify-between px-2",
+            )}
+          >
+            <Link
+              to="/dashboard"
+              title={state.shopName || "Daraven"}
+              className="flex min-w-0 items-center gap-2.5"
+            >
+              <span className={showCompactOnly}>
+                <BrandMark inverse className="size-8" />
+              </span>
+              <span className={cn("min-w-0", showExpandedBlock)}>
+                <BrandIdentity inverse />
+              </span>
+            </Link>
+            {!isHomeRoute && (
+              <div className={cn("items-center gap-1", showExpandedFlex)}>
+                <Link
+                  to={"/search" as never}
+                  className="grid size-8 place-items-center rounded-xl bg-white/10 text-white/80 hover:bg-white/20 hover:text-white"
+                  aria-label="Search everything"
+                  title="Search everything"
+                >
+                  <Search className="size-4" />
                 </Link>
-                <Link to="/reports" className="text-white/80 hover:text-white">
-                  Reports
+                <Link
+                  to="/notifications"
+                  className="relative grid size-8 place-items-center rounded-xl bg-white/10 text-white/80 hover:bg-white/20 hover:text-white"
+                  aria-label="Notifications"
+                  title="Notifications"
+                >
+                  <Bell className="size-4" />
+                  {unreadCount > 0 && (
+                    <span className="absolute right-1.5 top-1.5 size-2 rounded-full bg-[#C73440]" />
+                  )}
                 </Link>
               </div>
-            </div>
+            )}
           </div>
 
-          {/* Compact footer toggles */}
-          <div className="flex w-full flex-col items-center gap-1.5 border-t border-white/10 pt-3 lg:items-stretch lg:pt-4">
-            <button
-              type="button"
-              onClick={() => setSidebarHidden(true)}
-              title="Hide sidebar navigation"
-              aria-label="Hide sidebar navigation"
-              className="grid size-10 place-items-center rounded-xl text-white/80 hover:bg-white/10 hover:text-white lg:flex lg:h-auto lg:w-full lg:items-center lg:justify-between lg:px-3 lg:py-2 lg:text-xs lg:font-bold"
-            >
-              <span className="flex items-center gap-2.5">
-                <PanelLeftClose className="size-4 shrink-0" />
-                <span className="hidden lg:inline">Hide sidebar</span>
-              </span>
-            </button>
+          <nav className="w-full space-y-1" aria-label="Main navigation">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  title={item.label}
+                  aria-label={item.label}
+                  className={cn(
+                    "relative flex h-[46px] items-center rounded-[14px] text-[15px] font-bold transition",
+                    isCompact ? "justify-center" : "justify-between px-3.5",
+                    item.active
+                      ? "bg-white/15 text-white"
+                      : "text-white/75 hover:bg-white/10 hover:text-white",
+                  )}
+                >
+                  <span className="flex items-center gap-3">
+                    <Icon className="size-5 shrink-0" />
+                    <span className={cn("whitespace-nowrap", showExpandedInline)}>
+                      {item.label}
+                    </span>
+                  </span>
+                  {item.isCenter && cartCount > 0 && (
+                    <>
+                      <span
+                        className={cn(
+                          "absolute right-1.5 top-1.5 grid min-w-4.5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground tabular-nums",
+                          showCompactOnly,
+                        )}
+                      >
+                        {cartCount}
+                      </span>
+                      <span
+                        className={cn(
+                          "rounded-full bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground tabular-nums",
+                          showExpandedInline,
+                        )}
+                      >
+                        {cartCount}
+                      </span>
+                    </>
+                  )}
+                </Link>
+              );
+            })}
+          </nav>
 
+          {/* Gold-accented Trial / Plan card */}
+          <div className={cn("rounded-[16px] bg-[#E3B055]/15 p-3.5", showExpandedBlock)}>
+            <p className="text-[13px] font-extrabold text-[#E3B055]">
+              {state.planSlug === "all_access_trial"
+                ? "All-Access trial"
+                : state.planSlug === "inactive"
+                  ? "All-Access"
+                  : "All-Access active"}
+            </p>
+            <p className="mt-0.5 text-xs text-white/80">
+              {state.planSlug === "all_access_trial"
+                ? `${state.trialDaysLeft} days left`
+                : state.planSlug === "inactive"
+                  ? "Activate for $20/mo"
+                  : `Today · ${formatPhp(todaySalesTotal)}`}
+            </p>
+            <div className="mt-2.5 flex items-center justify-between text-xs font-extrabold">
+              <Link to="/billing" className="text-white hover:underline">
+                {state.planSlug === "inactive" ? "Activate" : "Manage plan"}
+              </Link>
+              <Link to="/reports" className="text-white/80 hover:text-white">
+                Reports
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        {/* Compact footer toggles */}
+        <div
+          className={cn(
+            "flex w-full flex-col gap-1.5 overflow-x-hidden border-t border-white/10",
+            isCompact ? "items-center pt-3" : "items-stretch pt-4",
+          )}
+        >
+          <button
+            type="button"
+            onClick={toggleTheme}
+            title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            aria-label="Toggle theme"
+            className={cn(
+              "text-white/80 hover:bg-white/10 hover:text-white",
+              isCompact
+                ? "grid size-10 place-items-center rounded-xl"
+                : "flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-bold",
+            )}
+          >
+            <span className="flex items-center gap-2.5">
+              {theme === "dark" ? (
+                <Sun className="size-4 shrink-0 text-[#E3B055]" />
+              ) : (
+                <Moon className="size-4 shrink-0" />
+              )}
+              <span className={cn("whitespace-nowrap", showExpandedInline)}>
+                {theme === "dark" ? "Light mode" : "Dark mode"}
+              </span>
+            </span>
+            <span
+              className={cn(
+                "rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white/80",
+                showExpandedInline,
+              )}
+            >
+              {theme}
+            </span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Centered Content Canvas with generous outer viewport margins */}
+      <div className="min-w-0 flex-1">
+        {/* Tablet-Only Compact Top Header Bar (768px - 1023px) */}
+        <header className="sticky top-0 z-40 hidden h-14 items-center justify-between gap-4 border-b border-border bg-card/95 px-6 backdrop-blur-md md:flex lg:hidden">
+          <Link
+            to="/dashboard"
+            title={state.shopName || "Daraven"}
+            className="flex min-w-0 shrink-0 items-center"
+          >
+            <BrandIdentity />
+          </Link>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Link
+              to={"/search" as never}
+              aria-label="Search everything"
+              title="Search everything"
+              className="grid size-10 shrink-0 place-items-center rounded-xl text-muted-foreground transition hover:bg-muted hover:text-foreground"
+            >
+              <Search className="size-4" />
+            </Link>
+            <Link
+              to="/notifications"
+              aria-label="Notifications"
+              title="Notifications"
+              className="relative grid size-10 shrink-0 place-items-center rounded-xl text-muted-foreground transition hover:bg-muted hover:text-foreground"
+            >
+              <Bell className="size-4" />
+              {unreadCount > 0 && (
+                <span className="absolute right-2 top-2 size-2 rounded-full bg-[#C73440]" />
+              )}
+            </Link>
             <button
               type="button"
               onClick={toggleTheme}
               title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
               aria-label="Toggle theme"
-              className="grid size-10 place-items-center rounded-xl text-white/80 hover:bg-white/10 hover:text-white lg:flex lg:h-auto lg:w-full lg:items-center lg:justify-between lg:px-3 lg:py-2 lg:text-xs lg:font-bold"
+              className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-xl text-muted-foreground transition hover:bg-muted hover:text-foreground"
             >
-              <span className="flex items-center gap-2.5">
-                {theme === "dark" ? (
-                  <Sun className="size-4 shrink-0 text-[#E3B055]" />
-                ) : (
-                  <Moon className="size-4 shrink-0" />
-                )}
-                <span className="hidden lg:inline">
-                  {theme === "dark" ? "Light mode" : "Dark mode"}
-                </span>
-              </span>
-              <span className="hidden rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white/80 lg:inline">
-                {theme}
-              </span>
+              {theme === "dark" ? (
+                <Sun className="size-4 text-[#E3B055]" />
+              ) : (
+                <Moon className="size-4" />
+              )}
             </button>
-          </div>
-        </aside>
-      )}
-
-      {/* Main Centered Content Canvas with generous outer viewport margins */}
-      <div className="min-w-0 flex-1">
-        {sidebarHidden && (
-          <div className="mx-auto hidden w-full max-w-[1040px] items-center justify-between gap-3 px-5 pt-4 sm:px-8 md:flex md:px-10 md:pt-5 lg:px-12">
             <button
               type="button"
-              onClick={() => setSidebarHidden(false)}
-              title="Show sidebar navigation"
-              aria-label="Show sidebar navigation"
-              className="inline-flex h-10 items-center gap-2 rounded-[14px] bg-card px-3.5 text-xs font-bold text-foreground shadow-[var(--shadow-card)] ring-1 ring-border/80 hover:bg-muted/60"
+              onClick={() => setTabletMenuOpen((prev) => !prev)}
+              aria-expanded={tabletMenuOpen}
+              aria-controls="tablet-bottom-tabs"
+              aria-label={tabletMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+              className={cn(
+                "ml-1 inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 text-[13px] font-bold transition",
+                tabletMenuOpen
+                  ? "border-[#181A20] bg-[#181A20] text-white dark:border-primary dark:bg-primary dark:text-primary-foreground"
+                  : "border-border bg-background text-foreground hover:bg-muted",
+              )}
             >
-              <PanelLeftOpen className="size-4 shrink-0 text-primary" />
-              <span>Show sidebar</span>
+              {tabletMenuOpen ? (
+                <X className="size-4 shrink-0" />
+              ) : (
+                <Menu className="size-4 shrink-0" />
+              )}
+              <span>{tabletMenuOpen ? "Close" : "Menu"}</span>
             </button>
-            {!isHomeRoute && (
-              <Link
-                to="/notifications"
-                aria-label="Notifications"
-                title="Notifications"
-                className="relative grid size-10 shrink-0 place-items-center rounded-[14px] bg-card text-foreground shadow-[var(--shadow-card)] ring-1 ring-border/80 hover:bg-muted/60"
-              >
-                <Bell className="size-4.5" />
-                {unreadCount > 0 && (
-                  <span className="absolute right-2 top-2 size-2 rounded-full bg-[#C73440]" />
-                )}
-              </Link>
-            )}
           </div>
-        )}
+        </header>
 
         {offlineCount > 0 && pathname !== "/offline-queue" && (
           <div className="mx-auto w-full max-w-[1040px] px-5 pt-4 sm:px-8 md:px-10">
@@ -1163,14 +1335,39 @@ export function AppNavShell({ children }: { children: ReactNode }) {
 
         <main
           className={cn(
-            "mx-auto w-full min-w-0 max-w-[1040px] px-5 pt-5 sm:px-8 sm:pt-7 md:px-10 md:py-8 lg:px-12 lg:py-9",
-            sidebarHidden && "md:pt-4 lg:pt-5",
+            "mx-auto w-full min-w-0 px-5 pt-5 sm:px-8 sm:pt-7 md:px-8 md:py-7 lg:px-10 lg:py-8",
+            pathname === "/pos" || pathname === "/sell" ? "max-w-[1240px]" : "max-w-[1080px]",
             isPrimaryTab ? "pb-28 md:pb-12" : "pb-24 md:pb-12",
           )}
         >
           {children}
         </main>
       </div>
+
+      {/* Tablet Dismiss Backdrop & Toggleable Bottom 5-Tab Navigation (768px - 1023px) */}
+      {tabletMenuOpen && (
+        <div
+          aria-hidden="true"
+          onClick={() => setTabletMenuOpen(false)}
+          className="fixed inset-0 z-30 hidden bg-black/25 backdrop-blur-[1px] md:block lg:hidden"
+        />
+      )}
+
+      <nav
+        id="tablet-bottom-tabs"
+        aria-label="Tablet tabs"
+        aria-hidden={!tabletMenuOpen}
+        className={cn(
+          "fixed inset-x-0 bottom-0 z-50 hidden border-t border-border bg-card/95 px-4 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-12px_32px_-8px_rgba(8,18,47,0.18)] backdrop-blur-md transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none md:block lg:hidden",
+          tabletMenuOpen
+            ? "translate-y-0 opacity-100"
+            : "pointer-events-none translate-y-[calc(100%+2rem)] opacity-0",
+        )}
+      >
+        <div className="mx-auto grid max-w-lg grid-cols-5 items-end">
+          {renderBottomTabItems(() => setTabletMenuOpen(false), tabletMenuOpen)}
+        </div>
+      </nav>
 
       {/* Mobile-Only Bottom 5-Tab Navigation (< 768px) */}
       {isPrimaryTab && (
@@ -1179,61 +1376,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
           className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-md md:hidden"
         >
           <div className="mx-auto grid max-w-md grid-cols-5 items-end">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              if (item.isCenter) {
-                return (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    className="flex flex-col items-center justify-end gap-1 pb-1"
-                  >
-                    <span className="relative -mt-6 grid size-14 place-items-center rounded-full border-4 border-card bg-primary text-primary-foreground shadow-[0_10px_24px_-6px_rgba(42,87,245,0.55)]">
-                      <Icon className="size-6" />
-                      {cartCount > 0 && (
-                        <span className="absolute -right-0.5 -top-0.5 grid min-w-5 place-items-center rounded-full bg-[#E3B055] px-1 text-[11px] font-extrabold text-[#08122F] tabular-nums">
-                          {cartCount}
-                        </span>
-                      )}
-                    </span>
-                    <span
-                      className={cn(
-                        "text-xs font-bold",
-                        item.active ? "text-primary" : "text-muted-foreground",
-                      )}
-                    >
-                      {item.label}
-                    </span>
-                  </Link>
-                );
-              }
-              return (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  className="flex min-h-12 flex-col items-center justify-center gap-1 py-1"
-                >
-                  <span
-                    className={cn(
-                      "grid h-8 w-12 place-items-center rounded-full transition",
-                      item.active
-                        ? "bg-secondary text-primary dark:text-secondary-foreground"
-                        : "text-muted-foreground",
-                    )}
-                  >
-                    <Icon className="size-5" />
-                  </span>
-                  <span
-                    className={cn(
-                      "text-xs font-bold",
-                      item.active ? "text-primary" : "text-muted-foreground",
-                    )}
-                  >
-                    {item.label}
-                  </span>
-                </Link>
-              );
-            })}
+            {renderBottomTabItems()}
           </div>
         </nav>
       )}

@@ -8,6 +8,7 @@ import {
   CheckSquare,
   ChefHat,
   ChevronDown,
+  ChevronRight,
   ClipboardCheck,
   ClipboardList,
   Clock,
@@ -21,9 +22,9 @@ import {
   Tags,
   Trash2,
   Truck,
+  Upload,
   type LucideIcon,
 } from "lucide-react";
-import { toast } from "sonner";
 
 import {
   GroupCard,
@@ -44,7 +45,17 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { ImageThumb } from "@/components/image-upload";
+import { StockBulkImportDialog } from "@/components/stock-bulk-import-dialog";
+import { TablePagination } from "@/components/table-pagination";
+import { usePagination } from "@/lib/pagination";
 import { useShopStore, type ShopItem } from "@/lib/shop-store";
 import { cn } from "@/lib/utils";
 
@@ -203,13 +214,19 @@ type StockFilter = "all" | "low" | "out";
 
 export function StockCatalogView() {
   const navigate = useNavigate();
-  const { state, loading, createItem, formatPhp } = useShopStore();
+  const { state, loading, formatPhp } = useShopStore();
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
   const [filter, setFilter] = useState<StockFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [importing, setImporting] = useState(false);
+  const [bulkImportOpen, setBulkImportOpen] = useState(false);
+  const [mobileToolGroupId, setMobileToolGroupId] = useState<string | null>(null);
+
+  const activeMobileGroup = useMemo(
+    () => STOCK_TOOL_GROUPS.find((g) => g.id === mobileToolGroupId) ?? null,
+    [mobileToolGroupId],
+  );
 
   const items = state.items;
 
@@ -247,53 +264,13 @@ export function StockCatalogView() {
     });
   }, [categoryScoped, search, filter]);
 
+  const pagination = usePagination(filtered, 50);
+
   const selectedItem: ShopItem | null =
-    filtered.find((i) => i.id === selectedId) ?? filtered[0] ?? null;
+    filtered.find((i) => i.id === selectedId) ?? pagination.items[0] ?? filtered[0] ?? null;
 
   if (loading) {
     return <ShopLoadingState label="Loading stock..." />;
-  }
-
-  function handleImportCsv(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const text = String(reader.result || "");
-      const lines = text.split(/\r?\n/).filter((l) => l.trim());
-      if (lines.length <= 1) {
-        toast.info("CSV columns: Name, Category, Price, Cost, Stock");
-        return;
-      }
-      setImporting(true);
-      let importedCount = 0;
-      try {
-        for (const line of lines.slice(1)) {
-          const cols = line.split(",").map((c) => c.trim());
-          if (!cols[0]) continue;
-          const catMatch = state.categories.find(
-            (c) => c.name.toLowerCase() === (cols[1] ?? "").toLowerCase(),
-          );
-          await createItem({
-            name: cols[0],
-            categoryId: catMatch?.id ?? null,
-            sellBy: "pc",
-            price: Number(cols[2]) || 0,
-            cost: Number(cols[3]) || 0,
-            stock: Number(cols[4]) || 0,
-            lowStockAlert: 5,
-            sellOnline: true,
-          });
-          importedCount += 1;
-        }
-        toast.success(`Imported ${importedCount} items!`);
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Could not import CSV items.");
-      } finally {
-        setImporting(false);
-      }
-    };
-    reader.readAsText(file);
   }
 
   function renderStatusPill(item: ShopItem) {
@@ -318,15 +295,23 @@ export function StockCatalogView() {
 
   return (
     <PageStage size="wide">
-      {/* Top header: Stock title + Add item */}
+      {/* Top header: Stock title + Bulk import + Add item */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="shop-title-fluid font-display font-bold text-foreground">Stock</h1>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setBulkImportOpen(true)}
+            className="inline-flex h-11 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-4 text-sm font-semibold text-foreground shadow-xs transition hover:bg-muted/60"
+          >
+            <Upload className="size-4 text-primary" />
+            <span>Bulk import</span>
+          </button>
           <Link
             to="/stock/add"
-            className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-[0_8px_20px_-6px_rgba(30,64,255,0.42)] transition hover:opacity-95"
+            className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-[0_10px_24px_-8px_rgba(52,70,212,0.42)] transition hover:opacity-95"
           >
             <Plus className="size-4 stroke-[2.4]" />
             <span>Add item</span>
@@ -334,19 +319,25 @@ export function StockCatalogView() {
         </div>
       </div>
 
-      {/* Mobile (< md): Keep scrollable horizontal strip */}
-      <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 md:hidden">
-        {STOCK_TOOL_CATALOG.map((tool) => {
-          const Icon = tool.icon;
+      {/* Mobile (< md): Organized workflow shortcut groups */}
+      <div
+        className="flex flex-wrap items-center gap-2 rounded-[18px] border border-border/85 bg-card p-2 shadow-[var(--shadow-card)] md:hidden"
+        role="group"
+        aria-label="Stock tool categories"
+      >
+        {STOCK_TOOL_GROUPS.map((group) => {
+          const GroupIcon = group.icon;
           return (
-            <Link
-              key={tool.id}
-              to={tool.to}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs ring-1 ring-border/80 transition hover:bg-secondary hover:text-primary"
+            <button
+              key={group.id}
+              type="button"
+              onClick={() => setMobileToolGroupId(group.id)}
+              className="inline-flex h-11 min-w-0 flex-1 basis-[calc(50%-0.25rem)] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border/80 bg-muted/45 px-3 text-[13px] font-semibold text-foreground transition hover:border-primary/35 hover:bg-secondary/70 hover:text-primary active:scale-[0.98]"
             >
-              <Icon className="size-3.5 text-primary" />
-              {tool.label}
-            </Link>
+              <GroupIcon className="size-3.5 shrink-0 text-primary" />
+              <span className="truncate">{group.label}</span>
+              <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+            </button>
           );
         })}
       </div>
@@ -427,17 +418,14 @@ export function StockCatalogView() {
             <PrimaryButton onClick={() => navigate({ to: "/stock/add" })}>
               Add my first item
             </PrimaryButton>
-            <label className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-border bg-card px-5 font-display text-[15px] font-semibold text-foreground transition hover:bg-muted/60">
+            <button
+              type="button"
+              onClick={() => setBulkImportOpen(true)}
+              className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-border bg-card px-5 font-display text-[15px] font-semibold text-foreground transition hover:bg-muted/60"
+            >
               <FileSpreadsheet className="size-4.5 text-emerald-600 dark:text-emerald-400" />
-              {importing ? "Importing..." : "Bring in a list from Excel"}
-              <input
-                type="file"
-                accept=".csv"
-                className="hidden"
-                disabled={importing}
-                onChange={handleImportCsv}
-              />
-            </label>
+              <span>Bulk import product list</span>
+            </button>
           </div>
         </div>
       ) : (
@@ -567,7 +555,7 @@ export function StockCatalogView() {
               {/* Mobile (< md): Clean grouped card list */}
               <div className="md:hidden">
                 <GroupCard>
-                  {filtered.map((item) => (
+                  {pagination.items.map((item) => (
                     <ListRow
                       key={item.id}
                       onClick={() =>
@@ -583,13 +571,22 @@ export function StockCatalogView() {
                       showChevron
                     />
                   ))}
+                  {filtered.length > 20 && (
+                    <TablePagination
+                      total={pagination.total}
+                      page={pagination.page}
+                      pageSize={pagination.pageSize}
+                      onPageChange={pagination.setPage}
+                      onPageSizeChange={pagination.setPageSize}
+                    />
+                  )}
                 </GroupCard>
               </div>
 
               {/* Tablet & Desktop (md+): Balanced master-detail split */}
               <div className="hidden gap-5 md:grid md:grid-cols-[minmax(0,1fr)_320px] lg:grid-cols-[minmax(0,1fr)_350px] md:items-start">
                 <GroupCard>
-                  {filtered.map((item) => {
+                  {pagination.items.map((item) => {
                     const active = selectedItem?.id === item.id;
                     return (
                       <ListRow
@@ -605,6 +602,15 @@ export function StockCatalogView() {
                       />
                     );
                   })}
+                  {filtered.length > 20 && (
+                    <TablePagination
+                      total={pagination.total}
+                      page={pagination.page}
+                      pageSize={pagination.pageSize}
+                      onPageChange={pagination.setPage}
+                      onPageSizeChange={pagination.setPageSize}
+                    />
+                  )}
                 </GroupCard>
 
                 {selectedItem && (
@@ -693,6 +699,85 @@ export function StockCatalogView() {
           )}
         </>
       )}
+
+      <Sheet
+        open={mobileToolGroupId !== null}
+        onOpenChange={(open) => {
+          if (!open) setMobileToolGroupId(null);
+        }}
+      >
+        <SheetContent
+          side="bottom"
+          className="max-h-[82dvh] overflow-y-auto rounded-t-3xl px-5 pb-6 pt-5 md:hidden"
+        >
+          {activeMobileGroup && (
+            <div className="space-y-4">
+              <SheetHeader className="pr-8 text-left">
+                <SheetTitle className="font-display text-lg font-bold text-foreground">
+                  {activeMobileGroup.label}
+                </SheetTitle>
+                <SheetDescription className="text-xs text-muted-foreground">
+                  {activeMobileGroup.description}
+                </SheetDescription>
+              </SheetHeader>
+
+              <div className="flex items-center gap-1.5 rounded-xl bg-muted/60 p-1">
+                {STOCK_TOOL_GROUPS.map((group) => {
+                  const selected = group.id === activeMobileGroup.id;
+                  return (
+                    <button
+                      key={group.id}
+                      type="button"
+                      onClick={() => setMobileToolGroupId(group.id)}
+                      className={cn(
+                        "h-11 flex-1 cursor-pointer truncate rounded-lg px-2 text-xs font-semibold transition",
+                        selected
+                          ? "bg-card text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {group.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+                {activeMobileGroup.toolIds.map((toolId) => {
+                  const tool = STOCK_TOOL_BY_ID[toolId];
+                  const ToolIcon = tool.icon;
+                  return (
+                    <button
+                      key={tool.id}
+                      type="button"
+                      onClick={() => {
+                        setMobileToolGroupId(null);
+                        navigate({ to: tool.to });
+                      }}
+                      className="flex min-h-[56px] w-full cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition hover:bg-muted/50 active:bg-muted/70"
+                    >
+                      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-secondary/80 text-primary">
+                        <ToolIcon className="size-4.5" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold leading-tight text-foreground">
+                          {tool.label}
+                        </span>
+                        <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">
+                          {tool.description}
+                        </span>
+                      </span>
+                      <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
+
+      <StockBulkImportDialog open={bulkImportOpen} onOpenChange={setBulkImportOpen} />
     </PageStage>
   );
 }
