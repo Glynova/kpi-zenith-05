@@ -10,7 +10,15 @@ export type TaxAppliesTo = "goods" | "services" | "all";
 export type RoundingMode = "line" | "document";
 
 export type TaxStatus =
-  "vat_registered" | "non_vat" | "exempt" | "gst_registered" | "sales_tax_registered" | "other" | "non_gst" | "not_collecting" | "not_registered";
+  | "vat_registered"
+  | "non_vat"
+  | "exempt"
+  | "gst_registered"
+  | "sales_tax_registered"
+  | "other"
+  | "non_gst"
+  | "not_collecting"
+  | "not_registered";
 
 export type TaxResolutionLayer =
   | "transaction_override"

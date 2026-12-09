@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 /**
  * Adds data-visible="true" to every [data-reveal] element once it scrolls into
@@ -45,9 +45,22 @@ export function useReveal(deps: unknown[] = []) {
 
 /** True when the visitor prefers reduced motion or is on a coarse pointer. */
 export function useStaticMotion() {
-  if (typeof window === "undefined") return true;
-  return (
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
-    !window.matchMedia("(hover: hover) and (pointer: fine)").matches
-  );
+  const [staticMotion, setStaticMotion] = useState(true);
+
+  useEffect(() => {
+    const reducedMql = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const fineHoverMql = window.matchMedia("(hover: hover) and (pointer: fine)");
+    const update = () => {
+      setStaticMotion(reducedMql.matches || !fineHoverMql.matches);
+    };
+    update();
+    reducedMql.addEventListener("change", update);
+    fineHoverMql.addEventListener("change", update);
+    return () => {
+      reducedMql.removeEventListener("change", update);
+      fineHoverMql.removeEventListener("change", update);
+    };
+  }, []);
+
+  return staticMotion;
 }

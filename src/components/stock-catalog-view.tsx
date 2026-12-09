@@ -12,13 +12,16 @@ import {
   ClipboardList,
   Clock,
   FileSpreadsheet,
+  Layers,
   Package,
   Plus,
   Printer,
   Ruler,
+  SlidersHorizontal,
   Tags,
   Trash2,
   Truck,
+  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -37,11 +40,164 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ImageThumb } from "@/components/image-upload";
 import { useShopStore, type ShopItem } from "@/lib/shop-store";
 import { cn } from "@/lib/utils";
+
+type StockToolId =
+  | "stock-counts"
+  | "restock"
+  | "bulk-edit"
+  | "print-labels"
+  | "recipes"
+  | "wastage"
+  | "purchase-orders"
+  | "batches"
+  | "transfers"
+  | "categories"
+  | "units"
+  | "suppliers"
+  | "inventory";
+
+type StockToolDef = {
+  id: StockToolId;
+  to: string;
+  label: string;
+  description: string;
+  icon: LucideIcon;
+};
+
+const STOCK_TOOL_CATALOG: StockToolDef[] = [
+  {
+    id: "stock-counts",
+    to: "/stock-counts",
+    label: "Count stock",
+    description: "Verify shelf quantities and adjust variances",
+    icon: ClipboardCheck,
+  },
+  {
+    id: "restock",
+    to: "/restock",
+    label: "Running low",
+    description: "Items at or below your alert threshold",
+    icon: AlertTriangle,
+  },
+  {
+    id: "bulk-edit",
+    to: "/bulk-edit",
+    label: "Bulk edit",
+    description: "Update prices, alerts, and categories fast",
+    icon: CheckSquare,
+  },
+  {
+    id: "print-labels",
+    to: "/print-labels",
+    label: "Print labels",
+    description: "Generate barcode and shelf price tags",
+    icon: Printer,
+  },
+  {
+    id: "recipes",
+    to: "/recipes",
+    label: "Recipes",
+    description: "Set ingredient rules for made-from items",
+    icon: ChefHat,
+  },
+  {
+    id: "wastage",
+    to: "/wastage",
+    label: "Lost or spoiled",
+    description: "Log damaged, expired, or wasted stock",
+    icon: Trash2,
+  },
+  {
+    id: "purchase-orders",
+    to: "/purchase-orders",
+    label: "Orders to suppliers",
+    description: "Create and receive purchase orders",
+    icon: ClipboardList,
+  },
+  {
+    id: "batches",
+    to: "/batches",
+    label: "Expiring soon",
+    description: "Track batches nearing expiry dates",
+    icon: Clock,
+  },
+  {
+    id: "transfers",
+    to: "/transfers",
+    label: "Move stock",
+    description: "Transfer inventory between branches",
+    icon: ArrowLeftRight,
+  },
+  {
+    id: "categories",
+    to: "/categories",
+    label: "Item groups",
+    description: "Organize products into shop categories",
+    icon: Tags,
+  },
+  {
+    id: "units",
+    to: "/units",
+    label: "Ways to sell",
+    description: "Configure packs, boxes, and unit conversions",
+    icon: Ruler,
+  },
+  {
+    id: "suppliers",
+    to: "/suppliers",
+    label: "Suppliers",
+    description: "Manage vendor contacts and terms",
+    icon: Truck,
+  },
+  {
+    id: "inventory",
+    to: "/inventory",
+    label: "Stock history",
+    description: "Audit movements and stock adjustments",
+    icon: Boxes,
+  },
+];
+
+const STOCK_TOOL_BY_ID: Record<StockToolId, StockToolDef> = Object.fromEntries(
+  STOCK_TOOL_CATALOG.map((tool) => [tool.id, tool]),
+) as Record<StockToolId, StockToolDef>;
+
+const STOCK_TOOL_GROUPS: {
+  id: string;
+  label: string;
+  description: string;
+  icon: LucideIcon;
+  toolIds: StockToolId[];
+}[] = [
+  {
+    id: "daily-stock",
+    label: "Daily Stock",
+    description: "Shelf counts, wastage, expiry & transfers",
+    icon: Layers,
+    toolIds: ["stock-counts", "restock", "wastage", "batches", "transfers", "inventory"],
+  },
+  {
+    id: "purchasing",
+    label: "Purchasing",
+    description: "Supplier orders, vendors & restocking",
+    icon: Truck,
+    toolIds: ["purchase-orders", "suppliers", "restock"],
+  },
+  {
+    id: "catalog-setup",
+    label: "Catalog Setup",
+    description: "Bulk changes, labels, recipes & units",
+    icon: SlidersHorizontal,
+    toolIds: ["bulk-edit", "print-labels", "recipes", "categories", "units"],
+  },
+];
 
 type StockFilter = "all" | "low" | "out";
 
@@ -160,22 +316,6 @@ export function StockCatalogView() {
     return <IconTile tone={item.tone}>{item.name.slice(0, 2).toUpperCase()}</IconTile>;
   }
 
-  const quickTools = [
-    { to: "/stock-counts", label: "Count stock", icon: ClipboardCheck },
-    { to: "/restock", label: "Running low", icon: AlertTriangle },
-    { to: "/bulk-edit", label: "Bulk edit", icon: CheckSquare },
-    { to: "/print-labels", label: "Print labels", icon: Printer },
-    { to: "/recipes", label: "Recipes", icon: ChefHat },
-    { to: "/wastage", label: "Lost or spoiled", icon: Trash2 },
-    { to: "/purchase-orders", label: "Orders to suppliers", icon: ClipboardList },
-    { to: "/batches", label: "Expiring soon", icon: Clock },
-    { to: "/transfers", label: "Move stock", icon: ArrowLeftRight },
-    { to: "/categories", label: "Item groups", icon: Tags },
-    { to: "/units", label: "Ways to sell", icon: Ruler },
-    { to: "/suppliers", label: "Suppliers", icon: Truck },
-    { to: "/inventory", label: "Stock history", icon: Boxes },
-  ];
-
   return (
     <PageStage size="wide">
       {/* Top header: Stock title + Add item */}
@@ -194,13 +334,13 @@ export function StockCatalogView() {
         </div>
       </div>
 
-      {/* Quick Stock Tools */}
-      <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible md:pb-0">
-        {quickTools.map((tool) => {
+      {/* Mobile (< md): Keep scrollable horizontal strip */}
+      <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 md:hidden">
+        {STOCK_TOOL_CATALOG.map((tool) => {
           const Icon = tool.icon;
           return (
             <Link
-              key={tool.to}
+              key={tool.id}
               to={tool.to}
               className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs ring-1 ring-border/80 transition hover:bg-secondary hover:text-primary"
             >
@@ -209,6 +349,69 @@ export function StockCatalogView() {
             </Link>
           );
         })}
+      </div>
+
+      {/* Tablet & Desktop (md+): Grouped workflow dropdowns */}
+      <div className="hidden flex-wrap items-center gap-2.5 rounded-[18px] border border-border/85 bg-card px-3 py-2.5 shadow-[var(--shadow-card)] md:flex">
+        <div
+          className="flex min-w-0 flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Stock tool categories"
+        >
+          {STOCK_TOOL_GROUPS.map((group) => {
+            const GroupIcon = group.icon;
+            return (
+              <DropdownMenu key={group.id}>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="group inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border/80 bg-muted/45 px-3 text-[13px] font-semibold text-foreground transition hover:border-primary/35 hover:bg-secondary/70 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary data-[state=open]:border-primary/40 data-[state=open]:bg-secondary data-[state=open]:text-primary"
+                  >
+                    <GroupIcon className="size-3.5 shrink-0 text-primary" />
+                    <span>{group.label}</span>
+                    <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-180" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  collisionPadding={12}
+                  className="w-72 rounded-2xl border-border/90 p-1.5 shadow-lg"
+                >
+                  <DropdownMenuLabel className="px-2.5 py-1.5">
+                    <span className="block text-xs font-bold text-foreground">{group.label}</span>
+                    <span className="block text-[11px] font-medium text-muted-foreground">
+                      {group.description}
+                    </span>
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator className="my-1" />
+                  {group.toolIds.map((toolId) => {
+                    const tool = STOCK_TOOL_BY_ID[toolId];
+                    const ToolIcon = tool.icon;
+                    return (
+                      <DropdownMenuItem
+                        key={tool.id}
+                        onSelect={() => navigate({ to: tool.to })}
+                        className="cursor-pointer items-start gap-2.5 rounded-xl px-2.5 py-2 focus:bg-secondary/80"
+                      >
+                        <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-secondary/80 text-primary">
+                          <ToolIcon className="size-4" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[13px] font-semibold leading-tight text-foreground">
+                            {tool.label}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] font-medium leading-snug text-muted-foreground">
+                            {tool.description}
+                          </span>
+                        </span>
+                      </DropdownMenuItem>
+                    );
+                  })}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            );
+          })}
+        </div>
       </div>
 
       {items.length === 0 ? (

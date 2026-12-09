@@ -357,7 +357,7 @@ function HomeDashboardPage() {
 
   return (
     <div className="space-y-5">
-      {/* Unified Top Home Row: Business Switcher (left) + Search & Notification Bell (right) */}
+      {/* Unified Top Home Row: Business Switcher (left) + Search (right) */}
       <div ref={searchContainerRef} className="relative space-y-3">
         <div className="flex items-center justify-between gap-2.5">
           <BusinessSwitcherControl compactLabelOnMobile={searchOpen} />

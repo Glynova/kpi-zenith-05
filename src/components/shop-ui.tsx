@@ -20,6 +20,8 @@ import {
   Moon,
   Sun,
   ChevronsUpDown,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import { toast } from "sonner";
 import { BrandIdentity, BrandMark } from "@/components/brand-logo";
@@ -906,7 +908,7 @@ export function BusinessSwitcherControl({
 export function AppNavShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { state, t, formatPhp } = useShopStore();
-  const { theme, toggle: toggleTheme, simpleMode } = useTheme();
+  const { theme, toggle: toggleTheme, simpleMode, sidebarHidden, setSidebarHidden } = useTheme();
   const isPrimaryTab = PRIMARY_TABS.has(pathname) || pathname === "/home" || pathname === "/sell";
   const cartCount = state.cart.reduce((s, c) => s + c.qty, 0);
   const unreadCount = state.notifications.filter((n) => n.unread).length;
@@ -972,148 +974,179 @@ export function AppNavShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-background text-foreground md:flex">
       {/* Tablet Compact Icon Rail (76px) -> Desktop Full Navy Sidebar (240px) */}
-      <aside className="hidden md:sticky md:top-0 md:flex md:h-screen md:w-[76px] md:shrink-0 md:flex-col md:items-center md:justify-between md:border-r md:border-white/10 md:bg-[#08122F] md:px-2.5 md:py-5 md:text-white lg:w-[240px] lg:items-stretch lg:px-4 lg:py-6">
-        <div className="flex w-full flex-col items-center space-y-5 lg:items-stretch">
-          <div className="flex w-full items-center justify-center gap-2 lg:justify-between lg:px-2">
-            <Link
-              to="/dashboard"
-              title={state.shopName || "Daraven"}
-              className="flex min-w-0 items-center gap-2.5"
-            >
-              <span className="lg:hidden">
-                <BrandMark className="size-8" />
-              </span>
-              <span className="hidden min-w-0 lg:block">
-                <BrandIdentity inverse />
-              </span>
-            </Link>
-            {!isHomeRoute && (
-              <div className="hidden items-center gap-1 lg:flex">
-                <Link
-                  to={"/search" as never}
-                  className="grid size-8 place-items-center rounded-xl bg-white/10 text-white/80 hover:bg-white/20 hover:text-white"
-                  aria-label="Search everything"
-                  title="Search everything"
-                >
-                  <Search className="size-4" />
+      {!sidebarHidden && (
+        <aside className="hidden md:sticky md:top-0 md:flex md:h-screen md:w-[76px] md:shrink-0 md:flex-col md:items-center md:justify-between md:border-r md:border-white/10 md:bg-[#08122F] md:px-2.5 md:py-5 md:text-white lg:w-[240px] lg:items-stretch lg:px-4 lg:py-6">
+          <div className="flex w-full flex-col items-center space-y-5 lg:items-stretch">
+            <div className="flex w-full items-center justify-center gap-2 lg:justify-between lg:px-2">
+              <Link
+                to="/dashboard"
+                title={state.shopName || "Daraven"}
+                className="flex min-w-0 items-center gap-2.5"
+              >
+                <span className="lg:hidden">
+                  <BrandMark inverse className="size-8" />
+                </span>
+                <span className="hidden min-w-0 lg:block">
+                  <BrandIdentity inverse />
+                </span>
+              </Link>
+              {!isHomeRoute && (
+                <div className="hidden items-center gap-1 lg:flex">
+                  <Link
+                    to={"/search" as never}
+                    className="grid size-8 place-items-center rounded-xl bg-white/10 text-white/80 hover:bg-white/20 hover:text-white"
+                    aria-label="Search everything"
+                    title="Search everything"
+                  >
+                    <Search className="size-4" />
+                  </Link>
+                  <Link
+                    to="/notifications"
+                    className="relative grid size-8 place-items-center rounded-xl bg-white/10 text-white/80 hover:bg-white/20 hover:text-white"
+                    aria-label="Notifications"
+                    title="Notifications"
+                  >
+                    <Bell className="size-4" />
+                    {unreadCount > 0 && (
+                      <span className="absolute right-1.5 top-1.5 size-2 rounded-full bg-[#C73440]" />
+                    )}
+                  </Link>
+                </div>
+              )}
+            </div>
+
+            <nav className="w-full space-y-1" aria-label="Main navigation">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    title={item.label}
+                    aria-label={item.label}
+                    className={cn(
+                      "relative flex h-[46px] items-center justify-center rounded-[14px] text-[15px] font-bold transition lg:justify-between lg:px-3.5",
+                      item.active
+                        ? "bg-white/15 text-white"
+                        : "text-white/75 hover:bg-white/10 hover:text-white",
+                    )}
+                  >
+                    <span className="flex items-center gap-3">
+                      <Icon className="size-5 shrink-0" />
+                      <span className="hidden lg:inline">{item.label}</span>
+                    </span>
+                    {item.isCenter && cartCount > 0 && (
+                      <>
+                        <span className="absolute right-1.5 top-1.5 grid min-w-4.5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground tabular-nums lg:hidden">
+                          {cartCount}
+                        </span>
+                        <span className="hidden rounded-full bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground tabular-nums lg:inline">
+                          {cartCount}
+                        </span>
+                      </>
+                    )}
+                  </Link>
+                );
+              })}
+            </nav>
+
+            {/* Gold-accented Trial / Plan card */}
+            <div className="hidden rounded-[16px] bg-[#E3B055]/15 p-3.5 lg:block">
+              <p className="text-[13px] font-extrabold text-[#E3B055]">
+                {state.planSlug === "all_access_trial"
+                  ? "All-Access trial"
+                  : state.planSlug === "inactive"
+                    ? "All-Access"
+                    : "All-Access active"}
+              </p>
+              <p className="mt-0.5 text-xs text-white/80">
+                {state.planSlug === "all_access_trial"
+                  ? `${state.trialDaysLeft} days left`
+                  : state.planSlug === "inactive"
+                    ? "Activate for $20/mo"
+                    : `Today · ${formatPhp(todaySalesTotal)}`}
+              </p>
+              <div className="mt-2.5 flex items-center justify-between text-xs font-extrabold">
+                <Link to="/billing" className="text-white hover:underline">
+                  {state.planSlug === "inactive" ? "Activate" : "Manage plan"}
                 </Link>
-                <Link
-                  to="/notifications"
-                  className="relative grid size-8 place-items-center rounded-xl bg-white/10 text-white/80 hover:bg-white/20 hover:text-white"
-                  aria-label="Notifications"
-                  title="Notifications"
-                >
-                  <Bell className="size-4" />
-                  {unreadCount > 0 && (
-                    <span className="absolute right-1.5 top-1.5 size-2 rounded-full bg-[#C73440]" />
-                  )}
+                <Link to="/reports" className="text-white/80 hover:text-white">
+                  Reports
                 </Link>
               </div>
-            )}
-          </div>
-
-          <nav className="w-full space-y-1" aria-label="Main navigation">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  title={item.label}
-                  aria-label={item.label}
-                  className={cn(
-                    "relative flex h-[46px] items-center justify-center rounded-[14px] text-[15px] font-bold transition lg:justify-between lg:px-3.5",
-                    item.active
-                      ? "bg-white/15 text-white"
-                      : "text-white/75 hover:bg-white/10 hover:text-white",
-                  )}
-                >
-                  <span className="flex items-center gap-3">
-                    <Icon className="size-5 shrink-0" />
-                    <span className="hidden lg:inline">{item.label}</span>
-                  </span>
-                  {item.isCenter && cartCount > 0 && (
-                    <>
-                      <span className="absolute right-1.5 top-1.5 grid min-w-4.5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground tabular-nums lg:hidden">
-                        {cartCount}
-                      </span>
-                      <span className="hidden rounded-full bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground tabular-nums lg:inline">
-                        {cartCount}
-                      </span>
-                    </>
-                  )}
-                </Link>
-              );
-            })}
-          </nav>
-
-          {/* Gold-accented Trial / Plan card */}
-          <div className="hidden rounded-[16px] bg-[#E3B055]/15 p-3.5 lg:block">
-            <p className="text-[13px] font-extrabold text-[#E3B055]">
-              {state.planSlug === "all_access_trial"
-                ? "All-Access trial"
-                : state.planSlug === "inactive"
-                  ? "All-Access"
-                  : "All-Access active"}
-            </p>
-            <p className="mt-0.5 text-xs text-white/80">
-              {state.planSlug === "all_access_trial"
-                ? `${state.trialDaysLeft} days left`
-                : state.planSlug === "inactive"
-                  ? "Activate for $20/mo"
-                  : `Today · ${formatPhp(todaySalesTotal)}`}
-            </p>
-            <div className="mt-2.5 flex items-center justify-between text-xs font-extrabold">
-              <Link to="/billing" className="text-white hover:underline">
-                {state.planSlug === "inactive" ? "Activate" : "Manage plan"}
-              </Link>
-              <Link to="/reports" className="text-white/80 hover:text-white">
-                Reports
-              </Link>
             </div>
           </div>
-        </div>
 
-        {/* Compact footer toggles */}
-        <div className="flex w-full flex-col items-center gap-1.5 border-t border-white/10 pt-3 lg:items-stretch lg:pt-4">
-          <Link
-            to="/notifications"
-            title="Notifications"
-            aria-label="Notifications"
-            className="relative grid size-10 place-items-center rounded-xl text-white/75 hover:bg-white/10 hover:text-white lg:hidden"
-          >
-            <Bell className="size-4.5" />
-            {unreadCount > 0 && (
-              <span className="absolute right-2 top-2 size-2 rounded-full bg-[#C73440]" />
-            )}
-          </Link>
-
-          <button
-            type="button"
-            onClick={toggleTheme}
-            title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-            aria-label="Toggle theme"
-            className="grid size-10 place-items-center rounded-xl text-white/80 hover:bg-white/10 hover:text-white lg:flex lg:h-auto lg:w-full lg:items-center lg:justify-between lg:px-3 lg:py-2 lg:text-xs lg:font-bold"
-          >
-            <span className="flex items-center gap-2.5">
-              {theme === "dark" ? (
-                <Sun className="size-4 shrink-0 text-[#E3B055]" />
-              ) : (
-                <Moon className="size-4 shrink-0" />
-              )}
-              <span className="hidden lg:inline">
-                {theme === "dark" ? "Light mode" : "Dark mode"}
+          {/* Compact footer toggles */}
+          <div className="flex w-full flex-col items-center gap-1.5 border-t border-white/10 pt-3 lg:items-stretch lg:pt-4">
+            <button
+              type="button"
+              onClick={() => setSidebarHidden(true)}
+              title="Hide sidebar navigation"
+              aria-label="Hide sidebar navigation"
+              className="grid size-10 place-items-center rounded-xl text-white/80 hover:bg-white/10 hover:text-white lg:flex lg:h-auto lg:w-full lg:items-center lg:justify-between lg:px-3 lg:py-2 lg:text-xs lg:font-bold"
+            >
+              <span className="flex items-center gap-2.5">
+                <PanelLeftClose className="size-4 shrink-0" />
+                <span className="hidden lg:inline">Hide sidebar</span>
               </span>
-            </span>
-            <span className="hidden rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white/80 lg:inline">
-              {theme}
-            </span>
-          </button>
-        </div>
-      </aside>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              aria-label="Toggle theme"
+              className="grid size-10 place-items-center rounded-xl text-white/80 hover:bg-white/10 hover:text-white lg:flex lg:h-auto lg:w-full lg:items-center lg:justify-between lg:px-3 lg:py-2 lg:text-xs lg:font-bold"
+            >
+              <span className="flex items-center gap-2.5">
+                {theme === "dark" ? (
+                  <Sun className="size-4 shrink-0 text-[#E3B055]" />
+                ) : (
+                  <Moon className="size-4 shrink-0" />
+                )}
+                <span className="hidden lg:inline">
+                  {theme === "dark" ? "Light mode" : "Dark mode"}
+                </span>
+              </span>
+              <span className="hidden rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white/80 lg:inline">
+                {theme}
+              </span>
+            </button>
+          </div>
+        </aside>
+      )}
 
       {/* Main Centered Content Canvas with generous outer viewport margins */}
       <div className="min-w-0 flex-1">
+        {sidebarHidden && (
+          <div className="mx-auto hidden w-full max-w-[1040px] items-center justify-between gap-3 px-5 pt-4 sm:px-8 md:flex md:px-10 md:pt-5 lg:px-12">
+            <button
+              type="button"
+              onClick={() => setSidebarHidden(false)}
+              title="Show sidebar navigation"
+              aria-label="Show sidebar navigation"
+              className="inline-flex h-10 items-center gap-2 rounded-[14px] bg-card px-3.5 text-xs font-bold text-foreground shadow-[var(--shadow-card)] ring-1 ring-border/80 hover:bg-muted/60"
+            >
+              <PanelLeftOpen className="size-4 shrink-0 text-primary" />
+              <span>Show sidebar</span>
+            </button>
+            {!isHomeRoute && (
+              <Link
+                to="/notifications"
+                aria-label="Notifications"
+                title="Notifications"
+                className="relative grid size-10 shrink-0 place-items-center rounded-[14px] bg-card text-foreground shadow-[var(--shadow-card)] ring-1 ring-border/80 hover:bg-muted/60"
+              >
+                <Bell className="size-4.5" />
+                {unreadCount > 0 && (
+                  <span className="absolute right-2 top-2 size-2 rounded-full bg-[#C73440]" />
+                )}
+              </Link>
+            )}
+          </div>
+        )}
+
         {offlineCount > 0 && pathname !== "/offline-queue" && (
           <div className="mx-auto w-full max-w-[1040px] px-5 pt-4 sm:px-8 md:px-10">
             <Link
@@ -1131,6 +1164,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
         <main
           className={cn(
             "mx-auto w-full min-w-0 max-w-[1040px] px-5 pt-5 sm:px-8 sm:pt-7 md:px-10 md:py-8 lg:px-12 lg:py-9",
+            sidebarHidden && "md:pt-4 lg:pt-5",
             isPrimaryTab ? "pb-28 md:pb-12" : "pb-24 md:pb-12",
           )}
         >

@@ -52,7 +52,6 @@ import {
 } from "@/lib/billing.functions";
 import { useShopStore } from "@/lib/shop-store";
 import { useSubscription, useUsdToPhpRate } from "@/lib/use-subscription";
-import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/billing")({
   component: PlanAndBillingPage,
@@ -101,7 +100,6 @@ export function PlanAndBillingPage() {
   const fxRate = fxQuery.data?.rate ?? DEFAULT_USD_TO_PHP_FALLBACK;
   const fxSource = fxQuery.data?.source ?? "fallback";
 
-  const monthlySpec = termSpecForSlug("all_access_1m")!;
   const isMonthlySelected = selectedTerm === "all_access_1m";
 
   const selectedSpec = useMemo(
@@ -531,51 +529,8 @@ export function PlanAndBillingPage() {
             )}
           </div>
 
-          {/* Highlighted $20/mo Card Tier + Dropdown for All Other Terms */}
+          {/* Plan Term Dropdown */}
           <div className="mt-4 space-y-3.5">
-            <button
-              type="button"
-              aria-pressed={isMonthlySelected}
-              onClick={() => setSelectedTerm("all_access_1m")}
-              className={cn(
-                "flex w-full items-center justify-between gap-4 rounded-2xl p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                isMonthlySelected
-                  ? "border-2 border-primary bg-primary/8 dark:bg-primary/15"
-                  : "border border-border/80 bg-muted/25 hover:border-primary/50 hover:bg-muted/45",
-              )}
-            >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5 text-sm font-bold text-foreground">
-                  <span>All-Access Monthly (1 Month)</span>
-                  <span aria-hidden="true" className="text-muted-foreground">
-                    ·
-                  </span>
-                  <span
-                    className={cn(
-                      "text-xs font-semibold whitespace-nowrap",
-                      isMonthlySelected ? "text-primary" : "text-muted-foreground",
-                    )}
-                  >
-                    {isMonthlySelected ? "Selected plan" : "Click to switch back"}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  {monthlySpec.description}
-                </p>
-              </div>
-              <div className="shrink-0 text-right tabular-nums">
-                <div className="flex items-baseline justify-end gap-0.5">
-                  <span className="font-display text-2xl font-extrabold text-foreground">
-                    {formatUSD(ALL_ACCESS_BASE_MONTHLY_USD)}
-                  </span>
-                  <span className="text-xs font-semibold text-muted-foreground">/mo</span>
-                </div>
-                <p className="text-[11px] font-medium text-muted-foreground">
-                  {formatUSD(monthlySpec.totalUsd)} USD total
-                </p>
-              </div>
-            </button>
-
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label

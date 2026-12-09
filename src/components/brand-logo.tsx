@@ -2,7 +2,17 @@ import { cn } from "@/lib/utils";
 import { DaravenLogoSvg } from "@/components/daraven-logo-svg";
 
 /** Official gold artwork on light surfaces; official blue artwork on dark surfaces. */
-export function BrandMark({ className }: { className?: string }) {
+export function BrandMark({
+  className,
+  inverse = false,
+}: {
+  className?: string;
+  inverse?: boolean;
+}) {
+  if (inverse) {
+    return <DaravenLogoSvg compact variant="blue" className={cn("size-8 w-auto", className)} />;
+  }
+
   return (
     <>
       <DaravenLogoSvg compact className={cn("size-8 w-auto dark:hidden", className)} />
