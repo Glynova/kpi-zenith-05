@@ -2327,3 +2327,58 @@ export function checkoutToView(
 }
 
 export type CheckoutView = ReturnType<typeof checkoutToView>;
+
+export async function upsertBusinessSubscription(
+  admin: Admin,
+  input: {
+    businessId: string;
+    planSlug: string;
+    status: string;
+    currentPeriodStart: string;
+    currentPeriodEnd: string;
+    provider?: string;
+    providerSubscriptionId?: string;
+  },
+) {
+  const plan = await resolveOrSeedAllAccessPlan(admin, input.planSlug);
+  if (!plan) throw new BillingError("plan_not_found", "Plan not found");
+
+  const { data: current } = await admin
+    .from("subscriptions")
+    .select("*")
+    .eq("business_id", input.businessId)
+    .maybeSingle();
+
+  const patch: Record<string, unknown> = {
+    business_id: input.businessId,
+    plan_id: plan.id,
+    status: input.status,
+    current_period_start: input.currentPeriodStart,
+    current_period_end: input.currentPeriodEnd,
+    paymongo_subscription_id:
+      input.providerSubscriptionId ?? current?.paymongo_subscription_id ?? null,
+    activated_at: current?.activated_at ?? nowIso(),
+    last_synced_at: nowIso(),
+  };
+
+  const { data, error } = await admin
+    .from("subscriptions")
+    .upsert(patch, { onConflict: "business_id" })
+    .select("*")
+    .single();
+  if (error) throw error;
+
+  const { setReferralStatus } = await import("./affiliate.server");
+  await setReferralStatus(admin, input.businessId, "active");
+
+  await logEvent(admin, {
+    businessId: input.businessId,
+    subscriptionId: data?.id ?? null,
+    type: "subscription.activated",
+    source: "user",
+    payload: { provider: input.provider ?? "paypal", plan_slug: input.planSlug },
+    livemode: true,
+  });
+
+  return data;
+}
