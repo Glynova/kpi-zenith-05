@@ -177,6 +177,7 @@ export type FrozenSalesInvoice = {
   }>;
   lines: FrozenInvoiceLineDetail[];
   computedAt: string;
+  receiptPresentation?: Record<string, unknown> | null;
 };
 
 export type FallbackSaleInput = {
@@ -477,6 +478,10 @@ export function aggregateSnapshotsToInvoices(input: {
       ratesUsed: ratesArr,
       lines: lineDetails,
       computedAt: first.computedAt,
+      receiptPresentation:
+        json0.receiptPresentation && typeof json0.receiptPresentation === "object"
+          ? (json0.receiptPresentation as Record<string, unknown>)
+          : null,
       sortKey: `${date}T${first.computedAt || ""}`,
     });
   }

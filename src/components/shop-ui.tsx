@@ -20,6 +20,7 @@ import {
   Moon,
   Sun,
   ChevronsUpDown,
+  Lock,
 } from "lucide-react";
 import { toast } from "sonner";
 import { BrandIdentity, BrandMark } from "@/components/brand-logo";
@@ -35,6 +36,7 @@ import {
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { useShopStore } from "@/lib/shop-store";
+import { useSubscription } from "@/lib/use-subscription";
 
 export type BadgeTone = "green" | "amber" | "red" | "blue" | "slate" | "navy";
 
@@ -906,6 +908,10 @@ export function BusinessSwitcherControl({
 export function AppNavShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { state, t, formatPhp } = useShopStore();
+  const sub = useSubscription();
+  const workspaceLocked = Boolean(
+    state.businessId && !sub.loading && !sub.error && !sub.hasActiveAccess,
+  );
   const { theme, toggle: toggleTheme, simpleMode, sidebarMode, setSidebarMode } = useTheme();
   const isCompact = sidebarMode === "compact";
 
@@ -983,12 +989,16 @@ export function AppNavShell({ children }: { children: ReactNode }) {
         return (
           <Link
             key={item.to}
-            to={item.to}
-            className="flex flex-col items-center justify-end gap-1 pb-1"
+            to={workspaceLocked ? "/billing" : item.to}
+            aria-disabled={workspaceLocked || undefined}
+            className={cn(
+              "flex flex-col items-center justify-end gap-1 pb-1",
+              workspaceLocked && "opacity-55",
+            )}
           >
             <span className="relative -mt-6 grid size-14 place-items-center rounded-full border-4 border-card bg-primary text-primary-foreground shadow-[0_10px_24px_-6px_rgba(42,87,245,0.55)]">
-              <Icon className="size-6" />
-              {cartCount > 0 && (
+              {workspaceLocked ? <Lock className="size-5" /> : <Icon className="size-6" />}
+              {!workspaceLocked && cartCount > 0 && (
                 <span className="absolute -right-0.5 -top-0.5 grid min-w-5 place-items-center rounded-full bg-[#E3B055] px-1 text-[11px] font-extrabold text-[#08122F] tabular-nums">
                   {cartCount}
                 </span>
@@ -1008,8 +1018,12 @@ export function AppNavShell({ children }: { children: ReactNode }) {
       return (
         <Link
           key={item.to}
-          to={item.to}
-          className="flex min-h-12 flex-col items-center justify-center gap-1 py-1"
+          to={workspaceLocked ? "/billing" : item.to}
+          aria-disabled={workspaceLocked || undefined}
+          className={cn(
+            "flex min-h-12 flex-col items-center justify-center gap-1 py-1",
+            workspaceLocked && "opacity-45",
+          )}
         >
           <span
             className={cn(
@@ -1019,7 +1033,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
                 : "text-muted-foreground",
             )}
           >
-            <Icon className="size-5" />
+            {workspaceLocked ? <Lock className="size-4" /> : <Icon className="size-5" />}
           </span>
           <span
             className={cn(
@@ -1092,15 +1106,18 @@ export function AppNavShell({ children }: { children: ReactNode }) {
               return (
                 <Link
                   key={item.to}
-                  to={item.to}
-                  title={item.label}
+                  to={workspaceLocked ? "/billing" : item.to}
+                  title={workspaceLocked ? `${item.label} (locked until subscribed)` : item.label}
                   aria-label={item.label}
+                  aria-disabled={workspaceLocked || undefined}
                   className={cn(
                     "relative flex h-[46px] items-center rounded-[14px] text-[15px] font-bold transition",
                     isCompact ? "justify-center" : "justify-between px-3.5",
-                    item.active
-                      ? "bg-white/15 text-white"
-                      : "text-white/75 hover:bg-white/10 hover:text-white",
+                    workspaceLocked
+                      ? "text-white/40 hover:bg-white/5 hover:text-white/60"
+                      : item.active
+                        ? "bg-white/15 text-white"
+                        : "text-white/75 hover:bg-white/10 hover:text-white",
                   )}
                 >
                   <span className="flex items-center gap-3">
@@ -1109,7 +1126,10 @@ export function AppNavShell({ children }: { children: ReactNode }) {
                       {item.label}
                     </span>
                   </span>
-                  {item.isCenter && cartCount > 0 && (
+                  {workspaceLocked && (
+                    <Lock className={cn("size-3.5 shrink-0 text-white/45", showExpandedInline)} />
+                  )}
+                  {!workspaceLocked && item.isCenter && cartCount > 0 && (
                     <>
                       <span
                         className={cn(
@@ -1137,26 +1157,32 @@ export function AppNavShell({ children }: { children: ReactNode }) {
           {/* Gold-accented Trial / Plan card */}
           <div className={cn("rounded-[16px] bg-[#E3B055]/15 p-3.5", showExpandedBlock)}>
             <p className="text-[13px] font-extrabold text-[#E3B055]">
-              {state.planSlug === "all_access_trial"
-                ? "All-Access trial"
-                : state.planSlug === "inactive"
-                  ? "All-Access"
-                  : "All-Access active"}
+              {workspaceLocked
+                ? "Payment required"
+                : state.planSlug === "all_access_trial"
+                  ? "All-Access trial"
+                  : state.planSlug === "inactive"
+                    ? "All-Access"
+                    : "All-Access active"}
             </p>
             <p className="mt-0.5 text-xs text-white/80">
-              {state.planSlug === "all_access_trial"
-                ? `${state.trialDaysLeft} days left`
-                : state.planSlug === "inactive"
-                  ? "Activate for $20/mo"
-                  : `Today · ${formatPhp(todaySalesTotal)}`}
+              {workspaceLocked
+                ? "Unlock workspace via Billing"
+                : state.planSlug === "all_access_trial"
+                  ? `${state.trialDaysLeft} days left`
+                  : state.planSlug === "inactive"
+                    ? "Activate for $20/mo"
+                    : `Today · ${formatPhp(todaySalesTotal)}`}
             </p>
             <div className="mt-2.5 flex items-center justify-between text-xs font-extrabold">
               <Link to="/billing" className="text-white hover:underline">
-                {state.planSlug === "inactive" ? "Activate" : "Manage plan"}
+                {workspaceLocked || state.planSlug === "inactive" ? "Activate" : "Manage plan"}
               </Link>
-              <Link to="/reports" className="text-white/80 hover:text-white">
-                Reports
-              </Link>
+              {!workspaceLocked && (
+                <Link to="/reports" className="text-white/80 hover:text-white">
+                  Reports
+                </Link>
+              )}
             </div>
           </div>
         </div>

@@ -4,6 +4,7 @@ import { ShoppingBag, Boxes, Wallet, ShieldCheck, Mail, Moon, Sun } from "lucide
 import { toast } from "sonner";
 
 import { BrandIdentity } from "@/components/brand-logo";
+import { GoogleLogoSvg } from "@/components/google-logo-svg";
 import { PrimaryButton } from "@/components/shop-ui";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 import { useTheme } from "@/lib/theme";
@@ -172,9 +173,7 @@ function WelcomePage() {
             </PrimaryButton>
 
             <PrimaryButton variant="white" disabled={loadingGoogle} onClick={handleGoogle}>
-              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-secondary text-xs font-extrabold text-primary dark:text-blue-300">
-                G
-              </span>
+              <GoogleLogoSvg className="size-5 shrink-0" />
               {loadingGoogle ? "Opening shop..." : "Continue with Google"}
             </PrimaryButton>
 

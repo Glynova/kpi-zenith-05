@@ -1,22 +1,70 @@
+import { useState } from "react";
 import { createFileRoute, Link, useSearch } from "@tanstack/react-router";
 import { MailCheck } from "lucide-react";
 import { toast } from "sonner";
+
 import { BackHeader, PrimaryButton } from "@/components/shop-ui";
+import { supabase } from "@/integrations/supabase/client";
+import { isSupabaseConfigured } from "@/lib/shop-store";
 
 export const Route = createFileRoute("/check-email")({
-  validateSearch: (search: Record<string, unknown>) => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {
+    email: string;
+    purpose?: "signup" | "reset";
+  } => ({
     email: typeof search.email === "string" ? search.email : "",
+    purpose: search.purpose === "signup" ? "signup" : "reset",
   }),
   component: CheckEmailPage,
 });
 
 function CheckEmailPage() {
-  const { email } = useSearch({ from: "/check-email" });
+  const { email, purpose } = useSearch({ from: "/check-email" });
+  const [resending, setResending] = useState(false);
+  const isSignup = purpose === "signup";
+
+  async function handleResend() {
+    if (!email.trim()) {
+      toast.error("Return to the previous page and enter your email address first.");
+      return;
+    }
+    if (!isSupabaseConfigured()) {
+      toast.error("Supabase connection is not configured yet.");
+      return;
+    }
+    setResending(true);
+    try {
+      if (isSignup) {
+        const { error } = await supabase.auth.resend({
+          type: "signup",
+          email: email.trim(),
+          options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+        });
+        if (error) throw error;
+        toast.success(`Confirmation link sent again to ${email.trim()}`);
+      } else {
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: `${window.location.origin}/reset-password`,
+        });
+        if (error) throw error;
+        toast.success(`Reset link sent again to ${email.trim()}`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not resend email link.");
+    } finally {
+      setResending(false);
+    }
+  }
 
   return (
     <div className="min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
       <div className="mx-auto w-full max-w-[440px]">
-        <BackHeader title="Check your email" backTo="/forgot-password" />
+        <BackHeader
+          title={isSignup ? "Confirm your email" : "Check your email"}
+          backTo={isSignup ? "/auth" : "/forgot-password"}
+        />
 
         <div className="rounded-[26px] bg-card p-6 text-center shadow-xs ring-1 ring-border sm:p-7">
           <div className="mx-auto grid size-16 place-items-center rounded-3xl bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
@@ -25,15 +73,19 @@ function CheckEmailPage() {
           <h2 className="mt-5 break-words font-display text-xl font-bold text-foreground">
             {email ? (
               <>
-                We sent a link to{" "}
+                {isSignup ? "We sent a confirmation link to " : "We sent a link to "}
                 <span className="break-all text-primary dark:text-blue-400">{email}</span>
               </>
+            ) : isSignup ? (
+              "Check your inbox to confirm your account"
             ) : (
               "Check your inbox for your reset link"
             )}
           </h2>
           <p className="mt-2 text-sm text-muted-foreground">
-            Tap the link inside that email to set a new password. If you do not see it, check spam.
+            {isSignup
+              ? "Tap the confirmation link inside that email to activate your account and continue to Business Setup. If you do not see it, check spam."
+              : "Tap the link inside that email to set a new password. If you do not see it, check spam."}
           </p>
 
           <div className="mt-6 space-y-2.5">
@@ -43,21 +95,27 @@ function CheckEmailPage() {
             >
               Open email app
             </a>
-            <PrimaryButton
-              variant="white"
-              onClick={() => toast.success(`Reset link sent again to ${email}`)}
-            >
-              Resend link
+            <PrimaryButton variant="white" disabled={resending} onClick={handleResend}>
+              {resending ? "Sending..." : isSignup ? "Resend confirmation link" : "Resend link"}
             </PrimaryButton>
           </div>
 
           <div className="mt-5">
-            <Link
-              to="/reset-password"
-              className="text-xs font-semibold text-primary hover:underline dark:text-blue-400"
-            >
-              Set a new password now
-            </Link>
+            {isSignup ? (
+              <Link
+                to="/auth"
+                className="text-xs font-semibold text-primary hover:underline dark:text-blue-400"
+              >
+                Back to sign in
+              </Link>
+            ) : (
+              <Link
+                to="/reset-password"
+                className="text-xs font-semibold text-primary hover:underline dark:text-blue-400"
+              >
+                Set a new password now
+              </Link>
+            )}
           </div>
         </div>
       </div>

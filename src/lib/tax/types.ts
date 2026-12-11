@@ -459,6 +459,7 @@ export type TaxCalculationContext = {
   withholdingCategories: WithholdingCategory[];
   businessTaxCodes: BusinessTaxCode[];
   overrides: TaxOverride[];
+  receiptPresentation?: Record<string, unknown>;
 };
 
 export type TaxDeterminationLine = {

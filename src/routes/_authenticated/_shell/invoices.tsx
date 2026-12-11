@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { FileText, Users, X } from "lucide-react";
 import { toast } from "sonner";
 
@@ -17,6 +18,11 @@ import {
   StatusPill,
 } from "@/components/shop-ui";
 import { useShopStore } from "@/lib/shop-store";
+import {
+  formatTaxIdEntriesForReceipt,
+  resolveReceiptAddressLines,
+} from "@/lib/tax/receipt-template";
+import { loadBusinessTaxWorkspace } from "@/lib/tax/service";
 
 export const Route = createFileRoute("/_authenticated/_shell/invoices")({
   component: InvoicesPage,
@@ -32,6 +38,12 @@ function InvoicesPage() {
   const [amount, setAmount] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const { data: taxWorkspace } = useQuery({
+    queryKey: ["tax-workspace", state.businessId],
+    enabled: !!state.businessId,
+    queryFn: () => loadBusinessTaxWorkspace(state.businessId!),
+  });
 
   if (loading) {
     return (
@@ -103,8 +115,27 @@ function InvoicesPage() {
             {state.shopName || "My Shop"}
           </p>
           <p className="truncate text-xs text-muted-foreground">
-            {[state.address, state.tin ? `TIN ${state.tin}` : null].filter(Boolean).join(" · ") ||
-              "Issued customer invoices & payment tracking"}
+            {(() => {
+              const profile = taxWorkspace?.profile;
+              if (profile) {
+                const addrLines = resolveReceiptAddressLines({
+                  useRegisteredAddress: state.useRegisteredAddress,
+                  storeAddress: state.customAddress,
+                  registeredAddress: profile.registeredAddress || state.address,
+                  countryCode: profile.countryCode,
+                });
+                const taxIds = formatTaxIdEntriesForReceipt(profile).map(
+                  (e) => `${e.label} ${e.value}`,
+                );
+                const parts = [...addrLines, ...taxIds];
+                if (parts.length > 0) return parts.join(" · ");
+              }
+              return (
+                [state.address, state.tin ? `TIN ${state.tin}` : null]
+                  .filter(Boolean)
+                  .join(" · ") || "Issued customer invoices & payment tracking"
+              );
+            })()}
           </p>
         </div>
       </GroupCard>

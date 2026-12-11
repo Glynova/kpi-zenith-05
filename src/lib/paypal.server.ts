@@ -75,12 +75,39 @@ export type PayPalOrderResult = {
   approvalUrl: string;
 };
 
+function assertHttpUrl(raw: string, label: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error(`Invalid PayPal ${label} URL.`);
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`Invalid PayPal ${label} protocol.`);
+  }
+  return parsed.toString();
+}
+
+function assertOrderId(orderId: string): string {
+  const trimmed = orderId.trim();
+  if (!/^[A-Za-z0-9_-]{4,64}$/.test(trimmed)) {
+    throw new Error("Invalid PayPal order reference.");
+  }
+  return trimmed;
+}
+
 export async function createPayPalOrder(input: {
   amountUsd: number;
   returnUrl: string;
   cancelUrl: string;
   planName: string;
 }): Promise<PayPalOrderResult> {
+  if (!Number.isFinite(input.amountUsd) || input.amountUsd <= 0) {
+    throw new Error("Invalid PayPal order amount.");
+  }
+  const safeReturnUrl = assertHttpUrl(input.returnUrl, "return");
+  const safeCancelUrl = assertHttpUrl(input.cancelUrl, "cancel");
+
   const ctx = await getRequestContext();
   const res = await fetch(`${ctx.url}/v2/checkout/orders`, {
     method: "POST",
@@ -97,8 +124,8 @@ export async function createPayPalOrder(input: {
         },
       ],
       application_context: {
-        return_url: input.returnUrl,
-        cancel_url: input.cancelUrl,
+        return_url: safeReturnUrl,
+        cancel_url: safeCancelUrl,
         user_action: "PAY_NOW",
       },
     }),
@@ -125,12 +152,21 @@ export async function createPayPalOrder(input: {
   };
 }
 
-export async function capturePayPalOrder(orderId: string): Promise<{ status: string; id: string }> {
+export async function capturePayPalOrder(orderId: string): Promise<{
+  status: string;
+  id: string;
+  captureId: string;
+  capturedAmountUsd: number | null;
+}> {
+  const safeOrderId = assertOrderId(orderId);
   const ctx = await getRequestContext();
-  const res = await fetch(`${ctx.url}/v2/checkout/orders/${orderId}/capture`, {
-    method: "POST",
-    headers: ctx.headers,
-  });
+  const res = await fetch(
+    `${ctx.url}/v2/checkout/orders/${encodeURIComponent(safeOrderId)}/capture`,
+    {
+      method: "POST",
+      headers: ctx.headers,
+    },
+  );
 
   if (!res.ok) {
     const text = await res.text();
@@ -140,10 +176,26 @@ export async function capturePayPalOrder(orderId: string): Promise<{ status: str
   const data = (await res.json()) as {
     id: string;
     status: string;
+    purchase_units?: Array<{
+      payments?: {
+        captures?: Array<{
+          id?: string;
+          status?: string;
+          amount?: { value?: string; currency_code?: string };
+        }>;
+      };
+    }>;
   };
+
+  const firstCapture = data.purchase_units?.[0]?.payments?.captures?.[0];
+  const parsedAmount = firstCapture?.amount?.value ? Number(firstCapture.amount.value) : NaN;
+  const capturedAmountUsd =
+    Number.isFinite(parsedAmount) && parsedAmount > 0 ? Math.round(parsedAmount * 100) / 100 : null;
 
   return {
     status: data.status,
     id: data.id,
+    captureId: firstCapture?.id || data.id,
+    capturedAmountUsd,
   };
 }

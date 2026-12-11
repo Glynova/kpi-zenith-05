@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Receipt, RotateCcw } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Printer, Receipt, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
+import { ReceiptPaperPreview } from "@/components/receipt/receipt-paper-preview";
 import {
   ActionBar,
   BackHeader,
@@ -17,6 +19,9 @@ import {
   StatusPill,
 } from "@/components/shop-ui";
 import { useShopStore, type ShopSale } from "@/lib/shop-store";
+import { buildThermalReceiptPayloadFromSaleAndSnapshots } from "@/lib/tax/receipt-template";
+import { loadBusinessTaxWorkspace } from "@/lib/tax/service";
+import { printThermalReceipt } from "@/lib/thermal-printer";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/sales")({
@@ -32,6 +37,13 @@ function SalesHistoryPage() {
   const [refundMethod, setRefundMethod] = useState<"Cash" | "GCash">("Cash");
   const [refundReason, setRefundReason] = useState("Customer changed mind");
   const [refunding, setRefunding] = useState(false);
+  const [printingReceipt, setPrintingReceipt] = useState(false);
+
+  const { data: taxWorkspace } = useQuery({
+    queryKey: ["tax-workspace", state.businessId],
+    enabled: !!state.businessId,
+    queryFn: () => loadBusinessTaxWorkspace(state.businessId!),
+  });
 
   if (loading) {
     return <ShopLoadingState label="Loading sales history..." />;
@@ -116,6 +128,24 @@ function SalesHistoryPage() {
   }
 
   if (selected) {
+    const receiptPayload = buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale: selected,
+      activeProfile: taxWorkspace?.profile ?? null,
+      shopFallback: {
+        shopName: state.shopName || "My Shop",
+        logoUrl: state.businessLogoUrl,
+        address: state.address,
+        useRegisteredAddress: state.useRegisteredAddress,
+        customAddress: state.customAddress,
+        tin: state.tin,
+        phone: state.userPhone,
+        email: state.userEmail,
+        footer: state.receiptFooter || state.receiptSettings.footer,
+        currencyCode: state.currencyCode || "PHP",
+        showVat: state.showVatOnReceipt,
+      },
+    });
+
     return (
       <PageStage size="balanced">
         <BackHeader
@@ -147,36 +177,63 @@ function SalesHistoryPage() {
               <p className="mt-1 text-xs text-white/75">{selected.customerName}</p>
             </div>
 
-            {selected.status !== "Refunded" && !selected.queuedOffline && (
-              <ActionBar align="start">
+            <ActionBar align="start">
+              <PrimaryButton
+                inline
+                variant="white"
+                disabled={printingReceipt}
+                onClick={async () => {
+                  setPrintingReceipt(true);
+                  try {
+                    const res = await printThermalReceipt(receiptPayload, state.receiptSettings);
+                    toast.success(
+                      res.mode === "system"
+                        ? "Receipt opened for printing"
+                        : `Printed on ${res.printerLabel ?? "thermal printer"}`,
+                    );
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Could not print receipt.");
+                  } finally {
+                    setPrintingReceipt(false);
+                  }
+                }}
+              >
+                <Printer className="size-4" />
+                {printingReceipt ? "Printing..." : "Print receipt"}
+              </PrimaryButton>
+              {selected.status !== "Refunded" && !selected.queuedOffline && (
                 <PrimaryButton inline variant="white" onClick={() => setRefundMode(true)}>
                   <RotateCcw className="size-4 text-destructive" />
                   Refund this sale
                 </PrimaryButton>
-              </ActionBar>
-            )}
+              )}
+            </ActionBar>
           </div>
 
-          <GroupCard>
-            {selected.items.length === 0 ? (
-              <div className="p-6 text-center text-sm text-muted-foreground">
-                No line items recorded on this receipt.
-              </div>
-            ) : (
-              selected.items.map((line, i) => (
-                <ListRow
-                  key={i}
-                  title={line.name}
-                  subtitle={`${line.qty} × ${formatPhp(line.price)}`}
-                  trailing={
-                    <span className="font-display text-sm font-bold tabular-nums">
-                      {formatPhp(line.qty * line.price)}
-                    </span>
-                  }
-                />
-              ))
-            )}
-          </GroupCard>
+          <div className="space-y-4">
+            <GroupCard>
+              {selected.items.length === 0 ? (
+                <div className="p-6 text-center text-sm text-muted-foreground">
+                  No line items recorded on this receipt.
+                </div>
+              ) : (
+                selected.items.map((line, i) => (
+                  <ListRow
+                    key={i}
+                    title={line.name}
+                    subtitle={`${line.qty} × ${formatPhp(line.price)}`}
+                    trailing={
+                      <span className="font-display text-sm font-bold tabular-nums">
+                        {formatPhp(line.qty * line.price)}
+                      </span>
+                    }
+                  />
+                ))
+              )}
+            </GroupCard>
+
+            <ReceiptPaperPreview payload={receiptPayload} compact />
+          </div>
         </div>
       </PageStage>
     );

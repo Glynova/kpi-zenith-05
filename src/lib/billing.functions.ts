@@ -48,6 +48,56 @@ export const ensurePublicAllAccessPlans = createServerFn({ method: "POST" }).han
   }
 });
 
+/**
+ * Ensures a newly created business has an initial 14-day All-Access trial row
+ * if the database trigger did not already create one. Never overwrites existing rows.
+ */
+export const ensureBusinessTrialSubscription = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => businessInput.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId, data.businessId);
+    const { readServerEnv } = await import("@/lib/env");
+    if (!readServerEnv("SUPABASE_URL") || !readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+      return { ensured: false };
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { resolveOrSeedAllAccessPlan } = await import("@/lib/billing.server");
+    const { ALL_ACCESS_TRIAL_DAYS } = await import("@/lib/billing");
+    const admin = supabaseAdmin as any;
+
+    const { data: existing } = await admin
+      .from("subscriptions")
+      .select("id")
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (existing?.id) return { ensured: true, created: false };
+
+    const trialPlan = await resolveOrSeedAllAccessPlan(admin, "all_access_1m");
+    if (!trialPlan?.id) return { ensured: false };
+
+    const now = new Date();
+    const trialEnds = new Date(
+      now.getTime() +
+        (Number(trialPlan.trial_days) > 0 ? Number(trialPlan.trial_days) : ALL_ACCESS_TRIAL_DAYS) *
+          86_400_000,
+    );
+
+    const { error } = await admin.from("subscriptions").upsert(
+      {
+        business_id: data.businessId,
+        plan_id: trialPlan.id,
+        status: "trialing",
+        trial_ends_at: trialEnds.toISOString(),
+        current_period_start: now.toISOString(),
+        current_period_end: trialEnds.toISOString(),
+      },
+      { onConflict: "business_id", ignoreDuplicates: true },
+    );
+    if (error) throw new Error(error.message);
+    return { ensured: true, created: true };
+  });
+
 async function assertAdmin(supabase: any, userId: string, businessId: string) {
   const { data, error } = await supabase
     .from("user_businesses")

@@ -24,9 +24,18 @@ import {
 import { toast } from "sonner";
 
 import { ImageUpload } from "@/components/image-upload";
+import { ReceiptPaperPreview } from "@/components/receipt/receipt-paper-preview";
 import { TaxSettingsPanel } from "@/components/tax/tax-settings-panel";
-import { loadBusinessTaxWorkspace, saveBusinessTaxProfile } from "@/lib/tax/service";
-import { getCountryPack, getTaxIdDisplayForProfile } from "@/lib/tax/packs";
+import {
+  buildSampleSaleReceiptPayload,
+  clampReceiptFooter,
+  DEFAULT_RECEIPT_FOOTER_SUGGESTION,
+  getLegalDetailsSummaryForPack,
+  getMissingRequiredLegalFieldsForPack,
+  RECEIPT_FOOTER_MAX_LENGTH,
+} from "@/lib/tax/receipt-template";
+import { ensureLegacyShopTinAndAddressMigrated, loadBusinessTaxWorkspace } from "@/lib/tax/service";
+import { getCountryPack, resolveCountryPackVariant } from "@/lib/tax/packs";
 import {
   connectBluetoothThermalPrinter,
   connectUsbThermalPrinter,
@@ -66,7 +75,15 @@ type SettingsSubView =
 function SettingsPage() {
   const navigate = useNavigate();
   const { tab } = Route.useSearch();
-  const { state, loading, saveShopSettings, syncBusinessLogo, signOut, refresh } = useShopStore();
+  const {
+    state,
+    loading,
+    saveShopSettings,
+    dismissReceiptMigrationNotice,
+    syncBusinessLogo,
+    signOut,
+    refresh,
+  } = useShopStore();
   const { theme, toggle: toggleTheme } = useTheme();
   const [sub, setSub] = useState<SettingsSubView>(tab === "tax" ? "tax" : "menu");
   const [savedBanner, setSavedBanner] = useState(false);
@@ -77,7 +94,7 @@ function SettingsPage() {
   const qc = useQueryClient();
   const { data: taxWorkspace } = useQuery({
     queryKey: ["tax-workspace", state.businessId],
-    enabled: !!state.businessId && sub === "shop",
+    enabled: !!state.businessId && (sub === "menu" || sub === "shop" || sub === "printer"),
     queryFn: () => loadBusinessTaxWorkspace(state.businessId!),
   });
 
@@ -111,25 +128,49 @@ function SettingsPage() {
   }, [state.businessId]);
 
   useEffect(() => {
-    if (taxWorkspace?.profile && sub === "shop") {
-      const p = taxWorkspace.profile;
-      const legacyTin = state.tin?.trim();
-      const legacyAddr = state.address?.trim();
-      if ((legacyTin && !p.tin) || (legacyAddr && !p.registeredAddress)) {
-        const updated = {
-          ...p,
-          tin: p.tin || legacyTin || "",
-          registeredAddress: p.registeredAddress || legacyAddr || "",
-        };
-        saveBusinessTaxProfile(updated, taxWorkspace.profile, state.userEmail)
-          .then(() => {
-            setShowMigrationBanner(true);
-            void qc.invalidateQueries({ queryKey: ["tax-workspace", state.businessId] });
-          })
-          .catch(() => {});
-      }
+    if (
+      !taxWorkspace?.profile ||
+      sub !== "shop" ||
+      state.receiptMigrationDone ||
+      !state.businessId
+    ) {
+      return;
     }
-  }, [taxWorkspace?.profile, sub, state.businessId, state.tin, state.address, state.userEmail, qc]);
+    let cancelled = false;
+    void ensureLegacyShopTinAndAddressMigrated({
+      profile: taxWorkspace.profile,
+      legacyTin: state.tin,
+      legacyAddress: state.address,
+      actorEmail: state.userEmail,
+    })
+      .then(async (res) => {
+        if (cancelled) return;
+        if (res.migrated) {
+          setShowMigrationBanner(true);
+          await saveShopSettings({
+            receiptMigrationDone: true,
+            receiptMigrationNoticePending: true,
+          });
+          void qc.invalidateQueries({ queryKey: ["tax-workspace", state.businessId] });
+        } else {
+          await saveShopSettings({ receiptMigrationDone: true });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    taxWorkspace?.profile,
+    sub,
+    state.receiptMigrationDone,
+    state.businessId,
+    state.tin,
+    state.address,
+    state.userEmail,
+    saveShopSettings,
+    qc,
+  ]);
 
   if (loading) {
     return (
@@ -142,8 +183,10 @@ function SettingsPage() {
 
   const effectiveShopName = shopNameDraft ?? state.shopName;
   const effectiveUseRegAddr = useRegAddr ?? state.useRegisteredAddress;
-  const effectiveStoreAddress = storeAddress ?? state.customAddress ?? state.address;
-  const effectiveFooter = footerDraft ?? state.receiptFooter ?? "Thank you, please order again!";
+  const effectiveStoreAddress = storeAddress ?? state.customAddress ?? "";
+  const effectiveFooter = clampReceiptFooter(
+    footerDraft ?? (state.receiptFooter || DEFAULT_RECEIPT_FOOTER_SUGGESTION),
+  );
   const effectiveLogoUrl = logoUrlDraft === undefined ? state.businessLogoUrl : logoUrlDraft;
   const canManageBrand = state.businessRole === "owner" || state.businessRole === "admin";
   const effectiveUserName = userName ?? state.userName;
@@ -179,53 +222,73 @@ function SettingsPage() {
   if (sub === "shop") {
     const profile = taxWorkspace?.profile;
     const pack = getCountryPack(profile?.countryCode ?? "PH");
-    const missingLegalField = profile
-      ? pack.countryCode === "PH" && profile.taxStatus === "vat_registered" && !profile.tin?.trim()
-        ? "TIN"
-        : pack.countryCode === "SG" && !profile.sg?.uen?.trim()
-          ? "UEN"
-          : pack.countryCode === "US" && !profile.us?.ein?.trim()
-            ? "EIN"
-            : null
+    const missingInfo = profile ? getMissingRequiredLegalFieldsForPack(profile) : null;
+    const legalSummary = profile ? getLegalDetailsSummaryForPack(profile) : null;
+    const livePreview = profile
+      ? buildSampleSaleReceiptPayload({
+          profile,
+          regimes: taxWorkspace?.regimes,
+          rules: taxWorkspace?.rules,
+          withholdingCategories: taxWorkspace?.withholdingCategories,
+          businessTaxCodes: taxWorkspace?.businessTaxCodes,
+          overrides: taxWorkspace?.overrides,
+          displayName: effectiveShopName || "My Shop",
+          logoUrl: effectiveLogoUrl,
+          useRegisteredAddress: effectiveUseRegAddr,
+          storeAddress: effectiveStoreAddress,
+          footerMessage: effectiveFooter,
+          currencyCode: state.currencyCode || pack.currencyCode,
+        })
       : null;
+
+    const showNoticeBanner = state.receiptMigrationNoticePending || showMigrationBanner;
 
     return (
       <PageStage size="wide">
-        <BackHeader title="Shop and receipt" onBack={() => setSub("menu")} />
+        <BackHeader
+          title="Shop and receipt"
+          subtitle="Logo, display name, store address choice & live receipt preview."
+          onBack={() => setSub("menu")}
+        />
 
-        {showMigrationBanner && (
-          <div className="mb-6 flex items-center justify-between rounded-2xl border border-gold/40 bg-gold/10 p-4 text-sm text-foreground">
+        {savedBanner && <ShopBannerToast text="Saved!" />}
+
+        {showNoticeBanner && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-sm text-foreground">
             <div className="flex items-center gap-3">
-              <AlertTriangle className="size-5 text-gold shrink-0" />
+              <AlertTriangle className="size-5 shrink-0 text-amber-600 dark:text-amber-400" />
               <p>We moved your TIN and address to Tax settings. Please check them.</p>
             </div>
             <button
               type="button"
-              onClick={() => setShowMigrationBanner(false)}
-              className="text-xs font-semibold underline text-foreground/75 hover:text-foreground"
+              onClick={() => {
+                setShowMigrationBanner(false);
+                void dismissReceiptMigrationNotice();
+              }}
+              className="text-xs font-semibold underline text-foreground/80 hover:text-foreground"
             >
               Dismiss
             </button>
           </div>
         )}
 
-        {missingLegalField && (
-          <div className="mb-6 flex items-center justify-between rounded-2xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-foreground">
+        {missingInfo?.bannerMessage && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-foreground">
             <div className="flex items-center gap-3">
-              <AlertTriangle className="size-5 text-destructive shrink-0" />
-              <p>Add your {missingLegalField} in Tax settings before you can post invoices.</p>
+              <AlertTriangle className="size-5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <p>{missingInfo.bannerMessage}</p>
             </div>
             <button
               type="button"
               onClick={() => setSub("tax")}
-              className="inline-flex items-center gap-1 text-xs font-bold underline text-primary"
+              className="inline-flex items-center gap-1.5 text-xs font-bold underline text-primary"
             >
               Edit in Tax settings <ExternalLink className="size-3.5" />
             </button>
           </div>
         )}
 
-        <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+        <div className="grid gap-6 lg:grid-cols-[1fr_360px] lg:items-start">
           <div className="space-y-6">
             <GroupCard className="space-y-4 p-5">
               <div className="space-y-3 rounded-2xl border border-border/80 bg-muted/25 p-4">
@@ -283,42 +346,52 @@ function SettingsPage() {
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-muted-foreground">
+                <label
+                  htmlFor="shop-display-name"
+                  className="text-xs font-semibold text-muted-foreground"
+                >
                   Display name on receipt
                 </label>
                 <input
+                  id="shop-display-name"
                   value={effectiveShopName}
                   onChange={(e) => setShopNameDraft(e.target.value)}
                   className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground"
                 />
-                <p className="mt-1 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-xs text-muted-foreground">
                   The name customers see. Your legal name comes from Tax settings.
                 </p>
               </div>
 
               <div className="space-y-3 rounded-2xl border border-border/80 bg-muted/25 p-4">
-                <div className="flex items-center justify-between gap-3">
+                <label className="flex cursor-pointer items-center justify-between gap-3">
                   <div>
                     <p className="text-sm font-bold text-foreground">
                       Use registered business address from Tax settings
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      Prints the legal registered address on receipts
+                      {legalSummary?.requiresRegisteredAddress
+                        ? "When off, your store address prints at the top and your registered address prints underneath."
+                        : "Turn off to print a branch or store address instead."}
                     </p>
                   </div>
                   <input
                     type="checkbox"
                     checked={effectiveUseRegAddr}
                     onChange={(e) => setUseRegAddr(e.target.checked)}
-                    className="size-5 accent-primary"
+                    className="size-5 shrink-0 accent-primary"
                   />
-                </div>
+                </label>
                 {!effectiveUseRegAddr && (
                   <div>
-                    <label className="text-xs font-semibold text-muted-foreground">
+                    <label
+                      htmlFor="shop-store-address"
+                      className="text-xs font-semibold text-muted-foreground"
+                    >
                       Store or branch address on receipt
                     </label>
                     <input
+                      id="shop-store-address"
                       value={effectiveStoreAddress}
                       onChange={(e) => setStoreAddress(e.target.value)}
                       placeholder="e.g. Branch 2, Ayala Mall"
@@ -330,47 +403,56 @@ function SettingsPage() {
 
               <div>
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-muted-foreground">
+                  <label
+                    htmlFor="shop-receipt-footer"
+                    className="text-xs font-semibold text-muted-foreground"
+                  >
                     Message at bottom of receipt
                   </label>
                   <span
                     className={cn(
-                      "text-[11px]",
-                      effectiveFooter.length > 150
-                        ? "text-destructive font-bold"
+                      "text-xs tabular-nums",
+                      effectiveFooter.length >= RECEIPT_FOOTER_MAX_LENGTH
+                        ? "font-bold text-amber-600 dark:text-amber-400"
                         : "text-muted-foreground",
                     )}
                   >
-                    {effectiveFooter.length}/150
+                    {effectiveFooter.length}/{RECEIPT_FOOTER_MAX_LENGTH}
                   </span>
                 </div>
                 <textarea
+                  id="shop-receipt-footer"
                   rows={2}
-                  maxLength={150}
+                  maxLength={RECEIPT_FOOTER_MAX_LENGTH}
                   value={effectiveFooter}
-                  onChange={(e) => setFooterDraft(e.target.value)}
-                  placeholder="Thank you, please order again!"
+                  onChange={(e) => setFooterDraft(clampReceiptFooter(e.target.value))}
+                  placeholder={DEFAULT_RECEIPT_FOOTER_SUGGESTION}
                   className="mt-1 w-full rounded-2xl border border-border bg-input-bg p-3.5 text-sm text-foreground"
                 />
                 <div className="mt-1.5 flex items-center justify-between">
-                  <p className="text-[11px] text-muted-foreground">Max 150 characters</p>
-                  <button
-                    type="button"
-                    onClick={() => setFooterDraft("Thank you, please order again!")}
-                    className="text-[11px] font-semibold text-primary hover:underline"
-                  >
-                    Use default suggestion
-                  </button>
+                  <p className="text-xs text-muted-foreground">
+                    Max {RECEIPT_FOOTER_MAX_LENGTH} characters
+                  </p>
+                  {effectiveFooter !== DEFAULT_RECEIPT_FOOTER_SUGGESTION && (
+                    <button
+                      type="button"
+                      onClick={() => setFooterDraft(DEFAULT_RECEIPT_FOOTER_SUGGESTION)}
+                      className="text-xs font-semibold text-primary hover:underline"
+                    >
+                      Use default suggestion
+                    </button>
+                  )}
                 </div>
               </div>
             </GroupCard>
 
             <GroupCard className="space-y-3 p-5">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-sm font-bold text-foreground">Legal details on your receipt</p>
                   <p className="text-xs text-muted-foreground">
-                    Managed in Tax & compliance settings
+                    {legalSummary ? `${legalSummary.countryName} · ` : ""}Single source of truth in
+                    Tax &amp; compliance settings
                   </p>
                 </div>
                 <button
@@ -378,143 +460,103 @@ function SettingsPage() {
                   onClick={() => setSub("tax")}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
                 >
-                  Edit in Tax settings <ExternalLink className="size-3.5" />
+                  Edit in Tax &amp; compliance settings <ExternalLink className="size-3.5" />
                 </button>
               </div>
-              <div className="grid gap-2 rounded-2xl border border-border/80 bg-muted/25 p-4 text-xs">
-                <div>
-                  <span className="text-muted-foreground">Legal entity name:</span>{" "}
-                  <strong className="text-foreground">
-                    {profile?.legalEntityName || effectiveShopName || "—"}
+              <div className="grid gap-2.5 rounded-2xl border border-border/80 bg-muted/25 p-4 text-xs">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <span className="text-muted-foreground">Legal entity name</span>
+                  <strong className="text-right text-foreground">
+                    {legalSummary?.legalEntityName || effectiveShopName || "—"}
                   </strong>
                 </div>
-                <div>
-                  <span className="text-muted-foreground">Registered address:</span>{" "}
-                  <span className="text-foreground">{profile?.registeredAddress || "—"}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">
-                    {profile ? getTaxIdDisplayForProfile(profile).label : "Tax ID"}:
-                  </span>{" "}
-                  <span className="font-mono font-semibold text-foreground">
-                    {profile ? getTaxIdDisplayForProfile(profile).value || "—" : "—"}
+                <div className="flex flex-wrap justify-between gap-2">
+                  <span className="text-muted-foreground">Registered address</span>
+                  <span className="text-right text-foreground">
+                    {legalSummary?.registeredAddress || "—"}
                   </span>
                 </div>
+                <div className="flex flex-wrap justify-between gap-2">
+                  <span className="text-muted-foreground">Printed invoice title</span>
+                  <span className="font-semibold text-foreground">
+                    {legalSummary?.invoiceTitle || "Invoice"}
+                  </span>
+                </div>
+                {legalSummary && legalSummary.taxIds.length > 0 ? (
+                  legalSummary.taxIds.map((entry) => (
+                    <div key={entry.label} className="flex flex-wrap justify-between gap-2">
+                      <span className="text-muted-foreground">{entry.label}</span>
+                      <span className="font-mono font-semibold text-foreground">{entry.value}</span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <span className="text-muted-foreground">{pack.taxIdLabel}</span>
+                    <span className="font-mono text-muted-foreground">Not set</span>
+                  </div>
+                )}
               </div>
             </GroupCard>
+
+            <ActionBar align="start">
+              <PrimaryButton
+                inline
+                disabled={busy || syncingLogo}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await saveShopSettings({
+                      shopName: effectiveShopName.trim() || state.shopName,
+                      useRegisteredAddress: effectiveUseRegAddr,
+                      customAddress: effectiveStoreAddress.trim(),
+                      receiptFooter: clampReceiptFooter(effectiveFooter),
+                      ...(logoUrlDraft !== undefined ? { businessLogoUrl: logoUrlDraft } : {}),
+                    });
+                    setShopNameDraft(null);
+                    setUseRegAddr(null);
+                    setStoreAddress(null);
+                    setFooterDraft(null);
+                    setLogoUrlDraft(undefined);
+                    setSavedBanner(true);
+                    toast.success("Saved!");
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Could not save settings.");
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Save changes
+              </PrimaryButton>
+            </ActionBar>
           </div>
 
-          <div>
-            <div className="sticky top-24 rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
-              <div>
-                <p className="font-display text-sm font-bold text-foreground">Receipt preview</p>
-                <p className="text-xs text-muted-foreground">Updates live as you edit</p>
-              </div>
-
-              <div className="mx-auto max-w-[280px] rounded-xl border border-border bg-white p-4 font-mono text-[11px] text-slate-800 shadow-inner space-y-3">
-                <div className="text-center space-y-1">
-                  {effectiveLogoUrl && (
-                    <img
-                      src={effectiveLogoUrl}
-                      alt="Logo"
-                      className="mx-auto h-8 w-auto object-contain"
-                    />
-                  )}
-                  <p className="font-bold text-xs">{effectiveShopName || "My Shop"}</p>
-                  {profile?.legalEntityName &&
-                    profile.legalEntityName.trim().toLowerCase() !==
-                      effectiveShopName.trim().toLowerCase() && (
-                      <p className="text-[10px] text-slate-500">Legal: {profile.legalEntityName}</p>
-                    )}
-                  <p className="text-[10px] text-slate-600">
-                    {effectiveUseRegAddr
-                      ? profile?.registeredAddress || "123 Main Street"
-                      : effectiveStoreAddress}
+          <div className="lg:sticky lg:top-24">
+            <div className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="font-display text-sm font-bold text-foreground">Receipt preview</p>
+                  <p className="text-xs text-muted-foreground">
+                    Live sample sale ({pack.countryName})
                   </p>
-                  {profile && (
-                    <p className="text-[10px] text-slate-600">
-                      {getTaxIdDisplayForProfile(profile).label}:{" "}
-                      {getTaxIdDisplayForProfile(profile).value || "—"}
-                    </p>
-                  )}
                 </div>
-
-                <div className="border-t border-dashed border-slate-300 pt-2 space-y-1">
-                  <div className="flex justify-between text-[10px] text-slate-500">
-                    <span>{new Date().toLocaleDateString()}</span>
-                    <span>#SI-0001</span>
-                  </div>
-                  <div className="space-y-1 pt-1">
-                    <div className="flex justify-between">
-                      <span>Sample Item</span>
-                      <span>₱100.00</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Paper Roll (x2)</span>
-                      <span>₱50.00</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="border-t border-dashed border-slate-300 pt-2 space-y-1">
-                  <div className="flex justify-between font-bold">
-                    <span>TOTAL</span>
-                    <span>₱150.00</span>
-                  </div>
-                  {profile?.countryCode === "PH" && profile.taxStatus === "vat_registered" && (
-                    <div className="text-[10px] text-slate-500 space-y-0.5 pt-1 border-t border-dotted border-slate-200">
-                      <div className="flex justify-between">
-                        <span>VATable Sales</span>
-                        <span>₱133.93</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>12% VAT</span>
-                        <span>₱16.07</span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="border-t border-dashed border-slate-300 pt-2 text-center text-[10px] text-slate-600 italic">
-                  {effectiveFooter || "Thank you, please order again!"}
-                </div>
+                {profile && (
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {profile.priceIncludesTax ? "Tax-inclusive" : "Tax-exclusive"}
+                  </span>
+                )}
               </div>
+
+              {livePreview ? (
+                <ReceiptPaperPreview payload={livePreview.payload} compact />
+              ) : (
+                <div className="rounded-xl border border-border bg-muted/30 p-6 text-center text-xs text-muted-foreground">
+                  Loading country pack preview...
+                </div>
+              )}
             </div>
           </div>
         </div>
-
-        <ActionBar>
-          <PrimaryButton
-            inline
-            disabled={busy || syncingLogo}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                await saveShopSettings({
-                  shopName: effectiveShopName.trim() || state.shopName,
-                  useRegisteredAddress: effectiveUseRegAddr,
-                  customAddress: effectiveStoreAddress,
-                  receiptFooter: effectiveFooter,
-                  ...(logoUrlDraft !== undefined ? { businessLogoUrl: logoUrlDraft } : {}),
-                });
-                setShopNameDraft(null);
-                setUseRegAddr(null);
-                setStoreAddress(null);
-                setFooterDraft(null);
-                setLogoUrlDraft(undefined);
-                setSavedBanner(true);
-                toast.success("Saved!");
-                setSub("menu");
-              } catch (err) {
-                toast.error(err instanceof Error ? err.message : "Could not save settings.");
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            Save changes
-          </PrimaryButton>
-        </ActionBar>
       </PageStage>
     );
   }
@@ -681,33 +723,56 @@ function SettingsPage() {
             onClick={async () => {
               setBusy(true);
               try {
-                const res = await printThermalReceipt(
-                  {
-                    receiptNo: "#TEST-001",
-                    shopName: state.shopName || "My Shop",
-                    shopAddress: state.address || undefined,
-                    shopPhone: state.userPhone || undefined,
-                    tin: state.tin || undefined,
-                    logoUrl: state.businessLogoUrl,
-                    createdAt: new Date().toISOString(),
-                    cashierName: state.userName || "Cashier",
-                    customerName: "Walk-in",
-                    paymentMethod: "Cash",
-                    items: [
-                      { name: "Test item", qty: 1, price: 100 },
-                      { name: "Paper roll check", qty: 2, price: 25 },
-                    ],
-                    subtotal: 150,
-                    discountAmount: 0,
-                    total: 150,
-                    cashGiven: 200,
-                    changeGiven: 50,
-                    currencyCode: state.currencyCode || "PHP",
-                    showVat: state.showVatOnReceipt,
-                    footer: state.receiptFooter || state.receiptSettings.footer || "Thank you!",
-                  },
-                  state.receiptSettings,
-                );
+                const payload = taxWorkspace?.profile
+                  ? buildSampleSaleReceiptPayload({
+                      profile: taxWorkspace.profile,
+                      regimes: taxWorkspace.regimes,
+                      rules: taxWorkspace.rules,
+                      withholdingCategories: taxWorkspace.withholdingCategories,
+                      businessTaxCodes: taxWorkspace.businessTaxCodes,
+                      overrides: taxWorkspace.overrides,
+                      displayName: state.shopName || "My Shop",
+                      logoUrl: state.businessLogoUrl,
+                      useRegisteredAddress: state.useRegisteredAddress,
+                      storeAddress: state.customAddress,
+                      footerMessage:
+                        state.receiptFooter ||
+                        state.receiptSettings.footer ||
+                        DEFAULT_RECEIPT_FOOTER_SUGGESTION,
+                      currencyCode: state.currencyCode,
+                      receiptNo: "#TEST-001",
+                      itemName: "Test item",
+                      unitPrice: 150,
+                      quantity: 1,
+                    }).payload
+                  : {
+                      receiptNo: "#TEST-001",
+                      shopName: state.shopName || "My Shop",
+                      shopAddress: state.address || undefined,
+                      shopPhone: state.userPhone || undefined,
+                      tin: state.tin || undefined,
+                      logoUrl: state.businessLogoUrl,
+                      createdAt: new Date().toISOString(),
+                      cashierName: state.userName || "Cashier",
+                      customerName: "Walk-in",
+                      paymentMethod: "Cash",
+                      items: [
+                        { name: "Test item", qty: 1, price: 100 },
+                        { name: "Paper roll check", qty: 2, price: 25 },
+                      ],
+                      subtotal: 150,
+                      discountAmount: 0,
+                      total: 150,
+                      cashGiven: 200,
+                      changeGiven: 50,
+                      currencyCode: state.currencyCode || "PHP",
+                      showVat: state.showVatOnReceipt,
+                      footer:
+                        state.receiptFooter ||
+                        state.receiptSettings.footer ||
+                        DEFAULT_RECEIPT_FOOTER_SUGGESTION,
+                    };
+                const res = await printThermalReceipt(payload, state.receiptSettings);
                 toast.success(
                   res.mode === "system"
                     ? "Test receipt opened for printing"
@@ -977,7 +1042,19 @@ function SettingsPage() {
                 />
               }
               title="Shop and receipt"
-              subtitle={`${state.shopName || "My Shop"} · TIN ${state.tin || "Not set"}`}
+              subtitle={(() => {
+                const profile = taxWorkspace?.profile;
+                if (profile) {
+                  const summary = getLegalDetailsSummaryForPack(profile);
+                  const firstId = summary.taxIds[0];
+                  return `${state.shopName || "My Shop"} · ${
+                    firstId
+                      ? `${firstId.label} ${firstId.value}`
+                      : `${summary.countryName} · Not set`
+                  }`;
+                }
+                return `${state.shopName || "My Shop"} · ${state.tin ? `TIN ${state.tin}` : "Receipt branding & preview"}`;
+              })()}
               showChevron
             />
             <ListRow
@@ -987,13 +1064,32 @@ function SettingsPage() {
                   <Scale className="size-5" />
                 </IconTile>
               }
-              title="Tax & BIR compliance"
-              subtitle="Country pack, tax codes, overrides, EWT & EIS"
-              trailing={
-                <StatusPill tone={state.vatRegistered ? "green" : "slate"}>
-                  {state.vatRegistered ? "VAT" : "Non-VAT"}
-                </StatusPill>
-              }
+              title="Tax & compliance settings"
+              subtitle="Country pack, tax codes, overrides & audit trail"
+              trailing={(() => {
+                const profile = taxWorkspace?.profile;
+                if (profile) {
+                  const variant = resolveCountryPackVariant(
+                    profile.countryCode,
+                    profile.taxStatus,
+                    profile,
+                  );
+                  const registered =
+                    profile.taxStatus === "vat_registered" ||
+                    profile.taxStatus === "gst_registered" ||
+                    profile.taxStatus === "sales_tax_registered";
+                  return (
+                    <StatusPill tone={registered ? "green" : "slate"}>
+                      {profile.countryCode} · {variant.statusLabel}
+                    </StatusPill>
+                  );
+                }
+                return (
+                  <StatusPill tone={state.vatRegistered ? "green" : "slate"}>
+                    {state.vatRegistered ? "VAT" : "Non-VAT"}
+                  </StatusPill>
+                );
+              })()}
               showChevron
             />
             <ListRow

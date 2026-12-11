@@ -1,0 +1,781 @@
+import { getCurrencySymbol } from "../locale-catalog";
+import type {
+  ThermalReceiptPayload,
+  ThermalReceiptTaxBreakdownLine,
+  ThermalReceiptTaxIdEntry,
+} from "../thermal-printer";
+import { getTaxProviderForCountry } from "./provider";
+import {
+  buildPackTaxCodesForProfile,
+  getCountryPack,
+  resolveInvoiceTitleForPack,
+  SEEDED_REGIMES,
+  SEEDED_RULES,
+  SEEDED_WITHHOLDING_CATEGORIES,
+} from "./packs";
+import type {
+  BusinessTaxCode,
+  BusinessTaxProfile,
+  CountryCode,
+  CountryPackConfig,
+  DocumentTaxSnapshot,
+  TaxCalculationContext,
+  TaxCalculationLineInput,
+  TaxCalculationResult,
+  TaxOverride,
+  TaxRegime,
+  TaxRule,
+  WithholdingCategory,
+} from "./types";
+
+export const RECEIPT_FOOTER_MAX_LENGTH = 150;
+export const DEFAULT_RECEIPT_FOOTER_SUGGESTION = "Thank you, please order again!";
+export const SAMPLE_SALE_DEFAULT_UNIT_PRICE = 1120;
+export const SAMPLE_SALE_DEFAULT_QTY = 1;
+export const SAMPLE_SALE_ITEM_NAME = "Sample Item";
+export const SAMPLE_SALE_CUSTOMER_NAME = "Sample Customer";
+
+export type ReceiptPresentationSnapshot = {
+  countryCode: CountryCode;
+  currencyCode: string;
+  invoiceTitle: string;
+  logoUrl: string | null;
+  displayName: string;
+  legalEntityName: string;
+  useRegisteredAddress: boolean;
+  storeAddress: string;
+  registeredAddress: string;
+  addressLines: string[];
+  taxIdLines: ThermalReceiptTaxIdEntry[];
+  taxBreakdown: ThermalReceiptTaxBreakdownLine[];
+  footerMessage: string;
+  showVat: boolean;
+};
+
+export function clampReceiptFooter(footer?: string | null): string {
+  return (footer ?? "").slice(0, RECEIPT_FOOTER_MAX_LENGTH);
+}
+
+/**
+ * Resolves the required legal fields missing for the selected country pack & tax status.
+ * Used for warning banners in Shop & receipt while keeping POS checkout unblocked.
+ */
+export function getMissingRequiredLegalFieldsForPack(profile: BusinessTaxProfile): {
+  missingFields: string[];
+  primaryMissingField: string | null;
+  bannerMessage: string | null;
+} {
+  const pack = getCountryPack(profile.countryCode);
+  const missing: string[] = [];
+
+  if (pack.countryCode === "PH") {
+    if (!profile.tin?.trim()) {
+      missing.push("TIN");
+    }
+  } else if (pack.countryCode === "SG") {
+    if (!profile.sg?.uen?.trim()) {
+      missing.push("UEN");
+    }
+    if (profile.taxStatus === "gst_registered" && !profile.sg?.gstRegistrationNumber?.trim()) {
+      missing.push("GST number");
+    }
+  } else if (pack.countryCode === "US") {
+    if (profile.taxStatus === "sales_tax_registered" && !profile.us?.ein?.trim()) {
+      missing.push("EIN");
+    }
+  } else {
+    if (profile.taxStatus === "vat_registered" && !profile.other?.vatGstNumber?.trim()) {
+      missing.push("VAT/GST number");
+    }
+  }
+
+  if (pack.invoiceRequirements.requiresRegisteredAddress && !profile.registeredAddress?.trim()) {
+    missing.push("registered address");
+  }
+
+  if (missing.length === 0) {
+    return { missingFields: [], primaryMissingField: null, bannerMessage: null };
+  }
+
+  const primary = missing[0];
+  const joined =
+    missing.length === 1
+      ? missing[0]
+      : `${missing.slice(0, -1).join(", ")} and ${missing[missing.length - 1]}`;
+
+  return {
+    missingFields: missing,
+    primaryMissingField: primary,
+    bannerMessage: `Add your ${joined} in Tax settings before you can post invoices.`,
+  };
+}
+
+/**
+ * Returns formatted tax ID entries appropriate for the active country pack and status.
+ */
+export function formatTaxIdEntriesForReceipt(
+  profile: BusinessTaxProfile,
+): ThermalReceiptTaxIdEntry[] {
+  const entries: ThermalReceiptTaxIdEntry[] = [];
+
+  if (profile.countryCode === "PH") {
+    const tin = profile.tin?.trim() ?? "";
+    const branch = profile.tinBranchCode?.trim() ?? "";
+    if (tin) {
+      const tinLabel =
+        profile.taxStatus === "vat_registered"
+          ? "VAT Reg TIN"
+          : profile.taxStatus === "exempt"
+            ? "VAT-Exempt TIN"
+            : "Non-VAT TIN";
+      entries.push({
+        label: tinLabel,
+        value: branch ? `${tin}-${branch}` : tin,
+      });
+    }
+    if (profile.eisConfig?.casPermitNumber?.trim()) {
+      entries.push({
+        label: "CAS / AC No.",
+        value: profile.eisConfig.casPermitNumber.trim(),
+      });
+    }
+    return entries;
+  }
+
+  if (profile.countryCode === "SG") {
+    if (profile.sg?.uen?.trim()) {
+      entries.push({ label: "UEN", value: profile.sg.uen.trim() });
+    }
+    if (profile.taxStatus === "gst_registered" && profile.sg?.gstRegistrationNumber?.trim()) {
+      entries.push({ label: "GST Reg No.", value: profile.sg.gstRegistrationNumber.trim() });
+    }
+    return entries;
+  }
+
+  if (profile.countryCode === "US") {
+    if (profile.us?.ein?.trim()) {
+      entries.push({ label: "EIN", value: profile.us.ein.trim() });
+    }
+    if (profile.us?.homeState?.trim()) {
+      entries.push({ label: "Home state", value: profile.us.homeState.trim().toUpperCase() });
+    }
+    return entries;
+  }
+
+  if (profile.other?.vatGstNumber?.trim()) {
+    entries.push({ label: "VAT/GST No.", value: profile.other.vatGstNumber.trim() });
+  }
+  return entries;
+}
+
+export function getLegalDetailsSummaryForPack(profile: BusinessTaxProfile): {
+  countryName: string;
+  legalEntityName: string;
+  registeredAddress: string;
+  invoiceTitle: string;
+  taxIds: ThermalReceiptTaxIdEntry[];
+  requiresRegisteredAddress: boolean;
+} {
+  const pack = getCountryPack(profile.countryCode);
+  return {
+    countryName:
+      profile.countryCode === "XX" && profile.other?.jurisdictionName?.trim()
+        ? profile.other.jurisdictionName.trim()
+        : pack.countryName,
+    legalEntityName: profile.legalEntityName?.trim() ?? "",
+    registeredAddress: profile.registeredAddress?.trim() ?? "",
+    invoiceTitle: resolveInvoiceTitleForPack(profile),
+    taxIds: formatTaxIdEntriesForReceipt(profile),
+    requiresRegisteredAddress: pack.invoiceRequirements.requiresRegisteredAddress,
+  };
+}
+
+/**
+ * Resolves ordered address lines for printed/previewed receipts:
+ * - When using registered business address: registered address only.
+ * - When using a custom branch/store address: store address at top, and
+ *   registered legal address underneath when required by the active pack.
+ */
+export function resolveReceiptAddressLines(input: {
+  useRegisteredAddress: boolean;
+  storeAddress?: string | null;
+  registeredAddress?: string | null;
+  countryCode?: CountryCode;
+  pack?: CountryPackConfig;
+}): string[] {
+  const pack = input.pack ?? getCountryPack(input.countryCode ?? "PH");
+  const registered = (input.registeredAddress ?? "").trim();
+  const store = (input.storeAddress ?? "").trim();
+
+  if (input.useRegisteredAddress) {
+    return registered ? [registered] : store ? [store] : [];
+  }
+
+  const lines: string[] = [];
+  if (store) {
+    lines.push(store);
+  }
+  if (pack.invoiceRequirements.requiresRegisteredAddress && registered) {
+    if (!store) {
+      lines.push(registered);
+    } else if (store.toLowerCase() !== registered.toLowerCase()) {
+      lines.push(`Registered: ${registered}`);
+    }
+  }
+  return lines;
+}
+
+export function buildPackReceiptTaxBreakdown(
+  profile: BusinessTaxProfile,
+  calc: TaxCalculationResult,
+): ThermalReceiptTaxBreakdownLine[] {
+  if (profile.countryCode === "PH") {
+    if (profile.taxStatus === "vat_registered") {
+      const lines: ThermalReceiptTaxBreakdownLine[] = [];
+      if (
+        calc.totals.vatableSales > 0 ||
+        (calc.totals.exemptSales === 0 && calc.totals.zeroRatedSales === 0)
+      ) {
+        lines.push({ label: "VATable sales", amount: calc.totals.vatableSales });
+      }
+      if (calc.totals.exemptSales > 0) {
+        lines.push({ label: "VAT-exempt sales", amount: calc.totals.exemptSales });
+      }
+      if (calc.totals.zeroRatedSales > 0) {
+        lines.push({ label: "Zero-rated sales", amount: calc.totals.zeroRatedSales });
+      }
+      lines.push({ label: "12% VAT", amount: calc.totals.taxAmount });
+      return lines;
+    }
+    if (profile.taxStatus === "non_vat") {
+      if (profile.eightPercentIncomeTaxOption) {
+        return [{ label: "Non-VAT sales (8% tax)", amount: calc.totals.total }];
+      }
+      if (calc.totals.taxAmount > 0) {
+        return [{ label: "Percentage tax (3%)", amount: calc.totals.taxAmount }];
+      }
+      return [{ label: "Non-VAT sales", amount: calc.totals.total }];
+    }
+    return [{ label: "VAT-exempt sales", amount: calc.totals.exemptSales || calc.totals.total }];
+  }
+
+  if (profile.countryCode === "SG") {
+    if (profile.taxStatus === "gst_registered") {
+      const lines: ThermalReceiptTaxBreakdownLine[] = [];
+      if (calc.totals.vatableSales > 0) {
+        lines.push({ label: "Standard-rated supplies", amount: calc.totals.vatableSales });
+      }
+      if (calc.totals.exemptSales > 0) {
+        lines.push({ label: "Exempt supplies", amount: calc.totals.exemptSales });
+      }
+      if (calc.totals.zeroRatedSales > 0) {
+        lines.push({ label: "Zero-rated supplies", amount: calc.totals.zeroRatedSales });
+      }
+      lines.push({ label: "9% GST", amount: calc.totals.taxAmount });
+      return lines;
+    }
+    return [{ label: "GST (Not registered)", amount: 0 }];
+  }
+
+  if (profile.countryCode === "US") {
+    if (profile.taxStatus === "sales_tax_registered") {
+      const lines: ThermalReceiptTaxBreakdownLine[] = [];
+      const stateTax = calc.totals.stateTaxAmount ?? 0;
+      const localTax = calc.totals.localTaxAmount ?? 0;
+      if (stateTax > 0 || localTax > 0) {
+        if (stateTax > 0) lines.push({ label: "State sales tax", amount: stateTax });
+        if (localTax > 0) lines.push({ label: "Local sales tax", amount: localTax });
+      } else if (calc.totals.taxAmount > 0) {
+        lines.push({ label: "Sales tax", amount: calc.totals.taxAmount });
+      }
+      return lines;
+    }
+    return [];
+  }
+
+  // XX (Other country generic VAT/GST)
+  if (profile.taxStatus === "vat_registered") {
+    const rate = calc.lines[0]?.rate ?? profile.other?.rateTable?.standard ?? 10;
+    return [
+      { label: "Taxable sales", amount: calc.totals.vatableSales },
+      { label: `VAT/GST (${rate}%)`, amount: calc.totals.taxAmount },
+    ];
+  }
+  return [];
+}
+
+export function buildReceiptPresentationSnapshot(input: {
+  profile: BusinessTaxProfile;
+  displayName: string;
+  logoUrl?: string | null;
+  useRegisteredAddress: boolean;
+  storeAddress?: string | null;
+  footerMessage?: string | null;
+  currencyCode?: string;
+  calculation: TaxCalculationResult;
+  showVat?: boolean;
+}): ReceiptPresentationSnapshot {
+  const pack = getCountryPack(input.profile.countryCode);
+  const currencyCode = (input.currencyCode || pack.currencyCode || "PHP").toUpperCase();
+  const registeredAddress = input.profile.registeredAddress?.trim() ?? "";
+  const storeAddress = (input.storeAddress ?? "").trim();
+  const addressLines = resolveReceiptAddressLines({
+    useRegisteredAddress: input.useRegisteredAddress,
+    storeAddress,
+    registeredAddress,
+    pack,
+  });
+  const taxBreakdown = buildPackReceiptTaxBreakdown(input.profile, input.calculation);
+  const showVat =
+    input.showVat !== undefined
+      ? input.showVat
+      : taxBreakdown.length > 0 &&
+        !(input.profile.countryCode === "SG" && input.profile.taxStatus === "non_gst");
+
+  return {
+    countryCode: input.profile.countryCode,
+    currencyCode,
+    invoiceTitle: resolveInvoiceTitleForPack(input.profile),
+    logoUrl: input.logoUrl ?? null,
+    displayName: input.displayName.trim() || input.profile.legalEntityName.trim() || "My Shop",
+    legalEntityName: input.profile.legalEntityName.trim(),
+    useRegisteredAddress: input.useRegisteredAddress,
+    storeAddress,
+    registeredAddress,
+    addressLines,
+    taxIdLines: formatTaxIdEntriesForReceipt(input.profile),
+    taxBreakdown,
+    footerMessage: clampReceiptFooter(input.footerMessage),
+    showVat,
+  };
+}
+
+export function parseReceiptPresentationSnapshot(raw: unknown): ReceiptPresentationSnapshot | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.displayName !== "string" && typeof obj.invoiceTitle !== "string") {
+    return null;
+  }
+  const taxIdLines: ThermalReceiptTaxIdEntry[] = Array.isArray(obj.taxIdLines)
+    ? obj.taxIdLines
+        .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === "object"))
+        .map((e) => ({
+          label: String(e.label ?? "").trim(),
+          value: String(e.value ?? "").trim(),
+        }))
+        .filter((e) => e.label && e.value)
+    : [];
+  const taxBreakdown: ThermalReceiptTaxBreakdownLine[] = Array.isArray(obj.taxBreakdown)
+    ? obj.taxBreakdown
+        .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === "object"))
+        .map((e) => ({
+          label: String(e.label ?? "").trim(),
+          amount: Number(e.amount ?? 0),
+          ...(e.emphasis ? { emphasis: true } : {}),
+        }))
+        .filter((e) => e.label)
+    : [];
+
+  return {
+    countryCode: (String(obj.countryCode || "PH") as CountryCode) || "PH",
+    currencyCode: String(obj.currencyCode || "PHP").toUpperCase(),
+    invoiceTitle: String(obj.invoiceTitle || "Invoice"),
+    logoUrl: typeof obj.logoUrl === "string" && obj.logoUrl.trim() ? obj.logoUrl : null,
+    displayName: String(obj.displayName || "My Shop"),
+    legalEntityName: String(obj.legalEntityName || ""),
+    useRegisteredAddress: obj.useRegisteredAddress !== false,
+    storeAddress: String(obj.storeAddress || ""),
+    registeredAddress: String(obj.registeredAddress || ""),
+    addressLines: Array.isArray(obj.addressLines)
+      ? obj.addressLines.map((l) => String(l ?? "").trim()).filter(Boolean)
+      : [],
+    taxIdLines,
+    taxBreakdown,
+    footerMessage: clampReceiptFooter(
+      typeof obj.footerMessage === "string" ? obj.footerMessage : "",
+    ),
+    showVat: obj.showVat !== false,
+  };
+}
+
+/**
+ * Computes a live receipt preview using the exact same sample sale model as Tax settings
+ * ("Test a sample sale": 1 × 1,120) and the active country pack's calculation engine.
+ */
+export function buildSampleSaleReceiptPayload(input: {
+  profile: BusinessTaxProfile;
+  regimes?: TaxRegime[];
+  rules?: TaxRule[];
+  withholdingCategories?: WithholdingCategory[];
+  businessTaxCodes?: BusinessTaxCode[];
+  overrides?: TaxOverride[];
+  displayName: string;
+  logoUrl?: string | null;
+  useRegisteredAddress: boolean;
+  storeAddress?: string | null;
+  footerMessage?: string | null;
+  currencyCode?: string;
+  unitPrice?: number;
+  quantity?: number;
+  itemName?: string;
+  customerName?: string;
+  receiptNo?: string;
+}): {
+  payload: ThermalReceiptPayload;
+  presentation: ReceiptPresentationSnapshot;
+  calculation: TaxCalculationResult;
+} {
+  const pack = getCountryPack(input.profile.countryCode);
+  const rules = input.rules ?? SEEDED_RULES;
+  const regimes = input.regimes ?? SEEDED_REGIMES;
+  const withholdingCategories = input.withholdingCategories ?? SEEDED_WITHHOLDING_CATEGORIES;
+  const businessTaxCodes =
+    input.businessTaxCodes && input.businessTaxCodes.length > 0
+      ? input.businessTaxCodes
+      : buildPackTaxCodesForProfile(input.profile, [], rules, regimes);
+
+  const qty = Math.max(1, Number(input.quantity ?? SAMPLE_SALE_DEFAULT_QTY) || 1);
+  const unitPrice = Math.max(0, Number(input.unitPrice ?? SAMPLE_SALE_DEFAULT_UNIT_PRICE) || 0);
+  const itemName = input.itemName?.trim() || SAMPLE_SALE_ITEM_NAME;
+
+  const ctx: TaxCalculationContext = {
+    businessId: input.profile.businessId,
+    documentType: "pos_sale",
+    documentDate: new Date().toISOString().slice(0, 10),
+    scope: "sales",
+    customerName: input.customerName ?? SAMPLE_SALE_CUSTOMER_NAME,
+    shipToState: input.profile.us?.homeState ?? null,
+    profile: input.profile,
+    countryPack: pack,
+    regimes,
+    rules,
+    withholdingCategories,
+    businessTaxCodes,
+    overrides: input.overrides ?? [],
+  };
+
+  const lines: TaxCalculationLineInput[] = [
+    {
+      lineId: "sample-1",
+      description: itemName,
+      quantity: qty,
+      unitPrice,
+    },
+  ];
+
+  const provider = getTaxProviderForCountry(input.profile.countryCode);
+  const calculation = provider.calculateTax(ctx, lines);
+  const currencyCode = (input.currencyCode || pack.currencyCode || "PHP").toUpperCase();
+
+  const presentation = buildReceiptPresentationSnapshot({
+    profile: input.profile,
+    displayName: input.displayName,
+    logoUrl: input.logoUrl,
+    useRegisteredAddress: input.useRegisteredAddress,
+    storeAddress: input.storeAddress,
+    footerMessage: input.footerMessage,
+    currencyCode,
+    calculation,
+  });
+
+  const prefix = input.profile.numberSeriesConfig?.salesInvoicePrefix || pack.defaultSalesPrefix;
+  const normalizedPrefix = /[-/]$/.test(prefix) ? prefix : `${prefix}-`;
+  const receiptNo = input.receiptNo || `${normalizedPrefix}000001`;
+
+  const payload: ThermalReceiptPayload = {
+    receiptNo,
+    countryCode: presentation.countryCode,
+    invoiceTitle: presentation.invoiceTitle,
+    shopName: presentation.displayName,
+    legalEntityName: presentation.legalEntityName || undefined,
+    shopAddress: presentation.addressLines[0],
+    addressLines: presentation.addressLines,
+    tin: presentation.taxIdLines[0]?.value,
+    taxIdLines: presentation.taxIdLines,
+    taxBreakdown: presentation.taxBreakdown,
+    logoUrl: presentation.logoUrl,
+    createdAt: new Date().toISOString(),
+    timeLabel: "Sample preview",
+    cashierName: "Cashier",
+    customerName: input.customerName ?? SAMPLE_SALE_CUSTOMER_NAME,
+    paymentMethod: "Cash",
+    items: [
+      {
+        name: itemName,
+        qty,
+        price: unitPrice,
+      },
+    ],
+    subtotal: calculation.totals.gross,
+    discountAmount: calculation.totals.regularDiscount + calculation.totals.statutoryDiscount,
+    total: calculation.totals.total,
+    currencyCode,
+    showVat: presentation.showVat,
+    footer: presentation.footerMessage || undefined,
+  };
+
+  return { payload, presentation, calculation };
+}
+
+export type ReceiptSaleSource = {
+  id: string;
+  receiptNo: string;
+  createdAt: string;
+  timeLabel?: string;
+  cashierName?: string;
+  customerName?: string;
+  method: string;
+  items: Array<{ name: string; qty: number; price: number; note?: string }>;
+  subtotal: number;
+  discountLabel?: string;
+  discountAmount: number;
+  discountIdNumber?: string;
+  total: number;
+  cashGiven?: number;
+  changeGiven?: number;
+  gcashRef?: string;
+  receiptSnapshot?: ReceiptPresentationSnapshot | null;
+};
+
+export type ReceiptShopFallback = {
+  shopName: string;
+  logoUrl?: string | null;
+  address?: string;
+  useRegisteredAddress?: boolean;
+  customAddress?: string;
+  tin?: string;
+  phone?: string;
+  email?: string;
+  footer?: string;
+  currencyCode?: string;
+  showVat?: boolean;
+};
+
+/**
+ * Builds a ThermalReceiptPayload for printing, email, POS view, or historical reprints.
+ * Always prefers the frozen ReceiptPresentationSnapshot stored at posting time so later edits
+ * to Shop or Tax settings never mutate past receipts.
+ */
+export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
+  sale: ReceiptSaleSource;
+  snapshot?: {
+    receiptPresentation?: unknown;
+    invoiceTitle?: string;
+    countryCode?: CountryCode;
+    currencyCode?: string;
+    vatableSales?: number;
+    vatExemptSales?: number;
+    zeroRatedSales?: number;
+    outputVat?: number;
+    percentageTax3?: number;
+    stateTax?: number;
+    localTax?: number;
+    taxStatus?: string;
+    eightPercentIncomeTaxOption?: boolean;
+  } | null;
+  activeProfile?: BusinessTaxProfile | null;
+  shopFallback: ReceiptShopFallback;
+}): ThermalReceiptPayload {
+  const { sale, snapshot, activeProfile, shopFallback } = input;
+  const frozen =
+    sale.receiptSnapshot ?? parseReceiptPresentationSnapshot(snapshot?.receiptPresentation);
+
+  if (frozen) {
+    return {
+      receiptNo: sale.receiptNo,
+      countryCode: frozen.countryCode,
+      invoiceTitle: frozen.invoiceTitle,
+      shopName: frozen.displayName,
+      legalEntityName: frozen.legalEntityName || undefined,
+      shopAddress: frozen.addressLines[0],
+      addressLines: frozen.addressLines,
+      shopPhone: shopFallback.phone || undefined,
+      shopEmail: shopFallback.email || undefined,
+      tin: frozen.taxIdLines[0]?.value,
+      taxIdLines: frozen.taxIdLines,
+      taxBreakdown: frozen.taxBreakdown,
+      logoUrl: frozen.logoUrl,
+      createdAt: sale.createdAt,
+      timeLabel: sale.timeLabel,
+      cashierName: sale.cashierName,
+      customerName: sale.customerName,
+      paymentMethod: sale.method,
+      items: sale.items.map((item) => ({
+        name: item.name,
+        qty: item.qty,
+        price: item.price,
+        note: item.note,
+      })),
+      subtotal: sale.subtotal,
+      discountLabel: sale.discountLabel,
+      discountAmount: sale.discountAmount,
+      discountIdNumber: sale.discountIdNumber,
+      total: sale.total,
+      cashGiven: sale.cashGiven,
+      changeGiven: sale.changeGiven,
+      gcashRef: sale.gcashRef,
+      currencyCode: frozen.currencyCode || shopFallback.currencyCode || "PHP",
+      showVat: frozen.showVat,
+      footer: frozen.footerMessage || undefined,
+    };
+  }
+
+  // Fallback for older sales recorded before receiptPresentation snapshotting
+  const profile = activeProfile ?? null;
+  const countryCode = snapshot?.countryCode ?? profile?.countryCode ?? "PH";
+  const pack = getCountryPack(countryCode);
+  const currencyCode =
+    snapshot?.currencyCode || shopFallback.currencyCode || pack.currencyCode || "PHP";
+  const useRegisteredAddress = shopFallback.useRegisteredAddress !== false;
+  const registeredAddress = profile?.registeredAddress || shopFallback.address || "";
+  const storeAddress = shopFallback.customAddress || shopFallback.address || "";
+  const addressLines = resolveReceiptAddressLines({
+    useRegisteredAddress,
+    storeAddress,
+    registeredAddress,
+    pack,
+  });
+  const taxIdLines = profile
+    ? formatTaxIdEntriesForReceipt(profile)
+    : shopFallback.tin?.trim()
+      ? [{ label: "VAT Reg TIN", value: shopFallback.tin.trim() }]
+      : [];
+  const invoiceTitle =
+    snapshot?.invoiceTitle || (profile ? resolveInvoiceTitleForPack(profile) : undefined);
+
+  let taxBreakdown: ThermalReceiptTaxBreakdownLine[] | undefined;
+  if (snapshot && snapshot.countryCode) {
+    if (snapshot.countryCode === "PH") {
+      if (snapshot.taxStatus === "vat_registered") {
+        taxBreakdown = [
+          { label: "VATable sales", amount: snapshot.vatableSales ?? 0 },
+          ...(snapshot.vatExemptSales
+            ? [{ label: "VAT-exempt sales", amount: snapshot.vatExemptSales }]
+            : []),
+          ...(snapshot.zeroRatedSales
+            ? [{ label: "Zero-rated sales", amount: snapshot.zeroRatedSales }]
+            : []),
+          { label: "12% VAT", amount: snapshot.outputVat ?? 0 },
+        ];
+      } else if (snapshot.taxStatus === "non_vat") {
+        taxBreakdown = snapshot.eightPercentIncomeTaxOption
+          ? [{ label: "Non-VAT sales (8% tax)", amount: sale.total }]
+          : snapshot.percentageTax3
+            ? [{ label: "Percentage tax (3%)", amount: snapshot.percentageTax3 }]
+            : [{ label: "Non-VAT sales", amount: sale.total }];
+      } else {
+        taxBreakdown = [
+          { label: "VAT-exempt sales", amount: snapshot.vatExemptSales ?? sale.total },
+        ];
+      }
+    } else if (snapshot.countryCode === "SG") {
+      taxBreakdown =
+        snapshot.taxStatus === "gst_registered"
+          ? [
+              { label: "Standard-rated supplies", amount: snapshot.vatableSales ?? 0 },
+              { label: "9% GST", amount: snapshot.outputVat ?? 0 },
+            ]
+          : [{ label: "GST (Not registered)", amount: 0 }];
+    } else if (snapshot.countryCode === "US") {
+      taxBreakdown = [
+        ...(snapshot.stateTax ? [{ label: "State sales tax", amount: snapshot.stateTax }] : []),
+        ...(snapshot.localTax ? [{ label: "Local sales tax", amount: snapshot.localTax }] : []),
+      ];
+    } else if (snapshot.outputVat) {
+      taxBreakdown = [
+        { label: "Taxable sales", amount: snapshot.vatableSales ?? 0 },
+        { label: "VAT/GST", amount: snapshot.outputVat },
+      ];
+    }
+  }
+
+  return {
+    receiptNo: sale.receiptNo,
+    countryCode,
+    invoiceTitle,
+    shopName: shopFallback.shopName || "My Shop",
+    legalEntityName: profile?.legalEntityName?.trim() || undefined,
+    shopAddress: addressLines[0],
+    addressLines,
+    shopPhone: shopFallback.phone || undefined,
+    shopEmail: shopFallback.email || undefined,
+    tin: taxIdLines[0]?.value || shopFallback.tin || undefined,
+    taxIdLines,
+    taxBreakdown,
+    logoUrl: shopFallback.logoUrl,
+    createdAt: sale.createdAt,
+    timeLabel: sale.timeLabel,
+    cashierName: sale.cashierName,
+    customerName: sale.customerName,
+    paymentMethod: sale.method,
+    items: sale.items.map((item) => ({
+      name: item.name,
+      qty: item.qty,
+      price: item.price,
+      note: item.note,
+    })),
+    subtotal: sale.subtotal,
+    discountLabel: sale.discountLabel,
+    discountAmount: sale.discountAmount,
+    discountIdNumber: sale.discountIdNumber,
+    total: sale.total,
+    cashGiven: sale.cashGiven,
+    changeGiven: sale.changeGiven,
+    gcashRef: sale.gcashRef,
+    currencyCode,
+    showVat: taxBreakdown !== undefined ? taxBreakdown.length > 0 : (shopFallback.showVat ?? true),
+    footer: clampReceiptFooter(shopFallback.footer) || undefined,
+  };
+}
+
+/**
+ * Safely copies legacy Shop & receipt TIN and address into empty Tax profile fields
+ * without ever overwriting existing Tax settings values.
+ */
+export function migrateLegacyShopFieldsToTaxProfile(
+  profile: BusinessTaxProfile,
+  legacy: { tin?: string | null; address?: string | null },
+): {
+  migrated: boolean;
+  copiedTin: boolean;
+  copiedAddress: boolean;
+  nextProfile: BusinessTaxProfile;
+} {
+  const legacyTin = (legacy.tin ?? "").trim();
+  const legacyAddr = (legacy.address ?? "").trim();
+
+  const shouldCopyTin = profile.countryCode === "PH" && !profile.tin?.trim() && Boolean(legacyTin);
+  const shouldCopyAddress = !profile.registeredAddress?.trim() && Boolean(legacyAddr);
+
+  if (!shouldCopyTin && !shouldCopyAddress) {
+    return {
+      migrated: false,
+      copiedTin: false,
+      copiedAddress: false,
+      nextProfile: profile,
+    };
+  }
+
+  return {
+    migrated: true,
+    copiedTin: shouldCopyTin,
+    copiedAddress: shouldCopyAddress,
+    nextProfile: {
+      ...profile,
+      ...(shouldCopyTin ? { tin: legacyTin } : {}),
+      ...(shouldCopyAddress ? { registeredAddress: legacyAddr } : {}),
+    },
+  };
+}
+
+export function formatReceiptPaperMoney(amount: number, currencyCode = "PHP"): string {
+  const code = (currencyCode || "PHP").toUpperCase();
+  const num = Number.isFinite(amount) ? amount : 0;
+  const formatted = num.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const sym = getCurrencySymbol(code);
+  if (/^[A-Z]{2,}$/.test(sym)) return `${sym} ${formatted}`;
+  return `${sym}${formatted}`;
+}

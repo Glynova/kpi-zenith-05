@@ -24,6 +24,7 @@ import { mergeTableOrderLines } from "@/lib/production-bom";
 import { fetchAddonGroups, fetchAddonLinks } from "@/lib/addons";
 import { defaultsForType, DEFAULT_SETTINGS } from "@/lib/business-config";
 import { isAllAccessSlug, type AllAccessSlug } from "@/lib/billing";
+import { ensureBusinessTrialSubscription } from "@/lib/billing.functions";
 import { movementSign } from "@/lib/inventory";
 import type { AppRole } from "@/lib/permissions";
 import {
@@ -50,11 +51,18 @@ import type { CountryCode, TaxStatus } from "@/lib/tax/types";
 import { getTaxProviderForCountry } from "@/lib/tax/provider";
 import { formatRunningInvoiceNumber, parseInvoiceNumberParts } from "@/lib/tax/reporting";
 import {
+  buildReceiptPresentationSnapshot,
+  DEFAULT_RECEIPT_FOOTER_SUGGESTION,
+  parseReceiptPresentationSnapshot,
+  type ReceiptPresentationSnapshot,
+} from "@/lib/tax/receipt-template";
+import {
   completeLocalPreviewOnboardingSetup,
   loadLocalPreviewShop,
   loadLocalTaxWorkspace,
   PREVIEW_AUTH_USER,
   updateLocalPreviewShop,
+  type LocalPreviewShop,
 } from "@/lib/tax/local-fallback";
 import {
   bumpNextSalesSequence,
@@ -205,6 +213,7 @@ export type ShopSale = {
   gcashRef?: string;
   status: "Paid" | "Pay later" | "Refunded";
   queuedOffline?: boolean;
+  receiptSnapshot?: ReceiptPresentationSnapshot | null;
 };
 
 export type { ActiveDiscount, ActiveDiscountSource };
@@ -377,6 +386,8 @@ export type ShopState = {
   customAddress: string;
   vatRegistered: boolean;
   receiptFooter: string;
+  receiptMigrationDone: boolean;
+  receiptMigrationNoticePending: boolean;
   receiptSettings: ReceiptSettings;
   showVatOnReceipt: boolean;
   autoPrintReceipt: boolean;
@@ -543,7 +554,9 @@ export const EMPTY_STATE: ShopState = {
   useRegisteredAddress: true,
   customAddress: "",
   vatRegistered: false,
-  receiptFooter: "",
+  receiptFooter: DEFAULT_RECEIPT_FOOTER_SUGGESTION,
+  receiptMigrationDone: false,
+  receiptMigrationNoticePending: false,
   receiptSettings: DEFAULT_RECEIPT_SETTINGS,
   showVatOnReceipt: true,
   autoPrintReceipt: false,
@@ -818,6 +831,7 @@ type ShopStoreCtx = {
   addSerialNumber: (productId: string, serialNumber: string) => Promise<void>;
   toggleOnlineChannel: (provider: string, handle: string, connected: boolean) => Promise<void>;
   saveShopSettings: (patch: Partial<ShopState>) => Promise<void>;
+  dismissReceiptMigrationNotice: () => Promise<void>;
   switchBusiness: (businessId: string) => void;
   syncBusinessLogo: () => Promise<string | null>;
   completeOnboardingSetup: (input: {
@@ -970,13 +984,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           signedIn: true,
           userId: PREVIEW_AUTH_USER.id,
           businessId: shop.businessId,
+          businessLogoUrl: shop.businessLogoUrl ?? null,
           businessRole: "owner",
           businesses: [
             {
               id: shop.businessId,
-              name: taxWs.profile.legalEntityName || shop.shopName,
+              name: shop.shopName || taxWs.profile.legalEntityName,
               role: "owner",
-              logoUrl: null,
+              logoUrl: shop.businessLogoUrl ?? null,
               currencyCode: code,
               currency: currencySymbol(code),
               businessType: (shop.businessType as BusinessTypeOption) || "Store or shop",
@@ -986,7 +1001,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           userName: PREVIEW_AUTH_USER.name,
           userEmail: PREVIEW_AUTH_USER.email,
           userPhone: shop.userPhone,
-          shopName: taxWs.profile.legalEntityName || shop.shopName,
+          shopName: shop.shopName || taxWs.profile.legalEntityName,
           businessType: (shop.businessType as BusinessTypeOption) || "Store or shop",
           country: countryIso,
           timezone: tz,
@@ -994,6 +1009,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           city: shop.city ?? "",
           address: taxWs.profile.registeredAddress || shop.address,
           tin: taxWs.profile.countryCode === "PH" ? taxWs.profile.tin : "",
+          useRegisteredAddress: shop.useRegisteredAddress !== false,
+          customAddress: shop.customAddress ?? "",
+          receiptFooter: shop.receiptFooter ?? DEFAULT_RECEIPT_FOOTER_SUGGESTION,
+          receiptMigrationDone: !!shop.receiptMigrationDone,
+          receiptMigrationNoticePending: !!shop.receiptMigrationNoticePending,
           vatRegistered:
             taxWs.profile.countryCode === "PH" && taxWs.profile.taxStatus === "vat_registered",
           currency: currencySymbol(code),
@@ -1037,7 +1057,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           items: shop.items,
           customers: shop.customers,
           suppliers: shop.suppliers,
-          sales: shop.sales,
+          sales: shop.sales.map((s) => ({
+            ...s,
+            receiptSnapshot: parseReceiptPresentationSnapshot(s.receiptSnapshot),
+          })),
           branches: [
             {
               id: "preview-wh-1",
@@ -1147,6 +1170,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         addonGroups,
         addonLinks,
         offlineQueue,
+        taxSnapshotsRes,
       ] = await Promise.all([
         db.from("business_compliance").select("*").eq("business_id", businessId).maybeSingle(),
         Promise.resolve(
@@ -1286,6 +1310,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         fetchAddonGroups(businessId).catch(() => []),
         fetchAddonLinks(businessId).catch(() => ({}) as Record<string, string[]>),
         listOfflineSales(businessId).catch(() => []),
+        Promise.resolve(
+          db
+            .from(TAX_TABLES.documentTaxSnapshots)
+            .select("document_id, inputs_json")
+            .eq("business_id", businessId)
+            .in("document_type", ["sale", "pos_sale"])
+            .order("computed_at", { ascending: false })
+            .limit(500),
+        ).catch(() => ({ data: [] })),
       ]);
 
       const compliance = (complianceRes.data ?? null) as Row | null;
@@ -1581,6 +1614,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       );
       const ownerName = String(profile?.full_name ?? authUser?.name ?? "Owner");
 
+      const receiptSnapshotByDocId = new Map<string, ReceiptPresentationSnapshot>();
+      for (const snap of (taxSnapshotsRes?.data ?? []) as Row[]) {
+        const docId = String(snap.document_id ?? "");
+        if (!docId || receiptSnapshotByDocId.has(docId)) continue;
+        const inputs = (snap.inputs_json ?? {}) as Record<string, unknown>;
+        const parsed = parseReceiptPresentationSnapshot(inputs.receiptPresentation);
+        if (parsed) receiptSnapshotByDocId.set(docId, parsed);
+      }
+
       const onlineSales: ShopSale[] = ((salesRes.data ?? []) as Row[]).map((s) => {
         const sid = String(s.id);
         const isRefund =
@@ -1606,6 +1648,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           total: Number(s.total ?? 0),
           status: isRefund ? "Refunded" : isPayLater ? "Pay later" : "Paid",
           queuedOffline: false,
+          receiptSnapshot: receiptSnapshotByDocId.get(sid) ?? null,
         };
       });
 
@@ -2004,9 +2047,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         address: String(compliance?.business_address ?? business?.address ?? ""),
         tin: String(compliance?.tin ?? ""),
         useRegisteredAddress: extra.use_registered_address !== false,
-        customAddress: String(extra.custom_address ?? business?.address ?? ""),
+        customAddress: String(extra.custom_address ?? ""),
         vatRegistered: !!compliance?.is_vat_registered,
         receiptFooter: String(extra.receipt_footer ?? ""),
+        receiptMigrationDone: !!extra.receipt_migration_done,
+        receiptMigrationNoticePending: !!extra.receipt_migration_notice_pending,
         receiptSettings: normalizeReceiptSettings(extra.receipt_print),
         showVatOnReceipt: extra.show_vat_on_receipt !== false,
         autoPrintReceipt: !!extra.auto_print_receipt,
@@ -2479,6 +2524,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       setLocalDiscount(null);
 
       let cleanInvoiceNo = formatRunningInvoiceNumber("SI-", state.sales.length + 1, "PH");
+      let frozenReceiptSnapshot: ReceiptPresentationSnapshot | null = null;
 
       // Post immutable tax snapshot, double-entry journal & EIS queue payload (best-effort when online)
       if (!shouldQueue) {
@@ -2509,7 +2555,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             attachedCustomer?.notes?.match(/(?:State|Ship-to|Ship to)[:\s]*([A-Z]{2})\b/i)?.[1] ??
             taxWs.profile.us?.homeState ??
             null;
-          const taxCtx = {
+          const baseTaxCtx = {
             businessId: state.businessId,
             documentType: "pos_sale" as const,
             documentId: saleId,
@@ -2545,7 +2591,22 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               unitPrice: l.price,
             };
           });
-          const calc = provider.calculateTax(taxCtx, taxLines);
+          const calc = provider.calculateTax(baseTaxCtx, taxLines);
+          frozenReceiptSnapshot = buildReceiptPresentationSnapshot({
+            profile: taxWs.profile,
+            displayName: state.shopName || taxWs.profile.legalEntityName || "My Shop",
+            logoUrl: state.businessLogoUrl,
+            useRegisteredAddress: state.useRegisteredAddress,
+            storeAddress: state.customAddress,
+            footerMessage: state.receiptFooter || state.receiptSettings.footer || "",
+            currencyCode:
+              state.currencyCode || getCountryPack(taxWs.profile.countryCode).currencyCode || "PHP",
+            calculation: calc,
+          });
+          const taxCtx = {
+            ...baseTaxCtx,
+            receiptPresentation: frozenReceiptSnapshot as unknown as Record<string, unknown>,
+          };
           await persistPostedTaxArtifacts({
             ctx: taxCtx,
             lines: taxLines,
@@ -2621,6 +2682,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         gcashRef: input.gcashRef,
         status: input.method === "Pay later" ? "Pay later" : "Paid",
         queuedOffline: shouldQueue,
+        receiptSnapshot: frozenReceiptSnapshot,
       };
 
       if (isLocalPreview) {
@@ -2633,6 +2695,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               ...completedSale,
               method: safeMethod,
               status: completedSale.status,
+              ...(frozenReceiptSnapshot
+                ? { receiptSnapshot: frozenReceiptSnapshot as unknown as Record<string, unknown> }
+                : {}),
             },
             ...curShop.sales,
           ],
@@ -3094,7 +3159,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         let duplicateSkuAdjustedCount = 0;
         const baseCount = curShop.items.length;
 
-        const appended: ShopItem[] = itemsInput.map((input, idx) => {
+        const appended: LocalPreviewShop["items"] = itemsInput.map((input, idx) => {
           const catName = input.categoryName.trim() || "General";
           const catKey = catName.toLowerCase();
           let catId = catIdByName.get(catKey);
@@ -3949,12 +4014,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (!hasConfiguredSupabaseEnv()) {
         updateLocalPreviewShop({
           shopName: merged.shopName,
-          address: merged.address,
+          businessLogoUrl: merged.businessLogoUrl,
           userPhone: merged.userPhone,
-          tin: merged.tin,
-          vatRegistered: merged.vatRegistered,
           currencyCode: merged.currencyCode,
           accountantEmail: merged.accountantEmail,
+          useRegisteredAddress: merged.useRegisteredAddress,
+          customAddress: merged.customAddress,
+          receiptFooter: merged.receiptFooter,
+          receiptMigrationDone: merged.receiptMigrationDone,
+          receiptMigrationNoticePending: merged.receiptMigrationNoticePending,
         });
         void queryClient.invalidateQueries({ queryKey: ["memberships"] });
         refresh();
@@ -3963,7 +4031,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (
         patch.shopName !== undefined ||
         patch.userPhone !== undefined ||
-        patch.address !== undefined ||
         patch.onlineStoreSlug !== undefined ||
         patch.businessLogoUrl !== undefined
       ) {
@@ -3978,7 +4045,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .update({
             name: merged.shopName,
             phone: merged.userPhone || null,
-            address: merged.address || null,
             slug: merged.onlineStoreSlug || null,
             ...(normalizedLogo !== undefined ? { logo_url: normalizedLogo } : {}),
           })
@@ -3988,22 +4054,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           rawLogoMapRef.current.set(state.businessId, normalizedLogo);
           setLocalUiOverrides((prev) => ({ ...prev, businessLogoUrl: normalizedLogo }));
         }
-      }
-      if (
-        patch.tin !== undefined ||
-        patch.vatRegistered !== undefined ||
-        patch.address !== undefined
-      ) {
-        await db.from("business_compliance").upsert(
-          {
-            business_id: state.businessId,
-            tin: merged.tin || null,
-            is_vat_registered: merged.vatRegistered,
-            vat_registration_type: merged.vatRegistered ? "vat" : "non_vat",
-            business_address: merged.address || null,
-          },
-          { onConflict: "business_id" },
-        );
       }
       const { data: currentSet } = await db
         .from("business_settings")
@@ -4015,6 +4065,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         language: merged.language,
         printer_name: merged.printerName,
         receipt_footer: merged.receiptFooter,
+        receipt_migration_done: merged.receiptMigrationDone,
+        receipt_migration_notice_pending: merged.receiptMigrationNoticePending,
         show_vat_on_receipt: merged.showVatOnReceipt,
         auto_print_receipt: merged.autoPrintReceipt,
         accountant_email: merged.accountantEmail,
@@ -4036,6 +4088,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     },
     [state, queryClient, refresh],
   );
+
+  const dismissReceiptMigrationNotice = useCallback(async () => {
+    await saveShopSettings({
+      receiptMigrationDone: true,
+      receiptMigrationNoticePending: false,
+    });
+  }, [saveShopSettings]);
 
   async function saveTablesImpl(businessId: string, tables: DiningTable[]) {
     const { data: currentSet } = await db
@@ -4168,8 +4227,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         evictTenantCaches(queryClient, result.businessId);
         broadcastBusinessSwitch(result.businessId);
         setSelectedBusinessId(result.businessId);
-        void queryClient.invalidateQueries({ queryKey: ["memberships"] });
-        void queryClient.invalidateQueries({ queryKey: ["tax-workspace"] });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["memberships"] }),
+          queryClient.invalidateQueries({ queryKey: ["tax-workspace"] }),
+          queryClient.invalidateQueries({ queryKey: ["subscription"] }),
+          queryClient.invalidateQueries({ queryKey: ["billing-plans"] }),
+        ]);
         refresh();
         return;
       }
@@ -4236,6 +4299,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           status: "active",
         });
         await callRpc("seed_business_defaults", { _business_id: createdBizId });
+        await ensureBusinessTrialSubscription({ data: { businessId: createdBizId } }).catch(
+          () => null,
+        );
         setLocalCart([]);
         setLocalDiscount(null);
         setLocalUiOverrides({});
@@ -4331,8 +4397,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         { onConflict: "business_id" },
       );
 
-      void queryClient.invalidateQueries({ queryKey: ["memberships"] });
-      void queryClient.invalidateQueries({ queryKey: ["tax-workspace"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["memberships"] }),
+        queryClient.invalidateQueries({ queryKey: ["tax-workspace"] }),
+        queryClient.invalidateQueries({ queryKey: ["subscription"] }),
+        queryClient.invalidateQueries({ queryKey: ["billing-plans"] }),
+      ]);
       refresh();
     },
     [authUser?.id, authUser?.email, state.businessId, queryClient, refresh],
@@ -4401,6 +4471,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         addSerialNumber,
         toggleOnlineChannel,
         saveShopSettings,
+        dismissReceiptMigrationNotice,
         switchBusiness,
         syncBusinessLogo,
         completeOnboardingSetup,

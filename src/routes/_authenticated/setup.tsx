@@ -147,8 +147,12 @@ export function SetupWizardPage() {
         multiShop: false,
         createNew: isNewBusiness,
       });
-      toast.success(isNewBusiness ? "New business created!" : "Your shop is set up!");
-      navigate({ to: isNewBusiness ? "/dashboard" : "/tour" });
+      toast.success(
+        isNewBusiness
+          ? "New business created! Activate your subscription or start with your 14-day trial."
+          : "Your shop is set up! Review your plan or activate All-Access.",
+      );
+      navigate({ to: "/billing", replace: true });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save shop setup.");
     } finally {

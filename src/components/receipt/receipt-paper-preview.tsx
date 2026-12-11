@@ -1,0 +1,197 @@
+import { useEffect, useState } from "react";
+
+import { useImageSrc } from "@/components/image-upload";
+import { formatReceiptPaperMoney } from "@/lib/tax/receipt-template";
+import type { ThermalReceiptPayload } from "@/lib/thermal-printer";
+import { cn } from "@/lib/utils";
+
+export function ReceiptPaperPreview({
+  payload,
+  compact = false,
+  className,
+}: {
+  payload: ThermalReceiptPayload;
+  compact?: boolean;
+  className?: string;
+}) {
+  const [logoFailed, setLogoFailed] = useState(false);
+  const currency = payload.currencyCode || "PHP";
+  const money = (amount: number) => formatReceiptPaperMoney(amount, currency);
+  const logoSrc = useImageSrc(payload.logoUrl);
+
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [logoSrc]);
+
+  const displayName = payload.shopName?.trim() || "My Shop";
+  const legalName =
+    payload.legalEntityName?.trim() &&
+    payload.legalEntityName.trim().toLowerCase() !== displayName.toLowerCase()
+      ? payload.legalEntityName.trim()
+      : null;
+
+  const addressLines =
+    Array.isArray(payload.addressLines) && payload.addressLines.length > 0
+      ? payload.addressLines.map((l) => l.trim()).filter(Boolean)
+      : payload.shopAddress?.trim()
+        ? [payload.shopAddress.trim()]
+        : [];
+
+  const taxIdLines =
+    Array.isArray(payload.taxIdLines) && payload.taxIdLines.length > 0
+      ? payload.taxIdLines
+          .filter((e) => e.value?.trim())
+          .map((e) => `${e.label}: ${e.value.trim()}`)
+      : payload.tin?.trim()
+        ? [`VAT Reg TIN: ${payload.tin.trim()}`]
+        : [];
+
+  const breakdownLines =
+    Array.isArray(payload.taxBreakdown) && payload.taxBreakdown.length > 0
+      ? payload.taxBreakdown
+      : payload.showVat
+        ? [
+            { label: "VATable sales", amount: Math.round(payload.total / 1.12) },
+            { label: "12% VAT", amount: payload.total - Math.round(payload.total / 1.12) },
+          ]
+        : [];
+
+  const dateLabel =
+    payload.timeLabel ||
+    (payload.createdAt ? new Date(payload.createdAt).toLocaleDateString() : "");
+
+  return (
+    <div
+      className={cn(
+        "mx-auto w-full rounded-xl border border-slate-200/90 bg-white font-mono text-slate-900 shadow-xs",
+        compact ? "max-w-[300px] p-4 text-[11px]" : "max-w-[340px] p-5 text-xs",
+        className,
+      )}
+    >
+      <div className="space-y-1 border-b border-dashed border-slate-300 pb-3 text-center">
+        {logoSrc && !logoFailed && (
+          <img
+            src={logoSrc}
+            alt={`${displayName} logo`}
+            referrerPolicy="no-referrer"
+            onError={() => setLogoFailed(true)}
+            className="mx-auto mb-1.5 h-10 w-auto max-w-[120px] rounded object-contain"
+          />
+        )}
+        <p className="font-sans text-sm font-extrabold tracking-tight text-slate-950">
+          {displayName}
+        </p>
+        {legalName && <p className="text-[11px] font-medium text-slate-600">{legalName}</p>}
+        {addressLines.map((line, idx) => (
+          <p key={idx} className="text-[11px] leading-snug text-slate-600">
+            {line}
+          </p>
+        ))}
+        {payload.shopPhone && <p className="text-[11px] text-slate-600">{payload.shopPhone}</p>}
+        {taxIdLines.map((line, idx) => (
+          <p key={idx} className="text-[11px] font-medium text-slate-700">
+            {line}
+          </p>
+        ))}
+        {payload.invoiceTitle?.trim() && (
+          <p className="pt-1 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-900">
+            {payload.invoiceTitle.trim()}
+          </p>
+        )}
+      </div>
+
+      <div className="space-y-1 border-b border-dashed border-slate-300 py-2.5 text-[11px] text-slate-700">
+        <div className="flex justify-between gap-2">
+          <span>Receipt</span>
+          <span className="font-bold tabular-nums text-slate-950">{payload.receiptNo}</span>
+        </div>
+        {dateLabel && (
+          <div className="flex justify-between gap-2">
+            <span>Date</span>
+            <span className="tabular-nums">{dateLabel}</span>
+          </div>
+        )}
+        {payload.cashierName && (
+          <div className="flex justify-between gap-2">
+            <span>Cashier</span>
+            <span>{payload.cashierName}</span>
+          </div>
+        )}
+        <div className="flex justify-between gap-2">
+          <span>Customer</span>
+          <span>{payload.customerName || "Walk-in"}</span>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span>Payment</span>
+          <span>{payload.paymentMethod}</span>
+        </div>
+      </div>
+
+      <div className="space-y-1.5 border-b border-dashed border-slate-300 py-2.5">
+        {payload.items.map((item, idx) => (
+          <div key={idx} className="space-y-0.5">
+            <div className="flex justify-between gap-2">
+              <span className="font-medium text-slate-900">
+                {item.qty}× {item.name}
+              </span>
+              <span className="font-bold tabular-nums text-slate-950">
+                {money(item.qty * item.price)}
+              </span>
+            </div>
+            {item.qty > 1 && (
+              <p className="text-[10px] tabular-nums text-slate-500">{money(item.price)} each</p>
+            )}
+            {item.note && <p className="text-[10px] text-slate-500">Note: {item.note}</p>}
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-1 py-2.5">
+        <div className="flex justify-between gap-2 text-slate-700">
+          <span>Subtotal</span>
+          <span className="tabular-nums">{money(payload.subtotal)}</span>
+        </div>
+        {payload.discountAmount > 0 && (
+          <div className="flex justify-between gap-2 text-emerald-700">
+            <span>{payload.discountLabel || "Discount"}</span>
+            <span className="tabular-nums">-{money(payload.discountAmount)}</span>
+          </div>
+        )}
+        {breakdownLines.map((line, idx) => (
+          <div key={idx} className="flex justify-between gap-2 text-slate-600">
+            <span>{line.label}</span>
+            <span className="tabular-nums">{money(line.amount)}</span>
+          </div>
+        ))}
+        <div className="mt-1.5 flex justify-between gap-2 border-t border-slate-300 pt-1.5 text-sm font-extrabold text-slate-950">
+          <span>TOTAL</span>
+          <span className="tabular-nums">{money(payload.total)}</span>
+        </div>
+        {payload.cashGiven !== undefined && payload.cashGiven > 0 && (
+          <div className="flex justify-between gap-2 text-slate-600">
+            <span>Cash given</span>
+            <span className="tabular-nums">{money(payload.cashGiven)}</span>
+          </div>
+        )}
+        {payload.changeGiven !== undefined && payload.changeGiven > 0 && (
+          <div className="flex justify-between gap-2 text-slate-600">
+            <span>Change</span>
+            <span className="tabular-nums">{money(payload.changeGiven)}</span>
+          </div>
+        )}
+        {payload.gcashRef && (
+          <div className="flex justify-between gap-2 text-slate-600">
+            <span>Reference</span>
+            <span className="tabular-nums">{payload.gcashRef}</span>
+          </div>
+        )}
+      </div>
+
+      {payload.footer?.trim() && (
+        <div className="border-t border-dashed border-slate-300 pt-2.5 text-center text-[11px] text-slate-600">
+          {payload.footer.trim()}
+        </div>
+      )}
+    </div>
+  );
+}

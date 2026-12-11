@@ -621,3 +621,56 @@ export const PROVIDER_APPLIES_DISCOUNTS = false;
 export const DISCOUNT_SETTLEMENT_NOTE = PROVIDER_APPLIES_DISCOUNTS
   ? "The payment provider will charge the discounted amount."
   : "PayMongo recurring plans bill at a fixed price, so recurring subscriptions record this discount as a credit while one-time PayMongo & QR Ph checkouts deduct it immediately.";
+
+export type CheckoutPaymentMethod = "paypal" | "qrph";
+
+export const DEFAULT_CHECKOUT_PAYMENT_METHOD: CheckoutPaymentMethod = "paypal";
+
+export function getCheckoutMethodHelperCopy(method: CheckoutPaymentMethod): string {
+  if (method === "qrph") {
+    return "Scan the QR Ph code with GCash, Maya, or any participating Philippine bank or e-wallet app.";
+  }
+  return "Pay securely in USD using your PayPal balance, bank account, or debit/credit card.";
+}
+
+/**
+ * Pure check on a raw subscription row (status + optional trial_ends_at)
+ * matching `resolveAccess` semantics for post-auth routing.
+ */
+export function hasEntitledSubscriptionRow(
+  sub: { status?: string | null; trial_ends_at?: string | null } | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  if (!sub || !sub.status) return false;
+  const status = sub.status as SubscriptionStatus;
+  if (!ENTITLED_STATUSES.includes(status)) return false;
+  if (status === "trialing" && sub.trial_ends_at) {
+    const endsAt = new Date(sub.trial_ends_at);
+    if (!Number.isNaN(endsAt.getTime()) && endsAt <= now) return false;
+  }
+  return true;
+}
+
+export const BILLING_ALLOWED_LOCKED_PATHS = ["/billing", "/upgrade", "/platform-billing"] as const;
+
+export function isBillingRoutePath(pathname: string): boolean {
+  const clean = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+  return BILLING_ALLOWED_LOCKED_PATHS.some(
+    (prefix) => clean === prefix || clean.startsWith(`${prefix}/`),
+  );
+}
+
+/**
+ * Lock authenticated shell workspace routes to Billing whenever an active
+ * business has no active trial or paid subscription.
+ */
+export function shouldLockWorkspaceToBilling(input: {
+  businessId: string | null | undefined;
+  loading: boolean;
+  hasActiveAccess: boolean;
+  pathname: string;
+}): boolean {
+  if (!input.businessId || input.loading) return false;
+  if (input.hasActiveAccess) return false;
+  return !isBillingRoutePath(input.pathname);
+}

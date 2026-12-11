@@ -22,6 +22,7 @@ import {
   saveLocalTaxProfile,
   updateLocalGenericTaxCodeRate,
 } from "./local-fallback";
+import { migrateLegacyShopFieldsToTaxProfile } from "./receipt-template";
 import {
   buildPackTaxCodesForProfile,
   buildPresetBusinessTaxCodes,
@@ -1297,4 +1298,21 @@ export async function bumpNextSalesSequence(
   } catch (err) {
     if (!isMissingRelation(err)) throw err;
   }
+}
+
+export async function ensureLegacyShopTinAndAddressMigrated(input: {
+  profile: BusinessTaxProfile;
+  legacyTin?: string | null;
+  legacyAddress?: string | null;
+  actorEmail?: string | null;
+}): Promise<{ migrated: boolean; profile: BusinessTaxProfile }> {
+  const result = migrateLegacyShopFieldsToTaxProfile(input.profile, {
+    tin: input.legacyTin,
+    address: input.legacyAddress,
+  });
+  if (!result.migrated) {
+    return { migrated: false, profile: input.profile };
+  }
+  await saveBusinessTaxProfile(result.nextProfile, input.profile, input.actorEmail ?? null);
+  return { migrated: true, profile: result.nextProfile };
 }

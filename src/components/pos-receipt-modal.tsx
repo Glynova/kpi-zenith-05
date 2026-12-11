@@ -111,10 +111,22 @@ export function SendReceiptModal({
           businessId,
           recipientEmail: trimmedEmail,
           receiptNo: receiptPayload.receiptNo,
+          ...(receiptPayload.countryCode ? { countryCode: receiptPayload.countryCode } : {}),
+          ...(receiptPayload.invoiceTitle ? { invoiceTitle: receiptPayload.invoiceTitle } : {}),
           shopName: receiptPayload.shopName,
+          ...(receiptPayload.legalEntityName
+            ? { legalEntityName: receiptPayload.legalEntityName }
+            : {}),
           shopAddress: receiptPayload.shopAddress,
+          ...(receiptPayload.addressLines?.length
+            ? { addressLines: receiptPayload.addressLines }
+            : {}),
           shopPhone: receiptPayload.shopPhone,
           tin: receiptPayload.tin,
+          ...(receiptPayload.taxIdLines?.length ? { taxIdLines: receiptPayload.taxIdLines } : {}),
+          ...(receiptPayload.taxBreakdown?.length
+            ? { taxBreakdown: receiptPayload.taxBreakdown }
+            : {}),
           createdAt: receiptPayload.createdAt,
           timeLabel: receiptPayload.timeLabel,
           cashierName: receiptPayload.cashierName,

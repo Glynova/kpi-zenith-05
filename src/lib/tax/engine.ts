@@ -670,6 +670,7 @@ export function buildTaxPostingArtifacts(
       resolutionReason: line.resolutionReason,
       exemptionCertificateNumber: line.exemptionCertificateNumber ?? null,
       withholdingAtcCode: line.withholdingAtcCode ?? null,
+      ...(ctx.receiptPresentation ? { receiptPresentation: ctx.receiptPresentation } : {}),
     },
     computedAt,
     manilaComputedAt,

@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { ReceiptPaperPreview } from "@/components/receipt/receipt-paper-preview";
 import {
   ActionBar,
   GroupCard,
@@ -76,7 +77,9 @@ import {
   loadBusinessTaxWorkspace,
   retryEisTransmissionRecord,
 } from "@/lib/tax/service";
+import { buildThermalReceiptPayloadFromSaleAndSnapshots } from "@/lib/tax/receipt-template";
 import { buildSlpDat, buildSlsDat } from "@/lib/tax/slsp";
+import { printThermalReceipt } from "@/lib/thermal-printer";
 import { cn } from "@/lib/utils";
 
 function downloadFile(filename: string, content: string, mime: string) {
@@ -355,6 +358,70 @@ export function BooksOfAccountsPanel() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [problems, setProblems] = useState<SalesJournalProblem[] | null>(null);
   const [selectedSnapshot, setSelectedSnapshot] = useState<FrozenSalesInvoice | null>(null);
+  const [snapshotTab, setSnapshotTab] = useState<"accounting" | "receipt">("accounting");
+  const [printingSnapshot, setPrintingSnapshot] = useState(false);
+
+  const snapshotReceiptPayload = useMemo(() => {
+    if (!selectedSnapshot) return null;
+    const matchedSale = state.sales.find(
+      (s) =>
+        s.id === selectedSnapshot.internalId ||
+        s.receiptNo === selectedSnapshot.internalId ||
+        s.receiptNo === selectedSnapshot.invoiceNo,
+    );
+    return buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale: matchedSale
+        ? {
+            ...matchedSale,
+            receiptNo: selectedSnapshot.invoiceNo,
+          }
+        : {
+            id: selectedSnapshot.internalId,
+            receiptNo: selectedSnapshot.invoiceNo,
+            createdAt: selectedSnapshot.date,
+            timeLabel: selectedSnapshot.date,
+            customerName: selectedSnapshot.customerName,
+            method: selectedSnapshot.method || "Cash",
+            items: selectedSnapshot.lines.map((l) => ({
+              name: l.description,
+              qty: l.quantity,
+              price: l.quantity > 0 ? round2(l.lineTotal / l.quantity) : l.lineTotal,
+            })),
+            subtotal: selectedSnapshot.total,
+            discountAmount: 0,
+            total: selectedSnapshot.total,
+          },
+      snapshot: {
+        receiptPresentation: selectedSnapshot.receiptPresentation,
+        invoiceTitle: selectedSnapshot.invoiceTitle,
+        countryCode: selectedSnapshot.countryCode,
+        currencyCode: selectedSnapshot.currencyCode,
+        vatableSales: selectedSnapshot.vatableSales,
+        vatExemptSales: selectedSnapshot.vatExemptSales,
+        zeroRatedSales: selectedSnapshot.zeroRatedSales,
+        outputVat: selectedSnapshot.outputVat,
+        percentageTax3: selectedSnapshot.percentageTax3,
+        stateTax: selectedSnapshot.stateTax,
+        localTax: selectedSnapshot.localTax,
+        taxStatus: selectedSnapshot.taxStatus,
+        eightPercentIncomeTaxOption: selectedSnapshot.eightPercentIncomeTaxOption,
+      },
+      activeProfile,
+      shopFallback: {
+        shopName: state.shopName || "My Shop",
+        logoUrl: state.businessLogoUrl,
+        address: state.address,
+        useRegisteredAddress: state.useRegisteredAddress,
+        customAddress: state.customAddress,
+        tin: state.tin,
+        phone: state.userPhone,
+        email: state.userEmail,
+        footer: state.receiptFooter || state.receiptSettings.footer,
+        currencyCode: state.currencyCode,
+        showVat: state.showVatOnReceipt,
+      },
+    });
+  }, [selectedSnapshot, state, activeProfile]);
 
   const variant = activeProfile
     ? resolveCountryPackVariant(activeProfile.countryCode, activeProfile.taxStatus, activeProfile)
@@ -809,126 +876,198 @@ export function BooksOfAccountsPanel() {
               </button>
             </div>
 
-            <div className="flex flex-wrap gap-2">
-              <StatusPill tone="navy">
-                Pack: {getCountryPack(selectedSnapshot.countryCode).countryName}
-              </StatusPill>
-              <StatusPill tone="blue">Status: {selectedSnapshot.status}</StatusPill>
-              <StatusPill tone="slate">
-                {selectedSnapshot.fromSnapshot ? "Frozen Snapshot" : "Derived Fallback"}
-              </StatusPill>
-            </div>
-
-            <div className="overflow-x-auto rounded-2xl border border-border">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-muted/45 text-muted-foreground">
-                  <tr>
-                    <th className="px-3 py-2 font-bold">Item</th>
-                    <th className="px-3 py-2 font-bold">Code</th>
-                    <th className="px-3 py-2 text-right font-bold">Rate</th>
-                    <th className="px-3 py-2 text-right font-bold">Net</th>
-                    <th className="px-3 py-2 text-right font-bold">Tax</th>
-                    <th className="px-3 py-2 text-right font-bold">Total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {selectedSnapshot.lines.map((line) => (
-                    <tr key={line.lineId}>
-                      <td className="px-3 py-2">
-                        {line.description} × {line.quantity}
-                      </td>
-                      <td className="px-3 py-2 font-mono">{line.taxCode}</td>
-                      <td className="px-3 py-2 text-right font-mono">{line.rate}%</td>
-                      <td className="px-3 py-2 text-right font-mono">
-                        {formatTaxCurrency(
-                          line.taxableBase + line.exemptAmount + line.zeroRatedAmount,
-                          selectedSnapshot.currencyCode,
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono">
-                        {formatTaxCurrency(line.taxAmount, selectedSnapshot.currencyCode)}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono font-bold">
-                        {formatTaxCurrency(line.lineTotal, selectedSnapshot.currencyCode)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="grid gap-2 rounded-2xl bg-muted/30 p-3.5 text-xs tabular-nums sm:grid-cols-2">
-              {selectedSnapshot.countryCode === "US" ? (
-                <>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Taxable sales</span>
-                    <span className="font-bold">
-                      {formatTaxCurrency(
-                        selectedSnapshot.vatableSales,
-                        selectedSnapshot.currencyCode,
-                      )}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Exempt / resale</span>
-                    <span className="font-bold">
-                      {formatTaxCurrency(
-                        selectedSnapshot.vatExemptSales + selectedSnapshot.zeroRatedSales,
-                        selectedSnapshot.currencyCode,
-                      )}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">State tax</span>
-                    <span className="font-bold">
-                      {formatTaxCurrency(selectedSnapshot.stateTax, selectedSnapshot.currencyCode)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Local tax</span>
-                    <span className="font-bold">
-                      {formatTaxCurrency(selectedSnapshot.localTax, selectedSnapshot.currencyCode)}
-                    </span>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Net / Taxable sales</span>
-                    <span className="font-bold">
-                      {formatTaxCurrency(
-                        selectedSnapshot.vatableSales,
-                        selectedSnapshot.currencyCode,
-                      )}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Exempt / Zero-rated</span>
-                    <span className="font-bold">
-                      {formatTaxCurrency(
-                        selectedSnapshot.vatExemptSales + selectedSnapshot.zeroRatedSales,
-                        selectedSnapshot.currencyCode,
-                      )}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Tax collected</span>
-                    <span className="font-bold">
-                      {formatTaxCurrency(
-                        selectedSnapshot.outputVat + selectedSnapshot.percentageTax3,
-                        selectedSnapshot.currencyCode,
-                      )}
-                    </span>
-                  </div>
-                </>
-              )}
-              <div className="flex justify-between font-extrabold sm:col-span-2 border-t border-border pt-2">
-                <span>Invoice Total</span>
-                <span>
-                  {formatTaxCurrency(selectedSnapshot.total, selectedSnapshot.currencyCode)}
-                </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-2">
+                <StatusPill tone="navy">
+                  Pack: {getCountryPack(selectedSnapshot.countryCode).countryName}
+                </StatusPill>
+                <StatusPill tone="blue">Status: {selectedSnapshot.status}</StatusPill>
+                <StatusPill tone="slate">
+                  {selectedSnapshot.fromSnapshot ? "Frozen Snapshot" : "Derived Fallback"}
+                </StatusPill>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSnapshotTab("accounting")}
+                  className={cn(
+                    "h-8 rounded-full px-3 text-xs font-semibold transition",
+                    snapshotTab === "accounting"
+                      ? "bg-primary text-primary-foreground"
+                      : "border border-border bg-card text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Tax lines
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSnapshotTab("receipt")}
+                  className={cn(
+                    "h-8 rounded-full px-3 text-xs font-semibold transition",
+                    snapshotTab === "receipt"
+                      ? "bg-primary text-primary-foreground"
+                      : "border border-border bg-card text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Receipt view
+                </button>
+                {snapshotReceiptPayload && (
+                  <button
+                    type="button"
+                    disabled={printingSnapshot}
+                    onClick={async () => {
+                      setPrintingSnapshot(true);
+                      try {
+                        const res = await printThermalReceipt(
+                          snapshotReceiptPayload,
+                          state.receiptSettings,
+                        );
+                        toast.success(
+                          res.mode === "system"
+                            ? "Receipt opened for printing"
+                            : `Printed on ${res.printerLabel ?? "thermal printer"}`,
+                        );
+                      } catch (err) {
+                        toast.error(
+                          err instanceof Error ? err.message : "Could not print receipt.",
+                        );
+                      } finally {
+                        setPrintingSnapshot(false);
+                      }
+                    }}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
+                  >
+                    <Printer className="size-3.5" />
+                    {printingSnapshot ? "Printing..." : "Print"}
+                  </button>
+                )}
               </div>
             </div>
+
+            {snapshotTab === "receipt" && snapshotReceiptPayload ? (
+              <div className="rounded-2xl bg-muted/30 p-4">
+                <ReceiptPaperPreview payload={snapshotReceiptPayload} compact />
+              </div>
+            ) : (
+              <>
+                <div className="overflow-x-auto rounded-2xl border border-border">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-muted/45 text-muted-foreground">
+                      <tr>
+                        <th className="px-3 py-2 font-bold">Item</th>
+                        <th className="px-3 py-2 font-bold">Code</th>
+                        <th className="px-3 py-2 text-right font-bold">Rate</th>
+                        <th className="px-3 py-2 text-right font-bold">Net</th>
+                        <th className="px-3 py-2 text-right font-bold">Tax</th>
+                        <th className="px-3 py-2 text-right font-bold">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {selectedSnapshot.lines.map((line) => (
+                        <tr key={line.lineId}>
+                          <td className="px-3 py-2">
+                            {line.description} × {line.quantity}
+                          </td>
+                          <td className="px-3 py-2 font-mono">{line.taxCode}</td>
+                          <td className="px-3 py-2 text-right font-mono">{line.rate}%</td>
+                          <td className="px-3 py-2 text-right font-mono">
+                            {formatTaxCurrency(
+                              line.taxableBase + line.exemptAmount + line.zeroRatedAmount,
+                              selectedSnapshot.currencyCode,
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono">
+                            {formatTaxCurrency(line.taxAmount, selectedSnapshot.currencyCode)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono font-bold">
+                            {formatTaxCurrency(line.lineTotal, selectedSnapshot.currencyCode)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="grid gap-2 rounded-2xl bg-muted/30 p-3.5 text-xs tabular-nums sm:grid-cols-2">
+                  {selectedSnapshot.countryCode === "US" ? (
+                    <>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Taxable sales</span>
+                        <span className="font-bold">
+                          {formatTaxCurrency(
+                            selectedSnapshot.vatableSales,
+                            selectedSnapshot.currencyCode,
+                          )}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Exempt / resale</span>
+                        <span className="font-bold">
+                          {formatTaxCurrency(
+                            selectedSnapshot.vatExemptSales + selectedSnapshot.zeroRatedSales,
+                            selectedSnapshot.currencyCode,
+                          )}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">State tax</span>
+                        <span className="font-bold">
+                          {formatTaxCurrency(
+                            selectedSnapshot.stateTax,
+                            selectedSnapshot.currencyCode,
+                          )}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Local tax</span>
+                        <span className="font-bold">
+                          {formatTaxCurrency(
+                            selectedSnapshot.localTax,
+                            selectedSnapshot.currencyCode,
+                          )}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Net / Taxable sales</span>
+                        <span className="font-bold">
+                          {formatTaxCurrency(
+                            selectedSnapshot.vatableSales,
+                            selectedSnapshot.currencyCode,
+                          )}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Exempt / Zero-rated</span>
+                        <span className="font-bold">
+                          {formatTaxCurrency(
+                            selectedSnapshot.vatExemptSales + selectedSnapshot.zeroRatedSales,
+                            selectedSnapshot.currencyCode,
+                          )}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Tax collected</span>
+                        <span className="font-bold">
+                          {formatTaxCurrency(
+                            selectedSnapshot.outputVat + selectedSnapshot.percentageTax3,
+                            selectedSnapshot.currencyCode,
+                          )}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                  <div className="flex justify-between font-extrabold sm:col-span-2 border-t border-border pt-2">
+                    <span>Invoice Total</span>
+                    <span>
+                      {formatTaxCurrency(selectedSnapshot.total, selectedSnapshot.currencyCode)}
+                    </span>
+                  </div>
+                </div>
+              </>
+            )}
 
             <p className="text-[11px] font-mono text-muted-foreground">
               Support record ID: {selectedSnapshot.internalId}

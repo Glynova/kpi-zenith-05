@@ -1,7 +1,9 @@
+import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { CheckCircle2, Loader2, QrCode } from "lucide-react";
+import { CheckCircle2, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { OfficialPaymentLogo } from "@/components/payment-logos";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -51,6 +53,7 @@ export function PlanQrPhDialog({
   onOpenChange,
   onPaid,
 }: Props) {
+  const navigate = useNavigate();
   const start = useServerFn(startPlanQrPh);
   const status = useServerFn(getPlanQrPhStatus);
   const [qr, setQr] = useState<Qr | null>(null);
@@ -139,8 +142,9 @@ export function PlanQrPhDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <QrCode className="size-5 shrink-0" /> Pay {planName} with QR Ph
+          <DialogTitle className="flex items-center gap-2.5">
+            <OfficialPaymentLogo method="qrph" size="sm" />
+            <span>Pay {planName} with QR Ph</span>
           </DialogTitle>
           <DialogDescription>
             {termLabel ? `${termLabel} term` : "All-Access"}
@@ -176,7 +180,7 @@ export function PlanQrPhDialog({
                 )}
                 {qr.minimumApplied && (
                   <p className="text-xs text-muted-foreground">
-                    Minimum PayMongo charge of ₱1.00 applies.
+                    Minimum QR Ph charge of ₱1.00 applies.
                   </p>
                 )}
               </div>
@@ -191,10 +195,22 @@ export function PlanQrPhDialog({
             </>
           )}
           {state === "paid" && (
-            <div className="flex flex-col items-center gap-2 py-6 text-center">
+            <div className="flex flex-col items-center gap-3 py-6 text-center">
               <CheckCircle2 className="size-14 text-primary" />
               <p className="text-lg font-semibold">Payment received — {planName} is active</p>
-              <Button onClick={() => onOpenChange(false)}>Done</Button>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <Button
+                  onClick={() => {
+                    onOpenChange(false);
+                    void navigate({ to: "/dashboard" });
+                  }}
+                >
+                  Go to workspace
+                </Button>
+                <Button variant="outline" onClick={() => onOpenChange(false)}>
+                  Stay on Billing
+                </Button>
+              </div>
             </div>
           )}
           {state === "expired" && (

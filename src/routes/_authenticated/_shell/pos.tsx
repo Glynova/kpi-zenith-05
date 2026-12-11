@@ -43,9 +43,9 @@ import {
   SearchField,
   ShopBannerToast,
   ShopLoadingState,
-  ShopLogoBadge,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReceiptPaperPreview } from "@/components/receipt/receipt-paper-preview";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -100,6 +100,8 @@ import {
 import { getTableProductionStatus, isTableInProduction } from "@/lib/production-bom";
 import { ManagerApprovalRequiredError } from "@/lib/sales";
 import { useShopStore, type DiningTable, type ShopItem, type ShopSale } from "@/lib/shop-store";
+import { buildThermalReceiptPayloadFromSaleAndSnapshots } from "@/lib/tax/receipt-template";
+import { loadBusinessTaxWorkspace } from "@/lib/tax/service";
 import { printThermalReceipt, type ThermalReceiptPayload } from "@/lib/thermal-printer";
 import { cn } from "@/lib/utils";
 
@@ -239,6 +241,12 @@ function SellPosPage() {
     queryKey: ["retail-modules", state.businessId],
     enabled: !!state.businessId,
     queryFn: () => fetchRetailModules(state.businessId!),
+  });
+
+  const { data: taxWorkspace } = useQuery({
+    queryKey: ["tax-workspace", state.businessId],
+    enabled: !!state.businessId,
+    queryFn: () => loadBusinessTaxWorkspace(state.businessId!),
   });
 
   useEffect(() => {
@@ -1872,37 +1880,23 @@ function SellPosPage() {
   }
 
   function buildSaleReceiptPayload(sale: ShopSale): ThermalReceiptPayload {
-    return {
-      receiptNo: sale.receiptNo,
-      shopName: state.shopName || "My Shop",
-      shopAddress: state.address || undefined,
-      shopPhone: state.userPhone || undefined,
-      shopEmail: state.userEmail || undefined,
-      tin: state.tin || undefined,
-      logoUrl: state.businessLogoUrl,
-      createdAt: sale.createdAt,
-      timeLabel: sale.timeLabel,
-      cashierName: sale.cashierName,
-      customerName: sale.customerName,
-      paymentMethod: sale.method,
-      items: sale.items.map((item) => ({
-        name: item.name,
-        qty: item.qty,
-        price: item.price,
-        note: item.note,
-      })),
-      subtotal: sale.subtotal,
-      discountLabel: sale.discountLabel,
-      discountAmount: sale.discountAmount,
-      discountIdNumber: sale.discountIdNumber,
-      total: sale.total,
-      cashGiven: sale.cashGiven,
-      changeGiven: sale.changeGiven,
-      gcashRef: sale.gcashRef,
-      currencyCode: state.currencyCode || "PHP",
-      showVat: state.showVatOnReceipt,
-      footer: state.receiptFooter || state.receiptSettings.footer || undefined,
-    };
+    return buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale,
+      activeProfile: taxWorkspace?.profile ?? null,
+      shopFallback: {
+        shopName: state.shopName || "My Shop",
+        logoUrl: state.businessLogoUrl,
+        address: state.address,
+        useRegisteredAddress: state.useRegisteredAddress,
+        customAddress: state.customAddress,
+        tin: state.tin,
+        phone: state.userPhone,
+        email: state.userEmail,
+        footer: state.receiptFooter || state.receiptSettings.footer,
+        currencyCode: state.currencyCode || "PHP",
+        showVat: state.showVatOnReceipt,
+      },
+    });
   }
 
   async function handlePrintSaleReceipt(sale: ShopSale) {
@@ -2009,10 +2003,7 @@ function SellPosPage() {
 
   /* L3 Receipt */
   if (view === "receipt" && lastSale) {
-    const vat = computeInclusiveVat(lastSale.total);
-    const vatable = lastSale.total - vat;
     const receiptPayload = buildSaleReceiptPayload(lastSale);
-    const footerDisplay = state.receiptFooter || state.receiptSettings.footer;
     return (
       <PageStage size="narrow">
         {receiptSentToast && (
@@ -2023,96 +2014,7 @@ function SellPosPage() {
 
         <BackHeader title={`Receipt ${lastSale.receiptNo}`} onBack={() => setView("complete")} />
 
-        <div className="shop-card rounded-[24px] p-6 font-mono text-xs text-foreground">
-          <div className="border-b border-dashed border-border pb-3 text-center">
-            <ShopLogoBadge
-              logoUrl={state.businessLogoUrl}
-              name={state.shopName || "My Shop"}
-              size="md"
-              className="mx-auto mb-2"
-            />
-            <p className="font-display text-base font-extrabold">{state.shopName}</p>
-            {state.address && <p className="text-muted-foreground">{state.address}</p>}
-            {state.tin && <p className="text-muted-foreground">VAT Reg TIN: {state.tin}</p>}
-          </div>
-
-          <div className="space-y-1 border-b border-dashed border-border py-3">
-            <div className="flex justify-between">
-              <span>Receipt:</span>
-              <span>{lastSale.receiptNo}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>Cashier:</span>
-              <span>{lastSale.cashierName}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>Customer:</span>
-              <span>{lastSale.customerName || "Walk-in"}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>Payment:</span>
-              <span>{lastSale.method}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>Time:</span>
-              <span>{lastSale.timeLabel}</span>
-            </div>
-          </div>
-
-          <div className="space-y-2 border-b border-dashed border-border py-3">
-            {lastSale.items.map((l, i) => (
-              <div key={i} className="flex justify-between gap-2">
-                <span>
-                  {l.qty}× {l.name}
-                </span>
-                <span className="font-bold tabular-nums">{formatPhp(l.qty * l.price)}</span>
-              </div>
-            ))}
-          </div>
-
-          <div className="space-y-1 py-3">
-            {lastSale.discountAmount > 0 && (
-              <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
-                <span>{lastSale.discountLabel}</span>
-                <span>-{formatPhp(lastSale.discountAmount)}</span>
-              </div>
-            )}
-            <div className="flex justify-between text-sm font-bold">
-              <span>TOTAL</span>
-              <span className="tabular-nums">{formatPhp(lastSale.total)}</span>
-            </div>
-            {lastSale.cashGiven !== undefined && lastSale.cashGiven > 0 && (
-              <div className="flex justify-between text-muted-foreground">
-                <span>Cash given</span>
-                <span className="tabular-nums">{formatPhp(lastSale.cashGiven)}</span>
-              </div>
-            )}
-            {lastSale.changeGiven !== undefined && lastSale.changeGiven > 0 && (
-              <div className="flex justify-between text-muted-foreground">
-                <span>Change</span>
-                <span className="tabular-nums">{formatPhp(lastSale.changeGiven)}</span>
-              </div>
-            )}
-            {state.showVatOnReceipt && (
-              <>
-                <div className="flex justify-between text-muted-foreground">
-                  <span>VATable sales</span>
-                  <span>{formatPhp(vatable)}</span>
-                </div>
-                <div className="flex justify-between text-muted-foreground">
-                  <span>12% VAT</span>
-                  <span>{formatPhp(vat)}</span>
-                </div>
-              </>
-            )}
-          </div>
-
-          {footerDisplay && (
-            <p className="border-t border-dashed border-border pt-3 text-center text-muted-foreground">
-              {footerDisplay}
-            </p>
-          )}
-        </div>
+        <ReceiptPaperPreview payload={receiptPayload} />
 
         <ActionBar>
           <PrimaryButton

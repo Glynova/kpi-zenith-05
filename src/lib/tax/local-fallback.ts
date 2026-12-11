@@ -712,11 +712,13 @@ export type LocalPreviewSale = {
   gcashRef?: string;
   status: "Paid" | "Pay later" | "Refunded";
   queuedOffline?: boolean;
+  receiptSnapshot?: Record<string, unknown> | null;
 };
 
 export type LocalPreviewShop = {
   businessId: string;
   shopName: string;
+  businessLogoUrl?: string | null;
   businessType?: string;
   countryIso?: string;
   countryCode?: CountryCode;
@@ -724,6 +726,11 @@ export type LocalPreviewShop = {
   timezone?: string;
   city?: string;
   address: string;
+  useRegisteredAddress?: boolean;
+  customAddress?: string;
+  receiptFooter?: string;
+  receiptMigrationDone?: boolean;
+  receiptMigrationNoticePending?: boolean;
   userPhone: string;
   tin: string;
   vatRegistered: boolean;
@@ -775,6 +782,12 @@ function createInitialLocalPreviewShop(): LocalPreviewShop {
     timezone: "Asia/Manila",
     city: "Makati City",
     address: "Makati City, Metro Manila",
+    useRegisteredAddress: true,
+    customAddress: "",
+    receiptFooter: "Thank you, please order again!",
+    receiptMigrationDone: false,
+    receiptMigrationNoticePending: false,
+    businessLogoUrl: null,
     userPhone: "",
     tin: "123-456-789",
     vatRegistered: true,

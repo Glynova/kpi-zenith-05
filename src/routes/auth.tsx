@@ -48,7 +48,10 @@ function AuthPage() {
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
-        options: { data: { full_name: name.trim() || undefined } },
+        options: {
+          data: { full_name: name.trim() || undefined },
+          emailRedirectTo: `${window.location.origin}/auth/callback`,
+        },
       });
       setSubmitting(false);
       if (error) {
@@ -57,7 +60,7 @@ function AuthPage() {
       }
       if (!data.session) {
         toast.success("Account created! Check your email to confirm before signing in.");
-        navigate({ to: "/check-email", search: { email: email.trim() } });
+        navigate({ to: "/check-email", search: { email: email.trim(), purpose: "signup" } });
         return;
       }
       toast.success("Account created! Let's set up your shop.");

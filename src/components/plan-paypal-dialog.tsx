@@ -1,6 +1,8 @@
+import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useState, useEffect } from "react";
-import { CheckCircle2, Loader2, CreditCard } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { CheckCircle2, Loader2 } from "lucide-react";
+import { OfficialPaymentLogo } from "@/components/payment-logos";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -26,7 +28,7 @@ type Props = {
 };
 
 /**
- * Real PayPal Checkout dialog calling PayPal REST API /v2/checkout/orders,
+ * Real PayPal Checkout dialog calling PayPal Orders v2,
  * redirecting to PayPal, and capturing the order server-side upon return.
  */
 export function PlanPayPalDialog({
@@ -40,36 +42,46 @@ export function PlanPayPalDialog({
   onOpenChange,
   onPaid,
 }: Props) {
+  const navigate = useNavigate();
   const createOrderFn = useServerFn(createPayPalOrder);
   const captureOrderFn = useServerFn(capturePayPalOrder);
 
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const capturedTokenRef = useRef<string | null>(null);
+  const onPaidRef = useRef(onPaid);
+  onPaidRef.current = onPaid;
 
-  // Check for return from PayPal on mount
   useEffect(() => {
+    if (!open) {
+      setError(null);
+      setSuccess(false);
+      return;
+    }
     const params = new URLSearchParams(window.location.search);
     const token = params.get("token");
     const successParam = params.get("paypal_success");
-    if (successParam === "true" && token && open) {
+    if (successParam === "true" && token && capturedTokenRef.current !== token) {
+      capturedTokenRef.current = token;
       async function capture() {
         setLoading(true);
+        setError(null);
         try {
           await captureOrderFn({
             data: {
               businessId,
-              orderId: token,
+              orderId: token!,
               planSlug,
               usdTotal: usdTotal || 20,
             },
           });
           setSuccess(true);
           toast.success(`${planName} activated via PayPal!`);
-          onPaid?.();
-          // Clean URL
+          onPaidRef.current?.();
           window.history.replaceState({}, "", window.location.pathname);
         } catch (e) {
+          capturedTokenRef.current = null;
           setError(e instanceof Error ? e.message : "Could not capture PayPal payment");
         } finally {
           setLoading(false);
@@ -77,7 +89,7 @@ export function PlanPayPalDialog({
       }
       void capture();
     }
-  }, [open, businessId, planSlug, planName, usdTotal, captureOrderFn, onPaid]);
+  }, [open, businessId, planSlug, planName, usdTotal, captureOrderFn]);
 
   async function handlePayPalCheckout() {
     setLoading(true);
@@ -112,12 +124,13 @@ export function PlanPayPalDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <CreditCard className="size-5 shrink-0 text-blue-600" /> Pay {planName} with PayPal
+          <DialogTitle className="flex items-center gap-2.5">
+            <OfficialPaymentLogo method="paypal" size="sm" />
+            <span>Pay {planName} with PayPal</span>
           </DialogTitle>
           <DialogDescription>
             {termLabel ? `${termLabel} term` : "All-Access"} ({formatUSD(usdTotal || 20)} USD)
-            {promoCode ? ` · Promo ${promoCode}` : ""}. Secure live checkout via PayPal REST API.
+            {promoCode ? ` · Promo ${promoCode}` : ""}. Secure live checkout via PayPal.
           </DialogDescription>
         </DialogHeader>
 
@@ -128,7 +141,7 @@ export function PlanPayPalDialog({
             <div className="w-full space-y-4">
               <div className="rounded-2xl border border-border bg-muted/30 p-4 text-center">
                 <p className="text-xs text-muted-foreground">Total due via PayPal</p>
-                <p className="mt-1 text-3xl font-extrabold text-foreground">
+                <p className="mt-1 text-3xl font-extrabold tabular-nums text-foreground">
                   {formatUSD(usdTotal || 20)}
                 </p>
                 <p className="mt-1 text-[11px] text-muted-foreground">Live Production Mode</p>
@@ -138,17 +151,18 @@ export function PlanPayPalDialog({
                 type="button"
                 disabled={loading}
                 onClick={() => void handlePayPalCheckout()}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#FFC439] py-3.5 px-4 text-sm font-bold text-[#003087] shadow-sm transition-all hover:bg-[#F4BA2F] disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#FFC439] px-4 py-3.5 text-sm font-bold text-[#003087] shadow-sm transition-all hover:bg-[#F4BA2F] disabled:opacity-50"
               >
                 {loading ? (
                   <>
                     <Loader2 className="size-5 animate-spin text-[#003087]" />
-                    Redirecting to PayPal...
+                    <span>
+                      {capturedTokenRef.current ? "Activating plan..." : "Redirecting to PayPal..."}
+                    </span>
                   </>
                 ) : (
                   <>
-                    <span className="font-extrabold italic tracking-tight">Pay</span>
-                    <span className="font-extrabold tracking-tight">Pal</span>
+                    <OfficialPaymentLogo method="paypal" size="sm" />
                     <span>Checkout</span>
                   </>
                 )}
@@ -158,7 +172,19 @@ export function PlanPayPalDialog({
             <div className="flex flex-col items-center gap-3 py-6 text-center">
               <CheckCircle2 className="size-14 text-primary" />
               <p className="text-lg font-semibold">Payment successful — {planName} is active</p>
-              <Button onClick={() => onOpenChange(false)}>Done</Button>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <Button
+                  onClick={() => {
+                    onOpenChange(false);
+                    void navigate({ to: "/dashboard" });
+                  }}
+                >
+                  Go to workspace
+                </Button>
+                <Button variant="outline" onClick={() => onOpenChange(false)}>
+                  Stay on Billing
+                </Button>
+              </div>
             </div>
           )}
         </div>

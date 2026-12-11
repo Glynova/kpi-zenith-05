@@ -40,12 +40,15 @@ function PartnerSignupPage() {
         const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
           email: email.trim(),
           password,
-          options: { data: { full_name: name.trim() } },
+          options: {
+            data: { full_name: name.trim() },
+            emailRedirectTo: `${window.location.origin}/auth/callback`,
+          },
         });
         if (signUpErr) throw signUpErr;
         if (!signUpData.session) {
           toast.success("Account created! Confirm your email, then sign in to finish applying.");
-          navigate({ to: "/check-email", search: { email: email.trim() } });
+          navigate({ to: "/check-email", search: { email: email.trim(), purpose: "signup" } });
           return;
         }
       }

@@ -4,20 +4,26 @@ import {
   ALL_ACCESS_OTHER_TERMS,
   ALL_ACCESS_TERMS,
   DEFAULT_ALL_ACCESS_SLUG,
+  DEFAULT_CHECKOUT_PAYMENT_METHOD,
   FEATURE_KEYS,
   LIMIT_KEYS,
   buildPreviewAllAccessCatalog,
   convertUsdToPhp,
   formatAllAccessDropdownLabel,
+  getCheckoutMethodHelperCopy,
+  hasEntitledSubscriptionRow,
+  isBillingRoutePath,
   resolveAccess,
   resolvePlanPhpAmount,
   resolvePlanUsdAmount,
+  shouldLockWorkspaceToBilling,
   termLabelForPlan,
   termMonthsForPlan,
   type BillingSnapshot,
   type Subscription,
   type SubscriptionStatus,
 } from "@/lib/billing";
+import { nextPeriodEnd } from "@/lib/qrph-core";
 
 const CATALOG = buildPreviewAllAccessCatalog();
 
@@ -198,5 +204,108 @@ describe("resolveAccess", () => {
     expect(a.can("purchase_orders")).toBe(true);
     expect(a.can("consolidated_reports")).toBe(true);
     expect(a.limit("max_warehouses")).toBeNull();
+  });
+});
+
+describe("checkout payment selector defaults & copy", () => {
+  it("defaults billing checkout to PayPal and updates helper description per active method", () => {
+    expect(DEFAULT_CHECKOUT_PAYMENT_METHOD).toBe("paypal");
+
+    const paypalCopy = getCheckoutMethodHelperCopy("paypal");
+    expect(paypalCopy).toContain("PayPal");
+    expect(paypalCopy).toContain("USD");
+    expect(paypalCopy).not.toMatch(/PayMongo/i);
+
+    const qrphCopy = getCheckoutMethodHelperCopy("qrph");
+    expect(qrphCopy).toContain("QR Ph");
+    expect(qrphCopy).toContain("GCash");
+    expect(qrphCopy).not.toMatch(/PayMongo/i);
+  });
+});
+
+describe("signup -> setup -> trial/payment -> workspace lock", () => {
+  it("evaluates entitled vs expired/unpaid raw subscription rows accurately", () => {
+    expect(hasEntitledSubscriptionRow(null, NOW)).toBe(false);
+    expect(hasEntitledSubscriptionRow({ status: "incomplete" }, NOW)).toBe(false);
+    expect(hasEntitledSubscriptionRow({ status: "cancelled" }, NOW)).toBe(false);
+    expect(
+      hasEntitledSubscriptionRow(
+        { status: "trialing", trial_ends_at: "2026-01-10T00:00:00Z" },
+        NOW,
+      ),
+    ).toBe(false);
+    expect(
+      hasEntitledSubscriptionRow(
+        { status: "trialing", trial_ends_at: "2026-01-22T00:00:00Z" },
+        NOW,
+      ),
+    ).toBe(true);
+    expect(hasEntitledSubscriptionRow({ status: "active" }, NOW)).toBe(true);
+  });
+
+  it("locks workspace routes to Billing until subscription is active or trialing", () => {
+    expect(isBillingRoutePath("/billing")).toBe(true);
+    expect(isBillingRoutePath("/upgrade")).toBe(true);
+    expect(isBillingRoutePath("/platform-billing")).toBe(true);
+    expect(isBillingRoutePath("/dashboard")).toBe(false);
+
+    expect(
+      shouldLockWorkspaceToBilling({
+        businessId: "biz-1",
+        loading: false,
+        hasActiveAccess: false,
+        pathname: "/dashboard",
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldLockWorkspaceToBilling({
+        businessId: "biz-1",
+        loading: false,
+        hasActiveAccess: false,
+        pathname: "/billing",
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldLockWorkspaceToBilling({
+        businessId: "biz-1",
+        loading: true,
+        hasActiveAccess: false,
+        pathname: "/dashboard",
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldLockWorkspaceToBilling({
+        businessId: "biz-1",
+        loading: false,
+        hasActiveAccess: true,
+        pathname: "/dashboard",
+      }),
+    ).toBe(false);
+  });
+
+  it("computes multi-term PayPal / QR Ph activation periods accurately across terms", () => {
+    const m1 = nextPeriodEnd(NOW, null, "p-1m", termMonthsForPlan("all_access_1m"));
+    expect(m1.end.toISOString()).toBe("2026-02-15T00:00:00.000Z");
+
+    const m3 = nextPeriodEnd(NOW, null, "p-3m", termMonthsForPlan("all_access_3m"));
+    expect(m3.end.toISOString()).toBe("2026-04-15T00:00:00.000Z");
+
+    const y1 = nextPeriodEnd(NOW, null, "p-1y", termMonthsForPlan("all_access_1y"));
+    expect(y1.end.toISOString()).toBe("2027-01-15T00:00:00.000Z");
+
+    const y5 = nextPeriodEnd(NOW, null, "p-5y", termMonthsForPlan("all_access_5y"));
+    expect(y5.end.toISOString()).toBe("2031-01-15T00:00:00.000Z");
+
+    // Renewal extends from existing active period_end for matching plan
+    const extended = nextPeriodEnd(
+      NOW,
+      { plan_id: "p-1y", current_period_end: "2026-06-01T00:00:00.000Z" },
+      "p-1y",
+      termMonthsForPlan("all_access_1y"),
+    );
+    expect(extended.end.toISOString()).toBe("2027-06-01T00:00:00.000Z");
   });
 });

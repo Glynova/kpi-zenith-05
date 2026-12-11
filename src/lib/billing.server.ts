@@ -2338,6 +2338,7 @@ export async function upsertBusinessSubscription(
     currentPeriodEnd: string;
     provider?: string;
     providerSubscriptionId?: string;
+    testMode?: boolean;
   },
 ) {
   const plan = await resolveOrSeedAllAccessPlan(admin, input.planSlug);
@@ -2353,6 +2354,14 @@ export async function upsertBusinessSubscription(
     business_id: input.businessId,
     plan_id: plan.id,
     status: input.status,
+    test_mode: input.testMode ?? false,
+    trial_ends_at: null,
+    cancelled_at: null,
+    cancel_at_period_end: false,
+    ended_at: null,
+    pending_plan_id: null,
+    pending_plan_effective_at: null,
+    payment_method_type: input.provider ?? "paypal",
     current_period_start: input.currentPeriodStart,
     current_period_end: input.currentPeriodEnd,
     paymongo_subscription_id:

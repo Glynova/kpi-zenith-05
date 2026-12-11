@@ -1,17 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import {
-  Check,
-  CreditCard as CreditCardIcon,
-  QrCode,
-  Receipt,
-  ShieldCheck,
-  Tag,
-  X,
-} from "lucide-react";
+import { ArrowRight, Check, Lock, Receipt, ShieldCheck, Tag, X } from "lucide-react";
 import { toast } from "sonner";
 
+import { OfficialPaymentLogo } from "@/components/payment-logos";
 import { PlanQrPhDialog } from "@/components/plan-qrph-dialog";
 import { PlanPayPalDialog } from "@/components/plan-paypal-dialog";
 import {
@@ -38,6 +31,7 @@ import {
   ALL_ACCESS_OTHER_TERMS,
   ALL_ACCESS_TRIAL_DAYS,
   DEFAULT_ALL_ACCESS_SLUG,
+  DEFAULT_CHECKOUT_PAYMENT_METHOD,
   DEFAULT_USD_TO_PHP_FALLBACK,
   FEATURE_LABEL,
   LIMIT_KEYS,
@@ -48,17 +42,14 @@ import {
   formatMoney,
   formatPHP,
   formatUSD,
+  getCheckoutMethodHelperCopy,
   isAllAccessSlug,
   resolvePlanUsdAmount,
   termSpecForSlug,
   type AllAccessSlug,
+  type CheckoutPaymentMethod,
 } from "@/lib/billing";
-import {
-  cancelSubscription,
-  getBillingHistory,
-  resumeSubscription,
-  startSubscription,
-} from "@/lib/billing.functions";
+import { cancelSubscription, getBillingHistory, resumeSubscription } from "@/lib/billing.functions";
 import { useShopStore } from "@/lib/shop-store";
 import { useSubscription, useUsdToPhpRate } from "@/lib/use-subscription";
 
@@ -89,7 +80,9 @@ export function PlanAndBillingPage() {
   const [submitting, setSubmitting] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [paypalOpen, setPaypalOpen] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<"paymongo" | "qrph" | "paypal">("paymongo");
+  const [paymentMethod, setPaymentMethod] = useState<CheckoutPaymentMethod>(
+    DEFAULT_CHECKOUT_PAYMENT_METHOD,
+  );
 
   const [promoInput, setPromoInput] = useState("");
   const [promoBusy, setPromoBusy] = useState(false);
@@ -102,6 +95,27 @@ export function PlanAndBillingPage() {
     }
   }, [sub.hasActiveAccess, sub.isTrialing, sub.plan?.slug]);
 
+  // Open the PayPal dialog automatically when returning from PayPal approval redirect.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const successParam = params.get("paypal_success");
+    const token = params.get("token");
+    const cancelParam = params.get("paypal_cancel");
+    const returnedPlan = params.get("plan");
+
+    if (successParam === "true" && token) {
+      if (isAllAccessSlug(returnedPlan)) {
+        setSelectedTerm(returnedPlan);
+      }
+      setPaymentMethod("paypal");
+      setPaypalOpen(true);
+    } else if (cancelParam === "true") {
+      toast.info("PayPal checkout was cancelled.");
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
+
   const historyQuery = useQuery({
     queryKey: ["billing-history", state.businessId],
     enabled: !!state.businessId && view === "history",
@@ -109,7 +123,6 @@ export function PlanAndBillingPage() {
   });
 
   const fxRate = fxQuery.data?.rate ?? DEFAULT_USD_TO_PHP_FALLBACK;
-  const fxSource = fxQuery.data?.source ?? "fallback";
 
   const isMonthlySelected = selectedTerm === "all_access_1m";
 
@@ -203,39 +216,6 @@ export function PlanAndBillingPage() {
       setPromoError(err instanceof Error ? err.message : "Could not check promo code.");
     } finally {
       setPromoBusy(false);
-    }
-  }
-
-  async function handlePayMongoCheckout() {
-    if (!state.businessId) {
-      await navigate({ to: "/auth" });
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const res = await startSubscription({
-        data: {
-          businessId: state.businessId,
-          planSlug: selectedTerm,
-          ...(appliedPromo ? { promoCode: appliedPromo.code } : {}),
-        },
-      });
-      if (!res.ok) {
-        const reason = "reason" in res && typeof res.reason === "string" ? res.reason : null;
-        toast.error(reason || "Online checkout is not configured yet.");
-        return;
-      }
-      if (res.checkoutUrl) {
-        window.location.assign(res.checkoutUrl);
-        return;
-      }
-      toast.success(`All-Access (${selectedSpec.label}) updated!`);
-      sub.refetch();
-      refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not start checkout.");
-    } finally {
-      setSubmitting(false);
     }
   }
 
@@ -429,19 +409,14 @@ export function PlanAndBillingPage() {
     }
   }
 
-  const fxBadgeLabel =
-    fxSource === "env"
-      ? "Configured FX rate"
-      : fxSource === "live"
-        ? "Live forex rate"
-        : "Reference FX rate";
+  const workspaceLocked = hasBusiness && !sub.hasActiveAccess;
 
   return (
     <PageStage size="wide">
       <BackHeader
         title="All-Access Plan & Billing"
         subtitle="One unified plan per business with all 24 capabilities, priced in USD and converted to PHP at checkout."
-        backTo={state.signedIn ? "/more" : "/website"}
+        backTo={workspaceLocked ? undefined : state.signedIn ? "/more" : "/website"}
         right={
           hasBusiness ? (
             <button
@@ -455,8 +430,30 @@ export function PlanAndBillingPage() {
         }
       />
 
+      {workspaceLocked && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-start gap-3 rounded-[20px] border border-amber-500/40 bg-amber-50 p-4 text-amber-950 dark:bg-amber-500/15 dark:text-amber-200"
+        >
+          <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl bg-amber-500/20 text-amber-800 dark:text-amber-300">
+            <Lock className="size-4.5" />
+          </span>
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="font-display text-sm font-bold">
+              {sub.trialExpired || state.trialEnded
+                ? "Your 14-day trial has ended — complete payment to unlock your workspace"
+                : "Subscription payment required to unlock your workspace"}
+            </p>
+            <p className="text-xs leading-relaxed opacity-90">
+              Your business setup, products, and records are safely saved. Activate an All-Access
+              term below via PayPal or QR Ph to unlock all workspace tools immediately.
+            </p>
+          </div>
+        </div>
+      )}
+
       <div className="grid gap-5 lg:grid-cols-[0.78fr_1.22fr] lg:items-start">
-        {/* Left column: Current plan summary & live USD->PHP rate note */}
+        {/* Left column: Current plan summary */}
         <div className="min-w-0 space-y-4">
           <div className="shop-navy-card space-y-3.5 p-5">
             <div className="flex flex-wrap items-start justify-between gap-2">
@@ -503,19 +500,19 @@ export function PlanAndBillingPage() {
                   </button>
                 </div>
               )}
-          </div>
 
-          <div className="rounded-[20px] border border-border/80 bg-card p-4 text-card-foreground">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-muted-foreground">{fxBadgeLabel}</span>
-              <span className="font-display text-sm font-extrabold tabular-nums text-foreground">
-                1 USD = ₱{fxRate.toFixed(2)}
-              </span>
-            </div>
-            <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-              All-Access plans are billed in USD per business ($20/mo base) and converted
-              automatically to Philippine Pesos (PHP) at PayMongo and QR Ph checkout.
-            </p>
+            {hasBusiness && sub.hasActiveAccess && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => void navigate({ to: "/dashboard" })}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-extrabold text-[#08122F] shadow-xs transition hover:bg-white/90"
+                >
+                  <span>{sub.isTrialing ? "Continue with 14-day trial" : "Go to workspace"}</span>
+                  <ArrowRight className="size-4 shrink-0" />
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -678,7 +675,7 @@ export function PlanAndBillingPage() {
                   </p>
                   {appliedPromo.minimumApplied && (
                     <p className="text-muted-foreground">
-                      Minimum PayMongo checkout charge of ₱1.00 applies.
+                      Minimum QR Ph checkout charge of ₱1.00 applies.
                     </p>
                   )}
                 </div>
@@ -693,60 +690,40 @@ export function PlanAndBillingPage() {
               <>
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-muted-foreground">
-                    Payment Method / Gateway
+                    Payment Method
                   </label>
                   <Select
                     value={paymentMethod}
-                    onValueChange={(val) => setPaymentMethod(val as "paymongo" | "qrph" | "paypal")}
+                    onValueChange={(val) => setPaymentMethod(val as CheckoutPaymentMethod)}
                   >
-                    <SelectTrigger className="h-12 w-full rounded-2xl border-border bg-card px-4 text-sm font-bold">
+                    <SelectTrigger className="h-auto min-h-14 w-full rounded-2xl border-border bg-card px-4 py-2.5 text-sm font-bold whitespace-normal [&>span]:line-clamp-none [&>span]:flex [&>span]:min-w-0 [&>span]:flex-1">
                       <SelectValue placeholder="Select payment method" />
                     </SelectTrigger>
                     <SelectContent className="rounded-2xl border-border bg-popover p-1 shadow-lg">
                       <SelectItem
-                        value="paymongo"
-                        className="rounded-xl py-2.5 font-medium cursor-pointer"
+                        value="paypal"
+                        className="cursor-pointer rounded-xl py-2.5 font-medium"
                       >
-                        <div className="flex items-center gap-2.5">
-                          <div className="grid size-7 shrink-0 place-items-center rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
-                            <CreditCardIcon className="size-4" />
-                          </div>
-                          <div className="flex flex-col text-left">
-                            <span className="font-bold text-foreground">PayMongo</span>
-                            <span className="text-[11px] text-muted-foreground">
-                              Credit/Debit Card, GCash, Maya, Bank Transfer
+                        <div className="flex items-center gap-3">
+                          <OfficialPaymentLogo method="paypal" />
+                          <div className="flex min-w-0 flex-col text-left">
+                            <span className="font-bold text-foreground">PayPal</span>
+                            <span className="text-[11px] font-normal text-muted-foreground">
+                              Secure USD checkout via PayPal balance, bank, or card
                             </span>
                           </div>
                         </div>
                       </SelectItem>
                       <SelectItem
                         value="qrph"
-                        className="rounded-xl py-2.5 font-medium cursor-pointer"
+                        className="cursor-pointer rounded-xl py-2.5 font-medium"
                       >
-                        <div className="flex items-center gap-2.5">
-                          <div className="grid size-7 shrink-0 place-items-center rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400">
-                            <QrCode className="size-4" />
-                          </div>
-                          <div className="flex flex-col text-left">
+                        <div className="flex items-center gap-3">
+                          <OfficialPaymentLogo method="qrph" />
+                          <div className="flex min-w-0 flex-col text-left">
                             <span className="font-bold text-foreground">QR Ph</span>
-                            <span className="text-[11px] text-muted-foreground">
+                            <span className="text-[11px] font-normal text-muted-foreground">
                               Universal QR code (Any PH banking app or e-wallet)
-                            </span>
-                          </div>
-                        </div>
-                      </SelectItem>
-                      <SelectItem
-                        value="paypal"
-                        className="rounded-xl py-2.5 font-medium cursor-pointer"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <div className="grid size-7 shrink-0 place-items-center rounded-lg bg-[#FFC439]/20 text-[#003087] dark:text-[#FFC439]">
-                            <span className="font-extrabold italic text-xs">PP</span>
-                          </div>
-                          <div className="flex flex-col text-left">
-                            <span className="font-bold text-foreground">PayPal</span>
-                            <span className="text-[11px] text-muted-foreground">
-                              Secure USD checkout via PayPal
                             </span>
                           </div>
                         </div>
@@ -758,15 +735,13 @@ export function PlanAndBillingPage() {
                 <PrimaryButton
                   disabled={submitting || isPaidCurrentTerm}
                   onClick={() => {
-                    if (paymentMethod === "paymongo") {
-                      handlePayMongoCheckout();
-                    } else if (paymentMethod === "qrph") {
+                    if (paymentMethod === "qrph") {
                       setQrOpen(true);
-                    } else if (paymentMethod === "paypal") {
+                    } else {
                       setPaypalOpen(true);
                     }
                   }}
-                  className="w-full h-12"
+                  className="h-12 w-full"
                 >
                   <Check className="size-4 shrink-0" />
                   <span className="whitespace-nowrap font-bold">
@@ -776,18 +751,14 @@ export function PlanAndBillingPage() {
                         ? `Current plan (${selectedSpec.label})`
                         : paymentMethod === "paypal"
                           ? `Pay ${formatUSD(totalUsd)} via PayPal`
-                          : paymentMethod === "qrph"
-                            ? appliedPromo
-                              ? `Pay ${formatPHP(finalPhp)} via QR Ph`
-                              : `Pay ${formatUSD(totalUsd)} (${formatPHP(estimatedPhp)}) via QR Ph`
-                            : appliedPromo
-                              ? `Pay ${formatPHP(finalPhp)} via PayMongo`
-                              : `Pay ${formatUSD(totalUsd)} (${formatPHP(estimatedPhp)}) via PayMongo`}
+                          : appliedPromo
+                            ? `Pay ${formatPHP(finalPhp)} via QR Ph`
+                            : `Pay ${formatUSD(totalUsd)} (${formatPHP(estimatedPhp)}) via QR Ph`}
                   </span>
                 </PrimaryButton>
               </>
             ) : (
-              <PrimaryButton onClick={() => navigate({ to: "/auth" })} className="w-full h-12">
+              <PrimaryButton onClick={() => navigate({ to: "/auth" })} className="h-12 w-full">
                 <Check className="size-4 shrink-0" />
                 <span>Start 14-day free trial</span>
               </PrimaryButton>
@@ -795,7 +766,7 @@ export function PlanAndBillingPage() {
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
             {hasBusiness
-              ? "Pay via GCash, Maya, card, or bank transfer through PayMongo, or scan with any QR Ph app."
+              ? getCheckoutMethodHelperCopy(paymentMethod)
               : "14-day All-Access trial unlocks every tool immediately — no card required to explore."}
           </p>
 
