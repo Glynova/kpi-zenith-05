@@ -1,12 +1,13 @@
 /**
- * PayPal REST API server client. Server-only: credentials are read from environment
- * variables and never exposed to the browser.
+ * PayPal REST API server client. Server-only: connector gateway or credentials
+ * are read from environment variables and never exposed to the browser.
  */
 
 import { readServerEnv } from "@/lib/env";
 
 const LIVE_BASE = "https://api-m.paypal.com";
 const SANDBOX_BASE = "https://api-m.sandbox.paypal.com";
+const GATEWAY_BASE = "https://connector-gateway.lovable.dev/paypal";
 
 function getBaseUrl(): string {
   const mode = (readServerEnv("PAYPAL_MODE") || "live").toLowerCase();
@@ -17,7 +18,9 @@ async function getAccessToken(): Promise<string> {
   const clientId = readServerEnv("PAYPAL_CLIENT_ID");
   const clientSecret = readServerEnv("PAYPAL_SECRET");
   if (!clientId || !clientSecret) {
-    throw new Error("PayPal credentials (PAYPAL_CLIENT_ID and PAYPAL_SECRET) are not configured.");
+    throw new Error(
+      "PayPal credentials (PAYPAL_CLIENT_ID and PAYPAL_SECRET) or connector gateway keys are not configured.",
+    );
   }
 
   const res = await fetch(`${getBaseUrl()}/v1/oauth2/token`, {
@@ -38,6 +41,35 @@ async function getAccessToken(): Promise<string> {
   return data.access_token;
 }
 
+async function getRequestContext(): Promise<{
+  url: string;
+  headers: Record<string, string>;
+}> {
+  const lovableApiKey = readServerEnv("LOVABLE_API_KEY");
+  const paypalApiKey = readServerEnv("PAYPAL_API_KEY");
+
+  if (lovableApiKey && paypalApiKey) {
+    return {
+      url: GATEWAY_BASE,
+      headers: {
+        Authorization: `Bearer ${lovableApiKey}`,
+        "X-Connection-Api-Key": paypalApiKey,
+        "Content-Type": "application/json",
+      },
+    };
+  }
+
+  // Fallback to direct client credentials
+  const token = await getAccessToken();
+  return {
+    url: getBaseUrl(),
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+  };
+}
+
 export type PayPalOrderResult = {
   orderId: string;
   approvalUrl: string;
@@ -49,13 +81,10 @@ export async function createPayPalOrder(input: {
   cancelUrl: string;
   planName: string;
 }): Promise<PayPalOrderResult> {
-  const token = await getAccessToken();
-  const res = await fetch(`${getBaseUrl()}/v2/checkout/orders`, {
+  const ctx = await getRequestContext();
+  const res = await fetch(`${ctx.url}/v2/checkout/orders`, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
+    headers: ctx.headers,
     body: JSON.stringify({
       intent: "CAPTURE",
       purchase_units: [
@@ -97,13 +126,10 @@ export async function createPayPalOrder(input: {
 }
 
 export async function capturePayPalOrder(orderId: string): Promise<{ status: string; id: string }> {
-  const token = await getAccessToken();
-  const res = await fetch(`${getBaseUrl()}/v2/checkout/orders/${orderId}/capture`, {
+  const ctx = await getRequestContext();
+  const res = await fetch(`${ctx.url}/v2/checkout/orders/${orderId}/capture`, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
+    headers: ctx.headers,
   });
 
   if (!res.ok) {
