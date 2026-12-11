@@ -70,6 +70,11 @@ BEGIN
     VALUES (_owner, NEW.id, 'owner', 'active')
     ON CONFLICT (user_id, business_id) DO NOTHING;
   END IF;
+
+  IF to_regprocedure('public.seed_business_defaults(uuid)') IS NOT NULL THEN
+    PERFORM public.seed_business_defaults(NEW.id);
+  END IF;
+
   RETURN NEW;
 END;
 $$;

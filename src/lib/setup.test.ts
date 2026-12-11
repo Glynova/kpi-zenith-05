@@ -7,6 +7,7 @@ import {
   generateBusinessUuid,
   insertBusinessMinimalWithMembership,
   isServerSetupUnavailableError,
+  isTriggerNullUserIdError,
 } from "@/lib/setup-helpers";
 import { performServerShopSetup } from "@/lib/setup.server";
 import { createDefaultBusinessTaxProfile } from "@/lib/tax/packs";
@@ -19,11 +20,13 @@ interface MockClientOptions {
   seedRpcError?: unknown;
   failTaxStatusWithoutTin?: boolean;
   rejectExtendedTaxStatusCheck?: boolean;
+  rejectNonLegacyInvoiceTitleCheck?: boolean;
 }
 
 function createMockAdminClient(options: MockClientOptions = {}) {
   const calls: Array<{ table: string; op: string; payload?: any }> = [];
   const storedTaxProfiles = new Map<string, any>();
+  const storedCompliance = new Map<string, any>();
 
   const makeChain = (table: string) => {
     const state: {
@@ -86,6 +89,26 @@ function createMockAdminClient(options: MockClientOptions = {}) {
             };
           }
           storedTaxProfiles.set(String(payload.business_id), payload);
+        }
+        if (table === "business_compliance") {
+          const payload = state.payload as Record<string, any>;
+          if (
+            options.rejectNonLegacyInvoiceTitleCheck &&
+            payload.invoice_title !== undefined &&
+            !["SALES INVOICE", "OFFICIAL RECEIPT", "THIS SERVES AS YOUR SALES INVOICE"].includes(
+              String(payload.invoice_title),
+            )
+          ) {
+            return {
+              data: null,
+              error: {
+                code: "23514",
+                message:
+                  'new row for relation "business_compliance" violates check constraint "business_compliance_invoice_title_check"',
+              },
+            };
+          }
+          storedCompliance.set(String(payload.business_id), payload);
         }
         return { data: null, error: null };
       }
@@ -186,6 +209,7 @@ function createMockAdminClient(options: MockClientOptions = {}) {
   return {
     calls,
     storedTaxProfiles,
+    storedCompliance,
     client: {
       from: (table: string) => makeChain(table),
       rpc: vi.fn(async () => {
@@ -540,5 +564,135 @@ describe("performServerShopSetup", () => {
     const workspace = await loadBusinessTaxWorkspace("biz-created-1", mock.client);
     expect(workspace.profile.taxStatus).toBe("vat_registered");
     expect(workspace.profile.tin).toBe("");
+  });
+
+  it("falls back to authenticated userClient minimal insert when un-migrated handle_new_business fails with 23502 null user_id", async () => {
+    expect(
+      isTriggerNullUserIdError({
+        code: "23502",
+        message:
+          'null value in column "user_id" of relation "user_businesses" violates not-null constraint',
+      }),
+    ).toBe(true);
+
+    const adminMock = createMockAdminClient();
+    const origFrom = adminMock.client.from;
+    adminMock.client.from = (table: string) => {
+      const chain = origFrom(table);
+      if (table === "businesses") {
+        const origInsert = chain.insert.bind(chain);
+        chain.insert = (payload: any) => {
+          origInsert(payload);
+          return {
+            select: () => ({
+              single: async () => ({
+                data: null,
+                error: {
+                  code: "23502",
+                  message:
+                    'null value in column "user_id" of relation "user_businesses" violates not-null constraint',
+                },
+              }),
+            }),
+          };
+        };
+      }
+      return chain;
+    };
+
+    const userOps: string[] = [];
+    const userClient = {
+      from(table: string) {
+        const chain: any = {
+          insert() {
+            userOps.push(`insert:${table}`);
+            return Promise.resolve({ data: null, error: null });
+          },
+          select() {
+            return chain;
+          },
+          eq() {
+            return chain;
+          },
+          maybeSingle: async () => ({ data: { id: "mem-from-trigger" }, error: null }),
+        };
+        return chain;
+      },
+    };
+
+    const res = await performServerShopSetup(
+      adminMock.client,
+      "user-1",
+      "owner@example.com",
+      {
+        dbType: "retail",
+        shopName: "Second Branch",
+        country: "PH",
+        countryName: "Philippines",
+        packCountryCode: "PH",
+        taxStatus: "non_vat",
+        currencyCode: "PHP",
+        timezone: "Asia/Manila",
+        city: "Cebu",
+        multiShop: false,
+        createNew: true,
+      },
+      userClient,
+    );
+
+    expect(res.createdNew).toBe(true);
+    expect(res.businessId).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(userOps).toEqual(["insert:businesses"]);
+    expect(
+      adminMock.calls.find((c) => c.table === "business_onboarding" && c.op === "upsert")?.payload,
+    ).toMatchObject({
+      business_id: res.businessId,
+      completed: true,
+    });
+  });
+
+  it("applies safe default invoice_title and recovers cleanly from legacy business_compliance_invoice_title_check", async () => {
+    const sgMock = createMockAdminClient({ rejectNonLegacyInvoiceTitleCheck: true });
+    await performServerShopSetup(sgMock.client, "user-1", "owner@example.com", {
+      dbType: "retail",
+      shopName: "Orchard Mart",
+      country: "SG",
+      countryName: "Singapore",
+      packCountryCode: "SG",
+      taxStatus: "gst_registered",
+      currencyCode: "SGD",
+      timezone: "Asia/Singapore",
+      city: "Singapore",
+      multiShop: false,
+      createNew: true,
+    });
+
+    expect(sgMock.storedTaxProfiles.get("biz-created-1")?.invoice_template_config?.title).toBe(
+      "Tax invoice",
+    );
+    expect(sgMock.storedCompliance.get("biz-created-1")?.invoice_title).toBe("SALES INVOICE");
+
+    const xxMock = createMockAdminClient();
+    const blankTitleProfile = createDefaultBusinessTaxProfile("biz-xx-1", {
+      countryCode: "XX",
+      taxStatus: "vat_registered",
+      legalEntityName: "Global Co",
+      invoiceTemplateConfig: {
+        title: "   ",
+        showVatBreakdown: true,
+      },
+    });
+    await saveBusinessTaxProfileWithClient(
+      xxMock.client,
+      blankTitleProfile,
+      null,
+      "owner@example.com",
+      {
+        currencyCode: "USD",
+        timezone: "UTC",
+      },
+    );
+
+    expect(xxMock.storedCompliance.get("biz-xx-1")?.invoice_title).toBe("Invoice");
   });
 });

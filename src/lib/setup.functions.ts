@@ -61,10 +61,16 @@ export const completeShopSetup = createServerFn({ method: "POST" })
       userEmail = userRes?.user?.email ?? null;
     }
 
-    const result = await performServerShopSetup(supabaseAdmin as any, context.userId, userEmail, {
-      ...data,
-      packCountryCode: data.packCountryCode,
-    });
+    const result = await performServerShopSetup(
+      supabaseAdmin as any,
+      context.userId,
+      userEmail,
+      {
+        ...data,
+        packCountryCode: data.packCountryCode,
+      },
+      context.supabase as any,
+    );
 
     return {
       ok: true,

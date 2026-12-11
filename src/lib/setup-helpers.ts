@@ -51,6 +51,16 @@ export function isServerSetupUnavailableError(err: unknown): boolean {
   );
 }
 
+export function isTriggerNullUserIdError(err: unknown): boolean {
+  const rec = (err && typeof err === "object" ? err : {}) as Record<string, unknown>;
+  const code = String(rec.code ?? "");
+  const msg = extractErrorMessage(err, "").toLowerCase();
+  return (
+    (code === "23502" && msg.includes("user_id")) ||
+    (msg.includes('null value in column "user_id"') && msg.includes("user_businesses"))
+  );
+}
+
 export function deriveOnboardingTaxSummary(
   packCountryCode: CountryCode,
   taxStatus: TaxStatus,

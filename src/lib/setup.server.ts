@@ -2,7 +2,12 @@
 import { ALL_ACCESS_TRIAL_DAYS } from "@/lib/billing";
 import { resolveOrSeedAllAccessPlan } from "@/lib/billing.server";
 import { defaultsForType, DEFAULT_SETTINGS } from "@/lib/business-config";
-import { deriveOnboardingTaxSummary, extractErrorMessage } from "@/lib/setup-helpers";
+import {
+  deriveOnboardingTaxSummary,
+  extractErrorMessage,
+  insertBusinessMinimalWithMembership,
+  isTriggerNullUserIdError,
+} from "@/lib/setup-helpers";
 import { createDefaultBusinessTaxProfile, createDefaultOtherSettings } from "@/lib/tax/packs";
 import { saveBusinessTaxProfileWithClient, TAX_TABLES } from "@/lib/tax/service";
 import type { CountryCode, TaxStatus } from "@/lib/tax/types";
@@ -218,6 +223,7 @@ export async function performServerShopSetup(
   userId: string,
   userEmail: string | null,
   input: ServerShopSetupInput,
+  userClient?: Admin,
 ): Promise<{ businessId: string; createdNew: boolean }> {
   const cleanName = input.shopName.trim();
   if (!cleanName) throw new Error("Enter your shop name.");
@@ -274,9 +280,24 @@ export async function performServerShopSetup(
       })
       .select("id")
       .single();
-    if (insErr) throw new Error(extractErrorMessage(insErr, "Could not create shop."));
-    if (!biz?.id) throw new Error("Failed to create shop.");
-    bizId = String(biz.id);
+
+    if (insErr) {
+      if (isTriggerNullUserIdError(insErr) && userClient) {
+        bizId = await insertBusinessMinimalWithMembership(userClient, userId, {
+          name: cleanName,
+          type: input.dbType,
+          country: cleanCountry,
+          currency: cleanCurrency,
+          timezone: cleanTimezone,
+          address: cleanCity || null,
+        });
+      } else {
+        throw new Error(extractErrorMessage(insErr, "Could not create shop."));
+      }
+    } else {
+      if (!biz?.id) throw new Error("Failed to create shop.");
+      bizId = String(biz.id);
+    }
 
     const { error: memErr } = await admin.from("user_businesses").upsert(
       {

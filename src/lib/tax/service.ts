@@ -158,6 +158,16 @@ function isForeignKeyViolation(error: unknown): boolean {
   return code === "23503" || msg.includes("violates foreign key constraint");
 }
 
+function isLegacyComplianceInvoiceTitleError(error: unknown): boolean {
+  const rec = (error && typeof error === "object" ? error : {}) as Row;
+  const code = String(rec.code ?? "");
+  const msg = extractErrorMessage(error, "").toLowerCase();
+  return (
+    (code === "23514" && msg.includes("invoice_title")) ||
+    msg.includes("business_compliance_invoice_title_check")
+  );
+}
+
 async function safeSelect<T = Row>(
   queryPromise: PromiseLike<{ data: T[] | null; error: any }>,
 ): Promise<T[]> {
@@ -832,46 +842,70 @@ export async function saveBusinessTaxProfileWithClient(
         ? "vat_exempt"
         : "non_vat";
 
-  const complianceSync = client.from("business_compliance").upsert(
-    {
-      business_id: profile.businessId,
-      jurisdiction: profile.countryCode,
-      legal_name: profile.legalEntityName || null,
-      tin: profile.countryCode === "PH" ? profile.tin || null : null,
-      tin_branch_code: profile.countryCode === "PH" ? profile.tinBranchCode || null : null,
-      rdo_code: profile.countryCode === "PH" ? profile.rdoCode || null : null,
-      business_address: profile.registeredAddress || null,
-      vat_registration_type: complianceVatType,
-      is_vat_registered: profile.countryCode === "PH" && profile.taxStatus === "vat_registered",
-      invoice_title: profile.invoiceTemplateConfig.title,
-      pos_accreditation_no:
-        profile.countryCode === "PH"
-          ? profile.invoiceTemplateConfig.posAccreditationNo || null
-          : null,
-      pos_ptu_no:
-        profile.countryCode === "PH" ? profile.invoiceTemplateConfig.posPtuNo || null : null,
-      machine_id_no:
-        profile.countryCode === "PH" ? profile.invoiceTemplateConfig.machineIdNo || null : null,
-      acknowledgement_certificate_no:
-        profile.countryCode === "PH"
-          ? profile.invoiceTemplateConfig.acknowledgementCertificateNo || null
-          : null,
-      acknowledgement_certificate_date:
-        profile.countryCode === "PH"
-          ? profile.invoiceTemplateConfig.acknowledgementCertificateDate || null
-          : null,
-      base_currency: nextCurrencyCode,
-      timezone: nextTimezone,
-    },
-    { onConflict: "business_id" },
-  );
+  const safeInvoiceTitle =
+    profile.invoiceTemplateConfig.title?.trim() ||
+    (profile.countryCode === "PH" ? "SALES INVOICE" : "Invoice");
 
-  await upsertTaxProfileResilient(client, dbPayload, profile.taxStatus);
+  const compliancePayload = {
+    business_id: profile.businessId,
+    jurisdiction: profile.countryCode,
+    legal_name: profile.legalEntityName || null,
+    tin: profile.countryCode === "PH" ? profile.tin || null : null,
+    tin_branch_code: profile.countryCode === "PH" ? profile.tinBranchCode || null : null,
+    rdo_code: profile.countryCode === "PH" ? profile.rdoCode || null : null,
+    business_address: profile.registeredAddress || null,
+    vat_registration_type: complianceVatType,
+    is_vat_registered: profile.countryCode === "PH" && profile.taxStatus === "vat_registered",
+    invoice_title: safeInvoiceTitle,
+    pos_accreditation_no:
+      profile.countryCode === "PH"
+        ? profile.invoiceTemplateConfig.posAccreditationNo || null
+        : null,
+    pos_ptu_no:
+      profile.countryCode === "PH" ? profile.invoiceTemplateConfig.posPtuNo || null : null,
+    machine_id_no:
+      profile.countryCode === "PH" ? profile.invoiceTemplateConfig.machineIdNo || null : null,
+    acknowledgement_certificate_no:
+      profile.countryCode === "PH"
+        ? profile.invoiceTemplateConfig.acknowledgementCertificateNo || null
+        : null,
+    acknowledgement_certificate_date:
+      profile.countryCode === "PH"
+        ? profile.invoiceTemplateConfig.acknowledgementCertificateDate || null
+        : null,
+    base_currency: nextCurrencyCode,
+    timezone: nextTimezone,
+  };
 
-  const { error: compErr } = await complianceSync;
-  if (compErr) {
+  const upsertCompliance = async () => {
+    const { error: compErr } = await client
+      .from("business_compliance")
+      .upsert(compliancePayload, { onConflict: "business_id" });
+    if (!compErr) return;
+
+    if (
+      isLegacyComplianceInvoiceTitleError(compErr) &&
+      compliancePayload.invoice_title !== "SALES INVOICE"
+    ) {
+      const retryComp = await client
+        .from("business_compliance")
+        .upsert(
+          { ...compliancePayload, invoice_title: "SALES INVOICE" },
+          { onConflict: "business_id" },
+        );
+      if (!retryComp.error) return;
+      throw new Error(
+        extractErrorMessage(retryComp.error, "Could not save business compliance settings."),
+      );
+    }
+
     throw new Error(extractErrorMessage(compErr, "Could not save business compliance settings."));
-  }
+  };
+
+  await Promise.all([
+    upsertTaxProfileResilient(client, dbPayload, profile.taxStatus),
+    upsertCompliance(),
+  ]);
 
   // Sync businesses.currency and timezone when explicitly requested or switching into a dedicated pack
   if (shouldSyncPackCurrency) {

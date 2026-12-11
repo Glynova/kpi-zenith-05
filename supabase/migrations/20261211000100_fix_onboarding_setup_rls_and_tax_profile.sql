@@ -50,6 +50,11 @@ BEGIN
     VALUES (_owner, NEW.id, 'owner', 'active')
     ON CONFLICT (user_id, business_id) DO NOTHING;
   END IF;
+
+  IF to_regprocedure('public.seed_business_defaults(uuid)') IS NOT NULL THEN
+    PERFORM public.seed_business_defaults(NEW.id);
+  END IF;
+
   RETURN NEW;
 END;
 $$;
@@ -148,6 +153,29 @@ BEGIN
       ('10000000-0000-4000-8000-000000000301', 'US', 'US_SALES_TAX', 'United States State/Local Sales Tax', 'sales_tax', 1),
       ('10000000-0000-4000-8000-000000000401', 'XX', 'XX_VAT', 'Generic Standard VAT/GST', 'vat', 1)
     ON CONFLICT (country_code, code, version) DO NOTHING;
+  END IF;
+END
+$$;
+
+-- 5) Allow international and PH service invoice titles in business_compliance while keeping non-blank titles.
+DO $$
+DECLARE
+  _cname text;
+BEGIN
+  IF to_regclass('public.business_compliance') IS NOT NULL THEN
+    FOR _cname IN
+      SELECT conname
+      FROM pg_constraint
+      WHERE conrelid = 'public.business_compliance'::regclass
+        AND contype = 'c'
+        AND pg_get_constraintdef(oid) ILIKE '%invoice_title%'
+    LOOP
+      EXECUTE format('ALTER TABLE public.business_compliance DROP CONSTRAINT IF EXISTS %I', _cname);
+    END LOOP;
+
+    ALTER TABLE public.business_compliance
+      ADD CONSTRAINT business_compliance_invoice_title_check
+      CHECK (length(trim(invoice_title)) > 0);
   END IF;
 END
 $$;
