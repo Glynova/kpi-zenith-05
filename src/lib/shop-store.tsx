@@ -25,6 +25,13 @@ import { fetchAddonGroups, fetchAddonLinks } from "@/lib/addons";
 import { defaultsForType, DEFAULT_SETTINGS } from "@/lib/business-config";
 import { isAllAccessSlug, type AllAccessSlug } from "@/lib/billing";
 import { ensureBusinessTrialSubscription } from "@/lib/billing.functions";
+import { completeShopSetup } from "@/lib/setup.functions";
+import {
+  deriveOnboardingTaxSummary,
+  extractErrorMessage,
+  insertBusinessMinimalWithMembership,
+  isServerSetupUnavailableError,
+} from "@/lib/setup-helpers";
 import { movementSign } from "@/lib/inventory";
 import type { AppRole } from "@/lib/permissions";
 import {
@@ -1176,7 +1183,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         Promise.resolve(
           db
             .from(TAX_TABLES.businessTaxProfiles)
-            .select("country_code, tax_status")
+            .select("country_code, tax_status, eis_config")
             .eq("business_id", businessId)
             .maybeSingle(),
         ).catch(() => ({ data: null })),
@@ -2012,6 +2019,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         business?.timezone ?? compliance?.timezone ?? resolvedPack.timezone,
       );
       const resolvedTaxStatus: TaxStatus | "" =
+        ((taxProfileRow?.eis_config as Record<string, unknown> | null | undefined)
+          ?.pendingOnboardingTaxStatus as TaxStatus | undefined) ??
         (taxProfileRow?.tax_status as TaxStatus | undefined) ??
         (compliance
           ? compliance.vat_registration_type === "vat_exempt"
@@ -4232,176 +4241,224 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           queryClient.invalidateQueries({ queryKey: ["tax-workspace"] }),
           queryClient.invalidateQueries({ queryKey: ["subscription"] }),
           queryClient.invalidateQueries({ queryKey: ["billing-plans"] }),
+          queryClient.invalidateQueries({ queryKey: ["shop-workspace"] }),
+          queryClient.invalidateQueries({ queryKey: ["business-settings"] }),
+          queryClient.invalidateQueries({ queryKey: ["business-onboarding"] }),
         ]);
         refresh();
         return;
       }
 
       const dbType = mapLabelToBusinessType(input.businessType);
-      const pack = getCountryPack(input.packCountryCode);
+      let serverRes:
+        | { ok: true; useClientFallback: false; businessId: string; createdNew: boolean }
+        | { ok: false; useClientFallback: true } = { ok: false, useClientFallback: true };
 
-      let taxName = "Tax";
-      let taxRate = 0;
-      let taxInclusive = false;
-      if (input.packCountryCode === "PH" && input.taxStatus === "vat_registered") {
-        taxName = "VAT";
-        taxRate = 12;
-        taxInclusive = true;
-      } else if (input.packCountryCode === "SG" && input.taxStatus === "gst_registered") {
-        taxName = "GST";
-        taxRate = 9;
-        taxInclusive = true;
-      } else if (input.packCountryCode === "US" && input.taxStatus === "sales_tax_registered") {
-        taxName = "Sales tax";
-        taxRate = Number(pack.statutoryConfig.standardRate ?? 8.25);
-        taxInclusive = false;
-      } else if (input.packCountryCode === "XX" && input.taxStatus === "vat_registered") {
-        taxName = "VAT / GST";
-        taxRate = Number(pack.statutoryConfig.standardRate ?? 10);
-        taxInclusive = true;
+      try {
+        serverRes = await completeShopSetup({
+          data: {
+            dbType,
+            shopName: cleanName,
+            country: cleanCountry,
+            countryName: input.countryName,
+            packCountryCode: input.packCountryCode,
+            taxStatus: input.taxStatus,
+            currencyCode: cleanCurrency,
+            timezone: cleanTimezone,
+            city: cleanCity,
+            multiShop: input.multiShop,
+            createNew: input.createNew,
+            businessId: !input.createNew ? state.businessId : null,
+          },
+        });
+      } catch (err) {
+        if (!isServerSetupUnavailableError(err)) {
+          throw new Error(extractErrorMessage(err, "Could not save shop setup."));
+        }
       }
 
-      const isPhVat = input.packCountryCode === "PH" && input.taxStatus === "vat_registered";
-      const complianceVatType =
-        input.packCountryCode === "PH"
-          ? isPhVat
-            ? "vat"
-            : input.taxStatus === "exempt"
-              ? "vat_exempt"
-              : "non_vat"
-          : input.taxStatus === "exempt"
-            ? "vat_exempt"
-            : "non_vat";
-
-      let bizId = input.createNew ? null : state.businessId;
-      if (!bizId) {
-        const { data: biz, error: bErr } = await db
-          .from("businesses")
-          .insert({
-            name: cleanName,
-            type: dbType,
-            country: cleanCountry,
-            currency: cleanCurrency,
-            timezone: cleanTimezone,
-            address: cleanCity || null,
-            created_by: authUser.id,
-          })
-          .select("id")
-          .single();
-        if (bErr) throw bErr;
-        if (!biz?.id) throw new Error("Failed to create shop.");
-        const createdBizId = String(biz.id);
-        bizId = createdBizId;
-        await db.from("user_businesses").insert({
-          business_id: createdBizId,
-          user_id: authUser.id,
-          role: "owner",
-          status: "active",
-        });
-        await callRpc("seed_business_defaults", { _business_id: createdBizId });
-        await ensureBusinessTrialSubscription({ data: { businessId: createdBizId } }).catch(
-          () => null,
-        );
-        setLocalCart([]);
-        setLocalDiscount(null);
-        setLocalUiOverrides({});
-        setSelectedWarehouseId(null);
-        evictTenantCaches(queryClient, createdBizId);
-        broadcastBusinessSwitch(createdBizId);
-        setSelectedBusinessId(createdBizId);
+      if (serverRes.ok) {
+        if (
+          serverRes.createdNew ||
+          !state.businessId ||
+          state.businessId !== serverRes.businessId
+        ) {
+          setLocalCart([]);
+          setLocalDiscount(null);
+          setLocalUiOverrides({});
+          setSelectedWarehouseId(null);
+          evictTenantCaches(queryClient, serverRes.businessId);
+          broadcastBusinessSwitch(serverRes.businessId);
+          setSelectedBusinessId(serverRes.businessId);
+        }
       } else {
-        await db
-          .from("businesses")
-          .update({
+        const { taxName, taxRate, taxInclusive, isPhVat, complianceVatType } =
+          deriveOnboardingTaxSummary(input.packCountryCode, input.taxStatus);
+
+        let bizId = input.createNew ? null : state.businessId;
+        if (!bizId) {
+          const { data: sessionRes } = await supabase.auth.getSession();
+          const activeSession =
+            sessionRes.session ??
+            (await supabase.auth.refreshSession().catch(() => ({ data: { session: null } }))).data
+              .session;
+          const verifiedUserId = activeSession?.user?.id || authUser.id;
+          if (!verifiedUserId) {
+            throw new Error("Your sign-in session expired. Please sign in again.");
+          }
+
+          const createdBizId = await insertBusinessMinimalWithMembership(db, verifiedUserId, {
             name: cleanName,
             type: dbType,
             country: cleanCountry,
             currency: cleanCurrency,
             timezone: cleanTimezone,
             address: cleanCity || null,
-          })
-          .eq("id", bizId);
-      }
+          });
+          bizId = createdBizId;
 
-      const preset = defaultsForType(dbType);
-      await db.from("business_settings").upsert(
-        {
-          business_id: bizId,
-          ...DEFAULT_SETTINGS,
-          ...preset,
-          track_locations: input.multiShop || preset.track_locations,
-          tax_name: taxName,
-          tax_rate: taxRate,
-          tax_inclusive: taxInclusive,
-          extra: { tour_completed: false },
-        },
-        { onConflict: "business_id" },
-      );
+          await Promise.resolve(
+            callRpc("seed_business_defaults", { _business_id: createdBizId }),
+          ).catch(() => null);
+          await ensureBusinessTrialSubscription({ data: { businessId: createdBizId } }).catch(
+            () => null,
+          );
+          setLocalCart([]);
+          setLocalDiscount(null);
+          setLocalUiOverrides({});
+          setSelectedWarehouseId(null);
+          evictTenantCaches(queryClient, createdBizId);
+          broadcastBusinessSwitch(createdBizId);
+          setSelectedBusinessId(createdBizId);
+        } else {
+          const { error: updErr } = await db
+            .from("businesses")
+            .update({
+              name: cleanName,
+              type: dbType,
+              country: cleanCountry,
+              currency: cleanCurrency,
+              timezone: cleanTimezone,
+              address: cleanCity || null,
+            })
+            .eq("id", bizId);
+          if (updErr) {
+            throw new Error(extractErrorMessage(updErr, "Could not update shop details."));
+          }
+        }
 
-      await db.from("business_compliance").upsert(
-        {
-          business_id: bizId,
-          jurisdiction: input.packCountryCode,
-          legal_name: cleanName,
-          is_vat_registered: isPhVat,
-          vat_registration_type: complianceVatType,
-          business_address: cleanCity || null,
-          base_currency: cleanCurrency,
-          timezone: cleanTimezone,
-        },
-        { onConflict: "business_id" },
-      );
+        const preset = defaultsForType(dbType);
+        const { data: existingSettings } = await db
+          .from("business_settings")
+          .select("extra")
+          .eq("business_id", bizId)
+          .maybeSingle();
+        const prevExtra =
+          existingSettings?.extra && typeof existingSettings.extra === "object"
+            ? (existingSettings.extra as Record<string, unknown>)
+            : {};
+        const mergedExtra = {
+          ...prevExtra,
+          tour_completed: existingSettings ? (prevExtra.tour_completed ?? false) : false,
+        };
 
-      const defaultTaxProfile = createDefaultBusinessTaxProfile(bizId, {
-        countryCode: input.packCountryCode,
-        taxStatus: input.taxStatus,
-        legalEntityName: cleanName,
-        registeredAddress: cleanCity,
-        ...(input.packCountryCode === "XX"
-          ? {
-              other: {
-                ...createDefaultOtherSettings(),
-                jurisdictionName: input.countryName,
-              },
-            }
-          : {}),
-      });
-      await saveBusinessTaxProfile(defaultTaxProfile, null, authUser.email, {
-        currencyCode: cleanCurrency,
-        timezone: cleanTimezone,
-      });
+        const { error: settingsErr } = await db.from("business_settings").upsert(
+          {
+            business_id: bizId,
+            ...DEFAULT_SETTINGS,
+            ...preset,
+            track_locations: input.multiShop || preset.track_locations,
+            tax_name: taxName,
+            tax_rate: taxRate,
+            tax_inclusive: taxInclusive,
+            extra: mergedExtra,
+          },
+          { onConflict: "business_id" },
+        );
+        if (settingsErr) {
+          throw new Error(extractErrorMessage(settingsErr, "Could not save shop settings."));
+        }
 
-      const { data: whRows } = await db
-        .from("warehouses")
-        .select("id")
-        .eq("business_id", bizId)
-        .limit(1);
-      if (!whRows?.length) {
-        await db.from("warehouses").insert({
-          business_id: bizId,
-          name: cleanName,
-          location: cleanCity || null,
-          type: "store",
-          is_default: true,
-          is_active: true,
+        const { error: compErr } = await db.from("business_compliance").upsert(
+          {
+            business_id: bizId,
+            jurisdiction: input.packCountryCode,
+            legal_name: cleanName,
+            is_vat_registered: isPhVat,
+            vat_registration_type: complianceVatType,
+            business_address: cleanCity || null,
+            base_currency: cleanCurrency,
+            timezone: cleanTimezone,
+          },
+          { onConflict: "business_id" },
+        );
+        if (compErr) {
+          throw new Error(extractErrorMessage(compErr, "Could not save compliance settings."));
+        }
+
+        const defaultTaxProfile = createDefaultBusinessTaxProfile(bizId, {
+          countryCode: input.packCountryCode,
+          taxStatus: input.taxStatus,
+          legalEntityName: cleanName,
+          registeredAddress: cleanCity,
+          ...(input.packCountryCode === "XX"
+            ? {
+                other: {
+                  ...createDefaultOtherSettings(),
+                  jurisdictionName: input.countryName,
+                },
+              }
+            : {}),
         });
-      }
+        await saveBusinessTaxProfile(defaultTaxProfile, null, authUser.email, {
+          currencyCode: cleanCurrency,
+          timezone: cleanTimezone,
+        });
 
-      await db.from("business_onboarding").upsert(
-        {
-          business_id: bizId,
-          completed: true,
-          completed_at: new Date().toISOString(),
-          current_step: 2,
-        },
-        { onConflict: "business_id" },
-      );
+        const { data: whRows, error: whReadErr } = await db
+          .from("warehouses")
+          .select("id")
+          .eq("business_id", bizId)
+          .limit(1);
+        if (whReadErr) {
+          throw new Error(extractErrorMessage(whReadErr, "Could not verify default location."));
+        }
+        if (!whRows?.length) {
+          const { error: whErr } = await db.from("warehouses").insert({
+            business_id: bizId,
+            name: cleanName,
+            location: cleanCity || null,
+            type: "store",
+            is_default: true,
+            is_active: true,
+          });
+          if (whErr) {
+            throw new Error(extractErrorMessage(whErr, "Could not create default location."));
+          }
+        }
+
+        const { error: onbErr } = await db.from("business_onboarding").upsert(
+          {
+            business_id: bizId,
+            completed: true,
+            completed_at: new Date().toISOString(),
+            current_step: 2,
+          },
+          { onConflict: "business_id" },
+        );
+        if (onbErr) {
+          throw new Error(extractErrorMessage(onbErr, "Could not mark setup complete."));
+        }
+      }
 
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["memberships"] }),
         queryClient.invalidateQueries({ queryKey: ["tax-workspace"] }),
         queryClient.invalidateQueries({ queryKey: ["subscription"] }),
         queryClient.invalidateQueries({ queryKey: ["billing-plans"] }),
+        queryClient.invalidateQueries({ queryKey: ["shop-workspace"] }),
+        queryClient.invalidateQueries({ queryKey: ["business-settings"] }),
+        queryClient.invalidateQueries({ queryKey: ["business-onboarding"] }),
       ]);
       refresh();
     },

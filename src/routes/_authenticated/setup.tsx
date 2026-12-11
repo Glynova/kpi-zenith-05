@@ -11,6 +11,7 @@ import {
   getAllTimezoneOptions,
   getCountryEntry,
 } from "@/lib/locale-catalog";
+import { extractErrorMessage } from "@/lib/setup-helpers";
 import { useShopStore, type BusinessTypeOption } from "@/lib/shop-store";
 import { getCountryPack } from "@/lib/tax/packs";
 import type { TaxStatus } from "@/lib/tax/types";
@@ -147,14 +148,22 @@ export function SetupWizardPage() {
         multiShop: false,
         createNew: isNewBusiness,
       });
+      const needsTinLater =
+        taxStatus === "vat_registered" ||
+        taxStatus === "gst_registered" ||
+        taxStatus === "sales_tax_registered";
       toast.success(
         isNewBusiness
-          ? "New business created! Activate your subscription or start with your 14-day trial."
-          : "Your shop is set up! Review your plan or activate All-Access.",
+          ? needsTinLater
+            ? "New business created! Add your Tax ID (TIN) anytime in Settings > Tax."
+            : "New business created! Activate your subscription or start with your 14-day trial."
+          : needsTinLater
+            ? "Your shop is set up! Add your Tax ID (TIN) anytime in Settings > Tax."
+            : "Your shop is set up! Review your plan or activate All-Access.",
       );
       navigate({ to: "/billing", replace: true });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save shop setup.");
+      toast.error(extractErrorMessage(err, "Could not save shop setup."));
     } finally {
       setSaving(false);
     }
