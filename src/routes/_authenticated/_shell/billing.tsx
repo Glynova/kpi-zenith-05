@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Check, QrCode, Receipt, ShieldCheck, Tag, X } from "lucide-react";
+import {
+  Check,
+  CreditCard as CreditCardIcon,
+  QrCode,
+  Receipt,
+  ShieldCheck,
+  Tag,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { PlanQrPhDialog } from "@/components/plan-qrph-dialog";
@@ -81,6 +89,7 @@ export function PlanAndBillingPage() {
   const [submitting, setSubmitting] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [paypalOpen, setPaypalOpen] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<"paymongo" | "qrph" | "paypal">("paymongo");
 
   const [promoInput, setPromoInput] = useState("");
   const [promoBusy, setPromoBusy] = useState(false);
@@ -678,46 +687,107 @@ export function PlanAndBillingPage() {
             </form>
           )}
 
-          {/* Checkout CTAs: Primary PayMongo Checkout + Secondary QR Ph Button */}
-          <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+          {/* Checkout CTAs: Payment method dropdown with official logos + single primary button */}
+          <div className="mt-5 space-y-3">
             {hasBusiness ? (
               <>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-muted-foreground">
+                    Payment Method / Gateway
+                  </label>
+                  <Select
+                    value={paymentMethod}
+                    onValueChange={(val) => setPaymentMethod(val as "paymongo" | "qrph" | "paypal")}
+                  >
+                    <SelectTrigger className="h-12 w-full rounded-2xl border-border bg-card px-4 text-sm font-bold">
+                      <SelectValue placeholder="Select payment method" />
+                    </SelectTrigger>
+                    <SelectContent className="rounded-2xl border-border bg-popover p-1 shadow-lg">
+                      <SelectItem
+                        value="paymongo"
+                        className="rounded-xl py-2.5 font-medium cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <div className="grid size-7 shrink-0 place-items-center rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                            <CreditCardIcon className="size-4" />
+                          </div>
+                          <div className="flex flex-col text-left">
+                            <span className="font-bold text-foreground">PayMongo</span>
+                            <span className="text-[11px] text-muted-foreground">
+                              Credit/Debit Card, GCash, Maya, Bank Transfer
+                            </span>
+                          </div>
+                        </div>
+                      </SelectItem>
+                      <SelectItem
+                        value="qrph"
+                        className="rounded-xl py-2.5 font-medium cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <div className="grid size-7 shrink-0 place-items-center rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400">
+                            <QrCode className="size-4" />
+                          </div>
+                          <div className="flex flex-col text-left">
+                            <span className="font-bold text-foreground">QR Ph</span>
+                            <span className="text-[11px] text-muted-foreground">
+                              Universal QR code (Any PH banking app or e-wallet)
+                            </span>
+                          </div>
+                        </div>
+                      </SelectItem>
+                      <SelectItem
+                        value="paypal"
+                        className="rounded-xl py-2.5 font-medium cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <div className="grid size-7 shrink-0 place-items-center rounded-lg bg-[#FFC439]/20 text-[#003087] dark:text-[#FFC439]">
+                            <span className="font-extrabold italic text-xs">PP</span>
+                          </div>
+                          <div className="flex flex-col text-left">
+                            <span className="font-bold text-foreground">PayPal</span>
+                            <span className="text-[11px] text-muted-foreground">
+                              Secure USD checkout via PayPal
+                            </span>
+                          </div>
+                        </div>
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
                 <PrimaryButton
                   disabled={submitting || isPaidCurrentTerm}
-                  onClick={handlePayMongoCheckout}
-                  className="flex-1"
+                  onClick={() => {
+                    if (paymentMethod === "paymongo") {
+                      handlePayMongoCheckout();
+                    } else if (paymentMethod === "qrph") {
+                      setQrOpen(true);
+                    } else if (paymentMethod === "paypal") {
+                      setPaypalOpen(true);
+                    }
+                  }}
+                  className="w-full h-12"
                 >
                   <Check className="size-4 shrink-0" />
-                  <span className="whitespace-nowrap">
+                  <span className="whitespace-nowrap font-bold">
                     {submitting
                       ? "Starting checkout..."
                       : isPaidCurrentTerm
                         ? `Current plan (${selectedSpec.label})`
-                        : appliedPromo
-                          ? `Pay ${formatPHP(finalPhp)} · PayMongo`
-                          : `Pay ${formatUSD(totalUsd)} · PayMongo`}
+                        : paymentMethod === "paypal"
+                          ? `Pay ${formatUSD(totalUsd)} via PayPal`
+                          : paymentMethod === "qrph"
+                            ? appliedPromo
+                              ? `Pay ${formatPHP(finalPhp)} via QR Ph`
+                              : `Pay ${formatUSD(totalUsd)} (${formatPHP(estimatedPhp)}) via QR Ph`
+                            : appliedPromo
+                              ? `Pay ${formatPHP(finalPhp)} via PayMongo`
+                              : `Pay ${formatUSD(totalUsd)} (${formatPHP(estimatedPhp)}) via PayMongo`}
                   </span>
                 </PrimaryButton>
-                <button
-                  type="button"
-                  disabled={submitting || isPaidCurrentTerm}
-                  onClick={() => setQrOpen(true)}
-                  className="inline-flex h-12 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[24px] border border-border bg-card px-5 text-[15px] font-bold text-foreground transition hover:bg-muted disabled:opacity-50"
-                >
-                  <QrCode className="size-4 shrink-0" />
-                  <span>Pay with QR Ph</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={submitting || isPaidCurrentTerm}
-                  onClick={() => setPaypalOpen(true)}
-                  className="inline-flex h-12 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[24px] bg-[#FFC439] px-5 text-[15px] font-extrabold text-[#003087] transition hover:bg-[#F4BA2F] disabled:opacity-50 shadow-sm"
-                >
-                  <span>Pay with PayPal</span>
-                </button>
               </>
             ) : (
-              <PrimaryButton onClick={() => navigate({ to: "/auth" })} className="w-full">
+              <PrimaryButton onClick={() => navigate({ to: "/auth" })} className="w-full h-12">
                 <Check className="size-4 shrink-0" />
                 <span>Start 14-day free trial</span>
               </PrimaryButton>
