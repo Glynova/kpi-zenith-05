@@ -5,6 +5,7 @@ import { Check, QrCode, Receipt, ShieldCheck, Tag, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { PlanQrPhDialog } from "@/components/plan-qrph-dialog";
+import { PlanPayPalDialog } from "@/components/plan-paypal-dialog";
 import {
   ActionBar,
   BackHeader,
@@ -79,6 +80,7 @@ export function PlanAndBillingPage() {
   const [view, setView] = useState<"plans" | "history" | "cancel">("plans");
   const [submitting, setSubmitting] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [paypalOpen, setPaypalOpen] = useState(false);
 
   const [promoInput, setPromoInput] = useState("");
   const [promoBusy, setPromoBusy] = useState(false);
@@ -705,6 +707,14 @@ export function PlanAndBillingPage() {
                   <QrCode className="size-4 shrink-0" />
                   <span>Pay with QR Ph</span>
                 </button>
+                <button
+                  type="button"
+                  disabled={submitting || isPaidCurrentTerm}
+                  onClick={() => setPaypalOpen(true)}
+                  className="inline-flex h-12 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[24px] bg-[#FFC439] px-5 text-[15px] font-extrabold text-[#003087] transition hover:bg-[#F4BA2F] disabled:opacity-50 shadow-sm"
+                >
+                  <span>Pay with PayPal</span>
+                </button>
               </>
             ) : (
               <PrimaryButton onClick={() => navigate({ to: "/auth" })} className="w-full">
@@ -772,21 +782,38 @@ export function PlanAndBillingPage() {
       </div>
 
       {hasBusiness && state.businessId && (
-        <PlanQrPhDialog
-          businessId={state.businessId}
-          planSlug={selectedTerm}
-          planName={selectedSpec.name}
-          termLabel={selectedSpec.label}
-          usdTotal={totalUsd}
-          promoCode={appliedPromo?.code}
-          open={qrOpen}
-          onOpenChange={setQrOpen}
-          onPaid={() => {
-            toast.success(`${selectedSpec.name} activated!`);
-            sub.refetch();
-            refresh();
-          }}
-        />
+        <>
+          <PlanQrPhDialog
+            businessId={state.businessId}
+            planSlug={selectedTerm}
+            planName={selectedSpec.name}
+            termLabel={selectedSpec.label}
+            usdTotal={totalUsd}
+            promoCode={appliedPromo?.code}
+            open={qrOpen}
+            onOpenChange={setQrOpen}
+            onPaid={() => {
+              toast.success(`${selectedSpec.name} activated!`);
+              sub.refetch();
+              refresh();
+            }}
+          />
+          <PlanPayPalDialog
+            businessId={state.businessId}
+            planSlug={selectedTerm}
+            planName={selectedSpec.name}
+            termLabel={selectedSpec.label}
+            usdTotal={totalUsd}
+            promoCode={appliedPromo?.code}
+            open={paypalOpen}
+            onOpenChange={setPaypalOpen}
+            onPaid={() => {
+              toast.success(`${selectedSpec.name} activated via PayPal!`);
+              sub.refetch();
+              refresh();
+            }}
+          />
+        </>
       )}
     </PageStage>
   );
