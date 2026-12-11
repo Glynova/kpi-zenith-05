@@ -1093,24 +1093,24 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .eq("status", "active"),
       ]);
 
-      const memberList = (memberships ?? []) as any[];
-      const businessesList: ShopBusinessSummary[] = memberList
-        .filter((m) => m.businesses?.id)
-        .map((m) => {
-          const b = m.businesses as Row;
-          const rawLogo = typeof b.logo_url === "string" ? b.logo_url.trim() : "";
-          const cleanLogo = extractBucketObjectPath(rawLogo) ?? (rawLogo || null);
-          const code = String(b.currency ?? "PHP");
-          return {
-            id: String(b.id),
-            name: String(b.name ?? "My shop"),
-            role: (m.role as AppRole) ?? "employee",
-            logoUrl: cleanLogo,
-            currencyCode: code,
-            currency: currencySymbol(code),
-            businessType: mapBusinessTypeToLabel(String(b.type ?? "")),
-          };
-        });
+      const memberList = ((memberships ?? []) as any[]).filter(
+        (m) => m.businesses?.id && m.businesses?.status !== "deactivated",
+      );
+      const businessesList: ShopBusinessSummary[] = memberList.map((m) => {
+        const b = m.businesses as Row;
+        const rawLogo = typeof b.logo_url === "string" ? b.logo_url.trim() : "";
+        const cleanLogo = extractBucketObjectPath(rawLogo) ?? (rawLogo || null);
+        const code = String(b.currency ?? "PHP");
+        return {
+          id: String(b.id),
+          name: String(b.name ?? "My shop"),
+          role: (m.role as AppRole) ?? "employee",
+          logoUrl: cleanLogo,
+          currencyCode: code,
+          currency: currencySymbol(code),
+          businessType: mapBusinessTypeToLabel(String(b.type ?? "")),
+        };
+      });
 
       const activeMember =
         memberList.find((m) => m.business_id === selectedBusinessId) ?? memberList[0] ?? null;

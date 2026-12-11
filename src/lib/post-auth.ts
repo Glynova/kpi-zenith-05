@@ -14,10 +14,16 @@ export async function postAuthDestination(): Promise<"/dashboard" | "/onboarding
   if (!data.user) return "/onboarding";
   const { data: memberships, error: memberErr } = await db
     .from("user_businesses")
-    .select("business_id")
+    .select("business_id, businesses(*)")
     .eq("user_id", data.user.id)
     .eq("status", "active");
-  if (memberErr || !memberships?.length) return "/onboarding";
+  const activeMemberships = (
+    (memberships ?? []) as Array<{
+      business_id: string;
+      businesses?: { id?: string; status?: string | null } | null;
+    }>
+  ).filter((m) => m.businesses?.id && m.businesses?.status !== "deactivated");
+  if (memberErr || !activeMemberships.length) return "/onboarding";
 
   let storedBusinessId: string | null = null;
   try {
@@ -27,7 +33,6 @@ export async function postAuthDestination(): Promise<"/dashboard" | "/onboarding
     storedBusinessId = null;
   }
 
-  const activeMemberships = (memberships ?? []) as Array<{ business_id: string }>;
   const targetBusinessId =
     activeMemberships.find((m) => String(m.business_id) === storedBusinessId)?.business_id ??
     activeMemberships[0].business_id;

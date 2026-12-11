@@ -30,105 +30,24 @@ export const adminOverview = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const admin = await requirePlatformAdmin(context);
-    const [
-      { count: businesses },
-      { count: users },
-      { data: subs },
-      { data: plans },
-      { data: commissions },
-      { data: referrals },
-      { count: partners },
-      { count: pendingApplications },
-    ] = await Promise.all([
-      admin.from("businesses").select("id", { count: "exact", head: true }),
-      admin.from("profiles").select("id", { count: "exact", head: true }),
-      admin.from("subscriptions").select("id, business_id, plan_id, status"),
-      admin.from("subscription_plans").select("id, slug, name, price"),
-      admin.from("affiliate_commissions").select("commission_amount, status, business_id"),
-      admin.from("affiliate_referrals").select("business_id"),
-      admin.from("affiliate_partners").select("id", { count: "exact", head: true }),
-      admin
-        .from("affiliate_applications")
-        .select("id", { count: "exact", head: true })
-        .eq("status", "pending"),
-    ]);
-
-    const planMap = new Map<string, any>((plans ?? []).map((p: any) => [p.id, p]));
-    const priceOf = (s: any) => Number(planMap.get(s.plan_id)?.price ?? 0);
-    const active = (subs ?? []).filter((s: any) => s.status === "active");
-    const mrr = active.reduce((sum: number, s: any) => sum + priceOf(s), 0);
-    const referredIds = new Set((referrals ?? []).map((r: any) => r.business_id));
-    const affiliateMrr = active
-      .filter((s: any) => referredIds.has(s.business_id))
-      .reduce((sum: number, s: any) => sum + priceOf(s), 0);
-    const pendingCommissions = (commissions ?? [])
-      .filter((c: any) => c.status === "pending" || c.status === "approved")
-      .reduce((s: number, c: any) => s + Number(c.commission_amount ?? 0), 0);
-
-    return {
-      businesses: businesses ?? 0,
-      users: users ?? 0,
-      activeSubscriptions: active.length,
-      trials: (subs ?? []).filter((s: any) => s.status === "trialing").length,
-      pastDue: (subs ?? []).filter((s: any) => ["past_due", "unpaid"].includes(s.status)).length,
-      mrr: Math.round(mrr * 100) / 100,
-      affiliateMrr: Math.round(affiliateMrr * 100) / 100,
-      pendingCommissions: Math.round(pendingCommissions * 100) / 100,
-      referredBusinesses: referredIds.size,
-      partners: partners ?? 0,
-      pendingApplications: pendingApplications ?? 0,
-    };
+    const { resolveAdminOverview } = await import("@/lib/platform-admin.server");
+    return resolveAdminOverview(admin);
   });
 
 export const adminBusinesses = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const admin = await requirePlatformAdmin(context);
-    const [{ data: businesses }, { data: subs }, { data: plans }, { data: members }] =
-      await Promise.all([
-        admin.from("businesses").select("*").order("created_at", { ascending: false }).limit(500),
-        admin
-          .from("subscriptions")
-          .select("business_id, status, plan_id, trial_ends_at, current_period_end"),
-        admin.from("subscription_plans").select("id, name, slug, price"),
-        admin.from("user_businesses").select("business_id, user_id, role, status"),
-      ]);
-    const planMap = new Map<string, any>((plans ?? []).map((p: any) => [p.id, p]));
-    const subMap = new Map<string, any>((subs ?? []).map((s: any) => [s.business_id, s]));
-    return {
-      businesses: (businesses ?? []).map((b: any) => {
-        const s = subMap.get(b.id);
-        return {
-          ...b,
-          status: s?.status ?? "inactive",
-          plan: planMap.get(s?.plan_id)?.name ?? "No active plan",
-          price: Number(planMap.get(s?.plan_id)?.price ?? 0),
-          trial_ends_at: s?.trial_ends_at ?? null,
-          current_period_end: s?.current_period_end ?? null,
-          members: (members ?? []).filter((m: any) => m.business_id === b.id).length,
-        };
-      }),
-    };
+    const { resolveAdminBusinessesList } = await import("@/lib/platform-admin.server");
+    return resolveAdminBusinessesList(admin);
   });
 
 export const adminUsers = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const admin = await requirePlatformAdmin(context);
-    const [{ data: profiles }, { data: memberships }, { data: businesses }] = await Promise.all([
-      admin.from("profiles").select("*").order("created_at", { ascending: false }).limit(500),
-      admin.from("user_businesses").select("user_id, business_id, role, status"),
-      admin.from("businesses").select("id, name"),
-    ]);
-    const bizMap = new Map<string, string>((businesses ?? []).map((b: any) => [b.id, b.name]));
-    return {
-      users: (profiles ?? []).map((p: any) => ({
-        ...p,
-        memberships: (memberships ?? [])
-          .filter((m: any) => m.user_id === p.id)
-          .map((m: any) => ({ ...m, business_name: bizMap.get(m.business_id) ?? "—" })),
-      })),
-    };
+    const { resolveAdminUsersList } = await import("@/lib/platform-admin.server");
+    return resolveAdminUsersList(admin);
   });
 
 export const adminSubscriptions = createServerFn({ method: "GET" })
@@ -571,4 +490,98 @@ export const setPromoCodeActive = createServerFn({ method: "POST" })
       .eq("id", data.id);
     if (error) throw new Error(error.message);
     return { ok: true };
+  });
+
+/* ------------------------------------------- user & business lifecycle */
+
+export const adminInspectUserDeletion = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ targetUserId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const admin = await requirePlatformAdmin(context);
+    const { inspectUserDeletion } = await import("@/lib/platform-admin.server");
+    return inspectUserDeletion(admin, context.userId, data.targetUserId);
+  });
+
+export const adminDeleteUser = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ targetUserId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const admin = await requirePlatformAdmin(context);
+    const { deleteUserAccountByAdmin } = await import("@/lib/platform-admin.server");
+    return deleteUserAccountByAdmin(admin, context.userId, data.targetUserId);
+  });
+
+export const adminTransferOwnership = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().uuid(),
+        newOwnerUserId: z.string().uuid(),
+        previousOwnerAction: z.enum(["demote", "remove"]).optional(),
+        previousOwnerUserId: z.string().uuid().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const admin = await requirePlatformAdmin(context);
+    const { transferBusinessOwnership } = await import("@/lib/platform-admin.server");
+    return transferBusinessOwnership(admin, context.userId, data);
+  });
+
+export const adminSetBusinessLifecycle = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().uuid(),
+        action: z.enum(["deactivate", "restore"]),
+        reason: z.string().max(400).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const admin = await requirePlatformAdmin(context);
+    const { setBusinessLifecycle } = await import("@/lib/platform-admin.server");
+    return setBusinessLifecycle(admin, context.userId, data);
+  });
+
+const adminTaxStatusValues = [
+  "vat_registered",
+  "non_vat",
+  "exempt",
+  "gst_registered",
+  "sales_tax_registered",
+  "other",
+  "non_gst",
+  "not_collecting",
+  "not_registered",
+] as const;
+
+export const adminSetUpUserBusiness = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        mode: z.enum(["full", "starter"]),
+        targetUserId: z.string().uuid(),
+        existingBusinessId: z.string().uuid().nullish(),
+        shopName: z.string().trim().min(1, "Enter a shop name.").max(160),
+        dbType: z.string().min(1).max(60),
+        country: z.string().trim().min(2).max(8).optional(),
+        countryName: z.string().trim().min(1).max(160).optional(),
+        packCountryCode: z.string().trim().min(2).max(8).optional(),
+        taxStatus: z.enum(adminTaxStatusValues).optional(),
+        currencyCode: z.string().trim().min(3).max(8).optional(),
+        timezone: z.string().trim().min(1).max(120).optional(),
+        city: z.string().trim().max(240).optional(),
+        multiShop: z.boolean().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const admin = await requirePlatformAdmin(context);
+    const { setUpUserBusinessByAdmin } = await import("@/lib/platform-admin.server");
+    return setUpUserBusinessByAdmin(admin, context.userId, data);
   });

@@ -139,7 +139,9 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
         .eq("user_id", userId)
         .eq("status", "active");
       if (error) throw error;
-      return (data ?? []) as Membership[];
+      return ((data ?? []) as Membership[]).filter(
+        (m) => m.businesses?.id && m.businesses?.status !== "deactivated",
+      );
     },
   });
 

@@ -1,31 +1,140 @@
 import { useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
-import { Users } from "lucide-react";
+import { useNavigate, createFileRoute } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Building2, Trash2, Users } from "lucide-react";
+import { toast } from "sonner";
+
+import {
+  AdminBusinessSetupDialog,
+  type AdminUserOption,
+} from "@/components/admin/admin-business-setup-dialog";
+import { AdminTransferOwnershipDialog } from "@/components/admin/admin-transfer-ownership-dialog";
+import { PortalErrorState, PortalGuidanceCard } from "@/components/portal-states";
 import {
   BackHeader,
   GroupCard,
   IconTile,
-  ListRow,
   PageStage,
   SearchField,
   ShopLoadingState,
-  StatusPill,
 } from "@/components/shop-ui";
-import { PortalErrorState, PortalGuidanceCard } from "@/components/portal-states";
-import { adminUsers } from "@/lib/platform-admin.functions";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  adminDeleteUser,
+  adminInspectUserDeletion,
+  adminSetBusinessLifecycle,
+  adminUsers,
+} from "@/lib/platform-admin.functions";
+import type { UserDeletionInspection } from "@/lib/platform-admin.server";
+import { extractErrorMessage } from "@/lib/setup-helpers";
 
 export const Route = createFileRoute("/_authenticated/admin/users")({
   component: AdminUsersPage,
 });
 
+type AdminUserRow = AdminUserOption & {
+  is_platform_admin?: boolean;
+  created_at?: string;
+  memberships?: Array<{
+    business_id?: string;
+    business_name?: string;
+    business_status?: "active" | "deactivated";
+    role?: string;
+    status?: string;
+  }>;
+};
+
 function AdminUsersPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
+  const [setupUserId, setSetupUserId] = useState<string | null>(null);
+
+  const [deleteDialogUser, setDeleteDialogUser] = useState<AdminUserRow | null>(null);
+  const [inspection, setInspection] = useState<UserDeletionInspection | null>(null);
+  const [inspectLoading, setInspectLoading] = useState(false);
+  const [inspectError, setInspectError] = useState<string | null>(null);
+  const [confirmText, setConfirmText] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deactivatingBizId, setDeactivatingBizId] = useState<string | null>(null);
+  const [transferTargetBiz, setTransferTargetBiz] = useState<{
+    id: string;
+    name: string;
+    owner_user_id?: string | null;
+  } | null>(null);
+
   const query = useQuery({
     queryKey: ["admin", "users"],
     queryFn: () => adminUsers(),
   });
+
+  async function runInspect(targetUserId: string) {
+    setInspectLoading(true);
+    setInspectError(null);
+    try {
+      const res = await adminInspectUserDeletion({ data: { targetUserId } });
+      setInspection(res);
+    } catch (err) {
+      setInspectError(extractErrorMessage(err, "Could not inspect user memberships."));
+      setInspection(null);
+    } finally {
+      setInspectLoading(false);
+    }
+  }
+
+  function openDeleteDialog(u: AdminUserRow) {
+    setDeleteDialogUser(u);
+    setConfirmText("");
+    setInspection(null);
+    void runInspect(u.id);
+  }
+
+  async function handleDeactivateBlockingBusiness(businessId: string, businessName: string) {
+    if (!deleteDialogUser) return;
+    setDeactivatingBizId(businessId);
+    try {
+      await adminSetBusinessLifecycle({
+        data: { businessId, action: "deactivate", reason: "Deactivated before owner deletion" },
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin", "businesses"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin", "users"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin", "overview"] }),
+      ]);
+      toast.success(`${businessName} deactivated.`);
+      await runInspect(deleteDialogUser.id);
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Could not deactivate shop."));
+    } finally {
+      setDeactivatingBizId(null);
+    }
+  }
+
+  async function handleConfirmDeleteUser() {
+    if (!deleteDialogUser) return;
+    setDeleting(true);
+    try {
+      await adminDeleteUser({ data: { targetUserId: deleteDialogUser.id } });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin", "users"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin", "businesses"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin", "overview"] }),
+      ]);
+      toast.success(`Deleted user ${deleteDialogUser.email || deleteDialogUser.id}.`);
+      setDeleteDialogUser(null);
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Could not delete user."));
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   if (query.isLoading) {
     return (
@@ -45,20 +154,18 @@ function AdminUsersPage() {
     );
   }
 
-  const users = (query.data?.users ?? []) as Array<{
-    id: string;
-    full_name?: string | null;
-    email?: string | null;
-    memberships?: Array<{ business_name?: string; role?: string; status?: string }>;
-  }>;
-
+  const users = (query.data?.users ?? []) as AdminUserRow[];
   const q = search.trim().toLowerCase();
   const filtered = users.filter((u) => {
     if (!q) return true;
     const name = (u.full_name ?? "").toLowerCase();
     const email = (u.email ?? "").toLowerCase();
-    return name.includes(q) || email.includes(q);
+    const shops = (u.memberships ?? []).map((m) => (m.business_name ?? "").toLowerCase()).join(" ");
+    return name.includes(q) || email.includes(q) || shops.includes(q);
   });
+
+  const expectedConfirmPhrase = deleteDialogUser?.email?.trim() || "DELETE";
+  const confirmMatches = confirmText.trim().toLowerCase() === expectedConfirmPhrase.toLowerCase();
 
   return (
     <PageStage size="balanced">
@@ -70,7 +177,7 @@ function AdminUsersPage() {
       <SearchField
         value={search}
         onChange={setSearch}
-        placeholder="Search users by name or email"
+        placeholder="Search users by name, email, or shop"
       />
 
       {filtered.length === 0 ? (
@@ -89,28 +196,240 @@ function AdminUsersPage() {
         <GroupCard>
           {filtered.map((u) => {
             const displayName = u.full_name?.trim() || u.email?.split("@")[0] || "Account";
-            const primary = u.memberships?.[0];
-            const roleLabel = primary?.role ? primary.role.replace(/_/g, " ") : "No shop yet";
+            const activeMemberships = (u.memberships ?? []).filter(
+              (m) => m.business_status !== "deactivated",
+            );
+            const membershipSummary =
+              activeMemberships.length > 0
+                ? activeMemberships
+                    .slice(0, 2)
+                    .map(
+                      (m) =>
+                        `${m.business_name ?? "Shop"} (${(m.role ?? "member").replace(/_/g, " ")})`,
+                    )
+                    .join(", ") +
+                  (activeMemberships.length > 2 ? ` +${activeMemberships.length - 2} more` : "")
+                : "No active shop";
+
+            const metaParts = [u.email || "No email", membershipSummary];
+            if (u.is_platform_admin) metaParts.push("Platform admin");
+
             return (
-              <ListRow
+              <div
                 key={u.id}
-                leading={
+                className="flex flex-col gap-3 border-b border-divider px-4 py-3.5 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+              >
+                <div className="flex min-w-0 items-center gap-3.5">
                   <IconTile tone="blue" rounded="full">
                     {displayName.slice(0, 2).toUpperCase()}
                   </IconTile>
-                }
-                title={displayName}
-                subtitle={
-                  primary?.business_name
-                    ? `${u.email ?? "No email"} · ${primary.business_name}`
-                    : (u.email ?? "No email")
-                }
-                trailing={<StatusPill tone="slate">{roleLabel}</StatusPill>}
-              />
+                  <div className="min-w-0">
+                    <div className="truncate text-[14.5px] font-bold text-foreground">
+                      {displayName}
+                    </div>
+                    <div className="truncate text-[12.5px] text-muted-foreground">
+                      {metaParts.join(" · ")}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2 pl-14 sm:pl-0">
+                  <button
+                    type="button"
+                    onClick={() => setSetupUserId(u.id)}
+                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted/60"
+                  >
+                    <Building2 className="size-3.5" />
+                    <span>Set up shop</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openDeleteDialog(u)}
+                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-200 bg-card px-3 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
+                  >
+                    <Trash2 className="size-3.5" />
+                    <span>Delete</span>
+                  </button>
+                </div>
+              </div>
             );
           })}
         </GroupCard>
       )}
+
+      <AdminBusinessSetupDialog
+        open={Boolean(setupUserId)}
+        onOpenChange={(open) => {
+          if (!open) setSetupUserId(null);
+        }}
+        users={users}
+        initialTargetUserId={setupUserId}
+      />
+
+      <Dialog
+        open={Boolean(deleteDialogUser)}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteDialogUser(null);
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Delete user account</DialogTitle>
+            <DialogDescription>
+              {deleteDialogUser
+                ? `Inspecting ownership and account access for ${deleteDialogUser.email || deleteDialogUser.full_name || deleteDialogUser.id}.`
+                : "Inspecting account access."}
+            </DialogDescription>
+          </DialogHeader>
+
+          {inspectLoading ? (
+            <div className="space-y-2 py-2">
+              <div className="h-10 animate-pulse rounded-lg bg-muted" />
+              <div className="h-10 animate-pulse rounded-lg bg-muted" />
+            </div>
+          ) : inspectError ? (
+            <div className="rounded-lg border border-red-200 bg-red-50/70 p-3 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+              {inspectError}
+            </div>
+          ) : inspection ? (
+            <div className="space-y-4">
+              {inspection.isSelf ? (
+                <p className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
+                  You cannot delete the admin account you are currently signed into.
+                </p>
+              ) : inspection.isActivePlatformAdmin ? (
+                <p className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
+                  This user is an active Platform Admin. Suspend or remove their platform admin role
+                  before deleting the account.
+                </p>
+              ) : inspection.blockingBusinesses.length > 0 ? (
+                <div className="space-y-3">
+                  <p className="text-xs text-muted-foreground">
+                    This user is the sole active owner of{" "}
+                    <span className="font-semibold tabular-nums text-foreground">
+                      {inspection.blockingBusinesses.length}
+                    </span>{" "}
+                    active shop{inspection.blockingBusinesses.length === 1 ? "" : "s"}. Transfer
+                    ownership or deactivate each shop before deleting this user.
+                  </p>
+
+                  <div className="divide-y divide-border rounded-xl border border-border">
+                    {inspection.blockingBusinesses.map((biz) => (
+                      <div
+                        key={biz.id}
+                        className="flex flex-col gap-2.5 p-3 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-semibold text-foreground">
+                            {biz.name}
+                          </div>
+                          <div className="text-xs tabular-nums text-muted-foreground">
+                            {biz.members} member{biz.members === 1 ? "" : "s"} · Active
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTransferTargetBiz({
+                                id: biz.id,
+                                name: biz.name,
+                                owner_user_id: deleteDialogUser?.id ?? null,
+                              })
+                            }
+                            className="inline-flex h-9 cursor-pointer items-center whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted/60"
+                          >
+                            Transfer owner
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deactivatingBizId === biz.id}
+                            onClick={() => handleDeactivateBlockingBusiness(biz.id, biz.name)}
+                            className="inline-flex h-9 cursor-pointer items-center whitespace-nowrap rounded-lg border border-amber-300 bg-card px-3 text-xs font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-60 dark:border-amber-800 dark:text-amber-300 dark:hover:bg-amber-950/40"
+                          >
+                            {deactivatingBizId === biz.id ? "Deactivating..." : "Deactivate shop"}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {inspection.memberships.length > 0 && (
+                    <div className="rounded-xl border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+                      <span className="font-semibold text-foreground">Memberships to unlink: </span>
+                      {inspection.memberships
+                        .map(
+                          (m) =>
+                            `${m.businessName} (${m.role.replace(/_/g, " ")}${m.businessLifecycle === "deactivated" ? ", deactivated" : ""})`,
+                        )
+                        .join(" · ")}
+                    </div>
+                  )}
+
+                  <p className="text-xs text-muted-foreground">
+                    Deleting removes authentication login credentials and user profile data while
+                    preserving historical shop sales and audit records.
+                  </p>
+
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-medium text-foreground">
+                      Type{" "}
+                      <span className="font-mono font-semibold text-foreground">
+                        {expectedConfirmPhrase}
+                      </span>{" "}
+                      to confirm deletion
+                    </span>
+                    <input
+                      type="text"
+                      value={confirmText}
+                      onChange={(e) => setConfirmText(e.target.value)}
+                      placeholder={expectedConfirmPhrase}
+                      className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground"
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          <DialogFooter>
+            <button
+              type="button"
+              onClick={() => setDeleteDialogUser(null)}
+              disabled={deleting}
+              className="inline-flex h-10 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-muted/60"
+            >
+              Cancel
+            </button>
+            {inspection?.canDelete && (
+              <button
+                type="button"
+                disabled={deleting || !confirmMatches}
+                onClick={handleConfirmDeleteUser}
+                className="inline-flex h-10 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                {deleting ? "Deleting..." : "Delete user"}
+              </button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <AdminTransferOwnershipDialog
+        open={Boolean(transferTargetBiz)}
+        onOpenChange={(open) => {
+          if (!open) setTransferTargetBiz(null);
+        }}
+        business={transferTargetBiz}
+        candidates={inspection?.transferCandidates ?? users}
+        previousOwnerUserId={deleteDialogUser?.id ?? null}
+        defaultPreviousOwnerAction="remove"
+        onTransferred={() => {
+          if (deleteDialogUser) void runInspect(deleteDialogUser.id);
+        }}
+      />
     </PageStage>
   );
 }

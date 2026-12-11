@@ -189,7 +189,7 @@ async function ensureReferenceTaxPacks(admin: Admin) {
   }
 }
 
-async function ensureTrialSubscription(admin: Admin, businessId: string) {
+export async function ensureTrialSubscription(admin: Admin, businessId: string) {
   const { data: existing } = await admin
     .from("subscriptions")
     .select("id")
@@ -224,6 +224,7 @@ export async function performServerShopSetup(
   userEmail: string | null,
   input: ServerShopSetupInput,
   userClient?: Admin,
+  options?: { allowAdminOverride?: boolean },
 ): Promise<{ businessId: string; createdNew: boolean }> {
   const cleanName = input.shopName.trim();
   if (!cleanName) throw new Error("Enter your shop name.");
@@ -241,16 +242,20 @@ export async function performServerShopSetup(
   let createdNew = false;
 
   if (bizId) {
-    const { data: membership, error: memberErr } = await admin
-      .from("user_businesses")
-      .select("role")
-      .eq("business_id", bizId)
-      .eq("user_id", userId)
-      .eq("status", "active")
-      .maybeSingle();
-    if (memberErr) throw new Error(extractErrorMessage(memberErr, "Could not verify shop access."));
-    if (!membership || !["owner", "admin"].includes(String(membership.role))) {
-      throw new Error("Only shop owners and admins can update shop setup.");
+    if (!options?.allowAdminOverride) {
+      const { data: membership, error: memberErr } = await admin
+        .from("user_businesses")
+        .select("role")
+        .eq("business_id", bizId)
+        .eq("user_id", userId)
+        .eq("status", "active")
+        .maybeSingle();
+      if (memberErr) {
+        throw new Error(extractErrorMessage(memberErr, "Could not verify shop access."));
+      }
+      if (!membership || !["owner", "admin"].includes(String(membership.role))) {
+        throw new Error("Only shop owners and admins can update shop setup.");
+      }
     }
 
     const { error: updErr } = await admin
