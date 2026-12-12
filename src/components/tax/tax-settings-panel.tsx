@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
-  ArrowRight,
   Calculator,
   CheckCircle2,
   ExternalLink,
@@ -35,7 +34,6 @@ import {
   createDefaultUsSettings,
   defaultRegimeForCountryAndStatus,
   getCountryPack,
-  getTaxAdviceDisclaimer,
   resolveInvoiceTitleForPack,
 } from "@/lib/tax/packs";
 import { getTaxProviderForCountry } from "@/lib/tax/provider";
@@ -1489,50 +1487,6 @@ export function TaxSettingsPanel() {
 
   return (
     <div className="space-y-5">
-      {/* 4-Step Visual Explainer */}
-      <GroupCard className="p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
-          <p className="text-xs font-bold uppercase tracking-[0.06em] text-muted-foreground">
-            How every invoice calculates tax (most specific wins)
-          </p>
-          {!canEdit && (
-            <StatusPill tone="amber">Read-only · Owner or Accountant role required</StatusPill>
-          )}
-        </div>
-        <div className="grid gap-2.5 sm:grid-cols-4">
-          {[
-            {
-              step: "1. Country rules",
-              sub: `${countryPack.countryName} (${countryPack.codesEditable ? "editable rates" : "locked presets"})`,
-            },
-            {
-              step: "2. Business settings",
-              sub: `${activeStatusMeta?.label ?? profile.taxStatus.replace(/_/g, " ")} & rounding`,
-            },
-            { step: "3. Overrides", sub: "Item, category, customer cert, or txn" },
-            { step: "4. Invoice snapshot", sub: "Tax frozen permanently at posting" },
-          ].map((item, idx) => (
-            <div
-              key={item.step}
-              className="relative flex items-center justify-between gap-2 rounded-2xl border border-border/80 bg-muted/35 p-3"
-            >
-              <div>
-                <p className="text-xs font-extrabold text-foreground">{item.step}</p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">{item.sub}</p>
-              </div>
-              {idx < 3 && (
-                <ArrowRight className="hidden size-3.5 shrink-0 text-muted-foreground sm:block" />
-              )}
-            </div>
-          ))}
-        </div>
-
-        <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-foreground">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-          <span>{getTaxAdviceDisclaimer(profile.countryCode)}</span>
-        </div>
-      </GroupCard>
-
       {/* Navigation Pills */}
       <div className="flex flex-wrap gap-2">
         {tabs.map((t) => (

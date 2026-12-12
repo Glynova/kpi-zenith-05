@@ -2722,7 +2722,7 @@ function SellPosPage() {
 
         {/* Tablet & Desktop Order Details Card */}
         <aside className="hidden md:sticky md:top-6 md:block">
-          <div className="rounded-[24px] border border-border/90 bg-card p-5 text-card-foreground shadow-[var(--shadow-card)]">
+          <div className="rounded-[24px] border border-border/90 bg-card p-5 text-card-foreground shadow-[var(--shadow-card)] md:max-h-[calc(100dvh-3rem)] md:overflow-y-auto md:overscroll-contain">
             <div className="flex items-center justify-between gap-2 pb-3">
               <h2 className="font-display text-[19px] font-bold tracking-tight text-foreground">
                 Order details

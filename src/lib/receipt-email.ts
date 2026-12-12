@@ -1,5 +1,9 @@
 import { formatCurrency } from "@/lib/format";
-import { buildReceiptPlainText, type ThermalReceiptPayload } from "@/lib/thermal-printer";
+import {
+  buildReceiptPlainText,
+  formatReceiptTaxBreakdownLabel,
+  type ThermalReceiptPayload,
+} from "@/lib/thermal-printer";
 
 function escHtml(value: unknown): string {
   return String(value ?? "").replace(
@@ -64,11 +68,24 @@ export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
           ]
         : [];
 
+  const taxStatusLine =
+    receipt.taxStatusLabel?.trim() ||
+    (receipt.taxStatus?.trim()
+      ? receipt.taxStatus
+          .trim()
+          .replace(/_/g, " ")
+          .replace(/\b\w/g, (c) => c.toUpperCase())
+      : "");
+
   const itemRows = receipt.items
     .map(
       (item) => `<tr>
         <td style="padding:10px 0;border-bottom:1px dashed #e2e8f0;color:#0f172a;font-size:14px;">
-          <div style="font-weight:600;">${escHtml(item.qty)} &times; ${escHtml(item.name)}</div>
+          <div style="font-weight:600;">${escHtml(item.qty)} &times; ${escHtml(item.name)}${
+            item.taxCode?.trim()
+              ? ` <span style="display:inline-block;margin-left:4px;padding:1px 5px;border-radius:4px;background:#f1f5f9;color:#475569;font-size:10px;font-weight:700;vertical-align:middle;">${escHtml(item.taxCode.trim())}</span>`
+              : ""
+          }</div>
           ${item.qty > 1 ? `<div style="color:#64748b;font-size:12px;">${money(item.price)} each</div>` : ""}
           ${item.note ? `<div style="color:#64748b;font-size:12px;">Note: ${escHtml(item.note)}</div>` : ""}
         </td>
@@ -93,6 +110,7 @@ export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
               ${addressLines.map((line) => `<div style="margin-top:3px;font-size:12px;color:#59627e;">${escHtml(line)}</div>`).join("")}
               ${receipt.shopPhone ? `<div style="margin-top:2px;font-size:12px;color:#59627e;">${escHtml(receipt.shopPhone)}</div>` : ""}
               ${taxIdLines.map((line) => `<div style="margin-top:2px;font-size:12px;color:#59627e;">${escHtml(line)}</div>`).join("")}
+              ${taxStatusLine ? `<div style="margin-top:2px;font-size:12px;color:#59627e;">Tax status: ${escHtml(taxStatusLine)}</div>` : ""}
               ${receipt.invoiceTitle?.trim() ? `<div style="margin-top:8px;font-size:12px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#0b1530;">${escHtml(receipt.invoiceTitle.trim())}</div>` : ""}
             </td>
           </tr>
@@ -136,7 +154,7 @@ export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
                 ${breakdownLines
                   .map(
                     (line) =>
-                      `<tr style="color:#64748b;"><td>${escHtml(line.label)}</td><td align="right">${money(line.amount)}</td></tr>`,
+                      `<tr style="color:#64748b;"><td>${escHtml(formatReceiptTaxBreakdownLabel(line))}</td><td align="right">${money(line.amount)}</td></tr>`,
                   )
                   .join("")}
                 <tr>

@@ -1439,17 +1439,30 @@ export async function bumpNextSalesSequence(
   numberSeriesConfig: BusinessTaxProfile["numberSeriesConfig"],
   nextSalesSequence: number,
 ) {
+  const requestedSeq = Math.max(1, Math.floor(Number(nextSalesSequence) || 1));
+  const configSeq = Math.max(1, Math.floor(Number(numberSeriesConfig?.nextSalesSequence) || 1));
   if (!hasConfiguredSupabaseEnv()) {
-    bumpLocalNextSalesSequence(businessId, numberSeriesConfig, nextSalesSequence);
+    bumpLocalNextSalesSequence(businessId, numberSeriesConfig, Math.max(configSeq, requestedSeq));
     return;
   }
   try {
+    const existingRes = await db
+      .from(TAX_TABLES.businessTaxProfiles)
+      .select("number_series_config")
+      .eq("business_id", businessId)
+      .maybeSingle();
+    const existingCfg = ((
+      existingRes.data as { number_series_config?: Record<string, unknown> } | null
+    )?.number_series_config ?? {}) as BusinessTaxProfile["numberSeriesConfig"];
+    const existingSeq = Math.max(1, Math.floor(Number(existingCfg?.nextSalesSequence) || 1));
+    const monotonicSeq = Math.max(existingSeq, configSeq, requestedSeq);
     await db
       .from(TAX_TABLES.businessTaxProfiles)
       .update({
         number_series_config: {
+          ...existingCfg,
           ...numberSeriesConfig,
-          nextSalesSequence,
+          nextSalesSequence: monotonicSeq,
         },
       })
       .eq("business_id", businessId);

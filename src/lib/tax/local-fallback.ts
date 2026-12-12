@@ -681,12 +681,18 @@ export function bumpLocalNextSalesSequence(
   nextSalesSequence: number,
 ): void {
   const stored = readStoredTaxState(businessId);
+  const currentSeq = Math.max(
+    1,
+    Math.floor(Number(stored.profile.numberSeriesConfig?.nextSalesSequence) || 1),
+  );
+  const requestedSeq = Math.max(1, Math.floor(Number(nextSalesSequence) || 1));
+  const monotonicSeq = Math.max(currentSeq, requestedSeq);
   stored.profile = {
     ...stored.profile,
     numberSeriesConfig: {
       ...stored.profile.numberSeriesConfig,
       ...numberSeriesConfig,
-      nextSalesSequence,
+      nextSalesSequence: monotonicSeq,
     },
   };
   writeStoredTaxState(businessId, stored);

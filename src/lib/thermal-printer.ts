@@ -14,6 +14,7 @@ export type ThermalReceiptItem = {
   qty: number;
   price: number;
   note?: string;
+  taxCode?: string;
 };
 
 export type ThermalReceiptTaxIdEntry = {
@@ -24,12 +25,15 @@ export type ThermalReceiptTaxIdEntry = {
 export type ThermalReceiptTaxBreakdownLine = {
   label: string;
   amount: number;
+  taxCode?: string;
   emphasis?: boolean;
 };
 
 export type ThermalReceiptPayload = {
   receiptNo: string;
   countryCode?: string;
+  taxStatus?: string;
+  taxStatusLabel?: string;
   invoiceTitle?: string;
   shopName: string;
   legalEntityName?: string;
@@ -100,6 +104,28 @@ function resolveTaxBreakdownLines(
     { label: "VATable sales", amount: vatable },
     { label: "12% VAT", amount: vat },
   ];
+}
+
+export function formatReceiptTaxBreakdownLabel(line: ThermalReceiptTaxBreakdownLine): string {
+  const code = line.taxCode?.trim();
+  const base = line.label.trim();
+  if (!code) return base;
+  if (base.toUpperCase().includes(code.toUpperCase())) return base;
+  return `${base} (${code})`;
+}
+
+export function formatReceiptItemLabelWithTaxCode(item: ThermalReceiptItem): string {
+  const base = `${item.qty}x ${item.name}`;
+  const code = item.taxCode?.trim();
+  return code ? `${base} [${code}]` : base;
+}
+
+function resolveTaxStatusLine(receipt: ThermalReceiptPayload): string | null {
+  const label = receipt.taxStatusLabel?.trim();
+  if (label) return label;
+  const raw = receipt.taxStatus?.trim();
+  if (!raw) return null;
+  return raw.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 type BluetoothCharacteristicLike = {
@@ -282,6 +308,12 @@ export function buildEscPosReceiptBytes(
       pushLine(line);
     }
   }
+  const taxStatusLine = resolveTaxStatusLine(receipt);
+  if (taxStatusLine) {
+    for (const line of wrapLines(`Tax status: ${taxStatusLine}`, cols)) {
+      pushLine(line);
+    }
+  }
   if (receipt.invoiceTitle?.trim()) {
     boldOn();
     pushLine(receipt.invoiceTitle.trim().toUpperCase());
@@ -312,7 +344,7 @@ export function buildEscPosReceiptBytes(
 
   for (const item of receipt.items) {
     const lineTotal = formatEscPosMoney(item.qty * item.price, currency);
-    pushLine(padColumns(`${item.qty}x ${item.name}`, lineTotal, cols));
+    pushLine(padColumns(formatReceiptItemLabelWithTaxCode(item), lineTotal, cols));
     if (item.qty > 1) {
       pushLine(`  @ ${formatEscPosMoney(item.price, currency)} each`);
     }
@@ -338,7 +370,13 @@ export function buildEscPosReceiptBytes(
   const showVat = receipt.showVat ?? settings.showTaxDetails;
   const breakdownLines = resolveTaxBreakdownLines(receipt, showVat);
   for (const line of breakdownLines) {
-    pushLine(padColumns(line.label, formatEscPosMoney(line.amount, currency), cols));
+    pushLine(
+      padColumns(
+        formatReceiptTaxBreakdownLabel(line),
+        formatEscPosMoney(line.amount, currency),
+        cols,
+      ),
+    );
   }
 
   boldOn();
@@ -389,11 +427,17 @@ export async function buildThermalReceiptHtml(
   const breakdownLines = resolveTaxBreakdownLines(receipt, showVat);
   const footerText = (receipt.footer ?? settings.footer ?? "").trim();
 
+  const taxStatusLine = resolveTaxStatusLine(receipt);
+
   const itemRows = receipt.items
     .map(
       (item) => `<tr>
         <td>
-          <div>${escHtml(item.qty)}x ${escHtml(item.name)}</div>
+          <div>${escHtml(item.qty)}x ${escHtml(item.name)}${
+            item.taxCode?.trim()
+              ? ` <span class="tax-code">[${escHtml(item.taxCode.trim())}]</span>`
+              : ""
+          }</div>
           ${item.qty > 1 ? `<div class="muted">${money(item.price)} each</div>` : ""}
           ${item.note ? `<div class="muted">${escHtml(item.note)}</div>` : ""}
         </td>
@@ -405,7 +449,7 @@ export async function buildThermalReceiptHtml(
   const breakdownHtml = breakdownLines
     .map(
       (line) =>
-        `<div class="kv muted"><span>${escHtml(line.label)}</span><span>${money(line.amount)}</span></div>`,
+        `<div class="kv muted"><span>${escHtml(formatReceiptTaxBreakdownLabel(line))}</span><span>${money(line.amount)}</span></div>`,
     )
     .join("");
 
@@ -451,6 +495,7 @@ export async function buildThermalReceiptHtml(
     ${addressLines.map((line) => `<div class="muted">${escHtml(line)}</div>`).join("")}
     ${receipt.shopPhone ? `<div class="muted">${escHtml(receipt.shopPhone)}</div>` : ""}
     ${taxIdLines.map((line) => `<div class="muted">${escHtml(line)}</div>`).join("")}
+    ${taxStatusLine ? `<div class="muted">Tax status: ${escHtml(taxStatusLine)}</div>` : ""}
     ${receipt.invoiceTitle?.trim() ? `<div class="title-badge">${escHtml(receipt.invoiceTitle.trim())}</div>` : ""}
   </div>
   <hr />
@@ -511,12 +556,15 @@ export function buildReceiptPlainText(receipt: ThermalReceiptPayload): string {
   const taxIdLines = resolveTaxIdLines(receipt);
   const breakdownLines = resolveTaxBreakdownLines(receipt, !!receipt.showVat);
 
+  const taxStatusLine = resolveTaxStatusLine(receipt);
+
   const lines: string[] = [
     receipt.shopName || "My Shop",
     ...(legalName ? [legalName] : []),
     ...addressLines,
     ...(receipt.shopPhone ? [receipt.shopPhone] : []),
     ...taxIdLines,
+    ...(taxStatusLine ? [`Tax status: ${taxStatusLine}`] : []),
     ...(receipt.invoiceTitle?.trim() ? [receipt.invoiceTitle.trim().toUpperCase()] : []),
     "--------------------------------",
     `Receipt: ${receipt.receiptNo}`,
@@ -531,7 +579,7 @@ export function buildReceiptPlainText(receipt: ThermalReceiptPayload): string {
     "--------------------------------",
     ...receipt.items.map(
       (item) =>
-        `${item.qty}x ${item.name} — ${money(item.qty * item.price)}${
+        `${formatReceiptItemLabelWithTaxCode(item)} — ${money(item.qty * item.price)}${
           item.note ? ` (${item.note})` : ""
         }`,
     ),
@@ -540,7 +588,9 @@ export function buildReceiptPlainText(receipt: ThermalReceiptPayload): string {
     ...(receipt.discountAmount > 0
       ? [`${receipt.discountLabel || "Discount"}: -${money(receipt.discountAmount)}`]
       : []),
-    ...breakdownLines.map((line) => `${line.label}: ${money(line.amount)}`),
+    ...breakdownLines.map(
+      (line) => `${formatReceiptTaxBreakdownLabel(line)}: ${money(line.amount)}`,
+    ),
     `TOTAL: ${money(receipt.total)}`,
     ...(receipt.cashGiven !== undefined && receipt.cashGiven > 0
       ? [`Cash given: ${money(receipt.cashGiven)}`]

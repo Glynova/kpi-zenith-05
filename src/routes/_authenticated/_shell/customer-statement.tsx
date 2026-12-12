@@ -103,7 +103,7 @@ function CustomerStatementPage() {
 
     const html = `<!doctype html><html><head><meta charset="utf-8" /><title>Statement - ${esc(activeCustomer.name)}</title>
       <style>
-        body{font-family:'Public Sans',system-ui,sans-serif;color:#0F172A;margin:36px}
+        body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#0F172A;margin:36px}
         h1{margin:0;font-size:22px}
         .head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:2px solid #0F172A;padding-bottom:14px;margin-bottom:18px}
         .brand{display:flex;align-items:center;gap:12px}

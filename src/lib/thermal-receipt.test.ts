@@ -147,10 +147,12 @@ describe("country-pack receipt templates, migration, and frozen snapshots", () =
       footerMessage: DEFAULT_RECEIPT_FOOTER_SUGGESTION,
     });
     expect(phPreview.payload.invoiceTitle).toBe("SALES INVOICE");
+    expect(phPreview.payload.taxStatusLabel).toBe("VAT-registered");
     expect(phPreview.payload.total).toBe(1120);
+    expect(phPreview.payload.items[0]?.taxCode).toBe("VAT12");
     expect(phPreview.payload.taxBreakdown).toEqual([
-      { label: "VATable sales", amount: 1000 },
-      { label: "12% VAT", amount: 120 },
+      { label: "VATable sales", amount: 1000, taxCode: "VAT12" },
+      { label: "12% VAT", amount: 120, taxCode: "VAT12" },
     ]);
     expect(phPreview.payload.taxIdLines?.[0]).toEqual({
       label: "VAT Reg TIN",
@@ -168,9 +170,11 @@ describe("country-pack receipt templates, migration, and frozen snapshots", () =
       displayName: "Tindahan",
       useRegisteredAddress: true,
     });
+    expect(phNvPreview.payload.taxStatusLabel).toBe("Non-VAT (percentage tax)");
     expect(phNvPreview.payload.total).toBe(1120);
+    expect(phNvPreview.payload.items[0]?.taxCode).toBe("PT3");
     expect(phNvPreview.payload.taxBreakdown).toEqual([
-      { label: "Percentage tax (3%)", amount: 33.6 },
+      { label: "Percentage tax (3%)", amount: 33.6, taxCode: "PT3" },
     ]);
 
     const sgGst = createDefaultBusinessTaxProfile("b-sg", {
@@ -190,11 +194,13 @@ describe("country-pack receipt templates, migration, and frozen snapshots", () =
       useRegisteredAddress: true,
     });
     expect(sgPreview.payload.invoiceTitle).toBe("Tax invoice");
+    expect(sgPreview.payload.taxStatusLabel).toBe("GST-registered");
     expect(sgPreview.payload.currencyCode).toBe("SGD");
     expect(sgPreview.payload.total).toBe(1120);
+    expect(sgPreview.payload.items[0]?.taxCode).toBe("SR");
     expect(sgPreview.payload.taxBreakdown).toEqual([
-      { label: "Standard-rated supplies", amount: 1027.52 },
-      { label: "9% GST", amount: 92.48 },
+      { label: "Standard-rated supplies", amount: 1027.52, taxCode: "SR" },
+      { label: "9% GST", amount: 92.48, taxCode: "SR" },
     ]);
 
     const sgNonGst = createDefaultBusinessTaxProfile("b-sg-ng", {
@@ -212,8 +218,10 @@ describe("country-pack receipt templates, migration, and frozen snapshots", () =
       useRegisteredAddress: true,
     });
     expect(sgNgPreview.payload.invoiceTitle).toBe("Invoice");
+    expect(sgNgPreview.payload.taxStatusLabel).toBe("Non-GST");
+    expect(sgNgPreview.payload.items[0]?.taxCode).toBe("OS");
     expect(sgNgPreview.payload.taxBreakdown).toEqual([
-      { label: "GST (Not registered)", amount: 0 },
+      { label: "GST (Not registered)", amount: 0, taxCode: "OS" },
     ]);
 
     const usSalesTax = createDefaultBusinessTaxProfile("b-us", {
@@ -234,11 +242,13 @@ describe("country-pack receipt templates, migration, and frozen snapshots", () =
       displayName: "Austin Coffee",
       useRegisteredAddress: true,
     });
+    expect(usPreview.payload.taxStatusLabel).toBe("Collecting sales tax");
     expect(usPreview.payload.currencyCode).toBe("USD");
     expect(usPreview.payload.total).toBe(1212.4);
+    expect(usPreview.payload.items[0]?.taxCode).toBe("US_SHIP_TO");
     expect(usPreview.payload.taxBreakdown).toEqual([
-      { label: "State sales tax", amount: 70 },
-      { label: "Local sales tax", amount: 22.4 },
+      { label: "State sales tax", amount: 70, taxCode: "US_SHIP_TO" },
+      { label: "Local sales tax", amount: 22.4, taxCode: "US_SHIP_TO" },
     ]);
 
     const xxProfile = createDefaultBusinessTaxProfile("b-xx", {
@@ -258,10 +268,12 @@ describe("country-pack receipt templates, migration, and frozen snapshots", () =
       displayName: "Southern Coffee",
       useRegisteredAddress: true,
     });
+    expect(xxPreview.payload.taxStatusLabel).toBe("Registered");
     expect(xxPreview.payload.total).toBe(1232);
+    expect(xxPreview.payload.items[0]?.taxCode).toBe("STD");
     expect(xxPreview.payload.taxBreakdown).toEqual([
-      { label: "Taxable sales", amount: 1120 },
-      { label: "VAT/GST (10%)", amount: 112 },
+      { label: "Taxable sales", amount: 1120, taxCode: "STD" },
+      { label: "VAT/GST (10%)", amount: 112, taxCode: "STD" },
     ]);
   });
 
@@ -526,5 +538,44 @@ describe("country-pack receipt templates, migration, and frozen snapshots", () =
     expect(untouched.migrated).toBe(false);
     expect(untouched.nextProfile.tin).toBe("999-888-777");
     expect(untouched.nextProfile.registeredAddress).toBe("Existing Legal Address");
+  });
+
+  it("renders tax status and tax codes across plain text, thermal HTML, ESC/POS, and email HTML", async () => {
+    const phVat = createDefaultBusinessTaxProfile("b-render", {
+      countryCode: "PH",
+      taxStatus: "vat_registered",
+      tin: "123-456-789",
+      tinBranchCode: "000",
+      legalEntityName: "Manila Beans Corp.",
+      registeredAddress: "123 Ayala Ave, Makati",
+    });
+    const { payload } = buildSampleSaleReceiptPayload({
+      profile: phVat,
+      displayName: "Manila Brew",
+      useRegisteredAddress: true,
+    });
+
+    const plain = buildReceiptPlainText(payload);
+    expect(plain).toContain("Tax status: VAT-registered");
+    expect(plain).toContain("[VAT12]");
+    expect(plain).toContain("VATable sales (VAT12)");
+    expect(plain).toContain("12% VAT (VAT12)");
+
+    const escPosText = new TextDecoder().decode(buildEscPosReceiptBytes(payload));
+    expect(escPosText).toContain("Tax status: VAT-registered");
+    expect(escPosText).toContain("[VAT12]");
+    expect(escPosText).toContain("VATable sales (VAT12)");
+
+    const html = await buildThermalReceiptHtml(payload);
+    expect(html).toContain("Tax status: VAT-registered");
+    expect(html).toContain("[VAT12]");
+    expect(html).toContain("VATable sales (VAT12)");
+    expect(html).toContain("12% VAT (VAT12)");
+
+    const emailHtml = buildReceiptEmailHtml(payload);
+    expect(emailHtml).toContain("Tax status: VAT-registered");
+    expect(emailHtml).toContain("VAT12");
+    expect(emailHtml).toContain("VATable sales (VAT12)");
+    expect(emailHtml).toContain("12% VAT (VAT12)");
   });
 });

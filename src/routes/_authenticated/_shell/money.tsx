@@ -1,5 +1,13 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowDownLeft, ArrowUpRight, Receipt, FileText, Wallet, Coins } from "lucide-react";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  BarChart3,
+  Coins,
+  FileText,
+  Receipt,
+  Wallet,
+} from "lucide-react";
 
 import {
   GroupCard,
@@ -62,6 +70,20 @@ function MoneyPage() {
           >
             <FileText className="size-3.5 text-primary dark:text-blue-400" />
             Invoices
+          </Link>
+          <Link
+            to="/tax"
+            className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+          >
+            <Receipt className="size-3.5 text-primary dark:text-blue-400" />
+            Receipts & tax
+          </Link>
+          <Link
+            to="/reports"
+            className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+          >
+            <BarChart3 className="size-3.5 text-primary dark:text-blue-400" />
+            Reports
           </Link>
         </div>
       </div>

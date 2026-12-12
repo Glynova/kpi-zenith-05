@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { useImageSrc } from "@/components/image-upload";
 import { formatReceiptPaperMoney } from "@/lib/tax/receipt-template";
-import type { ThermalReceiptPayload } from "@/lib/thermal-printer";
+import { formatReceiptTaxBreakdownLabel, type ThermalReceiptPayload } from "@/lib/thermal-printer";
 import { cn } from "@/lib/utils";
 
 export function ReceiptPaperPreview({
@@ -60,6 +60,15 @@ export function ReceiptPaperPreview({
     payload.timeLabel ||
     (payload.createdAt ? new Date(payload.createdAt).toLocaleDateString() : "");
 
+  const taxStatusLine =
+    payload.taxStatusLabel?.trim() ||
+    (payload.taxStatus?.trim()
+      ? payload.taxStatus
+          .trim()
+          .replace(/_/g, " ")
+          .replace(/\b\w/g, (c) => c.toUpperCase())
+      : "");
+
   return (
     <div
       className={cn(
@@ -93,6 +102,9 @@ export function ReceiptPaperPreview({
             {line}
           </p>
         ))}
+        {taxStatusLine && (
+          <p className="text-[11px] font-medium text-slate-700">Tax status: {taxStatusLine}</p>
+        )}
         {payload.invoiceTitle?.trim() && (
           <p className="pt-1 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-900">
             {payload.invoiceTitle.trim()}
@@ -147,6 +159,11 @@ export function ReceiptPaperPreview({
             <div className="flex justify-between gap-2">
               <span className="font-medium text-slate-900">
                 {item.qty}× {item.name}
+                {item.taxCode?.trim() && (
+                  <span className="ml-1.5 inline-block rounded bg-slate-100 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wide text-slate-600">
+                    {item.taxCode.trim()}
+                  </span>
+                )}
               </span>
               <span className="font-bold tabular-nums text-slate-950">
                 {money(item.qty * item.price)}
@@ -173,7 +190,7 @@ export function ReceiptPaperPreview({
         )}
         {breakdownLines.map((line, idx) => (
           <div key={idx} className="flex justify-between gap-2 text-slate-600">
-            <span>{line.label}</span>
+            <span>{formatReceiptTaxBreakdownLabel(line)}</span>
             <span className="tabular-nums">{money(line.amount)}</span>
           </div>
         ))}

@@ -78,6 +78,92 @@ export function parseInvoiceNumberParts(invoiceNo: string): {
   };
 }
 
+/**
+ * Compute the next strictly monotonic (non-resettable) sequential invoice number.
+ */
+export function resolveNextSequentialInvoiceNumber(input: {
+  existingReceiptNos: string[];
+  storedNextSequence?: number | null;
+  highWaterMark?: number | null;
+  prefix?: string | null;
+  countryCode?: CountryCode;
+}): { invoiceNo: string; seq: number; nextSequence: number } {
+  const maxExistingSeq = input.existingReceiptNos.reduce((maxSeq, raw) => {
+    if (!raw || isInternalHashInvoiceNumber(raw)) return maxSeq;
+    const parsed = parseInvoiceNumberParts(raw);
+    return parsed.seq && parsed.seq > maxSeq ? parsed.seq : maxSeq;
+  }, 0);
+  const stored = Math.max(1, Math.floor(Number(input.storedNextSequence) || 1));
+  const highWater = Math.max(0, Math.floor(Number(input.highWaterMark) || 0));
+  const seq = Math.max(stored, highWater + 1, maxExistingSeq + 1);
+  return {
+    invoiceNo: formatRunningInvoiceNumber(input.prefix, seq, input.countryCode),
+    seq,
+    nextSequence: seq + 1,
+  };
+}
+
+/**
+ * Ensure every loaded sale has a unique, short sequential invoice number (e.g. SI-000001)
+ * while preserving valid unique short sequential numbers already assigned.
+ */
+export function ensureUniqueSequentialSalesNumbers<
+  T extends { id: string; receiptNo: string; createdAt: string; queuedOffline?: boolean },
+>(
+  sales: T[],
+  options?: {
+    prefix?: string | null;
+    countryCode?: CountryCode;
+  },
+): { sales: T[]; highestSeq: number } {
+  if (sales.length === 0) return { sales, highestSeq: 0 };
+
+  const prefix = options?.prefix;
+  const countryCode = options?.countryCode ?? "PH";
+
+  // Sort oldest-first so sequential assignment follows chronological order.
+  const chronological = [...sales].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const usedDisplayNos = new Set<string>();
+  const resolvedById = new Map<string, string>();
+  let highestSeq = 0;
+
+  // First pass: claim valid, short, unique sequential invoice numbers already on sales.
+  for (const sale of chronological) {
+    if (sale.queuedOffline) continue;
+    const raw = sale.receiptNo.trim();
+    if (!raw || isInternalHashInvoiceNumber(raw) || raw.length > 16) continue;
+    const parsed = parseInvoiceNumberParts(raw);
+    if (!parsed.seq || parsed.seq <= 0) continue;
+    const normalized = formatRunningInvoiceNumber(parsed.prefix || prefix, parsed.seq, countryCode);
+    if (usedDisplayNos.has(normalized.toUpperCase())) continue;
+    usedDisplayNos.add(normalized.toUpperCase());
+    resolvedById.set(sale.id, normalized);
+    if (parsed.seq > highestSeq) highestSeq = parsed.seq;
+  }
+
+  // Second pass: assign fresh unique sequential numbers to any remaining collisions or long/hash IDs.
+  let nextSeq = highestSeq + 1;
+  for (const sale of chronological) {
+    if (sale.queuedOffline || resolvedById.has(sale.id)) continue;
+    let candidate = formatRunningInvoiceNumber(prefix, nextSeq, countryCode);
+    while (usedDisplayNos.has(candidate.toUpperCase())) {
+      nextSeq += 1;
+      candidate = formatRunningInvoiceNumber(prefix, nextSeq, countryCode);
+    }
+    usedDisplayNos.add(candidate.toUpperCase());
+    resolvedById.set(sale.id, candidate);
+    if (nextSeq > highestSeq) highestSeq = nextSeq;
+    nextSeq += 1;
+  }
+
+  return {
+    sales: sales.map((s) =>
+      s.queuedOffline ? s : { ...s, receiptNo: resolvedById.get(s.id) ?? s.receiptNo },
+    ),
+    highestSeq,
+  };
+}
+
 export function normalizeSalesInvoiceNumber(
   raw: string | null | undefined,
   prefix: string | null | undefined,

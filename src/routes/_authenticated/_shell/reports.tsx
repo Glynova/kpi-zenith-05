@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
-import { Award } from "lucide-react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { Award, LineChart, Receipt, ScrollText, Wallet } from "lucide-react";
 
 import {
   BackHeader,
@@ -83,6 +83,37 @@ function ReportsPage() {
         subtitle="See how much came in, what you spent, and what is left over."
         backTo="/more"
       />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Link
+          to="/analytics"
+          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+        >
+          <LineChart className="size-3.5 text-primary dark:text-blue-400" />
+          Insights
+        </Link>
+        <Link
+          to="/cash-flow"
+          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+        >
+          <Wallet className="size-3.5 text-primary dark:text-blue-400" />
+          Cash flow
+        </Link>
+        <Link
+          to="/audit-logs"
+          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+        >
+          <ScrollText className="size-3.5 text-primary dark:text-blue-400" />
+          Activity
+        </Link>
+        <Link
+          to="/tax"
+          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+        >
+          <Receipt className="size-3.5 text-primary dark:text-blue-400" />
+          Receipts & tax
+        </Link>
+      </div>
 
       <FilterPills
         value={period}

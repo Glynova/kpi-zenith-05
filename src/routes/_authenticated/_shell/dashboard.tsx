@@ -719,25 +719,25 @@ function HomeDashboardPage() {
               {
                 label: t.sell,
                 icon: ShoppingCart,
-                tone: "bg-secondary text-primary dark:text-blue-300",
+                tone: "bg-primary text-white shadow-xs",
                 to: "/pos",
               },
               {
                 label: t.addItem,
                 icon: Plus,
-                tone: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
+                tone: "bg-emerald-600 text-white shadow-xs",
                 to: "/stock/add",
               },
               {
                 label: t.expense,
                 icon: Receipt,
-                tone: "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
+                tone: "bg-amber-500 text-white shadow-xs",
                 to: "/expenses",
               },
               {
                 label: t.getPaid,
                 icon: ArrowDownLeft,
-                tone: "bg-purple-50 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300",
+                tone: "bg-purple-600 text-white shadow-xs",
                 to: "/receivables",
               },
             ].map((act) => {
@@ -755,9 +755,9 @@ function HomeDashboardPage() {
                       act.tone,
                     )}
                   >
-                    <Icon className="size-4 sm:size-[18px]" />
+                    <Icon className="size-4 stroke-[2.5] sm:size-[18px]" />
                   </span>
-                  <span className="w-full break-words text-[11px] font-semibold leading-tight text-foreground sm:text-xs">
+                  <span className="w-full break-words text-[11px] font-bold leading-tight text-foreground sm:text-xs">
                     {act.label}
                   </span>
                 </button>

@@ -69,14 +69,35 @@ function MoreDirectoryPage() {
 
   const groups = [
     {
-      heading: "Sales & customers",
+      heading: "Sales & register",
       items: [
         {
-          label: "Customers",
-          sub: `${state.customers.length} saved`,
-          icon: Users,
+          label: "Cashier home",
+          sub: "Focused counter view",
+          icon: MonitorSmartphone,
           tone: "blue" as const,
-          to: "/customers",
+          to: "/cashier-home",
+        },
+        {
+          label: "Open day",
+          sub: state.cashDrawerOpen ? "Register is open" : "Enter starting drawer cash",
+          icon: Unlock,
+          tone: "green" as const,
+          to: "/open-day",
+        },
+        {
+          label: "Cash drawer",
+          sub: "Cash in & cash out",
+          icon: Coins,
+          tone: "blue" as const,
+          to: "/cash-drawer",
+        },
+        {
+          label: "Tables",
+          sub: `${state.tables.filter((t) => t.status !== "Free").length} busy · ${state.tables.length} total`,
+          icon: UtensilsCrossed,
+          tone: "amber" as const,
+          to: "/tables",
         },
         {
           label: "Invoices",
@@ -92,26 +113,17 @@ function MoreDirectoryPage() {
           tone: "pink" as const,
           to: "/commerce/sales-channels",
         },
+      ],
+    },
+    {
+      heading: "Customers & marketing",
+      items: [
         {
-          label: "Reports",
-          sub: "Sales & profit",
-          icon: BarChart3,
-          tone: "green" as const,
-          to: "/reports",
-        },
-        {
-          label: "Insights",
-          sub: "Best hours & items",
-          icon: LineChart,
-          tone: "violet" as const,
-          to: "/analytics",
-        },
-        {
-          label: "Tables",
-          sub: `${state.tables.filter((t) => t.status !== "Free").length} busy · ${state.tables.length} total`,
-          icon: UtensilsCrossed,
-          tone: "amber" as const,
-          to: "/tables",
+          label: "Customers",
+          sub: `${state.customers.length} saved`,
+          icon: Users,
+          tone: "blue" as const,
+          to: "/customers",
         },
         {
           label: "Loyalty & rewards",
@@ -134,24 +146,10 @@ function MoreDirectoryPage() {
           tone: "green" as const,
           to: "/promos",
         },
-        {
-          label: "Cashier home",
-          sub: "Focused counter view",
-          icon: MonitorSmartphone,
-          tone: "blue" as const,
-          to: "/cashier-home",
-        },
-        {
-          label: "Search all",
-          sub: "Items, customers & receipts",
-          icon: Search,
-          tone: "slate" as const,
-          to: "/search",
-        },
       ],
     },
     {
-      heading: "Stock & kitchen",
+      heading: "Stock & inventory",
       items: [
         {
           label: "Count stock",
@@ -159,41 +157,6 @@ function MoreDirectoryPage() {
           icon: ClipboardCheck,
           tone: "blue" as const,
           to: "/stock-counts",
-        },
-        {
-          label: "Recipes",
-          sub: `${state.recipes.length} recipes`,
-          icon: ChefHat,
-          tone: "amber" as const,
-          to: "/recipes",
-        },
-        {
-          label: "Suppliers",
-          sub: `${state.suppliers.length} companies`,
-          icon: Truck,
-          tone: "amber" as const,
-          to: "/suppliers",
-        },
-        {
-          label: "Orders to suppliers",
-          sub: `${state.purchaseOrders.length} orders`,
-          icon: Truck,
-          tone: "green" as const,
-          to: "/purchase-orders",
-        },
-        {
-          label: "Item groups",
-          sub: categorySummary,
-          icon: Tags,
-          tone: "pink" as const,
-          to: "/categories",
-        },
-        {
-          label: "Ways to sell",
-          sub: unitSummary,
-          icon: Ruler,
-          tone: "blue" as const,
-          to: "/units",
         },
         {
           label: "Expiring soon",
@@ -210,6 +173,27 @@ function MoreDirectoryPage() {
           to: "/wastage",
         },
         {
+          label: "Recipes",
+          sub: `${state.recipes.length} recipes`,
+          icon: ChefHat,
+          tone: "amber" as const,
+          to: "/recipes",
+        },
+        {
+          label: "Item groups",
+          sub: categorySummary,
+          icon: Tags,
+          tone: "pink" as const,
+          to: "/categories",
+        },
+        {
+          label: "Ways to sell",
+          sub: unitSummary,
+          icon: Ruler,
+          tone: "blue" as const,
+          to: "/units",
+        },
+        {
           label: "Print labels",
           sub: "Shelf price tags",
           icon: Printer,
@@ -223,6 +207,25 @@ function MoreDirectoryPage() {
           tone: "violet" as const,
           to: "/bulk-edit",
         },
+      ],
+    },
+    {
+      heading: "Suppliers & purchasing",
+      items: [
+        {
+          label: "Suppliers",
+          sub: `${state.suppliers.length} companies`,
+          icon: Truck,
+          tone: "amber" as const,
+          to: "/suppliers",
+        },
+        {
+          label: "Orders to suppliers",
+          sub: `${state.purchaseOrders.length} orders`,
+          icon: Truck,
+          tone: "green" as const,
+          to: "/purchase-orders",
+        },
         {
           label: "Supplier returns",
           sub: "Send goods back & credits",
@@ -233,7 +236,7 @@ function MoreDirectoryPage() {
       ],
     },
     {
-      heading: "Money, staff & tax",
+      heading: "Money & tax",
       items: [
         {
           label: "Owed to you",
@@ -263,6 +266,37 @@ function MoreDirectoryPage() {
           tone: "amber" as const,
           to: "/tax",
         },
+      ],
+    },
+    {
+      heading: "Reports & insights",
+      items: [
+        {
+          label: "Reports",
+          sub: "Sales & profit",
+          icon: BarChart3,
+          tone: "green" as const,
+          to: "/reports",
+        },
+        {
+          label: "Insights",
+          sub: "Best hours & items",
+          icon: LineChart,
+          tone: "violet" as const,
+          to: "/analytics",
+        },
+        {
+          label: "Activity",
+          sub: "Who did what",
+          icon: ScrollText,
+          tone: "slate" as const,
+          to: "/audit-logs",
+        },
+      ],
+    },
+    {
+      heading: "Team & payroll",
+      items: [
         {
           label: "Staff",
           sub: `${state.staff.length} people`,
@@ -277,38 +311,24 @@ function MoreDirectoryPage() {
           tone: "green" as const,
           to: "/attendance",
         },
-        {
-          label: "Open day",
-          sub: state.cashDrawerOpen ? "Register is open" : "Enter starting drawer cash",
-          icon: Unlock,
-          tone: "green" as const,
-          to: "/open-day",
-        },
-        {
-          label: "Cash drawer",
-          sub: "Cash in & cash out",
-          icon: Coins,
-          tone: "blue" as const,
-          to: "/cash-drawer",
-        },
       ],
     },
     {
       heading: "Shop & account",
       items: [
         {
+          label: "Search all",
+          sub: "Items, customers & receipts",
+          icon: Search,
+          tone: "slate" as const,
+          to: "/search",
+        },
+        {
           label: "Notifications",
           sub: `${unreadCount} unread`,
           icon: Bell,
           tone: "blue" as const,
           to: "/notifications",
-        },
-        {
-          label: "Activity",
-          sub: "Who did what",
-          icon: ScrollText,
-          tone: "slate" as const,
-          to: "/audit-logs",
         },
         {
           label: "Plan and billing",

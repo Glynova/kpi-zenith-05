@@ -38,6 +38,8 @@ export const SAMPLE_SALE_CUSTOMER_NAME = "Sample Customer";
 
 export type ReceiptPresentationSnapshot = {
   countryCode: CountryCode;
+  taxStatus?: string;
+  taxStatusLabel?: string;
   currencyCode: string;
   invoiceTitle: string;
   logoUrl: string | null;
@@ -49,9 +51,32 @@ export type ReceiptPresentationSnapshot = {
   addressLines: string[];
   taxIdLines: ThermalReceiptTaxIdEntry[];
   taxBreakdown: ThermalReceiptTaxBreakdownLine[];
+  itemTaxCodes?: string[];
   footerMessage: string;
   showVat: boolean;
 };
+
+export function resolveTaxStatusLabel(
+  countryCode?: CountryCode | string | null,
+  taxStatus?: string | null,
+): string | undefined {
+  const status = taxStatus?.trim();
+  if (!status) return undefined;
+  const pack = getCountryPack((countryCode || "PH") as CountryCode);
+  const found = pack.statuses.find((s) => s.value === status);
+  if (found?.label?.trim()) return found.label.trim();
+  if (status === "non_gst") return "Non-GST";
+  if (status === "non_vat") return "Non-VAT";
+  return status
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .replace(/\b(Gst|Vat|Tin|Ein)\b/g, (m) => m.toUpperCase());
+}
+
+function uniqueCodes(codes: Array<string | null | undefined>): string | undefined {
+  const uniq = Array.from(new Set(codes.map((c) => (c ?? "").trim()).filter((c) => c.length > 0)));
+  return uniq.length > 0 ? uniq.join(", ") : undefined;
+}
 
 export function clampReceiptFooter(footer?: string | null): string {
   return (footer ?? "").slice(0, RECEIPT_FOOTER_MAX_LENGTH);
@@ -230,6 +255,20 @@ export function buildPackReceiptTaxBreakdown(
   profile: BusinessTaxProfile,
   calc: TaxCalculationResult,
 ): ThermalReceiptTaxBreakdownLine[] {
+  const allCodes = uniqueCodes(calc.lines.map((l) => l.taxCode));
+  const vatableCodes =
+    uniqueCodes(calc.lines.filter((l) => l.treatment === "taxable").map((l) => l.taxCode)) ??
+    allCodes;
+  const exemptCodes =
+    uniqueCodes(calc.lines.filter((l) => l.treatment === "exempt").map((l) => l.taxCode)) ??
+    allCodes;
+  const zeroCodes =
+    uniqueCodes(calc.lines.filter((l) => l.treatment === "zero_rated").map((l) => l.taxCode)) ??
+    allCodes;
+
+  const withCode = (line: ThermalReceiptTaxBreakdownLine, code?: string) =>
+    code ? { ...line, taxCode: code } : line;
+
   if (profile.countryCode === "PH") {
     if (profile.taxStatus === "vat_registered") {
       const lines: ThermalReceiptTaxBreakdownLine[] = [];
@@ -237,45 +276,67 @@ export function buildPackReceiptTaxBreakdown(
         calc.totals.vatableSales > 0 ||
         (calc.totals.exemptSales === 0 && calc.totals.zeroRatedSales === 0)
       ) {
-        lines.push({ label: "VATable sales", amount: calc.totals.vatableSales });
+        lines.push(
+          withCode({ label: "VATable sales", amount: calc.totals.vatableSales }, vatableCodes),
+        );
       }
       if (calc.totals.exemptSales > 0) {
-        lines.push({ label: "VAT-exempt sales", amount: calc.totals.exemptSales });
+        lines.push(
+          withCode({ label: "VAT-exempt sales", amount: calc.totals.exemptSales }, exemptCodes),
+        );
       }
       if (calc.totals.zeroRatedSales > 0) {
-        lines.push({ label: "Zero-rated sales", amount: calc.totals.zeroRatedSales });
+        lines.push(
+          withCode({ label: "Zero-rated sales", amount: calc.totals.zeroRatedSales }, zeroCodes),
+        );
       }
-      lines.push({ label: "12% VAT", amount: calc.totals.taxAmount });
+      lines.push(withCode({ label: "12% VAT", amount: calc.totals.taxAmount }, vatableCodes));
       return lines;
     }
     if (profile.taxStatus === "non_vat") {
       if (profile.eightPercentIncomeTaxOption) {
-        return [{ label: "Non-VAT sales (8% tax)", amount: calc.totals.total }];
+        return [withCode({ label: "Non-VAT sales (8% tax)", amount: calc.totals.total }, allCodes)];
       }
       if (calc.totals.taxAmount > 0) {
-        return [{ label: "Percentage tax (3%)", amount: calc.totals.taxAmount }];
+        return [
+          withCode({ label: "Percentage tax (3%)", amount: calc.totals.taxAmount }, allCodes),
+        ];
       }
-      return [{ label: "Non-VAT sales", amount: calc.totals.total }];
+      return [withCode({ label: "Non-VAT sales", amount: calc.totals.total }, allCodes)];
     }
-    return [{ label: "VAT-exempt sales", amount: calc.totals.exemptSales || calc.totals.total }];
+    return [
+      withCode(
+        { label: "VAT-exempt sales", amount: calc.totals.exemptSales || calc.totals.total },
+        exemptCodes,
+      ),
+    ];
   }
 
   if (profile.countryCode === "SG") {
     if (profile.taxStatus === "gst_registered") {
       const lines: ThermalReceiptTaxBreakdownLine[] = [];
       if (calc.totals.vatableSales > 0) {
-        lines.push({ label: "Standard-rated supplies", amount: calc.totals.vatableSales });
+        lines.push(
+          withCode(
+            { label: "Standard-rated supplies", amount: calc.totals.vatableSales },
+            vatableCodes,
+          ),
+        );
       }
       if (calc.totals.exemptSales > 0) {
-        lines.push({ label: "Exempt supplies", amount: calc.totals.exemptSales });
+        lines.push(
+          withCode({ label: "Exempt supplies", amount: calc.totals.exemptSales }, exemptCodes),
+        );
       }
       if (calc.totals.zeroRatedSales > 0) {
-        lines.push({ label: "Zero-rated supplies", amount: calc.totals.zeroRatedSales });
+        lines.push(
+          withCode({ label: "Zero-rated supplies", amount: calc.totals.zeroRatedSales }, zeroCodes),
+        );
       }
-      lines.push({ label: "9% GST", amount: calc.totals.taxAmount });
+      lines.push(withCode({ label: "9% GST", amount: calc.totals.taxAmount }, vatableCodes));
       return lines;
     }
-    return [{ label: "GST (Not registered)", amount: 0 }];
+    return [withCode({ label: "GST (Not registered)", amount: 0 }, allCodes)];
   }
 
   if (profile.countryCode === "US") {
@@ -284,10 +345,14 @@ export function buildPackReceiptTaxBreakdown(
       const stateTax = calc.totals.stateTaxAmount ?? 0;
       const localTax = calc.totals.localTaxAmount ?? 0;
       if (stateTax > 0 || localTax > 0) {
-        if (stateTax > 0) lines.push({ label: "State sales tax", amount: stateTax });
-        if (localTax > 0) lines.push({ label: "Local sales tax", amount: localTax });
+        if (stateTax > 0) {
+          lines.push(withCode({ label: "State sales tax", amount: stateTax }, vatableCodes));
+        }
+        if (localTax > 0) {
+          lines.push(withCode({ label: "Local sales tax", amount: localTax }, vatableCodes));
+        }
       } else if (calc.totals.taxAmount > 0) {
-        lines.push({ label: "Sales tax", amount: calc.totals.taxAmount });
+        lines.push(withCode({ label: "Sales tax", amount: calc.totals.taxAmount }, vatableCodes));
       }
       return lines;
     }
@@ -298,8 +363,8 @@ export function buildPackReceiptTaxBreakdown(
   if (profile.taxStatus === "vat_registered") {
     const rate = calc.lines[0]?.rate ?? profile.other?.rateTable?.standard ?? 10;
     return [
-      { label: "Taxable sales", amount: calc.totals.vatableSales },
-      { label: `VAT/GST (${rate}%)`, amount: calc.totals.taxAmount },
+      withCode({ label: "Taxable sales", amount: calc.totals.vatableSales }, vatableCodes),
+      withCode({ label: `VAT/GST (${rate}%)`, amount: calc.totals.taxAmount }, vatableCodes),
     ];
   }
   return [];
@@ -333,8 +398,13 @@ export function buildReceiptPresentationSnapshot(input: {
       : taxBreakdown.length > 0 &&
         !(input.profile.countryCode === "SG" && input.profile.taxStatus === "non_gst");
 
+  const itemTaxCodes = input.calculation.lines.map((l) => (l.taxCode ?? "").trim());
+  const hasItemTaxCodes = itemTaxCodes.some(Boolean);
+
   return {
     countryCode: input.profile.countryCode,
+    taxStatus: input.profile.taxStatus,
+    taxStatusLabel: resolveTaxStatusLabel(input.profile.countryCode, input.profile.taxStatus),
     currencyCode,
     invoiceTitle: resolveInvoiceTitleForPack(input.profile),
     logoUrl: input.logoUrl ?? null,
@@ -346,6 +416,7 @@ export function buildReceiptPresentationSnapshot(input: {
     addressLines,
     taxIdLines: formatTaxIdEntriesForReceipt(input.profile),
     taxBreakdown,
+    ...(hasItemTaxCodes ? { itemTaxCodes } : {}),
     footerMessage: clampReceiptFooter(input.footerMessage),
     showVat,
   };
@@ -369,16 +440,33 @@ export function parseReceiptPresentationSnapshot(raw: unknown): ReceiptPresentat
   const taxBreakdown: ThermalReceiptTaxBreakdownLine[] = Array.isArray(obj.taxBreakdown)
     ? obj.taxBreakdown
         .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === "object"))
-        .map((e) => ({
-          label: String(e.label ?? "").trim(),
-          amount: Number(e.amount ?? 0),
-          ...(e.emphasis ? { emphasis: true } : {}),
-        }))
+        .map((e) => {
+          const code = typeof e.taxCode === "string" && e.taxCode.trim() ? e.taxCode.trim() : "";
+          return {
+            label: String(e.label ?? "").trim(),
+            amount: Number(e.amount ?? 0),
+            ...(code ? { taxCode: code } : {}),
+            ...(e.emphasis ? { emphasis: true } : {}),
+          };
+        })
         .filter((e) => e.label)
     : [];
 
+  const parsedCountry = (String(obj.countryCode || "PH") as CountryCode) || "PH";
+  const parsedTaxStatus =
+    typeof obj.taxStatus === "string" && obj.taxStatus.trim() ? obj.taxStatus.trim() : undefined;
+  const parsedTaxStatusLabel =
+    typeof obj.taxStatusLabel === "string" && obj.taxStatusLabel.trim()
+      ? obj.taxStatusLabel.trim()
+      : resolveTaxStatusLabel(parsedCountry, parsedTaxStatus);
+  const parsedItemTaxCodes = Array.isArray(obj.itemTaxCodes)
+    ? obj.itemTaxCodes.map((c) => String(c ?? "").trim())
+    : undefined;
+
   return {
-    countryCode: (String(obj.countryCode || "PH") as CountryCode) || "PH",
+    countryCode: parsedCountry,
+    ...(parsedTaxStatus ? { taxStatus: parsedTaxStatus } : {}),
+    ...(parsedTaxStatusLabel ? { taxStatusLabel: parsedTaxStatusLabel } : {}),
     currencyCode: String(obj.currencyCode || "PHP").toUpperCase(),
     invoiceTitle: String(obj.invoiceTitle || "Invoice"),
     logoUrl: typeof obj.logoUrl === "string" && obj.logoUrl.trim() ? obj.logoUrl : null,
@@ -392,6 +480,9 @@ export function parseReceiptPresentationSnapshot(raw: unknown): ReceiptPresentat
       : [],
     taxIdLines,
     taxBreakdown,
+    ...(parsedItemTaxCodes && parsedItemTaxCodes.some(Boolean)
+      ? { itemTaxCodes: parsedItemTaxCodes }
+      : {}),
     footerMessage: clampReceiptFooter(
       typeof obj.footerMessage === "string" ? obj.footerMessage : "",
     ),
@@ -486,6 +577,8 @@ export function buildSampleSaleReceiptPayload(input: {
   const payload: ThermalReceiptPayload = {
     receiptNo,
     countryCode: presentation.countryCode,
+    taxStatus: presentation.taxStatus,
+    taxStatusLabel: presentation.taxStatusLabel,
     invoiceTitle: presentation.invoiceTitle,
     shopName: presentation.displayName,
     legalEntityName: presentation.legalEntityName || undefined,
@@ -505,6 +598,7 @@ export function buildSampleSaleReceiptPayload(input: {
         name: itemName,
         qty,
         price: unitPrice,
+        taxCode: calculation.lines[0]?.taxCode?.trim() || undefined,
       },
     ],
     subtotal: calculation.totals.gross,
@@ -526,7 +620,7 @@ export type ReceiptSaleSource = {
   cashierName?: string;
   customerName?: string;
   method: string;
-  items: Array<{ name: string; qty: number; price: number; note?: string }>;
+  items: Array<{ name: string; qty: number; price: number; note?: string; taxCode?: string }>;
   subtotal: number;
   discountLabel?: string;
   discountAmount: number;
@@ -591,9 +685,14 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
     (sale.tableLabel ? "Dine-in" : undefined);
 
   if (frozen) {
+    const frozenTaxStatus = frozen.taxStatus ?? snapshot?.taxStatus ?? undefined;
+    const frozenTaxStatusLabel =
+      frozen.taxStatusLabel ?? resolveTaxStatusLabel(frozen.countryCode, frozenTaxStatus);
     return {
       receiptNo: sale.receiptNo,
       countryCode: frozen.countryCode,
+      taxStatus: frozenTaxStatus,
+      taxStatusLabel: frozenTaxStatusLabel,
       invoiceTitle: frozen.invoiceTitle,
       shopName: frozen.displayName,
       legalEntityName: frozen.legalEntityName || undefined,
@@ -613,11 +712,12 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
       tableLabel: sale.tableLabel,
       fulfillmentNote: sale.fulfillmentNote,
       paymentMethod: sale.method,
-      items: sale.items.map((item) => ({
+      items: sale.items.map((item, idx) => ({
         name: item.name,
         qty: item.qty,
         price: item.price,
         note: item.note,
+        taxCode: item.taxCode?.trim() || frozen.itemTaxCodes?.[idx]?.trim() || undefined,
       })),
       subtotal: sale.subtotal,
       discountLabel: sale.discountLabel,
@@ -702,9 +802,14 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
     }
   }
 
+  const fallbackTaxStatus = snapshot?.taxStatus ?? profile?.taxStatus ?? undefined;
+  const fallbackTaxStatusLabel = resolveTaxStatusLabel(countryCode, fallbackTaxStatus);
+
   return {
     receiptNo: sale.receiptNo,
     countryCode,
+    taxStatus: fallbackTaxStatus,
+    taxStatusLabel: fallbackTaxStatusLabel,
     invoiceTitle,
     shopName: shopFallback.shopName || "My Shop",
     legalEntityName: profile?.legalEntityName?.trim() || undefined,
@@ -729,6 +834,7 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
       qty: item.qty,
       price: item.price,
       note: item.note,
+      taxCode: item.taxCode?.trim() || undefined,
     })),
     subtotal: sale.subtotal,
     discountLabel: sale.discountLabel,

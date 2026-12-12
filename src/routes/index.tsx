@@ -57,11 +57,11 @@ function WelcomePage() {
         <div className="mx-auto grid max-w-[1040px] items-center gap-6 px-5 sm:px-8 md:grid-cols-[1.1fr_0.9fr] md:gap-8 md:px-10 md:py-2 lg:px-12 lg:py-4">
           <div className="min-w-0">
             <h1 className="shop-hero-fluid font-display font-extrabold tracking-tight text-white">
-              Run your shop from your phone
+              From your first counter sale to growing online
             </h1>
             <p className="shop-body-fluid mt-3 max-w-md text-white/75">
-              Sell fast, track your stock, count your cash and stay ready for tax — without messy
-              spreadsheets.
+              Daraven gives everyday shop owners one calm place to sell in person, manage stock,
+              serve orders, and expand online — without losing track of cash or tax.
             </p>
           </div>
 
@@ -73,19 +73,20 @@ function WelcomePage() {
               </span>
               <div className="min-w-0">
                 <p className="font-display text-sm font-bold text-white">
-                  Built for real shop records
+                  One record that grows with your shop
                 </p>
                 <p className="text-xs text-white/70">
-                  Every sale, stock count, and tax entry syncs to your account.
+                  Start small at the counter and keep the same clean books as you add tables, staff,
+                  and online channels.
                 </p>
               </div>
             </div>
 
             <div className="mt-4 grid grid-cols-3 gap-2.5 text-center">
               {[
-                { label: "POS", desc: "Cash & QR Ph" },
-                { label: "Stock", desc: "Real counts" },
-                { label: "BIR Ready", desc: "VAT & Senior" },
+                { label: "In-Store", desc: "POS & orders" },
+                { label: "Online", desc: "One shared stock" },
+                { label: "Tax Ready", desc: "Status & codes" },
               ].map((pill) => (
                 <div
                   key={pill.label}
@@ -116,10 +117,11 @@ function WelcomePage() {
               </div>
               <div className="min-w-0">
                 <p className="font-display text-[15px] font-bold text-foreground">
-                  Ring up sales in seconds
+                  Serve customers smoothly, anywhere
                 </p>
                 <p className="shop-caption-fluid mt-0.5 text-muted-foreground">
-                  Accept cash, GCash QR Ph, card or pay later — with offline retry support.
+                  Take dine-in, take-out, delivery, and pickup orders with cash, QR Ph, card, or
+                  offline backup.
                 </p>
               </div>
             </div>
@@ -130,10 +132,11 @@ function WelcomePage() {
               </div>
               <div className="min-w-0">
                 <p className="font-display text-[15px] font-bold text-foreground">
-                  Know what is left on the shelf
+                  Keep every shelf and recipe in sync
                 </p>
                 <p className="shop-caption-fluid mt-0.5 text-muted-foreground">
-                  Get alerts before your best sellers run out and count stock in minutes.
+                  Track real stock, variants, recipes, and bulk imports so your physical shop and
+                  online store match.
                 </p>
               </div>
             </div>
@@ -144,10 +147,11 @@ function WelcomePage() {
               </div>
               <div className="min-w-0">
                 <p className="font-display text-[15px] font-bold text-foreground">
-                  See your cash, bills and tax clearly
+                  Close every day with clear numbers
                 </p>
                 <p className="shop-caption-fluid mt-0.5 text-muted-foreground">
-                  Close the day cleanly with Senior/PWD logs and VAT summaries ready.
+                  Print and email receipts with your tax status and tax codes ready, backed by clean
+                  daily cash and tax records.
                 </p>
               </div>
             </div>

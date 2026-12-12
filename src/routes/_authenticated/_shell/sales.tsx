@@ -1,7 +1,16 @@
 import { useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Printer, Receipt, RotateCcw } from "lucide-react";
+import {
+  BarChart3,
+  Coins,
+  FileText,
+  Percent,
+  Printer,
+  Receipt,
+  RotateCcw,
+  Users,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { ReceiptPaperPreview } from "@/components/receipt/receipt-paper-preview";
@@ -257,6 +266,44 @@ function SalesHistoryPage() {
   return (
     <PageStage size="balanced">
       <BackHeader title="Sales history" subtitle="Every receipt you rang up." backTo="/dashboard" />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Link
+          to="/invoices"
+          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+        >
+          <FileText className="size-3.5 text-primary dark:text-blue-400" />
+          Invoices
+        </Link>
+        <Link
+          to="/customers"
+          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+        >
+          <Users className="size-3.5 text-primary dark:text-blue-400" />
+          Customers
+        </Link>
+        <Link
+          to={"/cash-drawer" as never}
+          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+        >
+          <Coins className="size-3.5 text-primary dark:text-blue-400" />
+          Cash drawer
+        </Link>
+        <Link
+          to="/promos"
+          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+        >
+          <Percent className="size-3.5 text-primary dark:text-blue-400" />
+          Promos
+        </Link>
+        <Link
+          to="/reports"
+          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
+        >
+          <BarChart3 className="size-3.5 text-primary dark:text-blue-400" />
+          Reports
+        </Link>
+      </div>
 
       <SearchField value={search} onChange={setSearch} placeholder="Search receipt or item" />
 

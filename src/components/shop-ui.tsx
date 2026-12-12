@@ -21,6 +21,7 @@ import {
   Sun,
   ChevronsUpDown,
   Lock,
+  Settings,
 } from "lucide-react";
 import { toast } from "sonner";
 import { BrandIdentity, BrandMark } from "@/components/brand-logo";
@@ -838,28 +839,25 @@ export function BusinessSwitcherControl({
         <button
           type="button"
           aria-label="Switch business"
+          title={state.shopName || "Switch business"}
           className={cn(
-            "inline-flex h-11 min-w-0 max-w-full shrink-0 items-center gap-2.5 rounded-[10px] border border-border bg-card px-2.5 text-left text-foreground shadow-[var(--shadow-card)] transition hover:bg-muted/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-3",
-            !compactLabelOnMobile && "max-w-[62vw] sm:max-w-[320px]",
+            "inline-flex size-10 min-w-0 shrink-0 items-center justify-center rounded-[10px] border-0 bg-transparent p-0 text-left text-foreground transition hover:opacity-85 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-11 sm:w-auto sm:max-w-[320px] sm:justify-start sm:gap-2.5 sm:border sm:border-border sm:bg-card sm:px-3 sm:shadow-[var(--shadow-card)] sm:hover:bg-muted/60 sm:hover:opacity-100",
+            !compactLabelOnMobile && "sm:max-w-[320px]",
             className,
           )}
         >
           <ShopLogoBadge
             logoUrl={state.businessLogoUrl}
             name={state.shopName || "My Shop"}
-            size="xs"
+            size="sm"
+            className="sm:size-6"
           />
-          <span
-            className={cn(
-              "min-w-0 items-center gap-1.5",
-              compactLabelOnMobile ? "hidden sm:flex" : "flex",
-            )}
-          >
-            <span className="truncate text-[13px] font-extrabold text-foreground sm:text-sm">
+          <span className="hidden min-w-0 items-center gap-1.5 sm:flex">
+            <span className="truncate text-sm font-extrabold text-foreground">
               {state.shopName || "My Shop"}
             </span>
           </span>
-          <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
+          <ChevronsUpDown className="hidden size-3.5 shrink-0 text-muted-foreground sm:block" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align={align} className="w-64">
@@ -891,6 +889,13 @@ export function BusinessSwitcherControl({
           );
         })}
         <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onClick={() => navigate({ to: "/settings" as never })}
+          className="gap-2 font-semibold text-foreground"
+        >
+          <Settings className="size-4 text-muted-foreground" />
+          <span>Settings</span>
+        </DropdownMenuItem>
         <DropdownMenuItem
           onClick={() => navigate({ to: "/setup", search: { new: "1" } as never })}
           className="gap-2 font-semibold text-primary"

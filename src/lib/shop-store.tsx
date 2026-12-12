@@ -62,7 +62,37 @@ import {
 } from "@/lib/tax/packs";
 import type { CountryCode, TaxStatus } from "@/lib/tax/types";
 import { getTaxProviderForCountry } from "@/lib/tax/provider";
-import { formatRunningInvoiceNumber, parseInvoiceNumberParts } from "@/lib/tax/reporting";
+import {
+  ensureUniqueSequentialSalesNumbers,
+  resolveNextSequentialInvoiceNumber,
+} from "@/lib/tax/reporting";
+
+const INVOICE_SEQ_KEY_PREFIX = "daraven_invoice_hwm_";
+
+function readInvoiceHighWaterMark(businessId: string): number {
+  if (typeof window === "undefined" || !businessId) return 0;
+  try {
+    const raw = window.localStorage.getItem(`${INVOICE_SEQ_KEY_PREFIX}${businessId}`);
+    const num = Number.parseInt(raw ?? "0", 10);
+    return Number.isFinite(num) && num > 0 ? num : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeInvoiceHighWaterMark(businessId: string, seq: number): void {
+  if (typeof window === "undefined" || !businessId) return;
+  const cleanSeq = Math.max(0, Math.floor(Number(seq) || 0));
+  if (cleanSeq <= 0) return;
+  try {
+    const prev = readInvoiceHighWaterMark(businessId);
+    if (cleanSeq > prev) {
+      window.localStorage.setItem(`${INVOICE_SEQ_KEY_PREFIX}${businessId}`, String(cleanSeq));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 import {
   buildReceiptPresentationSnapshot,
   DEFAULT_RECEIPT_FOOTER_SUGGESTION,
@@ -203,6 +233,7 @@ export type SaleItemLine = {
   qty: number;
   price: number;
   note?: string;
+  taxCode?: string;
 };
 
 export type ShopSale = {
@@ -1730,7 +1761,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         };
       });
 
-      const sales = [...queuedSales, ...onlineSales];
+      const { sales: normalizedOnlineSales, highestSeq: loadedHighestSeq } =
+        ensureUniqueSequentialSalesNumbers(onlineSales, { countryCode: "PH" });
+      if (loadedHighestSeq > 0) {
+        writeInvoiceHighWaterMark(businessId, loadedHighestSeq);
+      }
+      const sales = [...queuedSales, ...normalizedOnlineSales];
 
       // Compute weekly sales from real transactions over the last 7 days
       const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -2696,7 +2732,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       }
       setLocalDiscount(null);
 
-      let cleanInvoiceNo = formatRunningInvoiceNumber("SI-", state.sales.length + 1, "PH");
+      const initialSeq = resolveNextSequentialInvoiceNumber({
+        existingReceiptNos: state.sales.map((s) => s.receiptNo),
+        highWaterMark: readInvoiceHighWaterMark(state.businessId),
+        prefix: "SI-",
+        countryCode: "PH",
+      });
+      let cleanInvoiceNo = initialSeq.invoiceNo;
+      let assignedSeq = initialSeq.seq;
       let frozenReceiptSnapshot: ReceiptPresentationSnapshot | null = null;
 
       // Post immutable tax snapshot, double-entry journal & EIS queue payload (best-effort when online)
@@ -2707,19 +2750,16 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           const attachedCustomer = input.customerId
             ? state.customers.find((c) => c.id === input.customerId)
             : undefined;
-          const maxExistingSeq = state.sales.reduce((maxSeq, s) => {
-            const parsed = parseInvoiceNumberParts(s.receiptNo);
-            return parsed.seq && parsed.seq > maxSeq ? parsed.seq : maxSeq;
-          }, 0);
-          const nextSeq = Math.max(
-            Number(taxWs.profile.numberSeriesConfig?.nextSalesSequence ?? 1),
-            maxExistingSeq + 1,
-          );
-          cleanInvoiceNo = formatRunningInvoiceNumber(
-            taxWs.profile.numberSeriesConfig?.salesInvoicePrefix,
-            nextSeq,
-            taxWs.profile.countryCode,
-          );
+          const resolvedTaxSeq = resolveNextSequentialInvoiceNumber({
+            existingReceiptNos: state.sales.map((s) => s.receiptNo),
+            storedNextSequence: taxWs.profile.numberSeriesConfig?.nextSalesSequence ?? 1,
+            highWaterMark: readInvoiceHighWaterMark(state.businessId),
+            prefix: taxWs.profile.numberSeriesConfig?.salesInvoicePrefix,
+            countryCode: taxWs.profile.countryCode,
+          });
+          cleanInvoiceNo = resolvedTaxSeq.invoiceNo;
+          assignedSeq = resolvedTaxSeq.seq;
+          const nextSeq = resolvedTaxSeq.seq;
           const customerTaxId =
             attachedCustomer?.notes?.match(
               /(?:TIN|UEN|EIN|VAT|GST|TAX ID)[:\s#]*([A-Z0-9-]{4,})/i,
@@ -2823,6 +2863,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           // Do not block POS checkout if tax snapshot migration has not yet run on host
         }
       }
+      writeInvoiceHighWaterMark(state.businessId, assignedSeq);
 
       const nowTime = new Date().toLocaleTimeString("en-PH", {
         hour: "numeric",
@@ -2841,7 +2882,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         customerEmail: attachedCust?.email?.trim() || undefined,
         cashierName: state.userName || "Cashier",
         method: input.method,
-        items: lines,
+        items: lines.map((line, idx) => {
+          const code = frozenReceiptSnapshot?.itemTaxCodes?.[idx]?.trim();
+          return code ? { ...line, taxCode: code } : line;
+        }),
         subtotal,
         discountLabel: appliedDiscount?.label,
         discountAmount,
