@@ -24,6 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { MIN_SUBSCRIPTION_PAYABLE_USD } from "@/lib/affiliate";
 import { previewPromoCode } from "@/lib/affiliate.functions";
 import {
   ALL_ACCESS_BASE_MONTHLY_USD,
@@ -633,19 +634,39 @@ export function PlanAndBillingPage() {
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
               <span className="text-xs font-semibold text-muted-foreground">
-                Estimated PHP checkout total
+                {paymentMethod === "paypal"
+                  ? "PayPal checkout total (USD)"
+                  : "QR Ph checkout total (PHP)"}
               </span>
-              <div className="flex flex-wrap items-baseline gap-2 tabular-nums">
-                {appliedPromo && (
-                  <span className="text-xs font-semibold text-muted-foreground line-through">
-                    {formatPHP(estimatedPhp)}
+              {paymentMethod === "paypal" ? (
+                <div className="flex flex-wrap items-baseline gap-2 tabular-nums">
+                  {appliedPromo && appliedPromo.usdDiscountAmount > 0 && (
+                    <span className="text-xs font-semibold text-muted-foreground line-through">
+                      {formatUSD(totalUsd)}
+                    </span>
+                  )}
+                  <span className="font-display text-lg font-extrabold text-foreground">
+                    {formatUSD(finalUsd)}
                   </span>
-                )}
-                <span className="font-display text-lg font-extrabold text-foreground">
-                  {formatPHP(finalPhp)}
-                </span>
-                <span className="text-xs text-muted-foreground">(@ ₱{fxRate.toFixed(2)}/USD)</span>
-              </div>
+                  <span className="text-xs text-muted-foreground">
+                    (≈ {formatPHP(finalPhp)} @ ₱{fxRate.toFixed(2)}/USD)
+                  </span>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-baseline gap-2 tabular-nums">
+                  {appliedPromo && appliedPromo.discountAmount > 0 && (
+                    <span className="text-xs font-semibold text-muted-foreground line-through">
+                      {formatPHP(estimatedPhp)}
+                    </span>
+                  )}
+                  <span className="font-display text-lg font-extrabold text-foreground">
+                    {formatPHP(finalPhp)}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    ({formatUSD(finalUsd)} USD @ ₱{fxRate.toFixed(2)}/USD)
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -699,7 +720,8 @@ export function PlanAndBillingPage() {
                   {paymentMethod === "paypal"
                     ? appliedPromo.usdMinimumApplied && (
                         <p className="text-muted-foreground">
-                          Minimum PayPal checkout charge of $1.00 applies.
+                          Minimum PayPal checkout charge of{" "}
+                          {formatUSD(MIN_SUBSCRIPTION_PAYABLE_USD, { decimals: true })} applies.
                         </p>
                       )
                     : appliedPromo.minimumApplied && (

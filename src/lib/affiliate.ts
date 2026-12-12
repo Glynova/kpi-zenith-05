@@ -100,7 +100,7 @@ export function promoDurationCycles(duration: PromoDuration): number | null {
 }
 
 export const MIN_SUBSCRIPTION_PAYABLE_PHP = 1;
-export const MIN_SUBSCRIPTION_PAYABLE_USD = 1;
+export const MIN_SUBSCRIPTION_PAYABLE_USD = 0.01;
 
 export function round2(n: number) {
   return Math.round((n + Number.EPSILON) * 100) / 100;
@@ -134,7 +134,7 @@ export function computeDiscount(
 /**
  * Computes the discounted USD total for USD checkouts (e.g. PayPal).
  * Percentage promos apply directly to the USD total; fixed-amount promos
- * (authored in PHP) convert to USD via the active FX rate, clamped to a $1.00 floor.
+ * (authored in PHP) convert to USD via the active FX rate, clamped to a $0.01 floor.
  */
 export function computeUsdPromoDiscount(opts: {
   usdAmount: number;

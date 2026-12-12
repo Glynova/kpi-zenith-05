@@ -591,8 +591,8 @@ describe("snapshot redemption, idempotency & QR Ph end-to-end", () => {
 });
 
 describe("PayPal USD promo discount math & end-to-end checkout/capture", () => {
-  it("computes USD percentage, FX-converted fixed PHP discounts, and the $1.00 floor", () => {
-    expect(MIN_SUBSCRIPTION_PAYABLE_USD).toBe(1);
+  it("computes USD percentage, FX-converted fixed PHP discounts, and the $0.01 floor", () => {
+    expect(MIN_SUBSCRIPTION_PAYABLE_USD).toBe(0.01);
     expect(
       computeUsdPromoDiscount({
         usdAmount: 20,
@@ -621,6 +621,22 @@ describe("PayPal USD promo discount math & end-to-end checkout/capture", () => {
       minimumApplied: false,
     });
 
+    // 99.9% off $20 = $0.02, above the $0.01 PayPal floor (no clamping)
+    expect(
+      computeUsdPromoDiscount({
+        usdAmount: 20,
+        discountType: "percentage",
+        discountValue: 99.9,
+        fxRate: 58.25,
+      }),
+    ).toEqual({
+      originalUsd: 20,
+      discountUsd: 19.98,
+      finalUsd: 0.02,
+      minimumApplied: false,
+    });
+
+    // 100% off clamps to the $0.01 PayPal floor
     expect(
       computeUsdPromoDiscount({
         usdAmount: 20,
@@ -630,8 +646,8 @@ describe("PayPal USD promo discount math & end-to-end checkout/capture", () => {
       }),
     ).toEqual({
       originalUsd: 20,
-      discountUsd: 19,
-      finalUsd: 1,
+      discountUsd: 19.99,
+      finalUsd: 0.01,
       minimumApplied: true,
     });
   });
@@ -859,5 +875,121 @@ describe("PayPal USD promo discount math & end-to-end checkout/capture", () => {
     ).rejects.toThrow(PROMO_ERROR_MESSAGE.expired);
     expect(gatewayCalled).toBe(false);
     expect(admin.tables.billing_checkouts).toHaveLength(0);
+  });
+
+  it("charges exact fractional-cent discounted USD ($0.02) on PayPal for 99.9% off", async () => {
+    const admin = createPromoAdminMock({
+      subscription_plans: [
+        {
+          id: "plan-1m",
+          slug: "all_access_1m",
+          name: "All-Access · 1 Month",
+          price: 20,
+          currency: "USD",
+          billing_interval: "1_month",
+        },
+      ],
+      promo_codes: [
+        {
+          id: "promo-999",
+          code: "NINETY99",
+          description: "99.9% off launch test",
+          discount_type: "percentage",
+          discount_value: 99.9,
+          duration: "first_payment",
+          applicable_plans: ["all_access_1m"],
+          min_amount: 0,
+          max_redemptions: 10,
+          max_per_business: 1,
+          redemption_count: 0,
+          active: true,
+        },
+      ],
+    });
+
+    const gatewayAmounts: number[] = [];
+    const created = await createPayPalCheckoutOrder(
+      admin,
+      {
+        businessId: "biz-999",
+        userId: "user-999",
+        planSlug: "all_access_1m",
+        promoCode: "NINETY99",
+        returnUrl: "https://daraven.com/billing?paypal_success=true",
+        cancelUrl: "https://daraven.com/billing?paypal_cancel=true",
+      },
+      {
+        resolvePlan: async () => admin.tables.subscription_plans[0],
+        getFxRate: async () => ({
+          rate: 58.25,
+          source: "fallback",
+          fetchedAt: "2026-12-12T00:00:00Z",
+        }),
+        createOrder: async (input) => {
+          gatewayAmounts.push(input.amountUsd);
+          return {
+            orderId: "ORDER_999",
+            approvalUrl: "https://www.paypal.com/checkoutnow?token=ORDER_999",
+          };
+        },
+      },
+    );
+
+    expect(gatewayAmounts).toEqual([0.02]);
+    expect(created).toMatchObject({
+      orderId: "ORDER_999",
+      amountUsd: 0.02,
+      originalUsd: 20,
+      discountUsd: 19.98,
+      promoCode: "NINETY99",
+    });
+
+    const captured = await capturePayPalCheckoutOrder(
+      admin,
+      {
+        businessId: "biz-999",
+        userId: "user-999",
+        orderId: "ORDER_999",
+        planSlug: "all_access_1m",
+      },
+      {
+        getFxRate: async () => ({
+          rate: 58.25,
+          source: "fallback",
+          fetchedAt: "2026-12-12T00:00:00Z",
+        }),
+        captureOrder: async () => ({
+          status: "COMPLETED",
+          id: "ORDER_999",
+          captureId: "CAP_999",
+          capturedAmountUsd: 0.02,
+          capturedCurrency: "USD",
+        }),
+        upsertSubscription: async (a, opts) => {
+          const row = {
+            id: "sub-999",
+            business_id: opts.businessId,
+            plan_id: "plan-1m",
+            status: opts.status,
+            current_period_start: opts.currentPeriodStart,
+            current_period_end: opts.currentPeriodEnd,
+          };
+          a.tables.subscriptions.push(row);
+          return row;
+        },
+      },
+    );
+
+    expect(captured).toMatchObject({
+      success: true,
+      amountUsd: 0.02,
+      promoCode: "NINETY99",
+    });
+    expect(admin.tables.promo_code_redemptions[0]).toMatchObject({
+      code: "NINETY99",
+      original_amount: 20,
+      discount_amount: 19.98,
+      final_amount: 0.02,
+    });
   });
 });
