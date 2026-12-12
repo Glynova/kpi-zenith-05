@@ -5,6 +5,7 @@ export { extractBucketObjectPath, pickBusinessLogoCandidate };
 
 const BUCKET = "product-images";
 export const SIGNED_URL_TTL_SECONDS = 60;
+export const SIGNED_URL_REFRESH_INTERVAL_MS = 45_000;
 const SIGNED_URL_REFRESH_BUFFER_MS = 10_000;
 
 type SignedCacheEntry = {
@@ -19,7 +20,7 @@ export function clearImageSrcCache() {
 }
 
 /** Resolves a stored value (storage path or external URL) to a viewable image src. */
-export async function resolveImageSrc(value?: string | null) {
+export async function resolveImageSrc(value?: string | null, forceRefresh = false) {
   if (!value) return null;
   const trimmed = value.trim();
   if (!trimmed) return null;
@@ -30,7 +31,7 @@ export async function resolveImageSrc(value?: string | null) {
   }
 
   const cached = signedUrlCache.get(objectPath);
-  if (cached && cached.expiresAt - SIGNED_URL_REFRESH_BUFFER_MS > Date.now()) {
+  if (!forceRefresh && cached && cached.expiresAt - SIGNED_URL_REFRESH_BUFFER_MS > Date.now()) {
     return cached.url;
   }
 

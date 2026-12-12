@@ -14,6 +14,16 @@ export function toCentavos(pesos: number | string): number {
 /** PayMongo QR Ph minimum is ₱1.00 (100 centavos). */
 export const QRPH_MIN_CENTAVOS = 100;
 
+/** Provider settlement takes precedence over the local QR display deadline. */
+export function resolvePosQrSettlement(
+  providerStatus: string,
+  expiresAt: string,
+  now: number,
+): string {
+  if (providerStatus === "succeeded") return "paid";
+  return new Date(expiresAt).getTime() <= now ? "expired" : "pending";
+}
+
 /** A POS QR may settle only for the exact saved payment and sale total. */
 export function matchesExactQrAmount(actualCentavos: number, expectedCentavos: number): boolean {
   return (

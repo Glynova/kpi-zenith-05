@@ -4,7 +4,7 @@ import { readServerEnv } from "@/lib/env";
 import { z } from "zod";
 import { APP_URL, buildInviteUrl } from "@/lib/invite-links";
 import { hashInviteToken, isInviteToken, validateInvite } from "@/lib/invite-validation";
-import { hasTeamSeatCapacity } from "@/lib/team-seat-limit";
+import { hasCurrentSeatSubscription, hasTeamSeatCapacity } from "@/lib/team-seat-limit";
 import type { Database } from "@/integrations/supabase/types";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -179,17 +179,27 @@ async function assertAdmin(supabase: any, userId: string, businessId: string) {
 async function assertTeamSeatCapacity(admin: any, businessId: string) {
   const { data: subscription, error: subscriptionError } = await admin
     .from("subscriptions")
-    .select("plan_id")
+    .select("plan_id, status, trial_ends_at")
     .eq("business_id", businessId)
     .in("status", ["trialing", "active", "past_due"])
     .maybeSingle();
   if (subscriptionError) throw new Error("Could not verify the team's subscription limits.");
-  if (!subscription?.plan_id) return;
+  let planId = hasCurrentSeatSubscription(subscription, Date.now()) ? subscription?.plan_id : null;
+  if (!planId) {
+    const { data: freePlan, error: freePlanError } = await admin
+      .from("subscription_plans")
+      .select("id")
+      .eq("slug", "free")
+      .maybeSingle();
+    if (freePlanError || !freePlan)
+      throw new Error("Could not verify the team's subscription limits.");
+    planId = freePlan.id;
+  }
 
   const { data: entitlement, error: entitlementError } = await admin
     .from("plan_entitlements")
     .select("enabled, limit_value")
-    .eq("plan_id", subscription.plan_id)
+    .eq("plan_id", planId)
     .eq("feature_key", "max_users")
     .maybeSingle();
   if (entitlementError) throw new Error("Could not verify the team's seat allowance.");

@@ -3,7 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { canCollectQrPayment, matchesExactQrAmount } from "@/lib/qrph-core";
+import { canCollectQrPayment, matchesExactQrAmount, resolvePosQrSettlement } from "@/lib/qrph-core";
 
 const QR_TTL_MS = 30 * 60 * 1000;
 
@@ -278,7 +278,9 @@ export const checkPosQrPhPayment = createServerFn({ method: "POST" })
 
       const { data: row, error: rowError } = await supabase
         .from("pos_qrph_payments")
-        .select("id, business_id, payment_intent_id, amount_centavos, status, expires_at, paymongo_payment_id")
+        .select(
+          "id, business_id, payment_intent_id, amount_centavos, status, expires_at, paymongo_payment_id",
+        )
         .eq("business_id", data.businessId)
         .eq("payment_intent_id", data.paymentIntentId)
         .maybeSingle();
@@ -286,17 +288,8 @@ export const checkPosQrPhPayment = createServerFn({ method: "POST" })
       if (row.status === "paid") {
         return { status: "paid", paid: true, paymentId: row.paymongo_payment_id ?? null };
       }
-      if (row.status !== "pending") {
+      if (!["pending", "expired"].includes(row.status)) {
         return { status: row.status, paid: false, paymentId: null };
-      }
-      if (new Date(row.expires_at).getTime() <= Date.now()) {
-        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        await (supabaseAdmin as any)
-          .from("pos_qrph_payments")
-          .update({ status: "expired" })
-          .eq("id", row.id)
-          .eq("status", "pending");
-        return { status: "expired", paid: false, paymentId: null };
       }
 
       const { readConfig } = await import("@/lib/paymongo.server");
@@ -316,6 +309,7 @@ export const checkPosQrPhPayment = createServerFn({ method: "POST" })
         throw new Error("Payment intent does not belong to this shop");
       }
       const status = String(attrs.status ?? "pending");
+      const settlement = resolvePosQrSettlement(status, row.expires_at, Date.now());
       const payment = (attrs.payments ?? [])[0];
       const paymentAmount = Number(payment?.attributes?.amount ?? attrs.amount);
       if (status === "succeeded") {
@@ -328,11 +322,19 @@ export const checkPosQrPhPayment = createServerFn({ method: "POST" })
           .from("pos_qrph_payments")
           .update({ status: "paid", paymongo_payment_id: paymentId })
           .eq("id", row.id)
-          .eq("status", "pending");
+          .in("status", ["pending", "expired"]);
         if (updateError) throw new Error("Could not confirm the QR payment for this shop.");
+      } else if (settlement === "expired" && row.status === "pending") {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { error: updateError } = await (supabaseAdmin as any)
+          .from("pos_qrph_payments")
+          .update({ status: "expired" })
+          .eq("id", row.id)
+          .eq("status", "pending");
+        if (updateError) throw new Error("Could not update this QR payment.");
       }
       return {
-        status,
+        status: settlement === "expired" ? "expired" : status,
         paid: status === "succeeded",
         paymentId: (payment?.id as string) ?? null,
       };

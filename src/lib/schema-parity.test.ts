@@ -48,6 +48,9 @@ describe("Supabase schema parity", () => {
       (file) => !file.endsWith(".test.ts") && !file.endsWith(".test.tsx"),
     );
     const storageBuckets = new Set(["product-images", "backups"]);
+    // The country-pack migration is review-only on older deployments. Receipt email
+    // explicitly handles missing-relation errors and uses saved sale tax totals.
+    const optionalTables = new Set(["document_tax_snapshots"]);
     const missingTables: string[] = [];
     const missingFunctions: string[] = [];
 
@@ -55,7 +58,7 @@ describe("Supabase schema parity", () => {
       const content = fs.readFileSync(file, "utf8");
       for (const match of content.matchAll(/\.(?:from|from\s*<[^>]+>)\(\s*["']([^"']+)["']/g)) {
         const table = match[1];
-        if (!storageBuckets.has(table) && !definedTables.has(table)) {
+        if (!storageBuckets.has(table) && !optionalTables.has(table) && !definedTables.has(table)) {
           missingTables.push(`${path.relative(root, file)} -> ${table}`);
         }
       }

@@ -421,6 +421,13 @@
       "when": 1797048673781,
       "tag": "0059_restrict_pos_qr_payment_writes",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797049080590,
+      "tag": "0060_close_selected_payment_and_trial_gaps",
+      "breakpoints": true
     }
   ]
 }

@@ -3,12 +3,16 @@ import { ImagePlus, Loader2, Trash2, UploadCloud } from "lucide-react";
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
-import { resolveImageSrc } from "@/lib/storage-images";
+import {
+  extractBucketObjectPath,
+  resolveImageSrc,
+  SIGNED_URL_REFRESH_INTERVAL_MS,
+} from "@/lib/storage-images";
 import { Button } from "@/components/ui/button";
 
 const BUCKET = "product-images";
 
-export function useImageSrc(value?: string | null) {
+export function useImageSrc(value?: string | null, retry = 0) {
   const [src, setSrc] = useState<string | null>(null);
 
   useEffect(() => {
@@ -17,14 +21,26 @@ export function useImageSrc(value?: string | null) {
       setSrc(null);
       return;
     }
-    // Short-lived links ensure removed members lose image access quickly.
-    void resolveImageSrc(value).then((url) => {
-      if (active) setSrc(url);
-    });
+    const refresh = (force = false) => {
+      void resolveImageSrc(value, force).then((url) => {
+        if (active) setSrc(url);
+      });
+    };
+    refresh(retry > 0);
+    const stored = !!extractBucketObjectPath(value);
+    const timer = stored
+      ? window.setInterval(() => refresh(true), SIGNED_URL_REFRESH_INTERVAL_MS)
+      : undefined;
+    const onVisible = () => {
+      if (stored && document.visibilityState === "visible") refresh(true);
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       active = false;
+      if (timer !== undefined) window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [value]);
+  }, [value, retry]);
 
   return src;
 }
@@ -39,7 +55,8 @@ export function ImageThumb({
   alt?: string;
   className?: string;
 }) {
-  const src = useImageSrc(value);
+  const [retriedValue, setRetriedValue] = useState<string | null>(null);
+  const src = useImageSrc(value, value && retriedValue === value ? 1 : 0);
   if (!src) {
     return (
       <div
@@ -54,6 +71,9 @@ export function ImageThumb({
       src={src}
       alt={alt}
       loading="lazy"
+      onError={() => {
+        if (value && retriedValue !== value) setRetriedValue(value);
+      }}
       className={`${className} rounded-md border object-cover`}
     />
   );

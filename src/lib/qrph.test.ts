@@ -12,6 +12,7 @@ import {
   canCollectQrPayment,
   extractQrImage,
   matchesExactQrAmount,
+  resolvePosQrSettlement,
   nextPeriodEnd,
   sanitizePayMongoError,
   toCentavos,
@@ -107,6 +108,31 @@ describe("signature verification", () => {
 });
 
 describe("amounts and QR parsing", () => {
+  it("recovers provider-confirmed payment after the local QR deadline", () => {
+    expect(
+      resolvePosQrSettlement(
+        "succeeded",
+        "2026-12-12T00:00:00Z",
+        Date.parse("2026-12-12T01:00:00Z"),
+      ),
+    ).toBe("paid");
+  });
+  it("expires only an unsettled QR after provider reconciliation", () => {
+    expect(
+      resolvePosQrSettlement(
+        "awaiting_next_action",
+        "2026-12-12T00:00:00Z",
+        Date.parse("2026-12-12T01:00:00Z"),
+      ),
+    ).toBe("expired");
+    expect(
+      resolvePosQrSettlement(
+        "processing",
+        "2026-12-12T02:00:00Z",
+        Date.parse("2026-12-12T01:00:00Z"),
+      ),
+    ).toBe("pending");
+  });
   it("allows only business payment roles to collect QR payments", () => {
     expect(canCollectQrPayment("owner")).toBe(true);
     expect(canCollectQrPayment("cashier")).toBe(true);
