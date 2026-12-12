@@ -20,26 +20,13 @@ export type Database = {
           business_id: string
           created_at: string
           due_date: string | null
-          ewt_amount: number
-          ewt_atc_code: string | null
-          ewt_rate: number
-          form_2307_issued_at: string | null
-          form_2307_number: string | null
           id: string
-          input_vat_amount: number
-          journal_entry_id: string | null
-          net_payable_amount: number
           notes: string | null
           paid: number
-          paid_at: string | null
-          payment_method: string | null
           purchase_order_id: string | null
           status: string
-          subject_to_ewt: boolean
           supplier_id: string | null
-          tax_base_amount: number
           updated_at: string
-          vendor_vat_registered: boolean
         }
         ComputedFields: never
         Insert: {
@@ -47,52 +34,26 @@ export type Database = {
           business_id: string
           created_at?: string
           due_date?: string | null
-          ewt_amount?: number
-          ewt_atc_code?: string | null
-          ewt_rate?: number
-          form_2307_issued_at?: string | null
-          form_2307_number?: string | null
           id?: string
-          input_vat_amount?: number
-          journal_entry_id?: string | null
-          net_payable_amount?: number
           notes?: string | null
           paid?: number
-          paid_at?: string | null
-          payment_method?: string | null
           purchase_order_id?: string | null
           status?: string
-          subject_to_ewt?: boolean
           supplier_id?: string | null
-          tax_base_amount?: number
           updated_at?: string
-          vendor_vat_registered?: boolean
         }
         Update: {
           amount?: number
           business_id?: string
           created_at?: string
           due_date?: string | null
-          ewt_amount?: number
-          ewt_atc_code?: string | null
-          ewt_rate?: number
-          form_2307_issued_at?: string | null
-          form_2307_number?: string | null
           id?: string
-          input_vat_amount?: number
-          journal_entry_id?: string | null
-          net_payable_amount?: number
           notes?: string | null
           paid?: number
-          paid_at?: string | null
-          payment_method?: string | null
           purchase_order_id?: string | null
           status?: string
-          subject_to_ewt?: boolean
           supplier_id?: string | null
-          tax_base_amount?: number
           updated_at?: string
-          vendor_vat_registered?: boolean
         }
         Relationships: [
           {
@@ -1673,69 +1634,6 @@ export type Database = {
           },
         ]
       }
-      business_withholding_atcs: {
-        Row: {
-          applies_to: string
-          atc_code: string
-          business_id: string
-          created_at: string
-          form_code: string
-          id: string
-          is_active: boolean
-          is_archived: boolean
-          is_twa_only: boolean
-          issuance_note: string
-          name: string
-          payee_type: string
-          preset_category_id: string | null
-          rate: number
-          updated_at: string
-        }
-        ComputedFields: never
-        Insert: {
-          applies_to?: string
-          atc_code: string
-          business_id: string
-          created_at?: string
-          form_code?: string
-          id?: string
-          is_active?: boolean
-          is_archived?: boolean
-          is_twa_only?: boolean
-          issuance_note?: string
-          name: string
-          payee_type?: string
-          preset_category_id?: string | null
-          rate?: number
-          updated_at?: string
-        }
-        Update: {
-          applies_to?: string
-          atc_code?: string
-          business_id?: string
-          created_at?: string
-          form_code?: string
-          id?: string
-          is_active?: boolean
-          is_archived?: boolean
-          is_twa_only?: boolean
-          issuance_note?: string
-          name?: string
-          payee_type?: string
-          preset_category_id?: string | null
-          rate?: number
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "business_withholding_atcs_business_id_fkey"
-            columns: ["business_id"]
-            isOneToOne: false
-            referencedRelation: "businesses"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       businesses: {
         Row: {
           address: string | null
@@ -2520,11 +2418,9 @@ export type Database = {
           created_at: string
           credit_limit: number
           currency: string | null
-          default_cwt_atc: string | null
           email: string | null
           id: string
           is_walk_in: boolean
-          is_withholding_agent: boolean
           name: string
           notes: string | null
           payment_terms: string | null
@@ -2547,11 +2443,9 @@ export type Database = {
           created_at?: string
           credit_limit?: number
           currency?: string | null
-          default_cwt_atc?: string | null
           email?: string | null
           id?: string
           is_walk_in?: boolean
-          is_withholding_agent?: boolean
           name: string
           notes?: string | null
           payment_terms?: string | null
@@ -2573,11 +2467,9 @@ export type Database = {
           created_at?: string
           credit_limit?: number
           currency?: string | null
-          default_cwt_atc?: string | null
           email?: string | null
           id?: string
           is_walk_in?: boolean
-          is_withholding_agent?: boolean
           name?: string
           notes?: string | null
           payment_terms?: string | null
@@ -2722,27 +2614,14 @@ export type Database = {
           created_at: string
           created_by: string | null
           description: string | null
-          ewt_amount: number
-          ewt_atc_code: string | null
-          ewt_rate: number
           expense_date: string
-          form_2307_issued_at: string | null
-          form_2307_number: string | null
           id: string
-          input_vat_amount: number
           is_recurring: boolean
-          journal_entry_id: string | null
-          net_payable_amount: number
           payment_method: string
           recurrence: string | null
           status: string
-          subject_to_ewt: boolean
-          supplier_id: string | null
-          supplier_tin: string | null
-          tax_base_amount: number
           updated_at: string
           vendor: string | null
-          vendor_vat_registered: boolean
         }
         ComputedFields: never
         Insert: {
@@ -2753,27 +2632,14 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           description?: string | null
-          ewt_amount?: number
-          ewt_atc_code?: string | null
-          ewt_rate?: number
           expense_date?: string
-          form_2307_issued_at?: string | null
-          form_2307_number?: string | null
           id?: string
-          input_vat_amount?: number
           is_recurring?: boolean
-          journal_entry_id?: string | null
-          net_payable_amount?: number
           payment_method?: string
           recurrence?: string | null
           status?: string
-          subject_to_ewt?: boolean
-          supplier_id?: string | null
-          supplier_tin?: string | null
-          tax_base_amount?: number
           updated_at?: string
           vendor?: string | null
-          vendor_vat_registered?: boolean
         }
         Update: {
           amount?: number
@@ -2783,27 +2649,14 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           description?: string | null
-          ewt_amount?: number
-          ewt_atc_code?: string | null
-          ewt_rate?: number
           expense_date?: string
-          form_2307_issued_at?: string | null
-          form_2307_number?: string | null
           id?: string
-          input_vat_amount?: number
           is_recurring?: boolean
-          journal_entry_id?: string | null
-          net_payable_amount?: number
           payment_method?: string
           recurrence?: string | null
           status?: string
-          subject_to_ewt?: boolean
-          supplier_id?: string | null
-          supplier_tin?: string | null
-          tax_base_amount?: number
           updated_at?: string
           vendor?: string | null
-          vendor_vat_registered?: boolean
         }
         Relationships: [
           {
@@ -3701,9 +3554,6 @@ export type Database = {
           discount: number
           document_status: string
           due_date: string | null
-          estimated_cwt_amount: number
-          estimated_cwt_atc: string | null
-          estimated_cwt_rate: number
           gross_amount: number | null
           id: string
           invoice_number: string
@@ -3712,7 +3562,6 @@ export type Database = {
           paid: number
           parent_invoice_id: string | null
           sale_id: string | null
-          show_estimated_cwt: boolean
           status: string
           subtotal: number
           tax: number
@@ -3722,7 +3571,6 @@ export type Database = {
           updated_at: string
           vat_amount: number
           vat_exempt_amount: number
-          vat_registered_snapshot: boolean
           void_reason: string | null
           voided_at: string | null
           zero_rated_amount: number
@@ -3738,9 +3586,6 @@ export type Database = {
           discount?: number
           document_status?: string
           due_date?: string | null
-          estimated_cwt_amount?: number
-          estimated_cwt_atc?: string | null
-          estimated_cwt_rate?: number
           gross_amount?: number | null
           id?: string
           invoice_number: string
@@ -3749,7 +3594,6 @@ export type Database = {
           paid?: number
           parent_invoice_id?: string | null
           sale_id?: string | null
-          show_estimated_cwt?: boolean
           status?: string
           subtotal?: number
           tax?: number
@@ -3759,7 +3603,6 @@ export type Database = {
           updated_at?: string
           vat_amount?: number
           vat_exempt_amount?: number
-          vat_registered_snapshot?: boolean
           void_reason?: string | null
           voided_at?: string | null
           zero_rated_amount?: number
@@ -3774,9 +3617,6 @@ export type Database = {
           discount?: number
           document_status?: string
           due_date?: string | null
-          estimated_cwt_amount?: number
-          estimated_cwt_atc?: string | null
-          estimated_cwt_rate?: number
           gross_amount?: number | null
           id?: string
           invoice_number?: string
@@ -3785,7 +3625,6 @@ export type Database = {
           paid?: number
           parent_invoice_id?: string | null
           sale_id?: string | null
-          show_estimated_cwt?: boolean
           status?: string
           subtotal?: number
           tax?: number
@@ -3795,7 +3634,6 @@ export type Database = {
           updated_at?: string
           vat_amount?: number
           vat_exempt_amount?: number
-          vat_registered_snapshot?: boolean
           void_reason?: string | null
           voided_at?: string | null
           zero_rated_amount?: number
@@ -7462,7 +7300,6 @@ export type Database = {
           created_at: string
           credit_limit: number
           currency: string | null
-          default_ewt_atc: string | null
           email: string | null
           id: string
           name: string
@@ -7473,9 +7310,7 @@ export type Database = {
           status: string
           supplier_type: string
           tax_number: string | null
-          taxpayer_classification: string
           updated_at: string
-          vat_registered: boolean
           website: string | null
         }
         ComputedFields: never
@@ -7489,7 +7324,6 @@ export type Database = {
           created_at?: string
           credit_limit?: number
           currency?: string | null
-          default_ewt_atc?: string | null
           email?: string | null
           id?: string
           name: string
@@ -7500,9 +7334,7 @@ export type Database = {
           status?: string
           supplier_type?: string
           tax_number?: string | null
-          taxpayer_classification?: string
           updated_at?: string
-          vat_registered?: boolean
           website?: string | null
         }
         Update: {
@@ -7515,7 +7347,6 @@ export type Database = {
           created_at?: string
           credit_limit?: number
           currency?: string | null
-          default_ewt_atc?: string | null
           email?: string | null
           id?: string
           name?: string
@@ -7526,9 +7357,7 @@ export type Database = {
           status?: string
           supplier_type?: string
           tax_number?: string | null
-          taxpayer_classification?: string
           updated_at?: string
-          vat_registered?: boolean
           website?: string | null
         }
         Relationships: [
@@ -8011,99 +7840,6 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "withholding_certificates_business_id_fkey"
-            columns: ["business_id"]
-            isOneToOne: false
-            referencedRelation: "businesses"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      withholding_cwt_collections: {
-        Row: {
-          ar_id: string | null
-          attachment_path: string | null
-          business_id: string
-          cash_collected: number
-          certificate_status: string
-          collection_date: string
-          created_at: string
-          created_by: string | null
-          customer_id: string | null
-          customer_name: string
-          customer_tin: string | null
-          cwt_amount: number
-          cwt_atc_code: string | null
-          cwt_rate: number
-          document_number: string | null
-          form_2307_ref: string | null
-          gross_settled: number
-          id: string
-          invoice_id: string | null
-          journal_entry_id: string | null
-          manila_created_at: string
-          notes: string | null
-          payment_method: string
-          source_type: string
-          tax_base_amount: number
-        }
-        ComputedFields: never
-        Insert: {
-          ar_id?: string | null
-          attachment_path?: string | null
-          business_id: string
-          cash_collected?: number
-          certificate_status?: string
-          collection_date?: string
-          created_at?: string
-          created_by?: string | null
-          customer_id?: string | null
-          customer_name: string
-          customer_tin?: string | null
-          cwt_amount?: number
-          cwt_atc_code?: string | null
-          cwt_rate?: number
-          document_number?: string | null
-          form_2307_ref?: string | null
-          gross_settled?: number
-          id?: string
-          invoice_id?: string | null
-          journal_entry_id?: string | null
-          manila_created_at?: string
-          notes?: string | null
-          payment_method?: string
-          source_type: string
-          tax_base_amount?: number
-        }
-        Update: {
-          ar_id?: string | null
-          attachment_path?: string | null
-          business_id?: string
-          cash_collected?: number
-          certificate_status?: string
-          collection_date?: string
-          created_at?: string
-          created_by?: string | null
-          customer_id?: string | null
-          customer_name?: string
-          customer_tin?: string | null
-          cwt_amount?: number
-          cwt_atc_code?: string | null
-          cwt_rate?: number
-          document_number?: string | null
-          form_2307_ref?: string | null
-          gross_settled?: number
-          id?: string
-          invoice_id?: string | null
-          journal_entry_id?: string | null
-          manila_created_at?: string
-          notes?: string | null
-          payment_method?: string
-          source_type?: string
-          tax_base_amount?: number
-        }
-        Relationships: [
-          {
-            foreignKeyName: "withholding_cwt_collections_business_id_fkey"
             columns: ["business_id"]
             isOneToOne: false
             referencedRelation: "businesses"
