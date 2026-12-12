@@ -71,7 +71,7 @@ function AdminOverviewPage() {
         </div>
         <div>
           <p className="text-xs text-white/70">Paid subscribers</p>
-          <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-[#E3B055]">
+          <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-gold">
             {paidSubscribersCount}
           </p>
         </div>

@@ -121,6 +121,20 @@ export function ReceiptPaperPreview({
           <span>Customer</span>
           <span>{payload.customerName || "Walk-in"}</span>
         </div>
+        {(payload.orderTypeLabel || payload.tableLabel) && (
+          <div className="flex justify-between gap-2">
+            <span>Order</span>
+            <span>{[payload.orderTypeLabel, payload.tableLabel].filter(Boolean).join(" · ")}</span>
+          </div>
+        )}
+        {payload.fulfillmentNote?.trim() && (
+          <div className="flex justify-between gap-2">
+            <span>Note</span>
+            <span className="max-w-[65%] text-right break-words">
+              {payload.fulfillmentNote.trim()}
+            </span>
+          </div>
+        )}
         <div className="flex justify-between gap-2">
           <span>Payment</span>
           <span>{payload.paymentMethod}</span>

@@ -20,6 +20,12 @@ import {
   type ActiveDiscount,
   type ActiveDiscountSource,
 } from "@/lib/pos-discount";
+import {
+  formatSaleFulfillmentNotes,
+  normalizeOrderFulfillmentType,
+  parseSaleFulfillmentNotes,
+  type OrderFulfillmentType,
+} from "@/lib/pos-order-details";
 import { mergeTableOrderLines } from "@/lib/production-bom";
 import { fetchAddonGroups, fetchAddonLinks } from "@/lib/addons";
 import { defaultsForType, DEFAULT_SETTINGS } from "@/lib/business-config";
@@ -220,6 +226,9 @@ export type ShopSale = {
   gcashRef?: string;
   status: "Paid" | "Pay later" | "Refunded";
   queuedOffline?: boolean;
+  orderType?: OrderFulfillmentType;
+  tableLabel?: string;
+  fulfillmentNote?: string;
   receiptSnapshot?: ReceiptPresentationSnapshot | null;
 };
 
@@ -231,6 +240,12 @@ export type HeldOrder = {
   label: string;
   savedAt: string;
   items: SaleItemLine[];
+  customerId?: string;
+  customerName?: string;
+  orderType?: OrderFulfillmentType;
+  tableId?: string;
+  fulfillmentNote?: string;
+  kitchenNote?: string;
   discountPct: number;
   discountAmount?: number;
   discountLabel?: string;
@@ -247,6 +262,9 @@ export type DiningTable = {
   seats: number;
   status: "Free" | "Busy" | "Bill asked";
   guests?: number;
+  customerId?: string;
+  customerName?: string;
+  orderType?: OrderFulfillmentType;
   kitchenNote?: string;
   sentToKitchen?: boolean;
   productionStatus?: ProductionStatus;
@@ -727,8 +745,20 @@ type ShopStoreCtx = {
   setCartQty: (itemId: string, delta: number, note?: string) => void;
   removeCartLine: (itemId: string, note?: string) => void;
   clearCart: () => void;
-  holdCurrentOrder: (label: string) => Promise<void>;
-  resumeHeldOrder: (holdId: string) => Promise<void>;
+  holdCurrentOrder: (
+    input:
+      | string
+      | {
+          label?: string;
+          customerId?: string;
+          customerName?: string;
+          orderType?: OrderFulfillmentType;
+          tableId?: string | null;
+          fulfillmentNote?: string;
+          kitchenNote?: string;
+        },
+  ) => Promise<void>;
+  resumeHeldOrder: (holdId: string) => Promise<HeldOrder | null>;
   completeSale: (input: {
     method: ShopSale["method"];
     customerName?: string;
@@ -738,6 +768,9 @@ type ShopStoreCtx = {
     tableId?: string;
     useCartLines?: boolean;
     pin?: string | null;
+    orderType?: OrderFulfillmentType;
+    tableLabel?: string;
+    fulfillmentNote?: string;
   }) => Promise<ShopSale>;
   refundSale: (saleId: string, reason?: string) => Promise<void>;
   collectCustomerBalance: (customerId: string, amount: number) => Promise<void>;
@@ -787,7 +820,7 @@ type ShopStoreCtx = {
     phone?: string;
     email?: string;
     notes?: string;
-  }) => Promise<void>;
+  }) => Promise<{ id: string; name: string } | undefined>;
   updateCustomerEmail: (customerId: string, email: string) => Promise<void>;
   createSupplier: (input: { name: string; contact?: string; phone?: string }) => Promise<void>;
   createPurchaseOrder: (input: {
@@ -858,6 +891,9 @@ type ShopStoreCtx = {
   sendCartToTableProduction: (input: {
     tableId: string;
     kitchenNote?: string;
+    customerId?: string;
+    customerName?: string;
+    orderType?: OrderFulfillmentType;
   }) => Promise<{ table: DiningTable; itemCount: number }>;
   updateTableProductionStatus: (
     tableId: string,
@@ -1637,6 +1673,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         const isPayLater =
           !isRefund && (s.payment_method === "credit" || s.payment_status === "unpaid");
         const linkedCust = s.customer_id ? custById.get(String(s.customer_id)) : undefined;
+        const parsedFulfillment = parseSaleFulfillmentNotes(
+          typeof s.notes === "string" ? s.notes : null,
+        );
         return {
           id: sid,
           receiptNo: String(s.sale_number || `#${sid.slice(0, 6)}`),
@@ -1655,31 +1694,41 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           total: Number(s.total ?? 0),
           status: isRefund ? "Refunded" : isPayLater ? "Pay later" : "Paid",
           queuedOffline: false,
+          orderType: parsedFulfillment.orderType,
+          tableLabel: parsedFulfillment.tableLabel,
+          fulfillmentNote: parsedFulfillment.fulfillmentNote,
           receiptSnapshot: receiptSnapshotByDocId.get(sid) ?? null,
         };
       });
 
-      const queuedSales: ShopSale[] = offlineQueue.map((q) => ({
-        id: q.id,
-        receiptNo: `QUEUED-${q.id.slice(0, 4).toUpperCase()}`,
-        createdAt: q.createdAt,
-        timeLabel: formatShortDate(q.createdAt),
-        customerName: q.customerName || "Walk-in",
-        cashierName: ownerName,
-        method: mapSaleMethod(q.payments[0]?.method),
-        items: q.lines.map((l) => ({
-          itemId: l.product_id,
-          name: l.product_name,
-          qty: l.quantity,
-          price: l.unit_price,
-          note: l.notes ?? undefined,
-        })),
-        subtotal: q.total,
-        discountAmount: 0,
-        total: q.total,
-        status: "Paid",
-        queuedOffline: true,
-      }));
+      const queuedSales: ShopSale[] = offlineQueue.map((q) => {
+        const parsedFulfillment = parseSaleFulfillmentNotes(q.notes ?? null);
+        return {
+          id: q.id,
+          receiptNo: `QUEUED-${q.id.slice(0, 4).toUpperCase()}`,
+          createdAt: q.createdAt,
+          timeLabel: formatShortDate(q.createdAt),
+          customerId: q.customerId ?? undefined,
+          customerName: q.customerName || "Walk-in",
+          cashierName: ownerName,
+          method: mapSaleMethod(q.payments[0]?.method),
+          items: q.lines.map((l) => ({
+            itemId: l.product_id,
+            name: l.product_name,
+            qty: l.quantity,
+            price: l.unit_price,
+            note: l.notes ?? undefined,
+          })),
+          subtotal: q.total,
+          discountAmount: 0,
+          total: q.total,
+          status: "Paid",
+          queuedOffline: true,
+          orderType: q.orderType ?? parsedFulfillment.orderType,
+          tableLabel: q.tableLabel ?? parsedFulfillment.tableLabel,
+          fulfillmentNote: q.fulfillmentNote ?? parsedFulfillment.fulfillmentNote,
+        };
+      });
 
       const sales = [...queuedSales, ...onlineSales];
 
@@ -1720,6 +1769,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             price: Number(c.price ?? c.unit_price ?? 0),
             note: c.note ? String(c.note) : undefined,
           })),
+          customerId: meta.customerId ? String(meta.customerId) : undefined,
+          customerName: meta.customerName ? String(meta.customerName) : undefined,
+          orderType: normalizeOrderFulfillmentType(meta.orderType),
+          tableId: meta.tableId ? String(meta.tableId) : undefined,
+          fulfillmentNote: meta.fulfillmentNote ? String(meta.fulfillmentNote) : undefined,
+          kitchenNote: meta.kitchenNote ? String(meta.kitchenNote) : undefined,
           discountPct: Number(meta.discountPct ?? 0),
           discountAmount:
             meta.discountAmount != null && Number.isFinite(Number(meta.discountAmount))
@@ -2327,14 +2382,72 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const holdCurrentOrder = useCallback(
-    async (label: string) => {
+    async (
+      input:
+        | string
+        | {
+            label?: string;
+            customerId?: string;
+            customerName?: string;
+            orderType?: OrderFulfillmentType;
+            tableId?: string | null;
+            fulfillmentNote?: string;
+            kitchenNote?: string;
+          },
+    ) => {
       if (!state.businessId || localCart.length === 0) return;
+      const opts = typeof input === "string" ? { label: input } : input;
+      const cleanLabel = (opts.label ?? "").trim() || "Walk-in order";
+      const cleanCustomerId = opts.customerId?.trim() || undefined;
+      const cleanCustomerName = opts.customerName?.trim() || undefined;
+      const cleanOrderType = opts.orderType;
+      const cleanTableId =
+        cleanOrderType === "dine_in" || !cleanOrderType ? opts.tableId || undefined : undefined;
+      const cleanFulfillmentNote =
+        cleanOrderType === "deliver" || cleanOrderType === "pick_up"
+          ? opts.fulfillmentNote?.trim() || undefined
+          : undefined;
+      const cleanKitchenNote =
+        cleanOrderType === "dine_in" || !cleanOrderType
+          ? opts.kitchenNote?.trim() || undefined
+          : undefined;
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const nextHeld: HeldOrder = {
+          id: `preview-hold-${crypto.randomUUID().slice(0, 8)}`,
+          label: cleanLabel,
+          savedAt: "Just now",
+          items: [...localCart],
+          customerId: cleanCustomerId,
+          customerName: cleanCustomerName,
+          orderType: cleanOrderType,
+          tableId: cleanTableId,
+          fulfillmentNote: cleanFulfillmentNote,
+          kitchenNote: cleanKitchenNote,
+          discountPct: localDiscount?.pct ?? 0,
+          ...(localDiscount?.amount != null ? { discountAmount: localDiscount.amount } : {}),
+          discountLabel: localDiscount?.label,
+          ...(localDiscount?.promoId ? { discountPromoId: localDiscount.promoId } : {}),
+          ...(localDiscount?.source ? { discountSource: localDiscount.source } : {}),
+          ...(localDiscount?.sourceMaxAmount != null
+            ? { discountSourceMaxAmount: localDiscount.sourceMaxAmount }
+            : {}),
+        };
+        setLocalUiOverrides((prev) => ({
+          ...prev,
+          heldOrders: [nextHeld, ...(prev.heldOrders ?? state.heldOrders)],
+        }));
+        setLocalCart([]);
+        setLocalDiscount(null);
+        return;
+      }
+
       const { error } = await db.from("held_orders").insert({
         business_id: state.businessId,
         location_id: state.activeWarehouseId,
         register_id: state.activeRegisterId,
         held_by: state.userId,
-        label: label.trim() || "Walk-in order",
+        label: cleanLabel,
         cart: localCart,
         meta: {
           discountPct: localDiscount?.pct ?? 0,
@@ -2345,6 +2458,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           ...(localDiscount?.sourceMaxAmount != null
             ? { discountSourceMaxAmount: localDiscount.sourceMaxAmount }
             : {}),
+          ...(cleanCustomerId ? { customerId: cleanCustomerId } : {}),
+          ...(cleanCustomerName ? { customerName: cleanCustomerName } : {}),
+          ...(cleanOrderType ? { orderType: cleanOrderType } : {}),
+          ...(cleanTableId ? { tableId: cleanTableId } : {}),
+          ...(cleanFulfillmentNote ? { fulfillmentNote: cleanFulfillmentNote } : {}),
+          ...(cleanKitchenNote ? { kitchenNote: cleanKitchenNote } : {}),
         },
         status: "held",
       });
@@ -2358,6 +2477,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       state.activeWarehouseId,
       state.activeRegisterId,
       state.userId,
+      state.heldOrders,
       localCart,
       localDiscount,
       refresh,
@@ -2365,10 +2485,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const resumeHeldOrder = useCallback(
-    async (holdId: string) => {
-      if (!state.businessId) return;
+    async (holdId: string): Promise<HeldOrder | null> => {
+      if (!state.businessId) return null;
       const found = state.heldOrders.find((h) => h.id === holdId);
-      if (!found) return;
+      if (!found) return null;
       setLocalCart(found.items);
       setLocalDiscount(
         found.discountPct || (found.discountAmount != null && found.discountAmount > 0)
@@ -2384,12 +2504,20 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             }
           : null,
       );
+      if (!hasConfiguredSupabaseEnv()) {
+        setLocalUiOverrides((prev) => ({
+          ...prev,
+          heldOrders: (prev.heldOrders ?? state.heldOrders).filter((h) => h.id !== holdId),
+        }));
+        return found;
+      }
       await db
         .from("held_orders")
         .update({ status: "resumed" })
         .eq("id", holdId)
         .eq("business_id", state.businessId);
       refresh();
+      return found;
     },
     [state.businessId, state.heldOrders, refresh],
   );
@@ -2404,12 +2532,31 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       tableId?: string;
       useCartLines?: boolean;
       pin?: string | null;
+      orderType?: OrderFulfillmentType;
+      tableLabel?: string;
+      fulfillmentNote?: string;
     }): Promise<ShopSale> => {
       if (!state.businessId) throw new Error("Complete shop setup first.");
       const table = input.tableId ? state.tables.find((tb) => tb.id === input.tableId) : null;
       const useCart = Boolean(input.useCartLines);
       const lines = table && !useCart ? table.items : localCart;
       if (lines.length === 0) throw new Error("Cart is empty.");
+
+      const resolvedOrderType: OrderFulfillmentType | undefined =
+        input.orderType ?? table?.orderType ?? (table ? "dine_in" : undefined);
+      const resolvedTableLabel =
+        resolvedOrderType === "dine_in" || (!resolvedOrderType && table)
+          ? input.tableLabel?.trim() || table?.number || undefined
+          : undefined;
+      const resolvedFulfillmentNote =
+        resolvedOrderType === "deliver" || resolvedOrderType === "pick_up"
+          ? input.fulfillmentNote?.trim() || undefined
+          : undefined;
+      const saleNotes = formatSaleFulfillmentNotes({
+        orderType: resolvedOrderType,
+        tableLabel: resolvedTableLabel,
+        fulfillmentNote: resolvedFulfillmentNote,
+      });
 
       const appliedDiscount = localDiscount;
       const subtotal = lines.reduce((sum, l) => sum + l.qty * l.price, 0);
@@ -2476,6 +2623,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           businessId: state.businessId,
           customerId: input.customerId ?? null,
           customerName: input.customerName ?? null,
+          orderType: resolvedOrderType,
+          tableLabel: resolvedTableLabel,
+          fulfillmentNote: resolvedFulfillmentNote,
+          notes: saleNotes,
           locationId: state.activeWarehouseId,
           registerId: state.activeRegisterId,
           saleDate,
@@ -2510,6 +2661,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           lines: cartLines,
           payments,
           pin: input.pin ?? null,
+          notes: saleNotes,
         });
       }
 
@@ -2521,6 +2673,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 status: "Free" as const,
                 items: [],
                 guests: undefined,
+                customerId: undefined,
+                customerName: undefined,
+                orderType: undefined,
                 kitchenNote: "",
                 sentToKitchen: false,
                 productionStatus: "Idle" as const,
@@ -2700,6 +2855,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         gcashRef: input.gcashRef,
         status: input.method === "Pay later" ? "Pay later" : "Paid",
         queuedOffline: shouldQueue,
+        orderType: resolvedOrderType,
+        tableLabel: resolvedTableLabel,
+        fulfillmentNote: resolvedFulfillmentNote,
         receiptSnapshot: frozenReceiptSnapshot,
       };
 
@@ -2841,6 +2999,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           lines: rec.lines,
           payments: rec.payments,
           offline: true,
+          notes:
+            rec.notes ??
+            formatSaleFulfillmentNotes({
+              orderType: rec.orderType,
+              tableLabel: rec.tableLabel,
+              fulfillmentNote: rec.fulfillmentNote,
+            }),
         }),
     });
     refresh();
@@ -3558,18 +3723,24 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
   const createCustomer = useCallback(
     async (input: { name: string; phone?: string; email?: string; notes?: string }) => {
-      if (!state.businessId) return;
+      if (!state.businessId) return undefined;
+      const cleanName = input.name.trim();
+      if (!cleanName) return undefined;
+      const cleanPhone = input.phone?.trim() || "";
+      const cleanEmail = input.email?.trim() || "";
+      const cleanNotes = input.notes?.trim() || undefined;
       if (!hasConfiguredSupabaseEnv()) {
+        const id = `preview-cust-${crypto.randomUUID().slice(0, 8)}`;
         const curShop = loadLocalPreviewShop();
         updateLocalPreviewShop({
           customers: [
             ...curShop.customers,
             {
-              id: `preview-cust-${crypto.randomUUID().slice(0, 8)}`,
-              name: input.name.trim(),
-              phone: input.phone?.trim() || "",
-              email: input.email?.trim() || "",
-              notes: input.notes?.trim() || undefined,
+              id,
+              name: cleanName,
+              phone: cleanPhone,
+              email: cleanEmail,
+              notes: cleanNotes,
               lastVisit: "Today",
               balanceOwed: 0,
               daysOverdue: 0,
@@ -3577,21 +3748,44 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           ],
         });
         refresh();
-        return;
+        return { id, name: cleanName };
       }
+      const id = crypto.randomUUID();
       const { error } = await db.from("customers").insert({
+        id,
         business_id: state.businessId,
-        name: input.name.trim(),
-        phone: input.phone?.trim() || null,
-        email: input.email?.trim() || null,
-        notes: input.notes?.trim() || null,
+        name: cleanName,
+        phone: cleanPhone || null,
+        email: cleanEmail || null,
+        notes: cleanNotes || null,
         type: "individual",
         status: "active",
       });
       if (error) throw error;
+      const createdCustomer: ShopCustomer = {
+        id,
+        name: cleanName,
+        phone: cleanPhone,
+        email: cleanEmail,
+        notes: cleanNotes,
+        lastVisit: "Today",
+        balanceOwed: 0,
+        daysOverdue: 0,
+      };
+      queryClient.setQueriesData<ShopState>({ queryKey: ["shop-workspace"] }, (prev) => {
+        if (!prev || prev.businessId !== state.businessId) return prev;
+        if (prev.customers.some((c) => c.id === id)) return prev;
+        return {
+          ...prev,
+          customers: [...prev.customers, createdCustomer].sort((a, b) =>
+            a.name.localeCompare(b.name),
+          ),
+        };
+      });
       refresh();
+      return { id, name: cleanName };
     },
-    [state.businessId, refresh],
+    [state.businessId, queryClient, refresh],
   );
 
   const updateCustomerEmail = useCallback(
@@ -4147,6 +4341,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     async (input: {
       tableId: string;
       kitchenNote?: string;
+      customerId?: string;
+      customerName?: string;
+      orderType?: OrderFulfillmentType;
     }): Promise<{ table: DiningTable; itemCount: number }> => {
       const target = state.tables.find((tb) => tb.id === input.tableId);
       if (!target) {
@@ -4162,10 +4359,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const keepActiveSentAt =
         target.productionSentAt &&
         (target.productionStatus === "Preparing" || target.productionStatus === "Ready");
+      const cleanCustomerId = input.customerId?.trim() || target.customerId || undefined;
+      const cleanCustomerName = input.customerName?.trim() || target.customerName || undefined;
       const updatedTable: DiningTable = {
         ...target,
         status: target.status === "Free" ? "Busy" : target.status,
         items: mergedItems,
+        customerId: cleanCustomerId,
+        customerName: cleanCustomerName,
+        orderType: input.orderType ?? target.orderType ?? "dine_in",
         kitchenNote: note || target.kitchenNote || "",
         sentToKitchen: true,
         productionStatus: "Preparing",

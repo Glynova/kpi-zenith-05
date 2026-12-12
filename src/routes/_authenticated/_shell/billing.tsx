@@ -494,7 +494,7 @@ export function PlanAndBillingPage() {
 
             <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
               <div
-                className="h-full rounded-full bg-[#E3B055] transition-all duration-300"
+                className="h-full rounded-full bg-gold transition-all duration-300"
                 style={{ width: `${trialPct}%` }}
               />
             </div>
@@ -520,7 +520,7 @@ export function PlanAndBillingPage() {
                 <button
                   type="button"
                   onClick={() => void navigate({ to: "/dashboard" })}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-extrabold text-[#08122F] shadow-xs transition hover:bg-white/90"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-[10px] bg-white px-4 py-2.5 text-xs font-extrabold text-navy shadow-xs transition hover:bg-white/90"
                 >
                   <span>{sub.isTrialing ? "Continue with 14-day trial" : "Go to workspace"}</span>
                   <ArrowRight className="size-4 shrink-0" />
@@ -531,7 +531,7 @@ export function PlanAndBillingPage() {
         </div>
 
         {/* Right column: Unified All-Access Plan Card ($20/mo Monthly in card + Other Plans dropdown) */}
-        <div className="min-w-0 rounded-[22px] border border-border/80 bg-card p-5 text-card-foreground shadow-[var(--shadow-card)] sm:p-6">
+        <div className="min-w-0 rounded-[12px] border border-border bg-card p-5 text-card-foreground shadow-[var(--shadow-card)] sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wide text-primary uppercase">

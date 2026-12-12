@@ -41,24 +41,24 @@ import { useSubscription } from "@/lib/use-subscription";
 export type BadgeTone = "green" | "amber" | "red" | "blue" | "slate" | "navy";
 
 const TONE_MAP: Record<BadgeTone, string> = {
-  green: "bg-[#DFF5EC] text-[#07684E] dark:bg-[#0F3A33] dark:text-[#5EE0B5]",
-  amber: "bg-[#FFF4DA] text-[#9A5A00] dark:bg-[#3A2C10] dark:text-[#F0B456]",
-  red: "bg-[#FDE8EA] text-[#C73440] dark:bg-[#3F1B22] dark:text-[#FF8089]",
-  blue: "bg-[#EEF0FC] text-[#3446D4] dark:bg-[#202B55] dark:text-[#A3B3FF]",
+  green: "bg-success/12 text-success dark:bg-success/20",
+  amber: "bg-warning/15 text-warning dark:bg-warning/20",
+  red: "bg-destructive/12 text-destructive dark:bg-destructive/20",
+  blue: "bg-secondary text-secondary-foreground",
   slate: "bg-muted text-muted-foreground",
-  navy: "bg-[#181A20] text-white dark:bg-primary dark:text-primary-foreground",
+  navy: "bg-pill-active text-pill-active-foreground dark:bg-primary dark:text-primary-foreground",
 };
 
 const ICON_TONE_MAP: Record<
   "blue" | "amber" | "green" | "pink" | "violet" | "red" | "slate",
   string
 > = {
-  blue: "bg-[#EEF0FC] text-[#3446D4] dark:bg-[#202B55] dark:text-[#A3B3FF]",
-  amber: "bg-[#FFF4DA] text-[#9A5A00] dark:bg-[#3A2C10] dark:text-[#F0B456]",
-  green: "bg-[#DFF5EC] text-[#07684E] dark:bg-[#0F3A33] dark:text-[#5EE0B5]",
-  pink: "bg-[#FDE8F3] text-[#B5286B] dark:bg-[#3A172C] dark:text-[#F48BB9]",
-  violet: "bg-[#EFEAFF] text-[#5B35D5] dark:bg-[#261D4A] dark:text-[#B49EFF]",
-  red: "bg-[#FDE8EA] text-[#C73440] dark:bg-[#3F1B22] dark:text-[#FF8089]",
+  blue: "bg-secondary text-secondary-foreground",
+  amber: "bg-warning/15 text-warning",
+  green: "bg-success/12 text-success",
+  pink: "bg-pink-500/12 text-pink-700 dark:bg-pink-500/20 dark:text-pink-300",
+  violet: "bg-indigo-500/12 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300",
+  red: "bg-destructive/12 text-destructive",
   slate: "bg-muted text-muted-foreground",
 };
 
@@ -115,7 +115,7 @@ export function StatusPill({
   return (
     <span
       className={cn(
-        "inline-flex max-w-full shrink-0 items-center gap-1 break-words rounded-[13px] px-2.5 py-1 text-[12px] font-bold leading-tight tabular-nums",
+        "inline-flex max-w-full shrink-0 items-center gap-1 break-words rounded-[8px] px-2.5 py-1 text-[12px] font-bold leading-tight tabular-nums",
         TONE_MAP[tone],
         className,
       )}
@@ -139,7 +139,7 @@ export function InlineAddButton({
       type="button"
       onClick={onClick}
       className={cn(
-        "inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-3.5 text-[13px] font-bold text-primary-foreground shadow-[0_8px_20px_-6px_rgba(42,87,245,0.42)] hover:opacity-95 sm:px-4 sm:text-sm",
+        "inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] bg-primary px-3.5 text-[13px] font-bold text-primary-foreground shadow-[var(--shadow-fab)] hover:opacity-95 sm:px-4 sm:text-sm",
         className,
       )}
     >
@@ -188,7 +188,7 @@ export function BackHeader({
             type="button"
             onClick={handleBack}
             aria-label="Go back"
-            className="grid size-11 shrink-0 place-items-center rounded-[14px] bg-card text-foreground shadow-[var(--shadow-card)] ring-1 ring-border/80 hover:bg-muted/60"
+            className="grid size-11 shrink-0 place-items-center rounded-[10px] border border-border bg-card text-foreground shadow-[var(--shadow-card)] hover:bg-muted/60"
           >
             <ChevronLeft className="size-5 stroke-[2.2]" />
           </button>
@@ -221,7 +221,7 @@ export function SearchField({
   return (
     <label
       className={cn(
-        "flex h-12 w-full min-w-0 items-center gap-3 rounded-full border border-border/90 bg-card px-4 shadow-[var(--shadow-card)] transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20",
+        "flex h-11 w-full min-w-0 items-center gap-3 rounded-[10px] border border-border bg-card px-3.5 shadow-[var(--shadow-card)] transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20",
         className,
       )}
     >
@@ -263,11 +263,11 @@ export function FilterPills<T extends string>({
             type="button"
             onClick={() => onChange(opt.id)}
             className={cn(
-              "inline-flex min-h-10 max-w-full shrink-0 cursor-pointer items-center rounded-full px-4 py-1.5 text-[13px] font-semibold transition sm:text-sm",
+              "inline-flex min-h-10 max-w-full shrink-0 cursor-pointer items-center rounded-[10px] px-3.5 py-1.5 text-[13px] font-semibold transition sm:text-sm",
               singleRow && "whitespace-nowrap",
               active
-                ? "bg-pill-active text-pill-active-foreground shadow-[0_6px_16px_-6px_rgba(24,26,32,0.35)]"
-                : "border border-border bg-card text-foreground/75 hover:border-foreground/25 hover:text-foreground",
+                ? "bg-pill-active text-pill-active-foreground shadow-xs"
+                : "border border-border bg-card text-muted-foreground hover:border-foreground/25 hover:text-foreground",
             )}
           >
             {opt.label}
@@ -282,7 +282,7 @@ export function GroupCard({ children, className }: { children: ReactNode; classN
   return (
     <div
       className={cn(
-        "max-w-full min-w-0 overflow-hidden rounded-[20px] bg-card text-card-foreground shadow-[var(--shadow-card)] ring-1 ring-border/80",
+        "max-w-full min-w-0 overflow-hidden rounded-[12px] border border-border bg-card text-card-foreground shadow-[var(--shadow-card)]",
         className,
       )}
     >
@@ -304,7 +304,7 @@ export function IconTile({
     <div
       className={cn(
         "grid size-11 shrink-0 place-items-center font-display text-sm font-extrabold",
-        rounded === "full" ? "rounded-full" : "rounded-[14px]",
+        rounded === "full" ? "rounded-full" : "rounded-[10px]",
         ICON_TONE_MAP[tone],
       )}
     >
@@ -343,10 +343,10 @@ export function ShopLogoBadge({
   }, [src]);
 
   const sizeClasses = {
-    xs: "size-7 rounded-[9px] text-[10px]",
-    sm: "size-9 rounded-[11px] text-xs",
-    md: "size-11 rounded-[14px] text-sm",
-    lg: "size-14 rounded-[18px] text-base",
+    xs: "size-7 rounded-[6px] text-[10px]",
+    sm: "size-9 rounded-[8px] text-xs",
+    md: "size-11 rounded-[10px] text-sm",
+    lg: "size-14 rounded-[12px] text-base",
   };
 
   const showImg = Boolean(src && !imgFailed);
@@ -459,13 +459,11 @@ export function PrimaryButton({
   className?: string;
 }) {
   const variants = {
-    primary:
-      "bg-primary text-primary-foreground shadow-[0_10px_24px_-8px_rgba(52,70,212,0.45)] hover:opacity-95",
-    navy: "bg-[#181A20] text-white shadow-[0_10px_24px_-10px_rgba(24,26,32,0.4)] hover:bg-[#252832] dark:bg-primary dark:text-primary-foreground",
+    primary: "bg-primary text-primary-foreground shadow-[var(--shadow-fab)] hover:opacity-95",
+    navy: "bg-pill-active text-pill-active-foreground shadow-xs hover:opacity-90 dark:bg-primary dark:text-primary-foreground",
     white: "border border-border bg-card text-foreground hover:bg-muted/60",
-    soft: "bg-secondary text-primary hover:bg-accent dark:text-secondary-foreground",
-    danger:
-      "bg-destructive text-destructive-foreground shadow-[0_10px_24px_-8px_rgba(199,52,64,0.4)] hover:opacity-95",
+    soft: "bg-secondary text-secondary-foreground hover:bg-accent",
+    danger: "bg-destructive text-destructive-foreground shadow-xs hover:opacity-95",
   };
 
   return (
@@ -474,7 +472,7 @@ export function PrimaryButton({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "inline-flex min-h-12 max-w-full cursor-pointer items-center justify-center gap-2 rounded-2xl px-6 py-2.5 text-center font-display text-[15px] font-semibold leading-snug disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex min-h-11 max-w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] px-5 py-2.5 text-center font-display text-[15px] font-semibold leading-snug disabled:cursor-not-allowed disabled:opacity-50",
         inline ? "w-full sm:w-auto sm:min-w-[180px]" : "w-full",
         variants[variant],
         className,
@@ -527,7 +525,7 @@ export function QrCodeSvg({ value, size = 180 }: { value: string; size?: number 
       width={size}
       height={size}
       viewBox={`0 0 ${gridSize + 2} ${gridSize + 2}`}
-      className="rounded-2xl bg-white p-2 ring-1 ring-border"
+      className="rounded-[12px] border border-border bg-white p-2"
       role="img"
       aria-label={`QR Ph code for ${value}`}
     >
@@ -540,7 +538,7 @@ export function QrCodeSvg({ value, size = 180 }: { value: string; size?: number 
           width="0.92"
           height="0.92"
           rx="0.14"
-          fill="#08122F"
+          fill="#0F172A"
         />
       ))}
     </svg>
@@ -593,8 +591,8 @@ export function ManagerPinModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#08122F]/60 p-5 backdrop-blur-xs sm:items-center sm:p-6">
-      <div className="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-[28px] bg-card p-6 text-card-foreground shadow-2xl ring-1 ring-border">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-5 backdrop-blur-xs sm:items-center sm:p-6">
+      <div className="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-[14px] border border-border bg-card p-6 text-card-foreground shadow-2xl">
         <div className="text-center">
           <p className="font-display text-xl font-extrabold text-foreground">Manager approval</p>
           <p className="mt-1 text-sm text-muted-foreground">{reason}</p>
@@ -624,7 +622,7 @@ export function ManagerPinModal({
               key={d}
               type="button"
               onClick={() => pushDigit(d)}
-              className="grid h-13 place-items-center rounded-2xl bg-muted font-display text-lg font-extrabold text-foreground hover:bg-secondary"
+              className="grid h-13 place-items-center rounded-[10px] bg-muted font-display text-lg font-extrabold text-foreground hover:bg-secondary"
             >
               {d}
             </button>
@@ -632,14 +630,14 @@ export function ManagerPinModal({
           <button
             type="button"
             onClick={onClose}
-            className="grid h-13 place-items-center rounded-2xl text-sm font-bold text-muted-foreground hover:bg-muted"
+            className="grid h-13 place-items-center rounded-[10px] text-sm font-bold text-muted-foreground hover:bg-muted"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={() => pushDigit("0")}
-            className="grid h-13 place-items-center rounded-2xl bg-muted font-display text-lg font-extrabold text-foreground hover:bg-secondary"
+            className="grid h-13 place-items-center rounded-[10px] bg-muted font-display text-lg font-extrabold text-foreground hover:bg-secondary"
           >
             0
           </button>
@@ -647,7 +645,7 @@ export function ManagerPinModal({
             type="button"
             onClick={() => setPin((p) => p.slice(0, -1))}
             aria-label="Delete digit"
-            className="grid h-13 place-items-center rounded-2xl bg-muted text-muted-foreground hover:bg-secondary"
+            className="grid h-13 place-items-center rounded-[10px] bg-muted text-muted-foreground hover:bg-secondary"
           >
             <Delete className="size-5" />
           </button>
@@ -698,9 +696,9 @@ export function PermissionPromptModal({
   const Icon = copy.icon;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#08122F]/60 p-4 backdrop-blur-xs">
-      <div className="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-[28px] bg-card p-7 text-center text-card-foreground shadow-2xl ring-1 ring-border">
-        <div className={cn("mx-auto grid size-16 place-items-center rounded-3xl", copy.tone)}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 p-4 backdrop-blur-xs">
+      <div className="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-[14px] border border-border bg-card p-7 text-center text-card-foreground shadow-2xl">
+        <div className={cn("mx-auto grid size-16 place-items-center rounded-[12px]", copy.tone)}>
           <Icon className="size-8" />
         </div>
         <h2 className="mt-5 font-display text-2xl font-extrabold text-foreground">{copy.title}</h2>
@@ -789,10 +787,10 @@ export function ShopBannerToast({
   return (
     <div
       className={cn(
-        "flex items-center gap-2.5 rounded-[16px] px-4 py-3 text-sm font-bold shadow-sm",
+        "flex items-center gap-2.5 rounded-[10px] px-4 py-3 text-sm font-bold shadow-xs",
         tone === "green"
-          ? "bg-[#DFF5EC] text-[#07684E] dark:bg-[#0F3A33] dark:text-[#5EE0B5]"
-          : "bg-[#E8EEFF] text-[#2A57F5] dark:bg-[#1B2A5E] dark:text-[#8EA8FF]",
+          ? "bg-success/12 text-success dark:bg-success/20"
+          : "bg-secondary text-secondary-foreground",
       )}
     >
       {tone === "green" ? (
@@ -841,7 +839,7 @@ export function BusinessSwitcherControl({
           type="button"
           aria-label="Switch business"
           className={cn(
-            "inline-flex h-11 min-w-0 max-w-full shrink-0 items-center gap-2.5 rounded-2xl bg-card px-2.5 text-left text-foreground shadow-sm ring-1 ring-border transition hover:bg-muted/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-3",
+            "inline-flex h-11 min-w-0 max-w-full shrink-0 items-center gap-2.5 rounded-[10px] border border-border bg-card px-2.5 text-left text-foreground shadow-[var(--shadow-card)] transition hover:bg-muted/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-3",
             !compactLabelOnMobile && "max-w-[62vw] sm:max-w-[320px]",
             className,
           )}
@@ -996,10 +994,10 @@ export function AppNavShell({ children }: { children: ReactNode }) {
               workspaceLocked && "opacity-55",
             )}
           >
-            <span className="relative -mt-6 grid size-14 place-items-center rounded-full border-4 border-card bg-primary text-primary-foreground shadow-[0_10px_24px_-6px_rgba(42,87,245,0.55)]">
+            <span className="relative -mt-6 grid size-14 place-items-center rounded-full border-4 border-card bg-primary text-primary-foreground shadow-[var(--shadow-fab)]">
               {workspaceLocked ? <Lock className="size-5" /> : <Icon className="size-6" />}
               {!workspaceLocked && cartCount > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 grid min-w-5 place-items-center rounded-full bg-[#E3B055] px-1 text-[11px] font-extrabold text-[#08122F] tabular-nums">
+                <span className="absolute -right-0.5 -top-0.5 grid min-w-5 place-items-center rounded-full bg-gold px-1 text-[11px] font-extrabold text-gold-foreground tabular-nums">
                   {cartCount}
                 </span>
               )}
@@ -1053,7 +1051,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
       {/* Desktop-Only Slideable Navy Sidebar (>= 1024px): Compact Icon Rail (76px) <-> Full Sidebar (240px) */}
       <aside
         className={cn(
-          "relative hidden transition-[width,padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:sticky lg:top-0 lg:z-30 lg:flex lg:h-screen lg:shrink-0 lg:flex-col lg:justify-between lg:border-r lg:border-white/10 lg:bg-[#08122F] lg:text-white",
+          "relative hidden transition-[width,padding] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] lg:sticky lg:top-0 lg:z-30 lg:flex lg:h-screen lg:shrink-0 lg:flex-col lg:justify-between lg:border-r lg:border-white/10 lg:bg-navy lg:text-white",
           isCompact
             ? "lg:w-[76px] lg:items-center lg:px-2.5 lg:py-5"
             : "lg:w-[240px] lg:items-stretch lg:px-4 lg:py-6",
@@ -1111,12 +1109,12 @@ export function AppNavShell({ children }: { children: ReactNode }) {
                   aria-label={item.label}
                   aria-disabled={workspaceLocked || undefined}
                   className={cn(
-                    "relative flex h-[46px] items-center rounded-[14px] text-[15px] font-bold transition",
+                    "relative flex h-[44px] items-center rounded-[10px] text-[14px] font-bold transition",
                     isCompact ? "justify-center" : "justify-between px-3.5",
                     workspaceLocked
                       ? "text-white/40 hover:bg-white/5 hover:text-white/60"
                       : item.active
-                        ? "bg-white/15 text-white"
+                        ? "bg-primary text-primary-foreground shadow-xs"
                         : "text-white/75 hover:bg-white/10 hover:text-white",
                   )}
                 >
@@ -1133,7 +1131,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
                     <>
                       <span
                         className={cn(
-                          "absolute right-1.5 top-1.5 grid min-w-4.5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground tabular-nums",
+                          "absolute right-1.5 top-1.5 grid min-w-4.5 place-items-center rounded-full bg-gold px-1 text-[10px] font-bold text-gold-foreground tabular-nums",
                           showCompactOnly,
                         )}
                       >
@@ -1141,7 +1139,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
                       </span>
                       <span
                         className={cn(
-                          "rounded-full bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground tabular-nums",
+                          "rounded-md bg-white/15 px-2 py-0.5 text-xs font-bold text-white tabular-nums",
                           showExpandedInline,
                         )}
                       >
@@ -1154,9 +1152,14 @@ export function AppNavShell({ children }: { children: ReactNode }) {
             })}
           </nav>
 
-          {/* Gold-accented Trial / Plan card */}
-          <div className={cn("rounded-[16px] bg-[#E3B055]/15 p-3.5", showExpandedBlock)}>
-            <p className="text-[13px] font-extrabold text-[#E3B055]">
+          {/* Trial / Plan card */}
+          <div
+            className={cn(
+              "rounded-[12px] border border-white/10 bg-white/8 p-3.5",
+              showExpandedBlock,
+            )}
+          >
+            <p className="text-[13px] font-extrabold text-gold">
               {workspaceLocked
                 ? "Payment required"
                 : state.planSlug === "all_access_trial"
@@ -1208,7 +1211,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
           >
             <span className="flex items-center gap-2.5">
               {theme === "dark" ? (
-                <Sun className="size-4 shrink-0 text-[#E3B055]" />
+                <Sun className="size-4 shrink-0 text-gold" />
               ) : (
                 <Moon className="size-4 shrink-0" />
               )}
@@ -1218,7 +1221,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
             </span>
             <span
               className={cn(
-                "rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white/80",
+                "rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white/80",
                 showExpandedInline,
               )}
             >
@@ -1234,7 +1237,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
           <div className="mx-auto w-full max-w-[1040px] px-5 pt-4 sm:px-8 md:px-10">
             <Link
               to="/offline-queue"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FFF4DA] px-4 py-2.5 text-sm font-bold text-[#9A5A00] dark:bg-[#3A2C10] dark:text-[#F0B456]"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-warning/15 px-4 py-2.5 text-sm font-bold text-warning"
             >
               <span>
                 {offlineCount} sale{offlineCount > 1 ? "s" : ""} waiting to send

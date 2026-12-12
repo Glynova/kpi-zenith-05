@@ -47,6 +47,14 @@ import {
 } from "@/components/shop-ui";
 import { ReceiptPaperPreview } from "@/components/receipt/receipt-paper-preview";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -97,6 +105,12 @@ import {
   reconcileActiveDiscount,
   type ActiveDiscountSource,
 } from "@/lib/pos-discount";
+import {
+  ORDER_FULFILLMENT_OPTIONS,
+  formatOrderFulfillmentSummary,
+  getOrderFulfillmentLabel,
+  type OrderFulfillmentType,
+} from "@/lib/pos-order-details";
 import { canApplyLargeDiscount } from "@/lib/discount-limit";
 import { getTableProductionStatus, isTableInProduction } from "@/lib/production-bom";
 import { ManagerApprovalRequiredError } from "@/lib/sales";
@@ -138,6 +152,7 @@ function SellPosPage() {
     holdCurrentOrder,
     resumeHeldOrder,
     completeSale,
+    createCustomer,
     saveTables,
     sendCartToTableProduction,
     updateCustomerEmail,
@@ -156,13 +171,23 @@ function SellPosPage() {
     loadScannerConfig(),
   );
 
-  // Table & production state
+  // Customer, order fulfillment type, table & production state
+  const [orderType, setOrderType] = useState<OrderFulfillmentType>("dine_in");
+  const [fulfillmentNote, setFulfillmentNote] = useState("");
   const [activeTableId, setActiveTableId] = useState<string | null>(null);
   const [appliedRouteTable, setAppliedRouteTable] = useState<string | null>(null);
   const [kitchenNote, setKitchenNote] = useState("");
   const [chargeSource, setChargeSource] = useState<"cart" | "table">("cart");
   const [tablesInitialTab, setTablesInitialTab] = useState<"tables" | "production">("tables");
   const [mobileOrderOpen, setMobileOrderOpen] = useState(false);
+
+  // Quick-add customer modal inside Order details
+  const [quickCustOpen, setQuickCustOpen] = useState(false);
+  const [quickCustName, setQuickCustName] = useState("");
+  const [quickCustPhone, setQuickCustPhone] = useState("");
+  const [quickCustEmail, setQuickCustEmail] = useState("");
+  const [quickCustNotes, setQuickCustNotes] = useState("");
+  const [savingQuickCust, setSavingQuickCust] = useState(false);
 
   // Option picker for sized items / add-ons
   const [optionPickerItem, setOptionPickerItem] = useState<ShopItem | null>(null);
@@ -244,7 +269,10 @@ function SellPosPage() {
     if (routeTableId && routeTableId !== appliedRouteTable && state.tables.length > 0) {
       const match = state.tables.find((t) => t.id === routeTableId);
       if (match) {
+        setOrderType("dine_in");
         setActiveTableId(match.id);
+        setCheckoutCustomerId(match.customerId ?? "");
+        setFulfillmentNote("");
         setChargeSource("table");
         setAppliedRouteTable(routeTableId);
         setView("charge");
@@ -321,8 +349,13 @@ function SellPosPage() {
     [state.items],
   );
 
-  const activeTable: DiningTable | null = activeTableId
-    ? (state.tables.find((t) => t.id === activeTableId) ?? null)
+  const activeTable: DiningTable | null =
+    orderType === "dine_in" && activeTableId
+      ? (state.tables.find((t) => t.id === activeTableId) ?? null)
+      : null;
+
+  const selectedCustomer = checkoutCustomerId
+    ? (state.customers.find((c) => c.id === checkoutCustomerId) ?? null)
     : null;
 
   const currentLines = chargeSource === "table" && activeTable ? activeTable.items : state.cart;
@@ -395,7 +428,7 @@ function SellPosPage() {
     ) => {
       const selectedCustId =
         method === "Pay later"
-          ? payLaterCustomerId || state.customers[0]?.id
+          ? payLaterCustomerId || checkoutCustomerId || state.customers[0]?.id
           : checkoutCustomerId || pendingPointsRedeem?.customerId || undefined;
       const customer = selectedCustId
         ? state.customers.find((c) => c.id === selectedCustId)
@@ -413,6 +446,10 @@ function SellPosPage() {
           cashGiven: extra?.cashGiven,
           gcashRef: extra?.gcashRef,
           tableId: activeTable?.id,
+          tableLabel: orderType === "dine_in" ? activeTable?.number : undefined,
+          orderType,
+          fulfillmentNote:
+            orderType === "deliver" || orderType === "pick_up" ? fulfillmentNote : undefined,
           useCartLines: chargeSource !== "table",
           pin: extra?.pin ?? null,
         });
@@ -466,7 +503,10 @@ function SellPosPage() {
         setPendingPointsRedeem(null);
         setPendingGiftCardRedeem(null);
         setLastSale(sale);
+        setOrderType("dine_in");
+        setFulfillmentNote("");
         setCheckoutCustomerId("");
+        setPayLaterCustomerId("");
         setActiveTableId(null);
         setKitchenNote("");
         setChargeSource("cart");
@@ -502,6 +542,9 @@ function SellPosPage() {
       queryClient,
       completeSale,
       activeTable?.id,
+      activeTable?.number,
+      orderType,
+      fulfillmentNote,
       chargeSource,
     ],
   );
@@ -642,7 +685,24 @@ function SellPosPage() {
             onClick={async () => {
               setBusy(true);
               try {
-                await holdCurrentOrder(`Order ${state.heldOrders.length + 1}`);
+                const orderLabel = getOrderFulfillmentLabel(orderType) ?? "Order";
+                const defaultHoldLabel = selectedCustomer?.name
+                  ? `${selectedCustomer.name} · ${orderLabel}`
+                  : `Order ${state.heldOrders.length + 1} · ${orderLabel}`;
+                await holdCurrentOrder({
+                  label: defaultHoldLabel,
+                  customerId: selectedCustomer?.id,
+                  customerName: selectedCustomer?.name,
+                  orderType,
+                  tableId: orderType === "dine_in" ? activeTableId : null,
+                  fulfillmentNote,
+                  kitchenNote,
+                });
+                setOrderType("dine_in");
+                setCheckoutCustomerId("");
+                setActiveTableId(null);
+                setFulfillmentNote("");
+                setKitchenNote("");
                 toast.success("Order put on hold");
               } catch (err) {
                 toast.error(err instanceof Error ? err.message : "Could not hold order.");
@@ -666,12 +726,29 @@ function SellPosPage() {
           ) : (
             state.heldOrders.map((hold) => {
               const sum = hold.items.reduce((s, l) => s + l.qty * l.price, 0);
+              const holdSummary = [
+                `${hold.items.reduce((s, l) => s + l.qty, 0)} items`,
+                getOrderFulfillmentLabel(hold.orderType),
+                hold.customerName,
+                hold.savedAt,
+              ]
+                .filter(Boolean)
+                .join(" · ");
               return (
                 <ListRow
                   key={hold.id}
                   onClick={async () => {
                     try {
-                      await resumeHeldOrder(hold.id);
+                      const resumed = await resumeHeldOrder(hold.id);
+                      const restoredType = resumed?.orderType ?? "dine_in";
+                      setOrderType(restoredType);
+                      setCheckoutCustomerId(resumed?.customerId ?? "");
+                      setActiveTableId(
+                        restoredType === "dine_in" ? (resumed?.tableId ?? null) : null,
+                      );
+                      setFulfillmentNote(resumed?.fulfillmentNote ?? "");
+                      setKitchenNote(resumed?.kitchenNote ?? "");
+                      setChargeSource("cart");
                       toast.success(`Brought back ${hold.label}`);
                       setView("sell");
                     } catch (err) {
@@ -684,7 +761,7 @@ function SellPosPage() {
                     </IconTile>
                   }
                   title={hold.label}
-                  subtitle={`${hold.items.reduce((s, l) => s + l.qty, 0)} items · ${hold.savedAt}`}
+                  subtitle={holdSummary}
                   trailing={<StatusPill tone="blue">{formatPhp(sum)}</StatusPill>}
                   showChevron
                 />
@@ -705,7 +782,10 @@ function SellPosPage() {
         onBack={() => setView("sell")}
         onGoToSell={() => setView("sell")}
         onChargeTable={(tbl) => {
+          setOrderType("dine_in");
           setActiveTableId(tbl.id);
+          setCheckoutCustomerId(tbl.customerId ?? "");
+          setFulfillmentNote("");
           setChargeSource("table");
           setView("charge");
         }}
@@ -1082,9 +1162,9 @@ function SellPosPage() {
                             }
                           }}
                           className={cn(
-                            "h-9 cursor-pointer rounded-full px-3 text-xs font-semibold transition disabled:opacity-50",
+                            "h-9 cursor-pointer rounded-[8px] px-3 text-xs font-semibold transition disabled:opacity-50",
                             promo.active
-                              ? "bg-[#DFF5EC] text-[#07684E] hover:opacity-85 dark:bg-[#0F3A33] dark:text-[#5EE0B5]"
+                              ? "bg-success/12 text-success hover:bg-success/20"
                               : "border border-border bg-muted text-muted-foreground hover:text-foreground",
                           )}
                         >
@@ -1256,9 +1336,9 @@ function SellPosPage() {
                   </select>
                 </div>
 
-                <div className="flex items-center justify-between rounded-[16px] bg-muted/50 px-4 py-3">
+                <div className="flex items-center justify-between rounded-[12px] bg-muted/60 px-4 py-3">
                   <div className="flex items-center gap-2.5">
-                    <Star className="size-4 text-[#E3B055]" />
+                    <Star className="size-4 text-gold" />
                     <span className="text-sm font-bold text-foreground">
                       {availPts} points available
                     </span>
@@ -1362,7 +1442,7 @@ function SellPosPage() {
             </div>
 
             {matchedGift ? (
-              <div className="flex items-center justify-between rounded-[16px] bg-[#DFF5EC] px-4 py-3 text-[#07684E] dark:bg-[#0F3A33] dark:text-[#5EE0B5]">
+              <div className="flex items-center justify-between rounded-[12px] bg-success/12 px-4 py-3 text-success">
                 <div className="flex items-center gap-2">
                   <Gift className="size-4" />
                   <span className="text-sm font-bold">{matchedGift.recipientName}</span>
@@ -1410,7 +1490,6 @@ function SellPosPage() {
             </PrimaryButton>
           </GroupCard>
         )}
-
       </PageStage>
     );
   }
@@ -1639,13 +1718,20 @@ function SellPosPage() {
 
         <div className="shop-navy-card p-6 text-center">
           <p className="text-sm text-white/75">
-            {activeTable ? `Total to pay · ${activeTable.number}` : "Total to pay"}
+            {[
+              "Total to pay",
+              getOrderFulfillmentLabel(orderType),
+              activeTable?.number,
+              selectedCustomer?.name,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
           <p className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums text-white">
             {formatPhp(totalDue)}
           </p>
           {discountAmt > 0 && (
-            <p className="mt-1 text-xs font-semibold text-[#E3B055]">
+            <p className="mt-1 text-xs font-semibold text-gold">
               Includes {state.activeDiscount?.label} (-{formatPhp(discountAmt)})
             </p>
           )}
@@ -1654,7 +1740,7 @@ function SellPosPage() {
         {promoMatch && !state.activeDiscount && (
           <GroupCard className="flex items-center justify-between gap-3 px-4 py-3">
             <div className="flex min-w-0 items-center gap-2.5">
-              <Sparkles className="size-4 shrink-0 text-[#E3B055]" />
+              <Sparkles className="size-4 shrink-0 text-gold" />
               <span className="truncate text-xs font-bold text-foreground">
                 Promo ready: {promoMatch.promo.name} (-{formatPhp(promoMatch.discountAmount)})
               </span>
@@ -1794,7 +1880,7 @@ function SellPosPage() {
               </div>
             ) : (
               <select
-                value={payLaterCustomerId || state.customers[0]?.id || ""}
+                value={payLaterCustomerId || checkoutCustomerId || state.customers[0]?.id || ""}
                 onChange={(e) => setPayLaterCustomerId(e.target.value)}
                 className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground"
               >
@@ -1901,8 +1987,24 @@ function SellPosPage() {
             {formatPhp(lastSale.total)}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Receipt {lastSale.receiptNo} · {lastSale.method}
+            {[
+              `Receipt ${lastSale.receiptNo}`,
+              lastSale.method,
+              getOrderFulfillmentLabel(lastSale.orderType),
+              lastSale.tableLabel,
+              lastSale.customerName && lastSale.customerName !== "Walk-in"
+                ? lastSale.customerName
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
+          {lastSale.fulfillmentNote && (
+            <p className="mt-1 text-xs font-medium text-muted-foreground">
+              {lastSale.orderType === "deliver" ? "Delivery" : "Pickup"} note:{" "}
+              {lastSale.fulfillmentNote}
+            </p>
+          )}
 
           {lastSale.changeGiven !== undefined && lastSale.changeGiven > 0 && (
             <div className="mt-4 rounded-2xl bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
@@ -2025,6 +2127,49 @@ function SellPosPage() {
     return isTableInProduction(t) && (ps === "Preparing" || ps === "Ready");
   }).length;
 
+  function handleOrderTypeChange(nextType: OrderFulfillmentType) {
+    setOrderType(nextType);
+    if (nextType !== "dine_in") {
+      setActiveTableId(null);
+      setKitchenNote("");
+      if (chargeSource === "table") setChargeSource("cart");
+    }
+    if (nextType !== "deliver" && nextType !== "pick_up") {
+      setFulfillmentNote("");
+    }
+  }
+
+  async function handleQuickAddCustomerSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!quickCustName.trim()) {
+      toast.error("Enter a customer name.");
+      return;
+    }
+    setSavingQuickCust(true);
+    try {
+      const created = await createCustomer({
+        name: quickCustName,
+        phone: quickCustPhone,
+        email: quickCustEmail,
+        notes: quickCustNotes,
+      });
+      if (created?.id) {
+        setCheckoutCustomerId(created.id);
+        setPayLaterCustomerId("");
+      }
+      setQuickCustName("");
+      setQuickCustPhone("");
+      setQuickCustEmail("");
+      setQuickCustNotes("");
+      setQuickCustOpen(false);
+      toast.success(created ? `Added & selected ${created.name}` : "Customer added");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not add customer.");
+    } finally {
+      setSavingQuickCust(false);
+    }
+  }
+
   async function handleQuickAddTableFromOrderDetails() {
     const nextNum = state.tables.length + 1;
     const newTbl: DiningTable = {
@@ -2036,13 +2181,14 @@ function SellPosPage() {
       items: [],
     };
     await saveTables([...state.tables, newTbl]);
+    setOrderType("dine_in");
     setActiveTableId(newTbl.id);
     toast.success(`Added & selected ${newTbl.number}`);
   }
 
   async function handleSendOrderToProduction() {
-    if (!activeTable) {
-      toast.error("Select a table in Order details first.");
+    if (orderType !== "dine_in" || !activeTable) {
+      toast.error("Select Dine-in and choose a table in Order details first.");
       return;
     }
     if (state.cart.length === 0) {
@@ -2054,9 +2200,15 @@ function SellPosPage() {
       const res = await sendCartToTableProduction({
         tableId: activeTable.id,
         kitchenNote,
+        customerId: selectedCustomer?.id,
+        customerName: selectedCustomer?.name,
+        orderType: "dine_in",
       });
       setActiveTableId(null);
       setKitchenNote("");
+      setCheckoutCustomerId("");
+      setOrderType("dine_in");
+      setFulfillmentNote("");
       setChargeSource("cart");
       setMobileOrderOpen(false);
       toast.success(
@@ -2076,6 +2228,201 @@ function SellPosPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  const orderSummaryContextText =
+    formatOrderFulfillmentSummary({
+      orderType,
+      tableLabel: activeTable?.number,
+      fulfillmentNote:
+        orderType === "deliver" || orderType === "pick_up" ? fulfillmentNote : undefined,
+    }) || "Dine-in";
+
+  function renderOrderDetailsFields(scope: "desktop" | "mobile") {
+    const inputHeight = scope === "mobile" ? "h-11 text-sm" : "h-10 text-xs";
+    return (
+      <div className="mb-4 space-y-3">
+        {/* Customer Selector + Quick Add */}
+        <div className="space-y-1.5">
+          <label
+            htmlFor={`pos-${scope}-customer`}
+            className="text-xs font-semibold text-muted-foreground"
+          >
+            Customer
+          </label>
+          <div className="flex items-center gap-2">
+            <select
+              id={`pos-${scope}-customer`}
+              value={checkoutCustomerId}
+              onChange={(e) => {
+                setCheckoutCustomerId(e.target.value);
+                setPayLaterCustomerId("");
+              }}
+              className={cn(
+                "min-w-0 flex-1 rounded-[10px] border border-border bg-input-bg px-3 font-semibold text-foreground focus:border-primary focus:outline-none",
+                inputHeight,
+              )}
+            >
+              <option value="">Walk-in customer</option>
+              {state.customers.map((c) => {
+                const pts = Math.max(0, customerPointsMap.get(c.id) ?? 0);
+                return (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                    {pts > 0 ? ` (${pts} pts)` : ""}
+                  </option>
+                );
+              })}
+            </select>
+            <button
+              type="button"
+              onClick={() => setQuickCustOpen(true)}
+              className={cn(
+                "inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-[10px] border border-border bg-card px-3 font-semibold text-foreground transition hover:bg-muted",
+                inputHeight,
+              )}
+            >
+              <Plus className="size-3.5" />
+              <span>Add</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Fulfillment Type Selector */}
+        <div className="space-y-1.5">
+          <span className="block text-xs font-semibold text-muted-foreground">Order type</span>
+          <div
+            role="radiogroup"
+            aria-label="Order type"
+            className="grid grid-cols-4 gap-1 rounded-[10px] border border-border/80 bg-muted/65 p-1"
+          >
+            {ORDER_FULFILLMENT_OPTIONS.map((opt) => {
+              const active = orderType === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => handleOrderTypeChange(opt.id)}
+                  className={cn(
+                    "cursor-pointer whitespace-nowrap rounded-[8px] px-1.5 text-[11px] font-semibold transition",
+                    scope === "mobile" ? "h-9" : "h-8",
+                    active
+                      ? "bg-pill-active text-pill-active-foreground shadow-xs"
+                      : "text-muted-foreground hover:bg-card/80 hover:text-foreground",
+                  )}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Table Picker — shown only for Dine-in */}
+        {orderType === "dine_in" && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor={`pos-${scope}-order-table`}
+                className="text-xs font-semibold text-muted-foreground"
+              >
+                Table
+              </label>
+              {state.tables.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => void handleQuickAddTableFromOrderDetails()}
+                  className="cursor-pointer whitespace-nowrap text-xs font-semibold text-primary hover:underline"
+                >
+                  + Add table
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (scope === "mobile") setMobileOrderOpen(false);
+                    setTablesInitialTab("production");
+                    setView("tables");
+                  }}
+                  className="cursor-pointer whitespace-nowrap text-xs font-semibold text-primary hover:underline"
+                >
+                  Production overview
+                  {tablesProductionCount > 0 ? ` (${tablesProductionCount})` : ""}
+                </button>
+              )}
+            </div>
+            <select
+              id={`pos-${scope}-order-table`}
+              value={activeTableId ?? ""}
+              onChange={(e) => {
+                const val = e.target.value || null;
+                setActiveTableId(val);
+                if (val) {
+                  const matched = state.tables.find((tb) => tb.id === val);
+                  setKitchenNote(matched?.kitchenNote ?? "");
+                  if (matched?.customerId && !checkoutCustomerId) {
+                    setCheckoutCustomerId(matched.customerId);
+                  }
+                } else {
+                  setKitchenNote("");
+                }
+              }}
+              className={cn(
+                "w-full rounded-[10px] border border-border bg-input-bg px-3 font-semibold text-foreground focus:border-primary focus:outline-none",
+                inputHeight,
+              )}
+            >
+              <option value="">No table selected</option>
+              {state.tables.map((tb) => {
+                const qty = tb.items.reduce((s, l) => s + l.qty, 0);
+                return (
+                  <option key={tb.id} value={tb.id}>
+                    {tb.number} · {tb.status}
+                    {qty > 0 ? ` (${qty} item${qty === 1 ? "" : "s"})` : ""}
+                  </option>
+                );
+              })}
+            </select>
+            {activeTable && activeTable.items.length > 0 && (
+              <p className="text-[11px] font-medium text-muted-foreground">
+                {activeTable.number} already has {activeTable.items.reduce((s, l) => s + l.qty, 0)}{" "}
+                item(s) · Sending merges this order.
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Optional Delivery address or Pickup note — shown only for Deliver or Pick-up */}
+        {(orderType === "deliver" || orderType === "pick_up") && (
+          <div className="space-y-1.5">
+            <label
+              htmlFor={`pos-${scope}-fulfillment-note`}
+              className="text-xs font-semibold text-muted-foreground"
+            >
+              {orderType === "deliver"
+                ? "Delivery address / note (optional)"
+                : "Pickup note / time (optional)"}
+            </label>
+            <input
+              id={`pos-${scope}-fulfillment-note`}
+              value={fulfillmentNote}
+              onChange={(e) => setFulfillmentNote(e.target.value)}
+              placeholder={
+                orderType === "deliver"
+                  ? "Street, unit, landmark, contact..."
+                  : "Pickup time, counter note..."
+              }
+              className={cn(
+                "w-full rounded-[10px] border border-border bg-input-bg px-3 font-medium text-foreground focus:border-primary focus:outline-none",
+                inputHeight,
+              )}
+            />
+          </div>
+        )}
+      </div>
+    );
   }
 
   const scanControls = (
@@ -2279,7 +2626,7 @@ function SellPosPage() {
                   <div
                     key={item.id}
                     className={cn(
-                      "group flex flex-col justify-between rounded-[20px] border border-border/90 bg-card p-3 shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-[var(--shadow-card-hover)] sm:p-3.5",
+                      "group flex flex-col justify-between rounded-[12px] border border-border bg-card p-3 shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-[var(--shadow-card-hover)] sm:p-3.5",
                       out && "opacity-70",
                     )}
                   >
@@ -2289,13 +2636,13 @@ function SellPosPage() {
                       onClick={() => handleTapItem(item)}
                       className="block w-full cursor-pointer text-left disabled:cursor-not-allowed"
                     >
-                      <div className="relative mb-3 aspect-[4/3] w-full overflow-hidden rounded-2xl bg-[#F6F7FB] dark:bg-muted/40">
+                      <div className="relative mb-3 aspect-[4/3] w-full overflow-hidden rounded-[10px] bg-muted/60">
                         <span
                           className={cn(
-                            "absolute left-2.5 top-2.5 z-10 rounded-md px-2 py-0.5 text-[11px] font-semibold leading-tight tabular-nums",
+                            "absolute left-2.5 top-2.5 z-10 rounded-[6px] px-2 py-0.5 text-[11px] font-semibold leading-tight tabular-nums",
                             out
-                              ? "bg-[#FDE8EA] text-[#C73440] dark:bg-[#3F1B22] dark:text-[#FF8089]"
-                              : "bg-[#EAEFFB] text-[#3F4FA6] dark:bg-secondary dark:text-secondary-foreground",
+                              ? "bg-destructive/12 text-destructive"
+                              : "bg-secondary text-secondary-foreground",
                           )}
                         >
                           {out ? "Out of stock" : `${item.stock} Stock`}
@@ -2393,71 +2740,7 @@ function SellPosPage() {
               )}
             </div>
 
-            {/* Table Selector inside Order Details */}
-            <div className="mb-4 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="pos-order-table"
-                  className="text-xs font-semibold text-muted-foreground"
-                >
-                  Table
-                </label>
-                {state.tables.length === 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => void handleQuickAddTableFromOrderDetails()}
-                    className="cursor-pointer text-xs font-semibold text-primary hover:underline"
-                  >
-                    + Add table
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTablesInitialTab("production");
-                      setView("tables");
-                    }}
-                    className="cursor-pointer text-xs font-semibold text-primary hover:underline"
-                  >
-                    Production overview
-                    {tablesProductionCount > 0 ? ` (${tablesProductionCount})` : ""}
-                  </button>
-                )}
-              </div>
-              <select
-                id="pos-order-table"
-                value={activeTableId ?? ""}
-                onChange={(e) => {
-                  const val = e.target.value || null;
-                  setActiveTableId(val);
-                  if (val) {
-                    const matched = state.tables.find((tb) => tb.id === val);
-                    setKitchenNote(matched?.kitchenNote ?? "");
-                  } else {
-                    setKitchenNote("");
-                  }
-                }}
-                className="h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-semibold text-foreground focus:border-primary focus:outline-none"
-              >
-                <option value="">Walk-in (no table)</option>
-                {state.tables.map((tb) => {
-                  const qty = tb.items.reduce((s, l) => s + l.qty, 0);
-                  return (
-                    <option key={tb.id} value={tb.id}>
-                      {tb.number} · {tb.status}
-                      {qty > 0 ? ` (${qty} item${qty === 1 ? "" : "s"})` : ""}
-                    </option>
-                  );
-                })}
-              </select>
-              {activeTable && activeTable.items.length > 0 && (
-                <p className="text-[11px] font-medium text-muted-foreground">
-                  {activeTable.number} already has{" "}
-                  {activeTable.items.reduce((s, l) => s + l.qty, 0)} item(s) · Sending merges this
-                  order.
-                </p>
-              )}
-            </div>
+            {renderOrderDetailsFields("desktop")}
 
             {state.cart.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-border bg-muted/35 px-4 py-10 text-center">
@@ -2540,7 +2823,7 @@ function SellPosPage() {
                   })}
                 </div>
 
-                {activeTable && (
+                {orderType === "dine_in" && activeTable && (
                   <div className="mt-3.5">
                     <label
                       htmlFor="pos-order-kitchen-note"
@@ -2553,17 +2836,17 @@ function SellPosPage() {
                       value={kitchenNote}
                       onChange={(e) => setKitchenNote(e.target.value)}
                       placeholder="Less ice, allergies, prep timing..."
-                      className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-medium text-foreground focus:border-primary focus:outline-none"
+                      className="mt-1 h-10 w-full rounded-[10px] border border-border bg-input-bg px-3 text-xs font-medium text-foreground focus:border-primary focus:outline-none"
                     />
                   </div>
                 )}
 
                 {/* Promo deals / Discount / Rewards Selector Row */}
-                <div className="mt-4 rounded-2xl bg-muted/75 px-3.5 py-2.5">
+                <div className="mt-4 rounded-[12px] bg-muted/75 px-3.5 py-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
                       {promoMatch && !state.activeDiscount ? (
-                        <Sparkles className="size-4 shrink-0 text-[#E3B055]" />
+                        <Sparkles className="size-4 shrink-0 text-gold" />
                       ) : (
                         <BadgePercent className="size-4 shrink-0 text-foreground/75" />
                       )}
@@ -2602,7 +2885,7 @@ function SellPosPage() {
                               },
                             );
                           }}
-                          className="cursor-pointer rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground transition hover:opacity-95"
+                          className="cursor-pointer rounded-[8px] bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground transition hover:opacity-95"
                         >
                           Apply
                         </button>
@@ -2612,7 +2895,7 @@ function SellPosPage() {
                         onClick={() =>
                           openRewardsView("sell", state.activeDiscount ? "discounts" : "promos")
                         }
-                        className="cursor-pointer rounded-full bg-pill-active px-3 py-1 text-xs font-semibold text-pill-active-foreground transition hover:opacity-90"
+                        className="cursor-pointer rounded-[8px] bg-pill-active px-3 py-1 text-xs font-semibold text-pill-active-foreground transition hover:opacity-90"
                       >
                         {state.activeDiscount ? "Change" : promoMatch ? "Deals" : "Add"}
                       </button>
@@ -2660,20 +2943,24 @@ function SellPosPage() {
                   >
                     Continue
                   </PrimaryButton>
-                  <PrimaryButton
-                    variant="navy"
-                    disabled={busy || !activeTable}
-                    onClick={() => void handleSendOrderToProduction()}
-                  >
-                    <ChefHat className="size-4" />
-                    {activeTable
-                      ? `Send to production · ${activeTable.number}`
-                      : "Send to production"}
-                  </PrimaryButton>
-                  {!activeTable && (
-                    <p className="text-center text-[11px] font-medium text-muted-foreground">
-                      Select a table above to enable Send to production.
-                    </p>
+                  {orderType === "dine_in" && (
+                    <>
+                      <PrimaryButton
+                        variant="navy"
+                        disabled={busy || !activeTable}
+                        onClick={() => void handleSendOrderToProduction()}
+                      >
+                        <ChefHat className="size-4" />
+                        {activeTable
+                          ? `Send to production · ${activeTable.number}`
+                          : "Send to production"}
+                      </PrimaryButton>
+                      {!activeTable && (
+                        <p className="text-center text-[11px] font-medium text-muted-foreground">
+                          Select a table above to enable Send to production.
+                        </p>
+                      )}
+                    </>
                   )}
                   <button
                     type="button"
@@ -2681,7 +2968,24 @@ function SellPosPage() {
                     onClick={async () => {
                       setBusy(true);
                       try {
-                        await holdCurrentOrder(`Order ${state.heldOrders.length + 1}`);
+                        const orderLabel = getOrderFulfillmentLabel(orderType) ?? "Order";
+                        const defaultHoldLabel = selectedCustomer?.name
+                          ? `${selectedCustomer.name} · ${orderLabel}`
+                          : `Order ${state.heldOrders.length + 1} · ${orderLabel}`;
+                        await holdCurrentOrder({
+                          label: defaultHoldLabel,
+                          customerId: selectedCustomer?.id,
+                          customerName: selectedCustomer?.name,
+                          orderType,
+                          tableId: orderType === "dine_in" ? activeTableId : null,
+                          fulfillmentNote,
+                          kitchenNote,
+                        });
+                        setOrderType("dine_in");
+                        setCheckoutCustomerId("");
+                        setActiveTableId(null);
+                        setFulfillmentNote("");
+                        setKitchenNote("");
                         toast.success("Order put on hold");
                       } catch (err) {
                         toast.error(err instanceof Error ? err.message : "Could not hold order.");
@@ -2703,15 +3007,20 @@ function SellPosPage() {
       {/* Mobile-Only Floating Order Bar */}
       {totalItemsCount > 0 && (
         <div className="fixed inset-x-4 bottom-24 z-30 md:hidden">
-          <div className="flex h-15 w-full items-center justify-between rounded-2xl bg-[#181A20] px-4 text-white shadow-[0_16px_36px_-10px_rgba(24,26,32,0.55)] ring-1 ring-white/10">
+          <div className="flex h-15 w-full items-center justify-between rounded-[12px] bg-pill-active px-4 text-pill-active-foreground shadow-[var(--shadow-navy)] ring-1 ring-white/10">
             <button
               type="button"
               onClick={() => setMobileOrderOpen(true)}
               className="min-w-0 flex-1 cursor-pointer text-left"
             >
               <p className="truncate text-xs text-white/75">
-                {totalItemsCount} item{totalItemsCount === 1 ? "" : "s"}
-                {activeTable ? ` · ${activeTable.number}` : " · Tap for table"}
+                {[
+                  `${totalItemsCount} item${totalItemsCount === 1 ? "" : "s"}`,
+                  orderSummaryContextText,
+                  selectedCustomer?.name,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </p>
               <p className="font-display text-lg font-bold tabular-nums">{formatPhp(totalDue)}</p>
             </button>
@@ -2729,7 +3038,7 @@ function SellPosPage() {
         </div>
       )}
 
-      {/* Mobile Order Details & Table Sheet */}
+      {/* Mobile Order Details & Fulfillment Sheet */}
       <Sheet open={mobileOrderOpen} onOpenChange={setMobileOrderOpen}>
         <SheetContent
           side="bottom"
@@ -2740,54 +3049,14 @@ function SellPosPage() {
               Order details
             </SheetTitle>
             <SheetDescription className="text-xs text-muted-foreground">
-              Assign a dining table and send to kitchen production or charge now.
+              Choose customer, order type, and table or delivery note before charging.
             </SheetDescription>
           </SheetHeader>
 
           <div className="mt-4 space-y-4">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="pos-mobile-order-table"
-                  className="text-xs font-semibold text-muted-foreground"
-                >
-                  Table
-                </label>
-                {state.tables.length === 0 && (
-                  <button
-                    type="button"
-                    onClick={() => void handleQuickAddTableFromOrderDetails()}
-                    className="text-xs font-semibold text-primary"
-                  >
-                    + Add table
-                  </button>
-                )}
-              </div>
-              <select
-                id="pos-mobile-order-table"
-                value={activeTableId ?? ""}
-                onChange={(e) => {
-                  const val = e.target.value || null;
-                  setActiveTableId(val);
-                  if (val) {
-                    const matched = state.tables.find((tb) => tb.id === val);
-                    setKitchenNote(matched?.kitchenNote ?? "");
-                  } else {
-                    setKitchenNote("");
-                  }
-                }}
-                className="h-11 w-full rounded-xl border border-border bg-input-bg px-3 text-sm font-semibold text-foreground focus:border-primary focus:outline-none"
-              >
-                <option value="">Walk-in (no table)</option>
-                {state.tables.map((tb) => (
-                  <option key={tb.id} value={tb.id}>
-                    {tb.number} · {tb.status}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {renderOrderDetailsFields("mobile")}
 
-            {activeTable && (
+            {orderType === "dine_in" && activeTable && (
               <div className="space-y-1.5">
                 <label
                   htmlFor="pos-mobile-kitchen-note"
@@ -2800,7 +3069,7 @@ function SellPosPage() {
                   value={kitchenNote}
                   onChange={(e) => setKitchenNote(e.target.value)}
                   placeholder="Less ice, allergies, prep timing..."
-                  className="h-11 w-full rounded-xl border border-border bg-input-bg px-3 text-sm text-foreground focus:border-primary focus:outline-none"
+                  className="h-11 w-full rounded-[10px] border border-border bg-input-bg px-3 text-sm text-foreground focus:border-primary focus:outline-none"
                 />
               </div>
             )}
@@ -2824,14 +3093,18 @@ function SellPosPage() {
             </GroupCard>
 
             <div className="space-y-2">
-              <PrimaryButton
-                variant="navy"
-                disabled={busy || !activeTable || state.cart.length === 0}
-                onClick={() => void handleSendOrderToProduction()}
-              >
-                <ChefHat className="size-4" />
-                {activeTable ? `Send to production · ${activeTable.number}` : "Select table above"}
-              </PrimaryButton>
+              {orderType === "dine_in" && (
+                <PrimaryButton
+                  variant="navy"
+                  disabled={busy || !activeTable || state.cart.length === 0}
+                  onClick={() => void handleSendOrderToProduction()}
+                >
+                  <ChefHat className="size-4" />
+                  {activeTable
+                    ? `Send to production · ${activeTable.number}`
+                    : "Select table above"}
+                </PrimaryButton>
+              )}
               <PrimaryButton
                 disabled={state.cart.length === 0}
                 onClick={() => {
@@ -2846,6 +3119,101 @@ function SellPosPage() {
           </div>
         </SheetContent>
       </Sheet>
+
+      {/* Quick Add Customer Dialog (directly inside Sell Order details) */}
+      <Dialog open={quickCustOpen} onOpenChange={setQuickCustOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display text-lg font-bold">Add customer</DialogTitle>
+            <DialogDescription>
+              Save a customer and automatically attach them to this order.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={(e) => void handleQuickAddCustomerSubmit(e)} className="space-y-3">
+            <div className="space-y-1">
+              <label
+                htmlFor="pos-quick-cust-name"
+                className="text-xs font-semibold text-muted-foreground"
+              >
+                Name *
+              </label>
+              <input
+                id="pos-quick-cust-name"
+                autoFocus
+                required
+                value={quickCustName}
+                onChange={(e) => setQuickCustName(e.target.value)}
+                placeholder="Ana Cruz"
+                className="h-10 w-full rounded-[10px] border border-border bg-input-bg px-3 text-sm text-foreground focus:border-primary focus:outline-none"
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <label
+                  htmlFor="pos-quick-cust-phone"
+                  className="text-xs font-semibold text-muted-foreground"
+                >
+                  Phone (optional)
+                </label>
+                <input
+                  id="pos-quick-cust-phone"
+                  value={quickCustPhone}
+                  onChange={(e) => setQuickCustPhone(e.target.value)}
+                  placeholder="0917 555 0100"
+                  className="h-10 w-full rounded-[10px] border border-border bg-input-bg px-3 text-sm text-foreground focus:border-primary focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label
+                  htmlFor="pos-quick-cust-email"
+                  className="text-xs font-semibold text-muted-foreground"
+                >
+                  Email (optional)
+                </label>
+                <input
+                  id="pos-quick-cust-email"
+                  type="email"
+                  value={quickCustEmail}
+                  onChange={(e) => setQuickCustEmail(e.target.value)}
+                  placeholder="ana@email.com"
+                  className="h-10 w-full rounded-[10px] border border-border bg-input-bg px-3 text-sm text-foreground focus:border-primary focus:outline-none"
+                />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <label
+                htmlFor="pos-quick-cust-notes"
+                className="text-xs font-semibold text-muted-foreground"
+              >
+                Address or note (optional)
+              </label>
+              <input
+                id="pos-quick-cust-notes"
+                value={quickCustNotes}
+                onChange={(e) => setQuickCustNotes(e.target.value)}
+                placeholder="Delivery address, preferences..."
+                className="h-10 w-full rounded-[10px] border border-border bg-input-bg px-3 text-sm text-foreground focus:border-primary focus:outline-none"
+              />
+            </div>
+            <DialogFooter className="pt-2">
+              <button
+                type="button"
+                onClick={() => setQuickCustOpen(false)}
+                className="h-10 cursor-pointer rounded-[10px] border border-border px-4 text-xs font-semibold text-foreground hover:bg-muted"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingQuickCust}
+                className="h-10 cursor-pointer rounded-[10px] bg-primary px-4 text-xs font-semibold text-primary-foreground transition hover:opacity-95 disabled:opacity-60"
+              >
+                {savingQuickCust ? "Saving..." : "Save & select"}
+              </button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Mobile Camera Barcode Scanner Dialog (WebRTC + @zxing/browser) */}
       <MobileCameraScannerDialog
@@ -2869,8 +3237,8 @@ function SellPosPage() {
 
       {/* Quick Size / Add-on Picker Sheet */}
       {optionPickerItem && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#08122F]/55 p-4 backdrop-blur-xs sm:items-center">
-          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[28px] bg-background p-5 text-foreground shadow-2xl ring-1 ring-border">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-4 backdrop-blur-xs sm:items-center">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[14px] bg-background p-5 text-foreground shadow-2xl ring-1 ring-border">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-display text-xl font-bold text-foreground">
                 {optionPickerItem.name}
@@ -2878,7 +3246,7 @@ function SellPosPage() {
               <button
                 type="button"
                 onClick={() => setOptionPickerItem(null)}
-                className="grid size-10 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border"
+                className="grid size-10 place-items-center rounded-[10px] bg-card text-foreground ring-1 ring-border"
                 aria-label="Close options"
               >
                 <X className="size-5" />
@@ -2930,11 +3298,11 @@ function SellPosPage() {
 }
 
 const POS_TILE_TONES: Record<ShopItem["tone"], string> = {
-  blue: "bg-[#EAEFFB] text-[#3446D4] dark:bg-[#202B55] dark:text-[#A3B3FF]",
-  amber: "bg-[#FFF4DA] text-[#9A5A00] dark:bg-[#3A2C10] dark:text-[#F0B456]",
-  green: "bg-[#DFF5EC] text-[#07684E] dark:bg-[#0F3A33] dark:text-[#5EE0B5]",
-  pink: "bg-[#FDE8F3] text-[#B5286B] dark:bg-[#3A172C] dark:text-[#F48BB9]",
-  violet: "bg-[#EFEAFF] text-[#5B35D5] dark:bg-[#261D4A] dark:text-[#B49EFF]",
+  blue: "bg-secondary text-secondary-foreground",
+  amber: "bg-warning/15 text-warning",
+  green: "bg-success/12 text-success",
+  pink: "bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
+  violet: "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300",
 };
 
 function PosProductVisual({

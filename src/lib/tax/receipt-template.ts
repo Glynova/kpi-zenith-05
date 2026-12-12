@@ -1,4 +1,5 @@
 import { getCurrencySymbol } from "../locale-catalog";
+import { getOrderFulfillmentLabel, type OrderFulfillmentType } from "@/lib/pos-order-details";
 import type {
   ThermalReceiptPayload,
   ThermalReceiptTaxBreakdownLine,
@@ -534,6 +535,10 @@ export type ReceiptSaleSource = {
   cashGiven?: number;
   changeGiven?: number;
   gcashRef?: string;
+  orderType?: OrderFulfillmentType;
+  orderTypeLabel?: string;
+  tableLabel?: string;
+  fulfillmentNote?: string;
   receiptSnapshot?: ReceiptPresentationSnapshot | null;
 };
 
@@ -580,6 +585,11 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
   const frozen =
     sale.receiptSnapshot ?? parseReceiptPresentationSnapshot(snapshot?.receiptPresentation);
 
+  const resolvedOrderTypeLabel =
+    sale.orderTypeLabel ??
+    getOrderFulfillmentLabel(sale.orderType) ??
+    (sale.tableLabel ? "Dine-in" : undefined);
+
   if (frozen) {
     return {
       receiptNo: sale.receiptNo,
@@ -599,6 +609,9 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
       timeLabel: sale.timeLabel,
       cashierName: sale.cashierName,
       customerName: sale.customerName,
+      orderTypeLabel: resolvedOrderTypeLabel,
+      tableLabel: sale.tableLabel,
+      fulfillmentNote: sale.fulfillmentNote,
       paymentMethod: sale.method,
       items: sale.items.map((item) => ({
         name: item.name,
@@ -707,6 +720,9 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
     timeLabel: sale.timeLabel,
     cashierName: sale.cashierName,
     customerName: sale.customerName,
+    orderTypeLabel: resolvedOrderTypeLabel,
+    tableLabel: sale.tableLabel,
+    fulfillmentNote: sale.fulfillmentNote,
     paymentMethod: sale.method,
     items: sale.items.map((item) => ({
       name: item.name,

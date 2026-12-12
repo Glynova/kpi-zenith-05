@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { readServerEnv } from "@/lib/env";
+import { parseSaleFulfillmentNotes } from "@/lib/pos-order-details";
 import {
   buildReceiptEmailHtml,
   buildReceiptEmailSubject,
@@ -34,7 +35,7 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
     const { data: sale, error: saleError } = await supabase
       .from("sales")
       .select(
-        "id, business_id, customer_id, sale_number, sale_date, created_at, status, inventory_posted, payment_method, subtotal, discount, tax, total, currency",
+        "id, business_id, customer_id, sale_number, sale_date, created_at, status, inventory_posted, payment_method, subtotal, discount, tax, total, currency, notes",
       )
       .eq("id", data.saleId)
       .eq("business_id", data.businessId)
@@ -113,6 +114,9 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
     }
 
     const createdAt = String(sale.created_at ?? sale.sale_date);
+    const parsedFulfillment = parseSaleFulfillmentNotes(
+      typeof sale.notes === "string" ? sale.notes : null,
+    );
     const legacyPayload: ThermalReceiptPayload = {
       receiptNo: String(sale.sale_number),
       countryCode: compliance?.jurisdiction ?? undefined,
@@ -125,6 +129,9 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
       createdAt,
       timeLabel: createdAt,
       customerName: String(customer.name),
+      orderTypeLabel: parsedFulfillment.orderTypeLabel,
+      tableLabel: parsedFulfillment.tableLabel,
+      fulfillmentNote: parsedFulfillment.fulfillmentNote,
       paymentMethod: String(sale.payment_method ?? "Cash"),
       items: saleItems.map((item: any) => ({
         name: String(item.product_name ?? "Item"),
@@ -166,6 +173,10 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
             createdAt,
             timeLabel: createdAt,
             customerName: legacyPayload.customerName,
+            orderType: parsedFulfillment.orderType,
+            orderTypeLabel: parsedFulfillment.orderTypeLabel,
+            tableLabel: parsedFulfillment.tableLabel,
+            fulfillmentNote: parsedFulfillment.fulfillmentNote,
             method: legacyPayload.paymentMethod,
             items: legacyPayload.items,
             subtotal: legacyPayload.subtotal,

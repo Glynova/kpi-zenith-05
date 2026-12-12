@@ -699,8 +699,8 @@ function HomeDashboardPage() {
                       <div className="flex h-20 w-full items-end">
                         <div
                           className={cn(
-                            "w-full rounded-t-lg transition-all",
-                            isToday ? "bg-[#E3B055]" : "bg-white/25",
+                            "w-full rounded-t-[6px] transition-all",
+                            isToday ? "bg-gold" : "bg-white/25",
                           )}
                           style={{ height: `${pct}%` }}
                         />

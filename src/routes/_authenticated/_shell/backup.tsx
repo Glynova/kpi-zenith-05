@@ -100,7 +100,7 @@ function BackupExportPage() {
 
       <div className="shop-navy-card flex flex-wrap items-center justify-between gap-3 p-5 sm:p-6">
         <div className="flex items-center gap-3">
-          <span className="grid size-11 place-items-center rounded-[14px] bg-white/15 text-[#5EE0B5]">
+          <span className="grid size-11 place-items-center rounded-[10px] bg-white/15 text-success">
             <ShieldCheck className="size-6" />
           </span>
           <div>

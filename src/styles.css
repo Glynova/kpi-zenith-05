@@ -1,9 +1,9 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Public+Sans:ital,wght@0,400..700;1,400..700&display=swap");
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where(.dark, .dark *));
 
 .brand-artwork {
   height: 2rem;
@@ -12,15 +12,16 @@
 }
 
 @theme inline {
-  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Public Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Outfit", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 18px;
-  --radius-xl: 20px;
-  --radius-2xl: 24px;
-  --radius-3xl: 28px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 14px;
+  --radius-3xl: 16px;
 
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));
@@ -57,7 +58,7 @@
 :root,
 .light {
   color-scheme: light;
-  --radius: 20px;
+  --radius: 12px;
   --text-scale: 1;
 
   /* Fluid Type Scale (mobile 320px -> desktop 1440px) */
@@ -67,91 +68,91 @@
   --text-fluid-body: clamp(0.875rem, 0.84rem + 0.16vw, 0.96875rem);
   --text-fluid-caption: clamp(0.75rem, 0.72rem + 0.14vw, 0.8125rem);
 
-  /* Crisp Cool-Light POS Theme Tokens (Default) */
-  --background: 228 28% 96%; /* #F2F4F8 */
-  --foreground: 225 22% 11%; /* #161922 */
+  /* Crisp Slate & Cobalt Minimalist Tokens (Default Light) */
+  --background: 210 40% 98%; /* #F8FAFC Slate-50 */
+  --foreground: 222 47% 11%; /* #0F172A Slate-900 */
   --card: 0 0% 100%; /* #FFFFFF */
-  --card-foreground: 225 22% 11%;
+  --card-foreground: 222 47% 11%;
   --popover: 0 0% 100%;
-  --popover-foreground: 225 22% 11%;
+  --popover-foreground: 222 47% 11%;
 
-  --primary: 233 66% 52%; /* #3446D4 Royal Indigo */
+  --primary: 221 83% 53%; /* #2563EB Electric Cobalt */
   --primary-foreground: 0 0% 100%;
-  --navy: 225 71% 11%; /* #08122F Sidebar Navy */
-  --gold: 38 72% 61%; /* #E3B055 */
-  --gold-foreground: 225 71% 11%;
+  --navy: 222 47% 11%; /* #0F172A Architectural Slate-900 */
+  --gold: 38 92% 50%; /* #F59E0B Amber Highlight */
+  --gold-foreground: 222 47% 11%;
 
-  --secondary: 232 68% 96%; /* #EEF0FC Soft Lavender Tint */
-  --secondary-foreground: 233 58% 42%; /* #2D3CA8 */
-  --muted: 228 24% 95%; /* #EFEFF5 */
-  --muted-foreground: 224 12% 46%; /* #686E82 */
-  --accent: 232 64% 93%;
-  --accent-foreground: 233 66% 52%;
+  --secondary: 214 100% 97%; /* #EFF6FF Soft Cobalt Wash */
+  --secondary-foreground: 224 76% 48%; /* #1D4ED8 */
+  --muted: 210 40% 96%; /* #F1F5F9 Slate-100 */
+  --muted-foreground: 215 19% 35%; /* #475569 Slate-600 */
+  --accent: 214 95% 93%; /* #DBEAFE */
+  --accent-foreground: 224 76% 40%; /* #1E40AF */
 
-  --destructive: 355 59% 49%; /* #C73440 */
+  --destructive: 0 72% 51%; /* #DC2626 */
   --destructive-foreground: 0 0% 100%;
-  --success: 164 87% 22%; /* #07684E */
+  --success: 142 76% 36%; /* #16A34A */
   --success-foreground: 0 0% 100%;
-  --warning: 35 100% 30%; /* #9A5A00 */
+  --warning: 32 95% 44%; /* #D97706 */
   --warning-foreground: 0 0% 100%;
 
-  --border: 228 24% 90%; /* #E1E4EE */
-  --divider: 228 24% 91%; /* #E4E6F0 */
-  --input: 228 22% 88%;
+  --border: 214 32% 91%; /* #E2E8F0 Slate-200 */
+  --divider: 214 32% 91%; /* #E2E8F0 */
+  --input: 214 32% 88%;
   --input-bg: 0 0% 100%; /* #FFFFFF */
-  --ring: 233 66% 52%;
-  --pill-active: 225 14% 11%; /* #181A20 Ink Charcoal */
+  --ring: 221 83% 53%; /* #2563EB */
+  --pill-active: 222 47% 11%; /* #0F172A */
   --pill-active-foreground: 0 0% 100%;
 
-  --shadow-card: 0 2px 12px rgba(17, 24, 39, 0.045);
-  --shadow-card-hover: 0 10px 26px rgba(17, 24, 39, 0.085);
-  --shadow-fab: 0 12px 32px rgba(52, 70, 212, 0.34);
-  --shadow-navy: 0 12px 32px rgba(8, 18, 47, 0.24);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-card-hover: 0 8px 20px -6px rgba(15, 23, 42, 0.08);
+  --shadow-fab: 0 10px 24px -6px rgba(37, 99, 235, 0.36);
+  --shadow-navy: 0 10px 24px -8px rgba(15, 23, 42, 0.22);
 }
 
 .dark {
   color-scheme: dark;
 
-  /* Paired Dark Theme Tokens */
-  --background: 225 58% 9%; /* #0A1126 */
-  --foreground: 227 100% 97%; /* #F1F4FF */
-  --card: 227 48% 14%; /* #131B36 */
-  --card-foreground: 227 100% 97%;
-  --popover: 227 48% 16%;
-  --popover-foreground: 227 100% 97%;
+  /* Paired Crisp Dark Slate & Luminous Cobalt Tokens */
+  --background: 222 47% 8%; /* #0B1120 */
+  --foreground: 210 40% 98%; /* #F8FAFC */
+  --card: 222 44% 13%; /* #131C31 */
+  --card-foreground: 210 40% 98%;
+  --popover: 222 44% 15%; /* #162038 */
+  --popover-foreground: 210 40% 98%;
 
-  --primary: 233 78% 60%; /* #475EE8 */
+  --primary: 217 91% 60%; /* #3B82F6 Luminous Cobalt */
   --primary-foreground: 0 0% 100%;
-  --navy: 225 71% 11%; /* #08122F */
-  --gold: 38 72% 61%; /* #E3B055 */
-  --gold-foreground: 225 71% 11%;
+  --navy: 222 48% 7%; /* #090E1A */
+  --gold: 38 92% 50%; /* #F59E0B */
+  --gold-foreground: 222 47% 8%;
 
-  --secondary: 229 45% 23%; /* #202B55 */
-  --secondary-foreground: 229 100% 82%; /* #A3B3FF */
-  --muted: 227 42% 18%; /* #1A2342 */
-  --muted-foreground: 225 25% 72%; /* #A5AECB */
-  --accent: 229 45% 25%;
-  --accent-foreground: 229 100% 82%;
+  --secondary: 217 33% 17%; /* #1E293B */
+  --secondary-foreground: 212 96% 78%; /* #93C5FD */
+  --muted: 217 33% 17%; /* #1E293B */
+  --muted-foreground: 215 20% 65%; /* #94A3B8 */
+  --accent: 217 33% 21%;
+  --accent-foreground: 212 96% 78%;
 
-  --destructive: 356 100% 75%; /* #FF8089 */
-  --destructive-foreground: 225 58% 9%;
-  --success: 160 67% 62%; /* #5EE0B5 */
-  --success-foreground: 225 58% 9%;
-  --warning: 37 84% 64%; /* #F0B456 */
-  --warning-foreground: 225 58% 9%;
+  --destructive: 0 91% 71%; /* #F87171 */
+  --destructive-foreground: 222 47% 8%;
+  --success: 142 69% 58%; /* #4ADE80 */
+  --success-foreground: 222 47% 8%;
+  --warning: 43 96% 56%; /* #FBBF24 */
+  --warning-foreground: 222 47% 8%;
 
-  --border: 227 38% 24%; /* #263156 */
-  --divider: 227 38% 24%; /* #263156 */
-  --input: 227 38% 27%;
-  --input-bg: 227 48% 15%;
-  --ring: 233 78% 60%;
-  --pill-active: 233 78% 60%;
+  --border: 217 33% 21%; /* #263349 */
+  --divider: 217 33% 21%; /* #263349 */
+  --input: 217 33% 24%;
+  --input-bg: 222 44% 14%;
+  --ring: 217 91% 60%;
+  --pill-active: 217 91% 60%;
   --pill-active-foreground: 0 0% 100%;
 
-  --shadow-card: 0 6px 22px rgba(4, 9, 24, 0.45);
-  --shadow-card-hover: 0 12px 28px rgba(4, 9, 24, 0.58);
-  --shadow-fab: 0 12px 32px rgba(71, 94, 232, 0.42);
-  --shadow-navy: 0 16px 36px rgba(4, 9, 24, 0.65);
+  --shadow-card: 0 1px 2px rgba(2, 6, 23, 0.35);
+  --shadow-card-hover: 0 10px 24px -6px rgba(2, 6, 23, 0.55);
+  --shadow-fab: 0 10px 26px -6px rgba(59, 130, 246, 0.42);
+  --shadow-navy: 0 12px 28px -8px rgba(2, 6, 23, 0.6);
 }
 
 html.text-scale-normal {
@@ -198,7 +199,7 @@ html.text-scale-xl {
   h3,
   h4 {
     font-family: var(--font-display);
-    letter-spacing: -0.02em;
+    letter-spacing: -0.025em;
     text-wrap: balance;
     overflow-wrap: anywhere;
   }
@@ -261,9 +262,9 @@ html.text-scale-xl {
   min-width: 0;
   background-color: hsl(var(--card));
   color: hsl(var(--card-foreground));
-  border-radius: 20px;
+  border-radius: 12px;
   box-shadow: var(--shadow-card);
-  border: 1px solid hsl(var(--border) / 0.9);
+  border: 1px solid hsl(var(--border));
   overflow-wrap: anywhere;
 }
 
@@ -272,12 +273,12 @@ html.text-scale-xl {
   min-width: 0;
   background-color: hsl(var(--card));
   color: hsl(var(--card-foreground));
-  border-radius: 20px;
+  border-radius: 12px;
   box-shadow: var(--shadow-card);
-  border: 1px solid hsl(var(--border) / 0.9);
+  border: 1px solid hsl(var(--border));
   overflow-wrap: anywhere;
   transition:
-    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
     box-shadow 160ms ease,
     border-color 160ms ease;
 }
@@ -285,21 +286,23 @@ html.text-scale-xl {
 .shop-card-interactive:hover {
   transform: translateY(-2px);
   box-shadow: var(--shadow-card-hover);
-  border-color: hsl(var(--primary) / 0.38);
+  border-color: hsl(var(--primary) / 0.42);
 }
 
 .shop-navy-card {
   max-width: 100%;
   min-width: 0;
-  background: linear-gradient(145deg, #08122f 0%, #1d2b6b 100%);
+  background: linear-gradient(145deg, hsl(var(--navy)) 0%, #1e3a8a 100%);
   color: #ffffff;
-  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
   box-shadow: var(--shadow-navy);
   overflow-wrap: anywhere;
 }
 
 .dark .shop-navy-card {
-  background: linear-gradient(145deg, #08122f 0%, #24368a 100%);
+  background: linear-gradient(145deg, #090e1a 0%, #1e3a8a 100%);
+  border: 1px solid rgba(148, 163, 184, 0.16);
 }
 
 .shop-fab {
@@ -316,7 +319,7 @@ html.text-scale-xl {
 
 button:not(:disabled) {
   transition:
-    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
     background-color 160ms ease,
     box-shadow 160ms ease,
     border-color 160ms ease,

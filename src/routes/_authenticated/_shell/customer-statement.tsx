@@ -90,40 +90,40 @@ function CustomerStatementPage() {
     const rowsHtml = statementEntries
       .map(
         (entry) => `<tr>
-          <td><strong>${esc(entry.title)}</strong><br><span style="color:#59627E;font-size:12px">${esc(entry.dateLabel)}</span></td>
-          <td style="text-align:right;font-weight:700;color:${entry.unpaid ? "#C73440" : "#0B1530"}">${esc(formatPhp(entry.amount))}</td>
+          <td><strong>${esc(entry.title)}</strong><br><span style="color:#475569;font-size:12px">${esc(entry.dateLabel)}</span></td>
+          <td style="text-align:right;font-weight:700;color:${entry.unpaid ? "#DC2626" : "#0F172A"}">${esc(formatPhp(entry.amount))}</td>
         </tr>`,
       )
       .join("");
 
     const logoSrc = await resolveImageSrc(state.businessLogoUrl);
     const logoImgHtml = logoSrc
-      ? `<img src="${esc(logoSrc)}" alt="${esc(state.shopName || "Shop logo")}" style="height:44px;width:44px;object-fit:contain;border-radius:10px;border:1px solid #E4E8F2;background:#fff;flex-shrink:0" />`
+      ? `<img src="${esc(logoSrc)}" alt="${esc(state.shopName || "Shop logo")}" style="height:44px;width:44px;object-fit:contain;border-radius:10px;border:1px solid #E2E8F0;background:#fff;flex-shrink:0" />`
       : "";
 
     const html = `<!doctype html><html><head><meta charset="utf-8" /><title>Statement - ${esc(activeCustomer.name)}</title>
       <style>
-        body{font-family:Manrope,system-ui,sans-serif;color:#0B1530;margin:36px}
+        body{font-family:'Public Sans',system-ui,sans-serif;color:#0F172A;margin:36px}
         h1{margin:0;font-size:22px}
-        .head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:2px solid #08122F;padding-bottom:14px;margin-bottom:18px}
+        .head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:2px solid #0F172A;padding-bottom:14px;margin-bottom:18px}
         .brand{display:flex;align-items:center;gap:12px}
         table{width:100%;border-collapse:collapse}
-        td{padding:10px 6px;border-bottom:1px solid #E4E8F2;font-size:14px}
+        td{padding:10px 6px;border-bottom:1px solid #E2E8F0;font-size:14px}
       </style></head><body>
       <div class="head">
         <div class="brand">
           ${logoImgHtml}
           <div>
             <h1>${esc(state.shopName || "Daraven Shop")}</h1>
-            <div style="color:#59627E;font-size:13px">Statement for <strong>${esc(activeCustomer.name)}</strong></div>
+            <div style="color:#475569;font-size:13px">Statement for <strong>${esc(activeCustomer.name)}</strong></div>
           </div>
         </div>
         <div style="text-align:right">
-          <div style="color:#59627E;font-size:12px">Balance owed</div>
+          <div style="color:#475569;font-size:12px">Balance owed</div>
           <div style="font-size:22px;font-weight:800">${esc(formatPhp(activeCustomer.balanceOwed))}</div>
         </div>
       </div>
-      <table>${rowsHtml || '<tr><td style="color:#59627E">No transactions recorded for this customer yet.</td></tr>'}</table>
+      <table>${rowsHtml || '<tr><td style="color:#475569">No transactions recorded for this customer yet.</td></tr>'}</table>
       </body></html>`;
 
     const ok = await printHtmlDocument(html);

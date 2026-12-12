@@ -86,7 +86,7 @@ function CashDrawerPage() {
         </div>
         <div>
           <p className="text-xs text-white/75">In drawer now</p>
-          <p className="mt-1 font-display text-lg font-extrabold tabular-nums text-[#E3B055]">
+          <p className="mt-1 font-display text-lg font-extrabold tabular-nums text-gold">
             {formatPhp(expectedCash)}
           </p>
         </div>
@@ -97,9 +97,9 @@ function CashDrawerPage() {
           type="button"
           onClick={() => setKind("cash_in")}
           className={cn(
-            "flex h-14 items-center justify-center gap-2 rounded-[18px] text-sm font-bold transition",
+            "flex h-14 items-center justify-center gap-2 rounded-[12px] text-sm font-bold transition",
             kind === "cash_in"
-              ? "bg-[#07684E] text-white"
+              ? "bg-success text-success-foreground"
               : "border border-border bg-card text-muted-foreground hover:text-foreground",
           )}
         >
@@ -110,7 +110,7 @@ function CashDrawerPage() {
           type="button"
           onClick={() => setKind("cash_out")}
           className={cn(
-            "flex h-14 items-center justify-center gap-2 rounded-[18px] text-sm font-bold transition",
+            "flex h-14 items-center justify-center gap-2 rounded-[12px] text-sm font-bold transition",
             kind === "cash_out"
               ? "bg-pill-active text-pill-active-foreground"
               : "border border-border bg-card text-muted-foreground hover:text-foreground",

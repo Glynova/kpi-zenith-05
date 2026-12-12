@@ -299,9 +299,14 @@ export function TablesProductionWorkspace({
       <PageStage size="wide">
         <BackHeader
           title={activeTable.number}
-          subtitle={`${activeTable.seats} seats · ${activeTable.status}${
-            inProd ? ` · ${productionStatusLabel(tblProdStatus)} (${elapsedText})` : ""
-          }`}
+          subtitle={[
+            `${activeTable.seats} seats`,
+            activeTable.status,
+            activeTable.customerName || null,
+            inProd ? `${productionStatusLabel(tblProdStatus)} (${elapsedText})` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
           onBack={() => setActiveTableId(null)}
           right={
             <StatusPill
@@ -439,18 +444,23 @@ export function TablesProductionWorkspace({
                   )}
                 </div>
 
-                {inProd && (activeTable.sentByName || activeTable.productionSentAt) && (
-                  <p className="mt-2.5 text-xs text-muted-foreground">
-                    {[
-                      activeTable.sentByName ? `Sent by ${activeTable.sentByName}` : null,
-                      activeTable.productionSentAt
-                        ? `at ${formatSentTime(activeTable.productionSentAt)}`
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                )}
+                {inProd &&
+                  (activeTable.sentByName ||
+                    activeTable.productionSentAt ||
+                    activeTable.customerName) && (
+                    <p className="mt-2.5 text-xs text-muted-foreground">
+                      {[
+                        "Dine-in",
+                        activeTable.customerName ? `Customer: ${activeTable.customerName}` : null,
+                        activeTable.sentByName ? `Sent by ${activeTable.sentByName}` : null,
+                        activeTable.productionSentAt
+                          ? `at ${formatSentTime(activeTable.productionSentAt)}`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  )}
 
                 <div className="mt-3 space-y-3 divide-y divide-divider">
                   {breakdown.lines.map((entry, idx) => (
@@ -526,9 +536,9 @@ export function TablesProductionWorkspace({
                               "flex h-10 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition",
                               active
                                 ? st === "Ready"
-                                  ? "bg-[#07684E] text-white shadow-xs"
+                                  ? "bg-success text-success-foreground shadow-xs"
                                   : st === "Preparing"
-                                    ? "bg-[#9A5A00] text-white shadow-xs"
+                                    ? "bg-warning text-warning-foreground shadow-xs"
                                     : "bg-card text-foreground shadow-xs"
                                 : "text-muted-foreground hover:text-foreground",
                             )}
@@ -772,7 +782,7 @@ export function TablesProductionWorkspace({
                     }}
                     className={cn(
                       "shop-card-interactive flex cursor-pointer flex-col justify-between gap-4 p-4 text-left",
-                      tbl.status === "Bill asked" && "ring-2 ring-[#E3B055]",
+                      tbl.status === "Bill asked" && "ring-2 ring-gold",
                     )}
                   >
                     <div className="flex w-full items-start justify-between gap-2">
@@ -801,6 +811,11 @@ export function TablesProductionWorkspace({
                           ? `${count} item${count === 1 ? "" : "s"} · ${formatPhp(total)}`
                           : "Ready for guests"}
                       </p>
+                      {tbl.customerName && (
+                        <p className="truncate text-xs font-medium text-muted-foreground">
+                          Dine-in · {tbl.customerName}
+                        </p>
+                      )}
                       {inProd && (
                         <p className="flex items-center gap-1.5 text-xs font-semibold tabular-nums text-muted-foreground">
                           <ChefHat className="size-3.5 shrink-0 text-primary" />
@@ -906,6 +921,8 @@ export function TablesProductionWorkspace({
                           </div>
                           <p className="mt-1 text-xs font-medium text-muted-foreground">
                             {[
+                              "Dine-in",
+                              tbl.customerName || null,
                               tbl.sentByName ? `Sent by ${tbl.sentByName}` : null,
                               sentTime || null,
                               `${itemTotal} item${itemTotal === 1 ? "" : "s"}`,
@@ -1011,9 +1028,9 @@ export function TablesProductionWorkspace({
                                 "flex h-10 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition",
                                 active
                                   ? st === "Ready"
-                                    ? "bg-[#07684E] text-white shadow-xs"
+                                    ? "bg-success text-success-foreground shadow-xs"
                                     : st === "Preparing"
-                                      ? "bg-[#9A5A00] text-white shadow-xs"
+                                      ? "bg-warning text-warning-foreground shadow-xs"
                                       : "bg-card text-foreground shadow-xs"
                                   : "text-muted-foreground hover:text-foreground",
                               )}

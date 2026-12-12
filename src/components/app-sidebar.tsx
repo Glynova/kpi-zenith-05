@@ -62,9 +62,9 @@ export function AppSidebar({ onOpenPalette }: { onOpenPalette?: () => void }) {
                       isActive={active}
                       tooltip={item.label}
                       className={cn(
-                        "h-[46px] rounded-[14px] px-3.5 text-[15px] font-bold transition-colors",
+                        "h-[44px] rounded-[10px] px-3.5 text-[14px] font-bold transition-colors",
                         active
-                          ? "bg-white/[0.14] text-white"
+                          ? "bg-primary text-primary-foreground"
                           : "text-white/[0.78] hover:bg-white/[0.08] hover:text-white",
                       )}
                     >
@@ -85,9 +85,9 @@ export function AppSidebar({ onOpenPalette }: { onOpenPalette?: () => void }) {
         {!collapsed && canAccessRoute(role, "/upgrade") && (
           <Link
             to="/upgrade"
-            className="block rounded-2xl bg-[#E3B055]/[0.16] p-3.5 transition-colors hover:bg-[#E3B055]/[0.24]"
+            className="block rounded-[12px] border border-white/10 bg-white/8 p-3.5 transition-colors hover:bg-white/12"
           >
-            <p className="text-[14px] font-extrabold text-[#E3B055]">
+            <p className="text-[14px] font-extrabold text-gold">
               {isTrialing ? "Free trial" : `${effectivePlan?.name ?? "Free"} plan`}
             </p>
             <p className="mt-0.5 text-[13px] text-white/85">

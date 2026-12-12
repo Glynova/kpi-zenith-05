@@ -15,7 +15,9 @@ export function isReceiptEmailAuthorized(
 ): boolean {
   const allowedRoles = ["owner", "admin", "manager", "cashier"];
   const saved = savedCustomerEmail?.trim().toLowerCase();
-  return allowedRoles.includes(role ?? "") && !!saved && saved === recipientEmail.trim().toLowerCase();
+  return (
+    allowedRoles.includes(role ?? "") && !!saved && saved === recipientEmail.trim().toLowerCase()
+  );
 }
 
 export function buildReceiptEmailSubject(receiptNo: string, shopName?: string): string {
@@ -101,6 +103,18 @@ export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
                 <tr><td>Date</td><td align="right">${escHtml(dateLabel)}</td></tr>
                 ${receipt.cashierName ? `<tr><td>Cashier</td><td align="right">${escHtml(receipt.cashierName)}</td></tr>` : ""}
                 <tr><td>Customer</td><td align="right">${escHtml(receipt.customerName || "Walk-in")}</td></tr>
+                ${
+                  receipt.orderTypeLabel || receipt.tableLabel
+                    ? `<tr><td>Order</td><td align="right">${escHtml(
+                        [receipt.orderTypeLabel, receipt.tableLabel].filter(Boolean).join(" · "),
+                      )}</td></tr>`
+                    : ""
+                }
+                ${
+                  receipt.fulfillmentNote?.trim()
+                    ? `<tr><td>Note</td><td align="right">${escHtml(receipt.fulfillmentNote.trim())}</td></tr>`
+                    : ""
+                }
                 <tr><td>Payment</td><td align="right">${escHtml(receipt.paymentMethod)}</td></tr>
               </table>
             </td>

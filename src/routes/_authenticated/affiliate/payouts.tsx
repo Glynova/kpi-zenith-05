@@ -33,7 +33,7 @@ function PartnerPayoutsPage() {
                 <p className="mt-1 font-display text-3xl font-extrabold tabular-nums">
                   {formatPhp(unpaidBalance)}
                 </p>
-                <p className="mt-1 text-xs text-[#E3B055]">{destination}</p>
+                <p className="mt-1 text-xs text-gold">{destination}</p>
               </div>
 
               <GroupCard className="space-y-3 p-4">

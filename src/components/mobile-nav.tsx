@@ -168,7 +168,7 @@ export function TabletRail({ onOpenMore }: { onOpenMore: () => void }) {
 
 /**
  * Phone-only floating rounded bottom bar (<768px) matching NavDark.dc
- * with center elevated #2A57F5 Sell CTA and Stock / Money hub shortcuts.
+ * with center elevated primary Sell CTA and Stock / Money hub shortcuts.
  */
 export function MobileBottomNav({ onOpenMore }: { onOpenMore: () => void }) {
   const pathname = useRouterState({ select: (r) => r.location.pathname });
@@ -356,7 +356,7 @@ export function MoreNavSheet({
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
           {business && (
             <div className="shop-card flex items-center gap-3 p-4">
-              <span className="grid size-[52px] shrink-0 place-items-center rounded-2xl bg-[#08122F] text-[#E3B055]">
+              <span className="grid size-[52px] shrink-0 place-items-center rounded-[12px] bg-navy text-gold">
                 <Store className="size-6" />
               </span>
               <div className="min-w-0 flex-1">
@@ -369,7 +369,7 @@ export function MoreNavSheet({
                 <Link
                   to="/upgrade"
                   onClick={() => onOpenChange(false)}
-                  className="shrink-0 rounded-[13px] bg-warning/18 px-2.5 py-1 text-xs font-bold text-warning"
+                  className="shrink-0 rounded-[8px] bg-warning/15 px-2.5 py-1 text-xs font-bold text-warning"
                 >
                   {isTrialing && typeof trialDaysLeft === "number"
                     ? `Free trial · ${trialDaysLeft}d`
@@ -394,7 +394,7 @@ export function MoreNavSheet({
                 >
                   <span
                     className={cn(
-                      "grid size-11 place-items-center rounded-[14px]",
+                      "grid size-11 place-items-center rounded-[10px]",
                       tile.bgClass,
                       tile.fgClass,
                     )}
@@ -416,7 +416,7 @@ export function MoreNavSheet({
               onClick={() => onOpenChange(false)}
               className="shop-card flex flex-col gap-3 p-4 text-left"
             >
-              <span className="grid size-11 place-items-center rounded-[14px] bg-[#08122F] text-[#E3B055]">
+              <span className="grid size-11 place-items-center rounded-[10px] bg-navy text-gold">
                 <Globe className="size-[22px]" />
               </span>
               <div className="min-w-0">
@@ -432,7 +432,7 @@ export function MoreNavSheet({
               onClick={() => onOpenChange(false)}
               className="shop-card flex flex-col gap-3 p-4 text-left"
             >
-              <span className="grid size-11 place-items-center rounded-[14px] bg-warning/18 text-warning">
+              <span className="grid size-11 place-items-center rounded-[10px] bg-warning/15 text-warning">
                 <Sparkles className="size-[22px]" />
               </span>
               <div className="min-w-0">
@@ -449,7 +449,7 @@ export function MoreNavSheet({
                 onClick={() => onOpenChange(false)}
                 className="shop-card flex flex-col gap-3 p-4 text-left"
               >
-                <span className="grid size-11 place-items-center rounded-[14px] bg-[#08122F] text-[#E3B055]">
+                <span className="grid size-11 place-items-center rounded-[10px] bg-navy text-gold">
                   <ShieldCheck className="size-[22px]" />
                 </span>
                 <div className="min-w-0">

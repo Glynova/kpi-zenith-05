@@ -55,7 +55,7 @@ function OpenDayPage() {
       {state.cashDrawerOpen && (
         <GroupCard className="flex flex-wrap items-center justify-between gap-3 p-4">
           <div className="flex items-center gap-3">
-            <span className="grid size-10 place-items-center rounded-[14px] bg-[#DFF5EC] text-[#07684E] dark:bg-[#0F3A33] dark:text-[#5EE0B5]">
+            <span className="grid size-10 place-items-center rounded-[10px] bg-success/12 text-success">
               <Check className="size-5" />
             </span>
             <div>
@@ -91,7 +91,7 @@ function OpenDayPage() {
                     setCustomAmount(String(amt));
                   }}
                   className={cn(
-                    "inline-flex h-11 items-center rounded-[22px] px-4.5 text-sm font-bold transition",
+                    "inline-flex h-11 items-center rounded-[10px] px-4.5 text-sm font-bold transition",
                     active
                       ? "bg-pill-active text-pill-active-foreground"
                       : "border border-border bg-card text-muted-foreground hover:text-foreground",
@@ -105,7 +105,7 @@ function OpenDayPage() {
               type="button"
               onClick={() => setSelectedPreset("custom")}
               className={cn(
-                "inline-flex h-11 items-center rounded-[22px] px-4.5 text-sm font-bold transition",
+                "inline-flex h-11 items-center rounded-[10px] px-4.5 text-sm font-bold transition",
                 selectedPreset === "custom"
                   ? "bg-pill-active text-pill-active-foreground"
                   : "border border-border bg-card text-muted-foreground hover:text-foreground",
@@ -130,11 +130,11 @@ function OpenDayPage() {
               setSelectedPreset("custom");
               setCustomAmount(e.target.value);
             }}
-            className="mt-1.5 h-14 w-full rounded-[16px] border border-border bg-input-bg px-4 font-display text-2xl font-extrabold tabular-nums text-foreground focus:border-primary focus:outline-none"
+            className="mt-1.5 h-14 w-full rounded-[12px] border border-border bg-input-bg px-4 font-display text-2xl font-extrabold tabular-nums text-foreground focus:border-primary focus:outline-none"
           />
         </div>
 
-        <p className="rounded-[14px] bg-secondary px-4 py-3 text-sm font-semibold text-secondary-foreground">
+        <p className="rounded-[10px] bg-secondary px-4 py-3 text-sm font-semibold text-secondary-foreground">
           You can add or remove cash anytime during the day from Money or Cash drawer.
         </p>
       </GroupCard>

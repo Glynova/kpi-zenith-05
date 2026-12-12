@@ -68,7 +68,7 @@ function TextSizePage() {
             toast.success(next ? "Simple mode turned on" : "Simple mode turned off");
           }}
           leading={
-            <span className="grid size-11 place-items-center rounded-[14px] bg-[#E8EEFF] text-[#2A57F5] dark:bg-[#1B2A5E] dark:text-[#8EA8FF]">
+            <span className="grid size-11 place-items-center rounded-[10px] bg-secondary text-secondary-foreground">
               <Type className="size-5" />
             </span>
           }
@@ -94,7 +94,7 @@ function TextSizePage() {
         <ListRow
           onClick={toggle}
           leading={
-            <span className="grid size-11 place-items-center rounded-[14px] bg-[#FFF4DA] text-[#9A5A00] dark:bg-[#3A2C10] dark:text-[#F0B456]">
+            <span className="grid size-11 place-items-center rounded-[10px] bg-warning/15 text-warning">
               {theme === "dark" ? <Sun className="size-5" /> : <Moon className="size-5" />}
             </span>
           }

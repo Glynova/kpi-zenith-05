@@ -1,3 +1,4 @@
+import type { OrderFulfillmentType } from "@/lib/pos-order-details";
 import type { CartLine } from "@/lib/sales";
 
 export type OfflineSaleStatus = "queued" | "syncing" | "failed";
@@ -7,6 +8,10 @@ export type OfflineSalePayload = {
   businessId: string;
   customerId: string | null;
   customerName?: string | null;
+  orderType?: OrderFulfillmentType;
+  tableLabel?: string;
+  fulfillmentNote?: string;
+  notes?: string | null;
   locationId: string | null;
   registerId: string | null;
   saleDate: string;
@@ -153,6 +158,10 @@ export async function migrateLegacyOfflineQueue(businessId: string): Promise<num
         businessId,
         customerId: item.customerId ?? null,
         customerName: item.customerName ?? null,
+        orderType: item.orderType,
+        tableLabel: item.tableLabel,
+        fulfillmentNote: item.fulfillmentNote,
+        notes: item.notes ?? null,
         locationId: item.locationId ?? null,
         registerId: item.registerId ?? null,
         saleDate: item.saleDate ?? new Date().toISOString().slice(0, 10),

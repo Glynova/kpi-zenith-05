@@ -18,6 +18,7 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { formatOrderFulfillmentSummary, getOrderFulfillmentLabel } from "@/lib/pos-order-details";
 import { useShopStore, type ShopSale } from "@/lib/shop-store";
 import { buildThermalReceiptPayloadFromSaleAndSnapshots } from "@/lib/tax/receipt-template";
 import { loadBusinessTaxWorkspace } from "@/lib/tax/service";
@@ -56,6 +57,9 @@ function SalesHistoryPage() {
     return (
       s.receiptNo.toLowerCase().includes(q) ||
       s.customerName.toLowerCase().includes(q) ||
+      (getOrderFulfillmentLabel(s.orderType) ?? "").toLowerCase().includes(q) ||
+      (s.tableLabel ?? "").toLowerCase().includes(q) ||
+      (s.fulfillmentNote ?? "").toLowerCase().includes(q) ||
       s.items.some((i) => i.name.toLowerCase().includes(q))
     );
   });
@@ -170,11 +174,22 @@ function SalesHistoryPage() {
         <div className="grid gap-5 md:grid-cols-[0.82fr_1.18fr] md:items-start">
           <div className="space-y-4">
             <div className="shop-navy-card p-6 text-center">
-              <p className="text-xs text-white/70">{selected.method}</p>
+              <p className="text-xs text-white/70">
+                {[
+                  selected.method,
+                  getOrderFulfillmentLabel(selected.orderType),
+                  selected.tableLabel,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
               <p className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums">
                 {formatPhp(selected.total)}
               </p>
               <p className="mt-1 text-xs text-white/75">{selected.customerName}</p>
+              {selected.fulfillmentNote && (
+                <p className="mt-1 text-xs text-white/70">Note: {selected.fulfillmentNote}</p>
+              )}
             </div>
 
             <ActionBar align="start">
@@ -285,7 +300,17 @@ function SalesHistoryPage() {
                 </IconTile>
               }
               title={`${sale.receiptNo} · ${sale.customerName}`}
-              subtitle={`${sale.timeLabel} · ${sale.method}`}
+              subtitle={[
+                sale.timeLabel,
+                sale.method,
+                formatOrderFulfillmentSummary({
+                  orderType: sale.orderType,
+                  tableLabel: sale.tableLabel,
+                  fulfillmentNote: sale.fulfillmentNote,
+                }),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
               trailing={
                 <div className="text-right">
                   <p className="font-display text-[15px] font-bold tabular-nums text-foreground">

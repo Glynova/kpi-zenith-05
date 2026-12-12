@@ -45,6 +45,9 @@ export type ThermalReceiptPayload = {
   timeLabel?: string;
   cashierName?: string;
   customerName?: string;
+  orderTypeLabel?: string;
+  tableLabel?: string;
+  fulfillmentNote?: string;
   paymentMethod: string;
   items: ThermalReceiptItem[];
   subtotal: number;
@@ -297,6 +300,13 @@ export function buildEscPosReceiptBytes(
   );
   if (receipt.cashierName) pushLine(padColumns("Cashier:", receipt.cashierName, cols));
   pushLine(padColumns("Customer:", receipt.customerName || "Walk-in", cols));
+  const orderSummary = [receipt.orderTypeLabel, receipt.tableLabel].filter(Boolean).join(" / ");
+  if (orderSummary) pushLine(padColumns("Order:", orderSummary, cols));
+  if (receipt.fulfillmentNote?.trim()) {
+    for (const noteLine of wrapLines(`Order note: ${receipt.fulfillmentNote.trim()}`, cols)) {
+      pushLine(noteLine);
+    }
+  }
   pushLine(padColumns("Payment:", receipt.paymentMethod, cols));
   pushLine(divider);
 
@@ -448,6 +458,18 @@ export async function buildThermalReceiptHtml(
   <div class="kv"><span>Date:</span><span>${escHtml(receipt.timeLabel || new Date(receipt.createdAt || Date.now()).toLocaleString())}</span></div>
   ${receipt.cashierName ? `<div class="kv"><span>Cashier:</span><span>${escHtml(receipt.cashierName)}</span></div>` : ""}
   <div class="kv"><span>Customer:</span><span>${escHtml(receipt.customerName || "Walk-in")}</span></div>
+  ${
+    receipt.orderTypeLabel || receipt.tableLabel
+      ? `<div class="kv"><span>Order:</span><span>${escHtml(
+          [receipt.orderTypeLabel, receipt.tableLabel].filter(Boolean).join(" · "),
+        )}</span></div>`
+      : ""
+  }
+  ${
+    receipt.fulfillmentNote?.trim()
+      ? `<div class="kv"><span>Note:</span><span>${escHtml(receipt.fulfillmentNote.trim())}</span></div>`
+      : ""
+  }
   <div class="kv"><span>Payment:</span><span>${escHtml(receipt.paymentMethod)}</span></div>
   <hr />
   <table><tbody>${itemRows}</tbody></table>
@@ -501,6 +523,10 @@ export function buildReceiptPlainText(receipt: ThermalReceiptPayload): string {
     `Date: ${receipt.timeLabel || new Date(receipt.createdAt || Date.now()).toLocaleString()}`,
     ...(receipt.cashierName ? [`Cashier: ${receipt.cashierName}`] : []),
     `Customer: ${receipt.customerName || "Walk-in"}`,
+    ...(receipt.orderTypeLabel || receipt.tableLabel
+      ? [`Order: ${[receipt.orderTypeLabel, receipt.tableLabel].filter(Boolean).join(" · ")}`]
+      : []),
+    ...(receipt.fulfillmentNote?.trim() ? [`Order note: ${receipt.fulfillmentNote.trim()}`] : []),
     `Payment: ${receipt.paymentMethod}`,
     "--------------------------------",
     ...receipt.items.map(

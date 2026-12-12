@@ -648,6 +648,7 @@ export async function createAndCompletePosSale(input: {
   }>;
   offline?: boolean;
   pin?: string | null;
+  notes?: string | null;
 }) {
   const lines = input.lines.filter((line) => line.product_id && Number(line.quantity) > 0);
   if (!lines.length) throw new Error("Add at least one item");
@@ -683,6 +684,7 @@ export async function createAndCompletePosSale(input: {
     tax: totals.tax,
     total: totals.total,
     base_total: totals.total,
+    notes: input.notes ?? null,
   };
   const itemPayload = lines.map((line) => {
     const lineAmount = lineTotals(line, input.taxInclusive);

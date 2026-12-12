@@ -38,8 +38,8 @@ function WelcomePage() {
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-background">
-      {/* Deep Navy Top Hero */}
-      <div className="relative overflow-hidden bg-[#08122F] pb-14 pt-6 text-white sm:pb-16 sm:pt-8">
+      {/* Deep Slate Top Hero */}
+      <div className="relative overflow-hidden bg-navy pb-14 pt-6 text-white sm:pb-16 sm:pt-8">
         <div className="mx-auto max-w-[1040px] px-5 sm:px-8 md:px-10 lg:px-12">
           <div className="mb-6 flex items-center justify-between gap-3">
             <BrandIdentity inverse />
@@ -66,9 +66,9 @@ function WelcomePage() {
           </div>
 
           {/* Product Highlights Card (no fabricated figures) */}
-          <div className="min-w-0 rounded-3xl bg-white/10 p-5 ring-1 ring-white/15 backdrop-blur-sm sm:p-6">
+          <div className="min-w-0 rounded-[14px] bg-white/10 p-5 ring-1 ring-white/15 backdrop-blur-sm sm:p-6">
             <div className="flex items-center gap-2.5">
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#E3B055] text-[#08122F]">
+              <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-gold text-gold-foreground">
                 <ShieldCheck className="size-5" />
               </span>
               <div className="min-w-0">
@@ -89,7 +89,7 @@ function WelcomePage() {
               ].map((pill) => (
                 <div
                   key={pill.label}
-                  className="min-w-0 rounded-2xl bg-white/10 px-2.5 py-3 ring-1 ring-white/10"
+                  className="min-w-0 rounded-[12px] bg-white/10 px-2.5 py-3 ring-1 ring-white/10"
                 >
                   <p className="font-display text-xs font-bold text-white">{pill.label}</p>
                   <p className="mt-0.5 text-[11px] text-white/70">{pill.desc}</p>
@@ -101,7 +101,7 @@ function WelcomePage() {
 
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 -bottom-px h-7 rounded-t-[32px] bg-background"
+          className="pointer-events-none absolute inset-x-0 -bottom-px h-7 rounded-t-[20px] bg-background"
         />
       </div>
 
@@ -109,9 +109,9 @@ function WelcomePage() {
       <div className="mx-auto max-w-[1040px] px-5 pb-14 pt-3 sm:px-8 md:px-10 lg:px-12">
         <div className="grid gap-6 md:grid-cols-[1.1fr_0.9fr] md:items-start">
           {/* 3 Simple Benefits */}
-          <div className="min-w-0 overflow-hidden rounded-[24px] bg-card shadow-xs ring-1 ring-border">
+          <div className="min-w-0 overflow-hidden rounded-[12px] bg-card shadow-[var(--shadow-card)] ring-1 ring-border">
             <div className="flex items-center gap-4 border-b border-divider p-5">
-              <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-secondary text-primary dark:text-blue-300">
+              <div className="grid size-11 shrink-0 place-items-center rounded-[10px] bg-secondary text-secondary-foreground">
                 <ShoppingBag className="size-5" />
               </div>
               <div className="min-w-0">
@@ -125,7 +125,7 @@ function WelcomePage() {
             </div>
 
             <div className="flex items-center gap-4 border-b border-divider p-5">
-              <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+              <div className="grid size-11 shrink-0 place-items-center rounded-[10px] bg-warning/15 text-warning">
                 <Boxes className="size-5" />
               </div>
               <div className="min-w-0">
@@ -139,7 +139,7 @@ function WelcomePage() {
             </div>
 
             <div className="flex items-center gap-4 p-5">
-              <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+              <div className="grid size-11 shrink-0 place-items-center rounded-[10px] bg-success/12 text-success">
                 <Wallet className="size-5" />
               </div>
               <div className="min-w-0">
@@ -154,9 +154,9 @@ function WelcomePage() {
           </div>
 
           {/* Auth Buttons Card */}
-          <div className="min-w-0 space-y-3 rounded-[24px] bg-card p-5 shadow-xs ring-1 ring-border sm:p-6">
+          <div className="min-w-0 space-y-3 rounded-[12px] bg-card p-5 shadow-[var(--shadow-card)] ring-1 ring-border sm:p-6">
             {!configured && (
-              <div className="space-y-2.5 rounded-2xl bg-amber-50 p-3.5 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+              <div className="space-y-2.5 rounded-[10px] bg-warning/15 p-3.5 text-xs font-medium text-warning">
                 <p>
                   Supabase keys are not connected yet. You can test Tax settings, Receipts &amp;
                   tax, and Books using local browser storage.

@@ -1,3 +1,4 @@
+import type { OrderFulfillmentType } from "@/lib/pos-order-details";
 import { getCountryEntry, getCurrencySymbol, resolvePackCountryCode } from "../locale-catalog";
 import { buildTaxPostingArtifacts, formatManilaTimestamp } from "./engine";
 import {
@@ -710,6 +711,9 @@ export type LocalPreviewSale = {
   cashGiven?: number;
   changeGiven?: number;
   gcashRef?: string;
+  orderType?: OrderFulfillmentType;
+  tableLabel?: string;
+  fulfillmentNote?: string;
   status: "Paid" | "Pay later" | "Refunded";
   queuedOffline?: boolean;
   receiptSnapshot?: Record<string, unknown> | null;

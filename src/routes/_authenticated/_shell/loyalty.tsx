@@ -89,7 +89,7 @@ function LoyaltyPage() {
             Worth ₱{Math.round(pts * config.redeemPesoPerPoint).toLocaleString()} off
           </p>
           <div className="h-2 w-full overflow-hidden rounded-full bg-white/20">
-            <div className="h-full rounded-full bg-[#E3B055]" style={{ width: `${pct}%` }} />
+            <div className="h-full rounded-full bg-gold" style={{ width: `${pct}%` }} />
           </div>
           <p className="text-xs text-white/80">
             {remaining === 0
@@ -171,8 +171,8 @@ function LoyaltyPage() {
                     <span
                       className={
                         h.points >= 0
-                          ? "font-display text-sm font-extrabold tabular-nums text-[#07684E] dark:text-[#5EE0B5]"
-                          : "font-display text-sm font-extrabold tabular-nums text-[#C73440] dark:text-[#FF8089]"
+                          ? "font-display text-sm font-extrabold tabular-nums text-success"
+                          : "font-display text-sm font-extrabold tabular-nums text-destructive"
                       }
                     >
                       {h.points >= 0 ? `+${h.points}` : h.points}
@@ -207,10 +207,8 @@ function LoyaltyPage() {
             <button
               type="button"
               onClick={() => setDraftConfig({ ...config, enabled: !config.enabled })}
-              className={`inline-flex h-10 items-center rounded-full px-4 text-xs font-extrabold transition ${
-                config.enabled
-                  ? "bg-[#DFF5EC] text-[#07684E] dark:bg-[#0F3A33] dark:text-[#5EE0B5]"
-                  : "bg-muted text-muted-foreground"
+              className={`inline-flex h-10 items-center rounded-[10px] px-4 text-xs font-extrabold transition ${
+                config.enabled ? "bg-success/12 text-success" : "bg-muted text-muted-foreground"
               }`}
             >
               {config.enabled ? "Active" : "Paused"}

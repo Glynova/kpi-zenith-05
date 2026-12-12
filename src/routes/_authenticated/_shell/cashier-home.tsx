@@ -30,28 +30,28 @@ function CashierHomePage() {
       label: "Held orders",
       sub: `${state.heldOrders.length} waiting`,
       icon: PauseCircle,
-      tone: "bg-[#E8EEFF] text-[#2A57F5] dark:bg-[#1B2A5E] dark:text-[#8EA8FF]",
+      tone: "bg-secondary text-secondary-foreground",
       to: "/pos",
     },
     {
       label: "Check stock",
       sub: `${state.items.length} items`,
       icon: Package,
-      tone: "bg-[#DFF5EC] text-[#07684E] dark:bg-[#0F3A33] dark:text-[#5EE0B5]",
+      tone: "bg-success/12 text-success",
       to: "/stock",
     },
     {
       label: "Tables",
       sub: state.tables.length > 0 ? `${busyTables} busy` : "No tables yet",
       icon: UtensilsCrossed,
-      tone: "bg-[#FFF4DA] text-[#9A5A00] dark:bg-[#3A2C10] dark:text-[#F0B456]",
+      tone: "bg-warning/15 text-warning",
       to: "/tables",
     },
     {
       label: state.cashDrawerOpen ? "Cash in / out" : "Open drawer",
       sub: state.cashDrawerOpen ? `Drawer · ${formatPhp(expectedCash)}` : "Start shift cash",
       icon: state.cashDrawerOpen ? Wallet : Unlock,
-      tone: "bg-[#EFEAFF] text-[#5B35D5] dark:bg-[#261D4A] dark:text-[#B49EFF]",
+      tone: "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300",
       to: state.cashDrawerOpen ? "/cash-drawer" : "/open-day",
     },
   ];
@@ -84,7 +84,7 @@ function CashierHomePage() {
           <button
             type="button"
             onClick={() => navigate({ to: "/open-day" as never })}
-            className="inline-flex h-11 items-center rounded-[14px] bg-[#E3B055] px-4 font-display text-sm font-extrabold text-[#08122F] hover:opacity-95"
+            className="inline-flex h-11 items-center rounded-[10px] bg-gold px-4 font-display text-sm font-extrabold text-gold-foreground hover:opacity-95"
           >
             Open day
           </button>

@@ -381,15 +381,15 @@ function SuppliersPage() {
       </GroupCard>
 
       {openAdd && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#08122F]/55 p-4 backdrop-blur-xs sm:items-center">
-          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[28px] border border-border/80 bg-background p-5 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-4 backdrop-blur-xs sm:items-center">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[14px] border border-border bg-background p-5 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-display text-xl font-bold text-foreground">Add supplier</h2>
               <button
                 type="button"
                 onClick={() => setOpenAdd(false)}
                 aria-label="Close modal"
-                className="grid size-10 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border hover:bg-muted"
+                className="grid size-10 place-items-center rounded-[10px] bg-card text-foreground ring-1 ring-border hover:bg-muted"
               >
                 <X className="size-5" />
               </button>

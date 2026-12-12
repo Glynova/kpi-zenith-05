@@ -34,7 +34,7 @@ export function PortalShell({
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#08122F]/95 text-[#eef2ff] backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-navy/95 text-white backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <BrandIdentity inverse />
@@ -92,7 +92,7 @@ export function PortalShell({
                   <Link
                     to={item.url}
                     className={cn(
-                      "flex items-center gap-2 whitespace-nowrap rounded-xl px-3 py-1.5 text-sm font-medium transition-colors",
+                      "flex items-center gap-2 whitespace-nowrap rounded-[10px] px-3 py-1.5 text-sm font-medium transition-colors",
                       active
                         ? "bg-primary text-primary-foreground shadow-[var(--shadow-fab)]"
                         : "text-white/70 hover:bg-white/10 hover:text-white",

@@ -20,8 +20,8 @@ import { supabase } from "@/integrations/supabase/client";
 function NotFoundComponent() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="w-full max-w-sm rounded-3xl border border-border bg-card p-8 text-center shadow-sm">
-        <div className="mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-secondary text-primary">
+      <div className="w-full max-w-sm rounded-[14px] border border-border bg-card p-8 text-center shadow-xs">
+        <div className="mx-auto mb-4 grid size-14 place-items-center rounded-[10px] bg-secondary text-primary">
           <Search className="size-6" />
         </div>
         <h1 className="font-display text-2xl font-bold text-foreground">Nothing found</h1>
@@ -31,7 +31,7 @@ function NotFoundComponent() {
         <div className="mt-6">
           <Link
             to="/dashboard"
-            className="inline-flex h-12 w-full items-center justify-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
+            className="inline-flex h-12 w-full items-center justify-center rounded-[10px] bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
           >
             Go home
           </Link>
@@ -81,8 +81,8 @@ function ErrorComponent({ error, reset }: import("@tanstack/react-router").Error
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="w-full max-w-sm rounded-3xl border border-border bg-card p-8 text-center shadow-sm">
-        <div className="mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-red-50 text-destructive dark:bg-red-500/15">
+      <div className="w-full max-w-sm rounded-[14px] border border-border bg-card p-8 text-center shadow-xs">
+        <div className="mx-auto mb-4 grid size-14 place-items-center rounded-[10px] bg-destructive/12 text-destructive">
           <AlertCircle className="size-6" />
         </div>
         <h1 className="font-display text-2xl font-bold text-foreground">
@@ -103,13 +103,13 @@ function ErrorComponent({ error, reset }: import("@tanstack/react-router").Error
               router.invalidate();
               reset();
             }}
-            className="inline-flex h-12 w-full items-center justify-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
+            className="inline-flex h-12 w-full items-center justify-center rounded-[10px] bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
           >
             {isChunkFailure ? "Reload app" : "Try again"}
           </button>
           <a
             href="/"
-            className="inline-flex h-12 w-full items-center justify-center rounded-full border border-border bg-card px-5 text-sm font-semibold text-foreground transition hover:bg-muted/60"
+            className="inline-flex h-12 w-full items-center justify-center rounded-[10px] border border-border bg-card px-5 text-sm font-semibold text-foreground transition hover:bg-muted/60"
           >
             Go home
           </a>
@@ -148,7 +148,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Public+Sans:ital,wght@0,400..700;1,400..700&display=swap",
       },
       { rel: "icon", type: "image/png", sizes: "32x32", href: "/favicon-32x32.png" },
       { rel: "icon", type: "image/png", sizes: "16x16", href: "/favicon-16x16.png" },

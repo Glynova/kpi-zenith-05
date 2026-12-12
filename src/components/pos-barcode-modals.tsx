@@ -337,7 +337,7 @@ export function MobileCameraScannerDialog({
 
         <div className="space-y-4">
           {/* Live camera viewfinder */}
-          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-border bg-[#08122F]">
+          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[12px] border border-border bg-navy">
             <video
               ref={videoRef}
               playsInline
@@ -351,15 +351,15 @@ export function MobileCameraScannerDialog({
 
             {cameraState === "ready" && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-8">
-                <div className="relative h-36 w-full max-w-[260px] rounded-2xl border-2 border-white/75 shadow-[0_0_0_9999px_rgba(8,18,47,0.42)]">
-                  <div className="absolute inset-x-3 top-1/2 h-0.5 -translate-y-1/2 animate-pulse bg-[#2A57F5] shadow-[0_0_8px_#2A57F5]" />
+                <div className="relative h-36 w-full max-w-[260px] rounded-[12px] border-2 border-white/75 shadow-[0_0_0_9999px_rgba(15,23,42,0.48)]">
+                  <div className="absolute inset-x-3 top-1/2 h-0.5 -translate-y-1/2 animate-pulse bg-primary shadow-[0_0_8px_hsl(var(--primary))]" />
                 </div>
               </div>
             )}
 
             {cameraState === "starting" && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center text-white">
-                <RefreshCw className="size-7 animate-spin text-[#7AA2FF]" />
+                <RefreshCw className="size-7 animate-spin text-primary" />
                 <p className="text-sm font-bold">Starting camera...</p>
               </div>
             )}
@@ -382,9 +382,9 @@ export function MobileCameraScannerDialog({
                     onClick={() => void toggleTorch()}
                     aria-label={torchOn ? "Turn off flashlight" : "Turn on flashlight"}
                     className={cn(
-                      "grid size-10 cursor-pointer place-items-center rounded-full backdrop-blur-md transition-colors",
+                      "grid size-10 cursor-pointer place-items-center rounded-[10px] backdrop-blur-md transition-colors",
                       torchOn
-                        ? "bg-warning text-[#08122F]"
+                        ? "bg-warning text-warning-foreground"
                         : "bg-black/45 text-white hover:bg-black/65",
                     )}
                   >

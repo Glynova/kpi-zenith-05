@@ -31,7 +31,7 @@ function ReferralLandingPage() {
         <BackHeader title="Partner invite" backTo="/" />
 
         <div className="shop-navy-card p-6 text-center sm:p-7">
-          <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-[#E3B055] text-[#08122F]">
+          <div className="mx-auto grid size-14 place-items-center rounded-[12px] bg-gold text-gold-foreground">
             <Sparkles className="size-7" />
           </div>
           <h2 className="shop-title-fluid mt-4 font-display font-bold text-white">

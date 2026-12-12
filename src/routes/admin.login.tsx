@@ -56,7 +56,7 @@ function AdminLoginPage() {
         <BackHeader title="Admin sign in" subtitle="For Daraven platform staff only." backTo="/" />
         <form onSubmit={handleLogin} className="space-y-4">
           <GroupCard className="space-y-4 p-5 sm:p-6">
-            <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-[#08122F] text-[#E3B055]">
+            <div className="mx-auto grid size-14 place-items-center rounded-[12px] bg-navy text-gold">
               <Shield className="size-6" />
             </div>
             <input
@@ -64,14 +64,14 @@ function AdminLoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="Staff email"
-              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground"
+              className="h-12 w-full rounded-[10px] border border-border bg-input-bg px-4 text-sm text-foreground"
             />
             <input
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Password"
-              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground"
+              className="h-12 w-full rounded-[10px] border border-border bg-input-bg px-4 text-sm text-foreground"
             />
           </GroupCard>
           <PrimaryButton type="submit" disabled={loading}>
