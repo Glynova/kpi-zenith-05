@@ -24,16 +24,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { InlineStatus, LedgerRow, LedgerSurface, SegmentedBar } from "@/components/financial-ui";
 import { ReceiptPaperPreview } from "@/components/receipt/receipt-paper-preview";
-import {
-  ActionBar,
-  GroupCard,
-  ListRow,
-  PrimaryButton,
-  ShopLoadingState,
-  StatusPill,
-} from "@/components/shop-ui";
+import { ActionBar, ShopLoadingState } from "@/components/shop-ui";
 import { TablePagination } from "@/components/table-pagination";
+import { Button } from "@/components/ui/button";
 import { logDocumentEvent } from "@/lib/audit";
 import { usePagination } from "@/lib/pagination";
 import { canManageTaxSettings } from "@/lib/permissions";
@@ -121,9 +116,9 @@ export function StatusChangeNotice({ banner }: { banner: StatusChangeBanner | nu
   return (
     <div
       role="status"
-      className="flex items-start gap-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-foreground"
+      className="flex items-start gap-2.5 rounded-lg border border-border border-l-2 border-l-amber-600/70 bg-card px-4 py-3 text-xs text-foreground"
     >
-      <Info className="mt-0.5 size-4 shrink-0 text-amber-600" />
+      <Info className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
       <p className="font-medium">{banner.message}</p>
     </div>
   );
@@ -225,7 +220,7 @@ export function useTaxHubDatasets() {
         : (activePack.statutoryConfig.standardRate ?? 0),
     );
 
-    const purchases: BookPurchaseRecord[] = state.purchaseOrders.map((po) => {
+    const poPurchases: BookPurchaseRecord[] = state.purchaseOrders.map((po) => {
       const sup = state.suppliers.find((x) => x.id === po.supplierId);
       const net =
         isInputTaxActive && inputRate > 0
@@ -238,7 +233,10 @@ export function useTaxHubDatasets() {
         date: po.date.slice(0, 10),
         supplierId: po.supplierId,
         supplierName: po.supplierName,
-        supplierTin: sup?.contact?.match(/(?:TIN|UEN|EIN|VAT|GST)[:\s]*([A-Z0-9-]+)/i)?.[1] ?? null,
+        supplierTin:
+          sup?.tin ||
+          sup?.contact?.match(/(?:TIN|UEN|EIN|VAT|GST)[:\s]*([A-Z0-9-]+)/i)?.[1] ||
+          null,
         status: po.status,
         vatableAmount: net,
         inputVatAmount: inputVat,
@@ -249,15 +247,48 @@ export function useTaxHubDatasets() {
       };
     });
 
+    const apPurchases: BookPurchaseRecord[] = state.bills.map((b) => {
+      const sup = b.supplierId ? state.suppliers.find((x) => x.id === b.supplierId) : undefined;
+      const gross = Number(b.grossAmount ?? b.amount);
+      const hasEwt = Boolean(b.subjectToEwt);
+      const net = hasEwt
+        ? Number(b.taxBaseAmount ?? gross)
+        : isInputTaxActive && inputRate > 0
+          ? round2(gross / (1 + inputRate / 100))
+          : round2(gross);
+      const inputVat = hasEwt
+        ? Number(b.inputVatAmount ?? 0)
+        : isInputTaxActive && inputRate > 0
+          ? round2(gross - net)
+          : 0;
+      return {
+        id: b.id,
+        reference: `AP-${b.id.slice(0, 6).toUpperCase()}`,
+        date: (b.paidAt || b.rawDueDate || new Date().toISOString()).slice(0, 10),
+        supplierId: b.supplierId ?? null,
+        supplierName: b.supplierName,
+        supplierTin: b.supplierTin || sup?.tin || null,
+        status: b.status,
+        vatableAmount: net,
+        inputVatAmount: inputVat,
+        exemptAmount: 0,
+        zeroRatedAmount: 0,
+        withholdingAmount: Number(b.ewtAmount ?? 0),
+        total: gross,
+      };
+    });
+
+    const purchases: BookPurchaseRecord[] = [...poPurchases, ...apPurchases];
+
     const expenses: BookExpenseRecord[] = state.expenses.map((e) => ({
       id: e.id,
-      date: (e.date || e.createdAt || new Date().toISOString()).slice(0, 10),
+      date: (e.createdAt || e.date || new Date().toISOString()).slice(0, 10),
       reference: `EXP-${e.id.slice(0, 6).toUpperCase()}`,
       title: e.title,
       category: e.category,
       paidWith: e.paidWith,
       amount: e.amount,
-      withholdingAmount: 0,
+      withholdingAmount: Number(e.ewtAmount ?? 0),
     }));
 
     // Combine persisted journal rows with derived summary postings when journals haven't synced yet
@@ -321,6 +352,7 @@ export function useTaxHubDatasets() {
   }, [
     businessId,
     state.sales,
+    state.bills,
     state.purchaseOrders,
     state.expenses,
     state.customers,
@@ -419,6 +451,10 @@ export function BooksOfAccountsPanel() {
         footer: state.receiptFooter || state.receiptSettings.footer,
         currencyCode: state.currencyCode,
         showVat: state.showVatOnReceipt,
+        countryCode: resolvePackCountryCode(state.country || "PH"),
+        taxStatus: state.taxStatus || undefined,
+        vatRegistered: state.vatRegistered,
+        eightPercentIncomeTaxOption: activeProfile?.eightPercentIncomeTaxOption,
       },
     });
   }, [selectedSnapshot, state, activeProfile]);
@@ -520,34 +556,22 @@ export function BooksOfAccountsPanel() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        {books.map((b) => (
-          <button
-            key={b.key}
-            type="button"
-            onClick={() => {
-              setSelectedBook(b.key);
-              setProblems(null);
-              pagination.resetPage();
-            }}
-            className={cn(
-              "h-9 rounded-full px-3.5 text-xs font-bold transition",
-              selectedBook === b.key
-                ? "bg-pill-active text-pill-active-foreground shadow-sm"
-                : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
-            )}
-          >
-            {b.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedBar
+        value={selectedBook}
+        onChange={(next) => {
+          setSelectedBook(next);
+          setProblems(null);
+          pagination.resetPage();
+        }}
+        options={books.map((b) => ({ id: b.key, label: b.label }))}
+      />
 
       {isSalesJournal && <StatusChangeNotice banner={statusBanner} />}
 
-      <GroupCard className="overflow-hidden">
+      <LedgerSurface>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3.5">
           <div>
-            <p className="text-sm font-bold text-foreground">{report.title}</p>
+            <p className="text-sm font-semibold text-foreground">{report.title}</p>
             <p className="text-xs text-muted-foreground">
               {isSalesJournal
                 ? `${variant.salesJournal.subtitle} · ${report.rows.length} entries`
@@ -559,39 +583,40 @@ export function BooksOfAccountsPanel() {
               <button
                 type="button"
                 onClick={handleFindProblems}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-3.5 text-xs font-bold text-foreground hover:bg-amber-500/20"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-background px-3 text-xs font-medium text-amber-700 hover:bg-muted dark:text-amber-400"
               >
-                <SearchCheck className="size-3.5 text-amber-600" /> Find problems
+                <SearchCheck className="size-3.5" /> Find problems
               </button>
             )}
             <button
               type="button"
               onClick={() => void handleExport("csv")}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold hover:bg-muted"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted"
             >
-              <Download className="size-3.5" /> CSV
+              <Download className="size-3.5 text-muted-foreground" /> CSV
             </button>
             <button
               type="button"
               onClick={() => void handleExport("json")}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold hover:bg-muted"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted"
             >
-              <FileCode2 className="size-3.5" /> JSON
+              <FileCode2 className="size-3.5 text-muted-foreground" /> JSON
             </button>
-            <button
+            <Button
               type="button"
+              size="sm"
               onClick={() => void handleExport("print")}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-primary-foreground"
+              className="h-8 rounded-lg px-3 text-xs font-semibold"
             >
-              <Printer className="size-3.5" /> Print book
-            </button>
+              <Printer className="mr-1.5 size-3.5" /> Print book
+            </Button>
           </div>
         </div>
 
         {isSalesJournal && (
           <div className="flex flex-wrap items-end gap-3 border-b border-border bg-muted/20 px-4 py-3 text-xs">
             <div>
-              <label className="block text-[11px] font-semibold text-muted-foreground">From</label>
+              <label className="block text-[11px] font-medium text-muted-foreground">From</label>
               <input
                 type="date"
                 aria-label="Sales journal from date"
@@ -600,11 +625,11 @@ export function BooksOfAccountsPanel() {
                   setDateFrom(e.target.value);
                   pagination.resetPage();
                 }}
-                className="mt-1 h-9 rounded-xl border border-border bg-input-bg px-2.5 text-xs text-foreground"
+                className="mt-1 h-9 rounded-lg border border-border bg-input-bg px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-muted-foreground">To</label>
+              <label className="block text-[11px] font-medium text-muted-foreground">To</label>
               <input
                 type="date"
                 aria-label="Sales journal to date"
@@ -613,13 +638,11 @@ export function BooksOfAccountsPanel() {
                   setDateTo(e.target.value);
                   pagination.resetPage();
                 }}
-                className="mt-1 h-9 rounded-xl border border-border bg-input-bg px-2.5 text-xs text-foreground"
+                className="mt-1 h-9 rounded-lg border border-border bg-input-bg px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-muted-foreground">
-                Status
-              </label>
+              <label className="block text-[11px] font-medium text-muted-foreground">Status</label>
               <select
                 aria-label="Sales journal status filter"
                 value={statusFilter}
@@ -627,7 +650,7 @@ export function BooksOfAccountsPanel() {
                   setStatusFilter(e.target.value);
                   pagination.resetPage();
                 }}
-                className="mt-1 h-9 rounded-xl border border-border bg-input-bg px-3 text-xs font-semibold text-foreground"
+                className="mt-1 h-9 rounded-lg border border-border bg-input-bg px-3 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <option value="all">All statuses</option>
                 {(distinctStatuses.length > 0
@@ -649,7 +672,7 @@ export function BooksOfAccountsPanel() {
                   setStatusFilter("all");
                   pagination.resetPage();
                 }}
-                className="h-9 rounded-full border border-border bg-card px-3 text-xs font-semibold text-muted-foreground hover:text-foreground"
+                className="h-9 rounded-lg border border-border bg-background px-3 text-xs font-medium text-muted-foreground hover:text-foreground"
               >
                 Reset filters
               </button>
@@ -658,9 +681,9 @@ export function BooksOfAccountsPanel() {
         )}
 
         {isSalesJournal && problems !== null && (
-          <div className="border-b border-border bg-muted/30 px-4 py-3 space-y-2">
+          <div className="space-y-2 border-b border-border bg-muted/20 px-4 py-3">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold text-foreground">
+              <p className="text-xs font-semibold text-foreground">
                 {problems.length === 0
                   ? "No Sales Journal issues found"
                   : `${problems.length} issue(s) flagged in Sales Journal`}
@@ -671,13 +694,13 @@ export function BooksOfAccountsPanel() {
               <button
                 type="button"
                 onClick={() => setProblems(null)}
-                className="text-xs font-semibold text-muted-foreground hover:text-foreground"
+                className="text-xs font-medium text-muted-foreground hover:text-foreground"
               >
                 Dismiss
               </button>
             </div>
             {problems.length === 0 ? (
-              <p className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300">
+              <p className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400">
                 <CheckCircle2 className="size-4 shrink-0" />
                 Zero-net invoices, sequence gaps/duplicates, mixed number formats, and required tax
                 IDs all look clean.
@@ -688,13 +711,11 @@ export function BooksOfAccountsPanel() {
                   <div
                     key={p.code}
                     className={cn(
-                      "rounded-xl border px-3 py-2 text-xs",
-                      p.severity === "error"
-                        ? "border-destructive/35 bg-destructive/10"
-                        : "border-amber-500/35 bg-amber-500/10",
+                      "rounded-lg border border-border border-l-2 bg-card px-3 py-2 text-xs",
+                      p.severity === "error" ? "border-l-destructive" : "border-l-amber-600/70",
                     )}
                   >
-                    <p className="font-bold text-foreground">{p.title}</p>
+                    <p className="font-semibold text-foreground">{p.title}</p>
                     <p className="text-muted-foreground">{p.detail}</p>
                   </div>
                 ))}
@@ -705,7 +726,7 @@ export function BooksOfAccountsPanel() {
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-muted/45 text-muted-foreground">
+            <thead className="border-b border-border bg-muted/40 text-muted-foreground">
               <tr>
                 {report.columns.map((c, idx) => {
                   const colMeta = report.columnMeta?.[idx];
@@ -714,7 +735,7 @@ export function BooksOfAccountsPanel() {
                     <th
                       key={c}
                       className={cn(
-                        "whitespace-nowrap px-3.5 py-2.5 font-bold",
+                        "whitespace-nowrap px-3.5 py-2.5 font-medium",
                         isMoneyCol && "text-right",
                       )}
                     >
@@ -744,7 +765,7 @@ export function BooksOfAccountsPanel() {
                     <tr
                       key={meta?.invoiceId ?? realIndex}
                       data-internal-id={meta?.internalId}
-                      className="hover:bg-muted/20"
+                      className="hover:bg-muted/30"
                     >
                       {report.columns.map((c, cIdx) => {
                         const val = row[c];
@@ -769,17 +790,17 @@ export function BooksOfAccountsPanel() {
                           const st = String(val ?? "");
                           return (
                             <td key={c} className="whitespace-nowrap px-3.5 py-2.5">
-                              <StatusPill
+                              <InlineStatus
                                 tone={
                                   st === "Paid"
-                                    ? "green"
+                                    ? "nominal"
                                     : st === "Refunded" || st === "Voided"
-                                      ? "red"
-                                      : "amber"
+                                      ? "danger"
+                                      : "warning"
                                 }
                               >
                                 {st}
-                              </StatusPill>
+                              </InlineStatus>
                             </td>
                           );
                         }
@@ -804,7 +825,7 @@ export function BooksOfAccountsPanel() {
               )}
             </tbody>
             {isSalesJournal && report.rows.length > 0 && Object.keys(report.totals).length > 0 && (
-              <tfoot className="border-t-2 border-border bg-muted/40 font-bold text-foreground">
+              <tfoot className="border-t border-border bg-muted/40 font-semibold text-foreground">
                 <tr>
                   {report.columns.map((c, idx) => {
                     if (c in report.totals) {
@@ -839,7 +860,7 @@ export function BooksOfAccountsPanel() {
           onPageChange={pagination.setPage}
           onPageSizeChange={pagination.setPageSize}
         />
-      </GroupCard>
+      </LedgerSurface>
 
       {/* Receipt Snapshot Modal */}
       {selectedSnapshot && (
@@ -849,13 +870,13 @@ export function BooksOfAccountsPanel() {
           aria-label={`Receipt snapshot ${selectedSnapshot.invoiceNo}`}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
         >
-          <GroupCard className="w-full max-w-2xl max-h-[90vh] overflow-y-auto p-5 space-y-4 shadow-xl">
+          <LedgerSurface className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto p-5">
             <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
               <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                   {selectedSnapshot.invoiceTitle} · Original Receipt Snapshot
                 </p>
-                <p className="mt-0.5 font-mono text-lg font-extrabold text-foreground">
+                <p className="mt-0.5 font-mono text-lg font-semibold text-foreground">
                   {selectedSnapshot.invoiceNo}
                 </p>
                 <p className="text-xs text-muted-foreground">
@@ -870,47 +891,42 @@ export function BooksOfAccountsPanel() {
                 type="button"
                 aria-label="Close receipt snapshot"
                 onClick={() => setSelectedSnapshot(null)}
-                className="rounded-full p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="grid size-8 place-items-center rounded-lg border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 <X className="size-4" />
               </button>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-2">
-                <StatusPill tone="navy">
-                  Pack: {getCountryPack(selectedSnapshot.countryCode).countryName}
-                </StatusPill>
-                <StatusPill tone="blue">Status: {selectedSnapshot.status}</StatusPill>
-                <StatusPill tone="slate">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <span>Pack: {getCountryPack(selectedSnapshot.countryCode).countryName}</span>
+                <span>·</span>
+                <InlineStatus
+                  tone={
+                    selectedSnapshot.status === "Paid"
+                      ? "nominal"
+                      : selectedSnapshot.status === "Refunded" ||
+                          selectedSnapshot.status === "Voided"
+                        ? "danger"
+                        : "warning"
+                  }
+                >
+                  {selectedSnapshot.status}
+                </InlineStatus>
+                <span>·</span>
+                <span>
                   {selectedSnapshot.fromSnapshot ? "Frozen Snapshot" : "Derived Fallback"}
-                </StatusPill>
+                </span>
               </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setSnapshotTab("accounting")}
-                  className={cn(
-                    "h-8 rounded-full px-3 text-xs font-semibold transition",
-                    snapshotTab === "accounting"
-                      ? "bg-primary text-primary-foreground"
-                      : "border border-border bg-card text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  Tax lines
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSnapshotTab("receipt")}
-                  className={cn(
-                    "h-8 rounded-full px-3 text-xs font-semibold transition",
-                    snapshotTab === "receipt"
-                      ? "bg-primary text-primary-foreground"
-                      : "border border-border bg-card text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  Receipt view
-                </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <SegmentedBar
+                  value={snapshotTab}
+                  onChange={setSnapshotTab}
+                  options={[
+                    { id: "accounting", label: "Tax lines" },
+                    { id: "receipt", label: "Receipt view" },
+                  ]}
+                />
                 {snapshotReceiptPayload && (
                   <button
                     type="button"
@@ -935,7 +951,7 @@ export function BooksOfAccountsPanel() {
                         setPrintingSnapshot(false);
                       }
                     }}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
                   >
                     <Printer className="size-3.5" />
                     {printingSnapshot ? "Printing..." : "Print"}
@@ -945,21 +961,21 @@ export function BooksOfAccountsPanel() {
             </div>
 
             {snapshotTab === "receipt" && snapshotReceiptPayload ? (
-              <div className="rounded-2xl bg-muted/30 p-4">
+              <div className="border-t border-border pt-4">
                 <ReceiptPaperPreview payload={snapshotReceiptPayload} compact />
               </div>
             ) : (
               <>
-                <div className="overflow-x-auto rounded-2xl border border-border">
+                <div className="overflow-x-auto rounded-lg border border-border">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-muted/45 text-muted-foreground">
+                    <thead className="border-b border-border bg-muted/40 text-muted-foreground">
                       <tr>
-                        <th className="px-3 py-2 font-bold">Item</th>
-                        <th className="px-3 py-2 font-bold">Code</th>
-                        <th className="px-3 py-2 text-right font-bold">Rate</th>
-                        <th className="px-3 py-2 text-right font-bold">Net</th>
-                        <th className="px-3 py-2 text-right font-bold">Tax</th>
-                        <th className="px-3 py-2 text-right font-bold">Total</th>
+                        <th className="px-3 py-2 font-medium">Item</th>
+                        <th className="px-3 py-2 font-medium">Code</th>
+                        <th className="px-3 py-2 text-right font-medium">Rate</th>
+                        <th className="px-3 py-2 text-right font-medium">Net</th>
+                        <th className="px-3 py-2 text-right font-medium">Tax</th>
+                        <th className="px-3 py-2 text-right font-medium">Total</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
@@ -969,17 +985,19 @@ export function BooksOfAccountsPanel() {
                             {line.description} × {line.quantity}
                           </td>
                           <td className="px-3 py-2 font-mono">{line.taxCode}</td>
-                          <td className="px-3 py-2 text-right font-mono">{line.rate}%</td>
-                          <td className="px-3 py-2 text-right font-mono">
+                          <td className="px-3 py-2 text-right font-mono tabular-nums">
+                            {line.rate}%
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums">
                             {formatTaxCurrency(
                               line.taxableBase + line.exemptAmount + line.zeroRatedAmount,
                               selectedSnapshot.currencyCode,
                             )}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono">
+                          <td className="px-3 py-2 text-right font-mono tabular-nums">
                             {formatTaxCurrency(line.taxAmount, selectedSnapshot.currencyCode)}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono font-bold">
+                          <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums">
                             {formatTaxCurrency(line.lineTotal, selectedSnapshot.currencyCode)}
                           </td>
                         </tr>
@@ -988,12 +1006,12 @@ export function BooksOfAccountsPanel() {
                   </table>
                 </div>
 
-                <div className="grid gap-2 rounded-2xl bg-muted/30 p-3.5 text-xs tabular-nums sm:grid-cols-2">
+                <div className="grid gap-2 border-t border-border pt-3 text-xs tabular-nums sm:grid-cols-2">
                   {selectedSnapshot.countryCode === "US" ? (
                     <>
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">Taxable sales</span>
-                        <span className="font-bold">
+                        <span className="font-semibold">
                           {formatTaxCurrency(
                             selectedSnapshot.vatableSales,
                             selectedSnapshot.currencyCode,
@@ -1002,7 +1020,7 @@ export function BooksOfAccountsPanel() {
                       </div>
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">Exempt / resale</span>
-                        <span className="font-bold">
+                        <span className="font-semibold">
                           {formatTaxCurrency(
                             selectedSnapshot.vatExemptSales + selectedSnapshot.zeroRatedSales,
                             selectedSnapshot.currencyCode,
@@ -1011,7 +1029,7 @@ export function BooksOfAccountsPanel() {
                       </div>
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">State tax</span>
-                        <span className="font-bold">
+                        <span className="font-semibold">
                           {formatTaxCurrency(
                             selectedSnapshot.stateTax,
                             selectedSnapshot.currencyCode,
@@ -1020,7 +1038,7 @@ export function BooksOfAccountsPanel() {
                       </div>
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">Local tax</span>
-                        <span className="font-bold">
+                        <span className="font-semibold">
                           {formatTaxCurrency(
                             selectedSnapshot.localTax,
                             selectedSnapshot.currencyCode,
@@ -1032,7 +1050,7 @@ export function BooksOfAccountsPanel() {
                     <>
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">Net / Taxable sales</span>
-                        <span className="font-bold">
+                        <span className="font-semibold">
                           {formatTaxCurrency(
                             selectedSnapshot.vatableSales,
                             selectedSnapshot.currencyCode,
@@ -1041,7 +1059,7 @@ export function BooksOfAccountsPanel() {
                       </div>
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">Exempt / Zero-rated</span>
-                        <span className="font-bold">
+                        <span className="font-semibold">
                           {formatTaxCurrency(
                             selectedSnapshot.vatExemptSales + selectedSnapshot.zeroRatedSales,
                             selectedSnapshot.currencyCode,
@@ -1050,7 +1068,7 @@ export function BooksOfAccountsPanel() {
                       </div>
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">Tax collected</span>
-                        <span className="font-bold">
+                        <span className="font-semibold">
                           {formatTaxCurrency(
                             selectedSnapshot.outputVat + selectedSnapshot.percentageTax3,
                             selectedSnapshot.currencyCode,
@@ -1059,7 +1077,7 @@ export function BooksOfAccountsPanel() {
                       </div>
                     </>
                   )}
-                  <div className="flex justify-between font-extrabold sm:col-span-2 border-t border-border pt-2">
+                  <div className="flex justify-between border-t border-border pt-2 font-semibold sm:col-span-2">
                     <span>Invoice Total</span>
                     <span>
                       {formatTaxCurrency(selectedSnapshot.total, selectedSnapshot.currencyCode)}
@@ -1069,10 +1087,10 @@ export function BooksOfAccountsPanel() {
               </>
             )}
 
-            <p className="text-[11px] font-mono text-muted-foreground">
+            <p className="font-mono text-[11px] text-muted-foreground">
               Support record ID: {selectedSnapshot.internalId}
             </p>
-          </GroupCard>
+          </LedgerSurface>
         </div>
       )}
     </div>
@@ -1177,8 +1195,8 @@ export function ReturnsAndPeriodsPanel() {
     <div className="space-y-4">
       {countryCode === "PH" && summary && (
         <div className="grid gap-4 md:grid-cols-2">
-          <GroupCard className="p-5 space-y-3">
-            <p className="text-sm font-bold text-foreground">
+          <LedgerSurface className="space-y-3 p-5">
+            <p className="text-sm font-semibold text-foreground">
               {summary.taxStatus === "vat_registered"
                 ? "BIR 2550Q — VAT Return Summary Data"
                 : "BIR 2551Q — Percentage Tax Summary Data"}
@@ -1187,25 +1205,27 @@ export function ReturnsAndPeriodsPanel() {
               <div className="space-y-1.5 text-xs tabular-nums">
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">VATable Sales</span>
-                  <span className="font-bold">{formatPhp(summary.vat2550Q.vatableSales)}</span>
+                  <span className="font-semibold">{formatPhp(summary.vat2550Q.vatableSales)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Output VAT</span>
-                  <span className="font-bold">{formatPhp(summary.vat2550Q.outputVat)}</span>
+                  <span className="font-semibold">{formatPhp(summary.vat2550Q.outputVat)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Zero-Rated Sales</span>
-                  <span className="font-bold">{formatPhp(summary.vat2550Q.zeroRatedSales)}</span>
+                  <span className="font-semibold">
+                    {formatPhp(summary.vat2550Q.zeroRatedSales)}
+                  </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">VAT-Exempt Sales</span>
-                  <span className="font-bold">{formatPhp(summary.vat2550Q.exemptSales)}</span>
+                  <span className="font-semibold">{formatPhp(summary.vat2550Q.exemptSales)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Less: Input VAT</span>
-                  <span className="font-bold">{formatPhp(summary.vat2550Q.inputVat)}</span>
+                  <span className="font-semibold">{formatPhp(summary.vat2550Q.inputVat)}</span>
                 </div>
-                <div className="flex justify-between border-t border-border pt-2 text-sm font-extrabold">
+                <div className="flex justify-between border-t border-border pt-2 text-sm font-semibold">
                   <span>Net VAT Payable</span>
                   <span>{formatPhp(summary.vat2550Q.netVatPayable)}</span>
                 </div>
@@ -1216,7 +1236,7 @@ export function ReturnsAndPeriodsPanel() {
                   The 8% flat income tax option is active. Percentage tax (Form 2551Q) is waived in
                   lieu of 8% income tax on gross sales/receipts.
                 </p>
-                <div className="flex justify-between border-t border-border pt-2 text-sm font-extrabold tabular-nums">
+                <div className="flex justify-between border-t border-border pt-2 text-sm font-semibold tabular-nums">
                   <span>Gross Sales Base</span>
                   <span>{formatPhp(summary.percentageTax2551Q.taxableGrossReceipts)}</span>
                 </div>
@@ -1225,42 +1245,42 @@ export function ReturnsAndPeriodsPanel() {
               <div className="space-y-1.5 text-xs tabular-nums">
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Taxable Gross Receipts</span>
-                  <span className="font-bold">
+                  <span className="font-semibold">
                     {formatPhp(summary.percentageTax2551Q.taxableGrossReceipts)}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Percentage Tax Rate</span>
-                  <span className="font-bold">{summary.percentageTax2551Q.ratePercent}%</span>
+                  <span className="font-semibold">{summary.percentageTax2551Q.ratePercent}%</span>
                 </div>
-                <div className="flex justify-between border-t border-border pt-2 text-sm font-extrabold">
+                <div className="flex justify-between border-t border-border pt-2 text-sm font-semibold">
                   <span>Estimated Percentage Tax Due</span>
                   <span>{formatPhp(summary.percentageTax2551Q.taxDue)}</span>
                 </div>
               </div>
             )}
-          </GroupCard>
+          </LedgerSurface>
 
-          <GroupCard className="p-5 space-y-3">
-            <p className="text-sm font-bold text-foreground">
+          <LedgerSurface className="space-y-3 p-5">
+            <p className="text-sm font-semibold text-foreground">
               Expanded Withholding Tax (0619E / 1601EQ / Form 2307)
             </p>
             <div className="space-y-1.5 text-xs tabular-nums">
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Total Income Payments Subject to EWT</span>
-                <span className="font-bold">
+                <span className="font-semibold">
                   {formatPhp(summary.ewtRemittance.totalIncomePayments)}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Total Tax Withheld</span>
-                <span className="font-bold">
+                <span className="font-semibold">
                   {formatPhp(summary.ewtRemittance.totalTaxWithheld)}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Form 2307 Payee Certificates</span>
-                <span className="font-bold">
+                <span className="font-semibold">
                   {summary.ewtRemittance.form2307Certificates.length} payees
                 </span>
               </div>
@@ -1276,43 +1296,46 @@ export function ReturnsAndPeriodsPanel() {
                   );
                   toast.success("Return & Form 2307 dataset exported.");
                 }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold hover:bg-muted"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-3.5 text-xs font-medium text-foreground hover:bg-muted"
               >
-                <Download className="size-3.5" /> Export return &amp; 2307 JSON
+                <Download className="size-3.5 text-muted-foreground" /> Export return &amp; 2307
+                JSON
               </button>
             </ActionBar>
-          </GroupCard>
+          </LedgerSurface>
         </div>
       )}
 
       {countryCode === "SG" && (
-        <GroupCard className="p-5 space-y-3">
+        <LedgerSurface className="space-y-3 p-5">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-sm font-bold text-foreground">IRAS GST F5 Return Data</p>
-            <StatusPill tone="navy">UEN: {activeProfile.sg?.uen || "Not set"}</StatusPill>
+            <p className="text-sm font-semibold text-foreground">IRAS GST F5 Return Data</p>
+            <span className="font-mono text-xs text-muted-foreground">
+              UEN: {activeProfile.sg?.uen || "Not set"}
+            </span>
           </div>
           <div className="space-y-1.5 text-xs tabular-nums">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Box 1: Standard-rated supplies (SR)</span>
-              <span className="font-bold">{formatTaxCurrency(sgStd, currencyCode)}</span>
+              <span className="font-semibold">{formatTaxCurrency(sgStd, currencyCode)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Box 2: Zero-rated supplies (ZR)</span>
-              <span className="font-bold">{formatTaxCurrency(sgZero, currencyCode)}</span>
+              <span className="font-semibold">{formatTaxCurrency(sgZero, currencyCode)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Box 3: Exempt supplies (ES)</span>
-              <span className="font-bold">{formatTaxCurrency(sgEx, currencyCode)}</span>
+              <span className="font-semibold">{formatTaxCurrency(sgEx, currencyCode)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Box 6: Output tax due</span>
-              <span className="font-bold">{formatTaxCurrency(sgOut, currencyCode)}</span>
+              <span className="font-semibold">{formatTaxCurrency(sgOut, currencyCode)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Box 7: Input tax &amp; refunds claimed</span>
-              <span className="font-bold">{formatTaxCurrency(sgIn, currencyCode)}</span>
+              <span className="font-semibold">{formatTaxCurrency(sgIn, currencyCode)}</span>
             </div>
-            <div className="flex justify-between border-t border-border pt-2 text-sm font-extrabold">
+            <div className="flex justify-between border-t border-border pt-2 text-sm font-semibold">
               <span>Box 8: Net GST payable / (claimable)</span>
               <span>{formatTaxCurrency(round2(sgOut - sgIn), currencyCode)}</span>
             </div>
@@ -1342,56 +1365,58 @@ export function ReturnsAndPeriodsPanel() {
                 );
                 toast.success("GST F5 return summary exported.");
               }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold hover:bg-muted"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-3.5 text-xs font-medium text-foreground hover:bg-muted"
             >
-              <Download className="size-3.5" /> Export F5 JSON
+              <Download className="size-3.5 text-muted-foreground" /> Export F5 JSON
             </button>
           </ActionBar>
-        </GroupCard>
+        </LedgerSurface>
       )}
 
       {countryCode === "US" && (
-        <GroupCard className="p-5 space-y-3">
+        <LedgerSurface className="space-y-3 p-5">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-sm font-bold text-foreground">
+            <p className="text-sm font-semibold text-foreground">
               Sales Tax Collected by State &amp; Local Area
             </p>
-            <StatusPill tone="navy">EIN: {activeProfile.us?.ein || "Not set"}</StatusPill>
+            <span className="font-mono text-xs text-muted-foreground">
+              EIN: {activeProfile.us?.ein || "Not set"}
+            </span>
           </div>
           {usByState.length === 0 ? (
             <p className="text-xs text-muted-foreground">
               No sales recorded between {periodStart} and {periodEnd}.
             </p>
           ) : (
-            <div className="overflow-x-auto rounded-2xl border border-border">
+            <div className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-left text-xs">
-                <thead className="bg-muted/45 text-muted-foreground">
+                <thead className="border-b border-border bg-muted/40 text-muted-foreground">
                   <tr>
-                    <th className="px-3 py-2 font-bold">State</th>
-                    <th className="px-3 py-2 text-right font-bold">Taxable sales</th>
-                    <th className="px-3 py-2 text-right font-bold">Exempt / resale</th>
-                    <th className="px-3 py-2 text-right font-bold">State tax</th>
-                    <th className="px-3 py-2 text-right font-bold">Local tax</th>
-                    <th className="px-3 py-2 text-right font-bold">Total tax</th>
+                    <th className="px-3 py-2 font-medium">State</th>
+                    <th className="px-3 py-2 text-right font-medium">Taxable sales</th>
+                    <th className="px-3 py-2 text-right font-medium">Exempt / resale</th>
+                    <th className="px-3 py-2 text-right font-medium">State tax</th>
+                    <th className="px-3 py-2 text-right font-medium">Local tax</th>
+                    <th className="px-3 py-2 text-right font-medium">Total tax</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border tabular-nums">
                   {usByState.map((row) => (
                     <tr key={row.state}>
-                      <td className="px-3 py-2 font-mono font-bold">{row.state}</td>
-                      <td className="px-3 py-2 text-right">
+                      <td className="px-3 py-2 font-mono font-semibold">{row.state}</td>
+                      <td className="px-3 py-2 text-right font-mono">
                         {formatTaxCurrency(row.taxable, currencyCode)}
                       </td>
-                      <td className="px-3 py-2 text-right">
+                      <td className="px-3 py-2 text-right font-mono">
                         {formatTaxCurrency(row.exempt, currencyCode)}
                       </td>
-                      <td className="px-3 py-2 text-right">
+                      <td className="px-3 py-2 text-right font-mono">
                         {formatTaxCurrency(row.stateTax, currencyCode)}
                       </td>
-                      <td className="px-3 py-2 text-right">
+                      <td className="px-3 py-2 text-right font-mono">
                         {formatTaxCurrency(row.localTax, currencyCode)}
                       </td>
-                      <td className="px-3 py-2 text-right font-bold">
+                      <td className="px-3 py-2 text-right font-mono font-semibold">
                         {formatTaxCurrency(round2(row.stateTax + row.localTax), currencyCode)}
                       </td>
                     </tr>
@@ -1400,46 +1425,48 @@ export function ReturnsAndPeriodsPanel() {
               </table>
             </div>
           )}
-        </GroupCard>
+        </LedgerSurface>
       )}
 
       {countryCode !== "PH" && countryCode !== "SG" && countryCode !== "US" && (
-        <GroupCard className="p-5 space-y-3">
+        <LedgerSurface className="space-y-3 p-5">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-sm font-bold text-foreground">
+            <p className="text-sm font-semibold text-foreground">
               VAT/GST Return Data ({activeProfile.other?.jurisdictionName || "Generic Jurisdiction"}
               )
             </p>
-            <StatusPill tone="navy">
+            <span className="font-mono text-xs text-muted-foreground">
               VAT/GST no.: {activeProfile.other?.vatGstNumber || "Not set"}
-            </StatusPill>
+            </span>
           </div>
           <div className="space-y-1.5 text-xs tabular-nums">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Net Sales</span>
-              <span className="font-bold">{formatTaxCurrency(xxNet, currencyCode)}</span>
+              <span className="font-semibold">{formatTaxCurrency(xxNet, currencyCode)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Output VAT/GST Collected</span>
-              <span className="font-bold">{formatTaxCurrency(xxOut, currencyCode)}</span>
+              <span className="font-semibold">{formatTaxCurrency(xxOut, currencyCode)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Input VAT/GST Credits</span>
-              <span className="font-bold">{formatTaxCurrency(xxIn, currencyCode)}</span>
+              <span className="font-semibold">{formatTaxCurrency(xxIn, currencyCode)}</span>
             </div>
-            <div className="flex justify-between border-t border-border pt-2 text-sm font-extrabold">
+            <div className="flex justify-between border-t border-border pt-2 text-sm font-semibold">
               <span>Net Tax Payable</span>
               <span>{formatTaxCurrency(round2(xxOut - xxIn), currencyCode)}</span>
             </div>
           </div>
-        </GroupCard>
+        </LedgerSurface>
       )}
 
       {/* Period Close & Lock */}
-      <GroupCard className="p-5 space-y-3">
+      <LedgerSurface className="space-y-3 p-5">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <p className="text-sm font-bold text-foreground">Accounting Period Close &amp; Lock</p>
+            <p className="text-sm font-semibold text-foreground">
+              Accounting Period Close &amp; Lock
+            </p>
             <p className="text-xs text-muted-foreground">
               Closed periods prevent retroactive tax setting changes and backdated postings.
             </p>
@@ -1452,38 +1479,43 @@ export function ReturnsAndPeriodsPanel() {
               type="date"
               value={periodStart}
               onChange={(e) => setPeriodStart(e.target.value)}
-              className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs"
+              className="h-9 rounded-lg border border-border bg-input-bg px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             />
             <input
               type="date"
               value={periodEnd}
               onChange={(e) => setPeriodEnd(e.target.value)}
-              className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs"
+              className="h-9 rounded-lg border border-border bg-input-bg px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             />
             <input
               value={periodNote}
               onChange={(e) => setPeriodNote(e.target.value)}
               placeholder="Close notes"
-              className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs"
+              className="h-9 rounded-lg border border-border bg-input-bg px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             />
-            <PrimaryButton inline disabled={busy} onClick={() => void handleClosePeriod()}>
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleClosePeriod()}
+              className="h-9 rounded-lg px-3.5 text-xs font-semibold"
+            >
               Close &amp; lock period
-            </PrimaryButton>
+            </Button>
           </div>
         )}
         {query.data.periods.length > 0 && (
-          <div className="divide-y divide-border rounded-2xl border border-border">
+          <div className="divide-y divide-border rounded-lg border border-border">
             {query.data.periods.map((p) => (
-              <ListRow
+              <LedgerRow
                 key={p.id}
                 title={`${p.periodStart} to ${p.periodEnd}`}
                 subtitle={`${p.notes || "Closed"} · ${p.manilaClosedAt || ""}`}
-                trailing={<StatusPill tone="navy">{p.status.toUpperCase()}</StatusPill>}
+                trailing={<InlineStatus tone="muted">{p.status.toUpperCase()}</InlineStatus>}
               />
             ))}
           </div>
         )}
-      </GroupCard>
+      </LedgerSurface>
     </div>
   );
 }
@@ -1532,10 +1564,10 @@ export function ReliefSlspPanel() {
   );
 
   return (
-    <GroupCard className="p-5 space-y-4">
+    <LedgerSurface className="space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-sm font-bold text-foreground">
+          <p className="text-sm font-semibold text-foreground">
             BIR RELIEF — Summary List of Sales (SLS) &amp; Purchases (SLP)
           </p>
           <p className="text-xs text-muted-foreground">
@@ -1547,48 +1579,54 @@ export function ReliefSlspPanel() {
           type="date"
           value={periodEnd}
           onChange={(e) => setPeriodEnd(e.target.value)}
-          className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs"
+          className="h-9 rounded-lg border border-border bg-input-bg px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         />
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="rounded-2xl border border-border bg-muted/25 p-4 space-y-2">
-          <p className="text-xs font-bold text-foreground">Summary List of Sales (SLS .DAT)</p>
-          <p className="text-xs text-muted-foreground">
-            Included buyers with valid TIN: <strong>{sls.buyers}</strong> · Skipped (missing TIN):{" "}
-            <strong>{sls.skipped}</strong>
+      <div className="grid divide-y divide-border border-t border-border pt-4 sm:grid-cols-2 sm:gap-6 sm:divide-x sm:divide-y-0">
+        <div className="space-y-2 pb-4 sm:pb-0 sm:pr-4">
+          <p className="text-xs font-semibold text-foreground">Summary List of Sales (SLS .DAT)</p>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            Included buyers with valid TIN:{" "}
+            <strong className="text-foreground">{sls.buyers}</strong> · Skipped (missing TIN):{" "}
+            <strong className="text-foreground">{sls.skipped}</strong>
           </p>
-          <button
+          <Button
             type="button"
+            size="sm"
             onClick={() => {
               downloadFile(`SLS-${periodEnd}.DAT`, sls.content, "text/plain;charset=utf-8");
               toast.success("Downloaded SLS .DAT file.");
             }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-primary-foreground"
+            className="h-9 rounded-lg px-3.5 text-xs font-semibold"
           >
-            <FileSpreadsheet className="size-3.5" /> Download SLS .DAT
-          </button>
+            <FileSpreadsheet className="mr-1.5 size-3.5" /> Download SLS .DAT
+          </Button>
         </div>
 
-        <div className="rounded-2xl border border-border bg-muted/25 p-4 space-y-2">
-          <p className="text-xs font-bold text-foreground">Summary List of Purchases (SLP .DAT)</p>
-          <p className="text-xs text-muted-foreground">
-            Included suppliers with valid TIN: <strong>{slp.suppliers}</strong> · Skipped (missing
-            TIN): <strong>{slp.skipped}</strong>
+        <div className="space-y-2 pt-4 sm:pl-6 sm:pt-0">
+          <p className="text-xs font-semibold text-foreground">
+            Summary List of Purchases (SLP .DAT)
           </p>
-          <button
+          <p className="text-xs text-muted-foreground tabular-nums">
+            Included suppliers with valid TIN:{" "}
+            <strong className="text-foreground">{slp.suppliers}</strong> · Skipped (missing TIN):{" "}
+            <strong className="text-foreground">{slp.skipped}</strong>
+          </p>
+          <Button
             type="button"
+            size="sm"
             onClick={() => {
               downloadFile(`SLP-${periodEnd}.DAT`, slp.content, "text/plain;charset=utf-8");
               toast.success("Downloaded SLP .DAT file.");
             }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-primary-foreground"
+            className="h-9 rounded-lg px-3.5 text-xs font-semibold"
           >
-            <FileSpreadsheet className="size-3.5" /> Download SLP .DAT
-          </button>
+            <FileSpreadsheet className="mr-1.5 size-3.5" /> Download SLP .DAT
+          </Button>
         </div>
       </div>
-    </GroupCard>
+    </LedgerSurface>
   );
 }
 
@@ -1620,33 +1658,33 @@ export function EisQueuePanel() {
 
   return (
     <div className="space-y-4">
-      <GroupCard className="p-5 space-y-3">
+      <LedgerSurface className="space-y-3 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Send className="size-4 text-primary" />
-            <p className="text-sm font-bold text-foreground">{panelTitle}</p>
+            <Send className="size-4 text-muted-foreground" />
+            <p className="text-sm font-semibold text-foreground">{panelTitle}</p>
           </div>
           {isPh ? (
-            <StatusPill tone={gate.ready ? "green" : "amber"}>
+            <InlineStatus tone={gate.ready ? "nominal" : "warning"}>
               {gate.ready ? "PTI Active · Queue Ready" : "Gated (Requires PTI & Flag)"}
-            </StatusPill>
+            </InlineStatus>
           ) : isSg ? (
-            <StatusPill tone={sgReady ? "green" : "amber"}>
+            <InlineStatus tone={sgReady ? "nominal" : "warning"}>
               {sgReady
                 ? `Peppol: ${activeProfile.sg?.invoiceNow.status.toUpperCase()}`
                 : "Peppol ID Required"}
-            </StatusPill>
+            </InlineStatus>
           ) : (
-            <StatusPill tone={xxReady ? "green" : "slate"}>
+            <InlineStatus tone={xxReady ? "nominal" : "muted"}>
               {xxReady ? `ID: ${activeProfile.other?.optionalEInvoiceId}` : "Optional Queue"}
-            </StatusPill>
+            </InlineStatus>
           )}
         </div>
 
         {isPh ? (
           <>
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs space-y-1">
-              <p className="font-bold text-foreground">
+            <div className="space-y-1 border-l-2 border-amber-600/70 pl-3 text-xs">
+              <p className="font-semibold text-foreground">
                 RMC 98-2026 Compliance Notice (Target Deadline: 31 December 2026)
               </p>
               <p className="text-muted-foreground">
@@ -1658,7 +1696,7 @@ export function EisQueuePanel() {
                 electronic sales reporting are separate BIR obligations.
               </p>
               {query.data.hostedEisFlag.hosted_eis_provider_mode && (
-                <p className="text-amber-700 dark:text-amber-300 font-semibold">
+                <p className="font-semibold text-amber-700 dark:text-amber-400">
                   Hosted EIS Provider Mode (RMC 110-2026):{" "}
                   {query.data.hostedEisFlag.accreditation_status}
                 </p>
@@ -1667,7 +1705,7 @@ export function EisQueuePanel() {
 
             {!gate.ready && gate.reason && (
               <p className="text-xs text-muted-foreground">
-                <AlertTriangle className="mr-1 inline size-3.5 text-amber-600" />
+                <AlertTriangle className="mr-1 inline size-3.5 text-amber-600 dark:text-amber-400" />
                 {gate.reason} Configure PTI and feature flags in <strong>Settings &gt; Tax</strong>.
               </p>
             )}
@@ -1675,19 +1713,30 @@ export function EisQueuePanel() {
         ) : isSg ? (
           <p className="text-xs text-muted-foreground">
             Provider:{" "}
-            <strong>{activeProfile.sg?.invoiceNow.providerName || "Not configured"}</strong> ·
-            Peppol ID: <strong>{activeProfile.sg?.invoiceNow.peppolId || "Not set"}</strong> ·
-            Status: <strong>{activeProfile.sg?.invoiceNow.status || "not_registered"}</strong>
+            <strong className="text-foreground">
+              {activeProfile.sg?.invoiceNow.providerName || "Not configured"}
+            </strong>{" "}
+            · Peppol ID:{" "}
+            <strong className="text-foreground">
+              {activeProfile.sg?.invoiceNow.peppolId || "Not set"}
+            </strong>{" "}
+            · Status:{" "}
+            <strong className="text-foreground">
+              {activeProfile.sg?.invoiceNow.status || "not_registered"}
+            </strong>
           </p>
         ) : (
           <p className="text-xs text-muted-foreground">
-            E-invoice ID: <strong>{activeProfile.other?.optionalEInvoiceId || "Not set"}</strong> ·
-            Configure Access Point details in <strong>Settings &gt; Tax</strong>.
+            E-invoice ID:{" "}
+            <strong className="text-foreground">
+              {activeProfile.other?.optionalEInvoiceId || "Not set"}
+            </strong>{" "}
+            · Configure Access Point details in <strong>Settings &gt; Tax</strong>.
           </p>
         )}
-      </GroupCard>
+      </LedgerSurface>
 
-      <GroupCard>
+      <LedgerSurface divided>
         {query.data.eisTransmissions.length === 0 ? (
           <div className="p-6 text-center text-xs text-muted-foreground">
             No e-invoice transmissions queued yet. Completed sales appear here when e-invoicing is
@@ -1695,27 +1744,27 @@ export function EisQueuePanel() {
           </div>
         ) : (
           query.data.eisTransmissions.map((tx) => (
-            <ListRow
+            <LedgerRow
               key={tx.id}
               title={`${tx.documentNumber} · ${tx.adapterKey}`}
               subtitle={`Attempts: ${tx.attemptCount}${tx.lastError ? ` · ${tx.lastError}` : ""}`}
               trailing={
                 <div className="flex items-center gap-2">
-                  <StatusPill
+                  <InlineStatus
                     tone={
                       tx.status === "accepted"
-                        ? "green"
+                        ? "nominal"
                         : tx.status === "failed" || tx.status === "rejected"
-                          ? "red"
-                          : "amber"
+                          ? "danger"
+                          : "warning"
                     }
                   >
                     {tx.status}
-                  </StatusPill>
+                  </InlineStatus>
                   <button
                     type="button"
                     onClick={() => setSelectedPayload(JSON.stringify(tx.payloadJson, null, 2))}
-                    className="rounded-full border border-border px-2.5 py-1 text-[11px] font-semibold"
+                    className="rounded-md border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted"
                   >
                     JSON
                   </button>
@@ -1735,7 +1784,7 @@ export function EisQueuePanel() {
                         setBusyId(null);
                       }
                     }}
-                    className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-1 text-[11px] font-semibold text-primary"
+                    className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-muted"
                   >
                     <RefreshCw className="size-3" /> Retry
                   </button>
@@ -1744,24 +1793,24 @@ export function EisQueuePanel() {
             />
           ))
         )}
-      </GroupCard>
+      </LedgerSurface>
 
       {selectedPayload && (
-        <GroupCard className="p-4 space-y-2">
+        <LedgerSurface className="space-y-2 p-4">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-bold">E-Invoice JSON Payload Inspector</p>
+            <p className="text-xs font-semibold">E-Invoice JSON Payload Inspector</p>
             <button
               type="button"
               onClick={() => setSelectedPayload(null)}
-              className="text-xs font-semibold text-primary"
+              className="text-xs font-semibold text-primary hover:underline"
             >
               Close
             </button>
           </div>
-          <pre className="max-h-80 overflow-auto rounded-xl bg-muted/50 p-3 font-mono text-[11px] text-foreground">
+          <pre className="max-h-80 overflow-auto rounded-lg border border-border bg-muted/40 p-3 font-mono text-[11px] text-foreground">
             {selectedPayload}
           </pre>
-        </GroupCard>
+        </LedgerSurface>
       )}
     </div>
   );
@@ -1802,21 +1851,24 @@ export function CasControlsAndDocsPanel() {
 
   return (
     <div className="space-y-4">
-      <GroupCard className="p-5 space-y-3">
+      <LedgerSurface className="space-y-3 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="size-4 text-emerald-600" />
-            <p className="text-sm font-bold text-foreground">{packTitle}</p>
+            <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
+            <p className="text-sm font-semibold text-foreground">{packTitle}</p>
           </div>
-          <StatusPill tone="green">{getCountryPack(activeProfile.countryCode).timezone}</StatusPill>
+          <InlineStatus tone="nominal">
+            {getCountryPack(activeProfile.countryCode).timezone}
+          </InlineStatus>
         </div>
         <p className="text-xs text-muted-foreground">
           Posted records and snapshots are immutable (no hard deletes). Corrections require formal
           void/reversal entries preserving original sequential invoice numbers.
         </p>
         <div className="flex flex-wrap gap-2">
-          <button
+          <Button
             type="button"
+            size="sm"
             onClick={() => {
               const bundle = {
                 exportedAt: new Date().toISOString(),
@@ -1837,11 +1889,11 @@ export function CasControlsAndDocsPanel() {
               );
               toast.success("Records JSON backup downloaded.");
             }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-primary-foreground"
+            className="h-9 rounded-lg px-3.5 text-xs font-semibold"
           >
-            <Archive className="size-3.5" />{" "}
+            <Archive className="mr-1.5 size-3.5" />
             {isPh ? "Download Full CAS Backup (.json)" : "Download Records Backup (.json)"}
-          </button>
+          </Button>
           <button
             type="button"
             onClick={() => {
@@ -1858,19 +1910,19 @@ export function CasControlsAndDocsPanel() {
               );
               toast.success("Documentation pack downloaded.");
             }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold hover:bg-muted"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-3.5 text-xs font-medium text-foreground hover:bg-muted"
           >
-            <BookOpen className="size-3.5" />{" "}
+            <BookOpen className="size-3.5 text-muted-foreground" />
             {isPh ? "Download CAS Docs Pack (.md)" : "Download Records Docs (.md)"}
           </button>
         </div>
-      </GroupCard>
+      </LedgerSurface>
 
       {/* Void Log */}
-      <GroupCard>
-        <div className="flex items-center gap-2 border-b border-border px-4 py-3">
-          <ShieldAlert className="size-4 text-amber-600" />
-          <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+      <LedgerSurface divided>
+        <div className="flex items-center gap-2 px-4 py-3">
+          <ShieldAlert className="size-4 text-amber-600 dark:text-amber-400" />
+          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
             Sequential Numbering Void Log ({query.data.voidLogs.length})
           </p>
         </div>
@@ -1880,44 +1932,32 @@ export function CasControlsAndDocsPanel() {
           </div>
         ) : (
           query.data.voidLogs.map((v) => (
-            <ListRow
+            <LedgerRow
               key={v.id}
               title={`${v.documentType.toUpperCase()} #${v.documentNumber}`}
               subtitle={`Reason: ${v.voidReason} · Voided ${v.manilaVoidedAt}`}
-              trailing={<StatusPill tone="red">VOIDED</StatusPill>}
+              trailing={<InlineStatus tone="danger">VOIDED</InlineStatus>}
             />
           ))
         )}
-      </GroupCard>
+      </LedgerSurface>
 
       {/* Interactive Documentation Viewer */}
-      <GroupCard className="p-5 space-y-3">
-        <div className="flex flex-wrap gap-2">
-          {[
+      <LedgerSurface className="space-y-3 p-5">
+        <SegmentedBar
+          value={docSection}
+          onChange={setDocSection}
+          options={[
             { id: "manual", label: "User Manual" },
             { id: "dictionary", label: "Data Dictionary" },
             { id: "reports", label: "Books & Reports List" },
             { id: "controls", label: "System Controls & Release Log" },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setDocSection(tab.id as typeof docSection)}
-              className={cn(
-                "h-9 rounded-full px-3.5 text-xs font-bold transition",
-                docSection === tab.id
-                  ? "bg-pill-active text-pill-active-foreground"
-                  : "bg-muted text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-        <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-2xl border border-border bg-muted/35 p-4 font-mono text-xs text-foreground">
+          ]}
+        />
+        <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-muted/35 p-4 font-mono text-xs text-foreground">
           {activeMarkdown}
         </pre>
-      </GroupCard>
+      </LedgerSurface>
     </div>
   );
 }
@@ -1939,49 +1979,51 @@ export function IafExportPanel() {
   });
 
   return (
-    <GroupCard className="p-5 space-y-4">
+    <LedgerSurface className="space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-sm font-bold text-foreground">IRAS Audit File (IAF) Export</p>
+          <p className="text-sm font-semibold text-foreground">IRAS Audit File (IAF) Export</p>
           <p className="text-xs text-muted-foreground">
             Exports Singapore GST supply transactions (`SR`, `ZR`, `ES`) in pipe-delimited IRAS
             Audit File layout.
           </p>
         </div>
-        <StatusPill tone="navy">UEN: {activeProfile.sg?.uen || "Not set"}</StatusPill>
+        <span className="font-mono text-xs text-muted-foreground">
+          UEN: {activeProfile.sg?.uen || "Not set"}
+        </span>
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
         <div>
-          <label className="block text-[11px] font-semibold text-muted-foreground">From</label>
+          <label className="block text-[11px] font-medium text-muted-foreground">From</label>
           <input
             type="date"
             value={periodStart}
             onChange={(e) => setPeriodStart(e.target.value)}
-            className="mt-1 h-10 rounded-xl border border-border bg-input-bg px-3 text-xs"
+            className="mt-1 h-9 rounded-lg border border-border bg-input-bg px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           />
         </div>
         <div>
-          <label className="block text-[11px] font-semibold text-muted-foreground">To</label>
+          <label className="block text-[11px] font-medium text-muted-foreground">To</label>
           <input
             type="date"
             value={periodEnd}
             onChange={(e) => setPeriodEnd(e.target.value)}
-            className="mt-1 h-10 rounded-xl border border-border bg-input-bg px-3 text-xs"
+            className="mt-1 h-9 rounded-lg border border-border bg-input-bg px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           />
         </div>
-        <button
+        <Button
           type="button"
           onClick={() => {
             downloadFile(iaf.filename, iaf.content, "text/plain;charset=utf-8");
             toast.success(`Downloaded ${iaf.filename} (${iaf.rowCount} rows).`);
           }}
-          className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-bold text-primary-foreground"
+          className="h-9 rounded-lg px-4 text-xs font-semibold"
         >
-          <Download className="size-3.5" /> Download IAF ({iaf.rowCount} supplies)
-        </button>
+          <Download className="mr-1.5 size-3.5" /> Download IAF ({iaf.rowCount} supplies)
+        </Button>
       </div>
-    </GroupCard>
+    </LedgerSurface>
   );
 }
 
@@ -2000,24 +2042,24 @@ export function ExemptionCertificatesPanel() {
 
   return (
     <div className="space-y-4">
-      <GroupCard className="flex flex-wrap items-center justify-between gap-3 p-4">
+      <LedgerSurface className="flex flex-wrap items-center justify-between gap-3 p-4">
         <div className="flex items-start gap-2.5">
-          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
+          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <p className="text-xs text-muted-foreground">
             Customer resale and tax-exemption certificates are managed in Tax settings under{" "}
-            <strong>Overrides &amp; exemptions</strong>.
+            <strong className="text-foreground">Overrides &amp; exemptions</strong>.
           </p>
         </div>
         <button
           type="button"
           onClick={() => navigate({ to: "/settings", search: { tab: "tax" } })}
-          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold hover:bg-muted"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted"
         >
-          Manage in Tax settings <ExternalLink className="size-3.5" />
+          Manage in Tax settings <ExternalLink className="size-3.5 text-muted-foreground" />
         </button>
-      </GroupCard>
+      </LedgerSurface>
 
-      <GroupCard>
+      <LedgerSurface divided>
         {certOverrides.length === 0 ? (
           <div className="p-6 text-center text-xs text-muted-foreground">
             No customer exemption or resale certificates on file yet.
@@ -2026,16 +2068,16 @@ export function ExemptionCertificatesPanel() {
           certOverrides.map((ov) => {
             const cust = state.customers.find((c) => c.id === ov.targetId);
             return (
-              <ListRow
+              <LedgerRow
                 key={ov.id}
                 title={cust?.name ?? ov.targetLabel ?? ov.targetId}
                 subtitle={`Cert #: ${ov.exemptionCertificateNumber || "Not set"} · Reason: ${ov.reason}${ov.exemptionCertificateExpiry ? ` · Expires ${ov.exemptionCertificateExpiry}` : ""}`}
-                trailing={<StatusPill tone="green">Active</StatusPill>}
+                trailing={<InlineStatus tone="nominal">Active</InlineStatus>}
               />
             );
           })
         )}
-      </GroupCard>
+      </LedgerSurface>
     </div>
   );
 }
@@ -2067,39 +2109,41 @@ export function Vendors1099Panel() {
 
   return (
     <div className="space-y-4">
-      <GroupCard className="flex flex-wrap items-center justify-between gap-3 p-4">
+      <LedgerSurface className="flex flex-wrap items-center justify-between gap-3 p-4">
         <div className="flex items-center gap-2">
-          <Users className="size-4 text-primary" />
+          <Users className="size-4 text-muted-foreground" />
           <p className="text-xs text-muted-foreground">
             1099 vendor tracking in Tax settings:{" "}
-            <strong>{activeProfile.us?.track1099Vendors ? "Enabled" : "Disabled"}</strong>
+            <strong className="text-foreground">
+              {activeProfile.us?.track1099Vendors ? "Enabled" : "Disabled"}
+            </strong>
           </p>
         </div>
-        <StatusPill tone={activeProfile.us?.track1099Vendors ? "green" : "slate"}>
+        <InlineStatus tone={activeProfile.us?.track1099Vendors ? "nominal" : "muted"}>
           {activeProfile.us?.track1099Vendors ? "W-9 tracking active" : "Tracking optional"}
-        </StatusPill>
-      </GroupCard>
+        </InlineStatus>
+      </LedgerSurface>
 
-      <GroupCard>
+      <LedgerSurface divided>
         {vendors.length === 0 ? (
           <div className="p-6 text-center text-xs text-muted-foreground">
             No supplier payments recorded yet.
           </div>
         ) : (
           vendors.map((v) => (
-            <ListRow
+            <LedgerRow
               key={v.name}
               title={v.name}
               subtitle={v.w9OnFile ? "W-9 / Tax ID on file" : "W-9 / Tax ID not recorded"}
               trailing={
-                <span className="font-mono text-xs font-bold tabular-nums">
+                <span className="font-mono text-xs font-semibold tabular-nums">
                   {formatTaxCurrency(v.total, activePack.currencyCode)}
                 </span>
               }
             />
           ))
         )}
-      </GroupCard>
+      </LedgerSurface>
     </div>
   );
 }

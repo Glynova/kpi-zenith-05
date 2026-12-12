@@ -12,14 +12,13 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { InlineStatus, KpiStrip, LedgerSurface, SegmentedBar } from "@/components/financial-ui";
 import {
   ActionBar,
   BackHeader,
-  GroupCard,
   PageStage,
   PrimaryButton,
   ShopLoadingState,
-  StatusPill,
 } from "@/components/shop-ui";
 import { TablePagination } from "@/components/table-pagination";
 import { Button } from "@/components/ui/button";
@@ -519,96 +518,66 @@ function DailyClosePage() {
       </div>
 
       {/* Accumulating Grand Total Strip */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <GroupCard className="p-4">
-          <p className="text-xs font-medium text-muted-foreground">Accumulating Grand Total</p>
-          <p className="mt-1 font-display text-2xl font-bold tracking-tight tabular-nums text-foreground">
-            {formatPhp(grandTotalSummary.currentGrandTotal)}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-            Non-resettable · Reset counter {grandTotalSummary.resetCounter}
-          </p>
-        </GroupCard>
-
-        <GroupCard className="p-4">
-          <p className="text-xs font-medium text-muted-foreground">
-            Opening Grand Total ({todayStr})
-          </p>
-          <p className="mt-1 font-display text-2xl font-bold tracking-tight tabular-nums text-foreground">
-            {formatPhp(grandTotalSummary.dayOpeningGrandTotal)}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-            Carried forward · {activeRegisterLabel}
-          </p>
-        </GroupCard>
-
-        <GroupCard className="p-4">
-          <p className="text-xs font-medium text-muted-foreground">Today&apos;s Gross Movement</p>
-          <p className="mt-1 font-display text-2xl font-bold tracking-tight tabular-nums text-foreground">
-            {formatPhp(grandTotalSummary.dayMovement)}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-            {todaysSalesList.filter((s) => s.status !== "Refunded").length} completed sales ·{" "}
-            {todaysSalesList.filter((s) => s.status === "Refunded").length} refunds
-          </p>
-        </GroupCard>
-
-        <GroupCard className="p-4">
-          <p className="text-xs font-medium text-muted-foreground">Z-Reading Status</p>
-          <div className="mt-1 flex items-center gap-2">
-            <p className="font-display text-2xl font-bold tracking-tight tabular-nums text-foreground">
-              {todayLockedZ
-                ? `Z-${String(todayLockedZ.zNumber).padStart(4, "0")}`
-                : `Next Z-${String(nextZNumber).padStart(4, "0")}`}
-            </p>
-            <StatusPill tone={isTodayZLocked ? "green" : "amber"}>
-              {isTodayZLocked ? "Locked today" : "Open"}
-            </StatusPill>
-          </div>
-          <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-            {state.cashDrawerOpen
-              ? `Drawer open · ${formatPhp(expectedCash)} expected`
-              : "Drawer closed"}
-          </p>
-        </GroupCard>
-      </div>
+      <KpiStrip
+        columns={4}
+        items={[
+          {
+            id: "grand-total",
+            label: "Accumulating Grand Total",
+            value: formatPhp(grandTotalSummary.currentGrandTotal),
+            meta: `Non-resettable · Reset counter ${grandTotalSummary.resetCounter}`,
+          },
+          {
+            id: "opening-grand",
+            label: `Opening Grand Total (${todayStr})`,
+            value: formatPhp(grandTotalSummary.dayOpeningGrandTotal),
+            meta: `Carried forward · ${activeRegisterLabel}`,
+          },
+          {
+            id: "day-movement",
+            label: "Today's Gross Movement",
+            value: formatPhp(grandTotalSummary.dayMovement),
+            meta: `${todaysSalesList.filter((s) => s.status !== "Refunded").length} completed · ${todaysSalesList.filter((s) => s.status === "Refunded").length} refunds`,
+          },
+          {
+            id: "z-status",
+            label: "Z-Reading Status",
+            value: todayLockedZ
+              ? `Z-${String(todayLockedZ.zNumber).padStart(4, "0")}`
+              : `Next Z-${String(nextZNumber).padStart(4, "0")}`,
+            meta: `${isTodayZLocked ? "Locked today" : "Open"} · ${
+              state.cashDrawerOpen ? `Drawer ${formatPhp(expectedCash)} expected` : "Drawer closed"
+            }`,
+            tone: isTodayZLocked ? "nominal" : "warning",
+          },
+        ]}
+      />
 
       {/* Segmented Workspace Tabs */}
-      <div className="grid max-w-2xl grid-cols-2 gap-1 rounded-xl border border-border bg-card p-1 sm:grid-cols-4">
-        {[
-          { id: "z" as const, label: "Z-Reading & Close" },
-          { id: "x" as const, label: "X-Readings" },
-          { id: "ejournal" as const, label: "E-Journal" },
-          { id: "cash" as const, label: "Shift & Cash" },
-        ].map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setTab(item.id)}
-            className={cn(
-              "h-9 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 sm:text-sm",
-              tab === item.id
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground",
-            )}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedBar
+        variant="underline"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { id: "z", label: "Z-Reading & Close" },
+          { id: "x", label: "X-Readings" },
+          { id: "ejournal", label: "E-Journal" },
+          { id: "cash", label: "Shift & Cash" },
+        ]}
+      />
 
       {/* TAB 1: Z-READING & CLOSE */}
       {tab === "z" && (
         <div className="space-y-5">
           <div className="grid gap-5 lg:grid-cols-12 lg:items-start">
             {/* Z-Reading Preview or Locked Today Summary */}
-            <GroupCard className="divide-y divide-border p-5 lg:col-span-7">
+            <LedgerSurface divided className="p-5 lg:col-span-7">
               <div className="flex flex-wrap items-start justify-between gap-3 pb-4">
                 <div>
                   <p className="text-xs text-muted-foreground">
                     {todayLockedZ ? "Locked Z-Reading" : "Live End-of-Day Z-Preview"} · {todayStr}
                   </p>
-                  <h2 className="mt-0.5 font-display text-lg font-bold text-foreground tabular-nums">
+                  <h2 className="mt-0.5 font-display text-lg font-semibold text-foreground tabular-nums">
                     Z-
                     {String(todayLockedZ ? todayLockedZ.zNumber : liveZPreview.counter).padStart(
                       4,
@@ -617,15 +586,16 @@ function DailyClosePage() {
                     · {activeRegisterLabel}
                   </h2>
                 </div>
-                <div className="flex items-center gap-2">
-                  <StatusPill tone={todayLockedZ ? "green" : "amber"}>
+                <div className="flex items-center gap-3">
+                  <InlineStatus tone={todayLockedZ ? "nominal" : "warning"}>
                     {todayLockedZ ? "Immutable · Reset 0" : "Preview · Reset 0"}
-                  </StatusPill>
+                  </InlineStatus>
                   {todayLockedZ && (
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
+                      className="rounded-lg"
                       onClick={() => setInspectedTape({ kind: "z", reading: todayLockedZ })}
                     >
                       <Printer className="mr-1.5 size-3.5" />
@@ -761,23 +731,25 @@ function DailyClosePage() {
                   </>
                 );
               })()}
-            </GroupCard>
+            </LedgerSurface>
 
             {/* Drawer Count & Lock Action */}
-            <GroupCard className="space-y-4 p-5 lg:col-span-5">
-              <div className="flex items-start justify-between gap-2">
+            <LedgerSurface divided className="p-5 lg:col-span-5">
+              <div className="flex items-start justify-between gap-2 pb-4">
                 <div>
-                  <h3 className="font-display text-base font-bold text-foreground">
+                  <h3 className="font-display text-base font-semibold text-foreground">
                     End-of-day drawer &amp; lock
                   </h3>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     One non-resettable Z-Reading is allowed per register and business day.
                   </p>
                 </div>
-                {isTodayZLocked && <Lock className="size-4 shrink-0 text-emerald-600" />}
+                {isTodayZLocked && (
+                  <Lock className="size-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-muted/40 p-3.5 text-xs">
+              <div className="grid grid-cols-2 gap-3 py-4 text-xs">
                 <div>
                   <p className="text-muted-foreground">Opening cash</p>
                   <p className="mt-0.5 font-semibold tabular-nums text-foreground">
@@ -805,10 +777,10 @@ function DailyClosePage() {
               </div>
 
               {isTodayZLocked && todayLockedZ ? (
-                <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-xs">
-                  <p className="font-semibold text-foreground">
-                    Z-{String(todayLockedZ.zNumber).padStart(4, "0")} is locked for {todayStr}.
-                  </p>
+                <div className="space-y-3 pt-4 text-xs">
+                  <InlineStatus tone="nominal">
+                    Z-{String(todayLockedZ.zNumber).padStart(4, "0")} locked for {todayStr}
+                  </InlineStatus>
                   <p className="text-muted-foreground">
                     Closed by {todayLockedZ.generatedByName || state.userName || "Manager"}. Totals
                     and the accumulating grand total remain permanently preserved and cannot be
@@ -818,6 +790,7 @@ function DailyClosePage() {
                     <Button
                       type="button"
                       size="sm"
+                      className="rounded-lg"
                       onClick={() => setInspectedTape({ kind: "z", reading: todayLockedZ })}
                     >
                       <FileText className="mr-1.5 size-3.5" />
@@ -827,6 +800,7 @@ function DailyClosePage() {
                       type="button"
                       size="sm"
                       variant="outline"
+                      className="rounded-lg"
                       onClick={() => void handlePrintReading("z", todayLockedZ)}
                     >
                       <Printer className="mr-1.5 size-3.5" />
@@ -835,19 +809,21 @@ function DailyClosePage() {
                   </div>
                 </div>
               ) : (
-                <>
+                <div className="space-y-4 pt-4">
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <label className="text-xs font-semibold text-foreground">
                         Counted cash in drawer
                       </label>
-                      <StatusPill tone={cashDiff === 0 ? "green" : cashDiff < 0 ? "red" : "blue"}>
+                      <InlineStatus
+                        tone={cashDiff === 0 ? "nominal" : cashDiff < 0 ? "danger" : "accent"}
+                      >
                         {cashDiff === 0
                           ? "Exact match"
                           : cashDiff < 0
                             ? `${formatPhp(Math.abs(cashDiff))} short`
                             : `+${formatPhp(cashDiff)} over`}
-                      </StatusPill>
+                      </InlineStatus>
                     </div>
                     <input
                       type="number"
@@ -856,7 +832,7 @@ function DailyClosePage() {
                       value={countedCash}
                       onChange={(e) => setCountedCash(e.target.value)}
                       placeholder={String(expectedCash)}
-                      className="h-12 w-full rounded-xl border border-border bg-input-bg px-3.5 font-display text-xl font-bold tabular-nums text-foreground"
+                      className="h-11 w-full rounded-lg border border-border bg-input-bg px-3.5 font-display text-lg font-semibold tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     />
                   </div>
 
@@ -886,16 +862,16 @@ function DailyClosePage() {
                       Generate Z-Reading &amp; close day
                     </PrimaryButton>
                   </ActionBar>
-                </>
+                </div>
               )}
-            </GroupCard>
+            </LedgerSurface>
           </div>
 
           {/* Z-Reading History */}
-          <GroupCard className="overflow-hidden">
+          <LedgerSurface className="overflow-hidden">
             <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
               <div>
-                <h3 className="font-display text-base font-bold text-foreground">
+                <h3 className="font-display text-base font-semibold text-foreground">
                   Z-Reading History
                 </h3>
                 <p className="text-xs text-muted-foreground">
@@ -917,14 +893,14 @@ function DailyClosePage() {
                   <table className="w-full text-left text-xs sm:text-sm">
                     <thead className="border-b border-border bg-muted/40 text-xs text-muted-foreground">
                       <tr>
-                        <th className="px-4 py-2.5 font-semibold">Z-#</th>
-                        <th className="px-4 py-2.5 font-semibold">Date</th>
-                        <th className="px-4 py-2.5 font-semibold">Register</th>
-                        <th className="px-4 py-2.5 font-semibold">Invoices</th>
-                        <th className="px-4 py-2.5 text-right font-semibold">Beginning GT</th>
-                        <th className="px-4 py-2.5 text-right font-semibold">Ending GT</th>
-                        <th className="px-4 py-2.5 text-right font-semibold">Net sales</th>
-                        <th className="px-4 py-2.5 text-right font-semibold">Action</th>
+                        <th className="px-4 py-2.5 font-medium">Z-#</th>
+                        <th className="px-4 py-2.5 font-medium">Date</th>
+                        <th className="px-4 py-2.5 font-medium">Register</th>
+                        <th className="px-4 py-2.5 font-medium">Invoices</th>
+                        <th className="px-4 py-2.5 text-right font-medium">Beginning GT</th>
+                        <th className="px-4 py-2.5 text-right font-medium">Ending GT</th>
+                        <th className="px-4 py-2.5 text-right font-medium">Net sales</th>
+                        <th className="px-4 py-2.5 text-right font-medium">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
@@ -985,7 +961,7 @@ function DailyClosePage() {
                 />
               </>
             )}
-          </GroupCard>
+          </LedgerSurface>
         </div>
       )}
 
@@ -993,18 +969,18 @@ function DailyClosePage() {
       {tab === "x" && (
         <div className="space-y-5">
           <div className="grid gap-5 lg:grid-cols-12 lg:items-start">
-            <GroupCard className="divide-y divide-border p-5 lg:col-span-7">
+            <LedgerSurface divided className="p-5 lg:col-span-7">
               <div className="flex flex-wrap items-start justify-between gap-3 pb-4">
                 <div>
                   <p className="text-xs text-muted-foreground">
                     Live Shift / Interim Preview · Since{" "}
                     {formatDisplayDateTime(liveXPreview.periodStart, state.timezone)}
                   </p>
-                  <h2 className="mt-0.5 font-display text-lg font-bold text-foreground tabular-nums">
+                  <h2 className="mt-0.5 font-display text-lg font-semibold text-foreground tabular-nums">
                     Next X-{String(liveXPreview.counter).padStart(4, "0")} · {activeRegisterLabel}
                   </h2>
                 </div>
-                <StatusPill tone="blue">Non-resetting</StatusPill>
+                <InlineStatus tone="accent">Non-resetting</InlineStatus>
               </div>
 
               <div className="grid grid-cols-2 gap-4 py-4 text-sm sm:grid-cols-3">
@@ -1084,11 +1060,11 @@ function DailyClosePage() {
                   )}
                 </div>
               </div>
-            </GroupCard>
+            </LedgerSurface>
 
-            <GroupCard className="space-y-4 p-5 lg:col-span-5">
-              <div>
-                <h3 className="font-display text-base font-bold text-foreground">
+            <LedgerSurface divided className="p-5 lg:col-span-5">
+              <div className="pb-4">
+                <h3 className="font-display text-base font-semibold text-foreground">
                   Save immutable X-Reading
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
@@ -1097,7 +1073,7 @@ function DailyClosePage() {
                 </p>
               </div>
 
-              <div className="rounded-xl border border-border bg-muted/40 p-3.5 text-xs space-y-1.5">
+              <div className="space-y-1.5 py-4 text-xs">
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Prepared by</span>
                   <span className="font-medium text-foreground">{state.userName || "Staff"}</span>
@@ -1114,40 +1090,42 @@ function DailyClosePage() {
                 </div>
               </div>
 
-              <ActionBar>
-                <PrimaryButton
-                  inline
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    try {
-                      const created = await generateXReading({
-                        registerId: effectiveRegisterId,
-                        businessDate: todayStr,
-                      });
-                      toast.success(
-                        `Saved X-${String(created.xNumber).padStart(4, "0")} without resetting totals.`,
-                      );
-                      setInspectedTape({ kind: "x", reading: created });
-                    } catch (err) {
-                      toast.error(
-                        err instanceof Error ? err.message : "Could not generate X-Reading.",
-                      );
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                >
-                  Generate X-Reading
-                </PrimaryButton>
-              </ActionBar>
-            </GroupCard>
+              <div className="pt-4">
+                <ActionBar>
+                  <PrimaryButton
+                    inline
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        const created = await generateXReading({
+                          registerId: effectiveRegisterId,
+                          businessDate: todayStr,
+                        });
+                        toast.success(
+                          `Saved X-${String(created.xNumber).padStart(4, "0")} without resetting totals.`,
+                        );
+                        setInspectedTape({ kind: "x", reading: created });
+                      } catch (err) {
+                        toast.error(
+                          err instanceof Error ? err.message : "Could not generate X-Reading.",
+                        );
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Generate X-Reading
+                  </PrimaryButton>
+                </ActionBar>
+              </div>
+            </LedgerSurface>
           </div>
 
-          <GroupCard className="overflow-hidden">
+          <LedgerSurface className="overflow-hidden">
             <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
               <div>
-                <h3 className="font-display text-base font-bold text-foreground">
+                <h3 className="font-display text-base font-semibold text-foreground">
                   X-Reading History
                 </h3>
                 <p className="text-xs text-muted-foreground">
@@ -1170,13 +1148,13 @@ function DailyClosePage() {
                   <table className="w-full text-left text-xs sm:text-sm">
                     <thead className="border-b border-border bg-muted/40 text-xs text-muted-foreground">
                       <tr>
-                        <th className="px-4 py-2.5 font-semibold">X-#</th>
-                        <th className="px-4 py-2.5 font-semibold">Generated at</th>
-                        <th className="px-4 py-2.5 font-semibold">Cashier</th>
-                        <th className="px-4 py-2.5 font-semibold">Txns</th>
-                        <th className="px-4 py-2.5 text-right font-semibold">Net sales</th>
-                        <th className="px-4 py-2.5 text-right font-semibold">Grand total</th>
-                        <th className="px-4 py-2.5 text-right font-semibold">Action</th>
+                        <th className="px-4 py-2.5 font-medium">X-#</th>
+                        <th className="px-4 py-2.5 font-medium">Generated at</th>
+                        <th className="px-4 py-2.5 font-medium">Cashier</th>
+                        <th className="px-4 py-2.5 font-medium">Txns</th>
+                        <th className="px-4 py-2.5 text-right font-medium">Net sales</th>
+                        <th className="px-4 py-2.5 text-right font-medium">Grand total</th>
+                        <th className="px-4 py-2.5 text-right font-medium">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
@@ -1230,47 +1208,36 @@ function DailyClosePage() {
                 />
               </>
             )}
-          </GroupCard>
+          </LedgerSurface>
         </div>
       )}
 
       {/* TAB 3: RETRIEVABLE E-JOURNAL */}
       {tab === "ejournal" && (
         <div className="space-y-4">
-          <GroupCard className="space-y-3 p-4">
+          <LedgerSurface className="space-y-3 p-4">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  { id: "all" as const, label: "All entries" },
-                  { id: "sale" as const, label: "Sales" },
-                  { id: "refund" as const, label: "Refunds & voids" },
-                  { id: "x_reading" as const, label: "X-Readings" },
-                  { id: "z_reading" as const, label: "Z-Readings" },
-                ].map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => {
-                      setEjType(opt.id);
-                      ejPagination.setPage(0);
-                    }}
-                    className={cn(
-                      "h-8 rounded-lg border px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0",
-                      ejType === opt.id
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-background text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <SegmentedBar
+                value={ejType}
+                onChange={(next) => {
+                  setEjType(next);
+                  ejPagination.setPage(0);
+                }}
+                options={[
+                  { id: "all", label: "All entries" },
+                  { id: "sale", label: "Sales" },
+                  { id: "refund", label: "Refunds & voids" },
+                  { id: "x_reading", label: "X-Readings" },
+                  { id: "z_reading", label: "Z-Readings" },
+                ]}
+              />
 
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
+                  className="rounded-lg"
                   onClick={() => void handleDownloadEJournalTxt()}
                 >
                   <Download className="mr-1.5 size-3.5" />
@@ -1280,6 +1247,7 @@ function DailyClosePage() {
                   type="button"
                   size="sm"
                   variant="outline"
+                  className="rounded-lg"
                   onClick={() => void handleDownloadEJournalCsv()}
                 >
                   <Download className="mr-1.5 size-3.5" />
@@ -1298,7 +1266,7 @@ function DailyClosePage() {
                     ejPagination.setPage(0);
                   }}
                   placeholder="Search receipt #, X/Z #, customer, cashier, or item..."
-                  className="h-9 w-full rounded-lg border border-border bg-input-bg pl-9 pr-3 text-sm text-foreground"
+                  className="h-9 w-full rounded-lg border border-border bg-input-bg pl-9 pr-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 />
               </div>
               <input
@@ -1309,7 +1277,7 @@ function DailyClosePage() {
                   setEjFromDate(e.target.value);
                   ejPagination.setPage(0);
                 }}
-                className="h-9 w-full rounded-lg border border-border bg-input-bg px-3 text-sm tabular-nums text-foreground"
+                className="h-9 w-full rounded-lg border border-border bg-input-bg px-3 text-sm tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
               <div className="flex items-center gap-2">
                 <input
@@ -1320,7 +1288,7 @@ function DailyClosePage() {
                     setEjToDate(e.target.value);
                     ejPagination.setPage(0);
                   }}
-                  className="h-9 w-full rounded-lg border border-border bg-input-bg px-3 text-sm tabular-nums text-foreground"
+                  className="h-9 w-full rounded-lg border border-border bg-input-bg px-3 text-sm tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 />
                 {(ejFromDate || ejToDate || ejQuery || ejType !== "all") && (
                   <Button
@@ -1340,12 +1308,12 @@ function DailyClosePage() {
                 )}
               </div>
             </div>
-          </GroupCard>
+          </LedgerSurface>
 
-          <GroupCard className="overflow-hidden">
+          <LedgerSurface className="overflow-hidden">
             <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
               <div>
-                <h3 className="font-display text-base font-bold text-foreground">
+                <h3 className="font-display text-base font-semibold text-foreground">
                   Electronic Journal (E-Journal)
                 </h3>
                 <p className="text-xs text-muted-foreground">
@@ -1367,13 +1335,13 @@ function DailyClosePage() {
                   <table className="w-full text-left text-xs sm:text-sm">
                     <thead className="border-b border-border bg-muted/40 text-xs text-muted-foreground">
                       <tr>
-                        <th className="px-4 py-2.5 font-semibold">Timestamp</th>
-                        <th className="px-4 py-2.5 font-semibold">Type</th>
-                        <th className="px-4 py-2.5 font-semibold">Reference #</th>
-                        <th className="px-4 py-2.5 font-semibold">Staff · Details</th>
-                        <th className="px-4 py-2.5 text-right font-semibold">Net amount</th>
-                        <th className="px-4 py-2.5 text-right font-semibold">Grand total after</th>
-                        <th className="px-4 py-2.5 text-right font-semibold">Tape</th>
+                        <th className="px-4 py-2.5 font-medium">Timestamp</th>
+                        <th className="px-4 py-2.5 font-medium">Type</th>
+                        <th className="px-4 py-2.5 font-medium">Reference #</th>
+                        <th className="px-4 py-2.5 font-medium">Staff · Details</th>
+                        <th className="px-4 py-2.5 text-right font-medium">Net amount</th>
+                        <th className="px-4 py-2.5 text-right font-medium">Grand total after</th>
+                        <th className="px-4 py-2.5 text-right font-medium">Tape</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
@@ -1441,16 +1409,18 @@ function DailyClosePage() {
                 />
               </>
             )}
-          </GroupCard>
+          </LedgerSurface>
         </div>
       )}
 
       {/* TAB 4: SHIFT & CASH DRAWER */}
       {tab === "cash" && (
         <div className="grid gap-5 md:grid-cols-2 md:items-start">
-          <GroupCard className="space-y-4 p-5">
+          <LedgerSurface className="space-y-4 p-5">
             <div>
-              <h3 className="font-display text-base font-bold text-foreground">Start a shift</h3>
+              <h3 className="font-display text-base font-semibold text-foreground">
+                Start a shift
+              </h3>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 Open a register drawer with your starting float without affecting grand totals.
               </p>
@@ -1466,7 +1436,7 @@ function DailyClosePage() {
                 value={openingCashInput}
                 onChange={(e) => setOpeningCashInput(e.target.value)}
                 placeholder={String(state.openingCash || 0)}
-                className="mt-1 h-12 w-full rounded-xl border border-border bg-input-bg px-4 font-display text-xl font-bold tabular-nums text-foreground"
+                className="mt-1 h-11 w-full rounded-lg border border-border bg-input-bg px-3.5 font-display text-lg font-semibold tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
             </div>
             <div className="flex flex-wrap gap-2">
@@ -1475,7 +1445,7 @@ function DailyClosePage() {
                   key={v}
                   type="button"
                   onClick={() => setOpeningCashInput(String(v))}
-                  className="h-9 rounded-lg border border-border bg-muted/50 px-3 text-xs font-semibold tabular-nums text-foreground hover:bg-muted"
+                  className="h-9 rounded-lg border border-border bg-background px-3 text-xs font-semibold tabular-nums text-foreground hover:bg-muted/60"
                 >
                   {formatPhp(v)}
                 </button>
@@ -1501,11 +1471,13 @@ function DailyClosePage() {
                 Open shift
               </PrimaryButton>
             </ActionBar>
-          </GroupCard>
+          </LedgerSurface>
 
-          <GroupCard className="space-y-4 p-5">
+          <LedgerSurface className="space-y-4 p-5">
             <div>
-              <h3 className="font-display text-base font-bold text-foreground">Cash in / out</h3>
+              <h3 className="font-display text-base font-semibold text-foreground">
+                Cash in / out
+              </h3>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 Log petty cash additions or drawer drops during the current shift.
               </p>
@@ -1516,9 +1488,9 @@ function DailyClosePage() {
                 type="button"
                 onClick={() => setCashMoveType("in")}
                 className={cn(
-                  "flex h-11 items-center justify-center gap-2 rounded-xl border text-xs font-semibold transition-colors",
+                  "flex h-10 items-center justify-center gap-2 rounded-lg border text-xs font-semibold transition-colors",
                   cashMoveType === "in"
-                    ? "border-emerald-600 bg-emerald-600 text-white"
+                    ? "border-emerald-700 bg-emerald-700 text-white"
                     : "border-border bg-background text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -1528,7 +1500,7 @@ function DailyClosePage() {
                 type="button"
                 onClick={() => setCashMoveType("out")}
                 className={cn(
-                  "flex h-11 items-center justify-center gap-2 rounded-xl border text-xs font-semibold transition-colors",
+                  "flex h-10 items-center justify-center gap-2 rounded-lg border text-xs font-semibold transition-colors",
                   cashMoveType === "out"
                     ? "border-destructive bg-destructive text-white"
                     : "border-border bg-background text-muted-foreground hover:text-foreground",
@@ -1547,7 +1519,7 @@ function DailyClosePage() {
                 value={cashMoveAmt}
                 onChange={(e) => setCashMoveAmt(e.target.value)}
                 placeholder="0"
-                className="mt-1 h-12 w-full rounded-xl border border-border bg-input-bg px-4 font-display text-xl font-bold tabular-nums text-foreground"
+                className="mt-1 h-11 w-full rounded-lg border border-border bg-input-bg px-3.5 font-display text-lg font-semibold tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
             </div>
 
@@ -1557,7 +1529,7 @@ function DailyClosePage() {
                 value={cashMoveReason}
                 onChange={(e) => setCashMoveReason(e.target.value)}
                 placeholder="Supplies, petty cash, or safe drop"
-                className="mt-1 h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm text-foreground"
+                className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
             </div>
 
@@ -1592,7 +1564,7 @@ function DailyClosePage() {
                 Save cash entry
               </PrimaryButton>
             </ActionBar>
-          </GroupCard>
+          </LedgerSurface>
         </div>
       )}
 
@@ -1601,7 +1573,7 @@ function DailyClosePage() {
         open={inspectedTape !== null}
         onOpenChange={(open) => !open && setInspectedTape(null)}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg rounded-lg border border-border">
           <DialogHeader>
             <DialogTitle className="font-display">
               {inspectedTape?.kind === "x"
@@ -1621,7 +1593,7 @@ function DailyClosePage() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="max-h-[55vh] overflow-y-auto rounded-xl border border-border bg-white p-4 font-mono text-xs leading-relaxed text-slate-900">
+          <div className="max-h-[55vh] overflow-y-auto rounded-lg border border-border bg-white p-4 font-mono text-xs leading-relaxed text-slate-900">
             <pre className="whitespace-pre-wrap break-words font-mono">{inspectedTapeText}</pre>
           </div>
 

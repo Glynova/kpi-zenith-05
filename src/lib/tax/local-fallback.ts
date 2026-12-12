@@ -23,8 +23,11 @@ import type { AccountingPeriod, DocumentVoidLog, TaxWorkspaceData } from "./serv
 import type {
   BusinessTaxCode,
   BusinessTaxProfile,
+  BusinessWithholdingAtc,
   CountryCode,
+  CwtCollectionRecord,
   DocumentTaxSnapshot,
+  JournalEntryDraft,
   SettingsAuditEntry,
   TaxCalculationContext,
   TaxCalculationLineInput,
@@ -32,6 +35,7 @@ import type {
   TaxOverride,
   TaxStatus,
 } from "./types";
+import { mergeEffectivePhAtcs } from "./withholding";
 
 export const PREVIEW_AUTH_USER = {
   id: "preview-owner",
@@ -92,6 +96,8 @@ export function clearLocalPreviewTaxStorage(): void {
 type StoredTaxState = {
   profile: BusinessTaxProfile;
   customCodes: BusinessTaxCode[];
+  businessWithholdingAtcs?: BusinessWithholdingAtc[];
+  cwtCollections?: CwtCollectionRecord[];
   overrides: TaxOverride[];
   snapshots: DocumentTaxSnapshot[];
   auditLogs: SettingsAuditEntry[];
@@ -181,11 +187,19 @@ export function loadLocalTaxWorkspace(businessId: string): TaxWorkspaceData {
     }
     return pack;
   });
+  const businessWithholdingAtcs = stored.businessWithholdingAtcs ?? [];
+  const cwtCollections = stored.cwtCollections ?? [];
+  const withholdingCategories = mergeEffectivePhAtcs(
+    SEEDED_WITHHOLDING_CATEGORIES,
+    businessWithholdingAtcs,
+  );
   return {
     countryPacks,
     regimes: SEEDED_REGIMES,
     rules: SEEDED_RULES,
-    withholdingCategories: SEEDED_WITHHOLDING_CATEGORIES,
+    withholdingCategories,
+    businessWithholdingAtcs,
+    cwtCollections,
     profile: stored.profile,
     businessTaxCodes,
     overrides: stored.overrides,
@@ -699,6 +713,150 @@ export function bumpLocalNextSalesSequence(
   writeStoredTaxState(businessId, stored);
 }
 
+export function saveLocalBusinessWithholdingAtc(
+  input: Omit<BusinessWithholdingAtc, "id" | "updatedAt" | "isArchived">,
+  actorEmail?: string | null,
+): BusinessWithholdingAtc {
+  const stored = readStoredTaxState(input.businessId);
+  const codeUpper = input.atcCode.trim().toUpperCase();
+  const list = [...(stored.businessWithholdingAtcs ?? [])];
+  const existingIdx = list.findIndex((a) => a.atcCode.toUpperCase() === codeUpper);
+  const previous = existingIdx >= 0 ? list[existingIdx] : null;
+  const saved: BusinessWithholdingAtc = {
+    ...input,
+    id: previous?.id ?? crypto.randomUUID(),
+    atcCode: codeUpper,
+    name: input.name.trim(),
+    rate: Number(input.rate),
+    isArchived: false,
+    updatedAt: new Date().toISOString(),
+  };
+  if (existingIdx >= 0) {
+    list[existingIdx] = saved;
+  } else {
+    list.push(saved);
+  }
+  stored.businessWithholdingAtcs = list;
+  writeStoredTaxState(input.businessId, stored);
+
+  appendLocalSettingsAuditLog({
+    businessId: input.businessId,
+    actorEmail,
+    entityName: "business_withholding_atcs",
+    entityId: saved.atcCode,
+    fieldName: previous ? "update_atc" : "create_atc",
+    oldValue: previous
+      ? { rate: previous.rate, isActive: previous.isActive, name: previous.name }
+      : null,
+    newValue: { rate: saved.rate, isActive: saved.isActive, name: saved.name },
+    reason: `${previous ? "Updated" : "Configured"} BIR ATC ${saved.atcCode} (${saved.rate}%)`,
+  });
+
+  return saved;
+}
+
+export function appendLocalJournalEntry(
+  businessId: string,
+  entryNumber: string,
+  draft: JournalEntryDraft,
+): string {
+  const stored = readStoredTaxState(businessId);
+  const newRows = draft.lines.map((l) => ({
+    entryNumber,
+    entryDate: draft.entryDate,
+    journalType: draft.journalType,
+    reference: draft.reference,
+    memo: draft.memo,
+    accountCode: l.accountCode,
+    accountName: l.accountName,
+    counterpartyName: l.counterpartyName ?? undefined,
+    debit: l.debit,
+    credit: l.credit,
+    isVoided: false,
+  }));
+  stored.journalRows = [...newRows, ...stored.journalRows];
+  writeStoredTaxState(businessId, stored);
+  return crypto.randomUUID();
+}
+
+export function saveLocalCwtCollection(
+  input: Omit<CwtCollectionRecord, "id" | "createdAt" | "manilaCreatedAt">,
+  actorEmail?: string | null,
+): CwtCollectionRecord {
+  const stored = readStoredTaxState(input.businessId);
+  const nowIso = new Date().toISOString();
+  const created: CwtCollectionRecord = {
+    ...input,
+    id: crypto.randomUUID(),
+    createdAt: nowIso,
+    manilaCreatedAt: formatManilaTimestamp(nowIso),
+  };
+  stored.cwtCollections = [created, ...(stored.cwtCollections ?? [])];
+  writeStoredTaxState(input.businessId, stored);
+
+  appendLocalSettingsAuditLog({
+    businessId: input.businessId,
+    actorEmail,
+    entityName: "withholding_cwt_collections",
+    entityId: created.id,
+    fieldName: "record_cwt_collection",
+    oldValue: null,
+    newValue: {
+      documentNumber: created.documentNumber,
+      atcCode: created.cwtAtcCode,
+      cwtAmount: created.cwtAmount,
+      certificateStatus: created.certificateStatus,
+    },
+    effectiveDate: created.collectionDate,
+    reason: `Recorded CWT collection (${created.certificateStatus}) for ${created.customerName}`,
+  });
+
+  return created;
+}
+
+export function updateLocalCwtCollection2307(input: {
+  businessId: string;
+  collectionId: string;
+  form2307Ref: string;
+  attachmentPath?: string | null;
+  actorEmail?: string | null;
+}): CwtCollectionRecord | null {
+  const stored = readStoredTaxState(input.businessId);
+  const list = [...(stored.cwtCollections ?? [])];
+  const idx = list.findIndex((c) => c.id === input.collectionId);
+  if (idx < 0) return null;
+  const prev = list[idx];
+  const updated: CwtCollectionRecord = {
+    ...prev,
+    form2307Ref: input.form2307Ref.trim(),
+    attachmentPath: input.attachmentPath ?? prev.attachmentPath ?? null,
+    certificateStatus: "collected",
+  };
+  list[idx] = updated;
+  stored.cwtCollections = list;
+  writeStoredTaxState(input.businessId, stored);
+
+  appendLocalSettingsAuditLog({
+    businessId: input.businessId,
+    actorEmail,
+    entityName: "withholding_cwt_collections",
+    entityId: updated.id,
+    fieldName: "attach_form_2307",
+    oldValue: {
+      form2307Ref: prev.form2307Ref ?? null,
+      certificateStatus: prev.certificateStatus,
+    },
+    newValue: {
+      form2307Ref: updated.form2307Ref,
+      attachmentPath: updated.attachmentPath,
+      certificateStatus: "collected",
+    },
+    reason: `Attached BIR Form 2307 (${updated.form2307Ref}) for ${updated.customerName}`,
+  });
+
+  return updated;
+}
+
 export type LocalPreviewSale = {
   id: string;
   receiptNo: string;
@@ -779,6 +937,10 @@ export type LocalPreviewShop = {
     lastVisit: string;
     balanceOwed: number;
     daysOverdue: number;
+    tin?: string;
+    address?: string;
+    isWithholdingAgent?: boolean;
+    defaultCwtAtc?: string | null;
   }>;
   suppliers: Array<{
     id: string;
@@ -787,6 +949,81 @@ export type LocalPreviewShop = {
     phone: string;
     balanceOwed: number;
     lastOrder: string;
+    tin?: string;
+    address?: string;
+    vatRegistered?: boolean;
+    taxpayerClassification?: "individual" | "corporate";
+    defaultEwtAtc?: string | null;
+  }>;
+  bills?: Array<{
+    id: string;
+    supplierId?: string;
+    supplierName: string;
+    supplierTin?: string;
+    supplierAddress?: string;
+    category: string;
+    dueDate: string;
+    rawDueDate?: string;
+    amount: number;
+    status: "Due soon" | "Late" | "Paid";
+    subjectToEwt?: boolean;
+    vendorVatRegistered?: boolean;
+    ewtAtcCode?: string | null;
+    ewtRate?: number;
+    taxBaseAmount?: number;
+    inputVatAmount?: number;
+    ewtAmount?: number;
+    netPayableAmount?: number;
+    form2307Number?: string | null;
+    form2307IssuedAt?: string | null;
+    paidAt?: string | null;
+    paymentMethod?: string | null;
+    journalEntryId?: string | null;
+  }>;
+  expenses?: Array<{
+    id: string;
+    title: string;
+    category: string;
+    amount: number;
+    paidWith: "Cash" | "GCash" | "Bank";
+    date: string;
+    createdAt?: string;
+    note?: string;
+    supplierId?: string | null;
+    supplierName?: string | null;
+    supplierTin?: string | null;
+    supplierAddress?: string | null;
+    subjectToEwt?: boolean;
+    vendorVatRegistered?: boolean;
+    ewtAtcCode?: string | null;
+    ewtRate?: number;
+    taxBaseAmount?: number;
+    inputVatAmount?: number;
+    ewtAmount?: number;
+    netPayableAmount?: number;
+    form2307Number?: string | null;
+    form2307IssuedAt?: string | null;
+    journalEntryId?: string | null;
+  }>;
+  invoices?: Array<{
+    id: string;
+    invoiceNumber: string;
+    customerId: string;
+    customerName: string;
+    customerTin?: string;
+    customerAddress?: string;
+    issuedDate: string;
+    rawIssuedDate?: string;
+    dueDate: string;
+    amount: number;
+    paid?: number;
+    status: "Unpaid" | "Late" | "Paid";
+    showEstimatedCwt?: boolean;
+    estimatedCwtAtc?: string | null;
+    estimatedCwtRate?: number;
+    estimatedCwtAmount?: number;
+    vatRegisteredSnapshot?: boolean;
+    items: { name: string; qty: number; price: number }[];
   }>;
   sales: LocalPreviewSale[];
   lastGrandTotal?: number;

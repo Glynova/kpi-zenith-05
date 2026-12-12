@@ -111,17 +111,15 @@ export function LineItemsEditor({
 
   function pickProduct(key: string, productId: string) {
     const p = products.find((x) => x.id === productId);
+    const taxType = taxEnabled ? (p?.default_tax_type ?? "VAT") : "VAT_EXEMPT";
     update(key, {
       product_id: productId,
       variant_id: null,
       product_name: p?.name ?? "",
       unit_price: Number(p?.[priceKey] ?? 0),
       unit_cost: Number(p?.average_cost || p?.cost_price || 0),
-      tax_type: p?.default_tax_type ?? "VAT",
-      tax_rate:
-        taxEnabled && (p?.default_tax_type ?? "VAT") === "VAT"
-          ? Number(p?.tax_rate ?? defaultTaxRate)
-          : 0,
+      tax_type: taxType,
+      tax_rate: taxEnabled && taxType === "VAT" ? Number(p?.tax_rate ?? defaultTaxRate) : 0,
     });
   }
 
@@ -129,16 +127,14 @@ export function LineItemsEditor({
     const item = items.find((i) => i.key === key);
     const v = variants.find((x) => x.id === variantId);
     const p = products.find((x) => x.id === item?.product_id);
+    const taxType = taxEnabled ? (p?.default_tax_type ?? "VAT") : "VAT_EXEMPT";
     update(key, {
       variant_id: variantId,
       product_name: `${p?.name ?? ""} — ${v?.name ?? ""}`,
       unit_price: Number(v?.[priceKey] ?? p?.[priceKey] ?? 0),
       unit_cost: Number(v?.cost_price || p?.average_cost || p?.cost_price || 0),
-      tax_type: p?.default_tax_type ?? "VAT",
-      tax_rate:
-        taxEnabled && (p?.default_tax_type ?? "VAT") === "VAT"
-          ? Number(p?.tax_rate ?? defaultTaxRate)
-          : 0,
+      tax_type: taxType,
+      tax_rate: taxEnabled && taxType === "VAT" ? Number(p?.tax_rate ?? defaultTaxRate) : 0,
     });
   }
 

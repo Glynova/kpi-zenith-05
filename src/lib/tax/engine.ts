@@ -177,7 +177,11 @@ export function determineTax(
     undefined;
 
   // Enforce taxpayer status defaults per country pack when status is active
-  if (ctx.scope === "sales" && statusActive) {
+  // For PH non_vat / exempt, enforce unconditionally so Non-VAT businesses never charge 12% VAT.
+  const isPhNonVatOrExempt =
+    ctx.profile.countryCode === "PH" &&
+    (ctx.profile.taxStatus === "non_vat" || ctx.profile.taxStatus === "exempt");
+  if (ctx.scope === "sales" && (statusActive || isPhNonVatOrExempt)) {
     if (ctx.profile.countryCode === "PH") {
       if (ctx.profile.taxStatus === "non_vat") {
         if (ctx.profile.eightPercentIncomeTaxOption) {
@@ -200,7 +204,7 @@ export function determineTax(
         } else {
           const ptCode =
             codes.find((c) => c.code === "PT3") ??
-            (countryPresetRule
+            (countryPresetRule && countryPresetRule.code !== "VAT12"
               ? {
                   id: `preset-${countryPresetRule.id}`,
                   businessId: ctx.businessId,
@@ -217,13 +221,35 @@ export function determineTax(
                   isLocked: true,
                   isArchived: false,
                 }
-              : undefined);
-          if (!businessDefaultCode || businessDefaultCode.code === "VAT12") {
+              : {
+                  id: `preset-ph-PT3`,
+                  businessId: ctx.businessId,
+                  presetRuleId: "20000000-0000-4000-8000-000000000105",
+                  code: "PT3",
+                  name: "3% Percentage Tax",
+                  rate: 3,
+                  taxCategory: "other",
+                  scope: "sales",
+                  validFrom: "2024-01-01",
+                  isActive: true,
+                  isDefaultSales: true,
+                  isDefaultPurchase: false,
+                  isLocked: true,
+                  isArchived: false,
+                });
+          if (
+            !businessDefaultCode ||
+            businessDefaultCode.code === "VAT12" ||
+            (businessDefaultCode.taxCategory === "output_tax" && businessDefaultCode.rate === 12)
+          ) {
             businessDefaultCode = ptCode;
           }
         }
       } else if (ctx.profile.taxStatus === "exempt") {
-        businessDefaultCode = codes.find((c) => c.taxCategory === "exempt") ?? businessDefaultCode;
+        businessDefaultCode =
+          codes.find((c) => c.code === "VATEX") ??
+          codes.find((c) => c.taxCategory === "exempt") ??
+          businessDefaultCode;
       }
     } else if (ctx.profile.countryCode === "SG" && ctx.profile.taxStatus !== "gst_registered") {
       businessDefaultCode =
@@ -295,7 +321,7 @@ export function determineTax(
       resolvedCode = itemOrCatCode;
       layer = "item_category_override";
       reason = itemOrCatOv?.reason || (itemOv ? "Item-level override" : "Category-level override");
-    } else if (businessDefaultCode && statusActive) {
+    } else if (businessDefaultCode && (statusActive || isPhNonVatOrExempt)) {
       resolvedCode = businessDefaultCode;
       layer = "business_default";
       reason = `Business default (${ctx.profile.taxStatus})`;
@@ -312,6 +338,32 @@ export function determineTax(
     let finalCode = resolvedCode?.code ?? presetRule?.code ?? "NONE";
     let finalCategory = resolvedCode?.taxCategory ?? presetRule?.taxCategory ?? "exempt";
     let finalRate = Number(resolvedCode?.rate ?? presetRule?.rate ?? 0);
+
+    // A PH Non-VAT or VAT-exempt entity is legally barred from charging 12% VAT on sales,
+    // even if a product/item/category or seeded default code carried VAT12.
+    if (
+      ctx.scope === "sales" &&
+      isPhNonVatOrExempt &&
+      (finalCode === "VAT12" || (finalCategory === "output_tax" && finalRate === 12))
+    ) {
+      if (ctx.profile.taxStatus === "non_vat") {
+        resolvedCode = businessDefaultCode;
+        finalCode = businessDefaultCode?.code ?? (ctx.profile.eightPercentIncomeTaxOption ? "NVEX" : "PT3");
+        finalCategory =
+          businessDefaultCode?.taxCategory ??
+          (ctx.profile.eightPercentIncomeTaxOption ? "exempt" : "other");
+        finalRate = Number(
+          businessDefaultCode?.rate ?? (ctx.profile.eightPercentIncomeTaxOption ? 0 : 3),
+        );
+        reason = `${reason} -> Non-VAT entity (12% VAT suppressed)`;
+      } else {
+        resolvedCode = businessDefaultCode;
+        finalCode = "VATEX";
+        finalCategory = "exempt";
+        finalRate = 0;
+        reason = `${reason} -> VAT-exempt entity`;
+      }
+    }
 
     // Statutory discount treatment (PH SC/PWD removes VAT when rule is eligible_items_exempt)
     if (

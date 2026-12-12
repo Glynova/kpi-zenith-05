@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Phone, RotateCcw, Truck, Users, Wallet, X } from "lucide-react";
+import { Pencil, Phone, RotateCcw, Scale, Truck, Users, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -16,7 +16,9 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { usePhTaxConfig } from "@/components/tax/ewt-calculator-card";
 import { useShopStore, type ShopSupplier } from "@/lib/shop-store";
+import { formatPhTin, isTwaLockedAtc } from "@/lib/tax/withholding";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/suppliers")({
@@ -45,10 +47,14 @@ function formatLastOrderText(lastOrder: string): string {
   return `Last order ${clean}`;
 }
 
-function formatSupplierSubtitle(sup: ShopSupplier): string {
-  const parts = [sup.contact?.trim(), sup.phone?.trim(), formatLastOrderText(sup.lastOrder)].filter(
-    Boolean,
-  );
+function formatSupplierSubtitle(sup: ShopSupplier, isPhilippines: boolean): string {
+  const parts = [
+    sup.contact?.trim(),
+    sup.phone?.trim(),
+    isPhilippines && sup.tin ? `TIN ${sup.tin}` : undefined,
+    isPhilippines && sup.defaultEwtAtc ? `ATC ${sup.defaultEwtAtc}` : undefined,
+    formatLastOrderText(sup.lastOrder),
+  ].filter(Boolean);
   return parts.join(" · ");
 }
 
@@ -59,15 +65,37 @@ function formatDetailSubtitle(sup: ShopSupplier): string {
 
 function SuppliersPage() {
   const navigate = useNavigate();
-  const { state, loading, createSupplier, formatPhp } = useShopStore();
+  const { state, loading, createSupplier, updateSupplier, formatPhp } = useShopStore();
+  const { isPhilippines, isTwaEnabled, selectableApAtcs } = usePhTaxConfig(
+    state.businessId,
+    state.country,
+  );
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<SupplierFilter>("all");
   const [selected, setSelected] = useState<ShopSupplier | null>(null);
   const [openAdd, setOpenAdd] = useState(false);
+  const [openEditTax, setOpenEditTax] = useState(false);
+
   const [name, setName] = useState("");
   const [contact, setContact] = useState("");
   const [phone, setPhone] = useState("");
+  const [tin, setTin] = useState("");
+  const [address, setAddress] = useState("");
+  const [vatRegistered, setVatRegistered] = useState(true);
+  const [taxpayerClassification, setTaxpayerClassification] = useState<"individual" | "corporate">(
+    "corporate",
+  );
+  const [defaultEwtAtc, setDefaultEwtAtc] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // Edit tax profile modal state
+  const [editTin, setEditTin] = useState("");
+  const [editAddress, setEditAddress] = useState("");
+  const [editVatRegistered, setEditVatRegistered] = useState(true);
+  const [editClassification, setEditClassification] = useState<"individual" | "corporate">(
+    "corporate",
+  );
+  const [editDefaultAtc, setEditDefaultAtc] = useState("");
 
   const summary = useMemo(() => {
     let owesCount = 0;
@@ -93,7 +121,8 @@ function SuppliersPage() {
       return (
         sup.name.toLowerCase().includes(q) ||
         sup.contact.toLowerCase().includes(q) ||
-        sup.phone.toLowerCase().includes(q)
+        sup.phone.toLowerCase().includes(q) ||
+        (sup.tin ?? "").toLowerCase().includes(q)
       );
     });
   }, [filter, search, state.suppliers]);
@@ -114,14 +143,58 @@ function SuppliersPage() {
         name: name.trim(),
         contact: contact.trim() || undefined,
         phone: phone.trim() || undefined,
+        ...(isPhilippines
+          ? {
+              tin: formatPhTin(tin) || tin.trim() || undefined,
+              address: address.trim() || undefined,
+              vatRegistered,
+              taxpayerClassification,
+              defaultEwtAtc: defaultEwtAtc || null,
+            }
+          : {}),
       });
       toast.success(`Added ${name.trim()}`);
       setName("");
       setContact("");
       setPhone("");
+      setTin("");
+      setAddress("");
+      setVatRegistered(true);
+      setTaxpayerClassification("corporate");
+      setDefaultEwtAtc("");
       setOpenAdd(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save supplier.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function openEditTaxModal(sup: ShopSupplier) {
+    setEditTin(sup.tin ?? "");
+    setEditAddress(sup.address ?? "");
+    setEditVatRegistered(sup.vatRegistered !== false);
+    setEditClassification(sup.taxpayerClassification ?? "corporate");
+    setEditDefaultAtc(sup.defaultEwtAtc ?? "");
+    setOpenEditTax(true);
+  }
+
+  async function handleSaveSupplierTaxProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selected) return;
+    setSaving(true);
+    try {
+      await updateSupplier(selected.id, {
+        tin: formatPhTin(editTin) || editTin.trim(),
+        address: editAddress.trim(),
+        vatRegistered: editVatRegistered,
+        taxpayerClassification: editClassification,
+        defaultEwtAtc: editDefaultAtc || null,
+      });
+      toast.success("Updated supplier BIR tax profile.");
+      setOpenEditTax(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update supplier tax profile.");
     } finally {
       setSaving(false);
     }
@@ -234,6 +307,160 @@ function SuppliersPage() {
             }
           />
         </GroupCard>
+
+        {isPhilippines && (
+          <GroupCard className="space-y-2 p-4">
+            <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <Scale className="size-4 text-primary" />
+                <div>
+                  <p className="text-sm font-bold text-foreground">BIR Tax Profile (EWT / 2307)</p>
+                  <p className="text-xs text-muted-foreground">
+                    Used to auto-detect VAT-Ex base &amp; suggest ATC on Supplier Bills &amp;
+                    Expenses
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => openEditTaxModal(live)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-bold text-foreground hover:bg-muted"
+              >
+                <Pencil className="size-3.5" />
+                Edit tax info
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-2 pt-1 text-xs sm:grid-cols-2">
+              <div>
+                <p className="text-muted-foreground">Vendor TIN</p>
+                <p className="font-mono font-bold text-foreground">{live.tin || "Not set"}</p>
+              </div>
+              <div>
+                <p className="text-muted-foreground">VAT Registration</p>
+                <p className="font-bold text-foreground">
+                  {live.vatRegistered !== false ? "VAT-Registered (12%)" : "Non-VAT"}
+                </p>
+              </div>
+              <div>
+                <p className="text-muted-foreground">Payee Classification</p>
+                <p className="font-bold capitalize text-foreground">
+                  {live.taxpayerClassification ?? "corporate"}
+                </p>
+              </div>
+              <div>
+                <p className="text-muted-foreground">Default EWT ATC</p>
+                <p className="font-mono font-bold text-foreground">
+                  {live.defaultEwtAtc || "None set"}
+                </p>
+              </div>
+              <div className="sm:col-span-2">
+                <p className="text-muted-foreground">Registered Address</p>
+                <p className="font-semibold text-foreground">{live.address || "Not set"}</p>
+              </div>
+            </div>
+          </GroupCard>
+        )}
+
+        {openEditTax && isPhilippines && (
+          <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-4 backdrop-blur-xs sm:items-center">
+            <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[14px] border border-border bg-background p-5 shadow-2xl">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="font-display text-lg font-bold text-foreground">
+                  Edit Supplier Tax Profile
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setOpenEditTax(false)}
+                  className="grid size-9 place-items-center rounded-[10px] bg-card text-foreground ring-1 ring-border hover:bg-muted"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+              <form onSubmit={handleSaveSupplierTaxProfile} className="space-y-4">
+                <GroupCard className="space-y-3 p-4">
+                  <div>
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      TIN (9–12 digits, e.g. 000-000-000-000)
+                    </label>
+                    <input
+                      value={editTin}
+                      onChange={(e) => setEditTin(e.target.value)}
+                      placeholder="000-000-000-000"
+                      className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 font-mono text-sm text-foreground"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Registered Address
+                    </label>
+                    <input
+                      value={editAddress}
+                      onChange={(e) => setEditAddress(e.target.value)}
+                      placeholder="Complete registered address for Form 2307"
+                      className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-sm text-foreground"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-xs font-semibold text-muted-foreground">
+                        Payee Type
+                      </label>
+                      <select
+                        value={editClassification}
+                        onChange={(e) =>
+                          setEditClassification(
+                            e.target.value === "individual" ? "individual" : "corporate",
+                          )
+                        }
+                        className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-semibold text-foreground"
+                      >
+                        <option value="corporate">Corporate (WC)</option>
+                        <option value="individual">Individual (WI)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-muted-foreground">
+                        VAT Status
+                      </label>
+                      <select
+                        value={editVatRegistered ? "vat" : "non_vat"}
+                        onChange={(e) => setEditVatRegistered(e.target.value === "vat")}
+                        className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-semibold text-foreground"
+                      >
+                        <option value="vat">VAT-Registered (12%)</option>
+                        <option value="non_vat">Non-VAT</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Default EWT ATC
+                    </label>
+                    <select
+                      value={editDefaultAtc}
+                      onChange={(e) => setEditDefaultAtc(e.target.value)}
+                      className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-semibold text-foreground"
+                    >
+                      <option value="">None (ask per bill)</option>
+                      {selectableApAtcs.map((atc) => {
+                        const locked = isTwaLockedAtc(atc.atcCode, isTwaEnabled);
+                        return (
+                          <option key={atc.atcCode} value={atc.atcCode} disabled={locked}>
+                            {atc.atcCode} ({atc.rate}%) — {atc.name}
+                            {locked ? " [TWA required]" : ""}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                </GroupCard>
+                <PrimaryButton type="submit" disabled={saving}>
+                  {saving ? "Saving..." : "Save tax profile"}
+                </PrimaryButton>
+              </form>
+            </div>
+          </div>
+        )}
       </PageStage>
     );
   }
@@ -298,7 +525,7 @@ function SuppliersPage() {
           className="flex-1"
           value={search}
           onChange={setSearch}
-          placeholder="Search by supplier, contact, or phone"
+          placeholder="Search by supplier, contact, phone, or TIN"
         />
         <button
           type="button"
@@ -364,7 +591,7 @@ function SuppliersPage() {
                 </IconTile>
               }
               title={sup.name}
-              subtitle={formatSupplierSubtitle(sup)}
+              subtitle={formatSupplierSubtitle(sup, isPhilippines)}
               trailing={
                 sup.balanceOwed > 0 ? (
                   <StatusPill tone="amber" className="tabular-nums">
@@ -429,6 +656,89 @@ function SuppliersPage() {
                     className="mt-1 h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm text-foreground"
                   />
                 </div>
+
+                {isPhilippines && (
+                  <div className="space-y-3 border-t border-border pt-3">
+                    <p className="text-xs font-bold text-foreground">
+                      BIR Tax Profile (Withholding / 2307)
+                    </p>
+                    <div>
+                      <label className="text-xs font-semibold text-muted-foreground">
+                        TIN (000-000-000-000)
+                      </label>
+                      <input
+                        value={tin}
+                        onChange={(e) => setTin(e.target.value)}
+                        placeholder="000-000-000-000"
+                        className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 font-mono text-sm text-foreground"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-muted-foreground">
+                        Registered Address
+                      </label>
+                      <input
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        placeholder="Street, City / Province for Form 2307"
+                        className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-sm text-foreground"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-xs font-semibold text-muted-foreground">
+                          Payee Type
+                        </label>
+                        <select
+                          value={taxpayerClassification}
+                          onChange={(e) =>
+                            setTaxpayerClassification(
+                              e.target.value === "individual" ? "individual" : "corporate",
+                            )
+                          }
+                          className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-semibold text-foreground"
+                        >
+                          <option value="corporate">Corporate</option>
+                          <option value="individual">Individual</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-muted-foreground">
+                          VAT Status
+                        </label>
+                        <select
+                          value={vatRegistered ? "vat" : "non_vat"}
+                          onChange={(e) => setVatRegistered(e.target.value === "vat")}
+                          className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-semibold text-foreground"
+                        >
+                          <option value="vat">VAT-Registered</option>
+                          <option value="non_vat">Non-VAT</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-muted-foreground">
+                        Default EWT ATC
+                      </label>
+                      <select
+                        value={defaultEwtAtc}
+                        onChange={(e) => setDefaultEwtAtc(e.target.value)}
+                        className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-semibold text-foreground"
+                      >
+                        <option value="">None (choose per bill)</option>
+                        {selectableApAtcs.map((atc) => {
+                          const locked = isTwaLockedAtc(atc.atcCode, isTwaEnabled);
+                          return (
+                            <option key={atc.atcCode} value={atc.atcCode} disabled={locked}>
+                              {atc.atcCode} ({atc.rate}%) — {atc.name}
+                              {locked ? " [TWA required]" : ""}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+                  </div>
+                )}
               </GroupCard>
               <PrimaryButton type="submit" disabled={saving}>
                 {saving ? "Saving..." : "Save supplier"}

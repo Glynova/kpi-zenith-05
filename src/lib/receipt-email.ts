@@ -2,6 +2,7 @@ import { formatCurrency } from "@/lib/format";
 import {
   buildReceiptPlainText,
   formatReceiptTaxBreakdownLabel,
+  resolveReceiptTaxBreakdownLines,
   type ThermalReceiptPayload,
 } from "@/lib/thermal-printer";
 
@@ -55,32 +56,18 @@ export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
       : receipt.tin?.trim()
         ? [
             `${
-              receipt.taxStatus === "non_vat"
+              receipt.taxStatus === "non_vat" || receipt.isVatRegistered === false
                 ? "Non-VAT TIN"
                 : receipt.taxStatus === "exempt"
                   ? "VAT-Exempt TIN"
-                  : "VAT Reg TIN"
+                  : receipt.taxStatus === "vat_registered"
+                    ? "VAT Reg TIN"
+                    : "TIN"
             }: ${receipt.tin.trim()}`,
           ]
         : [];
 
-  const vatable = Math.round(receipt.total / 1.12);
-  const vat = receipt.total - vatable;
-  const canUseLegacyPhVatFallback =
-    !receipt.countryCode ||
-    (receipt.countryCode === "PH" &&
-      (!receipt.taxStatus || receipt.taxStatus === "vat_registered"));
-  const breakdownLines =
-    receipt.showVat === false
-      ? []
-      : Array.isArray(receipt.taxBreakdown) && receipt.taxBreakdown.length > 0
-        ? receipt.taxBreakdown
-        : receipt.showVat && canUseLegacyPhVatFallback
-          ? [
-              { label: "VATable sales", amount: vatable },
-              { label: "12% VAT", amount: vat },
-            ]
-          : [];
+  const breakdownLines = resolveReceiptTaxBreakdownLines(receipt, receipt.showVat !== false);
 
   const taxStatusLine =
     receipt.taxStatusLabel?.trim() ||

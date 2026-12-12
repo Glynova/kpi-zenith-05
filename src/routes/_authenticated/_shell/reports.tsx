@@ -1,17 +1,14 @@
 import { useMemo, useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { Award, LineChart, Receipt, ScrollText, Wallet } from "lucide-react";
+import { createFileRoute } from "@tanstack/react-router";
 
 import {
-  BackHeader,
-  FilterPills,
-  GroupCard,
-  IconTile,
-  ListRow,
-  PageStage,
-  ShopLoadingState,
-  StatusPill,
-} from "@/components/shop-ui";
+  FlatNavLinks,
+  KpiStrip,
+  LedgerRow,
+  LedgerSurface,
+  SegmentedBar,
+} from "@/components/financial-ui";
+import { BackHeader, PageStage, ShopLoadingState } from "@/components/shop-ui";
 import { useShopStore } from "@/lib/shop-store";
 import { cn } from "@/lib/utils";
 
@@ -80,42 +77,20 @@ function ReportsPage() {
     <PageStage size="balanced">
       <BackHeader
         title="Reports"
-        subtitle="See how much came in, what you spent, and what is left over."
+        subtitle="Revenue, recorded expenses, and net balance for the selected window."
         backTo="/more"
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Link
-          to="/analytics"
-          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
-        >
-          <LineChart className="size-3.5 text-primary dark:text-blue-400" />
-          Insights
-        </Link>
-        <Link
-          to="/cash-flow"
-          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
-        >
-          <Wallet className="size-3.5 text-primary dark:text-blue-400" />
-          Cash flow
-        </Link>
-        <Link
-          to="/audit-logs"
-          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
-        >
-          <ScrollText className="size-3.5 text-primary dark:text-blue-400" />
-          Activity
-        </Link>
-        <Link
-          to="/tax"
-          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
-        >
-          <Receipt className="size-3.5 text-primary dark:text-blue-400" />
-          Receipts & tax
-        </Link>
-      </div>
+      <FlatNavLinks
+        links={[
+          { to: "/analytics", label: "Insights" },
+          { to: "/cash-flow", label: "Cash flow" },
+          { to: "/audit-logs", label: "Activity" },
+          { to: "/tax", label: "Receipts & tax" },
+        ]}
+      />
 
-      <FilterPills
+      <SegmentedBar
         value={period}
         onChange={setPeriod}
         options={[
@@ -125,100 +100,106 @@ function ReportsPage() {
         ]}
       />
 
-      <div className="grid gap-5 md:grid-cols-2 md:items-start">
-        <div className="space-y-4">
-          <div className="shop-navy-card p-6">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <p className="text-xs text-white/75">Total sales</p>
-                <p className="mt-1 font-display text-3xl font-extrabold tabular-nums">
-                  {formatPhp(salesTotal)}
-                </p>
-              </div>
-              <StatusPill tone="blue">
-                {orderCount} {orderCount === 1 ? "sale" : "sales"}
-              </StatusPill>
-            </div>
+      <KpiStrip
+        columns={3}
+        items={[
+          {
+            id: "sales",
+            label: "Total sales",
+            value: formatPhp(salesTotal),
+            meta: `${orderCount} ${orderCount === 1 ? "sale" : "sales"}`,
+          },
+          {
+            id: "expenses",
+            label: "Expenses recorded",
+            value: formatPhp(spentTotal),
+            tone: "danger",
+          },
+          {
+            id: "net",
+            label: "Net left over",
+            value: formatPhp(leftOver),
+            tone: leftOver >= 0 ? "nominal" : "danger",
+          },
+        ]}
+      />
 
-            <div className="mt-6 grid grid-cols-7 items-end gap-2">
-              {state.weeklySales.map((bar, idx) => {
-                const pct =
-                  bar.amount === 0 ? 8 : Math.max(16, Math.round((bar.amount / maxBar) * 100));
-                const isToday = idx === state.weeklySales.length - 1;
-                return (
-                  <div key={`${bar.day}-${idx}`} className="flex flex-col items-center gap-1.5">
-                    <div className="flex h-24 w-full items-end">
-                      <div
-                        className={cn(
-                          "w-full rounded-t-lg",
-                          bar.amount === 0
-                            ? "bg-white/15"
-                            : isToday
-                              ? "bg-[#E0A32E]"
-                              : "bg-[#1E40FF]",
-                        )}
-                        style={{ height: `${pct}%` }}
-                      />
-                    </div>
-                    <span className="text-[11px] text-white/70">{bar.day}</span>
+      <div className="grid gap-6 md:grid-cols-2 md:items-start">
+        <LedgerSurface className="p-5">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="text-sm font-semibold text-foreground">7-day sales volume</h2>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              Peak {formatPhp(maxBar)}
+            </span>
+          </div>
+
+          <div className="mt-5 grid grid-cols-7 items-end gap-2.5 border-b border-border pb-3">
+            {state.weeklySales.map((bar, idx) => {
+              const pct =
+                bar.amount === 0 ? 6 : Math.max(12, Math.round((bar.amount / maxBar) * 100));
+              const isToday = idx === state.weeklySales.length - 1;
+              return (
+                <div key={`${bar.day}-${idx}`} className="flex flex-col items-center gap-2">
+                  <div className="flex h-32 w-full items-end">
+                    <div
+                      className={cn(
+                        "w-full rounded-t-sm transition-colors",
+                        bar.amount === 0
+                          ? "bg-muted"
+                          : isToday
+                            ? "bg-primary"
+                            : "bg-foreground/20 dark:bg-foreground/25",
+                      )}
+                      style={{ height: `${pct}%` }}
+                      title={`${bar.day}: ${formatPhp(bar.amount)}`}
+                    />
                   </div>
-                );
-              })}
-            </div>
+                  <span
+                    className={cn(
+                      "text-[11px] tabular-nums",
+                      isToday ? "font-semibold text-primary" : "text-muted-foreground",
+                    )}
+                  >
+                    {bar.day}
+                  </span>
+                </div>
+              );
+            })}
           </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <GroupCard className="p-5">
-              <p className="text-xs font-semibold text-muted-foreground">Expenses recorded</p>
-              <p className="mt-1 font-display text-2xl font-bold tabular-nums text-destructive">
-                {formatPhp(spentTotal)}
-              </p>
-            </GroupCard>
-            <GroupCard className="p-5">
-              <p className="text-xs font-semibold text-muted-foreground">Left over</p>
-              <p
-                className={cn(
-                  "mt-1 font-display text-2xl font-bold tabular-nums",
-                  leftOver >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-destructive",
-                )}
-              >
-                {formatPhp(leftOver)}
-              </p>
-            </GroupCard>
-          </div>
-        </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            Today highlighted in cobalt; prior 6 days shown in neutral slate.
+          </p>
+        </LedgerSurface>
 
         <div className="space-y-2.5">
-          <h2 className="font-display text-lg font-bold text-foreground">Best sellers</h2>
+          <h2 className="text-sm font-semibold text-foreground">Best sellers</h2>
           {bestSellers.length === 0 ? (
-            <GroupCard className="p-8 text-center">
-              <p className="font-display text-base font-bold text-foreground">
-                No sales in this period yet
-              </p>
-              <p className="mt-1 text-sm text-muted-foreground">
+            <LedgerSurface className="p-8 text-center">
+              <p className="text-sm font-semibold text-foreground">No sales in this period yet</p>
+              <p className="mt-1 text-xs text-muted-foreground">
                 Complete sales at the register to see top-selling items here.
               </p>
-            </GroupCard>
+            </LedgerSurface>
           ) : (
-            <GroupCard>
+            <LedgerSurface divided>
               {bestSellers.map((best, idx) => (
-                <ListRow
+                <LedgerRow
                   key={best.name}
                   leading={
-                    <IconTile tone={idx === 0 ? "amber" : "blue"}>
-                      <Award className="size-5" />
-                    </IconTile>
+                    <span className="inline-block w-5 text-xs font-semibold tabular-nums text-muted-foreground">
+                      {idx + 1}.
+                    </span>
                   }
                   title={best.name}
                   subtitle={`${best.qty} sold`}
                   trailing={
-                    <span className="font-display text-sm font-bold tabular-nums text-foreground">
+                    <span className="text-sm font-semibold tabular-nums text-foreground">
                       {formatPhp(best.total)}
                     </span>
                   }
                 />
               ))}
-            </GroupCard>
+            </LedgerSurface>
           )}
         </div>
       </div>

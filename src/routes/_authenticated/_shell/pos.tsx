@@ -99,6 +99,7 @@ import {
   toggleShopPromotion,
   type ShopPromoRecord,
 } from "@/lib/retail-modules";
+import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { reconcileActiveDiscount, type ActiveDiscountSource } from "@/lib/pos-discount";
 import { evaluatePosOrderTax } from "@/lib/pos-tax";
 import {
@@ -1993,6 +1994,10 @@ function SellPosPage() {
         footer: state.receiptFooter || state.receiptSettings.footer,
         currencyCode: state.currencyCode || "PHP",
         showVat: state.showVatOnReceipt,
+        countryCode: resolvePackCountryCode(state.country || "PH"),
+        taxStatus: state.taxStatus || undefined,
+        vatRegistered: state.vatRegistered,
+        eightPercentIncomeTaxOption: taxWorkspace?.profile.eightPercentIncomeTaxOption,
       },
     });
   }

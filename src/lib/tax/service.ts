@@ -10,6 +10,7 @@ import {
   type EisTransmissionRecord,
 } from "./eis";
 import {
+  appendLocalJournalEntry,
   appendLocalSettingsAuditLog,
   archiveLocalTaxOverride,
   bumpLocalNextSalesSequence,
@@ -18,9 +19,12 @@ import {
   persistLocalPostedTaxArtifacts,
   recordLocalDocumentVoidLog,
   retryLocalEisTransmission,
+  saveLocalBusinessWithholdingAtc,
   saveLocalCustomTaxCode,
+  saveLocalCwtCollection,
   saveLocalTaxOverride,
   saveLocalTaxProfile,
+  updateLocalCwtCollection2307,
   updateLocalGenericTaxCodeRate,
 } from "./local-fallback";
 import { migrateLegacyShopFieldsToTaxProfile } from "./receipt-template";
@@ -34,6 +38,7 @@ import {
   createDefaultSgSettings,
   createDefaultUsSettings,
   getCountryPack,
+  reconcileTaxStatusWithCompliance,
   sanitizeProfileForSave,
   SEEDED_REGIMES,
   SEEDED_RULES,
@@ -42,9 +47,12 @@ import {
 import type {
   BusinessTaxCode,
   BusinessTaxProfile,
+  BusinessWithholdingAtc,
   CountryCode,
   CountryPackConfig,
+  CwtCollectionRecord,
   DocumentTaxSnapshot,
+  JournalEntryDraft,
   SettingsAuditEntry,
   TaxCalculationContext,
   TaxCalculationLineInput,
@@ -55,12 +63,15 @@ import type {
   TaxStatus,
   WithholdingCategory,
 } from "./types";
+import { mergeEffectivePhAtcs } from "./withholding";
 
 export const TAX_TABLES = {
   countryPackConfigs: "country_pack_configs",
   taxRegimes: "tax_regimes",
   taxRules: "tax_rules",
   withholdingCategories: "withholding_tax_categories",
+  businessWithholdingAtcs: "business_withholding_atcs",
+  withholdingCwtCollections: "withholding_cwt_collections",
   businessTaxProfiles: "business_tax_profiles",
   businessTaxCodes: "business_tax_codes",
   taxOverrides: "tax_overrides",
@@ -103,6 +114,8 @@ export type TaxWorkspaceData = {
   regimes: TaxRegime[];
   rules: TaxRule[];
   withholdingCategories: WithholdingCategory[];
+  businessWithholdingAtcs: BusinessWithholdingAtc[];
+  cwtCollections: CwtCollectionRecord[];
   profile: BusinessTaxProfile;
   businessTaxCodes: BusinessTaxCode[];
   overrides: TaxOverride[];
@@ -297,6 +310,8 @@ export async function loadBusinessTaxWorkspace(
     journalEntryRows,
     journalLineRows,
     hostedEisRows,
+    businessAtcRows,
+    cwtCollectionRows,
   ] = await Promise.all([
     safeSelect(client.from(TAX_TABLES.countryPackConfigs).select("*").order("country_code")),
     safeSelect(client.from(TAX_TABLES.taxRegimes).select("*").order("country_code")),
@@ -374,14 +389,81 @@ export async function loadBusinessTaxWorkspace(
       client.from(TAX_TABLES.journalLines).select("*").eq("business_id", businessId).limit(1000),
     ),
     safeSelect(client.from("platform_settings").select("*").eq("key", "rmc_110_2026_hosted_eis")),
+    safeSelect(
+      client
+        .from(TAX_TABLES.businessWithholdingAtcs)
+        .select("*")
+        .eq("business_id", businessId)
+        .order("atc_code"),
+    ),
+    safeSelect(
+      client
+        .from(TAX_TABLES.withholdingCwtCollections)
+        .select("*")
+        .eq("business_id", businessId)
+        .order("collection_date", { ascending: false })
+        .limit(500),
+    ),
   ]);
 
   const rawCountryPacks =
     packRows.length > 0 ? packRows.map(mapCountryPack) : Object.values(COUNTRY_PACKS);
   const regimes = regimeRows.length > 0 ? regimeRows.map(mapRegime) : SEEDED_REGIMES;
   const rules = ruleRows.length > 0 ? ruleRows.map(mapRule) : SEEDED_RULES;
-  const withholdingCategories =
+  const dbSeededWht =
     whtRows.length > 0 ? whtRows.map(mapWithholding) : SEEDED_WITHHOLDING_CATEGORIES;
+  const seededByCode = new Map<string, WithholdingCategory>();
+  for (const cat of SEEDED_WITHHOLDING_CATEGORIES) seededByCode.set(cat.atcCode, cat);
+  for (const cat of dbSeededWht) seededByCode.set(cat.atcCode, cat);
+
+  const businessWithholdingAtcs: BusinessWithholdingAtc[] = businessAtcRows.map((a) => ({
+    id: a.id,
+    businessId: a.business_id,
+    presetCategoryId: a.preset_category_id ?? null,
+    atcCode: String(a.atc_code ?? "").toUpperCase(),
+    name: String(a.name ?? ""),
+    rate: Number(a.rate ?? 0),
+    appliesTo: a.applies_to ?? "services",
+    payeeType: a.payee_type ?? "all",
+    formCode: a.form_code ?? "2307",
+    isTwaOnly: !!a.is_twa_only,
+    isActive: a.is_active !== false,
+    isArchived: !!a.is_archived,
+    issuanceNote: a.issuance_note ?? "",
+    updatedAt: a.updated_at ?? undefined,
+  }));
+
+  const withholdingCategories = mergeEffectivePhAtcs(
+    Array.from(seededByCode.values()),
+    businessWithholdingAtcs,
+  );
+
+  const cwtCollections: CwtCollectionRecord[] = cwtCollectionRows.map((c) => ({
+    id: c.id,
+    businessId: c.business_id,
+    sourceType: c.source_type === "ar_balance" ? "ar_balance" : "invoice",
+    invoiceId: c.invoice_id ?? null,
+    arId: c.ar_id ?? null,
+    customerId: c.customer_id ?? null,
+    customerName: c.customer_name ?? "",
+    customerTin: c.customer_tin ?? null,
+    documentNumber: c.document_number ?? null,
+    collectionDate: String(c.collection_date ?? "").slice(0, 10),
+    paymentMethod: c.payment_method ?? "Cash",
+    grossSettled: Number(c.gross_settled ?? 0),
+    cashCollected: Number(c.cash_collected ?? 0),
+    taxBaseAmount: Number(c.tax_base_amount ?? 0),
+    cwtAtcCode: c.cwt_atc_code ?? null,
+    cwtRate: Number(c.cwt_rate ?? 0),
+    cwtAmount: Number(c.cwt_amount ?? 0),
+    form2307Ref: c.form_2307_ref ?? null,
+    attachmentPath: c.attachment_path ?? null,
+    certificateStatus: c.certificate_status === "collected" ? "collected" : "pending_2307",
+    journalEntryId: c.journal_entry_id ?? null,
+    notes: c.notes ?? null,
+    createdAt: c.created_at ?? undefined,
+    manilaCreatedAt: c.manila_created_at ?? undefined,
+  }));
 
   const pRow = profileRows[0];
   const compRow = complianceRows[0];
@@ -391,16 +473,11 @@ export async function loadBusinessTaxWorkspace(
   );
   const resolvedCountryCode = resolvePackCountryCode(rawJurisdiction);
   const rawEis = (pRow?.eis_config ?? {}) as Record<string, any>;
-  const pendingStatus = rawEis?.pendingOnboardingTaxStatus as TaxStatus | undefined;
-  const resolvedPackForStatus = getCountryPack(resolvedCountryCode);
-  const validPendingStatus =
-    pendingStatus && resolvedPackForStatus.statuses.some((s) => s.value === pendingStatus)
-      ? pendingStatus
-      : undefined;
-  const resolvedTaxStatus =
-    validPendingStatus ??
-    (pRow?.tax_status as TaxStatus | undefined) ??
-    inferFallbackTaxStatus(resolvedCountryCode, compRow);
+  const resolvedTaxStatus = reconcileTaxStatusWithCompliance({
+    countryCode: resolvedCountryCode,
+    profileRow: pRow,
+    complianceRow: compRow,
+  });
 
   const countryPacks = rawCountryPacks.map((pack) => {
     if (pack.countryCode === resolvedCountryCode) {
@@ -470,18 +547,25 @@ export async function loadBusinessTaxWorkspace(
       }
     : undefined;
 
+  const statusMismatchWithDbRow =
+    Boolean(pRow?.tax_status) && String(pRow.tax_status).trim() !== resolvedTaxStatus;
+
   const profile: BusinessTaxProfile = pRow
     ? sanitizeProfileForSave({
         ...baseProfile,
         id: pRow.id,
-        regimeId: pRow.regime_id ?? baseProfile.regimeId,
+        regimeId: statusMismatchWithDbRow
+          ? baseProfile.regimeId
+          : (pRow.regime_id ?? baseProfile.regimeId),
         statusEffectiveFrom: String(pRow.status_effective_from ?? baseProfile.statusEffectiveFrom),
         priceIncludesTax:
           pRow.price_includes_tax !== undefined
             ? pRow.price_includes_tax !== false
             : baseProfile.priceIncludesTax,
         roundingMode: pRow.rounding_mode === "document" ? "document" : "line",
-        defaultSalesTaxCodeId: pRow.default_sales_tax_code_id ?? null,
+        defaultSalesTaxCodeId: statusMismatchWithDbRow
+          ? null
+          : (pRow.default_sales_tax_code_id ?? null),
         defaultPurchaseTaxCodeId: pRow.default_purchase_tax_code_id ?? null,
         isWithholdingAgent: isPh ? !!pRow.is_withholding_agent : false,
         eightPercentIncomeTaxOption:
@@ -687,6 +771,8 @@ export async function loadBusinessTaxWorkspace(
     regimes,
     rules,
     withholdingCategories,
+    businessWithholdingAtcs,
+    cwtCollections,
     profile,
     businessTaxCodes,
     overrides,
@@ -1499,4 +1585,465 @@ export async function ensureLegacyShopTinAndAddressMigrated(input: {
   }
   await saveBusinessTaxProfile(result.nextProfile, input.profile, input.actorEmail ?? null);
   return { migrated: true, profile: result.nextProfile };
+}
+
+export async function saveBusinessWithholdingAtcRecord(
+  input: Omit<BusinessWithholdingAtc, "id" | "updatedAt" | "isArchived">,
+  actorEmail?: string | null,
+): Promise<BusinessWithholdingAtc> {
+  const rateNum = Number(input.rate);
+  if (!Number.isFinite(rateNum) || rateNum < 0 || rateNum > 100) {
+    throw new Error("Withholding tax rate must be between 0% and 100%.");
+  }
+  const codeUpper = input.atcCode.trim().toUpperCase();
+  if (!codeUpper) throw new Error("ATC code is required.");
+
+  if (!hasConfiguredSupabaseEnv()) {
+    return saveLocalBusinessWithholdingAtc(input, actorEmail);
+  }
+
+  const existingRes = await safeSelect(
+    db
+      .from(TAX_TABLES.businessWithholdingAtcs)
+      .select("*")
+      .eq("business_id", input.businessId)
+      .eq("atc_code", codeUpper),
+  );
+  const previous = existingRes[0] ?? null;
+
+  const { data, error } = await db
+    .from(TAX_TABLES.businessWithholdingAtcs)
+    .upsert(
+      {
+        business_id: input.businessId,
+        preset_category_id: input.presetCategoryId ?? null,
+        atc_code: codeUpper,
+        name: input.name.trim(),
+        rate: rateNum,
+        applies_to: input.appliesTo,
+        payee_type: input.payeeType,
+        form_code: input.formCode || "2307",
+        is_twa_only: !!input.isTwaOnly,
+        is_active: input.isActive !== false,
+        is_archived: false,
+        issuance_note: input.issuanceNote || "",
+      },
+      { onConflict: "business_id,atc_code" },
+    )
+    .select("*")
+    .single();
+  if (error) throw new Error(extractErrorMessage(error, "Could not save ATC setting."));
+
+  await appendSettingsAuditLog({
+    businessId: input.businessId,
+    actorEmail,
+    entityName: "business_withholding_atcs",
+    entityId: codeUpper,
+    fieldName: previous ? "update_atc" : "create_atc",
+    oldValue: previous
+      ? { rate: Number(previous.rate), isActive: previous.is_active, name: previous.name }
+      : null,
+    newValue: { rate: rateNum, isActive: input.isActive !== false, name: input.name.trim() },
+    reason: `${previous ? "Updated" : "Configured"} BIR ATC ${codeUpper} (${rateNum}%)`,
+  });
+
+  return {
+    id: data.id,
+    businessId: data.business_id,
+    presetCategoryId: data.preset_category_id ?? null,
+    atcCode: data.atc_code,
+    name: data.name,
+    rate: Number(data.rate),
+    appliesTo: data.applies_to,
+    payeeType: data.payee_type,
+    formCode: data.form_code,
+    isTwaOnly: !!data.is_twa_only,
+    isActive: data.is_active !== false,
+    isArchived: !!data.is_archived,
+    issuanceNote: data.issuance_note ?? "",
+    updatedAt: data.updated_at,
+  };
+}
+
+export async function postPhWithholdingJournalEntry(input: {
+  businessId: string;
+  draft: JournalEntryDraft;
+  entryNumberPrefix?: string;
+  actorEmail?: string | null;
+  auditReason?: string;
+}): Promise<string | null> {
+  if (!input.draft.lines.length) return null;
+  const debitSum = input.draft.lines.reduce((s, l) => s + Number(l.debit || 0), 0);
+  const creditSum = input.draft.lines.reduce((s, l) => s + Number(l.credit || 0), 0);
+  if (Math.abs(debitSum - creditSum) > 0.02) {
+    throw new Error("Journal entry is unbalanced; debits must equal credits.");
+  }
+
+  const entryNumber = `${input.entryNumberPrefix || "JE-WHT"}-${Date.now().toString(36).toUpperCase()}`;
+
+  if (!hasConfiguredSupabaseEnv()) {
+    const id = appendLocalJournalEntry(input.businessId, entryNumber, input.draft);
+    if (input.auditReason) {
+      appendLocalSettingsAuditLog({
+        businessId: input.businessId,
+        actorEmail: input.actorEmail,
+        entityName: "journal_entries",
+        entityId: input.draft.sourceDocumentId,
+        fieldName: "withholding_gl_posted",
+        oldValue: null,
+        newValue: {
+          entryNumber,
+          reference: input.draft.reference,
+          total: debitSum,
+        },
+        effectiveDate: input.draft.entryDate,
+        reason: input.auditReason,
+      });
+    }
+    return id;
+  }
+
+  try {
+    const { data: je, error } = await db
+      .from(TAX_TABLES.journalEntries)
+      .insert({
+        business_id: input.businessId,
+        entry_number: entryNumber,
+        journal_type: input.draft.journalType,
+        entry_date: input.draft.entryDate,
+        source_document_type: input.draft.sourceDocumentType,
+        source_document_id: input.draft.sourceDocumentId,
+        reference: input.draft.reference,
+        memo: input.draft.memo,
+      })
+      .select("id")
+      .maybeSingle();
+    if (error) {
+      if (isMissingRelation(error)) return null;
+      throw error;
+    }
+
+    if (je?.id) {
+      await db.from(TAX_TABLES.journalLines).insert(
+        input.draft.lines.map((l) => ({
+          business_id: input.businessId,
+          journal_entry_id: je.id,
+          account_code: l.accountCode,
+          account_name: l.accountName,
+          counterparty_type: l.counterpartyType ?? "other",
+          counterparty_id: l.counterpartyId ?? null,
+          counterparty_name: l.counterpartyName ?? null,
+          debit: Number(l.debit || 0),
+          credit: Number(l.credit || 0),
+        })),
+      );
+      if (input.auditReason) {
+        await appendSettingsAuditLog({
+          businessId: input.businessId,
+          actorEmail: input.actorEmail,
+          entityName: "journal_entries",
+          entityId: input.draft.sourceDocumentId,
+          fieldName: "withholding_gl_posted",
+          oldValue: null,
+          newValue: {
+            entryNumber,
+            reference: input.draft.reference,
+            total: debitSum,
+          },
+          effectiveDate: input.draft.entryDate,
+          reason: input.auditReason,
+        });
+      }
+      return je.id;
+    }
+  } catch (err) {
+    if (!isMissingRelation(err)) {
+      console.warn("Withholding GL post warning:", extractErrorMessage(err, ""));
+    }
+  }
+  return null;
+}
+
+export async function recordForm2307Issuance(input: {
+  businessId: string;
+  sourceType: "ap_bill" | "expense";
+  sourceId: string;
+  certificateNumber: string;
+  payorName: string;
+  payorTin: string;
+  payorAddress: string;
+  payeeName: string;
+  payeeTin: string;
+  payeeAddress: string;
+  periodFrom: string;
+  periodTo: string;
+  atcCode: string;
+  rate: number;
+  taxBaseAmount: number;
+  withholdingAmount: number;
+  incomeDescription: string;
+  reference: string;
+  actorEmail?: string | null;
+}) {
+  const issuedAt = new Date().toISOString();
+
+  if (!hasConfiguredSupabaseEnv()) {
+    appendLocalSettingsAuditLog({
+      businessId: input.businessId,
+      actorEmail: input.actorEmail,
+      entityName: "withholding_certificates",
+      entityId: input.sourceId,
+      fieldName: "issue_form_2307",
+      oldValue: null,
+      newValue: {
+        certificateNumber: input.certificateNumber,
+        atcCode: input.atcCode,
+        taxBaseAmount: input.taxBaseAmount,
+        withholdingAmount: input.withholdingAmount,
+        payeeName: input.payeeName,
+      },
+      effectiveDate: input.periodTo,
+      reason: `Issued BIR Form 2307 (${input.certificateNumber}) for ${input.reference}`,
+    });
+    return { certificateNumber: input.certificateNumber, issuedAt };
+  }
+
+  try {
+    await db.from("withholding_certificates").insert({
+      business_id: input.businessId,
+      certificate_number: input.certificateNumber,
+      direction: "issued",
+      form_code: "2307",
+      atc: input.atcCode,
+      rate: input.rate,
+      taxable_amount: input.taxBaseAmount,
+      withholding_amount: input.withholdingAmount,
+      income_description: input.incomeDescription,
+      payer_name: input.payorName,
+      payer_tin: input.payorTin || null,
+      payer_address: input.payorAddress || null,
+      payee_name: input.payeeName,
+      payee_tin: input.payeeTin || null,
+      payee_address: input.payeeAddress || null,
+      period_from: input.periodFrom,
+      period_to: input.periodTo,
+      reference: input.reference,
+      reference_type: input.sourceType,
+      reference_id: input.sourceId,
+      status: "issued",
+    });
+
+    const tableName = input.sourceType === "ap_bill" ? "accounts_payable" : "expenses";
+    await db
+      .from(tableName)
+      .update({
+        form_2307_number: input.certificateNumber,
+        form_2307_issued_at: issuedAt,
+      })
+      .eq("id", input.sourceId)
+      .eq("business_id", input.businessId);
+  } catch (err) {
+    if (!isMissingRelation(err)) {
+      console.warn("Form 2307 record warning:", extractErrorMessage(err, ""));
+    }
+  }
+
+  await appendSettingsAuditLog({
+    businessId: input.businessId,
+    actorEmail: input.actorEmail,
+    entityName: "withholding_certificates",
+    entityId: input.sourceId,
+    fieldName: "issue_form_2307",
+    oldValue: null,
+    newValue: {
+      certificateNumber: input.certificateNumber,
+      atcCode: input.atcCode,
+      taxBaseAmount: input.taxBaseAmount,
+      withholdingAmount: input.withholdingAmount,
+      payeeName: input.payeeName,
+    },
+    effectiveDate: input.periodTo,
+    reason: `Issued BIR Form 2307 (${input.certificateNumber}) for ${input.reference}`,
+  });
+
+  return { certificateNumber: input.certificateNumber, issuedAt };
+}
+
+export async function saveCwtCollectionRecord(
+  input: Omit<CwtCollectionRecord, "id" | "createdAt" | "manilaCreatedAt">,
+  actorEmail?: string | null,
+): Promise<CwtCollectionRecord> {
+  if (!hasConfiguredSupabaseEnv()) {
+    return saveLocalCwtCollection(input, actorEmail);
+  }
+
+  try {
+    const { data, error } = await db
+      .from(TAX_TABLES.withholdingCwtCollections)
+      .insert({
+        business_id: input.businessId,
+        source_type: input.sourceType,
+        invoice_id: input.invoiceId ?? null,
+        ar_id: input.arId ?? null,
+        customer_id: input.customerId ?? null,
+        customer_name: input.customerName,
+        customer_tin: input.customerTin ?? null,
+        document_number: input.documentNumber ?? null,
+        collection_date: input.collectionDate,
+        payment_method: input.paymentMethod,
+        gross_settled: input.grossSettled,
+        cash_collected: input.cashCollected,
+        tax_base_amount: input.taxBaseAmount,
+        cwt_atc_code: input.cwtAtcCode ?? null,
+        cwt_rate: input.cwtRate,
+        cwt_amount: input.cwtAmount,
+        form_2307_ref: input.form2307Ref || null,
+        attachment_path: input.attachmentPath || null,
+        certificate_status: input.certificateStatus,
+        journal_entry_id: input.journalEntryId ?? null,
+        notes: input.notes ?? null,
+      })
+      .select("*")
+      .single();
+    if (error) {
+      if (isMissingRelation(error)) {
+        return saveLocalCwtCollection(input, actorEmail);
+      }
+      throw error;
+    }
+
+    await appendSettingsAuditLog({
+      businessId: input.businessId,
+      actorEmail,
+      entityName: "withholding_cwt_collections",
+      entityId: data.id,
+      fieldName: "record_cwt_collection",
+      oldValue: null,
+      newValue: {
+        documentNumber: input.documentNumber,
+        atcCode: input.cwtAtcCode,
+        cwtAmount: input.cwtAmount,
+        certificateStatus: input.certificateStatus,
+      },
+      effectiveDate: input.collectionDate,
+      reason: `Recorded CWT collection (${input.certificateStatus}) for ${input.customerName}`,
+    });
+
+    return {
+      ...input,
+      id: data.id,
+      createdAt: data.created_at,
+      manilaCreatedAt: data.manila_created_at,
+    };
+  } catch (err) {
+    if (isMissingRelation(err)) {
+      return saveLocalCwtCollection(input, actorEmail);
+    }
+    throw err;
+  }
+}
+
+export async function attachCwtForm2307Record(input: {
+  businessId: string;
+  collectionId: string;
+  form2307Ref: string;
+  attachmentPath?: string | null;
+  actorEmail?: string | null;
+}): Promise<CwtCollectionRecord | null> {
+  if (!hasConfiguredSupabaseEnv()) {
+    return updateLocalCwtCollection2307(input);
+  }
+  try {
+    const { data, error } = await db
+      .from(TAX_TABLES.withholdingCwtCollections)
+      .update({
+        form_2307_ref: input.form2307Ref.trim(),
+        attachment_path: input.attachmentPath ?? null,
+        certificate_status: "collected",
+      })
+      .eq("id", input.collectionId)
+      .eq("business_id", input.businessId)
+      .select("*")
+      .single();
+    if (error) {
+      if (isMissingRelation(error)) return updateLocalCwtCollection2307(input);
+      throw error;
+    }
+
+    await appendSettingsAuditLog({
+      businessId: input.businessId,
+      actorEmail: input.actorEmail,
+      entityName: "withholding_cwt_collections",
+      entityId: input.collectionId,
+      fieldName: "attach_form_2307",
+      oldValue: { certificateStatus: "pending_2307" },
+      newValue: {
+        form2307Ref: input.form2307Ref.trim(),
+        attachmentPath: input.attachmentPath ?? null,
+        certificateStatus: "collected",
+      },
+      reason: `Attached BIR Form 2307 (${input.form2307Ref.trim()})`,
+    });
+
+    return {
+      id: data.id,
+      businessId: data.business_id,
+      sourceType: data.source_type,
+      invoiceId: data.invoice_id,
+      arId: data.ar_id,
+      customerId: data.customer_id,
+      customerName: data.customer_name,
+      customerTin: data.customer_tin,
+      documentNumber: data.document_number,
+      collectionDate: data.collection_date,
+      paymentMethod: data.payment_method,
+      grossSettled: Number(data.gross_settled),
+      cashCollected: Number(data.cash_collected),
+      taxBaseAmount: Number(data.tax_base_amount),
+      cwtAtcCode: data.cwt_atc_code,
+      cwtRate: Number(data.cwt_rate),
+      cwtAmount: Number(data.cwt_amount),
+      form2307Ref: data.form_2307_ref,
+      attachmentPath: data.attachment_path,
+      certificateStatus: data.certificate_status,
+      journalEntryId: data.journal_entry_id,
+      notes: data.notes,
+      createdAt: data.created_at,
+      manilaCreatedAt: data.manila_created_at,
+    };
+  } catch (err) {
+    if (isMissingRelation(err)) return updateLocalCwtCollection2307(input);
+    throw err;
+  }
+}
+
+export async function uploadForm2307File(
+  businessId: string,
+  file: File,
+  refSlug = "2307",
+): Promise<string> {
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const objectPath = `${businessId}/tax-2307/${Date.now()}-${refSlug.replace(/[^a-zA-Z0-9_-]/g, "")}-${safeName}`;
+
+  if (hasConfiguredSupabaseEnv()) {
+    try {
+      const { error } = await db.storage.from("product-images").upload(objectPath, file, {
+        cacheControl: "3600",
+        upsert: false,
+        contentType: file.type || undefined,
+      });
+      if (!error) {
+        return objectPath;
+      }
+    } catch {
+      // Fallback cleanly to browser preview URL if storage policy/bucket isn't ready
+    }
+  }
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(new Error("Could not read uploaded Form 2307 file."));
+    reader.readAsDataURL(file);
+  });
 }

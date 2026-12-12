@@ -67,14 +67,50 @@ describe("thermal printer receipt builders", () => {
   });
 
   it("builds thermal HTML sized to the configured roll width with escaped content", async () => {
-    const html = await buildThermalReceiptHtml(sampleReceipt, {
-      paperWidth: "58mm",
-      showBusinessLogo: false,
-    });
+    const html = await buildThermalReceiptHtml(
+      { ...sampleReceipt, countryCode: "PH", taxStatus: "vat_registered" },
+      {
+        paperWidth: "58mm",
+        showBusinessLogo: false,
+      },
+    );
     expect(html).toContain("@page { size: 58mm auto; margin: 0; }");
     expect(html).toContain("Daraven Coffee &lt;Main&gt;");
     expect(html).toContain("Cash given");
     expect(html).toContain("12% VAT");
+  });
+
+  it("never fabricates 12% VAT or VATable sales when taxStatus is missing or Non-VAT", async () => {
+    const cases: ThermalReceiptPayload[] = [
+      sampleReceipt,
+      { ...sampleReceipt, countryCode: "PH", taxStatus: "non_vat", taxStatusLabel: "Non-VAT" },
+      {
+        ...sampleReceipt,
+        countryCode: "PH",
+        taxStatusLabel: "Non-VAT",
+        isVatRegistered: false,
+      },
+      {
+        ...sampleReceipt,
+        countryCode: "PH",
+        taxStatus: "vat_registered",
+        taxIdLines: [{ label: "Non-VAT TIN", value: "123-456-789-000" }],
+        isVatRegistered: false,
+      },
+    ];
+    for (const receiptCase of cases) {
+      const html = await buildThermalReceiptHtml(receiptCase, {
+        paperWidth: "58mm",
+        showBusinessLogo: false,
+      });
+      const text = buildReceiptPlainText(receiptCase);
+      const emailHtml = buildReceiptEmailHtml(receiptCase);
+      const esc = new TextDecoder().decode(buildEscPosReceiptBytes(receiptCase));
+      for (const output of [html, text, emailHtml, esc]) {
+        expect(output).not.toContain("12% VAT");
+        expect(output).not.toContain("VATable sales");
+      }
+    }
   });
 
   it("builds clean plain text receipts for fallback sharing", () => {
@@ -892,5 +928,103 @@ describe("country-pack receipt templates, migration, and frozen snapshots", () =
     expect(emailHtml).toContain("Bayan POS Systems Corp.");
     expect(emailHtml).toContain("FP022026-044-0009999");
     expect(emailHtml).toContain("MIN-2602-00088");
+  });
+
+  it("derives Non-VAT breakdown lines without snapshots and never shows 12% VAT during profile load", async () => {
+    const nonVatPtProfile = createDefaultBusinessTaxProfile("b-nonvat-legacy", {
+      countryCode: "PH",
+      taxStatus: "non_vat",
+      tin: "555-444-333",
+      tinBranchCode: "000",
+      eightPercentIncomeTaxOption: false,
+    });
+    const ptPayload = buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale: {
+        id: "sale-nv-1",
+        receiptNo: "SI-000010",
+        createdAt: "2026-12-12T08:00:00Z",
+        method: "Cash",
+        items: [{ name: "Bottled Water", qty: 2, price: 25 }],
+        subtotal: 50,
+        discountAmount: 0,
+        total: 50,
+        nonVatAmount: 50,
+        tax: 0,
+      },
+      activeProfile: nonVatPtProfile,
+      shopFallback: {
+        shopName: "Sari Shop",
+        tin: "555-444-333-000",
+        showVat: true,
+        countryCode: "PH",
+        taxStatus: "non_vat",
+        vatRegistered: false,
+      },
+    });
+    expect(ptPayload.taxStatus).toBe("non_vat");
+    expect(ptPayload.isVatRegistered).toBe(false);
+    expect(ptPayload.taxIdLines).toEqual([{ label: "Non-VAT TIN", value: "555-444-333-000" }]);
+    expect(ptPayload.taxBreakdown).toEqual([
+      { label: "Percentage tax (3%)", amount: 1.5, taxCode: "PT3" },
+    ]);
+
+    const opt8Profile = createDefaultBusinessTaxProfile("b-nonvat-8", {
+      countryCode: "PH",
+      taxStatus: "non_vat",
+      tin: "555-444-333",
+      tinBranchCode: "000",
+      eightPercentIncomeTaxOption: true,
+    });
+    const opt8Payload = buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale: {
+        id: "sale-nv-2",
+        receiptNo: "SI-000011",
+        createdAt: "2026-12-12T08:00:00Z",
+        method: "Cash",
+        items: [{ name: "Snack Pack", qty: 1, price: 100 }],
+        subtotal: 100,
+        discountAmount: 0,
+        total: 100,
+      },
+      activeProfile: opt8Profile,
+      shopFallback: {
+        shopName: "Sari Shop",
+        showVat: true,
+      },
+    });
+    expect(opt8Payload.taxBreakdown).toEqual([
+      { label: "Non-VAT sales (8% tax)", amount: 100, taxCode: "NVEX" },
+    ]);
+
+    const loadingFallbackPayload = buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale: {
+        id: "sale-nv-loading",
+        receiptNo: "SI-000012",
+        createdAt: "2026-12-12T08:00:00Z",
+        method: "Cash",
+        items: [{ name: "Bottled Water", qty: 1, price: 100 }],
+        subtotal: 100,
+        discountAmount: 0,
+        total: 100,
+        nonVatAmount: 100,
+      },
+      activeProfile: null,
+      shopFallback: {
+        shopName: "Sari Shop",
+        tin: "555-444-333-000",
+        showVat: true,
+        countryCode: "PH",
+        vatRegistered: false,
+      },
+    });
+    expect(loadingFallbackPayload.taxIdLines).toEqual([
+      { label: "Non-VAT TIN", value: "555-444-333-000" },
+    ]);
+    expect(loadingFallbackPayload.taxBreakdown).toEqual([{ label: "Non-VAT sales", amount: 100 }]);
+    const loadingHtml = await buildThermalReceiptHtml(loadingFallbackPayload);
+    expect(loadingHtml).toContain("Non-VAT TIN");
+    expect(loadingHtml).toContain("Non-VAT sales");
+    expect(loadingHtml).not.toContain("12% VAT");
+    expect(loadingHtml).not.toContain("VATable sales");
   });
 });

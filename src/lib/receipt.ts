@@ -129,16 +129,22 @@ async function buildReceiptHtml(
         `<div><span>${esc(String(p.method).replace(/_/g, " "))}</span><span>${money(p.amount)}</span></div>`,
     )
     .join("");
+  const isPhVat = isPH && compliance.vat_registration_type === "vat";
   const taxRow =
     options.showTaxDetails || isPH
-      ? `<div><span>${esc(taxName)}</span><span>${money(sale.tax)}</span></div>${
-          isPH
-            ? `<div><span>VATable sales</span><span>${money(sale.vatable_amount)}</span></div>
+      ? isPH
+        ? isPhVat
+          ? `<div><span>VATable sales</span><span>${money(sale.vatable_amount)}</span></div>
              <div><span>VAT-exempt sales</span><span>${money(sale.vat_exempt_amount)}</span></div>
              <div><span>Zero-rated sales</span><span>${money(sale.zero_rated_amount)}</span></div>
              <div><span>VAT amount</span><span>${money(sale.vat_amount)}</span></div>`
-            : ""
-        }`
+          : compliance.vat_registration_type === "vat_exempt"
+            ? `<div><span>VAT-exempt sales</span><span>${money(Number(sale.vat_exempt_amount ?? sale.total ?? 0))}</span></div>`
+            : Number(sale.tax ?? 0) > 0
+              ? `<div><span>${esc(taxName)}</span><span>${money(sale.tax)}</span></div>
+                 <div><span>Non-VAT sales</span><span>${money(Number(sale.non_vat_amount ?? sale.total ?? 0))}</span></div>`
+              : `<div><span>Non-VAT sales</span><span>${money(Number(sale.non_vat_amount ?? sale.total ?? 0))}</span></div>`
+        : `<div><span>${esc(taxName)}</span><span>${money(sale.tax)}</span></div>`
       : "";
   const footer = options.footer.trim()
     ? `<div class="center muted footer">${esc(options.footer.trim())}</div>`

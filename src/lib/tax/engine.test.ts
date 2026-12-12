@@ -4,6 +4,7 @@ import {
   buildPresetBusinessTaxCodes,
   createDefaultBusinessTaxProfile,
   getCountryPack,
+  reconcileTaxStatusWithCompliance,
   SEEDED_REGIMES,
   SEEDED_RULES,
   SEEDED_WITHHOLDING_CATEGORIES,
@@ -509,5 +510,79 @@ describe("Multi-Country Golden Tax Engine", () => {
     } finally {
       unregisterTaxProvider("US");
     }
+  });
+
+  it("Reconciles stale vat_registered profile rows against non_vat business_compliance", () => {
+    expect(
+      reconcileTaxStatusWithCompliance({
+        countryCode: "PH",
+        profileRow: { tax_status: "vat_registered" },
+        complianceRow: { vat_registration_type: "non_vat", is_vat_registered: false },
+      }),
+    ).toBe("non_vat");
+
+    expect(
+      reconcileTaxStatusWithCompliance({
+        countryCode: "PH",
+        profileRow: { tax_status: "vat_registered", updated_at: "2026-12-01T00:00:00Z" },
+        complianceRow: {
+          vat_registration_type: "non_vat",
+          is_vat_registered: false,
+          updated_at: "2026-12-10T00:00:00Z",
+        },
+      }),
+    ).toBe("non_vat");
+
+    expect(
+      reconcileTaxStatusWithCompliance({
+        countryCode: "PH",
+        profileRow: { tax_status: "vat_registered", updated_at: "2026-12-11T00:00:00Z" },
+        complianceRow: {
+          vat_registration_type: "non_vat",
+          is_vat_registered: false,
+          updated_at: "2026-12-10T00:00:00Z",
+        },
+      }),
+    ).toBe("vat_registered");
+  });
+
+  it("Suppresses VAT12 item/default overrides when a PH business is Non-VAT or VAT-exempt", () => {
+    const phCodes = buildPresetBusinessTaxCodes(BIZ_ID, "PH");
+    const vat12Code = phCodes.find((c) => c.code === "VAT12")!;
+    const nonVatCtx = makeCtx("PH", {
+      businessTaxCodes: phCodes,
+      overrides: [
+        {
+          id: "ov-vat-item",
+          businessId: BIZ_ID,
+          targetType: "item",
+          targetId: "item-seeded-vat",
+          taxCodeId: vat12Code.id,
+          reason: "Seeded 12% VAT product",
+          validFrom: "2024-01-01",
+          isArchived: false,
+        },
+      ],
+      profile: createDefaultBusinessTaxProfile(BIZ_ID, {
+        countryCode: "PH",
+        taxStatus: "non_vat",
+        statusEffectiveFrom: "2099-01-01",
+        priceIncludesTax: true,
+        defaultSalesTaxCodeId: vat12Code.id,
+      }),
+    });
+
+    const out = calculateTax(nonVatCtx, [
+      {
+        lineId: "l1",
+        productId: "item-seeded-vat",
+        description: "Bottled Water",
+        quantity: 1,
+        unitPrice: 100,
+      },
+    ]);
+    expect(out.lines[0].taxCode).toBe("PT3");
+    expect(out.totals.vatableSales).toBe(100);
+    expect(out.totals.taxAmount).toBe(3);
   });
 });

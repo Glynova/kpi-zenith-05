@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { readServerEnv } from "@/lib/env";
+import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { parseSaleFulfillmentNotes } from "@/lib/pos-order-details";
 import {
   buildReceiptEmailHtml,
@@ -11,6 +12,7 @@ import {
   isReceiptEmailAuthorized,
 } from "@/lib/receipt-email";
 import { buildReceiptPlainText, type ThermalReceiptPayload } from "@/lib/thermal-printer";
+import { reconcileTaxStatusWithCompliance } from "@/lib/tax/packs";
 import {
   buildPhPosComplianceFooterLines,
   buildThermalReceiptPayloadFromSaleAndSnapshots,
@@ -37,7 +39,7 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
     const { data: sale, error: saleError } = await supabase
       .from("sales")
       .select(
-        "id, business_id, customer_id, sale_number, sale_date, created_at, status, inventory_posted, payment_method, subtotal, discount, statutory_discount_type, statutory_buyer_id, statutory_buyer_tin, tax, total, currency, notes",
+        "id, business_id, customer_id, sale_number, sale_date, created_at, status, inventory_posted, payment_method, subtotal, discount, statutory_discount_type, statutory_buyer_id, statutory_buyer_tin, tax, total, vatable_amount, vat_amount, vat_exempt_amount, zero_rated_amount, non_vat_amount, currency, notes",
       )
       .eq("id", data.saleId)
       .eq("business_id", data.businessId)
@@ -77,13 +79,15 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
       supabase
         .from("business_compliance")
         .select(
-          "jurisdiction, legal_name, business_address, tin, invoice_title, base_currency, is_vat_registered, pos_accreditation_no, pos_ptu_no, machine_id_no",
+          "jurisdiction, legal_name, business_address, tin, invoice_title, base_currency, vat_registration_type, is_vat_registered, pos_accreditation_no, pos_ptu_no, machine_id_no, updated_at",
         )
         .eq("business_id", sale.business_id)
         .maybeSingle(),
       supabase
         .from(TAX_TABLES.businessTaxProfiles)
-        .select("country_code, invoice_template_config")
+        .select(
+          "country_code, tax_status, statutory_discount_config, eis_config, invoice_template_config, updated_at",
+        )
         .eq("business_id", sale.business_id)
         .maybeSingle(),
       supabase
@@ -151,8 +155,21 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
       string,
       any
     >;
-    const legacyCountry =
-      (taxProfileRow as any)?.country_code ?? compliance?.jurisdiction ?? undefined;
+    const legacyCountry = resolvePackCountryCode(
+      String((taxProfileRow as any)?.country_code ?? compliance?.jurisdiction ?? "PH"),
+    );
+    const resolvedTaxStatus = reconcileTaxStatusWithCompliance({
+      countryCode: legacyCountry,
+      profileRow: taxProfileRow as any,
+      complianceRow: compliance as any,
+    });
+    const resolvedVatRegistered =
+      legacyCountry === "PH"
+        ? resolvedTaxStatus === "vat_registered"
+        : Boolean(compliance?.is_vat_registered);
+    const eightPercentOption = Boolean(
+      (taxProfileRow as any)?.statutory_discount_config?.eightPercentIncomeTaxOption,
+    );
     const legacyComplianceLines =
       legacyCountry === "PH"
         ? buildPhPosComplianceFooterLines({
@@ -171,52 +188,19 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
             },
           })
         : [];
-    const legacyPayload: ThermalReceiptPayload = {
-      receiptNo: String(sale.sale_number),
-      countryCode: legacyCountry,
-      invoiceTitle: compliance?.invoice_title ?? undefined,
-      legalWording:
-        typeof legacyInv.legalWording === "string" && legacyInv.legalWording.trim()
-          ? legacyInv.legalWording.trim()
-          : undefined,
-      ...(legacyComplianceLines.length > 0 ? { complianceLines: legacyComplianceLines } : {}),
-      shopName: String(business.name),
-      legalEntityName: compliance?.legal_name ?? undefined,
-      shopAddress: compliance?.business_address ?? business.address ?? undefined,
-      shopPhone: business.phone ?? undefined,
-      tin: compliance?.tin ?? undefined,
-      createdAt,
-      timeLabel: createdAt,
-      customerName: String(customer.name),
-      buyerTaxId: customerTaxId,
-      orderTypeLabel: parsedFulfillment.orderTypeLabel,
-      tableLabel: parsedFulfillment.tableLabel,
-      fulfillmentNote: parsedFulfillment.fulfillmentNote,
-      paymentMethod: String(sale.payment_method ?? "Cash"),
-      items: saleItems.map((item: any) => ({
-        name: String(item.product_name ?? "Item"),
-        qty: Number(item.quantity ?? 0),
-        price: Number(item.unit_price ?? 0),
-        ...(item.notes ? { note: String(item.notes) } : {}),
-      })),
-      subtotal: Number(sale.subtotal ?? 0),
-      discountLabel:
-        typeof sale.statutory_discount_type === "string" ? sale.statutory_discount_type : undefined,
-      discountAmount: Number(sale.discount ?? 0),
-      discountIdNumber: buyerIdNo,
-      total: Number(sale.total ?? 0),
-      currencyCode: String(
-        sale.currency ?? compliance?.base_currency ?? business.currency ?? "PHP",
-      ),
-      showVat: shopShowVat && Boolean(compliance?.is_vat_registered),
-      taxBreakdown:
-        shopShowVat && (Number(sale.tax ?? 0) !== 0 || compliance?.is_vat_registered)
-          ? [
-              { label: "Taxable sales", amount: Number(sale.total ?? 0) - Number(sale.tax ?? 0) },
-              { label: "Tax", amount: Number(sale.tax ?? 0) },
-            ]
-          : [],
-    };
+    const resolvedCurrency = String(
+      sale.currency ?? compliance?.base_currency ?? business.currency ?? "PHP",
+    );
+    const receiptItems = saleItems.map((item: any) => ({
+      name: String(item.product_name ?? "Item"),
+      qty: Number(item.quantity ?? 0),
+      price: Number(item.unit_price ?? 0),
+      ...(item.notes ? { note: String(item.notes) } : {}),
+    }));
+    const legacyLegalWording =
+      typeof legacyInv.legalWording === "string" && legacyInv.legalWording.trim()
+        ? legacyInv.legalWording.trim()
+        : undefined;
     // Older deployments may not have the snapshot table yet; never recompute their saved tax.
     if (
       snapshotResult.error &&
@@ -228,35 +212,77 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
     const frozen = (snapshotResult.data ?? [])
       .map((row: any) => parseReceiptPresentationSnapshot(row.inputs_json?.receiptPresentation))
       .find((snapshot: unknown) => snapshot != null);
-    const receiptPayload = frozen
-      ? buildThermalReceiptPayloadFromSaleAndSnapshots({
-          sale: {
-            id: String(sale.id),
-            receiptNo: legacyPayload.receiptNo,
-            createdAt,
-            timeLabel: createdAt,
-            customerName: legacyPayload.customerName,
-            buyerTaxId: customerTaxId,
-            orderType: parsedFulfillment.orderType,
-            orderTypeLabel: parsedFulfillment.orderTypeLabel,
-            tableLabel: parsedFulfillment.tableLabel,
-            fulfillmentNote: parsedFulfillment.fulfillmentNote,
-            method: legacyPayload.paymentMethod,
-            items: legacyPayload.items,
-            subtotal: legacyPayload.subtotal,
-            discountLabel: legacyPayload.discountLabel,
-            discountAmount: legacyPayload.discountAmount ?? 0,
-            discountIdNumber: buyerIdNo,
-            total: legacyPayload.total,
-            receiptSnapshot: frozen,
-          },
-          shopFallback: {
-            shopName: legacyPayload.shopName,
-            phone: business.phone ?? undefined,
-            showVat: shopShowVat,
-          },
-        })
-      : legacyPayload;
+    const builtPayload = buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale: {
+        id: String(sale.id),
+        receiptNo: String(sale.sale_number),
+        createdAt,
+        timeLabel: createdAt,
+        customerName: String(customer.name),
+        buyerTaxId: customerTaxId,
+        orderType: parsedFulfillment.orderType,
+        orderTypeLabel: parsedFulfillment.orderTypeLabel,
+        tableLabel: parsedFulfillment.tableLabel,
+        fulfillmentNote: parsedFulfillment.fulfillmentNote,
+        method: String(sale.payment_method ?? "Cash"),
+        items: receiptItems,
+        subtotal: Number(sale.subtotal ?? 0),
+        discountLabel:
+          typeof sale.statutory_discount_type === "string"
+            ? sale.statutory_discount_type
+            : undefined,
+        discountAmount: Number(sale.discount ?? 0),
+        discountIdNumber: buyerIdNo,
+        total: Number(sale.total ?? 0),
+        tax: Number(sale.tax ?? 0),
+        vatableAmount: sale.vatable_amount != null ? Number(sale.vatable_amount) : undefined,
+        vatAmount: sale.vat_amount != null ? Number(sale.vat_amount) : undefined,
+        vatExemptAmount:
+          sale.vat_exempt_amount != null ? Number(sale.vat_exempt_amount) : undefined,
+        zeroRatedAmount:
+          sale.zero_rated_amount != null ? Number(sale.zero_rated_amount) : undefined,
+        nonVatAmount: sale.non_vat_amount != null ? Number(sale.non_vat_amount) : undefined,
+        receiptSnapshot: frozen ?? null,
+      },
+      shopFallback: {
+        shopName: String(business.name),
+        address: compliance?.business_address ?? business.address ?? undefined,
+        tin: compliance?.tin ?? undefined,
+        phone: business.phone ?? undefined,
+        currencyCode: resolvedCurrency,
+        showVat: shopShowVat,
+        countryCode: legacyCountry,
+        taxStatus: resolvedTaxStatus,
+        vatRegistered: resolvedVatRegistered,
+        eightPercentIncomeTaxOption: eightPercentOption,
+      },
+    });
+    const receiptPayload: ThermalReceiptPayload = frozen
+      ? builtPayload
+      : {
+          ...builtPayload,
+          invoiceTitle: compliance?.invoice_title ?? builtPayload.invoiceTitle,
+          legalEntityName: compliance?.legal_name ?? builtPayload.legalEntityName,
+          legalWording: legacyLegalWording ?? builtPayload.legalWording,
+          ...(legacyComplianceLines.length > 0
+            ? { complianceLines: legacyComplianceLines }
+            : {}),
+          ...(legacyCountry !== "PH" &&
+          legacyCountry !== "SG" &&
+          shopShowVat &&
+          Number(sale.tax ?? 0) > 0 &&
+          (!builtPayload.taxBreakdown || builtPayload.taxBreakdown.length === 0)
+            ? {
+                taxBreakdown: [
+                  {
+                    label: "Taxable sales",
+                    amount: Number(sale.total ?? 0) - Number(sale.tax ?? 0),
+                  },
+                  { label: "Tax", amount: Number(sale.tax ?? 0) },
+                ],
+              }
+            : {}),
+        };
 
     const fromAddress =
       readServerEnv("RECEIPT_FROM_EMAIL") ?? "Daraven Receipts <onboarding@resend.dev>";

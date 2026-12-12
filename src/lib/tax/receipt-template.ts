@@ -727,6 +727,10 @@ export function buildSampleSaleReceiptPayload(input: {
     countryCode: presentation.countryCode,
     taxStatus: presentation.taxStatus,
     taxStatusLabel: presentation.taxStatusLabel,
+    isVatRegistered:
+      presentation.countryCode === "PH" || presentation.countryCode === "XX"
+        ? presentation.taxStatus === "vat_registered"
+        : undefined,
     invoiceTitle: presentation.invoiceTitle,
     legalWording: presentation.legalWording,
     complianceLines: presentation.complianceLines,
@@ -784,6 +788,12 @@ export type ReceiptSaleSource = {
   orderTypeLabel?: string;
   tableLabel?: string;
   fulfillmentNote?: string;
+  tax?: number;
+  vatableAmount?: number;
+  vatAmount?: number;
+  vatExemptAmount?: number;
+  zeroRatedAmount?: number;
+  nonVatAmount?: number;
   receiptSnapshot?: ReceiptPresentationSnapshot | null;
 };
 
@@ -799,6 +809,10 @@ export type ReceiptShopFallback = {
   footer?: string;
   currencyCode?: string;
   showVat?: boolean;
+  countryCode?: CountryCode;
+  taxStatus?: string;
+  vatRegistered?: boolean;
+  eightPercentIncomeTaxOption?: boolean;
 };
 
 /**
@@ -839,12 +853,21 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
     const frozenTaxStatus = frozen.taxStatus ?? snapshot?.taxStatus ?? undefined;
     const frozenTaxStatusLabel =
       frozen.taxStatusLabel ?? resolveTaxStatusLabel(frozen.countryCode, frozenTaxStatus);
+    const frozenIsVatRegistered =
+      frozen.countryCode === "PH" || frozen.countryCode === "XX"
+        ? frozenTaxStatus === "vat_registered"
+          ? true
+          : frozenTaxStatus
+            ? false
+            : shopFallback.vatRegistered
+        : undefined;
     const effectiveShowVat = frozen.showVat;
     return {
       receiptNo: sale.receiptNo,
       countryCode: frozen.countryCode,
       taxStatus: frozenTaxStatus,
       taxStatusLabel: frozenTaxStatusLabel,
+      isVatRegistered: frozenIsVatRegistered,
       invoiceTitle: frozen.invoiceTitle,
       legalWording: frozen.legalWording || undefined,
       complianceLines: frozen.complianceLines?.length ? frozen.complianceLines : undefined,
@@ -889,8 +912,10 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
   }
 
   // Fallback for older sales recorded before receiptPresentation snapshotting
+  const round2 = (n: number): number => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
   const profile = activeProfile ?? null;
-  const countryCode = snapshot?.countryCode ?? profile?.countryCode ?? "PH";
+  const countryCode: CountryCode =
+    snapshot?.countryCode ?? profile?.countryCode ?? shopFallback.countryCode ?? "PH";
   const pack = getCountryPack(countryCode);
   const currencyCode =
     snapshot?.currencyCode || shopFallback.currencyCode || pack.currencyCode || "PHP";
@@ -903,10 +928,61 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
     registeredAddress,
     pack,
   });
+
+  const explicitTaxStatus = snapshot?.taxStatus ?? profile?.taxStatus ?? shopFallback.taxStatus;
+  const inferredFromSaleColumns =
+    countryCode === "PH" && !explicitTaxStatus && shopFallback.vatRegistered === undefined
+      ? Number(sale.nonVatAmount ?? 0) > 0 &&
+        Number(sale.vatableAmount ?? 0) === 0 &&
+        Number(sale.vatAmount ?? 0) === 0
+        ? "non_vat"
+        : Number(sale.vatExemptAmount ?? 0) > 0 &&
+            Number(sale.vatableAmount ?? 0) === 0 &&
+            Number(sale.vatAmount ?? 0) === 0
+          ? "exempt"
+          : undefined
+      : undefined;
+  const inferredFromShopFlag =
+    !explicitTaxStatus && !inferredFromSaleColumns && shopFallback.vatRegistered !== undefined
+      ? shopFallback.vatRegistered
+        ? countryCode === "SG"
+          ? "gst_registered"
+          : countryCode === "US"
+            ? "sales_tax_registered"
+            : "vat_registered"
+        : countryCode === "PH"
+          ? "non_vat"
+          : countryCode === "SG"
+            ? "non_gst"
+            : countryCode === "US"
+              ? "not_collecting"
+              : "not_registered"
+      : undefined;
+  const fallbackTaxStatus = explicitTaxStatus ?? inferredFromSaleColumns ?? inferredFromShopFlag;
+  const fallbackTaxStatusLabel = resolveTaxStatusLabel(countryCode, fallbackTaxStatus);
+  const fallbackIsVatRegistered =
+    countryCode === "PH" || countryCode === "XX"
+      ? fallbackTaxStatus === "vat_registered"
+        ? true
+        : fallbackTaxStatus
+          ? false
+          : shopFallback.vatRegistered
+      : undefined;
+
+  const fallbackTinLabel =
+    countryCode === "PH"
+      ? fallbackTaxStatus === "non_vat" || shopFallback.vatRegistered === false
+        ? "Non-VAT TIN"
+        : fallbackTaxStatus === "exempt"
+          ? "VAT-Exempt TIN"
+          : fallbackTaxStatus === "vat_registered"
+            ? "VAT Reg TIN"
+            : "TIN"
+      : pack.taxIdLabel;
   const taxIdLines = profile
     ? formatTaxIdEntriesForReceipt(profile)
     : shopFallback.tin?.trim()
-      ? [{ label: "VAT Reg TIN", value: shopFallback.tin.trim() }]
+      ? [{ label: fallbackTinLabel, value: shopFallback.tin.trim() }]
       : [];
   const invoiceTitle =
     snapshot?.invoiceTitle || (profile ? resolveInvoiceTitleForPack(profile) : undefined);
@@ -955,16 +1031,83 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
         { label: "VAT/GST", amount: snapshot.outputVat },
       ];
     }
+  } else if (countryCode === "PH") {
+    if (fallbackTaxStatus === "non_vat") {
+      const useEightPct = Boolean(
+        snapshot?.eightPercentIncomeTaxOption ??
+          profile?.eightPercentIncomeTaxOption ??
+          shopFallback.eightPercentIncomeTaxOption,
+      );
+      const nonVatBase = round2(
+        Number(sale.nonVatAmount ?? 0) > 0 ? Number(sale.nonVatAmount) : sale.total,
+      );
+      if (useEightPct) {
+        taxBreakdown = [
+          { label: "Non-VAT sales (8% tax)", amount: nonVatBase, taxCode: "NVEX" },
+        ];
+      } else if (Number(sale.tax ?? 0) > 0) {
+        taxBreakdown = [
+          { label: "Percentage tax (3%)", amount: round2(Number(sale.tax)), taxCode: "PT3" },
+        ];
+      } else if (
+        nonVatBase > 0 &&
+        (profile?.taxStatus === "non_vat" || shopFallback.taxStatus === "non_vat")
+      ) {
+        taxBreakdown = [
+          {
+            label: "Percentage tax (3%)",
+            amount: round2(nonVatBase * 0.03),
+            taxCode: "PT3",
+          },
+        ];
+      } else {
+        taxBreakdown = [{ label: "Non-VAT sales", amount: nonVatBase }];
+      }
+    } else if (fallbackTaxStatus === "exempt") {
+      const exemptBase = round2(
+        Number(sale.vatExemptAmount ?? 0) > 0 ? Number(sale.vatExemptAmount) : sale.total,
+      );
+      taxBreakdown = [{ label: "VAT-exempt sales", amount: exemptBase, taxCode: "VATEX" }];
+    } else if (fallbackTaxStatus === "vat_registered") {
+      const hasSaleVatColumns =
+        Number(sale.vatableAmount ?? 0) > 0 ||
+        Number(sale.vatAmount ?? 0) > 0 ||
+        Number(sale.vatExemptAmount ?? 0) > 0 ||
+        Number(sale.zeroRatedAmount ?? 0) > 0;
+      if (hasSaleVatColumns) {
+        const vatable = round2(Number(sale.vatableAmount ?? 0));
+        const exempt = round2(Number(sale.vatExemptAmount ?? 0));
+        const zero = round2(Number(sale.zeroRatedAmount ?? 0));
+        const vatAmt = round2(Number(sale.vatAmount ?? 0));
+        taxBreakdown = [
+          ...(vatable > 0 || (exempt === 0 && zero === 0)
+            ? [{ label: "VATable sales", amount: vatable }]
+            : []),
+          ...(exempt > 0 ? [{ label: "VAT-exempt sales", amount: exempt }] : []),
+          ...(zero > 0 ? [{ label: "Zero-rated sales", amount: zero }] : []),
+          { label: "12% VAT", amount: vatAmt },
+        ];
+      } else {
+        const vatable = round2(sale.total / 1.12);
+        const vatAmt = round2(sale.total - vatable);
+        taxBreakdown = [
+          { label: "VATable sales", amount: vatable },
+          { label: "12% VAT", amount: vatAmt },
+        ];
+      }
+    }
+  } else if (countryCode === "SG") {
+    if (fallbackTaxStatus && fallbackTaxStatus !== "gst_registered") {
+      taxBreakdown = [{ label: "GST (Not registered)", amount: 0, taxCode: "OS" }];
+    }
   }
 
-  const fallbackTaxStatus = snapshot?.taxStatus ?? profile?.taxStatus ?? undefined;
-  const fallbackTaxStatusLabel = resolveTaxStatusLabel(countryCode, fallbackTaxStatus);
   const resolvedShowVat =
     shopFallback.showVat !== undefined
       ? shopFallback.showVat
       : taxBreakdown !== undefined
         ? taxBreakdown.length > 0
-        : true;
+        : false;
 
   const fallbackComplianceLines =
     countryCode === "PH" && profile ? buildPhPosComplianceFooterLines(profile) : [];
@@ -974,6 +1117,7 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
     countryCode,
     taxStatus: fallbackTaxStatus,
     taxStatusLabel: fallbackTaxStatusLabel,
+    isVatRegistered: fallbackIsVatRegistered,
     invoiceTitle,
     legalWording: profile?.invoiceTemplateConfig?.legalWording?.trim() || undefined,
     ...(fallbackComplianceLines.length > 0 ? { complianceLines: fallbackComplianceLines } : {}),

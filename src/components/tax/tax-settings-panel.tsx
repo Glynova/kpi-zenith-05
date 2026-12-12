@@ -14,14 +14,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import {
-  ActionBar,
-  GroupCard,
-  ListRow,
-  PrimaryButton,
-  ShopLoadingState,
-  StatusPill,
-} from "@/components/shop-ui";
+import { InlineStatus, LedgerRow, LedgerSurface, SegmentedBar } from "@/components/financial-ui";
+import { ActionBar, ShopLoadingState } from "@/components/shop-ui";
+import { Button } from "@/components/ui/button";
 import { canManageTaxSettings } from "@/lib/permissions";
 import { useShopStore } from "@/lib/shop-store";
 import {
@@ -42,6 +37,7 @@ import {
   archiveTaxOverrideRecord,
   loadBusinessTaxWorkspace,
   saveBusinessTaxProfile,
+  saveBusinessWithholdingAtcRecord,
   saveCustomBusinessTaxCode,
   saveTaxOverrideRecord,
   updateGenericTaxCodeRate,
@@ -56,7 +52,9 @@ import type {
   TaxPackFieldDef,
   TaxScope,
   TaxStatus,
+  WithholdingCategory,
 } from "@/lib/tax/types";
+import { isTwaOnlyAtc } from "@/lib/tax/withholding";
 import {
   validateBusinessTaxCodeSave,
   validateTaxOverrideSave,
@@ -284,6 +282,19 @@ export function TaxSettingsPanel() {
   const [auditActorFilter, setAuditActorFilter] = useState("");
   const [auditFieldFilter, setAuditFieldFilter] = useState("");
   const [auditDateFilter, setAuditDateFilter] = useState("");
+
+  // Editable PH BIR ATC Master Table state
+  const [editingAtcCode, setEditingAtcCode] = useState<string | null>(null);
+  const [editingAtcName, setEditingAtcName] = useState("");
+  const [editingAtcRate, setEditingAtcRate] = useState("");
+  const [showAddAtc, setShowAddAtc] = useState(false);
+  const [newAtcCode, setNewAtcCode] = useState("");
+  const [newAtcName, setNewAtcName] = useState("");
+  const [newAtcRate, setNewAtcRate] = useState("2");
+  const [newAtcAppliesTo, setNewAtcAppliesTo] =
+    useState<WithholdingCategory["appliesTo"]>("services");
+  const [newAtcPayeeType, setNewAtcPayeeType] = useState<"individual" | "corporate" | "all">("all");
+  const [newAtcTwaOnly, setNewAtcTwaOnly] = useState(false);
 
   const profile = draft ?? (businessId ? createDefaultBusinessTaxProfile(businessId) : null);
 
@@ -600,7 +611,7 @@ export function TaxSettingsPanel() {
     if (field.kind === "country_pack") {
       return (
         <div key={field.key} className={spanClass}>
-          <label className="text-xs font-semibold text-muted-foreground">
+          <label className="text-xs font-medium text-muted-foreground">
             {field.label}
             {isRequired && <span className="ml-0.5 text-destructive">*</span>}
           </label>
@@ -613,7 +624,7 @@ export function TaxSettingsPanel() {
               setPendingCountrySwitch({ from: profile!.countryCode, to: nextCountry });
             }}
             className={cn(
-              "mt-1 h-11 w-full rounded-2xl border bg-input-bg px-3.5 text-sm font-semibold text-foreground",
+              "mt-1 h-10 w-full rounded-lg border bg-input-bg px-3 text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
               inputBorderClass,
             )}
           >
@@ -625,7 +636,7 @@ export function TaxSettingsPanel() {
           </select>
           <p className="mt-1 text-[11px] text-muted-foreground">{field.helpText}</p>
           {countryPack.shortWarningNote && (
-            <p className="mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+            <p className="mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-400">
               {countryPack.shortWarningNote}
             </p>
           )}
@@ -637,7 +648,7 @@ export function TaxSettingsPanel() {
     if (field.kind === "tax_status") {
       return (
         <div key={field.key} className={spanClass}>
-          <label className="text-xs font-semibold text-muted-foreground">
+          <label className="text-xs font-medium text-muted-foreground">
             {field.label}
             {isRequired && <span className="ml-0.5 text-destructive">*</span>}
           </label>
@@ -669,7 +680,7 @@ export function TaxSettingsPanel() {
               }, field.key);
             }}
             className={cn(
-              "mt-1 h-11 w-full rounded-2xl border bg-input-bg px-3.5 text-sm font-semibold text-foreground",
+              "mt-1 h-10 w-full rounded-lg border bg-input-bg px-3 text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
               inputBorderClass,
             )}
           >
@@ -690,7 +701,7 @@ export function TaxSettingsPanel() {
     if (field.kind === "pricing_mode") {
       return (
         <div key={field.key} className={spanClass}>
-          <label className="text-xs font-semibold text-muted-foreground">{field.label}</label>
+          <label className="text-xs font-medium text-muted-foreground">{field.label}</label>
           <select
             disabled={!canEdit || busy}
             value={profile!.priceIncludesTax ? "inclusive" : "exclusive"}
@@ -701,7 +712,7 @@ export function TaxSettingsPanel() {
               )
             }
             className={cn(
-              "mt-1 h-11 w-full rounded-2xl border bg-input-bg px-3.5 text-sm font-semibold text-foreground",
+              "mt-1 h-10 w-full rounded-lg border bg-input-bg px-3 text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
               inputBorderClass,
             )}
           >
@@ -717,7 +728,7 @@ export function TaxSettingsPanel() {
     if (field.kind === "rounding_mode") {
       return (
         <div key={field.key} className={spanClass}>
-          <label className="text-xs font-semibold text-muted-foreground">{field.label}</label>
+          <label className="text-xs font-medium text-muted-foreground">{field.label}</label>
           <select
             disabled={!canEdit || busy}
             value={profile!.roundingMode}
@@ -731,7 +742,7 @@ export function TaxSettingsPanel() {
               )
             }
             className={cn(
-              "mt-1 h-11 w-full rounded-2xl border bg-input-bg px-3.5 text-sm font-semibold text-foreground",
+              "mt-1 h-10 w-full rounded-lg border bg-input-bg px-3 text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
               inputBorderClass,
             )}
           >
@@ -747,7 +758,7 @@ export function TaxSettingsPanel() {
     if (field.kind === "default_sales_code") {
       return (
         <div key={field.key} className={spanClass}>
-          <label className="text-xs font-semibold text-muted-foreground">{field.label}</label>
+          <label className="text-xs font-medium text-muted-foreground">{field.label}</label>
           <select
             disabled={!canEdit || busy}
             value={profile!.defaultSalesTaxCodeId ?? ""}
@@ -758,7 +769,7 @@ export function TaxSettingsPanel() {
               )
             }
             className={cn(
-              "mt-1 h-11 w-full rounded-2xl border bg-input-bg px-3.5 text-sm text-foreground",
+              "mt-1 h-10 w-full rounded-lg border bg-input-bg px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
               inputBorderClass,
             )}
           >
@@ -780,7 +791,7 @@ export function TaxSettingsPanel() {
     if (field.kind === "default_purchase_code") {
       return (
         <div key={field.key} className={spanClass}>
-          <label className="text-xs font-semibold text-muted-foreground">{field.label}</label>
+          <label className="text-xs font-medium text-muted-foreground">{field.label}</label>
           <select
             disabled={!canEdit || busy}
             value={profile!.defaultPurchaseTaxCodeId ?? ""}
@@ -791,7 +802,7 @@ export function TaxSettingsPanel() {
               )
             }
             className={cn(
-              "mt-1 h-11 w-full rounded-2xl border bg-input-bg px-3.5 text-sm text-foreground",
+              "mt-1 h-10 w-full rounded-lg border bg-input-bg px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
               inputBorderClass,
             )}
           >
@@ -815,7 +826,7 @@ export function TaxSettingsPanel() {
       if (countryPack.invoiceTitleMode === "select") {
         return (
           <div key={field.key} className={spanClass}>
-            <label className="text-xs font-semibold text-muted-foreground">
+            <label className="text-xs font-medium text-muted-foreground">
               {field.label}
               {isRequired && <span className="ml-0.5 text-destructive">*</span>}
             </label>
@@ -829,7 +840,7 @@ export function TaxSettingsPanel() {
                 )
               }
               className={cn(
-                "mt-1 h-11 w-full rounded-2xl border bg-input-bg px-3.5 text-sm font-semibold text-foreground",
+                "mt-1 h-10 w-full rounded-lg border bg-input-bg px-3 text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                 inputBorderClass,
               )}
             >
@@ -851,12 +862,12 @@ export function TaxSettingsPanel() {
       ) {
         return (
           <div key={field.key} className={spanClass}>
-            <label className="text-xs font-semibold text-muted-foreground">{field.label}</label>
+            <label className="text-xs font-medium text-muted-foreground">{field.label}</label>
             <input
               readOnly
               disabled
               value={currentTitle}
-              className="mt-1 h-11 w-full rounded-2xl border border-border bg-muted/50 px-3.5 text-sm font-semibold text-foreground"
+              className="mt-1 h-10 w-full rounded-lg border border-border bg-muted/40 px-3 text-sm font-medium text-foreground"
             />
             <p className="mt-1 text-[11px] text-muted-foreground">{field.helpText}</p>
           </div>
@@ -865,7 +876,7 @@ export function TaxSettingsPanel() {
 
       return (
         <div key={field.key} className={spanClass}>
-          <label className="text-xs font-semibold text-muted-foreground">
+          <label className="text-xs font-medium text-muted-foreground">
             {field.label}
             {isRequired && <span className="ml-0.5 text-destructive">*</span>}
           </label>
@@ -880,7 +891,7 @@ export function TaxSettingsPanel() {
             }
             placeholder={field.placeholder ?? "Invoice"}
             className={cn(
-              "mt-1 h-11 w-full rounded-2xl border bg-input-bg px-3.5 text-sm font-semibold text-foreground",
+              "mt-1 h-10 w-full rounded-lg border bg-input-bg px-3 text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
               inputBorderClass,
             )}
           />
@@ -895,11 +906,11 @@ export function TaxSettingsPanel() {
       return (
         <div
           key={field.key}
-          className={cn("rounded-2xl border border-border/80 bg-muted/25 p-3.5", spanClass)}
+          className={cn("rounded-lg border border-border bg-card p-3.5", spanClass)}
         >
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-sm font-bold text-foreground">{field.label}</p>
+              <p className="text-sm font-semibold text-foreground">{field.label}</p>
               <p className="text-xs text-muted-foreground">{field.helpText}</p>
             </div>
             <input
@@ -912,7 +923,7 @@ export function TaxSettingsPanel() {
                   field.key,
                 )
               }
-              className="size-5 accent-primary"
+              className="size-4 accent-primary"
             />
           </div>
           {renderFieldError(field.key)}
@@ -921,62 +932,384 @@ export function TaxSettingsPanel() {
     }
 
     if (field.kind === "ewt_block") {
+      const isTwaEnabled = !!profile!.isWithholdingAgent;
+
+      const handleSaveEditedAtc = async (cat: WithholdingCategory) => {
+        if (!businessId || !canEdit) return;
+        const rateNum = Number(editingAtcRate);
+        if (!Number.isFinite(rateNum) || rateNum < 0 || rateNum > 100) {
+          toast.error("Enter a valid rate between 0% and 100%.");
+          return;
+        }
+        setBusy(true);
+        try {
+          await saveBusinessWithholdingAtcRecord(
+            {
+              businessId,
+              presetCategoryId: cat.presetCategoryId ?? cat.id,
+              atcCode: cat.atcCode,
+              name: editingAtcName.trim() || cat.name,
+              rate: rateNum,
+              appliesTo: cat.appliesTo,
+              payeeType: cat.payeeType ?? "all",
+              formCode: cat.formCode || "2307",
+              isTwaOnly: cat.isTwaOnly ?? isTwaOnlyAtc(cat.atcCode),
+              isActive: cat.isActive !== false,
+              issuanceNote: cat.issuanceNote,
+            },
+            state.userEmail,
+          );
+          await qc.invalidateQueries({ queryKey: ["tax-workspace", businessId] });
+          setEditingAtcCode(null);
+          toast.success(`Updated ATC ${cat.atcCode} (${rateNum}%).`);
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : "Could not update ATC.");
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      const handleToggleAtcActive = async (cat: WithholdingCategory, nextActive: boolean) => {
+        if (!businessId || !canEdit) return;
+        setBusy(true);
+        try {
+          await saveBusinessWithholdingAtcRecord(
+            {
+              businessId,
+              presetCategoryId: cat.presetCategoryId ?? cat.id,
+              atcCode: cat.atcCode,
+              name: cat.name,
+              rate: cat.rate,
+              appliesTo: cat.appliesTo,
+              payeeType: cat.payeeType ?? "all",
+              formCode: cat.formCode || "2307",
+              isTwaOnly: cat.isTwaOnly ?? isTwaOnlyAtc(cat.atcCode),
+              isActive: nextActive,
+              issuanceNote: cat.issuanceNote,
+            },
+            state.userEmail,
+          );
+          await qc.invalidateQueries({ queryKey: ["tax-workspace", businessId] });
+          toast.success(
+            `${cat.atcCode} ${nextActive ? "enabled" : "disabled"} for new withholding transactions.`,
+          );
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : "Could not update ATC status.");
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      const handleCreateCustomAtc = async () => {
+        if (!businessId || !canEdit) return;
+        const codeClean = newAtcCode.trim().toUpperCase();
+        const nameClean = newAtcName.trim();
+        const rateNum = Number(newAtcRate);
+        if (!codeClean || !nameClean) {
+          toast.error("Enter both an ATC code and description.");
+          return;
+        }
+        if (!Number.isFinite(rateNum) || rateNum < 0 || rateNum > 100) {
+          toast.error("Enter a valid rate between 0% and 100%.");
+          return;
+        }
+        setBusy(true);
+        try {
+          await saveBusinessWithholdingAtcRecord(
+            {
+              businessId,
+              presetCategoryId: null,
+              atcCode: codeClean,
+              name: nameClean,
+              rate: rateNum,
+              appliesTo: newAtcAppliesTo,
+              payeeType: newAtcPayeeType,
+              formCode: "2307",
+              isTwaOnly: newAtcTwaOnly || isTwaOnlyAtc(codeClean),
+              isActive: true,
+              issuanceNote: "Custom business ATC rate",
+            },
+            state.userEmail,
+          );
+          await qc.invalidateQueries({ queryKey: ["tax-workspace", businessId] });
+          setNewAtcCode("");
+          setNewAtcName("");
+          setNewAtcRate("2");
+          setNewAtcTwaOnly(false);
+          setShowAddAtc(false);
+          toast.success(`Added BIR ATC ${codeClean} (${rateNum}%).`);
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : "Could not add ATC.");
+        } finally {
+          setBusy(false);
+        }
+      };
+
       return (
-        <div key={field.key} className={cn("border-t border-border/80 pt-4 space-y-3", spanClass)}>
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-bold text-foreground">{field.label}</p>
-              <p className="text-xs text-muted-foreground">{field.helpText}</p>
+        <div key={field.key} className={cn("border-t border-border pt-4 space-y-3", spanClass)}>
+          <div className="rounded-lg border border-border bg-card p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <p className="text-sm font-semibold text-foreground">
+                    Top Withholding Agent (TWA) Status
+                  </p>
+                  <InlineStatus tone={isTwaEnabled ? "nominal" : "warning"}>
+                    {isTwaEnabled ? "TWA Active (1% & 2% Unlocked)" : "TWA Off (1% & 2% Locked)"}
+                  </InlineStatus>
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Enable if BIR designated your business as a Top Withholding Agent. Unlocks 1%
+                  goods (WC158/WI158) and 2% services (WC160/WI160) EWT on Supplier Bills &amp;
+                  Expenses. Rentals (5%) and Professional Fees (5%–15%) apply regardless of TWA.
+                </p>
+              </div>
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground">
+                <input
+                  type="checkbox"
+                  disabled={!canEdit || busy}
+                  checked={isTwaEnabled}
+                  onChange={(e) =>
+                    updateDraftProfile(
+                      (prev) => ({ ...prev, isWithholdingAgent: e.target.checked }),
+                      field.key,
+                    )
+                  }
+                  className="size-4 accent-primary"
+                />
+                Top Withholding Agent
+              </label>
             </div>
-            <input
-              type="checkbox"
-              disabled={!canEdit || busy}
-              checked={profile!.isWithholdingAgent}
-              onChange={(e) =>
-                updateDraftProfile(
-                  (prev) => ({ ...prev, isWithholdingAgent: e.target.checked }),
-                  field.key,
-                )
-              }
-              className="size-5 accent-primary"
-            />
           </div>
 
-          {profile!.isWithholdingAgent && countryWithholding.length > 0 && (
-            <div className="grid gap-2 sm:grid-cols-2">
-              {countryWithholding.map((cat) => {
-                const checked = profile!.enabledWithholdingCategoryIds.includes(cat.id);
-                return (
-                  <label
-                    key={cat.id}
-                    className="flex items-start gap-2.5 rounded-xl border border-border/80 bg-muted/25 p-2.5 text-xs"
+          <div className="rounded-lg border border-border bg-card overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
+              <div>
+                <p className="text-xs font-semibold text-foreground">
+                  Alphanumeric Tax Code (ATC) Master Table — Form 2307 / EWT &amp; CWT
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  Pre-seeded BIR rates computed strictly on Net-of-VAT base. Rate edits and custom
+                  ATCs are logged to the immutable CAS audit trail.
+                </p>
+              </div>
+              {canEdit && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setShowAddAtc((v) => !v)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <Plus className="size-3.5" />
+                  {showAddAtc ? "Close" : "Add custom ATC"}
+                </button>
+              )}
+            </div>
+
+            {showAddAtc && canEdit && (
+              <div className="border-b border-border bg-muted/20 p-3 grid gap-2.5 sm:grid-cols-6">
+                <div>
+                  <label className="text-[11px] font-medium text-muted-foreground">ATC Code</label>
+                  <input
+                    value={newAtcCode}
+                    onChange={(e) => setNewAtcCode(e.target.value.toUpperCase())}
+                    placeholder="e.g. WC140"
+                    maxLength={12}
+                    className="mt-1 h-9 w-full rounded-lg border border-border bg-input-bg px-2.5 font-mono text-xs uppercase text-foreground"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="text-[11px] font-medium text-muted-foreground">
+                    Nature of Income Payment
+                  </label>
+                  <input
+                    value={newAtcName}
+                    onChange={(e) => setNewAtcName(e.target.value)}
+                    placeholder="e.g. Commissions / Broker Fees"
+                    className="mt-1 h-9 w-full rounded-lg border border-border bg-input-bg px-2.5 text-xs text-foreground"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-medium text-muted-foreground">Rate (%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    value={newAtcRate}
+                    onChange={(e) => setNewAtcRate(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-border bg-input-bg px-2.5 font-mono text-xs tabular-nums text-foreground"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-medium text-muted-foreground">Payee</label>
+                  <select
+                    value={newAtcPayeeType}
+                    onChange={(e) =>
+                      setNewAtcPayeeType(e.target.value as "individual" | "corporate" | "all")
+                    }
+                    className="mt-1 h-9 w-full rounded-lg border border-border bg-input-bg px-2 text-xs text-foreground"
                   >
+                    <option value="all">All</option>
+                    <option value="corporate">Corporate</option>
+                    <option value="individual">Individual</option>
+                  </select>
+                </div>
+                <div className="flex flex-col justify-between">
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
                     <input
                       type="checkbox"
-                      disabled={!canEdit || busy}
-                      checked={checked}
-                      onChange={(e) => {
-                        const next = e.target.checked
-                          ? [...profile!.enabledWithholdingCategoryIds, cat.id]
-                          : profile!.enabledWithholdingCategoryIds.filter((x) => x !== cat.id);
-                        updateDraftProfile((prev) => ({
-                          ...prev,
-                          enabledWithholdingCategoryIds: next,
-                        }));
-                      }}
-                      className="mt-0.5 accent-primary"
+                      checked={newAtcTwaOnly}
+                      onChange={(e) => setNewAtcTwaOnly(e.target.checked)}
+                      className="accent-primary"
                     />
-                    <span>
-                      <strong className="text-foreground">
-                        {cat.atcCode} ({cat.rate}%)
-                      </strong>{" "}
-                      — {cat.name}
-                    </span>
+                    TWA Only
                   </label>
-                );
-              })}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleCreateCustomAtc()}
+                    className="mt-1 h-9 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:opacity-95"
+                  >
+                    Save ATC
+                  </button>
+                </div>
+                <div className="sm:col-span-6 flex items-center gap-3 text-[11px]">
+                  <span className="font-medium text-muted-foreground">Applies to:</span>
+                  {(["goods", "services", "rent", "professional", "all"] as const).map((k) => (
+                    <label key={k} className="inline-flex items-center gap-1 capitalize">
+                      <input
+                        type="radio"
+                        name="newAtcAppliesTo"
+                        checked={newAtcAppliesTo === k}
+                        onChange={() => setNewAtcAppliesTo(k)}
+                      />
+                      {k}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="border-b border-border bg-muted/20 text-[11px] font-semibold text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2 text-left">ATC</th>
+                    <th className="px-3 py-2 text-left">Nature of Income Payment</th>
+                    <th className="px-3 py-2 text-left">Payee</th>
+                    <th className="px-3 py-2 text-right">Rate</th>
+                    <th className="px-3 py-2 text-center">Status</th>
+                    {canEdit && <th className="px-3 py-2 text-right">Edit</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {countryWithholding.map((cat) => {
+                    const isEditing = editingAtcCode === cat.atcCode;
+                    const twaLocked = (cat.isTwaOnly ?? isTwaOnlyAtc(cat.atcCode)) && !isTwaEnabled;
+                    const active = cat.isActive !== false;
+                    return (
+                      <tr key={cat.atcCode} className={!active ? "opacity-55" : undefined}>
+                        <td className="px-3 py-2 font-mono font-semibold text-foreground whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <span>{cat.atcCode}</span>
+                            {twaLocked && (
+                              <span title="Requires Top Withholding Agent (TWA) enabled">
+                                <InlineStatus tone="warning" className="text-[10px]">
+                                  <Lock className="size-2.5" />
+                                  TWA
+                                </InlineStatus>
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 text-foreground">
+                          {isEditing ? (
+                            <input
+                              value={editingAtcName}
+                              onChange={(e) => setEditingAtcName(e.target.value)}
+                              className="h-8 w-full rounded-lg border border-border bg-input-bg px-2 text-xs text-foreground"
+                            />
+                          ) : (
+                            <span>{cat.name}</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 capitalize text-muted-foreground whitespace-nowrap">
+                          {cat.payeeType || "all"}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums font-semibold text-foreground whitespace-nowrap">
+                          {isEditing ? (
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              step="0.5"
+                              value={editingAtcRate}
+                              onChange={(e) => setEditingAtcRate(e.target.value)}
+                              className="h-8 w-20 rounded-lg border border-border bg-input-bg px-2 text-right font-mono text-xs text-foreground"
+                            />
+                          ) : (
+                            `${cat.rate}%`
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-center whitespace-nowrap">
+                          <label className="inline-flex items-center gap-1.5">
+                            <input
+                              type="checkbox"
+                              disabled={!canEdit || busy}
+                              checked={active}
+                              onChange={(e) => void handleToggleAtcActive(cat, e.target.checked)}
+                              className="accent-primary"
+                            />
+                            <span className="text-[11px] font-medium">
+                              {active ? "Active" : "Off"}
+                            </span>
+                          </label>
+                        </td>
+                        {canEdit && (
+                          <td className="px-3 py-2 text-right whitespace-nowrap">
+                            {isEditing ? (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleSaveEditedAtc(cat)}
+                                  className="rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground"
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => setEditingAtcCode(null)}
+                                  className="rounded-lg border border-border px-2 py-1 text-[11px] font-medium"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  setEditingAtcCode(cat.atcCode);
+                                  setEditingAtcName(cat.name);
+                                  setEditingAtcRate(String(cat.rate));
+                                }}
+                                className="rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted/50"
+                              >
+                                Edit rate
+                              </button>
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          )}
+          </div>
         </div>
       );
     }
@@ -1012,31 +1345,31 @@ export function TaxSettingsPanel() {
       return (
         <div
           key={field.key}
-          className={cn("rounded-2xl border border-border bg-muted/25 p-4 space-y-4", spanClass)}
+          className={cn("rounded-lg border border-border bg-card p-4 space-y-4", spanClass)}
         >
           <div>
-            <p className="text-sm font-bold text-foreground">{field.label}</p>
+            <p className="text-sm font-semibold text-foreground">{field.label}</p>
             <p className="text-xs text-muted-foreground">{field.helpText}</p>
           </div>
 
           <div className="space-y-3">
-            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Permit to Use (PTU) &amp; Terminal Identification
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="text-xs font-semibold text-muted-foreground">PTU Number</label>
+                <label className="text-xs font-medium text-muted-foreground">PTU Number</label>
                 <input
                   disabled={!canEdit || busy}
                   maxLength={80}
                   value={inv?.posPtuNo ?? ""}
                   onChange={(e) => updateInvField("posPtuNo", e.target.value)}
                   placeholder="Enter BIR Permit to Use number"
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+                  className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-muted-foreground">
+                <label className="text-xs font-medium text-muted-foreground">
                   Machine Identification Number (MIN)
                 </label>
                 <input
@@ -1045,32 +1378,28 @@ export function TaxSettingsPanel() {
                   value={inv?.machineIdNo ?? ""}
                   onChange={(e) => updateInvField("machineIdNo", e.target.value)}
                   placeholder="Enter BIR Machine ID (MIN)"
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+                  className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-muted-foreground">
-                  PTU Date Issued
-                </label>
+                <label className="text-xs font-medium text-muted-foreground">PTU Date Issued</label>
                 <input
                   type="date"
                   disabled={!canEdit || busy}
                   value={inv?.posPtuDateIssued ?? ""}
                   onChange={(e) => updateInvField("posPtuDateIssued", e.target.value)}
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs tabular-nums text-foreground"
+                  className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 text-xs tabular-nums text-foreground"
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-muted-foreground">
-                  PTU Valid Until
-                </label>
+                <label className="text-xs font-medium text-muted-foreground">PTU Valid Until</label>
                 <input
                   type="date"
                   disabled={!canEdit || busy}
                   value={inv?.posPtuValidUntil ?? ""}
                   onChange={(e) => updateInvField("posPtuValidUntil", e.target.value)}
                   className={cn(
-                    "mt-1 h-10 w-full rounded-xl border bg-input-bg px-3 text-xs tabular-nums text-foreground",
+                    "mt-1 h-10 w-full rounded-lg border bg-input-bg px-3 text-xs tabular-nums text-foreground",
                     fieldErrors["invoiceTemplateConfig.posPtuValidUntil"]
                       ? "border-destructive"
                       : "border-border",
@@ -1081,13 +1410,13 @@ export function TaxSettingsPanel() {
             </div>
           </div>
 
-          <div className="border-t border-border/70 pt-3.5 space-y-3">
-            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+          <div className="border-t border-border pt-3.5 space-y-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               POS Supplier / System Provider &amp; Accreditation
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="text-xs font-semibold text-muted-foreground">
+                <label className="text-xs font-medium text-muted-foreground">
                   Supplier / Provider Name
                 </label>
                 <input
@@ -1096,22 +1425,22 @@ export function TaxSettingsPanel() {
                   value={inv?.posSupplierName ?? ""}
                   onChange={(e) => updateInvField("posSupplierName", e.target.value)}
                   placeholder="Registered name of POS software/hardware provider"
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-semibold text-foreground"
+                  className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 text-xs font-medium text-foreground"
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-muted-foreground">Supplier TIN</label>
+                <label className="text-xs font-medium text-muted-foreground">Supplier TIN</label>
                 <input
                   disabled={!canEdit || busy}
                   maxLength={32}
                   value={inv?.posSupplierTin ?? ""}
                   onChange={(e) => updateInvField("posSupplierTin", e.target.value)}
                   placeholder="000-000-000-000"
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+                  className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="text-xs font-semibold text-muted-foreground">
+                <label className="text-xs font-medium text-muted-foreground">
                   Supplier Registered Address
                 </label>
                 <input
@@ -1120,11 +1449,11 @@ export function TaxSettingsPanel() {
                   value={inv?.posSupplierAddress ?? ""}
                   onChange={(e) => updateInvField("posSupplierAddress", e.target.value)}
                   placeholder="Registered business address of POS supplier"
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-semibold text-foreground"
+                  className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 text-xs font-medium text-foreground"
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-muted-foreground">
+                <label className="text-xs font-medium text-muted-foreground">
                   Supplier Accreditation Number
                 </label>
                 <input
@@ -1133,12 +1462,12 @@ export function TaxSettingsPanel() {
                   value={inv?.posAccreditationNo ?? ""}
                   onChange={(e) => updateInvField("posAccreditationNo", e.target.value)}
                   placeholder="Enter BIR supplier accreditation number"
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+                  className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
                 />
               </div>
               <div className="grid gap-3 grid-cols-2">
                 <div>
-                  <label className="text-xs font-semibold text-muted-foreground">
+                  <label className="text-xs font-medium text-muted-foreground">
                     Accred. Date Issued
                   </label>
                   <input
@@ -1146,11 +1475,11 @@ export function TaxSettingsPanel() {
                     disabled={!canEdit || busy}
                     value={inv?.posAccreditationDateIssued ?? ""}
                     onChange={(e) => updateInvField("posAccreditationDateIssued", e.target.value)}
-                    className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs tabular-nums text-foreground"
+                    className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 text-xs tabular-nums text-foreground"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-muted-foreground">
+                  <label className="text-xs font-medium text-muted-foreground">
                     Accred. Valid Until
                   </label>
                   <input
@@ -1159,7 +1488,7 @@ export function TaxSettingsPanel() {
                     value={inv?.posAccreditationValidUntil ?? ""}
                     onChange={(e) => updateInvField("posAccreditationValidUntil", e.target.value)}
                     className={cn(
-                      "mt-1 h-10 w-full rounded-xl border bg-input-bg px-3 text-xs tabular-nums text-foreground",
+                      "mt-1 h-10 w-full rounded-lg border bg-input-bg px-3 text-xs tabular-nums text-foreground",
                       fieldErrors["invoiceTemplateConfig.posAccreditationValidUntil"]
                         ? "border-destructive"
                         : "border-border",
@@ -1181,7 +1510,7 @@ export function TaxSettingsPanel() {
         <div
           key={field.key}
           className={cn(
-            "rounded-2xl border bg-muted/25 p-3.5 space-y-2.5",
+            "rounded-lg border bg-card p-3.5 space-y-2.5",
             fieldErrors.eisConfig || fieldErrors["eisConfig.ptiNumber"]
               ? "border-destructive"
               : "border-border",
@@ -1190,12 +1519,12 @@ export function TaxSettingsPanel() {
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-bold text-foreground">
+              <p className="text-xs font-semibold text-foreground">
                 {field.label} ({ruleRef} deadline: {deadlineLabel})
               </p>
               <p className="text-[11px] text-muted-foreground">{field.helpText}</p>
             </div>
-            <label className="flex items-center gap-2 text-xs font-bold">
+            <label className="flex items-center gap-2 text-xs font-semibold">
               <input
                 type="checkbox"
                 disabled={!canEdit || busy}
@@ -1247,7 +1576,7 @@ export function TaxSettingsPanel() {
               }
               placeholder="PTI number"
               className={cn(
-                "h-9 rounded-xl border bg-input-bg px-3 font-mono text-xs text-foreground",
+                "h-9 rounded-lg border bg-input-bg px-3 font-mono text-xs text-foreground",
                 fieldErrors["eisConfig.ptiNumber"] ? "border-destructive" : "border-border",
               )}
             />
@@ -1264,7 +1593,7 @@ export function TaxSettingsPanel() {
                   },
                 }))
               }
-              className="h-9 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+              className="h-9 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
             >
               <option value="not_applied">EIS cert: Not applied</option>
               <option value="pti_granted">EIS cert: PTI granted</option>
@@ -1282,20 +1611,15 @@ export function TaxSettingsPanel() {
       return (
         <div
           key={field.key}
-          className={cn(
-            "rounded-2xl border border-border bg-muted/25 p-3.5 space-y-2.5",
-            spanClass,
-          )}
+          className={cn("rounded-lg border border-border bg-card p-3.5 space-y-2.5", spanClass)}
         >
           <div>
-            <p className="text-xs font-bold text-foreground">{field.label}</p>
+            <p className="text-xs font-semibold text-foreground">{field.label}</p>
             <p className="text-[11px] text-muted-foreground">{field.helpText}</p>
           </div>
           <div className="grid gap-3 sm:grid-cols-4">
             <div>
-              <label className="text-[11px] font-semibold text-muted-foreground">
-                Provider name
-              </label>
+              <label className="text-[11px] font-medium text-muted-foreground">Provider name</label>
               <input
                 disabled={!canEdit || busy}
                 value={sg.invoiceNow.providerName}
@@ -1312,11 +1636,11 @@ export function TaxSettingsPanel() {
                   })
                 }
                 placeholder="e.g. Storecove / Xero"
-                className="mt-1 h-9 w-full rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+                className="mt-1 h-9 w-full rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
               />
             </div>
             <div>
-              <label className="text-[11px] font-semibold text-muted-foreground">Peppol ID</label>
+              <label className="text-[11px] font-medium text-muted-foreground">Peppol ID</label>
               <input
                 disabled={!canEdit || busy}
                 value={sg.invoiceNow.peppolId}
@@ -1333,11 +1657,11 @@ export function TaxSettingsPanel() {
                   })
                 }
                 placeholder="0195:SGUEN..."
-                className="mt-1 h-9 w-full rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+                className="mt-1 h-9 w-full rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
               />
             </div>
             <div>
-              <label className="text-[11px] font-semibold text-muted-foreground">Start date</label>
+              <label className="text-[11px] font-medium text-muted-foreground">Start date</label>
               <input
                 type="date"
                 disabled={!canEdit || busy}
@@ -1354,11 +1678,11 @@ export function TaxSettingsPanel() {
                     };
                   })
                 }
-                className="mt-1 h-9 w-full rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+                className="mt-1 h-9 w-full rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
               />
             </div>
             <div>
-              <label className="text-[11px] font-semibold text-muted-foreground">Status</label>
+              <label className="text-[11px] font-medium text-muted-foreground">Status</label>
               <select
                 disabled={!canEdit || busy}
                 value={sg.invoiceNow.status}
@@ -1379,7 +1703,7 @@ export function TaxSettingsPanel() {
                     };
                   })
                 }
-                className="mt-1 h-9 w-full rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+                className="mt-1 h-9 w-full rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
               >
                 <option value="not_registered">Not registered</option>
                 <option value="onboarding">Onboarding</option>
@@ -1398,14 +1722,14 @@ export function TaxSettingsPanel() {
         <div
           key={field.key}
           className={cn(
-            "rounded-2xl border bg-muted/25 p-3.5 space-y-3",
+            "rounded-lg border bg-card p-3.5 space-y-3",
             hasErr ? "border-destructive" : "border-border",
             spanClass,
           )}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-bold text-foreground">
+              <p className="text-xs font-semibold text-foreground">
                 {field.label}
                 {isRequired && <span className="ml-0.5 text-destructive">*</span>}
               </p>
@@ -1435,7 +1759,7 @@ export function TaxSettingsPanel() {
                     };
                   }, field.key)
                 }
-                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted/50"
               >
                 <Plus className="size-3.5" />
                 Add state permit
@@ -1468,7 +1792,7 @@ export function TaxSettingsPanel() {
                       }, field.key)
                     }
                     placeholder="State (CA)"
-                    className="h-9 rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+                    className="h-9 rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
                   />
                   <input
                     disabled={!canEdit || busy}
@@ -1483,7 +1807,7 @@ export function TaxSettingsPanel() {
                       }, field.key)
                     }
                     placeholder="Permit number"
-                    className="h-9 rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+                    className="h-9 rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
                   />
                   <input
                     type="date"
@@ -1498,7 +1822,7 @@ export function TaxSettingsPanel() {
                         return { ...prev, us: { ...cur, permits: nextPermits } };
                       }, field.key)
                     }
-                    className="h-9 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+                    className="h-9 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
                   />
                   {canEdit && (
                     <button
@@ -1517,7 +1841,7 @@ export function TaxSettingsPanel() {
                           };
                         }, field.key)
                       }
-                      className="rounded-full p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      className="rounded-lg p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                     >
                       <Trash2 className="size-4" />
                     </button>
@@ -1536,12 +1860,12 @@ export function TaxSettingsPanel() {
         <div
           key={field.key}
           className={cn(
-            "flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/80 bg-muted/25 p-3.5",
+            "flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3.5",
             spanClass,
           )}
         >
           <div>
-            <p className="text-sm font-bold text-foreground">{field.label}</p>
+            <p className="text-sm font-semibold text-foreground">{field.label}</p>
             <p className="text-xs text-muted-foreground">{field.helpText}</p>
           </div>
           <button
@@ -1550,7 +1874,7 @@ export function TaxSettingsPanel() {
               setOvTargetType("customer");
               setActiveTab("overrides");
             }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground hover:bg-muted"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-3.5 text-xs font-medium text-foreground hover:bg-muted/50"
           >
             Open Overrides &amp; exemptions
             <ExternalLink className="size-3.5" />
@@ -1572,19 +1896,19 @@ export function TaxSettingsPanel() {
         <div
           key={field.key}
           className={cn(
-            "rounded-2xl border bg-muted/25 p-3.5 space-y-3",
+            "rounded-lg border bg-card p-3.5 space-y-3",
             hasErr ? "border-destructive" : "border-border",
             spanClass,
           )}
         >
           <div>
-            <p className="text-xs font-bold text-foreground">{field.label}</p>
+            <p className="text-xs font-semibold text-foreground">{field.label}</p>
             <p className="text-[11px] text-muted-foreground">{field.helpText}</p>
           </div>
           <div className="grid gap-3 sm:grid-cols-4">
             {rows.map((r) => (
               <div key={r.key}>
-                <label className="text-[11px] font-semibold text-muted-foreground">{r.label}</label>
+                <label className="text-[11px] font-medium text-muted-foreground">{r.label}</label>
                 <input
                   type="number"
                   min={0}
@@ -1608,7 +1932,7 @@ export function TaxSettingsPanel() {
                       };
                     }, field.key);
                   }}
-                  className="mt-1 h-9 w-full rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+                  className="mt-1 h-9 w-full rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
                 />
                 <p className="mt-0.5 text-[10px] text-muted-foreground">{r.hint}</p>
               </div>
@@ -1622,7 +1946,7 @@ export function TaxSettingsPanel() {
     if (field.kind === "textarea") {
       return (
         <div key={field.key} className={spanClass}>
-          <label className="text-xs font-semibold text-muted-foreground">
+          <label className="text-xs font-medium text-muted-foreground">
             {field.label}
             {isRequired && <span className="ml-0.5 text-destructive">*</span>}
           </label>
@@ -1638,7 +1962,7 @@ export function TaxSettingsPanel() {
             }
             placeholder={field.placeholder}
             className={cn(
-              "mt-1 w-full rounded-2xl border bg-input-bg p-3 text-sm text-foreground",
+              "mt-1 w-full rounded-lg border bg-input-bg p-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
               inputBorderClass,
             )}
           />
@@ -1651,7 +1975,7 @@ export function TaxSettingsPanel() {
     // Default text or date field
     return (
       <div key={field.key} className={spanClass}>
-        <label className="text-xs font-semibold text-muted-foreground">
+        <label className="text-xs font-medium text-muted-foreground">
           {field.label}
           {isRequired && <span className="ml-0.5 text-destructive">*</span>}
         </label>
@@ -1668,8 +1992,8 @@ export function TaxSettingsPanel() {
           }
           placeholder={field.placeholder}
           className={cn(
-            "mt-1 h-11 w-full rounded-2xl border bg-input-bg px-3.5 text-sm text-foreground",
-            field.mono ? "font-mono" : "font-semibold",
+            "mt-1 h-10 w-full rounded-lg border bg-input-bg px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+            field.mono ? "font-mono" : "font-medium",
             inputBorderClass,
           )}
         />
@@ -1681,24 +2005,7 @@ export function TaxSettingsPanel() {
 
   return (
     <div className="space-y-5">
-      {/* Navigation Pills */}
-      <div className="flex flex-wrap gap-2">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setActiveTab(t.id)}
-            className={cn(
-              "h-10 rounded-full px-4 text-xs font-bold transition",
-              activeTab === t.id
-                ? "bg-pill-active text-pill-active-foreground shadow-sm"
-                : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
-            )}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedBar variant="underline" value={activeTab} onChange={setActiveTab} options={tabs} />
 
       {/* TAB 1: TAX PROFILE (100% rendered from country pack config) */}
       {activeTab === "profile" && (
@@ -1708,11 +2015,11 @@ export function TaxSettingsPanel() {
               const phComplianceAlert = getPhPosComplianceAlert(profile);
               if (!phComplianceAlert.hasAlert || !phComplianceAlert.bannerMessage) return null;
               return (
-                <GroupCard className="border-amber-500/40 bg-amber-500/10 p-4">
+                <LedgerSurface className="border-l-2 border-l-amber-600/80 p-4">
                   <div className="flex items-start gap-2.5">
-                    <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
                     <div className="space-y-1">
-                      <p className="text-sm font-bold text-foreground">
+                      <p className="text-sm font-semibold text-foreground">
                         Philippine BIR POS receipt compliance alert
                       </p>
                       <p className="text-xs leading-relaxed text-muted-foreground">
@@ -1720,16 +2027,16 @@ export function TaxSettingsPanel() {
                       </p>
                     </div>
                   </div>
-                </GroupCard>
+                </LedgerSurface>
               );
             })()}
 
           {pendingCountrySwitch && (
-            <GroupCard className="border-amber-500/40 bg-amber-500/10 p-4 space-y-3">
+            <LedgerSurface className="border-l-2 border-l-amber-600/80 p-4 space-y-3">
               <div className="flex items-start gap-2.5">
-                <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-600" />
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
                 <div>
-                  <p className="text-sm font-bold text-foreground">Switch country pack?</p>
+                  <p className="text-sm font-semibold text-foreground">Switch country pack?</p>
                   <p className="text-xs text-muted-foreground">
                     Switching to {getCountryPack(pendingCountrySwitch.to).countryName} will hide and
                     clear fields that only apply to{" "}
@@ -1738,28 +2045,28 @@ export function TaxSettingsPanel() {
                 </div>
               </div>
               <div className="flex gap-2">
-                <PrimaryButton inline onClick={confirmCountrySwitch} disabled={busy}>
+                <Button onClick={confirmCountrySwitch} disabled={busy}>
                   Continue
-                </PrimaryButton>
+                </Button>
                 <button
                   type="button"
                   onClick={() => setPendingCountrySwitch(null)}
-                  className="h-11 rounded-full border border-border bg-card px-4 text-xs font-semibold text-foreground"
+                  className="h-9 rounded-lg border border-border bg-card px-4 text-xs font-medium text-foreground hover:bg-muted/50"
                 >
                   Cancel
                 </button>
               </div>
-            </GroupCard>
+            </LedgerSurface>
           )}
 
-          <GroupCard className="space-y-4 p-5">
+          <LedgerSurface className="space-y-4 p-5">
             <div className="grid gap-4 sm:grid-cols-2">
               {coreAndPackFields.map((field) => renderPackField(field))}
             </div>
 
             {invoiceFields.length > 0 && (
-              <div className="border-t border-border/80 pt-4 space-y-3">
-                <p className="text-sm font-bold text-foreground">
+              <div className="border-t border-border pt-4 space-y-3">
+                <p className="text-sm font-semibold text-foreground">
                   Invoice wording, number series &amp; reporting
                 </p>
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -1767,39 +2074,39 @@ export function TaxSettingsPanel() {
                 </div>
               </div>
             )}
-          </GroupCard>
+          </LedgerSurface>
 
           {confirmPrompt && (
-            <GroupCard className="border-amber-500/40 bg-amber-500/10 p-4 space-y-3">
+            <LedgerSurface className="border-l-2 border-l-amber-600/80 p-4 space-y-3">
               <div className="flex items-start gap-2.5">
-                <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-600" />
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
                 <div>
-                  <p className="text-sm font-bold text-foreground">
+                  <p className="text-sm font-semibold text-foreground">
                     Confirm forward-effective tax change
                   </p>
                   <p className="text-xs text-muted-foreground">{confirmPrompt}</p>
                 </div>
               </div>
               <div className="flex gap-2">
-                <PrimaryButton inline onClick={() => void executeSaveProfile(true)} disabled={busy}>
+                <Button onClick={() => void executeSaveProfile(true)} disabled={busy}>
                   Confirm &amp; save
-                </PrimaryButton>
+                </Button>
                 <button
                   type="button"
                   onClick={() => setConfirmPrompt(null)}
-                  className="h-11 rounded-full border border-border bg-card px-4 text-xs font-semibold text-foreground"
+                  className="h-9 rounded-lg border border-border bg-card px-4 text-xs font-medium text-foreground hover:bg-muted/50"
                 >
                   Cancel
                 </button>
               </div>
-            </GroupCard>
+            </LedgerSurface>
           )}
 
           {canEdit && (
             <ActionBar>
-              <PrimaryButton inline disabled={busy} onClick={() => void executeSaveProfile(false)}>
+              <Button disabled={busy} onClick={() => void executeSaveProfile(false)}>
                 Save tax configuration
-              </PrimaryButton>
+              </Button>
             </ActionBar>
           )}
         </div>
@@ -1809,7 +2116,7 @@ export function TaxSettingsPanel() {
       {activeTab === "codes" && (
         <div className="space-y-4">
           {!countryPack.codesEditable && (
-            <GroupCard className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <LedgerSurface className="flex flex-wrap items-center justify-between gap-3 p-4">
               <div className="flex items-start gap-2.5">
                 <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                 <p className="text-xs text-muted-foreground">
@@ -1820,28 +2127,23 @@ export function TaxSettingsPanel() {
               <button
                 type="button"
                 onClick={() => setActiveTab("overrides")}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground hover:bg-muted"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-3.5 text-xs font-medium text-foreground hover:bg-muted/50"
               >
                 Go to Overrides &amp; exemptions
               </button>
-            </GroupCard>
+            </LedgerSurface>
           )}
 
-          <GroupCard>
+          <LedgerSurface divided>
             {effectiveTaxCodes.map((code) => (
-              <ListRow
+              <LedgerRow
                 key={code.id}
                 leading={
-                  <span
-                    className={cn(
-                      "grid size-9 place-items-center rounded-xl",
-                      code.isLocked
-                        ? "bg-muted text-muted-foreground"
-                        : "bg-secondary text-primary",
-                    )}
-                  >
-                    {code.isLocked ? <Lock className="size-4" /> : <Sparkles className="size-4" />}
-                  </span>
+                  code.isLocked ? (
+                    <Lock className="size-4 text-muted-foreground" />
+                  ) : (
+                    <Sparkles className="size-4 text-primary" />
+                  )
                 }
                 title={`${code.code} · ${code.name}`}
                 subtitle={`${code.taxCategory.replace(/_/g, " ")} · Effective ${code.validFrom}${code.issuanceNote ? ` · ${code.issuanceNote}` : ""}`}
@@ -1862,23 +2164,23 @@ export function TaxSettingsPanel() {
                           }
                         }}
                         aria-label={`Rate for ${code.code}`}
-                        className="h-9 w-24 rounded-xl border border-border bg-input-bg px-2.5 text-right font-mono text-xs text-foreground"
+                        className="h-9 w-24 rounded-lg border border-border bg-input-bg px-2.5 text-right font-mono text-xs text-foreground"
                       />
-                      <span className="text-xs font-semibold text-muted-foreground">%</span>
+                      <span className="text-xs font-medium text-muted-foreground">%</span>
                     </div>
                   ) : (
-                    <StatusPill tone={code.isLocked ? "slate" : "blue"}>
+                    <InlineStatus tone={code.isLocked ? "muted" : "accent"}>
                       {code.rate}% {code.isLocked ? "Locked preset" : "Custom"}
-                    </StatusPill>
+                    </InlineStatus>
                   )
                 }
               />
             ))}
-          </GroupCard>
+          </LedgerSurface>
 
           {canEdit && countryPack.codesEditable && (
-            <GroupCard className="space-y-3 p-5">
-              <p className="text-sm font-bold text-foreground">Add custom tax code</p>
+            <LedgerSurface className="space-y-3 p-5">
+              <p className="text-sm font-semibold text-foreground">Add custom tax code</p>
               <p className="text-xs text-muted-foreground">
                 Add additional VAT/GST rates or local surcharges for your country pack.
               </p>
@@ -1887,13 +2189,13 @@ export function TaxSettingsPanel() {
                   value={newCode}
                   onChange={(e) => setNewCode(e.target.value)}
                   placeholder="Code (e.g. LGU2)"
-                  className="h-10 rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
                 />
                 <input
                   value={newCodeName}
                   onChange={(e) => setNewCodeName(e.target.value)}
                   placeholder="Description"
-                  className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground sm:col-span-2"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground sm:col-span-2"
                 />
                 <input
                   type="number"
@@ -1901,20 +2203,20 @@ export function TaxSettingsPanel() {
                   value={newCodeRate}
                   onChange={(e) => setNewCodeRate(e.target.value)}
                   placeholder="Rate %"
-                  className="h-10 rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
                 />
                 <input
                   type="date"
                   value={newCodeValidFrom}
                   onChange={(e) => setNewCodeValidFrom(e.target.value)}
-                  className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
                 />
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <select
                   value={newCodeCategory}
                   onChange={(e) => setNewCodeCategory(e.target.value as TaxCategory)}
-                  className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
                 >
                   <option value="output_tax">Output tax</option>
                   <option value="input_tax">Input tax</option>
@@ -1924,18 +2226,18 @@ export function TaxSettingsPanel() {
                 <select
                   value={newCodeScope}
                   onChange={(e) => setNewCodeScope(e.target.value as TaxScope)}
-                  className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
                 >
                   <option value="both">Sales &amp; Purchases</option>
                   <option value="sales">Sales only</option>
                   <option value="purchases">Purchases only</option>
                 </select>
-                <PrimaryButton inline disabled={busy} onClick={() => void handleCreateCustomCode()}>
+                <Button disabled={busy} onClick={() => void handleCreateCustomCode()}>
                   <Plus className="size-4" />
                   Add custom code
-                </PrimaryButton>
+                </Button>
               </div>
-            </GroupCard>
+            </LedgerSurface>
           )}
         </div>
       )}
@@ -1944,8 +2246,8 @@ export function TaxSettingsPanel() {
       {activeTab === "overrides" && (
         <div className="space-y-4">
           {canEdit && (
-            <GroupCard className="space-y-3 p-5">
-              <p className="text-sm font-bold text-foreground">
+            <LedgerSurface className="space-y-3 p-5">
+              <p className="text-sm font-semibold text-foreground">
                 Add item, category, or customer exemption override
               </p>
               <div className="grid gap-3 sm:grid-cols-3">
@@ -1955,7 +2257,7 @@ export function TaxSettingsPanel() {
                     setOvTargetType(e.target.value as "item" | "category" | "customer");
                     setOvTargetId("");
                   }}
-                  className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs font-semibold text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs font-medium text-foreground"
                 >
                   <option value="item">Item override</option>
                   <option value="category">Category override</option>
@@ -1965,7 +2267,7 @@ export function TaxSettingsPanel() {
                 <select
                   value={ovTargetId}
                   onChange={(e) => setOvTargetId(e.target.value)}
-                  className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
                 >
                   <option value="">Select {ovTargetType}...</option>
                   {ovTargetType === "item" &&
@@ -1991,7 +2293,7 @@ export function TaxSettingsPanel() {
                 <select
                   value={ovTaxCodeId}
                   onChange={(e) => setOvTaxCodeId(e.target.value)}
-                  className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
                 >
                   <option value="">Select tax code...</option>
                   {effectiveTaxCodes
@@ -2010,13 +2312,13 @@ export function TaxSettingsPanel() {
                     value={ovCertNo}
                     onChange={(e) => setOvCertNo(e.target.value)}
                     placeholder="Tax exemption certificate number (e.g. Resale Cert / PEZA)"
-                    className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+                    className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
                   />
                   <input
                     type="date"
                     value={ovCertExpiry}
                     onChange={(e) => setOvCertExpiry(e.target.value)}
-                    className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+                    className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
                   />
                 </div>
               )}
@@ -2026,31 +2328,31 @@ export function TaxSettingsPanel() {
                   value={ovReason}
                   onChange={(e) => setOvReason(e.target.value)}
                   placeholder="Mandatory reason (e.g. Resale certificate on file)"
-                  className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground sm:col-span-2"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground sm:col-span-2"
                 />
                 <input
                   type="date"
                   value={ovValidFrom}
                   onChange={(e) => setOvValidFrom(e.target.value)}
-                  className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
                 />
                 <input
                   type="date"
                   value={ovValidTo}
                   onChange={(e) => setOvValidTo(e.target.value)}
                   placeholder="Optional end date"
-                  className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
                 />
               </div>
 
-              <PrimaryButton inline disabled={busy} onClick={() => void handleAddOverride()}>
+              <Button disabled={busy} onClick={() => void handleAddOverride()}>
                 <ShieldCheck className="size-4" />
                 Save override
-              </PrimaryButton>
-            </GroupCard>
+              </Button>
+            </LedgerSurface>
           )}
 
-          <GroupCard>
+          <LedgerSurface divided>
             {workspace.overrides.filter((o) => !o.isArchived).length === 0 ? (
               <div className="p-6 text-center text-xs text-muted-foreground">
                 No active overrides configured yet. Transactions use Business Defaults and Country
@@ -2064,7 +2366,7 @@ export function TaxSettingsPanel() {
                     effectiveTaxCodes.find((c) => c.id === ov.taxCodeId) ??
                     workspace.businessTaxCodes.find((c) => c.id === ov.taxCodeId);
                   return (
-                    <ListRow
+                    <LedgerRow
                       key={ov.id}
                       title={`${ov.targetType.toUpperCase()} override -> ${code?.code ?? "Tax Code"} (${code?.rate ?? 0}%)`}
                       subtitle={`Reason: ${ov.reason} · Valid ${ov.validFrom}${ov.validTo ? ` to ${ov.validTo}` : ""}${ov.exemptionCertificateNumber ? ` · Cert #${ov.exemptionCertificateNumber}` : ""}`}
@@ -2080,7 +2382,7 @@ export function TaxSettingsPanel() {
                               });
                               toast.success("Override archived.");
                             }}
-                            className="rounded-full p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            className="rounded-lg p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                             aria-label="Archive override"
                           >
                             <Trash2 className="size-4" />
@@ -2091,48 +2393,46 @@ export function TaxSettingsPanel() {
                   );
                 })
             )}
-          </GroupCard>
+          </LedgerSurface>
         </div>
       )}
 
       {/* TAB 4: TEST A SAMPLE SALE PREVIEW */}
       {activeTab === "preview" && (
         <div className="grid gap-4 md:grid-cols-[1fr_1fr] md:items-start">
-          <GroupCard className="space-y-3 p-5">
+          <LedgerSurface className="space-y-3 p-5">
             <div className="flex items-center gap-2">
               <Calculator className="size-4 text-primary" />
-              <p className="text-sm font-bold text-foreground">
+              <p className="text-sm font-semibold text-foreground">
                 Test a sample sale ({countryPack.countryName})
               </p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="text-xs font-semibold text-muted-foreground">Unit price</label>
+                <label className="text-xs font-medium text-muted-foreground">Unit price</label>
                 <input
                   type="number"
                   value={simAmount}
                   onChange={(e) => setSimAmount(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 font-mono text-sm text-foreground"
+                  className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 font-mono text-sm text-foreground"
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-muted-foreground">Quantity</label>
+                <label className="text-xs font-medium text-muted-foreground">Quantity</label>
                 <input
                   type="number"
                   min={1}
                   value={simQty}
                   onChange={(e) => setSimQty(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 font-mono text-sm text-foreground"
+                  className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 font-mono text-sm text-foreground"
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-muted-foreground">
-                  Item (optional)
-                </label>
+                <label className="text-xs font-medium text-muted-foreground">Item (optional)</label>
                 <select
                   value={simItemId}
                   onChange={(e) => setSimItemId(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+                  className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
                 >
                   <option value="">Any generic item</option>
                   {state.items.map((it) => (
@@ -2143,13 +2443,13 @@ export function TaxSettingsPanel() {
                 </select>
               </div>
               <div>
-                <label className="text-xs font-semibold text-muted-foreground">
+                <label className="text-xs font-medium text-muted-foreground">
                   Customer (optional)
                 </label>
                 <select
                   value={simCustomerId}
                   onChange={(e) => setSimCustomerId(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+                  className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
                 >
                   <option value="">Walk-in customer</option>
                   {state.customers.map((c) => (
@@ -2160,23 +2460,23 @@ export function TaxSettingsPanel() {
                 </select>
               </div>
               <div>
-                <label className="text-xs font-semibold text-muted-foreground">Document date</label>
+                <label className="text-xs font-medium text-muted-foreground">Document date</label>
                 <input
                   type="date"
                   value={simDate}
                   onChange={(e) => setSimDate(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+                  className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
                 />
               </div>
               {profile.countryCode === "PH" && (
                 <div>
-                  <label className="text-xs font-semibold text-muted-foreground">
+                  <label className="text-xs font-medium text-muted-foreground">
                     Statutory discount
                   </label>
                   <select
                     value={simStatutory}
                     onChange={(e) => setSimStatutory(e.target.value as "" | StatutoryDiscountType)}
-                    className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+                    className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
                   >
                     <option value="">None</option>
                     <option value="senior_citizen">Senior Citizen (20% + VAT exempt)</option>
@@ -2187,13 +2487,13 @@ export function TaxSettingsPanel() {
             </div>
             {profile.countryCode === "PH" && profile.isWithholdingAgent && (
               <div>
-                <label className="text-xs font-semibold text-muted-foreground">
+                <label className="text-xs font-medium text-muted-foreground">
                   Expanded Withholding ATC (optional)
                 </label>
                 <select
                   value={simAtcCode}
                   onChange={(e) => setSimAtcCode(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+                  className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
                 >
                   <option value="">None</option>
                   {countryWithholding.map((w) => (
@@ -2204,35 +2504,37 @@ export function TaxSettingsPanel() {
                 </select>
               </div>
             )}
-          </GroupCard>
+          </LedgerSurface>
 
-          <GroupCard className="p-5 space-y-3">
-            <p className="text-sm font-bold text-foreground">Resolution &amp; breakdown</p>
+          <LedgerSurface className="p-5 space-y-3">
+            <p className="text-sm font-semibold text-foreground">Resolution &amp; breakdown</p>
             {simulationResult && simulationResult.lines[0] && (
               <>
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusPill tone="blue">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                  <InlineStatus tone="accent">
                     Layer: {simulationResult.lines[0].resolutionLayer.replace(/_/g, " ")}
-                  </StatusPill>
-                  <StatusPill tone="navy">
+                  </InlineStatus>
+                  <span>·</span>
+                  <span className="font-mono font-medium text-foreground">
                     Code: {simulationResult.lines[0].taxCode} ({simulationResult.lines[0].rate}%)
-                  </StatusPill>
-                  <StatusPill tone="slate">Title: {resolveInvoiceTitleForPack(profile)}</StatusPill>
+                  </span>
+                  <span>·</span>
+                  <span>Title: {resolveInvoiceTitleForPack(profile)}</span>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  <CheckCircle2 className="mr-1 inline size-3.5 text-emerald-600" />
+                  <CheckCircle2 className="mr-1 inline size-3.5 text-emerald-700 dark:text-emerald-400" />
                   {simulationResult.lines[0].resolutionReason}
                 </p>
                 <div className="space-y-1.5 border-t border-border pt-3 text-xs tabular-nums">
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Taxable Base</span>
-                    <span className="font-bold">
+                    <span className="font-semibold">
                       {simulationResult.totals.vatableSales.toFixed(2)}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Tax Amount</span>
-                    <span className="font-bold">
+                    <span className="font-semibold">
                       {simulationResult.totals.taxAmount.toFixed(2)}
                     </span>
                   </div>
@@ -2242,13 +2544,13 @@ export function TaxSettingsPanel() {
                       <>
                         <div className="flex justify-between pl-3 text-[11px]">
                           <span className="text-muted-foreground">State sales tax</span>
-                          <span className="font-semibold">
+                          <span className="font-medium">
                             {(simulationResult.totals.stateTaxAmount ?? 0).toFixed(2)}
                           </span>
                         </div>
                         <div className="flex justify-between pl-3 text-[11px]">
                           <span className="text-muted-foreground">Local sales tax</span>
-                          <span className="font-semibold">
+                          <span className="font-medium">
                             {(simulationResult.totals.localTaxAmount ?? 0).toFixed(2)}
                           </span>
                         </div>
@@ -2256,7 +2558,7 @@ export function TaxSettingsPanel() {
                     )}
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Exempt / Zero-Rated</span>
-                    <span className="font-bold">
+                    <span className="font-semibold">
                       {(
                         simulationResult.totals.exemptSales + simulationResult.totals.zeroRatedSales
                       ).toFixed(2)}
@@ -2265,7 +2567,7 @@ export function TaxSettingsPanel() {
                   {simulationResult.totals.statutoryDiscount > 0 && (
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Statutory Discount (SC/PWD)</span>
-                      <span className="font-bold text-emerald-600">
+                      <span className="font-semibold text-emerald-700 dark:text-emerald-400">
                         -{simulationResult.totals.statutoryDiscount.toFixed(2)}
                       </span>
                     </div>
@@ -2273,69 +2575,65 @@ export function TaxSettingsPanel() {
                   {simulationResult.totals.withholdingAmount > 0 && (
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Withholding Tax Deducted</span>
-                      <span className="font-bold">
+                      <span className="font-semibold">
                         -{simulationResult.totals.withholdingAmount.toFixed(2)}
                       </span>
                     </div>
                   )}
-                  <div className="flex justify-between border-t border-border pt-2 text-sm font-extrabold">
+                  <div className="flex justify-between border-t border-border pt-2 text-sm font-semibold">
                     <span>Net Payable</span>
                     <span>{simulationResult.totals.netPayable.toFixed(2)}</span>
                   </div>
                 </div>
               </>
             )}
-          </GroupCard>
+          </LedgerSurface>
         </div>
       )}
 
       {/* TAB 5: AUDIT LOG */}
       {activeTab === "audit" && (
         <div className="space-y-4">
-          <GroupCard className="grid gap-3 p-4 sm:grid-cols-3">
+          <LedgerSurface className="grid gap-3 p-4 sm:grid-cols-3">
             <input
               value={auditActorFilter}
               onChange={(e) => setAuditActorFilter(e.target.value)}
               placeholder="Filter by user email"
-              className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+              className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
             />
             <input
               value={auditFieldFilter}
               onChange={(e) => setAuditFieldFilter(e.target.value)}
               placeholder="Filter by field or table"
-              className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+              className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
             />
             <input
               type="date"
               value={auditDateFilter}
               onChange={(e) => setAuditDateFilter(e.target.value)}
-              className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+              className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
             />
-          </GroupCard>
+          </LedgerSurface>
 
-          <GroupCard>
+          <LedgerSurface divided>
             {filteredAudit.length === 0 ? (
               <div className="p-6 text-center text-xs text-muted-foreground">
                 No settings audit entries match your filter yet.
               </div>
             ) : (
               filteredAudit.map((entry) => (
-                <ListRow
+                <LedgerRow
                   key={entry.id}
-                  leading={
-                    <span className="grid size-9 place-items-center rounded-xl bg-muted text-muted-foreground">
-                      <History className="size-4" />
-                    </span>
-                  }
+                  leading={<History className="size-4 text-muted-foreground" />}
                   title={`${entry.entityName} · ${entry.fieldName}`}
                   subtitle={`${entry.actorEmail || "System"} · ${formatAuditValue(entry.oldValue)} → ${formatAuditValue(entry.newValue)} · ${entry.manilaCreatedAt}${entry.reason ? ` · ${entry.reason}` : ""}`}
                   trailing={
-                    <StatusPill tone="slate">{entry.effectiveDate || "Immediate"}</StatusPill>
+                    <InlineStatus tone="muted">{entry.effectiveDate || "Immediate"}</InlineStatus>
                   }
                 />
               ))
             )}
-          </GroupCard>
+          </LedgerSurface>
         </div>
       )}
     </div>

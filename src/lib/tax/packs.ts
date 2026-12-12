@@ -373,6 +373,13 @@ export const COUNTRY_PACKS: Record<string, CountryPackConfig> = {
               iconKey: "returns",
             },
             {
+              id: "withholding",
+              title: "Withholding tax (EWT & CWT)",
+              subtitle: "Form 2307, 0619-E, 1601-EQ / QAP & SAWT",
+              targetView: "withholding",
+              iconKey: "returns",
+            },
+            {
               id: "relief",
               title: "RELIEF SLS and SLP (.DAT)",
               subtitle: "Summary lists of sales and purchases (.DAT)",
@@ -402,6 +409,10 @@ export const COUNTRY_PACKS: Record<string, CountryPackConfig> = {
             returns: {
               title: "BIR returns and period close",
               subtitle: "2550Q VAT return data, EWT / Form 2307 & accounting period locks",
+            },
+            withholding: {
+              title: "Withholding tax compliance (EWT & CWT)",
+              subtitle: "BIR Form 0619-E, 1601-EQ / QAP, Form 2307 & AR SAWT tracking",
             },
             relief: {
               title: "RELIEF SLS and SLP (.DAT)",
@@ -491,6 +502,13 @@ export const COUNTRY_PACKS: Record<string, CountryPackConfig> = {
               iconKey: "returns",
             },
             {
+              id: "withholding",
+              title: "Withholding tax (EWT & CWT)",
+              subtitle: "Form 2307, 0619-E, 1601-EQ / QAP & SAWT",
+              targetView: "withholding",
+              iconKey: "returns",
+            },
+            {
               id: "eis",
               title: "BIR EIS queue",
               subtitle: "Electronic invoice queue and PTI readiness",
@@ -513,6 +531,10 @@ export const COUNTRY_PACKS: Record<string, CountryPackConfig> = {
             returns: {
               title: "BIR returns and period close",
               subtitle: "2551Q percentage tax, EWT data & accounting period locking",
+            },
+            withholding: {
+              title: "Withholding tax compliance (EWT & CWT)",
+              subtitle: "BIR Form 0619-E, 1601-EQ / QAP, Form 2307 & AR SAWT tracking",
             },
             relief: {
               title: "RELIEF SLS and SLP (.DAT)",
@@ -612,6 +634,10 @@ export const COUNTRY_PACKS: Record<string, CountryPackConfig> = {
       "bir_2550q",
       "bir_2551q",
       "bir_2307",
+      "bir_0619e",
+      "bir_1601eq",
+      "bir_qap",
+      "bir_sawt",
     ],
     eisAdapterKey: "ph_bir_eis",
     eisEnabledByDefault: false,
@@ -803,6 +829,10 @@ export const COUNTRY_PACKS: Record<string, CountryPackConfig> = {
             returns: {
               title: "GST return data",
               subtitle: "GST F5 summary: output tax, input tax & supplies by type",
+            },
+            withholding: {
+              title: "Withholding tax",
+              subtitle: "Not applicable for Singapore GST pack",
             },
             relief: {
               title: "Audit export",
@@ -1071,6 +1101,10 @@ export const COUNTRY_PACKS: Record<string, CountryPackConfig> = {
             returns: {
               title: "Sales tax by state",
               subtitle: "State and local sales tax collected by filing period",
+            },
+            withholding: {
+              title: "Withholding tax",
+              subtitle: "See 1099 vendors for US contractor reporting",
             },
             relief: {
               title: "Sales tax export",
@@ -1345,6 +1379,10 @@ export const COUNTRY_PACKS: Record<string, CountryPackConfig> = {
             returns: {
               title: "VAT/GST return data",
               subtitle: "Output VAT/GST, input tax credits & accounting period locking",
+            },
+            withholding: {
+              title: "Withholding tax",
+              subtitle: "Not enabled for generic VAT/GST pack",
             },
             relief: {
               title: "Tax export",
@@ -1840,91 +1878,183 @@ export const SEEDED_WITHHOLDING_CATEGORIES: WithholdingCategory[] = [
     id: "30000000-0000-4000-8000-000000000101",
     countryCode: "PH",
     atcCode: "WC158",
-    name: "Corporate Supplier — Goods (1%)",
+    name: "Purchase of Goods (Top Withholding Agents — Corporate)",
     rate: 1,
     appliesTo: "goods",
+    payeeType: "corporate",
+    isTwaOnly: true,
+    isActive: true,
     formCode: "2307",
     validFrom: "2024-01-01",
     validTo: null,
     version: 1,
     isLocked: true,
     isArchived: false,
-    issuanceNote: "Verify against current BIR issuances (RR 11-2018 / RR 6-2026)",
+    issuanceNote: "1% EWT on purchase of goods by Top Withholding Agents (RR 11-2018)",
   },
   {
     id: "30000000-0000-4000-8000-000000000102",
     countryCode: "PH",
     atcCode: "WI158",
-    name: "Individual Supplier — Goods (1%)",
+    name: "Purchase of Goods (Top Withholding Agents — Individual)",
     rate: 1,
     appliesTo: "goods",
+    payeeType: "individual",
+    isTwaOnly: true,
+    isActive: true,
     formCode: "2307",
     validFrom: "2024-01-01",
     validTo: null,
     version: 1,
     isLocked: true,
     isArchived: false,
-    issuanceNote: "Verify against current BIR issuances",
+    issuanceNote: "1% EWT on purchase of goods by Top Withholding Agents (RR 11-2018)",
   },
   {
     id: "30000000-0000-4000-8000-000000000103",
     countryCode: "PH",
     atcCode: "WC160",
-    name: "Corporate Supplier — Services (2%)",
+    name: "Purchase of Services / Contractors (Corporate)",
     rate: 2,
     appliesTo: "services",
+    payeeType: "corporate",
+    isTwaOnly: true,
+    isActive: true,
     formCode: "2307",
     validFrom: "2024-01-01",
     validTo: null,
     version: 1,
     isLocked: true,
     isArchived: false,
-    issuanceNote: "Verify against current BIR issuances",
+    issuanceNote:
+      "2% EWT on purchase of services / contractors by Top Withholding Agents (RR 11-2018)",
   },
   {
     id: "30000000-0000-4000-8000-000000000104",
     countryCode: "PH",
     atcCode: "WI160",
-    name: "Individual Supplier — Services (2%)",
+    name: "Purchase of Services / Contractors (Individual)",
     rate: 2,
     appliesTo: "services",
+    payeeType: "individual",
+    isTwaOnly: true,
+    isActive: true,
     formCode: "2307",
     validFrom: "2024-01-01",
     validTo: null,
     version: 1,
     isLocked: true,
     isArchived: false,
-    issuanceNote: "Verify against current BIR issuances",
+    issuanceNote:
+      "2% EWT on purchase of services / contractors by Top Withholding Agents (RR 11-2018)",
   },
   {
     id: "30000000-0000-4000-8000-000000000105",
     countryCode: "PH",
     atcCode: "WC100",
-    name: "Real Property Rental (5%)",
+    name: "Rentals — Real / Personal Property (Corporate)",
     rate: 5,
     appliesTo: "rent",
+    payeeType: "corporate",
+    isTwaOnly: false,
+    isActive: true,
     formCode: "2307",
     validFrom: "2024-01-01",
     validTo: null,
     version: 1,
     isLocked: true,
     isArchived: false,
-    issuanceNote: "Verify against current BIR issuances",
+    issuanceNote: "5% EWT on gross rental payments to corporate lessors",
+  },
+  {
+    id: "30000000-0000-4000-8000-000000000107",
+    countryCode: "PH",
+    atcCode: "WI100",
+    name: "Rentals — Real / Personal Property (Individual)",
+    rate: 5,
+    appliesTo: "rent",
+    payeeType: "individual",
+    isTwaOnly: false,
+    isActive: true,
+    formCode: "2307",
+    validFrom: "2024-01-01",
+    validTo: null,
+    version: 1,
+    isLocked: true,
+    isArchived: false,
+    issuanceNote: "5% EWT on gross rental payments to individual lessors",
   },
   {
     id: "30000000-0000-4000-8000-000000000106",
     countryCode: "PH",
     atcCode: "WI010",
-    name: "Professional / Management Fees (5%/10%)",
+    name: "Professional / Talent Fees (Individual <= ₱3M annual gross)",
     rate: 5,
     appliesTo: "professional",
+    payeeType: "individual",
+    isTwaOnly: false,
+    isActive: true,
     formCode: "2307",
     validFrom: "2024-01-01",
     validTo: null,
     version: 1,
     isLocked: true,
     isArchived: false,
-    issuanceNote: "Verify threshold & sworn declaration rules against current BIR issuances",
+    issuanceNote: "5% EWT for individual professionals with sworn declaration <= ₱3M annual gross",
+  },
+  {
+    id: "30000000-0000-4000-8000-000000000108",
+    countryCode: "PH",
+    atcCode: "WI011",
+    name: "Professional / Talent Fees (Individual > ₱3M annual gross)",
+    rate: 10,
+    appliesTo: "professional",
+    payeeType: "individual",
+    isTwaOnly: false,
+    isActive: true,
+    formCode: "2307",
+    validFrom: "2024-01-01",
+    validTo: null,
+    version: 1,
+    isLocked: true,
+    isArchived: false,
+    issuanceNote: "10% EWT for individual professionals exceeding ₱3M annual gross",
+  },
+  {
+    id: "30000000-0000-4000-8000-000000000109",
+    countryCode: "PH",
+    atcCode: "WC010",
+    name: "Professional / Talent Fees (Corporate <= ₱720k gross)",
+    rate: 10,
+    appliesTo: "professional",
+    payeeType: "corporate",
+    isTwaOnly: false,
+    isActive: true,
+    formCode: "2307",
+    validFrom: "2024-01-01",
+    validTo: null,
+    version: 1,
+    isLocked: true,
+    isArchived: false,
+    issuanceNote: "10% EWT for corporate professionals with annual gross <= ₱720k",
+  },
+  {
+    id: "30000000-0000-4000-8000-000000000110",
+    countryCode: "PH",
+    atcCode: "WC011",
+    name: "Professional / Talent Fees (Corporate > ₱720k gross)",
+    rate: 15,
+    appliesTo: "professional",
+    payeeType: "corporate",
+    isTwaOnly: false,
+    isActive: true,
+    formCode: "2307",
+    validFrom: "2024-01-01",
+    validTo: null,
+    version: 1,
+    isLocked: true,
+    isArchived: false,
+    issuanceNote: "15% EWT for corporate professionals exceeding ₱720k annual gross",
   },
 ];
 
@@ -2540,3 +2670,94 @@ export function buildSanitizedTaxProfilePayload(profileInput: BusinessTaxProfile
     },
   };
 }
+
+/**
+ * Reconciles `business_tax_profiles` and `business_compliance` status flags so a Non-VAT or
+ * VAT-exempt business recorded in `business_compliance` is never accidentally promoted to VAT-registered
+ * by a stale/default profile row (while still honoring whichever record was explicitly updated more recently).
+ */
+export function reconcileTaxStatusWithCompliance(input: {
+  countryCode: CountryCode;
+  profileRow?: {
+    tax_status?: unknown;
+    eis_config?: unknown;
+    updated_at?: unknown;
+  } | null;
+  complianceRow?: {
+    vat_registration_type?: unknown;
+    is_vat_registered?: unknown;
+    updated_at?: unknown;
+  } | null;
+}): TaxStatus {
+  const pack = getCountryPack(input.countryCode);
+  const pRow = input.profileRow ?? null;
+  const compRow = input.complianceRow ?? null;
+
+  const rawEis = (pRow?.eis_config ?? {}) as Record<string, unknown>;
+  const pendingStatus =
+    typeof rawEis.pendingOnboardingTaxStatus === "string"
+      ? (rawEis.pendingOnboardingTaxStatus.trim() as TaxStatus)
+      : undefined;
+  const validPendingStatus =
+    pendingStatus && pack.statuses.some((s) => s.value === pendingStatus)
+      ? pendingStatus
+      : undefined;
+
+  const rawProfStatus =
+    typeof pRow?.tax_status === "string" ? (pRow.tax_status.trim() as TaxStatus) : undefined;
+  const validProfStatus =
+    rawProfStatus && pack.statuses.some((s) => s.value === rawProfStatus)
+      ? rawProfStatus
+      : undefined;
+  const profileStatus = validPendingStatus ?? validProfStatus;
+
+  let complianceStatus: TaxStatus | undefined;
+  if (compRow) {
+    const vatType = String(compRow.vat_registration_type ?? "")
+      .trim()
+      .toLowerCase();
+    if (vatType === "vat_exempt" || vatType === "exempt") {
+      complianceStatus = pack.statuses.some((s) => s.value === "exempt")
+        ? "exempt"
+        : pack.defaultTaxStatus;
+    } else if (
+      vatType === "non_vat" ||
+      (compRow.is_vat_registered === false && vatType !== "vat")
+    ) {
+      complianceStatus =
+        input.countryCode === "PH"
+          ? "non_vat"
+          : input.countryCode === "SG"
+            ? "non_gst"
+            : input.countryCode === "US"
+              ? "not_collecting"
+              : "not_registered";
+    } else if (vatType === "vat" || compRow.is_vat_registered === true) {
+      complianceStatus =
+        input.countryCode === "PH"
+          ? "vat_registered"
+          : input.countryCode === "SG"
+            ? "gst_registered"
+            : input.countryCode === "US"
+              ? "sales_tax_registered"
+              : "vat_registered";
+    }
+  }
+
+  if (profileStatus && complianceStatus && profileStatus !== complianceStatus) {
+    const pUpdated = typeof pRow?.updated_at === "string" ? pRow.updated_at : "";
+    const cUpdated = typeof compRow?.updated_at === "string" ? compRow.updated_at : "";
+    if (cUpdated && pUpdated && cUpdated !== pUpdated) {
+      return cUpdated > pUpdated ? complianceStatus : profileStatus;
+    }
+    if (
+      input.countryCode === "PH" &&
+      (complianceStatus === "non_vat" || complianceStatus === "exempt")
+    ) {
+      return complianceStatus;
+    }
+  }
+
+  return profileStatus ?? complianceStatus ?? pack.defaultTaxStatus;
+}
+

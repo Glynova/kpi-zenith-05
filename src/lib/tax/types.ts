@@ -126,6 +126,7 @@ export type TaxPackPresetCodeDef = {
 export type TaxHubTileTargetView =
   | "books"
   | "returns"
+  | "withholding"
   | "relief"
   | "eis"
   | "cas"
@@ -316,13 +317,107 @@ export type WithholdingCategory = {
   name: string;
   rate: number;
   appliesTo: "goods" | "services" | "rent" | "professional" | "all";
+  payeeType?: "individual" | "corporate" | "all";
   formCode: string;
   validFrom: string;
   validTo?: string | null;
   version: number;
   isLocked: boolean;
   isArchived: boolean;
+  isTwaOnly?: boolean;
+  isActive?: boolean;
+  isCustom?: boolean;
+  presetCategoryId?: string | null;
   issuanceNote: string;
+};
+
+export type BusinessWithholdingAtc = {
+  id: string;
+  businessId: string;
+  presetCategoryId?: string | null;
+  atcCode: string;
+  name: string;
+  rate: number;
+  appliesTo: WithholdingCategory["appliesTo"];
+  payeeType: "individual" | "corporate" | "all";
+  formCode: string;
+  isTwaOnly: boolean;
+  isActive: boolean;
+  isArchived: boolean;
+  issuanceNote: string;
+  updatedAt?: string;
+};
+
+export type PhWithholdingBreakdown = {
+  grossAmount: number;
+  isVatRegistered: boolean;
+  subjectToWithholding: boolean;
+  atcCode: string | null;
+  atcName: string | null;
+  withholdingRate: number;
+  taxBase: number;
+  vatAmount: number;
+  withholdingAmount: number;
+  netCashAmount: number;
+};
+
+export type Form2307IncomeRow = {
+  atcCode: string;
+  natureOfIncomePayment: string;
+  month1Amount: number;
+  month2Amount: number;
+  month3Amount: number;
+  totalIncomeAmount: number;
+  withholdingRate: number;
+  taxWithheld: number;
+};
+
+export type Form2307Payload = {
+  certificateNumber: string;
+  quarter: 1 | 2 | 3 | 4;
+  year: number;
+  periodFrom: string;
+  periodTo: string;
+  payorName: string;
+  payorTin: string;
+  payorAddress: string;
+  payorZip?: string;
+  payeeName: string;
+  payeeTin: string;
+  payeeAddress: string;
+  payeeZip?: string;
+  rows: Form2307IncomeRow[];
+  totalIncomeAmount: number;
+  totalTaxWithheld: number;
+  issuedAt: string;
+  sourceReferences: string[];
+};
+
+export type CwtCollectionRecord = {
+  id: string;
+  businessId: string;
+  sourceType: "invoice" | "ar_balance";
+  invoiceId?: string | null;
+  arId?: string | null;
+  customerId?: string | null;
+  customerName: string;
+  customerTin?: string | null;
+  documentNumber?: string | null;
+  collectionDate: string;
+  paymentMethod: string;
+  grossSettled: number;
+  cashCollected: number;
+  taxBaseAmount: number;
+  cwtAtcCode?: string | null;
+  cwtRate: number;
+  cwtAmount: number;
+  form2307Ref?: string | null;
+  attachmentPath?: string | null;
+  certificateStatus: "pending_2307" | "collected";
+  journalEntryId?: string | null;
+  notes?: string | null;
+  createdAt?: string;
+  manilaCreatedAt?: string;
 };
 
 export type BusinessTaxProfile = {
@@ -446,7 +541,16 @@ export type TaxCalculationLineInput = {
 export type TaxCalculationContext = {
   businessId: string;
   documentType:
-    "sale" | "pos_sale" | "return" | "purchase_order" | "goods_receipt" | "disbursement";
+    | "sale"
+    | "pos_sale"
+    | "return"
+    | "purchase_order"
+    | "goods_receipt"
+    | "disbursement"
+    | "ap_bill"
+    | "expense"
+    | "invoice"
+    | "ar_collection";
   documentId?: string;
   documentNumber?: string;
   documentDate: string; // YYYY-MM-DD

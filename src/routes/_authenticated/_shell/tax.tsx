@@ -15,17 +15,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import {
-  ActionBar,
-  BackHeader,
-  GroupCard,
-  IconTile,
-  ListRow,
-  PageStage,
-  PrimaryButton,
-  ShopLoadingState,
-  StatusPill,
-} from "@/components/shop-ui";
+import { InlineStatus, KpiStrip, LedgerRow, LedgerSurface } from "@/components/financial-ui";
+import { ActionBar, BackHeader, PageStage, ShopLoadingState } from "@/components/shop-ui";
+import { Button } from "@/components/ui/button";
 import {
   BooksOfAccountsPanel,
   CasControlsAndDocsPanel,
@@ -38,6 +30,7 @@ import {
   useTaxHubDatasets,
   Vendors1099Panel,
 } from "@/components/tax/tax-hub-panels";
+import { WithholdingCompliancePanel } from "@/components/tax/withholding-compliance-panel";
 import { useShopStore } from "@/lib/shop-store";
 import { resolveCountryPackVariant } from "@/lib/tax/packs";
 import { computeMonthlyTaxSummary, formatTaxCurrency } from "@/lib/tax/reporting";
@@ -50,53 +43,13 @@ export const Route = createFileRoute("/_authenticated/_shell/tax")({
 type TaxHubView = "hub" | "summary" | "senior" | "accountant" | TaxHubTileTargetView;
 
 function renderTileIcon(iconKey: TaxHubTileDef["iconKey"]) {
-  if (iconKey === "books") {
-    return (
-      <IconTile tone="blue">
-        <BookOpen className="size-5" />
-      </IconTile>
-    );
-  }
-  if (iconKey === "returns") {
-    return (
-      <IconTile tone="green">
-        <Landmark className="size-5" />
-      </IconTile>
-    );
-  }
-  if (iconKey === "relief" || iconKey === "iaf") {
-    return (
-      <IconTile tone="violet">
-        <FileSpreadsheet className="size-5" />
-      </IconTile>
-    );
-  }
-  if (iconKey === "eis") {
-    return (
-      <IconTile tone="amber">
-        <Send className="size-5" />
-      </IconTile>
-    );
-  }
-  if (iconKey === "exemptions") {
-    return (
-      <IconTile tone="amber">
-        <ShieldCheck className="size-5" />
-      </IconTile>
-    );
-  }
-  if (iconKey === "vendors") {
-    return (
-      <IconTile tone="blue">
-        <Users className="size-5" />
-      </IconTile>
-    );
-  }
-  return (
-    <IconTile tone="slate">
-      <ShieldCheck className="size-5" />
-    </IconTile>
-  );
+  if (iconKey === "books") return <BookOpen className="size-4" />;
+  if (iconKey === "returns") return <Landmark className="size-4" />;
+  if (iconKey === "relief" || iconKey === "iaf") return <FileSpreadsheet className="size-4" />;
+  if (iconKey === "eis") return <Send className="size-4" />;
+  if (iconKey === "exemptions") return <ShieldCheck className="size-4" />;
+  if (iconKey === "vendors") return <Users className="size-4" />;
+  return <ShieldCheck className="size-4" />;
 }
 
 function ReceiptsAndTaxPage() {
@@ -219,6 +172,16 @@ function ReceiptsAndTaxPage() {
     );
   }
 
+  if (view === "withholding") {
+    const meta = variant.hub.subViews.withholding;
+    return (
+      <PageStage size="wide">
+        <BackHeader title={meta.title} subtitle={meta.subtitle} onBack={() => setView("hub")} />
+        <WithholdingCompliancePanel />
+      </PageStage>
+    );
+  }
+
   /* Tax summary */
   if (view === "summary") {
     const currentMonth = new Date().toISOString().slice(0, 7);
@@ -232,7 +195,7 @@ function ReceiptsAndTaxPage() {
           subtitle={monthlySummary.subtitle}
           onBack={() => setView("hub")}
           right={
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground">
               <span>Month</span>
               <input
                 type="month"
@@ -241,7 +204,7 @@ function ReceiptsAndTaxPage() {
                 onChange={(e) => {
                   if (e.target.value) setSelectedMonth(e.target.value);
                 }}
-                className="h-9 rounded-xl border border-border bg-input-bg px-3 text-xs font-semibold text-foreground"
+                className="h-9 rounded-lg border border-border bg-input-bg px-3 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
             </label>
           }
@@ -250,40 +213,46 @@ function ReceiptsAndTaxPage() {
         <div className="space-y-4">
           <StatusChangeNotice banner={statusBanner} />
 
-          <div className="grid gap-5 md:grid-cols-[0.88fr_1.12fr] md:items-start">
-            <div className="shop-navy-card p-6">
-              <p className="text-xs text-white/75">{totalLabel}</p>
-              <p className="mt-1 font-display text-3xl font-extrabold tabular-nums">
-                {formatTaxCurrency(monthlySummary.totalSales, monthlySummary.currencyCode)}
-              </p>
-              <p className="mt-1 text-xs text-[#E0A32E]">
-                {monthlySummary.statusLabel} · {monthlySummary.taxIdLabel}{" "}
-                {monthlySummary.taxIdValue}
-              </p>
-            </div>
+          <KpiStrip
+            columns={2}
+            items={[
+              {
+                id: "total-sales",
+                label: totalLabel,
+                value: formatTaxCurrency(monthlySummary.totalSales, monthlySummary.currencyCode),
+              },
+              {
+                id: "tax-profile-status",
+                label: "Tax regime & ID",
+                value: monthlySummary.statusLabel,
+                meta: `${monthlySummary.taxIdLabel} ${monthlySummary.taxIdValue}`,
+              },
+            ]}
+          />
 
-            <div className="space-y-4">
-              <GroupCard>
-                {monthlySummary.rows.map((row) => (
-                  <ListRow
-                    key={row.key}
-                    title={row.label}
-                    trailing={
-                      <span className="font-display font-bold tabular-nums">
-                        {formatTaxCurrency(row.amount, monthlySummary.currencyCode)}
-                      </span>
-                    }
-                  />
-                ))}
-              </GroupCard>
+          <LedgerSurface divided>
+            {monthlySummary.rows.map((row) => (
+              <LedgerRow
+                key={row.key}
+                title={row.label}
+                trailing={
+                  <span className="font-mono text-sm font-semibold tabular-nums text-foreground">
+                    {formatTaxCurrency(row.amount, monthlySummary.currencyCode)}
+                  </span>
+                }
+              />
+            ))}
+          </LedgerSurface>
 
-              <ActionBar>
-                <PrimaryButton inline onClick={() => setView("accountant")}>
-                  Send to my accountant
-                </PrimaryButton>
-              </ActionBar>
-            </div>
-          </div>
+          <ActionBar>
+            <Button
+              type="button"
+              onClick={() => setView("accountant")}
+              className="h-10 rounded-lg px-4 text-sm font-semibold"
+            >
+              Send to my accountant
+            </Button>
+          </ActionBar>
         </div>
       </PageStage>
     );
@@ -299,33 +268,33 @@ function ReceiptsAndTaxPage() {
           onBack={() => setView("hub")}
         />
         {seniorSales.length === 0 ? (
-          <GroupCard className="p-8 text-center">
-            <p className="font-display text-lg font-bold text-foreground">
+          <LedgerSurface className="p-8 text-center">
+            <p className="font-display text-base font-semibold text-foreground">
               No Senior or PWD discounts yet
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
               Receipts with a Senior Citizen or PWD discount appear here automatically.
             </p>
-          </GroupCard>
+          </LedgerSurface>
         ) : (
-          <GroupCard>
+          <LedgerSurface divided>
             {seniorSales.map((sale) => {
               const matchedInvoice = frozenInvoices.find((inv) => inv.id === sale.id);
               const displayInvoiceNo = matchedInvoice?.invoiceNo ?? sale.receiptNo;
               return (
-                <ListRow
+                <LedgerRow
                   key={sale.id}
                   title={sale.customerName}
                   subtitle={`ID: ${sale.discountIdNumber || "Not recorded"} · Invoice ${displayInvoiceNo}`}
                   trailing={
-                    <StatusPill tone="green">
+                    <InlineStatus tone="nominal">
                       -{formatTaxCurrency(sale.discountAmount, activePack.currencyCode)}
-                    </StatusPill>
+                    </InlineStatus>
                   }
                 />
               );
             })}
-          </GroupCard>
+          </LedgerSurface>
         )}
       </PageStage>
     );
@@ -337,35 +306,36 @@ function ReceiptsAndTaxPage() {
     return (
       <PageStage size="narrow">
         <BackHeader title={meta.title} subtitle={meta.subtitle} onBack={() => setView("hub")} />
-        <GroupCard className="space-y-4 p-5">
+        <LedgerSurface className="space-y-4 p-5">
           <p className="text-xs text-muted-foreground">
             {variant.hub.accountantSummaryDescription}
           </p>
           <div>
-            <label className="text-xs font-semibold text-muted-foreground">Accountant email</label>
+            <label className="text-xs font-medium text-muted-foreground">Accountant email</label>
             <input
               type="email"
               value={accEmail}
               onChange={(e) => setAccEmail(e.target.value)}
               placeholder="accountant@example.com"
-              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground"
+              className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             />
           </div>
           <div>
-            <label className="text-xs font-semibold text-muted-foreground">Note</label>
+            <label className="text-xs font-medium text-muted-foreground">Note</label>
             <textarea
               rows={3}
               value={accNote}
               onChange={(e) => setAccNote(e.target.value)}
               placeholder="Notes for your accountant (optional)"
-              className="mt-1 w-full rounded-2xl border border-border bg-input-bg p-3.5 text-sm text-foreground"
+              className="mt-1 w-full rounded-lg border border-border bg-input-bg p-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             />
           </div>
-        </GroupCard>
+        </LedgerSurface>
         <ActionBar>
-          <PrimaryButton
-            inline
+          <Button
+            type="button"
             disabled={busy || !accEmail.trim()}
+            className="h-10 rounded-lg px-4 text-sm font-semibold"
             onClick={async () => {
               setBusy(true);
               try {
@@ -381,9 +351,9 @@ function ReceiptsAndTaxPage() {
               }
             }}
           >
-            <MailCheck className="size-4.5" />
+            <MailCheck className="mr-1.5 size-4" />
             Save &amp; prepare pack
-          </PrimaryButton>
+          </Button>
         </ActionBar>
       </PageStage>
     );
@@ -400,9 +370,9 @@ function ReceiptsAndTaxPage() {
           <button
             type="button"
             onClick={() => navigate({ to: "/settings", search: { tab: "tax" } })}
-            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-secondary px-3.5 text-xs font-bold text-primary hover:opacity-90"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
           >
-            <Scale className="size-3.5" />
+            <Scale className="size-3.5 text-muted-foreground" />
             Tax settings
           </button>
         }
@@ -413,78 +383,58 @@ function ReceiptsAndTaxPage() {
 
         <div className="grid gap-5 md:grid-cols-2 md:items-start">
           <section className="space-y-2">
-            <h2 className="px-1 text-xs font-bold uppercase tracking-[0.06em] text-muted-foreground">
+            <h2 className="px-1 text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
               {variant.hub.leftColumnTitle}
             </h2>
-            <GroupCard>
-              <ListRow
+            <LedgerSurface divided>
+              <LedgerRow
                 onClick={() => navigate({ to: "/daily-close" })}
-                leading={
-                  <IconTile tone="blue">
-                    <CalendarCheck className="size-5" />
-                  </IconTile>
-                }
+                leading={<CalendarCheck className="size-4" />}
                 title="Close the day"
                 subtitle="Count drawer cash & save today's totals"
-                trailing={<StatusPill tone="amber">Ready</StatusPill>}
+                trailing={<InlineStatus tone="warning">Ready</InlineStatus>}
                 showChevron
               />
-              <ListRow
+              <LedgerRow
                 onClick={() => navigate({ to: "/sales" })}
-                leading={
-                  <IconTile tone="green">
-                    <Receipt className="size-5" />
-                  </IconTile>
-                }
+                leading={<Receipt className="size-4" />}
                 title="Today's receipts"
                 subtitle={`${state.sales.length} recent sales`}
                 showChevron
               />
-              <ListRow
+              <LedgerRow
                 onClick={() => setView("summary")}
-                leading={
-                  <IconTile tone="violet">
-                    <FileSpreadsheet className="size-5" />
-                  </IconTile>
-                }
+                leading={<FileSpreadsheet className="size-4" />}
                 title="Tax summary"
                 subtitle={variant.hub.taxSummaryTileSubtitle}
                 showChevron
               />
               {variant.hub.showSeniorPwdLog && (
-                <ListRow
+                <LedgerRow
                   onClick={() => setView("senior")}
-                  leading={
-                    <IconTile tone="amber">
-                      <UserCheck className="size-5" />
-                    </IconTile>
-                  }
+                  leading={<UserCheck className="size-4" />}
                   title="Senior and PWD log"
                   subtitle={`${seniorSales.length} discounted receipts`}
                   showChevron
                 />
               )}
-              <ListRow
+              <LedgerRow
                 onClick={() => setView("accountant")}
-                leading={
-                  <IconTile tone="blue">
-                    <MailCheck className="size-5" />
-                  </IconTile>
-                }
+                leading={<MailCheck className="size-4" />}
                 title="Send to my accountant"
                 subtitle={state.accountantEmail || "Add accountant email"}
                 showChevron
               />
-            </GroupCard>
+            </LedgerSurface>
           </section>
 
           <section className="space-y-2">
-            <h2 className="px-1 text-xs font-bold uppercase tracking-[0.06em] text-muted-foreground">
+            <h2 className="px-1 text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
               {variant.hub.rightColumnTitle}
             </h2>
-            <GroupCard>
+            <LedgerSurface divided>
               {variant.hub.rightTiles.map((tile) => (
-                <ListRow
+                <LedgerRow
                   key={tile.id}
                   onClick={() => setView(tile.targetView)}
                   leading={renderTileIcon(tile.iconKey)}
@@ -493,7 +443,7 @@ function ReceiptsAndTaxPage() {
                   showChevron
                 />
               ))}
-            </GroupCard>
+            </LedgerSurface>
           </section>
         </div>
       </div>

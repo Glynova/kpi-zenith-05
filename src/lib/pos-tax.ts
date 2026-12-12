@@ -44,6 +44,8 @@ export type PosTaxCatalogItem = {
   categoryId?: string | null;
   sellBy?: string | null;
   cost?: number | null;
+  taxRate?: number | null;
+  defaultTaxType?: string | null;
 };
 
 export type PosTaxCustomerInput = {

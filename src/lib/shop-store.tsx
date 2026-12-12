@@ -74,8 +74,9 @@ import {
   createDefaultBusinessTaxProfile,
   createDefaultOtherSettings,
   getCountryPack,
+  reconcileTaxStatusWithCompliance,
 } from "@/lib/tax/packs";
-import type { CountryCode, TaxStatus } from "@/lib/tax/types";
+import type { CountryCode, PhWithholdingBreakdown, TaxStatus } from "@/lib/tax/types";
 import {
   ensureUniqueSequentialSalesNumbers,
   resolveNextSequentialInvoiceNumber,
@@ -168,6 +169,8 @@ export type ShopItem = {
   trackSerials?: boolean;
   isIngredientOnly?: boolean;
   sellOnline?: boolean;
+  taxRate?: number | null;
+  defaultTaxType?: string | null;
   tone: "blue" | "amber" | "green" | "pink" | "violet";
   optionGroups?: ShopItemOptionGroup[];
 };
@@ -199,6 +202,10 @@ export type ShopCustomer = {
   lastVisit: string;
   balanceOwed: number;
   daysOverdue: number;
+  tin?: string;
+  address?: string;
+  isWithholdingAgent?: boolean;
+  defaultCwtAtc?: string | null;
 };
 
 export type ShopSupplier = {
@@ -208,6 +215,11 @@ export type ShopSupplier = {
   phone: string;
   balanceOwed: number;
   lastOrder: string;
+  tin?: string;
+  address?: string;
+  vatRegistered?: boolean;
+  taxpayerClassification?: "individual" | "corporate";
+  defaultEwtAtc?: string | null;
 };
 
 export type ShopPurchaseOrder = {
@@ -223,11 +235,29 @@ export type ShopPurchaseOrder = {
 
 export type ShopBill = {
   id: string;
+  supplierId?: string;
   supplierName: string;
+  supplierTin?: string;
+  supplierAddress?: string;
   category: string;
   dueDate: string;
+  rawDueDate?: string;
   amount: number;
+  grossAmount?: number;
   status: "Due soon" | "Late" | "Paid";
+  subjectToEwt?: boolean;
+  vendorVatRegistered?: boolean;
+  ewtAtcCode?: string | null;
+  ewtRate?: number;
+  taxBaseAmount?: number;
+  inputVatAmount?: number;
+  ewtAmount?: number;
+  netPayableAmount?: number;
+  form2307Number?: string | null;
+  form2307IssuedAt?: string | null;
+  paidAt?: string | null;
+  paymentMethod?: string | null;
+  journalEntryId?: string | null;
 };
 
 export type ShopInvoice = {
@@ -235,10 +265,19 @@ export type ShopInvoice = {
   invoiceNumber: string;
   customerId: string;
   customerName: string;
+  customerTin?: string;
+  customerAddress?: string;
   issuedDate: string;
+  rawIssuedDate?: string;
   dueDate: string;
   amount: number;
+  paid?: number;
   status: "Unpaid" | "Late" | "Paid";
+  showEstimatedCwt?: boolean;
+  estimatedCwtAtc?: string | null;
+  estimatedCwtRate?: number;
+  estimatedCwtAmount?: number;
+  vatRegisteredSnapshot?: boolean;
   items: { name: string; qty: number; price: number }[];
 };
 
@@ -277,6 +316,7 @@ export type ShopSale = {
   tableLabel?: string;
   fulfillmentNote?: string;
   registerId?: string | null;
+  tax?: number;
   vatableAmount?: number;
   vatAmount?: number;
   vatExemptAmount?: number;
@@ -352,6 +392,21 @@ export type ExpenseEntry = {
   date: string;
   createdAt?: string;
   note?: string;
+  supplierId?: string | null;
+  supplierName?: string | null;
+  supplierTin?: string | null;
+  supplierAddress?: string | null;
+  subjectToEwt?: boolean;
+  vendorVatRegistered?: boolean;
+  ewtAtcCode?: string | null;
+  ewtRate?: number;
+  taxBaseAmount?: number;
+  inputVatAmount?: number;
+  ewtAmount?: number;
+  netPayableAmount?: number;
+  form2307Number?: string | null;
+  form2307IssuedAt?: string | null;
+  journalEntryId?: string | null;
 };
 
 export type ShopBranch = {
@@ -827,7 +882,18 @@ type ShopStoreCtx = {
   }) => Promise<ShopSale>;
   refundSale: (saleId: string, reason?: string) => Promise<void>;
   collectCustomerBalance: (customerId: string, amount: number) => Promise<void>;
-  payBill: (billId: string) => Promise<void>;
+  payBill: (
+    billId: string,
+    options?: {
+      paymentMethod?: string;
+      paidAt?: string;
+      breakdown?: PhWithholdingBreakdown;
+      supplierId?: string | null;
+      journalEntryId?: string | null;
+    },
+  ) => Promise<void>;
+  markBill2307Issued: (billId: string, form2307Number: string) => Promise<void>;
+  markExpense2307Issued: (expenseId: string, form2307Number: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
   syncOfflineQueue: () => Promise<number>;
   adjustStockCount: (counts: Record<string, number>) => Promise<void>;
@@ -873,9 +939,48 @@ type ShopStoreCtx = {
     phone?: string;
     email?: string;
     notes?: string;
+    tin?: string;
+    address?: string;
+    isWithholdingAgent?: boolean;
+    defaultCwtAtc?: string | null;
   }) => Promise<{ id: string; name: string } | undefined>;
+  updateCustomer: (
+    customerId: string,
+    patch: {
+      name?: string;
+      phone?: string;
+      email?: string;
+      notes?: string;
+      tin?: string;
+      address?: string;
+      isWithholdingAgent?: boolean;
+      defaultCwtAtc?: string | null;
+    },
+  ) => Promise<void>;
   updateCustomerEmail: (customerId: string, email: string) => Promise<void>;
-  createSupplier: (input: { name: string; contact?: string; phone?: string }) => Promise<void>;
+  createSupplier: (input: {
+    name: string;
+    contact?: string;
+    phone?: string;
+    tin?: string;
+    address?: string;
+    vatRegistered?: boolean;
+    taxpayerClassification?: "individual" | "corporate";
+    defaultEwtAtc?: string | null;
+  }) => Promise<void>;
+  updateSupplier: (
+    supplierId: string,
+    patch: {
+      name?: string;
+      contact?: string;
+      phone?: string;
+      tin?: string;
+      address?: string;
+      vatRegistered?: boolean;
+      taxpayerClassification?: "individual" | "corporate";
+      defaultEwtAtc?: string | null;
+    },
+  ) => Promise<void>;
   createPurchaseOrder: (input: {
     supplierId: string;
     itemId: string;
@@ -888,22 +993,48 @@ type ShopStoreCtx = {
     title: string;
     amount: number;
     dueDate?: string;
+    showEstimatedCwt?: boolean;
+    estimatedCwtAtc?: string | null;
+    estimatedCwtRate?: number;
+    estimatedCwtAmount?: number;
+    vatRegisteredSnapshot?: boolean;
   }) => Promise<void>;
-  markInvoicePaid: (invoiceId: string) => Promise<void>;
+  markInvoicePaid: (invoiceId: string, paidAmount?: number) => Promise<void>;
   createExpense: (input: {
     title: string;
     category: string;
     amount: number;
     paidWith: "Cash" | "GCash" | "Bank";
     note?: string;
-  }) => Promise<void>;
+    supplierId?: string | null;
+    supplierName?: string | null;
+    supplierTin?: string | null;
+    subjectToEwt?: boolean;
+    vendorVatRegistered?: boolean;
+    ewtAtcCode?: string | null;
+    ewtRate?: number;
+    taxBaseAmount?: number;
+    inputVatAmount?: number;
+    ewtAmount?: number;
+    netPayableAmount?: number;
+    journalEntryId?: string | null;
+  }) => Promise<{ id: string } | undefined>;
   createBill: (input: {
     supplierId?: string;
     supplierName: string;
     category: string;
     amount: number;
     dueDate: string;
-  }) => Promise<void>;
+    subjectToEwt?: boolean;
+    vendorVatRegistered?: boolean;
+    ewtAtcCode?: string | null;
+    ewtRate?: number;
+    taxBaseAmount?: number;
+    inputVatAmount?: number;
+    ewtAmount?: number;
+    netPayableAmount?: number;
+    journalEntryId?: string | null;
+  }) => Promise<{ id: string } | undefined>;
   createBranch: (input: { name: string; address: string }) => Promise<void>;
   switchBranch: (warehouseId: string) => void;
   addStaffMember: (input: {
@@ -1168,6 +1299,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           items: shop.items,
           customers: shop.customers,
           suppliers: shop.suppliers,
+          bills: shop.bills ?? [],
+          expenses: shop.expenses ?? [],
+          invoices: shop.invoices ?? [],
           cashDrawerOpen: Boolean(shop.cashDrawerOpen),
           activeRegisterId: shop.cashDrawerOpen ? "preview-reg-1" : null,
           cashRegisters: [
@@ -1309,7 +1443,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         Promise.resolve(
           db
             .from(TAX_TABLES.businessTaxProfiles)
-            .select("country_code, tax_status, eis_config")
+            .select("country_code, tax_status, eis_config, updated_at")
             .eq("business_id", businessId)
             .maybeSingle(),
         ).catch(() => ({ data: null })),
@@ -1544,6 +1678,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           trackSerials: !!p.track_serial,
           isIngredientOnly: p.inventory_model === "raw_material" || p.is_sellable === false,
           sellOnline: p.is_sellable !== false,
+          taxRate: p.tax_rate != null ? Number(p.tax_rate) : null,
+          defaultTaxType: p.default_tax_type ? String(p.default_tax_type) : null,
           tone: TONES[idx % TONES.length],
           optionGroups: optionGroups.length > 0 ? optionGroups : undefined,
         };
@@ -1646,6 +1782,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             lastVisit: formatShortDate(c.updated_at ? String(c.updated_at) : String(c.created_at)),
             balanceOwed,
             daysOverdue: maxDays,
+            tin: c.tax_id ? String(c.tax_id) : undefined,
+            address: c.address ? String(c.address) : undefined,
+            isWithholdingAgent: !!c.is_withholding_agent,
+            defaultCwtAtc: c.default_cwt_atc ? String(c.default_cwt_atc) : null,
           };
         });
 
@@ -1664,6 +1804,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           phone: String(s.phone ?? ""),
           balanceOwed: Number(s.balance ?? 0),
           lastOrder: latestPo ? formatShortDate(String(latestPo.order_date)) : "No orders yet",
+          tin: s.tax_number ? String(s.tax_number) : undefined,
+          address: s.address ? String(s.address) : undefined,
+          vatRegistered: s.vat_registered !== false,
+          taxpayerClassification:
+            s.taxpayer_classification === "individual" ? "individual" : "corporate",
+          defaultEwtAtc: s.default_ewt_atc ? String(s.default_ewt_atc) : null,
         };
       });
 
@@ -1698,24 +1844,44 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         const isPaid = ap.status === "paid" || Number(ap.paid ?? 0) >= Number(ap.amount ?? 0);
         const dueMs = ap.due_date ? new Date(String(ap.due_date)).getTime() : nowMs;
         const isLate = !isPaid && ap.due_date && dueMs < nowMs;
+        const grossAmt = Number(ap.amount ?? 0);
         return {
           id: String(ap.id),
+          supplierId: ap.supplier_id ? String(ap.supplier_id) : undefined,
           supplierName: String(sup?.name ?? (noteVendor || "Vendor")),
+          supplierTin: sup?.tax_number ? String(sup.tax_number) : undefined,
+          supplierAddress: sup?.address ? String(sup.address) : undefined,
           category: String(noteCategory || "Payable"),
+          rawDueDate: ap.due_date ? String(ap.due_date).slice(0, 10) : undefined,
           dueDate: ap.due_date
             ? `${isPaid ? "Paid" : "Due"} ${formatShortDate(String(ap.due_date))}`
             : isPaid
               ? "Paid"
               : "No due date",
-          amount: Math.max(0, Number(ap.amount ?? 0) - Number(ap.paid ?? 0)),
+          amount: isPaid ? grossAmt : Math.max(0, grossAmt - Number(ap.paid ?? 0)),
+          grossAmount: grossAmt,
           status: isPaid ? "Paid" : isLate ? "Late" : "Due soon",
+          subjectToEwt: !!ap.subject_to_ewt,
+          vendorVatRegistered: ap.vendor_vat_registered !== false,
+          ewtAtcCode: ap.ewt_atc_code ? String(ap.ewt_atc_code) : null,
+          ewtRate: Number(ap.ewt_rate ?? 0),
+          taxBaseAmount: Number(ap.tax_base_amount ?? 0),
+          inputVatAmount: Number(ap.input_vat_amount ?? 0),
+          ewtAmount: Number(ap.ewt_amount ?? 0),
+          netPayableAmount: Number(ap.net_payable_amount ?? 0),
+          form2307Number: ap.form_2307_number ? String(ap.form_2307_number) : null,
+          form2307IssuedAt: ap.form_2307_issued_at ? String(ap.form_2307_issued_at) : null,
+          paidAt: ap.paid_at ? String(ap.paid_at) : null,
+          paymentMethod: ap.payment_method ? String(ap.payment_method) : null,
+          journalEntryId: ap.journal_entry_id ? String(ap.journal_entry_id) : null,
         };
       });
 
       const custById = new Map<string, ShopCustomer>(customers.map((c) => [c.id, c]));
       const invoices: ShopInvoice[] = ((invoicesRes.data ?? []) as Row[]).map((inv) => {
         const cid = String(inv.customer_id ?? "");
-        const cname = String(inv.customer_name_snapshot ?? custById.get(cid)?.name ?? "Customer");
+        const matchedCust = custById.get(cid);
+        const cname = String(inv.customer_name_snapshot ?? matchedCust?.name ?? "Customer");
         const isPaid = inv.status === "paid" || Number(inv.paid ?? 0) >= Number(inv.total ?? 0);
         const dueMs = inv.due_date ? new Date(String(inv.due_date)).getTime() : nowMs;
         const isLate = !isPaid && inv.due_date && dueMs < nowMs;
@@ -1724,10 +1890,21 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           invoiceNumber: String(inv.invoice_number),
           customerId: cid,
           customerName: cname,
+          customerTin: inv.customer_tin_snapshot
+            ? String(inv.customer_tin_snapshot)
+            : matchedCust?.tin,
+          customerAddress: matchedCust?.address,
           issuedDate: formatShortDate(String(inv.issue_date)),
+          rawIssuedDate: String(inv.issue_date ?? "").slice(0, 10),
           dueDate: inv.due_date ? formatShortDate(String(inv.due_date)) : "—",
           amount: Number(inv.total ?? 0),
+          paid: Number(inv.paid ?? 0),
           status: isPaid ? "Paid" : isLate ? "Late" : "Unpaid",
+          showEstimatedCwt: !!inv.show_estimated_cwt,
+          estimatedCwtAtc: inv.estimated_cwt_atc ? String(inv.estimated_cwt_atc) : null,
+          estimatedCwtRate: Number(inv.estimated_cwt_rate ?? 0),
+          estimatedCwtAmount: Number(inv.estimated_cwt_amount ?? 0),
+          vatRegisteredSnapshot: !!inv.vat_registered_snapshot,
           items: [
             { name: String(inv.notes || "Invoice items"), qty: 1, price: Number(inv.total ?? 0) },
           ],
@@ -1811,6 +1988,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           tableLabel: parsedFulfillment.tableLabel,
           fulfillmentNote: parsedFulfillment.fulfillmentNote,
           registerId: s.register_id ? String(s.register_id) : null,
+          tax: s.tax != null ? Number(s.tax) : undefined,
           vatableAmount: s.vatable_amount != null ? Number(s.vatable_amount) : undefined,
           vatAmount: s.vat_amount != null ? Number(s.vat_amount) : undefined,
           vatExemptAmount: s.vat_exempt_amount != null ? Number(s.vat_exempt_amount) : undefined,
@@ -1979,6 +2157,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             : pm.includes("bank") || pm.includes("card")
               ? "Bank"
               : "Cash";
+        const sup = exp.supplier_id ? supById.get(String(exp.supplier_id)) : undefined;
         return {
           id: String(exp.id),
           title: String(exp.description || exp.vendor || exp.category || "Expense"),
@@ -1987,6 +2166,25 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           paidWith,
           date: formatShortDate(String(exp.expense_date || exp.created_at)),
           createdAt: String(exp.created_at),
+          supplierId: exp.supplier_id ? String(exp.supplier_id) : null,
+          supplierName: sup?.name ? String(sup.name) : exp.vendor ? String(exp.vendor) : null,
+          supplierTin: exp.supplier_tin
+            ? String(exp.supplier_tin)
+            : sup?.tax_number
+              ? String(sup.tax_number)
+              : null,
+          supplierAddress: sup?.address ? String(sup.address) : null,
+          subjectToEwt: !!exp.subject_to_ewt,
+          vendorVatRegistered: exp.vendor_vat_registered !== false,
+          ewtAtcCode: exp.ewt_atc_code ? String(exp.ewt_atc_code) : null,
+          ewtRate: Number(exp.ewt_rate ?? 0),
+          taxBaseAmount: Number(exp.tax_base_amount ?? 0),
+          inputVatAmount: Number(exp.input_vat_amount ?? 0),
+          ewtAmount: Number(exp.ewt_amount ?? 0),
+          netPayableAmount: Number(exp.net_payable_amount ?? 0),
+          form2307Number: exp.form_2307_number ? String(exp.form_2307_number) : null,
+          form2307IssuedAt: exp.form_2307_issued_at ? String(exp.form_2307_issued_at) : null,
+          journalEntryId: exp.journal_entry_id ? String(exp.journal_entry_id) : null,
         };
       });
 
@@ -2302,22 +2500,17 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         business?.timezone ?? compliance?.timezone ?? resolvedPack.timezone,
       );
       const resolvedTaxStatus: TaxStatus | "" =
-        ((taxProfileRow?.eis_config as Record<string, unknown> | null | undefined)
-          ?.pendingOnboardingTaxStatus as TaxStatus | undefined) ??
-        (taxProfileRow?.tax_status as TaxStatus | undefined) ??
-        (compliance
-          ? compliance.vat_registration_type === "vat_exempt"
-            ? "exempt"
-            : compliance.is_vat_registered || compliance.vat_registration_type === "vat"
-              ? resolvedPack.defaultTaxStatus
-              : resolvedPackCode === "PH"
-                ? "non_vat"
-                : resolvedPackCode === "SG"
-                  ? "non_gst"
-                  : resolvedPackCode === "US"
-                    ? "not_collecting"
-                    : "not_registered"
-          : "");
+        taxProfileRow || compliance
+          ? reconcileTaxStatusWithCompliance({
+              countryCode: resolvedPackCode,
+              profileRow: taxProfileRow,
+              complianceRow: compliance,
+            })
+          : "";
+      const resolvedVatRegistered =
+        resolvedPackCode === "PH"
+          ? resolvedTaxStatus === "vat_registered"
+          : !!compliance?.is_vat_registered;
 
       return {
         signedIn: true,
@@ -2340,7 +2533,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         tin: String(compliance?.tin ?? ""),
         useRegisteredAddress: extra.use_registered_address !== false,
         customAddress: String(extra.custom_address ?? ""),
-        vatRegistered: !!compliance?.is_vat_registered,
+        vatRegistered: resolvedVatRegistered,
         receiptFooter: String(extra.receipt_footer ?? ""),
         receiptMigrationDone: !!extra.receipt_migration_done,
         receiptMigrationNoticePending: !!extra.receipt_migration_notice_pending,
@@ -3080,6 +3273,25 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         orderType: resolvedOrderType,
         tableLabel: resolvedTableLabel,
         fulfillmentNote: resolvedFulfillmentNote,
+        tax: taxEval.taxAmount,
+        ...(taxEval.calculation
+          ? {
+              vatableAmount:
+                taxEval.profile.countryCode === "PH" && taxEval.profile.taxStatus === "non_vat"
+                  ? 0
+                  : taxEval.calculation.totals.vatableSales,
+              vatAmount:
+                taxEval.profile.countryCode === "PH" && taxEval.profile.taxStatus === "non_vat"
+                  ? 0
+                  : taxEval.calculation.totals.taxAmount,
+              vatExemptAmount: taxEval.calculation.totals.exemptSales,
+              zeroRatedAmount: taxEval.calculation.totals.zeroRatedSales,
+              nonVatAmount:
+                taxEval.profile.countryCode === "PH" && taxEval.profile.taxStatus === "non_vat"
+                  ? taxEval.calculation.totals.total
+                  : 0,
+            }
+          : {}),
         receiptSnapshot: frozenReceiptSnapshot,
       };
 
@@ -3149,6 +3361,16 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (!state.businessId) return;
       const cust = state.customers.find((c) => c.id === customerId);
       const nextBal = Math.max(0, (cust?.balanceOwed ?? 0) - amount);
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          customers: curShop.customers.map((c) =>
+            c.id === customerId ? { ...c, balanceOwed: nextBal, lastVisit: "Today" } : c,
+          ),
+        });
+        refresh();
+        return;
+      }
       await db
         .from("customers")
         .update({ balance: nextBal })
@@ -3183,18 +3405,146 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const payBill = useCallback(
-    async (billId: string) => {
+    async (
+      billId: string,
+      options?: {
+        paymentMethod?: string;
+        paidAt?: string;
+        breakdown?: PhWithholdingBreakdown;
+        supplierId?: string | null;
+        journalEntryId?: string | null;
+      },
+    ) => {
       if (!state.businessId) return;
       const bill = state.bills.find((b) => b.id === billId);
       if (!bill) return;
-      await db
+      const paidAtIso = options?.paidAt || new Date().toISOString();
+      const bd = options?.breakdown;
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          bills: (curShop.bills ?? []).map((b) =>
+            b.id === billId
+              ? {
+                  ...b,
+                  status: "Paid",
+                  paidAt: paidAtIso,
+                  paymentMethod: options?.paymentMethod ?? b.paymentMethod ?? "Cash",
+                  supplierId: options?.supplierId ?? b.supplierId,
+                  subjectToEwt: bd ? bd.subjectToWithholding : b.subjectToEwt,
+                  vendorVatRegistered: bd ? bd.isVatRegistered : b.vendorVatRegistered,
+                  ewtAtcCode: bd ? bd.atcCode : b.ewtAtcCode,
+                  ewtRate: bd ? bd.withholdingRate : b.ewtRate,
+                  taxBaseAmount: bd ? bd.taxBase : b.taxBaseAmount,
+                  inputVatAmount: bd ? bd.vatAmount : b.inputVatAmount,
+                  ewtAmount: bd ? bd.withholdingAmount : b.ewtAmount,
+                  netPayableAmount: bd ? bd.netCashAmount : b.netPayableAmount,
+                  journalEntryId: options?.journalEntryId ?? b.journalEntryId,
+                }
+              : b,
+          ),
+        });
+        refresh();
+        return;
+      }
+
+      const fullPayload: Record<string, any> = {
+        paid: bill.grossAmount ?? bill.amount,
+        status: "paid",
+        paid_at: paidAtIso,
+        payment_method: options?.paymentMethod ?? bill.paymentMethod ?? "cash",
+      };
+      if (options?.supplierId !== undefined) fullPayload.supplier_id = options.supplierId;
+      if (options?.journalEntryId !== undefined)
+        fullPayload.journal_entry_id = options.journalEntryId;
+      if (bd) {
+        fullPayload.subject_to_ewt = bd.subjectToWithholding;
+        fullPayload.vendor_vat_registered = bd.isVatRegistered;
+        fullPayload.ewt_atc_code = bd.atcCode;
+        fullPayload.ewt_rate = bd.withholdingRate;
+        fullPayload.tax_base_amount = bd.taxBase;
+        fullPayload.input_vat_amount = bd.vatAmount;
+        fullPayload.ewt_amount = bd.withholdingAmount;
+        fullPayload.net_payable_amount = bd.netCashAmount;
+      }
+      const { error } = await db
         .from("accounts_payable")
-        .update({ paid: bill.amount, status: "paid" })
+        .update(fullPayload)
         .eq("id", billId)
         .eq("business_id", state.businessId);
+      if (error) {
+        // Fallback if migration columns are not applied yet
+        await db
+          .from("accounts_payable")
+          .update({ paid: bill.grossAmount ?? bill.amount, status: "paid" })
+          .eq("id", billId)
+          .eq("business_id", state.businessId);
+      }
       refresh();
     },
     [state.businessId, state.bills, refresh],
+  );
+
+  const markBill2307Issued = useCallback(
+    async (billId: string, form2307Number: string) => {
+      if (!state.businessId) return;
+      const issuedAt = new Date().toISOString();
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          bills: (curShop.bills ?? []).map((b) =>
+            b.id === billId ? { ...b, form2307Number, form2307IssuedAt: issuedAt } : b,
+          ),
+        });
+        refresh();
+        return;
+      }
+      try {
+        await db
+          .from("accounts_payable")
+          .update({
+            form_2307_number: form2307Number,
+            form_2307_issued_at: issuedAt,
+          })
+          .eq("id", billId)
+          .eq("business_id", state.businessId);
+      } catch {
+        // Non-blocking if migration not applied
+      }
+      refresh();
+    },
+    [state.businessId, refresh],
+  );
+
+  const markExpense2307Issued = useCallback(
+    async (expenseId: string, form2307Number: string) => {
+      if (!state.businessId) return;
+      const issuedAt = new Date().toISOString();
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          expenses: (curShop.expenses ?? []).map((e) =>
+            e.id === expenseId ? { ...e, form2307Number, form2307IssuedAt: issuedAt } : e,
+          ),
+        });
+        refresh();
+        return;
+      }
+      try {
+        await db
+          .from("expenses")
+          .update({
+            form_2307_number: form2307Number,
+            form_2307_issued_at: issuedAt,
+          })
+          .eq("id", expenseId)
+          .eq("business_id", state.businessId);
+      } catch {
+        // Non-blocking if migration not applied
+      }
+      refresh();
+    },
+    [state.businessId, refresh],
   );
 
   const markAllNotificationsRead = useCallback(async () => {
@@ -3954,13 +4304,24 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const createCustomer = useCallback(
-    async (input: { name: string; phone?: string; email?: string; notes?: string }) => {
+    async (input: {
+      name: string;
+      phone?: string;
+      email?: string;
+      notes?: string;
+      tin?: string;
+      address?: string;
+      isWithholdingAgent?: boolean;
+      defaultCwtAtc?: string | null;
+    }) => {
       if (!state.businessId) return undefined;
       const cleanName = input.name.trim();
       if (!cleanName) return undefined;
       const cleanPhone = input.phone?.trim() || "";
       const cleanEmail = input.email?.trim() || "";
       const cleanNotes = input.notes?.trim() || undefined;
+      const cleanTin = input.tin?.trim() || "";
+      const cleanAddress = input.address?.trim() || "";
       if (!hasConfiguredSupabaseEnv()) {
         const id = `preview-cust-${crypto.randomUUID().slice(0, 8)}`;
         const curShop = loadLocalPreviewShop();
@@ -3976,6 +4337,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               lastVisit: "Today",
               balanceOwed: 0,
               daysOverdue: 0,
+              tin: cleanTin || undefined,
+              address: cleanAddress || undefined,
+              isWithholdingAgent: !!input.isWithholdingAgent,
+              defaultCwtAtc: input.defaultCwtAtc ?? null,
             },
           ],
         });
@@ -3983,7 +4348,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         return { id, name: cleanName };
       }
       const id = crypto.randomUUID();
-      const { error } = await db.from("customers").insert({
+      const baseInsert = {
         id,
         business_id: state.businessId,
         name: cleanName,
@@ -3992,7 +4357,23 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         notes: cleanNotes || null,
         type: "individual",
         status: "active",
-      });
+      };
+      const extendedInsert = {
+        ...baseInsert,
+        tax_id: cleanTin || null,
+        address: cleanAddress || null,
+        is_withholding_agent: !!input.isWithholdingAgent,
+        default_cwt_atc: input.defaultCwtAtc || null,
+      };
+      let { error } = await db.from("customers").insert(extendedInsert);
+      if (error && (error.code === "42703" || /column/i.test(error.message))) {
+        const retry = await db.from("customers").insert({
+          ...baseInsert,
+          tax_id: cleanTin || null,
+          address: cleanAddress || null,
+        });
+        error = retry.error;
+      }
       if (error) throw error;
       const createdCustomer: ShopCustomer = {
         id,
@@ -4003,6 +4384,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         lastVisit: "Today",
         balanceOwed: 0,
         daysOverdue: 0,
+        tin: cleanTin || undefined,
+        address: cleanAddress || undefined,
+        isWithholdingAgent: !!input.isWithholdingAgent,
+        defaultCwtAtc: input.defaultCwtAtc ?? null,
       };
       queryClient.setQueriesData<ShopState>({ queryKey: ["shop-workspace"] }, (prev) => {
         if (!prev || prev.businessId !== state.businessId) return prev;
@@ -4018,6 +4403,85 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       return { id, name: cleanName };
     },
     [state.businessId, queryClient, refresh],
+  );
+
+  const updateCustomer = useCallback(
+    async (
+      customerId: string,
+      patch: {
+        name?: string;
+        phone?: string;
+        email?: string;
+        notes?: string;
+        tin?: string;
+        address?: string;
+        isWithholdingAgent?: boolean;
+        defaultCwtAtc?: string | null;
+      },
+    ) => {
+      if (!state.businessId) return;
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          customers: curShop.customers.map((c) =>
+            c.id === customerId
+              ? {
+                  ...c,
+                  ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+                  ...(patch.phone !== undefined ? { phone: patch.phone.trim() } : {}),
+                  ...(patch.email !== undefined ? { email: patch.email.trim() } : {}),
+                  ...(patch.notes !== undefined ? { notes: patch.notes.trim() || undefined } : {}),
+                  ...(patch.tin !== undefined ? { tin: patch.tin.trim() || undefined } : {}),
+                  ...(patch.address !== undefined
+                    ? { address: patch.address.trim() || undefined }
+                    : {}),
+                  ...(patch.isWithholdingAgent !== undefined
+                    ? { isWithholdingAgent: patch.isWithholdingAgent }
+                    : {}),
+                  ...(patch.defaultCwtAtc !== undefined
+                    ? { defaultCwtAtc: patch.defaultCwtAtc }
+                    : {}),
+                }
+              : c,
+          ),
+        });
+        refresh();
+        return;
+      }
+      const updatePayload: Record<string, any> = {};
+      if (patch.name !== undefined) updatePayload.name = patch.name.trim();
+      if (patch.phone !== undefined) updatePayload.phone = patch.phone.trim() || null;
+      if (patch.email !== undefined) updatePayload.email = patch.email.trim() || null;
+      if (patch.notes !== undefined) updatePayload.notes = patch.notes.trim() || null;
+      if (patch.tin !== undefined) updatePayload.tax_id = patch.tin.trim() || null;
+      if (patch.address !== undefined) updatePayload.address = patch.address.trim() || null;
+      if (patch.isWithholdingAgent !== undefined) {
+        updatePayload.is_withholding_agent = patch.isWithholdingAgent;
+      }
+      if (patch.defaultCwtAtc !== undefined) {
+        updatePayload.default_cwt_atc = patch.defaultCwtAtc || null;
+      }
+      const { error } = await db
+        .from("customers")
+        .update(updatePayload)
+        .eq("id", customerId)
+        .eq("business_id", state.businessId);
+      if (error && (error.code === "42703" || /column/i.test(error.message))) {
+        const fallbackPayload = { ...updatePayload };
+        delete fallbackPayload.is_withholding_agent;
+        delete fallbackPayload.default_cwt_atc;
+        const retry = await db
+          .from("customers")
+          .update(fallbackPayload)
+          .eq("id", customerId)
+          .eq("business_id", state.businessId);
+        if (retry.error) throw retry.error;
+      } else if (error) {
+        throw error;
+      }
+      refresh();
+    },
+    [state.businessId, refresh],
   );
 
   const updateCustomerEmail = useCallback(
@@ -4036,16 +4500,150 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const createSupplier = useCallback(
-    async (input: { name: string; contact?: string; phone?: string }) => {
+    async (input: {
+      name: string;
+      contact?: string;
+      phone?: string;
+      tin?: string;
+      address?: string;
+      vatRegistered?: boolean;
+      taxpayerClassification?: "individual" | "corporate";
+      defaultEwtAtc?: string | null;
+    }) => {
       if (!state.businessId) return;
-      const { error } = await db.from("suppliers").insert({
+      const cleanName = input.name.trim();
+      const cleanTin = input.tin?.trim() || "";
+      const cleanAddress = input.address?.trim() || "";
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          suppliers: [
+            ...curShop.suppliers,
+            {
+              id: `preview-sup-${crypto.randomUUID().slice(0, 8)}`,
+              name: cleanName,
+              contact: input.contact?.trim() || "",
+              phone: input.phone?.trim() || "",
+              balanceOwed: 0,
+              lastOrder: "No orders yet",
+              tin: cleanTin || undefined,
+              address: cleanAddress || undefined,
+              vatRegistered: input.vatRegistered !== false,
+              taxpayerClassification: input.taxpayerClassification ?? "corporate",
+              defaultEwtAtc: input.defaultEwtAtc ?? null,
+            },
+          ],
+        });
+        refresh();
+        return;
+      }
+      const baseInsert = {
         business_id: state.businessId,
-        name: input.name.trim(),
+        name: cleanName,
         contact_person: input.contact?.trim() || null,
         phone: input.phone?.trim() || null,
         status: "active",
-      });
+      };
+      const extendedInsert = {
+        ...baseInsert,
+        tax_number: cleanTin || null,
+        address: cleanAddress || null,
+        vat_registered: input.vatRegistered !== false,
+        taxpayer_classification: input.taxpayerClassification ?? "corporate",
+        default_ewt_atc: input.defaultEwtAtc || null,
+      };
+      let { error } = await db.from("suppliers").insert(extendedInsert);
+      if (error && (error.code === "42703" || /column/i.test(error.message))) {
+        const retry = await db.from("suppliers").insert({
+          ...baseInsert,
+          tax_number: cleanTin || null,
+          address: cleanAddress || null,
+        });
+        error = retry.error;
+      }
       if (error) throw error;
+      refresh();
+    },
+    [state.businessId, refresh],
+  );
+
+  const updateSupplier = useCallback(
+    async (
+      supplierId: string,
+      patch: {
+        name?: string;
+        contact?: string;
+        phone?: string;
+        tin?: string;
+        address?: string;
+        vatRegistered?: boolean;
+        taxpayerClassification?: "individual" | "corporate";
+        defaultEwtAtc?: string | null;
+      },
+    ) => {
+      if (!state.businessId) return;
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          suppliers: curShop.suppliers.map((s) =>
+            s.id === supplierId
+              ? {
+                  ...s,
+                  ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+                  ...(patch.contact !== undefined ? { contact: patch.contact.trim() } : {}),
+                  ...(patch.phone !== undefined ? { phone: patch.phone.trim() } : {}),
+                  ...(patch.tin !== undefined ? { tin: patch.tin.trim() || undefined } : {}),
+                  ...(patch.address !== undefined
+                    ? { address: patch.address.trim() || undefined }
+                    : {}),
+                  ...(patch.vatRegistered !== undefined
+                    ? { vatRegistered: patch.vatRegistered }
+                    : {}),
+                  ...(patch.taxpayerClassification !== undefined
+                    ? { taxpayerClassification: patch.taxpayerClassification }
+                    : {}),
+                  ...(patch.defaultEwtAtc !== undefined
+                    ? { defaultEwtAtc: patch.defaultEwtAtc }
+                    : {}),
+                }
+              : s,
+          ),
+        });
+        refresh();
+        return;
+      }
+      const updatePayload: Record<string, any> = {};
+      if (patch.name !== undefined) updatePayload.name = patch.name.trim();
+      if (patch.contact !== undefined) updatePayload.contact_person = patch.contact.trim() || null;
+      if (patch.phone !== undefined) updatePayload.phone = patch.phone.trim() || null;
+      if (patch.tin !== undefined) updatePayload.tax_number = patch.tin.trim() || null;
+      if (patch.address !== undefined) updatePayload.address = patch.address.trim() || null;
+      if (patch.vatRegistered !== undefined) updatePayload.vat_registered = patch.vatRegistered;
+      if (patch.taxpayerClassification !== undefined) {
+        updatePayload.taxpayer_classification = patch.taxpayerClassification;
+      }
+      if (patch.defaultEwtAtc !== undefined) {
+        updatePayload.default_ewt_atc = patch.defaultEwtAtc || null;
+      }
+      const { error } = await db
+        .from("suppliers")
+        .update(updatePayload)
+        .eq("id", supplierId)
+        .eq("business_id", state.businessId);
+      if (error && (error.code === "42703" || /column/i.test(error.message))) {
+        const fallbackPayload = { ...updatePayload };
+        delete fallbackPayload.vat_registered;
+        delete fallbackPayload.taxpayer_classification;
+        delete fallbackPayload.default_ewt_atc;
+        const retry = await db
+          .from("suppliers")
+          .update(fallbackPayload)
+          .eq("id", supplierId)
+          .eq("business_id", state.businessId);
+        if (retry.error) throw retry.error;
+      } else if (error) {
+        throw error;
+      }
       refresh();
     },
     [state.businessId, refresh],
@@ -4140,26 +4738,83 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const createInvoice = useCallback(
-    async (input: { customerId: string; title: string; amount: number; dueDate?: string }) => {
+    async (input: {
+      customerId: string;
+      title: string;
+      amount: number;
+      dueDate?: string;
+      showEstimatedCwt?: boolean;
+      estimatedCwtAtc?: string | null;
+      estimatedCwtRate?: number;
+      estimatedCwtAmount?: number;
+      vatRegisteredSnapshot?: boolean;
+    }) => {
       if (!state.businessId) return;
       const cust = state.customers.find((c) => c.id === input.customerId);
+      const todayIso = new Date().toISOString().slice(0, 10);
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const existingInvoices = curShop.invoices ?? [];
+        const invNum = `INV-${String(existingInvoices.length + 1).padStart(4, "0")}`;
+        updateLocalPreviewShop({
+          invoices: [
+            {
+              id: `preview-inv-${crypto.randomUUID().slice(0, 8)}`,
+              invoiceNumber: invNum,
+              customerId: input.customerId,
+              customerName: cust?.name ?? "Customer",
+              customerTin: cust?.tin,
+              customerAddress: cust?.address,
+              issuedDate: formatShortDate(todayIso),
+              rawIssuedDate: todayIso,
+              dueDate: input.dueDate ? formatShortDate(input.dueDate) : "—",
+              amount: input.amount,
+              paid: 0,
+              status: "Unpaid",
+              showEstimatedCwt: !!input.showEstimatedCwt,
+              estimatedCwtAtc: input.estimatedCwtAtc ?? null,
+              estimatedCwtRate: input.estimatedCwtRate ?? 0,
+              estimatedCwtAmount: input.estimatedCwtAmount ?? 0,
+              vatRegisteredSnapshot: !!input.vatRegisteredSnapshot,
+              items: [{ name: input.title.trim(), qty: 1, price: input.amount }],
+            },
+            ...existingInvoices,
+          ],
+        });
+        refresh();
+        return;
+      }
       const { data: invNum } = await callRpc("next_doc_number", {
         _business_id: state.businessId,
         _prefix: "INV",
       });
-      const { error } = await db.from("invoices").insert({
+      const baseInsert = {
         business_id: state.businessId,
         customer_id: input.customerId,
         customer_name_snapshot: cust?.name ?? null,
         invoice_number:
           typeof invNum === "string" ? invNum : `INV-${Date.now().toString().slice(-5)}`,
-        issue_date: new Date().toISOString().slice(0, 10),
+        issue_date: todayIso,
         due_date: input.dueDate || null,
         subtotal: input.amount,
         total: input.amount,
         notes: input.title.trim(),
         status: "unpaid",
-      });
+      };
+      const extendedInsert = {
+        ...baseInsert,
+        customer_tin_snapshot: cust?.tin ?? null,
+        show_estimated_cwt: !!input.showEstimatedCwt,
+        estimated_cwt_atc: input.estimatedCwtAtc ?? null,
+        estimated_cwt_rate: input.estimatedCwtRate ?? 0,
+        estimated_cwt_amount: input.estimatedCwtAmount ?? 0,
+        vat_registered_snapshot: !!input.vatRegisteredSnapshot,
+      };
+      let { error } = await db.from("invoices").insert(extendedInsert);
+      if (error && (error.code === "42703" || /column/i.test(error.message))) {
+        const retry = await db.from("invoices").insert(baseInsert);
+        error = retry.error;
+      }
       if (error) throw error;
       refresh();
     },
@@ -4167,13 +4822,24 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const markInvoicePaid = useCallback(
-    async (invoiceId: string) => {
+    async (invoiceId: string, paidAmount?: number) => {
       if (!state.businessId) return;
       const inv = state.invoices.find((i) => i.id === invoiceId);
       if (!inv) return;
+      const finalPaid = paidAmount !== undefined ? paidAmount : inv.amount;
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          invoices: (curShop.invoices ?? []).map((item) =>
+            item.id === invoiceId ? { ...item, paid: finalPaid, status: "Paid" } : item,
+          ),
+        });
+        refresh();
+        return;
+      }
       const { error } = await db
         .from("invoices")
-        .update({ paid: inv.amount, status: "paid" })
+        .update({ paid: finalPaid, status: "paid" })
         .eq("id", invoiceId)
         .eq("business_id", state.businessId);
       if (error) throw error;
@@ -4189,9 +4855,60 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       amount: number;
       paidWith: "Cash" | "GCash" | "Bank";
       note?: string;
+      supplierId?: string | null;
+      supplierName?: string | null;
+      supplierTin?: string | null;
+      subjectToEwt?: boolean;
+      vendorVatRegistered?: boolean;
+      ewtAtcCode?: string | null;
+      ewtRate?: number;
+      taxBaseAmount?: number;
+      inputVatAmount?: number;
+      ewtAmount?: number;
+      netPayableAmount?: number;
+      journalEntryId?: string | null;
     }) => {
-      if (!state.businessId) return;
-      const { error } = await db.from("expenses").insert({
+      if (!state.businessId) return undefined;
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const id = crypto.randomUUID();
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const sup = input.supplierId
+          ? curShop.suppliers.find((s) => s.id === input.supplierId)
+          : undefined;
+        updateLocalPreviewShop({
+          expenses: [
+            {
+              id,
+              title: input.title.trim(),
+              category: input.category,
+              amount: input.amount,
+              paidWith: input.paidWith,
+              date: formatShortDate(todayIso),
+              createdAt: new Date().toISOString(),
+              note: input.note,
+              supplierId: input.supplierId ?? null,
+              supplierName: input.supplierName ?? sup?.name ?? null,
+              supplierTin: input.supplierTin ?? sup?.tin ?? null,
+              supplierAddress: sup?.address ?? null,
+              subjectToEwt: !!input.subjectToEwt,
+              vendorVatRegistered: input.vendorVatRegistered !== false,
+              ewtAtcCode: input.ewtAtcCode ?? null,
+              ewtRate: input.ewtRate ?? 0,
+              taxBaseAmount: input.taxBaseAmount ?? 0,
+              inputVatAmount: input.inputVatAmount ?? 0,
+              ewtAmount: input.ewtAmount ?? 0,
+              netPayableAmount: input.netPayableAmount ?? input.amount,
+              journalEntryId: input.journalEntryId ?? null,
+            },
+            ...(curShop.expenses ?? []),
+          ],
+        });
+        refresh();
+        return { id };
+      }
+      const baseInsert = {
+        id,
         business_id: state.businessId,
         description: input.title.trim(),
         category: input.category,
@@ -4202,12 +4919,33 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             : input.paidWith === "Bank"
               ? "bank_transfer"
               : "cash",
-        expense_date: new Date().toISOString().slice(0, 10),
+        expense_date: todayIso,
         created_by: state.userId,
         status: "recorded",
-      });
+      };
+      const extendedInsert = {
+        ...baseInsert,
+        vendor: input.supplierName ?? null,
+        supplier_id: input.supplierId ?? null,
+        supplier_tin: input.supplierTin ?? null,
+        subject_to_ewt: !!input.subjectToEwt,
+        vendor_vat_registered: input.vendorVatRegistered !== false,
+        ewt_atc_code: input.ewtAtcCode ?? null,
+        ewt_rate: input.ewtRate ?? 0,
+        tax_base_amount: input.taxBaseAmount ?? 0,
+        input_vat_amount: input.inputVatAmount ?? 0,
+        ewt_amount: input.ewtAmount ?? 0,
+        net_payable_amount: input.netPayableAmount ?? input.amount,
+        journal_entry_id: input.journalEntryId ?? null,
+      };
+      let { error } = await db.from("expenses").insert(extendedInsert);
+      if (error && (error.code === "42703" || /column/i.test(error.message))) {
+        const retry = await db.from("expenses").insert(baseInsert);
+        error = retry.error;
+      }
       if (error) throw error;
       refresh();
+      return { id };
     },
     [state.businessId, state.userId, refresh],
   );
@@ -4219,18 +4957,81 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       category: string;
       amount: number;
       dueDate: string;
+      subjectToEwt?: boolean;
+      vendorVatRegistered?: boolean;
+      ewtAtcCode?: string | null;
+      ewtRate?: number;
+      taxBaseAmount?: number;
+      inputVatAmount?: number;
+      ewtAmount?: number;
+      netPayableAmount?: number;
+      journalEntryId?: string | null;
     }) => {
-      if (!state.businessId) return;
-      const { error } = await db.from("accounts_payable").insert({
+      if (!state.businessId) return undefined;
+      const id = crypto.randomUUID();
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const sup = input.supplierId
+          ? curShop.suppliers.find((s) => s.id === input.supplierId)
+          : undefined;
+        updateLocalPreviewShop({
+          bills: [
+            {
+              id,
+              supplierId: input.supplierId,
+              supplierName: input.supplierName,
+              supplierTin: sup?.tin,
+              supplierAddress: sup?.address,
+              category: input.category,
+              rawDueDate: input.dueDate || undefined,
+              dueDate: input.dueDate ? `Due ${formatShortDate(input.dueDate)}` : "No due date",
+              amount: input.amount,
+              status: "Due soon",
+              subjectToEwt: !!input.subjectToEwt,
+              vendorVatRegistered: input.vendorVatRegistered !== false,
+              ewtAtcCode: input.ewtAtcCode ?? null,
+              ewtRate: input.ewtRate ?? 0,
+              taxBaseAmount: input.taxBaseAmount ?? 0,
+              inputVatAmount: input.inputVatAmount ?? 0,
+              ewtAmount: input.ewtAmount ?? 0,
+              netPayableAmount: input.netPayableAmount ?? input.amount,
+              journalEntryId: input.journalEntryId ?? null,
+            },
+            ...(curShop.bills ?? []),
+          ],
+        });
+        refresh();
+        return { id };
+      }
+      const baseInsert = {
+        id,
         business_id: state.businessId,
         supplier_id: input.supplierId || null,
         amount: input.amount,
         due_date: input.dueDate || null,
         notes: `${input.supplierName} · ${input.category}`,
         status: "unpaid",
-      });
+      };
+      const extendedInsert = {
+        ...baseInsert,
+        subject_to_ewt: !!input.subjectToEwt,
+        vendor_vat_registered: input.vendorVatRegistered !== false,
+        ewt_atc_code: input.ewtAtcCode ?? null,
+        ewt_rate: input.ewtRate ?? 0,
+        tax_base_amount: input.taxBaseAmount ?? 0,
+        input_vat_amount: input.inputVatAmount ?? 0,
+        ewt_amount: input.ewtAmount ?? 0,
+        net_payable_amount: input.netPayableAmount ?? input.amount,
+        journal_entry_id: input.journalEntryId ?? null,
+      };
+      let { error } = await db.from("accounts_payable").insert(extendedInsert);
+      if (error && (error.code === "42703" || /column/i.test(error.message))) {
+        const retry = await db.from("accounts_payable").insert(baseInsert);
+        error = retry.error;
+      }
       if (error) throw error;
       refresh();
+      return { id };
     },
     [state.businessId, refresh],
   );
@@ -5378,6 +6179,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         refundSale,
         collectCustomerBalance,
         payBill,
+        markBill2307Issued,
+        markExpense2307Issued,
         markAllNotificationsRead,
         syncOfflineQueue,
         adjustStockCount,
@@ -5391,8 +6194,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         createCategory,
         createUnit,
         createCustomer,
+        updateCustomer,
         updateCustomerEmail,
         createSupplier,
+        updateSupplier,
         createPurchaseOrder,
         receivePurchaseOrder,
         createInvoice,

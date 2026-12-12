@@ -129,13 +129,17 @@ export async function printDocument({
     <div><span>Tax</span><span>${esc(formatCurrency(Number(doc.tax ?? 0), currency))}</span></div>
     ${
       isSaleDocument && compliance.jurisdiction === "PH"
-        ? `
+        ? compliance.vat_registration_type === "vat"
+          ? `
     <div><span>VATable sales</span><span>${esc(formatCurrency(Number(doc.vatable_amount ?? 0), currency))}</span></div>
     <div><span>VAT-exempt sales</span><span>${esc(formatCurrency(Number(doc.vat_exempt_amount ?? 0), currency))}</span></div>
     <div><span>Zero-rated sales</span><span>${esc(formatCurrency(Number(doc.zero_rated_amount ?? 0), currency))}</span></div>
     <div><span>VAT amount</span><span>${esc(formatCurrency(Number(doc.vat_amount ?? 0), currency))}</span></div>
     ${Number(doc.statutory_discount_amount ?? 0) > 0 ? `<div><span>${esc(String(doc.statutory_discount_type ?? "Statutory discount").replace(/_/g, " "))}</span><span>-${esc(formatCurrency(Number(doc.statutory_discount_amount), currency))}</span></div>` : ""}
     `
+          : compliance.vat_registration_type === "vat_exempt"
+            ? `<div><span>VAT-exempt sales</span><span>${esc(formatCurrency(Number(doc.vat_exempt_amount ?? doc.total ?? 0), currency))}</span></div>`
+            : `<div><span>Non-VAT sales</span><span>${esc(formatCurrency(Number(doc.non_vat_amount ?? doc.total ?? 0), currency))}</span></div>`
         : ""
     }
     <div class="grand"><span>Total</span><span>${esc(formatCurrency(Number(doc.total ?? 0), currency))}</span></div>

@@ -117,6 +117,8 @@ export function ComplianceSettings() {
     setSaving(false);
     if (error) return toast.error(error.message);
     qc.invalidateQueries({ queryKey: ["compliance", businessId] });
+    qc.invalidateQueries({ queryKey: ["tax-workspace", businessId] });
+    qc.invalidateQueries({ queryKey: ["shop-workspace"] });
     toast.success("Tax registration saved");
   }
 

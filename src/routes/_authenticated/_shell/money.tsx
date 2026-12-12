@@ -1,22 +1,15 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  BarChart3,
-  Coins,
-  FileText,
-  Receipt,
-  Wallet,
-} from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Receipt } from "lucide-react";
 
 import {
-  GroupCard,
-  IconTile,
-  ListRow,
-  PrimaryButton,
-  ShopLoadingState,
-  StatusPill,
-} from "@/components/shop-ui";
+  FlatNavLinks,
+  InlineStatus,
+  KpiStrip,
+  LedgerRow,
+  LedgerSurface,
+} from "@/components/financial-ui";
+import { ShopLoadingState } from "@/components/shop-ui";
+import { Button } from "@/components/ui/button";
 import { useShopStore } from "@/lib/shop-store";
 
 export const Route = createFileRoute("/_authenticated/_shell/money")({
@@ -46,148 +39,132 @@ function MoneyPage() {
     .reduce((s, b) => s + b.amount, 0);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="shop-title-fluid font-display font-bold text-foreground">Money</h1>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <Link
-            to={"/cash-drawer" as never}
-            className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
-          >
-            <Coins className="size-3.5 text-primary dark:text-blue-400" />
-            Cash drawer
-          </Link>
-          <Link
-            to="/cash-flow"
-            className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
-          >
-            <Wallet className="size-3.5 text-primary dark:text-blue-400" />
-            Cash flow
-          </Link>
-          <Link
-            to="/invoices"
-            className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
-          >
-            <FileText className="size-3.5 text-primary dark:text-blue-400" />
-            Invoices
-          </Link>
-          <Link
-            to="/tax"
-            className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
-          >
-            <Receipt className="size-3.5 text-primary dark:text-blue-400" />
-            Receipts & tax
-          </Link>
-          <Link
-            to="/reports"
-            className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
-          >
-            <BarChart3 className="size-3.5 text-primary dark:text-blue-400" />
-            Reports
-          </Link>
-        </div>
-      </div>
-
-      {/* Balanced 2-Column Board on Tablet & Desktop / Stacked on Mobile */}
-      <div className="grid gap-5 md:grid-cols-2 md:items-start">
-        <div className="min-w-0 space-y-4">
-          <div className="grid grid-cols-2 items-stretch gap-3 sm:gap-4">
-            <GroupCard className="p-4 sm:p-5">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                <ArrowDownLeft className="size-4 shrink-0" />
-                <span>Money in today</span>
-              </div>
-              <p className="mt-2 break-words font-display text-xl font-extrabold tabular-nums text-foreground sm:text-2xl">
-                {formatPhp(moneyInToday)}
-              </p>
-            </GroupCard>
-
-            <GroupCard className="p-4 sm:p-5">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-destructive">
-                <ArrowUpRight className="size-4 shrink-0" />
-                <span>Money out today</span>
-              </div>
-              <p className="mt-2 break-words font-display text-xl font-extrabold tabular-nums text-foreground sm:text-2xl">
-                {formatPhp(moneyOutToday)}
-              </p>
-            </GroupCard>
+    <div className="space-y-6">
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="shop-title-fluid font-display font-semibold text-balance text-foreground">
+              Money
+            </h1>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Daily cash movement, open balances, and recent expenses.
+            </p>
           </div>
-
-          <GroupCard>
-            <ListRow
-              onClick={() => navigate({ to: "/receivables" })}
-              leading={
-                <IconTile tone="blue">
-                  <ArrowDownLeft className="size-5" />
-                </IconTile>
-              }
-              title="Owed to you"
-              subtitle={`${state.customers.filter((c) => c.balanceOwed > 0).length} customers have balances`}
-              trailing={<StatusPill tone="amber">{formatPhp(owedToYou)} · Collect</StatusPill>}
-              showChevron
-            />
-            <ListRow
-              onClick={() => navigate({ to: "/payables" })}
-              leading={
-                <IconTile tone="red">
-                  <ArrowUpRight className="size-5" />
-                </IconTile>
-              }
-              title="Bills to pay"
-              subtitle={`${state.bills.filter((b) => b.status !== "Paid").length} bills waiting`}
-              trailing={<StatusPill tone="red">{formatPhp(billsToPay)} · Pay</StatusPill>}
-              showChevron
-            />
-          </GroupCard>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <PrimaryButton variant="white" onClick={() => navigate({ to: "/expenses" })}>
-              <Receipt className="size-4 text-amber-700 dark:text-amber-300" />
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => navigate({ to: "/expenses" })}
+              className="rounded-lg"
+            >
+              <Receipt className="size-4" />
               Add expense
-            </PrimaryButton>
-            <PrimaryButton onClick={() => navigate({ to: "/receivables" })}>
+            </Button>
+            <Button
+              type="button"
+              onClick={() => navigate({ to: "/receivables" })}
+              className="rounded-lg"
+            >
               <ArrowDownLeft className="size-4" />
               Get paid
-            </PrimaryButton>
+            </Button>
           </div>
+        </div>
+
+        <FlatNavLinks
+          links={[
+            { to: "/cash-drawer", label: "Cash drawer" },
+            { to: "/cash-flow", label: "Cash flow" },
+            { to: "/invoices", label: "Invoices" },
+            { to: "/tax", label: "Receipts & tax" },
+            { to: "/reports", label: "Reports" },
+          ]}
+        />
+      </div>
+
+      <KpiStrip
+        columns={2}
+        items={[
+          {
+            id: "in-today",
+            label: "Money in today",
+            value: formatPhp(moneyInToday),
+            tone: "nominal",
+          },
+          {
+            id: "out-today",
+            label: "Money out today",
+            value: formatPhp(moneyOutToday),
+            tone: "danger",
+          },
+        ]}
+      />
+
+      <div className="grid gap-6 md:grid-cols-2 md:items-start">
+        <div className="min-w-0 space-y-2.5">
+          <h2 className="text-sm font-semibold text-foreground">Receivables &amp; payables</h2>
+          <LedgerSurface divided>
+            <LedgerRow
+              onClick={() => navigate({ to: "/receivables" })}
+              leading={<ArrowDownLeft className="size-4" />}
+              title="Owed to you"
+              subtitle={`${state.customers.filter((c) => c.balanceOwed > 0).length} customers with balances`}
+              trailing={
+                <InlineStatus tone={owedToYou > 0 ? "warning" : "muted"}>
+                  {formatPhp(owedToYou)} · Collect
+                </InlineStatus>
+              }
+              showChevron
+            />
+            <LedgerRow
+              onClick={() => navigate({ to: "/payables" })}
+              leading={<ArrowUpRight className="size-4" />}
+              title="Bills to pay"
+              subtitle={`${state.bills.filter((b) => b.status !== "Paid").length} bills waiting`}
+              trailing={
+                <InlineStatus tone={billsToPay > 0 ? "danger" : "muted"}>
+                  {formatPhp(billsToPay)} · Pay
+                </InlineStatus>
+              }
+              showChevron
+            />
+          </LedgerSurface>
         </div>
 
         <div className="min-w-0 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="shop-section-fluid font-display font-bold text-foreground">Latest</h2>
-            <Link to="/cash-flow" className="text-sm font-semibold text-primary dark:text-blue-400">
+            <h2 className="text-sm font-semibold text-foreground">Latest expenses</h2>
+            <Link to="/cash-flow" className="text-xs font-semibold text-primary hover:underline">
               See all
             </Link>
           </div>
-          <GroupCard>
+          <LedgerSurface divided>
             {state.expenses.length === 0 ? (
               <div className="p-6 text-center">
-                <p className="font-display text-base font-bold text-foreground">No expenses yet</p>
-                <p className="mt-1 text-sm text-muted-foreground">
+                <p className="text-sm font-semibold text-foreground">No expenses yet</p>
+                <p className="mt-1 text-xs text-muted-foreground">
                   Recorded shop expenses will show up here.
                 </p>
               </div>
             ) : (
-              state.expenses.slice(0, 5).map((exp) => (
-                <ListRow
-                  key={exp.id}
-                  onClick={() => navigate({ to: "/expenses" })}
-                  leading={
-                    <IconTile tone="amber">
-                      <Receipt className="size-5" />
-                    </IconTile>
-                  }
-                  title={exp.title}
-                  subtitle={`${exp.date} · ${exp.paidWith}`}
-                  trailing={
-                    <span className="font-display text-[15px] font-bold tabular-nums text-destructive">
-                      -{formatPhp(exp.amount)}
-                    </span>
-                  }
-                />
-              ))
+              state.expenses
+                .slice(0, 5)
+                .map((exp) => (
+                  <LedgerRow
+                    key={exp.id}
+                    onClick={() => navigate({ to: "/expenses" })}
+                    leading={<Receipt className="size-4" />}
+                    title={exp.title}
+                    subtitle={`${exp.date} · ${exp.paidWith}`}
+                    trailing={
+                      <span className="text-sm font-semibold tabular-nums text-destructive">
+                        -{formatPhp(exp.amount)}
+                      </span>
+                    }
+                  />
+                ))
             )}
-          </GroupCard>
+          </LedgerSurface>
         </div>
       </div>
     </div>

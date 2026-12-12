@@ -143,4 +143,32 @@ describe("evaluatePosOrderTax", () => {
       97.43,
     );
   });
+
+  it("ignores product-level seeded 12% VAT metadata when the PH business is Non-VAT", () => {
+    const nonVatEval = evaluatePosOrderTax({
+      businessId: "b-ph-nv-seeded",
+      taxWorkspace: null,
+      fallbackShop: {
+        businessId: "b-ph-nv-seeded",
+        country: "PH",
+        taxStatus: "non_vat",
+        vatRegistered: false,
+      },
+      items: [
+        {
+          id: "item-grocery",
+          taxRate: 12,
+          defaultTaxType: "VAT",
+        },
+      ],
+      lines: [{ itemId: "item-grocery", name: "Bottled Drink", qty: 1, price: 112 }],
+    });
+    expect(nonVatEval.summaryLabel).toBe("Non-VAT (3% PT)");
+    expect(nonVatEval.itemTaxCodes).toEqual(["PT3"]);
+    expect(nonVatEval.dbCartLines[0].tax_type).toBe("VAT_EXEMPT");
+    expect(nonVatEval.dbCartLines[0].tax_rate).toBe(0);
+    expect(nonVatEval.taxBreakdown).toEqual([
+      { label: "Percentage tax (3%)", amount: 3.36, taxCode: "PT3" },
+    ]);
+  });
 });

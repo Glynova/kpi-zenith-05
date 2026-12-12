@@ -2,7 +2,11 @@ import { useEffect, useState } from "react";
 
 import { useImageSrc } from "@/components/image-upload";
 import { formatReceiptPaperMoney } from "@/lib/tax/receipt-template";
-import { formatReceiptTaxBreakdownLabel, type ThermalReceiptPayload } from "@/lib/thermal-printer";
+import {
+  formatReceiptTaxBreakdownLabel,
+  resolveReceiptTaxBreakdownLines,
+  type ThermalReceiptPayload,
+} from "@/lib/thermal-printer";
 import { cn } from "@/lib/utils";
 
 export function ReceiptPaperPreview({
@@ -45,30 +49,18 @@ export function ReceiptPaperPreview({
       : payload.tin?.trim()
         ? [
             `${
-              payload.taxStatus === "non_vat"
+              payload.taxStatus === "non_vat" || payload.isVatRegistered === false
                 ? "Non-VAT TIN"
                 : payload.taxStatus === "exempt"
                   ? "VAT-Exempt TIN"
-                  : "VAT Reg TIN"
+                  : payload.taxStatus === "vat_registered"
+                    ? "VAT Reg TIN"
+                    : "TIN"
             }: ${payload.tin.trim()}`,
           ]
         : [];
 
-  const canUseLegacyPhVatFallback =
-    !payload.countryCode ||
-    (payload.countryCode === "PH" &&
-      (!payload.taxStatus || payload.taxStatus === "vat_registered"));
-  const breakdownLines =
-    payload.showVat === false
-      ? []
-      : Array.isArray(payload.taxBreakdown) && payload.taxBreakdown.length > 0
-        ? payload.taxBreakdown
-        : payload.showVat && canUseLegacyPhVatFallback
-          ? [
-              { label: "VATable sales", amount: Math.round(payload.total / 1.12) },
-              { label: "12% VAT", amount: payload.total - Math.round(payload.total / 1.12) },
-            ]
-          : [];
+  const breakdownLines = resolveReceiptTaxBreakdownLines(payload, payload.showVat !== false);
 
   const dateLabel =
     payload.timeLabel ||

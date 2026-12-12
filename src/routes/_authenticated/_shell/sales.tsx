@@ -27,6 +27,7 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { formatOrderFulfillmentSummary, getOrderFulfillmentLabel } from "@/lib/pos-order-details";
 import { useShopStore, type ShopSale } from "@/lib/shop-store";
 import { buildThermalReceiptPayloadFromSaleAndSnapshots } from "@/lib/tax/receipt-template";
@@ -156,6 +157,10 @@ function SalesHistoryPage() {
         footer: state.receiptFooter || state.receiptSettings.footer,
         currencyCode: state.currencyCode || "PHP",
         showVat: state.showVatOnReceipt,
+        countryCode: resolvePackCountryCode(state.country || "PH"),
+        taxStatus: state.taxStatus || undefined,
+        vatRegistered: state.vatRegistered,
+        eightPercentIncomeTaxOption: taxWorkspace?.profile.eightPercentIncomeTaxOption,
       },
     });
 
