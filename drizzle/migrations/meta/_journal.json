@@ -407,6 +407,20 @@
       "when": 1796083675175,
       "tag": "0057_harden_selected_tenant_access",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797048609622,
+      "tag": "0058_selected_security_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797048673781,
+      "tag": "0059_restrict_pos_qr_payment_writes",
+      "breakpoints": true
     }
   ]
 }

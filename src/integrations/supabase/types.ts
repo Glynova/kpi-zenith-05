@@ -349,6 +349,7 @@ export type Database = {
       }
       affiliate_clicks: {
         Row: {
+          click_day: string
           created_at: string
           id: string
           landing_path: string | null
@@ -356,9 +357,11 @@ export type Database = {
           referral_code: string
           referrer: string | null
           user_agent: string | null
+          visitor_hash: string | null
         }
         ComputedFields: never
         Insert: {
+          click_day?: string
           created_at?: string
           id?: string
           landing_path?: string | null
@@ -366,8 +369,10 @@ export type Database = {
           referral_code: string
           referrer?: string | null
           user_agent?: string | null
+          visitor_hash?: string | null
         }
         Update: {
+          click_day?: string
           created_at?: string
           id?: string
           landing_path?: string | null
@@ -375,6 +380,7 @@ export type Database = {
           referral_code?: string
           referrer?: string | null
           user_agent?: string | null
+          visitor_hash?: string | null
         }
         Relationships: [
           {
@@ -4052,6 +4058,64 @@ export type Database = {
           value?: NonNullable<Json>
         }
         Relationships: []
+      }
+      pos_qrph_payments: {
+        Row: {
+          amount_centavos: number
+          business_id: string
+          created_at: string
+          created_by: string | null
+          expires_at: string
+          id: string
+          mode: string
+          payment_intent_id: string
+          paymongo_payment_id: string | null
+          sale_id: string | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount_centavos: number
+          business_id: string
+          created_at?: string
+          created_by?: string | null
+          expires_at: string
+          id?: string
+          mode: string
+          payment_intent_id: string
+          paymongo_payment_id?: string | null
+          sale_id?: string | null
+          status?: string
+        }
+        Update: {
+          amount_centavos?: number
+          business_id?: string
+          created_at?: string
+          created_by?: string | null
+          expires_at?: string
+          id?: string
+          mode?: string
+          payment_intent_id?: string
+          paymongo_payment_id?: string | null
+          sale_id?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pos_qrph_payments_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pos_qrph_payments_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: true
+            referencedRelation: "sales"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       price_history: {
         Row: {

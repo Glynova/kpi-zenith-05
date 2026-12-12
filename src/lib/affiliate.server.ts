@@ -28,6 +28,19 @@ export function hasActiveBusinessMembership(
   return membership?.status === "active";
 }
 
+/** Daily privacy-preserving visitor key used to avoid repeat referral-click inflation. */
+export async function referralVisitorHash(
+  partnerId: string,
+  day: string,
+  clientIp: string | null | undefined,
+): Promise<string | null> {
+  const ip = clientIp?.trim();
+  if (!ip || ip.length > 100) return null;
+  const bytes = new TextEncoder().encode(`${partnerId}\n${day}\n${ip}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function randomCode(len = 8) {
   const bytes = new Uint8Array(len);
   crypto.getRandomValues(bytes);
@@ -69,7 +82,7 @@ export async function affiliateDefaults(admin: Admin) {
 export async function partnerByCode(admin: Admin, code: string) {
   const { data } = await admin
     .from("affiliate_partners")
-    .select("*")
+    .select("id, referral_code, display_name, user_id, status")
     .ilike("referral_code", code.trim())
     .maybeSingle();
   return data ?? null;

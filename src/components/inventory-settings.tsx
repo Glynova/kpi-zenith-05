@@ -390,8 +390,8 @@ export function InventorySettings() {
               onChange={(e) => setConfig({ ...config, discount_limit_percent: e.target.value })}
             />
             <p className="mt-1.5 text-xs text-muted-foreground">
-              Bigger discounts are blocked unless an owner, admin or manager records the sale. 0
-              disables the rule.
+              Staff discounts are capped at 20%. Discounts above that require an owner, admin or
+              manager. A lower configured limit is also enforced.
             </p>
           </div>
           <div className="flex items-start justify-between gap-3 rounded-lg border border-border p-3 sm:col-span-2">

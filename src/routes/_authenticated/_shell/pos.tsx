@@ -97,6 +97,7 @@ import {
   reconcileActiveDiscount,
   type ActiveDiscountSource,
 } from "@/lib/pos-discount";
+import { canApplyLargeDiscount } from "@/lib/discount-limit";
 import { getTableProductionStatus, isTableInProduction } from "@/lib/production-bom";
 import { ManagerApprovalRequiredError } from "@/lib/sales";
 import { useShopStore, type DiningTable, type ShopItem, type ShopSale } from "@/lib/shop-store";
@@ -200,17 +201,7 @@ function SellPosPage() {
     code: string;
     amount: number;
   } | null>(null);
-  const [pinModalMode, setPinModalMode] = useState<null | "discount" | "sale">(null);
-  const [pendingDiscount, setPendingDiscount] = useState<{
-    pct: number;
-    amount?: number;
-    label: string;
-    idNumber?: string;
-    promoId?: string;
-    source?: ActiveDiscountSource;
-    sourceMaxAmount?: number;
-    returnTo?: "sell" | "charge";
-  } | null>(null);
+  const [pinModalMode, setPinModalMode] = useState<null | "sale">(null);
   const [pendingSaleRequest, setPendingSaleRequest] = useState<{
     method: ShopSale["method"];
     extra?: { cashGiven?: number; gcashRef?: string };
@@ -622,16 +613,15 @@ function SellPosPage() {
       sourceMaxAmount?: number;
     },
   ) {
-    if (pct > 20) {
-      setPendingDiscount({ pct, label, idNumber, returnTo, ...extra });
-      setPinModalMode("discount");
+    if (!canApplyLargeDiscount(pct, state.businessRole)) {
+      toast.error("Only owners, admins, and managers can apply discounts above 20%.");
       return;
     }
     updateState((prev) => ({
       ...prev,
       activeDiscount: { pct, label, idNumber, ...extra },
     }));
-    toast.success(`Applied ${label}`);
+    toast.success(pct > 20 ? `Manager discount applied: ${label}` : `Applied ${label}`);
     setView(returnTo);
   }
 
@@ -1421,33 +1411,6 @@ function SellPosPage() {
           </GroupCard>
         )}
 
-        <ManagerPinModal
-          open={pinModalMode === "discount"}
-          onClose={() => setPinModalMode(null)}
-          onApproved={() => {
-            setPinModalMode(null);
-            if (pendingDiscount) {
-              updateState((prev) => ({
-                ...prev,
-                activeDiscount: {
-                  pct: pendingDiscount.pct,
-                  ...(pendingDiscount.amount != null ? { amount: pendingDiscount.amount } : {}),
-                  label: pendingDiscount.label,
-                  idNumber: pendingDiscount.idNumber,
-                  ...(pendingDiscount.promoId ? { promoId: pendingDiscount.promoId } : {}),
-                  ...(pendingDiscount.source ? { source: pendingDiscount.source } : {}),
-                  ...(pendingDiscount.sourceMaxAmount != null
-                    ? { sourceMaxAmount: pendingDiscount.sourceMaxAmount }
-                    : {}),
-                },
-              }));
-              toast.success(`Manager approved ${pendingDiscount.label}`);
-              const returnTarget = pendingDiscount.returnTo ?? discountReturnView;
-              setPendingDiscount(null);
-              setView(returnTarget);
-            }
-          }}
-        />
       </PageStage>
     );
   }

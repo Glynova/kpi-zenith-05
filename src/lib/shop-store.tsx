@@ -2457,7 +2457,16 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const payments =
         input.method === "Pay later"
           ? []
-          : [{ method: dbMethod, amount: total, tendered: input.cashGiven ?? null }];
+          : [
+              {
+                method: dbMethod,
+                amount: total,
+                tendered: input.cashGiven ?? null,
+                ...(input.method === "GCash" && input.gcashRef
+                  ? { reference: input.gcashRef }
+                  : {}),
+              },
+            ];
 
       const isLocalPreview = !hasConfiguredSupabaseEnv();
       const shouldQueue = !isLocalPreview && typeof navigator !== "undefined" && !navigator.onLine;

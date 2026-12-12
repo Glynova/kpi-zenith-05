@@ -752,7 +752,7 @@ export function planBackupMerge(
       if (rawId && rawId !== liveAuth.id) {
         userIdMap[rawId] = liveAuth.id;
         conflicts.push(
-          `user:${email || rawId}: matched live auth user ${liveAuth.id} by email (remapped from ${rawId})`,
+          `user:${rawId}: matched a live account by email (remapped from ${rawId})`,
         );
       } else if (rawId) {
         userIdMap[rawId] = rawId;

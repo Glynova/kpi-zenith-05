@@ -14,6 +14,21 @@ export function toCentavos(pesos: number | string): number {
 /** PayMongo QR Ph minimum is ₱1.00 (100 centavos). */
 export const QRPH_MIN_CENTAVOS = 100;
 
+/** A POS QR may settle only for the exact saved payment and sale total. */
+export function matchesExactQrAmount(actualCentavos: number, expectedCentavos: number): boolean {
+  return (
+    Number.isSafeInteger(actualCentavos) &&
+    Number.isSafeInteger(expectedCentavos) &&
+    expectedCentavos > 0 &&
+    actualCentavos === expectedCentavos
+  );
+}
+
+/** Roles that are allowed to collect or verify business payments. */
+export function canCollectQrPayment(role: string | null | undefined): boolean {
+  return ["owner", "admin", "manager", "accountant", "cashier"].includes(role ?? "");
+}
+
 /** Extract the QR image (data URL or https) from an attach-payment-intent response. */
 export function extractQrImage(attachResponse: unknown): string | null {
   const a = (attachResponse as any)?.data?.attributes;

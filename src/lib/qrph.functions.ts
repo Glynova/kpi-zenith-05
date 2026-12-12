@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { canCollectQrPayment, matchesExactQrAmount } from "@/lib/qrph-core";
 
 const QR_TTL_MS = 30 * 60 * 1000;
 
@@ -49,10 +50,12 @@ export const createQrPhPayment = createServerFn({ method: "POST" })
     if (inv.document_status === "void" || ["cancelled", "voided", "draft"].includes(inv.status))
       throw new Error("This invoice can't be paid");
 
-    const { data: canWrite } = await supabase.rpc("can_write_business", {
+    const { data: role, error: roleError } = await supabase.rpc("business_role", {
       _business_id: inv.business_id,
     });
-    if (!canWrite) throw new Error("You don't have permission to collect payments");
+    if (roleError || !canCollectQrPayment(String(role ?? ""))) {
+      throw new Error("You don't have permission to collect payments");
+    }
 
     const balance = Number(inv.total ?? 0) - Number(inv.paid ?? 0);
     const amount = Math.round(balance * 100);
@@ -126,10 +129,16 @@ export const checkQrPhPayment = createServerFn({ method: "POST" })
     const supabase = context.supabase as any;
     const { data: row } = await supabase
       .from("qrph_payments")
-      .select("status, amount_centavos, payment_intent_id")
+      .select("business_id, status, amount_centavos, payment_intent_id")
       .eq("payment_intent_id", data.paymentIntentId)
       .maybeSingle();
     if (!row) throw new Error("Payment not found");
+    const { data: role, error: permissionError } = await supabase.rpc("business_role", {
+      _business_id: row.business_id,
+    });
+    if (permissionError || !canCollectQrPayment(String(role ?? ""))) {
+      throw new Error("You do not have permission to verify this payment.");
+    }
     if (row.status !== "pending") return { status: row.status };
 
     const { readConfig } = await import("@/lib/paymongo.server");
@@ -172,18 +181,20 @@ export const createPosQrPhPayment = createServerFn({ method: "POST" })
     z
       .object({
         businessId: z.string().uuid(),
-        amountPhp: z.number().positive(),
+        amountPhp: z.number().finite().min(1).max(21_474_836.47),
         description: z.string().max(160).optional(),
       })
       .parse(d),
   )
   .handler(async ({ data, context }): Promise<PosQrPhResult> => {
     const supabase = context.supabase as any;
-    const { data: canWrite, error: permErr } = await supabase.rpc("can_write_business", {
+    const { data: role, error: permErr } = await supabase.rpc("business_role", {
       _business_id: data.businessId,
     });
     if (permErr) throw new Error(permErr.message);
-    if (!canWrite) throw new Error("You don't have permission to collect payments");
+    if (!canCollectQrPayment(String(role ?? ""))) {
+      throw new Error("You don't have permission to collect payments");
+    }
 
     const { readConfig } = await import("@/lib/paymongo.server");
     const cfg = readConfig();
@@ -218,12 +229,25 @@ export const createPosQrPhPayment = createServerFn({ method: "POST" })
     const qr: string | undefined = att?.data?.attributes?.next_action?.code?.image_url;
     if (!qr) throw new Error("PayMongo did not return a QR code");
 
+    const expiresAt = new Date(Date.now() + QR_TTL_MS).toISOString();
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error: saveError } = await (supabaseAdmin as any).from("pos_qrph_payments").insert({
+      business_id: data.businessId,
+      payment_intent_id: pi.data.id,
+      amount_centavos: amount,
+      mode: cfg.mode,
+      status: "pending",
+      expires_at: expiresAt,
+      created_by: context.userId,
+    });
+    if (saveError) throw new Error("Could not register this QR payment for the current shop.");
+
     return {
       configured: true,
       mode: cfg.mode,
       qr_image: qr,
       payment_intent_id: pi.data.id as string,
-      expires_at: new Date(Date.now() + QR_TTL_MS).toISOString(),
+      expires_at: expiresAt,
       amount_centavos: amount,
       status: String(att?.data?.attributes?.status ?? "awaiting_next_action"),
     };
@@ -236,7 +260,7 @@ export const checkPosQrPhPayment = createServerFn({ method: "POST" })
     z
       .object({
         businessId: z.string().uuid(),
-        paymentIntentId: z.string().min(3),
+        paymentIntentId: z.string().regex(/^pi_[A-Za-z0-9_-]{6,120}$/),
       })
       .parse(d),
   )
@@ -246,11 +270,34 @@ export const checkPosQrPhPayment = createServerFn({ method: "POST" })
       context,
     }): Promise<{ status: string; paid: boolean; paymentId: string | null }> => {
       const supabase = context.supabase as any;
-      const { data: canWrite, error: permErr } = await supabase.rpc("can_write_business", {
+      const { data: role, error: permErr } = await supabase.rpc("business_role", {
         _business_id: data.businessId,
       });
       if (permErr) throw new Error(permErr.message);
-      if (!canWrite) throw new Error("Forbidden");
+      if (!canCollectQrPayment(String(role ?? ""))) throw new Error("Forbidden");
+
+      const { data: row, error: rowError } = await supabase
+        .from("pos_qrph_payments")
+        .select("id, business_id, payment_intent_id, amount_centavos, status, expires_at, paymongo_payment_id")
+        .eq("business_id", data.businessId)
+        .eq("payment_intent_id", data.paymentIntentId)
+        .maybeSingle();
+      if (rowError || !row) throw new Error("Payment not found for this shop.");
+      if (row.status === "paid") {
+        return { status: "paid", paid: true, paymentId: row.paymongo_payment_id ?? null };
+      }
+      if (row.status !== "pending") {
+        return { status: row.status, paid: false, paymentId: null };
+      }
+      if (new Date(row.expires_at).getTime() <= Date.now()) {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        await (supabaseAdmin as any)
+          .from("pos_qrph_payments")
+          .update({ status: "expired" })
+          .eq("id", row.id)
+          .eq("status", "pending");
+        return { status: "expired", paid: false, paymentId: null };
+      }
 
       const { readConfig } = await import("@/lib/paymongo.server");
       const cfg = readConfig();
@@ -258,13 +305,32 @@ export const checkPosQrPhPayment = createServerFn({ method: "POST" })
         return { status: "unconfigured", paid: false, paymentId: null };
       }
 
-      const pi = await pm(`/payment_intents/${data.paymentIntentId}`, cfg.secretKey, cfg.apiBase);
+      const pi = await pm(`/payment_intents/${row.payment_intent_id}`, cfg.secretKey, cfg.apiBase);
       const attrs = pi?.data?.attributes ?? {};
-      if (attrs?.metadata?.business_id && attrs.metadata.business_id !== data.businessId) {
+      if (
+        attrs?.metadata?.business_id !== data.businessId ||
+        attrs?.metadata?.source !== "daraven_pos_qrph" ||
+        String(attrs?.currency ?? "").toUpperCase() !== "PHP" ||
+        !matchesExactQrAmount(Number(attrs?.amount), Number(row.amount_centavos))
+      ) {
         throw new Error("Payment intent does not belong to this shop");
       }
       const status = String(attrs.status ?? "pending");
       const payment = (attrs.payments ?? [])[0];
+      const paymentAmount = Number(payment?.attributes?.amount ?? attrs.amount);
+      if (status === "succeeded") {
+        if (!matchesExactQrAmount(paymentAmount, Number(row.amount_centavos))) {
+          throw new Error("PayMongo payment amount does not match the recorded QR total.");
+        }
+        const paymentId = (payment?.id as string) ?? null;
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { error: updateError } = await (supabaseAdmin as any)
+          .from("pos_qrph_payments")
+          .update({ status: "paid", paymongo_payment_id: paymentId })
+          .eq("id", row.id)
+          .eq("status", "pending");
+        if (updateError) throw new Error("Could not confirm the QR payment for this shop.");
+      }
       return {
         status,
         paid: status === "succeeded",

@@ -8,6 +8,16 @@ function escHtml(value: unknown): string {
   );
 }
 
+export function isReceiptEmailAuthorized(
+  role: string | null | undefined,
+  savedCustomerEmail: string | null | undefined,
+  recipientEmail: string,
+): boolean {
+  const allowedRoles = ["owner", "admin", "manager", "cashier"];
+  const saved = savedCustomerEmail?.trim().toLowerCase();
+  return allowedRoles.includes(role ?? "") && !!saved && saved === recipientEmail.trim().toLowerCase();
+}
+
 export function buildReceiptEmailSubject(receiptNo: string, shopName?: string): string {
   const store = shopName?.trim() || "My Shop";
   return `Your receipt ${receiptNo} from ${store}`;

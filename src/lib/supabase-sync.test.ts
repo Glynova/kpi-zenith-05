@@ -263,6 +263,8 @@ describe("supabase-sync", () => {
 
     const plan = planBackupMerge(live, backup);
     expect(plan.userIdMap["old-u1"]).toBe("live-u1");
+    expect(plan.conflicts.some((conflict) => conflict.includes("old-u1"))).toBe(true);
+    expect(plan.conflicts.join("\n")).not.toContain("owner@shop.ph");
     expect(plan.businessIdMap["old-b1"]).toBe("live-b1");
     expect(plan.authUsersToCreate).toEqual([
       { backupId: "old-u2", email: "staff@shop.ph", fullName: "Staff", avatarUrl: null },

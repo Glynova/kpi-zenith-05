@@ -9,7 +9,9 @@ import {
 import { createQrPhIntent } from "./plan-qrph.server";
 import {
   decidePaidEvent,
+  canCollectQrPayment,
   extractQrImage,
+  matchesExactQrAmount,
   nextPeriodEnd,
   sanitizePayMongoError,
   toCentavos,
@@ -105,6 +107,20 @@ describe("signature verification", () => {
 });
 
 describe("amounts and QR parsing", () => {
+  it("allows only business payment roles to collect QR payments", () => {
+    expect(canCollectQrPayment("owner")).toBe(true);
+    expect(canCollectQrPayment("cashier")).toBe(true);
+    expect(canCollectQrPayment("inventory_staff")).toBe(false);
+    expect(canCollectQrPayment("auditor")).toBe(false);
+    expect(canCollectQrPayment(null)).toBe(false);
+  });
+  it("accepts only an exact positive integer-centavo match for POS QR settlement", () => {
+    expect(matchesExactQrAmount(2000, 2000)).toBe(true);
+    expect(matchesExactQrAmount(1999, 2000)).toBe(false);
+    expect(matchesExactQrAmount(2000, 1999)).toBe(false);
+    expect(matchesExactQrAmount(0, 0)).toBe(false);
+  });
+
   it("converts plan prices to centavos", () => {
     expect(toCentavos(999)).toBe(99900);
     expect(toCentavos("1999.00")).toBe(199900);

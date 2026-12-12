@@ -109,49 +109,8 @@ export function SendReceiptModal({
       const result = await sendReceiptEmail({
         data: {
           businessId,
+          saleId: sale.id,
           recipientEmail: trimmedEmail,
-          receiptNo: receiptPayload.receiptNo,
-          ...(receiptPayload.countryCode ? { countryCode: receiptPayload.countryCode } : {}),
-          ...(receiptPayload.invoiceTitle ? { invoiceTitle: receiptPayload.invoiceTitle } : {}),
-          shopName: receiptPayload.shopName,
-          ...(receiptPayload.legalEntityName
-            ? { legalEntityName: receiptPayload.legalEntityName }
-            : {}),
-          shopAddress: receiptPayload.shopAddress,
-          ...(receiptPayload.addressLines?.length
-            ? { addressLines: receiptPayload.addressLines }
-            : {}),
-          shopPhone: receiptPayload.shopPhone,
-          tin: receiptPayload.tin,
-          ...(receiptPayload.taxIdLines?.length ? { taxIdLines: receiptPayload.taxIdLines } : {}),
-          ...(receiptPayload.taxBreakdown?.length
-            ? { taxBreakdown: receiptPayload.taxBreakdown }
-            : {}),
-          createdAt: receiptPayload.createdAt,
-          timeLabel: receiptPayload.timeLabel,
-          cashierName: receiptPayload.cashierName,
-          customerName: selectedCustomer?.name || receiptPayload.customerName,
-          paymentMethod: receiptPayload.paymentMethod,
-          items: receiptPayload.items.map((it) => ({
-            name: it.name,
-            qty: it.qty,
-            price: it.price,
-            ...(it.note ? { note: it.note } : {}),
-          })),
-          subtotal: receiptPayload.subtotal,
-          ...(receiptPayload.discountLabel ? { discountLabel: receiptPayload.discountLabel } : {}),
-          discountAmount: receiptPayload.discountAmount,
-          total: receiptPayload.total,
-          ...(receiptPayload.cashGiven !== undefined
-            ? { cashGiven: receiptPayload.cashGiven }
-            : {}),
-          ...(receiptPayload.changeGiven !== undefined
-            ? { changeGiven: receiptPayload.changeGiven }
-            : {}),
-          ...(receiptPayload.gcashRef ? { gcashRef: receiptPayload.gcashRef } : {}),
-          currencyCode: receiptPayload.currencyCode || "PHP",
-          showVat: receiptPayload.showVat,
-          ...(receiptPayload.footer ? { footer: receiptPayload.footer } : {}),
         },
       });
 

@@ -1,4 +1,5 @@
 import { formatManilaTimestamp, round2 } from "./engine";
+import { csvTextCell } from "@/lib/csv-escape";
 import { getCountryPack, getTaxIdDisplayForProfile, resolveCountryPackVariant } from "./packs";
 import type { FrozenSalesInvoice } from "./reporting";
 import type {
@@ -642,22 +643,21 @@ export function buildBirReturnSummary(
 }
 
 export function bookReportToCsv(report: BookReportResult): string {
-  const esc = (v: string | number) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const header = report.columns.map(esc).join(",");
+  const header = report.columns.map(csvTextCell).join(",");
   const body = report.rows.map((row) =>
     report.columns
       .map((c) => {
         const val = row[c];
-        return esc(typeof val === "number" ? val.toFixed(2) : (val ?? ""));
+        return typeof val === "number" ? val.toFixed(2) : csvTextCell(val ?? "");
       })
       .join(","),
   );
   if (Object.keys(report.totals).length > 0 && report.columns.length > 0) {
     const totalsRow = report.columns
       .map((col, idx) => {
-        if (col in report.totals) return esc(report.totals[col].toFixed(2));
-        if (idx === 0) return esc("Totals");
-        return esc("");
+        if (col in report.totals) return report.totals[col].toFixed(2);
+        if (idx === 0) return csvTextCell("Totals");
+        return csvTextCell("");
       })
       .join(",");
     body.push(totalsRow);

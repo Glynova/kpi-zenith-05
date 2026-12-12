@@ -21,6 +21,16 @@ describe("buildSlsDat", () => {
     expect(d).toContain("0.00,0.00,150.00,18.00,123456789,10/31/2026");
     expect(h).toContain("0.00,0.00,150.00,18.00,050,10/31/2026");
   });
+
+  it("neutralizes formula-leading buyer fields in the exported file", () => {
+    const r = buildSlsDat(
+      owner,
+      [{ buyer_tin: "111222333", buyer_name: "=HYPERLINK(\"x\")", buyer_address: "+CMD" }],
+      "2026-10-31",
+    );
+    expect(r.content).toContain("\"'=HYPERLINK(X)\"");
+    expect(r.content).toContain("\"'+CMD\"");
+  });
 });
 
 describe("buildSlpDat", () => {
@@ -58,5 +68,15 @@ describe("buildSlpDat", () => {
     expect(d).toContain('"222333444","METRO FLOUR CORP"');
     expect(d).toContain("0.00,0.00,100.00,0.00,750.00,102.00,123456789,11/30/2026");
     expect(h).toContain("0.00,0.00,100.00,0.00,750.00,102.00,0.00,050,11/30/2026,12");
+  });
+
+  it("neutralizes formula-leading supplier fields in the exported file", () => {
+    const r = buildSlpDat(
+      owner,
+      [{ supplier_tin: "222333444", supplier_name: "@SUM(1,1)", supplier_address: "-CMD" }],
+      "2026-11-30",
+    );
+    expect(r.content).toContain("\"'@SUM(1,1)\"");
+    expect(r.content).toContain("\"'-CMD\"");
   });
 });

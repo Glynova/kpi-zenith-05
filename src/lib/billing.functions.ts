@@ -1,9 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { APP_URL } from "@/lib/invite-links";
+import { getConfiguredAppOrigin } from "@/lib/checkout-origin";
 import {
   ALL_ACCESS_SLUGS,
   DISCOUNT_SETTLEMENT_NOTE,
@@ -356,7 +357,7 @@ export const startSubscription = createServerFn({ method: "POST" })
         .select("id")
         .single();
       if (error) throw error;
-      const origin = new URL(getRequest().url).origin;
+      const origin = getConfiguredAppOrigin(process.env["APP_URL"] || APP_URL);
       const session = await paymongo.client().createCheckoutSession({
         amount: amountCentavos / 100,
         name: `Daraven All-Access — ${termLabel}`,

@@ -4,61 +4,17 @@ import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { readServerEnv } from "@/lib/env";
-import { buildReceiptEmailHtml, buildReceiptEmailSubject } from "@/lib/receipt-email";
+import {
+  buildReceiptEmailHtml,
+  buildReceiptEmailSubject,
+  isReceiptEmailAuthorized,
+} from "@/lib/receipt-email";
 import { buildReceiptPlainText, type ThermalReceiptPayload } from "@/lib/thermal-printer";
 
 const ReceiptEmailInputSchema = z.object({
   businessId: z.string().uuid(),
+  saleId: z.string().uuid(),
   recipientEmail: z.string().trim().email().max(254),
-  receiptNo: z.string().trim().min(1).max(80),
-  countryCode: z.string().trim().max(10).optional(),
-  invoiceTitle: z.string().trim().max(120).optional(),
-  shopName: z.string().trim().max(160),
-  legalEntityName: z.string().trim().max(200).optional(),
-  shopAddress: z.string().trim().max(300).optional(),
-  addressLines: z.array(z.string().trim().max(300)).max(6).optional(),
-  shopPhone: z.string().trim().max(60).optional(),
-  tin: z.string().trim().max(60).optional(),
-  taxIdLines: z
-    .array(z.object({ label: z.string().trim().max(60), value: z.string().trim().max(120) }))
-    .max(8)
-    .optional(),
-  taxBreakdown: z
-    .array(
-      z.object({
-        label: z.string().trim().max(120),
-        amount: z.number().finite(),
-        emphasis: z.boolean().optional(),
-      }),
-    )
-    .max(12)
-    .optional(),
-  createdAt: z.string().trim().max(80),
-  timeLabel: z.string().trim().max(80).optional(),
-  cashierName: z.string().trim().max(120).optional(),
-  customerName: z.string().trim().max(160).optional(),
-  paymentMethod: z.string().trim().min(1).max(60),
-  items: z
-    .array(
-      z.object({
-        name: z.string().trim().min(1).max(200),
-        qty: z.number().finite().positive(),
-        price: z.number().finite().nonnegative(),
-        note: z.string().trim().max(200).optional(),
-      }),
-    )
-    .min(1)
-    .max(300),
-  subtotal: z.number().finite().nonnegative(),
-  discountLabel: z.string().trim().max(120).optional(),
-  discountAmount: z.number().finite().nonnegative(),
-  total: z.number().finite().nonnegative(),
-  cashGiven: z.number().finite().nonnegative().optional(),
-  changeGiven: z.number().finite().nonnegative().optional(),
-  gcashRef: z.string().trim().max(120).optional(),
-  currencyCode: z.string().trim().min(3).max(6).optional(),
-  showVat: z.boolean().optional(),
-  footer: z.string().trim().max(240).optional(),
 });
 
 export type SendReceiptEmailResult =
@@ -71,17 +27,61 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
   .inputValidator((raw: unknown) => ReceiptEmailInputSchema.parse(raw))
   .handler(async ({ data, context }): Promise<SendReceiptEmailResult> => {
     const supabase = context.supabase as any;
-    const { data: business, error: bizError } = await supabase
-      .from("businesses")
-      .select("id, email")
-      .eq("id", data.businessId)
+    const { data: sale, error: saleError } = await supabase
+      .from("sales")
+      .select(
+        "id, business_id, customer_id, sale_number, sale_date, created_at, status, inventory_posted, payment_method, subtotal, discount, tax, total, currency",
+      )
+      .eq("id", data.saleId)
+      .eq("business_id", data.businessId)
       .maybeSingle();
 
-    if (bizError) {
-      throw new Error(bizError.message);
+    if (saleError) throw new Error("Could not load this sale receipt.");
+    if (!sale || sale.status !== "completed" || sale.inventory_posted !== true) {
+      throw new Error("Only completed sales can be emailed as receipts.");
     }
-    if (!business) {
-      throw new Error("Unauthorized: you do not have access to this business");
+
+    const { data: role, error: roleError } = await supabase.rpc("business_role", {
+      _business_id: sale.business_id,
+    });
+    if (roleError) throw new Error("You do not have permission to email this receipt.");
+    if (!sale.customer_id) throw new Error("This sale has no saved customer email.");
+
+    const [{ data: business }, { data: customer }, { data: compliance }, { data: saleItems }] =
+      await Promise.all([
+        supabase
+          .from("businesses")
+          .select("id, name, email, phone, address, currency")
+          .eq("id", sale.business_id)
+          .maybeSingle(),
+        supabase
+          .from("customers")
+          .select("id, name, email")
+          .eq("business_id", sale.business_id)
+          .eq("id", sale.customer_id)
+          .maybeSingle(),
+        supabase
+          .from("business_compliance")
+          .select("jurisdiction, legal_name, business_address, tin, invoice_title, base_currency, is_vat_registered")
+          .eq("business_id", sale.business_id)
+          .maybeSingle(),
+        supabase
+          .from("sale_items")
+          .select("product_name, quantity, unit_price, notes")
+          .eq("business_id", sale.business_id)
+          .eq("sale_id", sale.id)
+          .order("created_at"),
+      ]);
+    const savedEmail = typeof customer?.email === "string" ? customer.email.trim() : "";
+    if (
+      !business ||
+      !customer ||
+      !isReceiptEmailAuthorized(String(role ?? ""), savedEmail, data.recipientEmail)
+    ) {
+      throw new Error("Receipt email must match the saved email for this sale's customer.");
+    }
+    if (!Array.isArray(saleItems) || saleItems.length === 0) {
+      throw new Error("This sale has no saved receipt lines.");
     }
 
     const resendKey = readServerEnv("RESEND_API_KEY");
@@ -93,34 +93,31 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
       };
     }
 
+    const createdAt = String(sale.created_at ?? sale.sale_date);
     const receiptPayload: ThermalReceiptPayload = {
-      receiptNo: data.receiptNo,
-      countryCode: data.countryCode,
-      invoiceTitle: data.invoiceTitle,
-      shopName: data.shopName,
-      legalEntityName: data.legalEntityName,
-      shopAddress: data.shopAddress,
-      addressLines: data.addressLines,
-      shopPhone: data.shopPhone,
-      tin: data.tin,
-      taxIdLines: data.taxIdLines,
-      taxBreakdown: data.taxBreakdown,
-      createdAt: data.createdAt,
-      timeLabel: data.timeLabel,
-      cashierName: data.cashierName,
-      customerName: data.customerName,
-      paymentMethod: data.paymentMethod,
-      items: data.items,
-      subtotal: data.subtotal,
-      discountLabel: data.discountLabel,
-      discountAmount: data.discountAmount,
-      total: data.total,
-      cashGiven: data.cashGiven,
-      changeGiven: data.changeGiven,
-      gcashRef: data.gcashRef,
-      currencyCode: data.currencyCode ?? "PHP",
-      showVat: data.showVat,
-      footer: data.footer,
+      receiptNo: String(sale.sale_number),
+      countryCode: compliance?.jurisdiction ?? undefined,
+      invoiceTitle: compliance?.invoice_title ?? undefined,
+      shopName: String(business.name),
+      legalEntityName: compliance?.legal_name ?? undefined,
+      shopAddress: compliance?.business_address ?? business.address ?? undefined,
+      shopPhone: business.phone ?? undefined,
+      tin: compliance?.tin ?? undefined,
+      createdAt,
+      timeLabel: createdAt,
+      customerName: String(customer.name),
+      paymentMethod: String(sale.payment_method ?? "Cash"),
+      items: saleItems.map((item: any) => ({
+        name: String(item.product_name ?? "Item"),
+        qty: Number(item.quantity ?? 0),
+        price: Number(item.unit_price ?? 0),
+        ...(item.notes ? { note: String(item.notes) } : {}),
+      })),
+      subtotal: Number(sale.subtotal ?? 0),
+      discountAmount: Number(sale.discount ?? 0),
+      total: Number(sale.total ?? 0),
+      currencyCode: String(sale.currency ?? compliance?.base_currency ?? business.currency ?? "PHP"),
+      showVat: Boolean(compliance?.is_vat_registered),
     };
 
     const fromAddress =
@@ -138,7 +135,7 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
       },
       body: JSON.stringify({
         from: fromAddress,
-        to: [data.recipientEmail],
+        to: [savedEmail],
         ...(replyTo ? { reply_to: replyTo } : {}),
         subject: buildReceiptEmailSubject(receiptPayload.receiptNo, receiptPayload.shopName),
         html: buildReceiptEmailHtml(receiptPayload),

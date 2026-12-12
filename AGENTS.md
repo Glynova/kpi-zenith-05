@@ -23,3 +23,7 @@
 always review the roadmap.md plan and folder before startworking. update that MD file as a working document if you make changes that would impact the truthfulness of that document.
 
 - Commerce channels (Shopify, marketplaces, CJ, storefront) feed existing sales/reservations/inventory_movements via one idempotent ingest RPC; commerce schema goes only in the Drizzle stream and tokens live encrypted in a service-role-only table. Why: one inventory/tax/audit truth and no secret exposure (see docs/commerce-architecture.md).
+- POS QR intents are server-created, business-scoped, and bound to one sale at the exact recorded total; only trusted server roles may write them. Why: caller-controlled amounts or references must not settle an unrelated sale.
+- Team seats, high discounts, batch balances, recipe/add-on edits, returns, and register lifecycle are enforced by database policies or triggers, not UI checks alone. Why: clients can bypass presentation-layer controls.
+- Referral analytics use partner/day-scoped visitor hashes and expose only partner-owned counts. Why: repeat clicks should not inflate attribution or reveal visitor details.
+- CSV and BIR `.DAT` exports neutralize formula-leading text through shared text-cell rules. Why: untrusted business names must not execute as spreadsheet formulas.

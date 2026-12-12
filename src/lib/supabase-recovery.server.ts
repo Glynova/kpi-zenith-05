@@ -387,7 +387,7 @@ export async function runSupabaseSyncAndRestore(options: {
         },
       });
       if (error && !/already (been )?registered|exists/i.test(error.message)) {
-        warnings.push(`Auth user "${userSpec.email}" skipped: ${error.message}`);
+        warnings.push("A backed-up account could not be restored; review the restricted recovery logs.");
       } else if (!error) {
         applied.authUsersCreated += 1;
       }

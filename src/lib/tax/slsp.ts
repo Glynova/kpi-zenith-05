@@ -37,11 +37,12 @@ const digits = (t: string | null | undefined) =>
   String(t ?? "")
     .replace(/\D/g, "")
     .slice(0, 9);
-const q = (v: unknown) =>
-  `"${String(v ?? "")
-    .replace(/"/g, "")
-    .toUpperCase()
-    .slice(0, 50)}"`;
+const q = (v: unknown) => {
+  const text = String(v ?? "");
+  const significant = text.replace(/^[\t\r\n ]+/, "");
+  const safe = /^[=+\-@]/.test(significant) ? `'${text}` : text;
+  return `"${safe.replace(/"/g, "").toUpperCase().slice(0, 50)}"`;
+};
 const n = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
 
 /** periodEnd as YYYY-MM-DD; returns MM/DD/YYYY. */

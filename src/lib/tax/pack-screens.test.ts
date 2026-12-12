@@ -37,6 +37,20 @@ import type {
   TaxCalculationLineInput,
 } from "./types";
 
+describe("bookReportToCsv formula safety", () => {
+  it("neutralizes untrusted text without converting negative numbers to text", () => {
+    const csv = bookReportToCsv({
+      key: "sales_journal",
+      title: "Security check",
+      columns: ["Customer", "Amount"],
+      rows: [{ Customer: "=1+1", Amount: -2.5 }],
+      totals: { Amount: -2.5 },
+    });
+    expect(csv).toContain('"\'=1+1",-2.50');
+    expect(csv).toContain('"Totals",-2.50');
+  });
+});
+
 function makeContext(
   profile: BusinessTaxProfile,
   documentDate = "2026-06-15",

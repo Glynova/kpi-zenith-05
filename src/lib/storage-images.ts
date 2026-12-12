@@ -4,8 +4,8 @@ import { extractBucketObjectPath, pickBusinessLogoCandidate } from "@/lib/supaba
 export { extractBucketObjectPath, pickBusinessLogoCandidate };
 
 const BUCKET = "product-images";
-const SIGNED_URL_TTL_SECONDS = 900;
-const SIGNED_URL_REFRESH_BUFFER_MS = 60_000;
+export const SIGNED_URL_TTL_SECONDS = 60;
+const SIGNED_URL_REFRESH_BUFFER_MS = 10_000;
 
 type SignedCacheEntry = {
   url: string;

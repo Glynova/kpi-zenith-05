@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { csvTextCell } from "@/lib/csv-escape";
 import { ImageUpload } from "@/components/image-upload";
 import { ReceiptPaperPreview } from "@/components/receipt/receipt-paper-preview";
 import { TaxSettingsPanel } from "@/components/tax/tax-settings-panel";
@@ -197,14 +198,16 @@ function SettingsPage() {
     if (what === "items" || what === "all") {
       lines.push("SECTION,Name,Category,Price,Cost,Stock");
       for (const it of state.items) {
-        lines.push(`ITEM,"${it.name}","${it.category}",${it.price},${it.cost},${it.stock}`);
+        lines.push(
+          `ITEM,${csvTextCell(it.name)},${csvTextCell(it.category)},${it.price},${it.cost},${it.stock}`,
+        );
       }
     }
     if (what === "sales" || what === "all") {
       lines.push("SECTION,Receipt,Time,Customer,Method,Total,Status");
       for (const s of state.sales) {
         lines.push(
-          `SALE,"${s.receiptNo}","${s.timeLabel}","${s.customerName}","${s.method}",${s.total},"${s.status}"`,
+          `SALE,${csvTextCell(s.receiptNo)},${csvTextCell(s.timeLabel)},${csvTextCell(s.customerName)},${csvTextCell(s.method)},${s.total},${csvTextCell(s.status)}`,
         );
       }
     }

@@ -4,6 +4,7 @@ import { readServerEnv } from "@/lib/env";
 import { z } from "zod";
 import { APP_URL, buildInviteUrl } from "@/lib/invite-links";
 import { hashInviteToken, isInviteToken, validateInvite } from "@/lib/invite-validation";
+import { hasTeamSeatCapacity } from "@/lib/team-seat-limit";
 import type { Database } from "@/integrations/supabase/types";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -175,6 +176,50 @@ async function assertAdmin(supabase: any, userId: string, businessId: string) {
   return data.role as string;
 }
 
+async function assertTeamSeatCapacity(admin: any, businessId: string) {
+  const { data: subscription, error: subscriptionError } = await admin
+    .from("subscriptions")
+    .select("plan_id")
+    .eq("business_id", businessId)
+    .in("status", ["trialing", "active", "past_due"])
+    .maybeSingle();
+  if (subscriptionError) throw new Error("Could not verify the team's subscription limits.");
+  if (!subscription?.plan_id) return;
+
+  const { data: entitlement, error: entitlementError } = await admin
+    .from("plan_entitlements")
+    .select("enabled, limit_value")
+    .eq("plan_id", subscription.plan_id)
+    .eq("feature_key", "max_users")
+    .maybeSingle();
+  if (entitlementError) throw new Error("Could not verify the team's seat allowance.");
+  if (!entitlement) return;
+  if (!entitlement.enabled) throw new Error("This plan does not allow additional team members.");
+  const limit = entitlement.limit_value == null ? null : Number(entitlement.limit_value);
+  if (limit === null) return;
+
+  const now = new Date().toISOString();
+  const [members, invites] = await Promise.all([
+    admin
+      .from("user_businesses")
+      .select("id", { count: "exact", head: true })
+      .eq("business_id", businessId)
+      .eq("status", "active"),
+    admin
+      .from("team_invitations")
+      .select("id", { count: "exact", head: true })
+      .eq("business_id", businessId)
+      .eq("status", "pending")
+      .gt("expires_at", now),
+  ]);
+  if (members.error || invites.error || members.count === null || invites.count === null) {
+    throw new Error("Could not verify the team's current seat usage.");
+  }
+  if (!hasTeamSeatCapacity(members.count, invites.count, limit)) {
+    throw new Error("This business has reached its team member limit.");
+  }
+}
+
 export const listTeam = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: z.string().uuid() }).parse(d))
@@ -263,6 +308,7 @@ export const addTeamMember = createServerFn({ method: "POST" })
       .ilike("email", email)
       .eq("status", "pending")
       .maybeSingle();
+    if (!pending) await assertTeamSeatCapacity(admin, data.businessId);
     const { error } = pending
       ? await admin
           .from("team_invitations")

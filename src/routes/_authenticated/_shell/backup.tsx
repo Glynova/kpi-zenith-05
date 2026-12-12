@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Download, FileJson, FileSpreadsheet, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 
+import { csvTextCell } from "@/lib/csv-escape";
 import {
   BackHeader,
   GroupCard,
@@ -42,13 +43,12 @@ function BackupExportPage() {
 
   function downloadCsvBackup(what: "items" | "sales" | "all") {
     const lines: string[] = [];
-    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
 
     if (what === "items" || what === "all") {
       lines.push("SECTION,Name,Category,Price,Cost,Stock,LowAlert,Barcode");
       for (const it of state.items) {
         lines.push(
-          `ITEM,${esc(it.name)},${esc(it.category)},${it.price},${it.cost},${it.stock},${it.lowStockAlert},${esc(it.barcode)}`,
+          `ITEM,${csvTextCell(it.name)},${csvTextCell(it.category)},${it.price},${it.cost},${it.stock},${it.lowStockAlert},${csvTextCell(it.barcode)}`,
         );
       }
     }
@@ -56,7 +56,7 @@ function BackupExportPage() {
       lines.push("SECTION,Receipt,Time,Customer,Method,Total,Status");
       for (const s of state.sales) {
         lines.push(
-          `SALE,${esc(s.receiptNo)},${esc(s.timeLabel)},${esc(s.customerName)},${esc(s.method)},${s.total},${esc(s.status)}`,
+          `SALE,${csvTextCell(s.receiptNo)},${csvTextCell(s.timeLabel)},${csvTextCell(s.customerName)},${csvTextCell(s.method)},${s.total},${csvTextCell(s.status)}`,
         );
       }
     }

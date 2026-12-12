@@ -8,6 +8,7 @@
  * themselves (click capture, attribution, approvals).
  */
 import { createServerFn } from "@tanstack/react-start";
+import { getRequestHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -45,19 +46,26 @@ export const recordReferralClick = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { partnerByCode } = await import("@/lib/affiliate.server");
+    const { partnerByCode, referralVisitorHash } = await import("@/lib/affiliate.server");
     const admin = supabaseAdmin as any;
     const partner = await partnerByCode(admin, data.code);
-    if (!partner) return { valid: false as const };
-    await admin.from("affiliate_clicks").insert({
-      partner_id: partner.id,
-      referral_code: partner.referral_code,
-      landing_path: data.landingPath ?? null,
-      referrer: data.referrer ?? null,
-    });
+    if (!partner || partner.status !== "active") return { valid: false as const };
+    const clientIp = getRequestHeader("cf-connecting-ip");
+    const clickDay = new Date().toISOString().slice(0, 10);
+    const visitorHash = await referralVisitorHash(partner.id, clickDay, clientIp);
+    if (visitorHash) {
+      const { error } = await admin.from("affiliate_clicks").insert({
+        partner_id: partner.id,
+        referral_code: partner.referral_code,
+        landing_path: data.landingPath ?? null,
+        referrer: data.referrer ?? null,
+        visitor_hash: visitorHash,
+        click_day: clickDay,
+      });
+      if (error && error.code !== "23505") throw new Error("Could not record this referral visit.");
+    }
     return {
       valid: true as const,
-      partnerName: partner.display_name as string,
       code: partner.referral_code as string,
     };
   });
@@ -149,13 +157,17 @@ export const previewPromoCode = createServerFn({ method: "POST" })
     }
 
     const admin = supabaseAdmin as any;
-    const { resolveOrSeedAllAccessPlan } = await import("@/lib/billing.server");
-    const plan = await resolveOrSeedAllAccessPlan(admin, data.planSlug);
     const spec = termSpecForSlug(data.planSlug);
-    if (!plan && !spec) throw new Error("Plan not found");
+    if (!spec) throw new Error("Plan not found");
+    const { data: planRow } = await admin
+      .from("subscription_plans")
+      .select("slug, price, currency, status")
+      .eq("slug", data.planSlug)
+      .maybeSingle();
+    const plan = planRow?.status === "active" ? planRow : null;
 
     const fx = await getUsdToPhpRateInfo();
-    const rawPrice = plan ? plan.price : spec!.totalUsd;
+    const rawPrice = plan ? plan.price : spec.totalUsd;
     const rawCurrency = plan ? plan.currency : "USD";
     const phpAmount = resolvePlanPhpAmount(rawPrice, rawCurrency, fx.rate);
     const usdAmount = resolvePlanUsdAmount(rawPrice, rawCurrency, fx.rate);

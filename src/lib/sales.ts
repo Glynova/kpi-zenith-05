@@ -640,7 +640,12 @@ export async function createAndCompletePosSale(input: {
   statutoryBuyerTin?: string | null;
   statutoryEligibilityConfirmed?: boolean;
   lines: CartLine[];
-  payments: Array<{ method: string; amount: number; tendered?: number | null }>;
+  payments: Array<{
+    method: string;
+    amount: number;
+    tendered?: number | null;
+    reference?: string | null;
+  }>;
   offline?: boolean;
   pin?: string | null;
 }) {
@@ -713,6 +718,7 @@ export async function createAndCompletePosSale(input: {
       method: payment.method,
       amount: round2(Number(payment.amount)),
       tendered: payment.tendered ?? null,
+      reference: payment.reference ?? null,
     }));
 
   const { data, error } = await callRpc("create_complete_pos_sale", {
