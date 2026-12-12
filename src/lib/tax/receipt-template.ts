@@ -380,13 +380,15 @@ export function buildPackReceiptTaxBreakdown(
 ): ThermalReceiptTaxBreakdownLine[] {
   const allCodes = uniqueCodes(calc.lines.map((l) => l.taxCode));
   const vatableCodes =
-    uniqueCodes(calc.lines.filter((l) => l.treatment === "taxable").map((l) => l.taxCode)) ??
+    uniqueCodes(
+      calc.lines.filter((l) => l.taxCategory === "output_tax" && l.rate > 0).map((l) => l.taxCode),
+    ) ??
     allCodes;
   const exemptCodes =
-    uniqueCodes(calc.lines.filter((l) => l.treatment === "exempt").map((l) => l.taxCode)) ??
+    uniqueCodes(calc.lines.filter((l) => l.taxCategory === "exempt").map((l) => l.taxCode)) ??
     allCodes;
   const zeroCodes =
-    uniqueCodes(calc.lines.filter((l) => l.treatment === "zero_rated").map((l) => l.taxCode)) ??
+    uniqueCodes(calc.lines.filter((l) => l.taxCategory === "zero_rated").map((l) => l.taxCode)) ??
     allCodes;
 
   const withCode = (line: ThermalReceiptTaxBreakdownLine, code?: string) =>

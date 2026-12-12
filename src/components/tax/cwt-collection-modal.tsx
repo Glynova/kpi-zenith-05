@@ -175,7 +175,7 @@ export function PhCwtCollectionModal({
           actorEmail,
           auditReason: `Recorded CWT collection (${selectedAtc?.atcCode ?? atcCode}) from ${customerName}`,
           draft: {
-            journalType: "cash_receipt",
+            journalType: "cash_receipts",
             entryDate: collectionDate,
             sourceDocumentType: sourceType === "invoice" ? "invoice_collection" : "ar_collection",
             sourceDocumentId: invoiceId || arId || customerId || `ar-${Date.now()}`,
@@ -188,7 +188,7 @@ export function PhCwtCollectionModal({
         await saveCwtCollectionRecord(
           {
             businessId,
-            sourceType,
+            sourceType: sourceType === "invoice" ? "invoice" : "ar_balance",
             invoiceId: invoiceId ?? null,
             arId: arId ?? null,
             customerId: customerId ?? null,

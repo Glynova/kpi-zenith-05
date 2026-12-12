@@ -5,6 +5,7 @@ import { orderTotals } from "./sales";
 import {
   buildPackTaxCodesForProfile,
   createDefaultBusinessTaxProfile,
+  createDefaultUsSettings,
   SEEDED_REGIMES,
   SEEDED_RULES,
   SEEDED_WITHHOLDING_CATEGORIES,
@@ -121,12 +122,9 @@ describe("evaluatePosOrderTax", () => {
       taxStatus: "sales_tax_registered",
       priceIncludesTax: false,
       us: {
+        ...createDefaultUsSettings(),
         ein: "12-3456789",
         homeState: "TX",
-        nexusStates: ["TX"],
-        stateRate: 6.25,
-        localRate: 2,
-        trackExemptions: false,
       },
     });
     const usEval = evaluatePosOrderTax({

@@ -24,9 +24,9 @@ import type {
   TaxRegime,
   TaxRule,
   TaxStatus,
-  TaxWorkspaceData,
   WithholdingCategory,
 } from "@/lib/tax/types";
+import type { TaxWorkspaceData } from "@/lib/tax/service";
 import type { ThermalReceiptTaxBreakdownLine } from "@/lib/thermal-printer";
 
 const round2 = (n: number): number => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -241,7 +241,7 @@ export function formatPosTaxSummaryLabel(
     const rate =
       calculation?.lines.find((l) => l.rate > 0)?.rate ??
       profile.other?.rateTable?.standard ??
-      pack.statutoryConfig.defaultStandardRate ??
+      pack.statutoryConfig.standardRate ??
       0;
     return `Tax (${rate}% VAT/GST ${inclusiveTag})`;
   }

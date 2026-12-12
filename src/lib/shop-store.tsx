@@ -3043,6 +3043,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           : null,
         activeDiscount: appliedDiscount,
       });
+      const saleTaxCalculation = taxEval.calculation;
+      if (!saleTaxCalculation) {
+        throw new Error("Unable to calculate tax for this sale.");
+      }
 
       const subtotal = taxEval.subtotal;
       const discountAmount = taxEval.discountAmount;
@@ -3063,7 +3067,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         footerMessage: state.receiptFooter || state.receiptSettings.footer || "",
         currencyCode:
           state.currencyCode || getCountryPack(taxEval.profile.countryCode).currencyCode || "PHP",
-        calculation: taxEval.calculation,
+        calculation: saleTaxCalculation,
         showVat: state.showVatOnReceipt,
         buyerTaxId: taxEval.buyerTaxId,
         statutoryBuyerId: taxEval.statutoryBuyerId,
@@ -5380,7 +5384,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .select("extra")
           .eq("business_id", state.businessId)
           .maybeSingle();
-        const curExtra = ((bsRow?.extra ?? {}) as Record<string, any>) ?? {};
+        const curExtra = (bsRow?.extra ?? {}) as Record<string, any>;
         const prevList = Array.isArray(curExtra.x_readings_fallback)
           ? (curExtra.x_readings_fallback as XReadingRecord[])
           : [];

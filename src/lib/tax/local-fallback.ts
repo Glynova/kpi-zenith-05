@@ -838,7 +838,7 @@ export function updateLocalCwtCollection2307(input: {
 
   appendLocalSettingsAuditLog({
     businessId: input.businessId,
-    actorEmail,
+    actorEmail: input.actorEmail ?? null,
     entityName: "withholding_cwt_collections",
     entityId: updated.id,
     fieldName: "attach_form_2307",
