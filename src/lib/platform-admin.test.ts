@@ -4,11 +4,14 @@ import { describe, expect, it, vi } from "vitest";
 import {
   deleteUserAccountByAdmin,
   inspectUserDeletion,
+  resolveAdminOverview,
+  resolveAdminSubscriptions,
   resolveBusinessLifecycleStatus,
   setBusinessLifecycle,
   setUpUserBusinessByAdmin,
   transferBusinessOwnership,
 } from "./platform-admin.server";
+import { resolveAdminDateBounds } from "./admin-revenue";
 
 type RowMap = Record<string, any[]>;
 
@@ -41,6 +44,15 @@ function createMockAdmin(seed: RowMap, options?: { missingLifecycleColumn?: bool
     tax_regimes: [...(seed.tax_regimes ?? [])],
     audit_logs: [...(seed.audit_logs ?? [])],
     negative_stock_approvals: [...(seed.negative_stock_approvals ?? [])],
+    billing_checkouts: [...(seed.billing_checkouts ?? [])],
+    billing_invoices: [...(seed.billing_invoices ?? [])],
+    subscription_payments: [...(seed.subscription_payments ?? [])],
+    promo_code_redemptions: [...(seed.promo_code_redemptions ?? [])],
+    promo_codes: [...(seed.promo_codes ?? [])],
+    affiliate_commissions: [...(seed.affiliate_commissions ?? [])],
+    affiliate_referrals: [...(seed.affiliate_referrals ?? [])],
+    affiliate_partners: [...(seed.affiliate_partners ?? [])],
+    affiliate_applications: [...(seed.affiliate_applications ?? [])],
   };
 
   let idSeq = 1;
@@ -57,8 +69,10 @@ function createMockAdmin(seed: RowMap, options?: { missingLifecycleColumn?: bool
     let onConflictCol = "id";
     let ignoreDuplicates = false;
 
+    let selectCountHead = false;
     const builder: any = {
-      select() {
+      select(_cols?: string, opts?: { count?: string; head?: boolean }) {
+        selectCountHead = Boolean(opts?.head);
         return builder;
       },
       insert(rows: any) {
@@ -113,7 +127,12 @@ function createMockAdmin(seed: RowMap, options?: { missingLifecycleColumn?: bool
         return { data: row, error: res.error };
       },
       then(resolve: (v: any) => any, reject?: (e: any) => any) {
-        return exec(false).then(resolve, reject);
+        return exec(false).then((res) => {
+          if (selectCountHead) {
+            return resolve({ count: res.data?.length ?? 0, data: null, error: res.error });
+          }
+          return resolve(res);
+        }, reject);
       },
     };
 
@@ -337,5 +356,238 @@ describe("platform admin user & business lifecycle", () => {
     expect(completed.businessId).toBe(starter.businessId);
     expect(admin.tables.business_onboarding[0].completed).toBe(true);
     expect(admin.tables.business_tax_profiles[0].country_code).toBe("SG");
+  });
+});
+
+describe("admin paid subscribers, Today-default date range, and promo revenue", () => {
+  it("defaults date bounds to Today in Manila time and handles custom ranges cleanly", () => {
+    // 2026-12-12T06:00:00Z = 2026-12-12 14:00 in Asia/Manila
+    const now = new Date("2026-12-12T06:00:00Z");
+    const todayBounds = resolveAdminDateBounds({}, { now });
+    expect(todayBounds.preset).toBe("today");
+    expect(todayBounds.startDate).toBe("2026-12-12");
+    expect(todayBounds.endDate).toBe("2026-12-12");
+    expect(todayBounds.label).toBe("Today");
+
+    const customSwapped = resolveAdminDateBounds(
+      { preset: "custom", startDate: "2026-12-12", endDate: "2026-12-10" },
+      { now },
+    );
+    expect(customSwapped.startDate).toBe("2026-12-10");
+    expect(customSwapped.endDate).toBe("2026-12-12");
+  });
+
+  it("filters real paid shops, deduplicates payments, separates USD/PHP totals, and shows promo code + value", async () => {
+    const now = new Date("2026-12-12T06:00:00Z"); // Today = 2026-12-12 Asia/Manila
+    const admin = createMockAdmin({
+      profiles: [
+        { id: "owner-1", email: "cafe@shop.test", full_name: "Cafe Owner" },
+        { id: "owner-2", email: "mart@shop.test", full_name: "Mart Owner" },
+        { id: "owner-3", email: "trial@shop.test", full_name: "Trial User" },
+        { id: "owner-4", email: "deact@shop.test", full_name: "Old Shop" },
+      ],
+      businesses: [
+        { id: "biz-paypal", name: "Harbor Cafe", created_by: "owner-1", status: "active" },
+        { id: "biz-qrph", name: "Bayan Mart", created_by: "owner-2", status: "active" },
+        { id: "biz-trial", name: "Free Trial Shop", created_by: "owner-3", status: "active" },
+        { id: "biz-manual", name: "Manual Unpaid Shop", created_by: "owner-3", status: "active" },
+        { id: "biz-dead", name: "Closed Test Shop", created_by: "owner-4", status: "deactivated" },
+      ],
+      user_businesses: [
+        { business_id: "biz-paypal", user_id: "owner-1", role: "owner", status: "active" },
+        { business_id: "biz-qrph", user_id: "owner-2", role: "owner", status: "active" },
+        { business_id: "biz-trial", user_id: "owner-3", role: "owner", status: "active" },
+      ],
+      subscription_plans: [
+        {
+          id: "plan-1m",
+          slug: "all_access_1m",
+          name: "All-Access · 1 Month",
+          price: 20,
+          currency: "USD",
+        },
+      ],
+      subscriptions: [
+        {
+          id: "sub-paypal",
+          business_id: "biz-paypal",
+          plan_id: "plan-1m",
+          status: "active",
+          current_period_end: "2027-01-12T00:00:00Z",
+        },
+        {
+          id: "sub-qrph",
+          business_id: "biz-qrph",
+          plan_id: "plan-1m",
+          status: "active",
+          current_period_end: "2027-01-11T00:00:00Z",
+        },
+        {
+          id: "sub-trial",
+          business_id: "biz-trial",
+          plan_id: "plan-1m",
+          status: "trialing",
+          trial_ends_at: "2026-12-26T00:00:00Z",
+        },
+        {
+          id: "sub-manual",
+          business_id: "biz-manual",
+          plan_id: "plan-1m",
+          status: "active",
+        },
+        {
+          id: "sub-dead",
+          business_id: "biz-dead",
+          plan_id: "plan-1m",
+          status: "active",
+        },
+      ],
+      promo_codes: [
+        { id: "promo-999", code: "NINETY99", discount_type: "percentage", discount_value: 99.9 },
+        { id: "promo-500", code: "SAVE500", discount_type: "fixed", discount_value: 500 },
+      ],
+      billing_checkouts: [
+        // Today PayPal checkout with 99.9% off ($0.02 paid)
+        {
+          id: "chk-1",
+          business_id: "biz-paypal",
+          plan_id: "plan-1m",
+          status: "succeeded",
+          amount: 0.02,
+          currency: "USD",
+          paymongo_payment_intent_id: "paypal:ORD_999",
+          promo_code: "NINETY99",
+          promo_snapshot: {
+            gateway: "paypal",
+            code: "NINETY99",
+            promoId: "promo-999",
+            discountType: "percentage",
+            discountValue: 99.9,
+            originalAmount: 20,
+            discountAmount: 19.98,
+            finalAmount: 0.02,
+          },
+          completed_at: "2026-12-12T04:00:00Z",
+        },
+        // Yesterday QR Ph checkout with ₱500 off (₱665 paid)
+        {
+          id: "chk-2",
+          business_id: "biz-qrph",
+          plan_id: "plan-1m",
+          status: "succeeded",
+          amount: 665,
+          amount_centavos: 66500,
+          currency: "PHP",
+          payment_method_type: "qrph",
+          paymongo_payment_intent_id: "pi_qr_500",
+          promo_code: "SAVE500",
+          promo_snapshot: {
+            code: "SAVE500",
+            promoId: "promo-500",
+            discountType: "fixed",
+            discountValue: 500,
+            originalAmount: 1165,
+            discountAmount: 500,
+            finalAmount: 665,
+          },
+          completed_at: "2026-12-11T08:00:00Z",
+        },
+        // Deactivated shop checkout must be excluded from active revenue
+        {
+          id: "chk-dead",
+          business_id: "biz-dead",
+          plan_id: "plan-1m",
+          status: "succeeded",
+          amount: 20,
+          currency: "USD",
+          paymongo_payment_intent_id: "paypal:ORD_DEAD",
+          completed_at: "2026-12-12T05:00:00Z",
+        },
+      ],
+      // Duplicate billing_invoices matching the checkouts above — must NOT double count!
+      billing_invoices: [
+        {
+          id: "inv-1",
+          business_id: "biz-paypal",
+          subscription_id: "sub-paypal",
+          external_invoice_id: "paypal:ORD_999",
+          amount: 0.02,
+          currency: "USD",
+          status: "paid",
+          paid_at: "2026-12-12T04:00:00Z",
+        },
+        {
+          id: "inv-2",
+          business_id: "biz-qrph",
+          subscription_id: "sub-qrph",
+          external_invoice_id: "qrph:pi_qr_500",
+          amount: 665,
+          currency: "PHP",
+          status: "paid",
+          paid_at: "2026-12-11T08:00:00Z",
+        },
+      ],
+    });
+
+    // Default Today overview
+    const todayOverview = await resolveAdminOverview(
+      admin,
+      {},
+      { now, getFxRate: async () => ({ rate: 58.25 }) },
+    );
+    expect(todayOverview.paidSubscribersCount).toBe(2); // Harbor Cafe + Bayan Mart only
+    expect(todayOverview.trials).toBe(1);
+    expect(todayOverview.revenueSummary).toMatchObject({
+      preset: "today",
+      usdTotal: 0.02,
+      phpTotal: 0,
+      combinedPhpEquivalent: 1.17,
+      paidPaymentsCount: 1,
+      promoRedemptionCount: 1,
+      totalDiscountUsd: 19.98,
+    });
+    expect(todayOverview.paidPayments).toHaveLength(1);
+    expect(todayOverview.paidPayments[0]).toMatchObject({
+      businessName: "Harbor Cafe",
+      ownerEmail: "cafe@shop.test",
+      gateway: "PayPal",
+      currency: "USD",
+      exactPaidAmount: 0.02,
+      originalAmount: 20,
+      promoCode: "NINETY99",
+      promoDiscountAmount: 19.98,
+      promoRuleLabel: "99.9% off",
+    });
+
+    // Custom date range covering Yesterday + Today includes both PayPal ($0.02) and QR Ph (₱665) without duplicates
+    const subsRes = await resolveAdminSubscriptions(
+      admin,
+      { preset: "custom", startDate: "2026-12-11", endDate: "2026-12-12" },
+      { now, getFxRate: async () => ({ rate: 58.25 }) },
+    );
+    expect(subsRes.revenueSummary).toMatchObject({
+      usdTotal: 0.02,
+      phpTotal: 665,
+      combinedPhpEquivalent: 666.17,
+      paidPaymentsCount: 2,
+      payingShopsCount: 2,
+      promoRedemptionCount: 2,
+      totalDiscountUsd: 19.98,
+      totalDiscountPhp: 500,
+    });
+    expect(subsRes.paidPayments).toHaveLength(2);
+
+    const paidOnly = subsRes.subscriptions.filter((s) => s.is_paid_subscriber);
+    expect(paidOnly.map((s) => s.business_name)).toEqual(["Harbor Cafe", "Bayan Mart"]);
+    const qrRow = paidOnly.find((s) => s.business_name === "Bayan Mart")!;
+    expect(qrRow).toMatchObject({
+      last_paid_amount: 665,
+      last_paid_currency: "PHP",
+      last_original_amount: 1165,
+      last_gateway: "QR Ph",
+      last_promo_code: "SAVE500",
+      last_promo_discount_amount: 500,
+      last_promo_rule_label: "₱500 off",
+    });
   });
 });

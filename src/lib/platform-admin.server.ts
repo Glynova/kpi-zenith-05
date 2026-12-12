@@ -1,6 +1,17 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { readServerEnv } from "@/lib/env";
+import { round2 } from "@/lib/affiliate";
+import {
+  formatAdminPromoRule,
+  resolveAdminDateBounds,
+  type AdminDateRangeInput,
+  type AdminPaidPaymentRow,
+  type AdminRevenueSummary,
+  type AdminSubscriptionRow,
+} from "@/lib/admin-revenue";
+import { DEFAULT_USD_TO_PHP_FALLBACK, termLabelForPlan } from "@/lib/billing";
 import { DEFAULT_SETTINGS, defaultsForType } from "@/lib/business-config";
+import { getUsdToPhpRateInfo } from "@/lib/fx.server";
 import { extractErrorMessage } from "@/lib/setup-helpers";
 import { ensureTrialSubscription, performServerShopSetup } from "@/lib/setup.server";
 import type { CountryCode, TaxStatus } from "@/lib/tax/types";
@@ -182,25 +193,583 @@ async function safeAuditLog(
   }
 }
 
-export async function resolveAdminOverview(admin: AdminClient) {
+async function safeAdminSelect<T = any>(
+  promise: Promise<{ data: T[] | null; error: any }>,
+): Promise<T[]> {
+  try {
+    const res = await promise;
+    if (res.error) {
+      if (isMissingRelationOrColumnError(res.error)) return [];
+      throw new Error(res.error.message ?? "Database query failed.");
+    }
+    return (res.data ?? []) as T[];
+  } catch (err) {
+    if (isMissingRelationOrColumnError(err)) return [];
+    throw err;
+  }
+}
+
+function normalizeCurrency(raw: unknown): "USD" | "PHP" {
+  return String(raw ?? "PHP")
+    .trim()
+    .toUpperCase() === "USD"
+    ? "USD"
+    : "PHP";
+}
+
+function parsePromoCodeFromDescription(desc: string | null | undefined): string | null {
+  if (!desc) return null;
+  const match = /\(Promo\s+([A-Za-z0-9_-]{2,40})\)/i.exec(desc);
+  return match?.[1] ? match[1].toUpperCase() : null;
+}
+
+export type AdminRevenueDeps = {
+  now?: Date;
+  getFxRate?: () => Promise<{ rate: number }>;
+};
+
+export async function resolveAdminPaidRevenueLedger(
+  admin: AdminClient,
+  dateInput: AdminDateRangeInput = {},
+  deps: AdminRevenueDeps = {},
+) {
+  const bounds = resolveAdminDateBounds(dateInput, { now: deps.now });
+
   const [
-    { data: businesses },
-    { data: settingsRows },
+    businesses,
+    settingsRows,
+    members,
+    profiles,
+    subs,
+    plans,
+    checkouts,
+    invoices,
+    payments,
+    redemptions,
+    promoCodes,
+    fxInfo,
+  ] = await Promise.all([
+    safeAdminSelect(admin.from("businesses").select("id, name, status, created_by").limit(2000)),
+    safeAdminSelect(admin.from("business_settings").select("business_id, extra").limit(2000)),
+    safeAdminSelect(admin.from("user_businesses").select("business_id, user_id, role, status")),
+    safeAdminSelect(admin.from("profiles").select("id, full_name, email")),
+    safeAdminSelect(
+      admin.from("subscriptions").select("*").order("created_at", { ascending: false }),
+    ),
+    safeAdminSelect(admin.from("subscription_plans").select("*").order("sort_order")),
+    safeAdminSelect(
+      admin
+        .from("billing_checkouts")
+        .select("*")
+        .eq("status", "succeeded")
+        .order("completed_at", { ascending: false })
+        .limit(2000),
+    ),
+    safeAdminSelect(
+      admin
+        .from("billing_invoices")
+        .select("*")
+        .eq("status", "paid")
+        .order("paid_at", { ascending: false })
+        .limit(2000),
+    ),
+    safeAdminSelect(
+      admin
+        .from("subscription_payments")
+        .select("*")
+        .eq("status", "paid")
+        .order("paid_at", { ascending: false })
+        .limit(2000),
+    ),
+    safeAdminSelect(
+      admin
+        .from("promo_code_redemptions")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(2000),
+    ),
+    safeAdminSelect(
+      admin
+        .from("promo_codes")
+        .select("id, code, discount_type, discount_value, duration, description"),
+    ),
+    (deps.getFxRate ?? getUsdToPhpRateInfo)().catch(() => ({
+      rate: DEFAULT_USD_TO_PHP_FALLBACK,
+    })),
+  ]);
+
+  const fxRate =
+    Number.isFinite(Number(fxInfo?.rate)) && Number(fxInfo?.rate) > 0
+      ? Number(fxInfo.rate)
+      : DEFAULT_USD_TO_PHP_FALLBACK;
+
+  const extraByBiz = new Map<string, any>(
+    settingsRows.map((row: any) => [String(row.business_id), row.extra ?? {}]),
+  );
+  const profileMap = new Map<string, any>(profiles.map((p: any) => [String(p.id), p]));
+  const bizInfoMap = new Map<
+    string,
+    {
+      name: string;
+      lifecycle: BusinessLifecycleStatus;
+      ownerName: string | null;
+      ownerEmail: string | null;
+    }
+  >();
+  const activeBusinessIds = new Set<string>();
+
+  for (const b of businesses) {
+    const id = String(b.id);
+    const extra = extraByBiz.get(id);
+    const lifecycle = resolveBusinessLifecycleStatus(b, extra);
+    if (lifecycle === "active") activeBusinessIds.add(id);
+
+    const bizMembers = members.filter((m: any) => String(m.business_id) === id);
+    const ownerMember =
+      bizMembers.find((m: any) => m.role === "owner" && m.status === "active") ??
+      bizMembers.find((m: any) => m.role === "owner") ??
+      null;
+    const ownerUserId = (ownerMember?.user_id ?? b.created_by ?? null) as string | null;
+    const ownerProf = ownerUserId ? profileMap.get(String(ownerUserId)) : null;
+
+    bizInfoMap.set(id, {
+      name: String(b.name ?? "—"),
+      lifecycle,
+      ownerName: (ownerProf?.full_name as string | null) ?? null,
+      ownerEmail: (ownerProf?.email as string | null) ?? null,
+    });
+  }
+
+  const planMap = new Map<string, any>(plans.map((p: any) => [String(p.id), p]));
+  const subById = new Map<string, any>(subs.map((s: any) => [String(s.id), s]));
+  const subByBiz = new Map<string, any>(subs.map((s: any) => [String(s.business_id), s]));
+
+  const promoById = new Map<string, any>(promoCodes.map((p: any) => [String(p.id), p]));
+  const promoByCode = new Map<string, any>(
+    promoCodes
+      .filter((p: any) => typeof p.code === "string" && p.code.trim())
+      .map((p: any) => [String(p.code).trim().toUpperCase(), p]),
+  );
+  const redemptionByCheckoutId = new Map<string, any>();
+  for (const r of redemptions) {
+    if (r.checkout_id && !redemptionByCheckoutId.has(String(r.checkout_id))) {
+      redemptionByCheckoutId.set(String(r.checkout_id), r);
+    }
+  }
+
+  const byAlias = new Map<string, AdminPaidPaymentRow>();
+  const canonicalRows: AdminPaidPaymentRow[] = [];
+
+  const registerAliases = (row: AdminPaidPaymentRow, aliases: Array<string | null | undefined>) => {
+    for (const raw of aliases) {
+      const a = raw?.trim();
+      if (a && !byAlias.has(a)) {
+        byAlias.set(a, row);
+      }
+    }
+  };
+
+  const findExisting = (aliases: Array<string | null | undefined>): AdminPaidPaymentRow | null => {
+    for (const raw of aliases) {
+      const a = raw?.trim();
+      if (a && byAlias.has(a)) return byAlias.get(a)!;
+    }
+    return null;
+  };
+
+  const resolvePromoDetails = (opts: {
+    currency: "USD" | "PHP";
+    exactPaid: number;
+    promoCode?: string | null;
+    promoSnap?: Record<string, any> | null;
+    redemption?: any | null;
+  }) => {
+    const snap = opts.promoSnap && typeof opts.promoSnap === "object" ? opts.promoSnap : null;
+    const red = opts.redemption ?? null;
+    const codeRaw =
+      opts.promoCode ??
+      (typeof snap?.code === "string" ? snap.code : null) ??
+      (typeof red?.code === "string" ? red.code : null);
+    const promoCode = codeRaw ? String(codeRaw).trim().toUpperCase() : null;
+    if (!promoCode) {
+      return {
+        promoCode: null,
+        promoDiscountType: null as "percentage" | "fixed" | null,
+        promoDiscountValue: null as number | null,
+        promoDiscountAmount: 0,
+        originalAmount: opts.exactPaid,
+        promoRuleLabel: null as string | null,
+      };
+    }
+
+    const promoMeta =
+      (snap?.promoId ? promoById.get(String(snap.promoId)) : null) ??
+      (red?.promo_code_id ? promoById.get(String(red.promo_code_id)) : null) ??
+      promoByCode.get(promoCode) ??
+      null;
+
+    const discountType: "percentage" | "fixed" | null =
+      snap?.discountType === "percentage" || snap?.discountType === "fixed"
+        ? snap.discountType
+        : promoMeta?.discount_type === "percentage" || promoMeta?.discount_type === "fixed"
+          ? promoMeta.discount_type
+          : null;
+
+    const discountValueRaw = snap?.discountValue ?? promoMeta?.discount_value ?? null;
+    const promoDiscountValue =
+      discountValueRaw != null && Number.isFinite(Number(discountValueRaw))
+        ? Number(discountValueRaw)
+        : null;
+
+    let originalAmount = opts.exactPaid;
+    let promoDiscountAmount = 0;
+
+    if (
+      snap &&
+      snap.originalAmount != null &&
+      Number.isFinite(Number(snap.originalAmount)) &&
+      Number(snap.originalAmount) >= opts.exactPaid
+    ) {
+      originalAmount = round2(Number(snap.originalAmount));
+      promoDiscountAmount =
+        snap.discountAmount != null && Number.isFinite(Number(snap.discountAmount))
+          ? round2(Math.max(0, Number(snap.discountAmount)))
+          : round2(Math.max(0, originalAmount - opts.exactPaid));
+    } else if (
+      red &&
+      red.original_amount != null &&
+      Number.isFinite(Number(red.original_amount)) &&
+      Number(red.original_amount) >= opts.exactPaid
+    ) {
+      originalAmount = round2(Number(red.original_amount));
+      promoDiscountAmount =
+        red.discount_amount != null && Number.isFinite(Number(red.discount_amount))
+          ? round2(Math.max(0, Number(red.discount_amount)))
+          : round2(Math.max(0, originalAmount - opts.exactPaid));
+    } else if (discountType === "percentage" && promoDiscountValue && promoDiscountValue < 100) {
+      originalAmount = round2(opts.exactPaid / (1 - promoDiscountValue / 100));
+      promoDiscountAmount = round2(Math.max(0, originalAmount - opts.exactPaid));
+    } else if (discountType === "fixed" && promoDiscountValue && opts.currency === "PHP") {
+      promoDiscountAmount = round2(promoDiscountValue);
+      originalAmount = round2(opts.exactPaid + promoDiscountAmount);
+    }
+
+    return {
+      promoCode,
+      promoDiscountType: discountType,
+      promoDiscountValue,
+      promoDiscountAmount,
+      originalAmount,
+      promoRuleLabel: formatAdminPromoRule(discountType, promoDiscountValue),
+    };
+  };
+
+  // 1. Completed checkouts (PayPal USD, QR Ph PHP, PayMongo hosted checkout sessions)
+  for (const c of checkouts) {
+    const bizId = String(c.business_id);
+    const biz = bizInfoMap.get(bizId);
+    const sub = subByBiz.get(bizId);
+    const plan = planMap.get(String(c.plan_id ?? sub?.plan_id ?? "")) ?? null;
+    const snap = (c.promo_snapshot ?? null) as Record<string, any> | null;
+    const intentRef = c.paymongo_payment_intent_id ? String(c.paymongo_payment_intent_id) : null;
+    const currency = normalizeCurrency(c.currency);
+
+    const gateway: AdminPaidPaymentRow["gateway"] =
+      snap?.gateway === "paypal" || intentRef?.startsWith("paypal:") || currency === "USD"
+        ? "PayPal"
+        : c.payment_method_type === "qrph"
+          ? "QR Ph"
+          : "PayMongo";
+
+    const exactPaidAmount = round2(
+      c.amount_centavos != null &&
+        Number.isFinite(Number(c.amount_centavos)) &&
+        Number(c.amount_centavos) > 0
+        ? Number(c.amount_centavos) / 100
+        : Number(c.amount ?? 0),
+    );
+    if (exactPaidAmount <= 0) continue;
+
+    const redemption = redemptionByCheckoutId.get(String(c.id)) ?? null;
+    const promo = resolvePromoDetails({
+      currency,
+      exactPaid: exactPaidAmount,
+      promoCode: c.promo_code,
+      promoSnap: snap,
+      redemption,
+    });
+
+    const paidAt = String(
+      c.completed_at ?? c.updated_at ?? c.created_at ?? new Date().toISOString(),
+    );
+    const dedupeKey = intentRef || `checkout:${c.id}`;
+
+    const row: AdminPaidPaymentRow = {
+      id: `checkout:${c.id}`,
+      dedupeKey,
+      businessId: bizId,
+      businessName: biz?.name ?? "—",
+      businessLifecycle: biz?.lifecycle ?? "active",
+      ownerName: biz?.ownerName ?? null,
+      ownerEmail: biz?.ownerEmail ?? null,
+      planSlug: (plan?.slug as string | null) ?? null,
+      planName: (plan?.name as string | null) ?? termLabelForPlan(plan),
+      gateway,
+      paidAt,
+      currency,
+      exactPaidAmount,
+      originalAmount: promo.originalAmount,
+      promoCode: promo.promoCode,
+      promoDiscountType: promo.promoDiscountType,
+      promoDiscountValue: promo.promoDiscountValue,
+      promoDiscountAmount: promo.promoDiscountAmount,
+      promoRuleLabel: promo.promoRuleLabel,
+      reference: intentRef ?? String(c.id),
+      testMode: Boolean(c.test_mode),
+    };
+
+    canonicalRows.push(row);
+    const aliases = [
+      `checkout:${c.id}`,
+      intentRef ? `intent:${intentRef}` : null,
+      intentRef ? `ext:${intentRef}` : null,
+      c.paymongo_invoice_id ? `ext:${c.paymongo_invoice_id}` : null,
+      c.paymongo_payment_id ? `pay:${c.paymongo_payment_id}` : null,
+    ];
+    if (c.payment_method_type === "qrph" && intentRef && !intentRef.startsWith("qrph:")) {
+      aliases.push(`ext:qrph:${intentRef}`);
+    }
+    registerAliases(row, aliases);
+  }
+
+  // 2. Settled billing invoices (captures renewals and any invoice without a checkout row)
+  for (const inv of invoices) {
+    const extId = inv.external_invoice_id ? String(inv.external_invoice_id) : null;
+    const strippedExt = extId ? extId.replace(/^(paypal|qrph):/, "") : null;
+    const piRef = inv.payment_intent_id ? String(inv.payment_intent_id) : null;
+    const aliases = [
+      `invId:${inv.id}`,
+      extId ? `ext:${extId}` : null,
+      strippedExt ? `intent:${strippedExt}` : null,
+      piRef ? `intent:${piRef}` : null,
+      piRef ? `ext:qrph:${piRef}` : null,
+    ];
+
+    const existing = findExisting(aliases);
+    const paidAt = String(inv.paid_at ?? inv.created_at ?? new Date().toISOString());
+    if (existing) {
+      if (inv.paid_at) existing.paidAt = String(inv.paid_at);
+      if (inv.invoice_number) existing.reference = String(inv.invoice_number);
+      registerAliases(existing, aliases);
+      continue;
+    }
+
+    const exactPaidAmount = round2(Number(inv.amount ?? 0));
+    if (exactPaidAmount <= 0) continue;
+
+    const bizId = String(inv.business_id);
+    const biz = bizInfoMap.get(bizId);
+    const sub =
+      (inv.subscription_id ? subById.get(String(inv.subscription_id)) : null) ??
+      subByBiz.get(bizId);
+    const plan = sub?.plan_id ? planMap.get(String(sub.plan_id)) : null;
+    const currency = normalizeCurrency(inv.currency);
+
+    const gateway: AdminPaidPaymentRow["gateway"] =
+      extId?.startsWith("paypal:") || currency === "USD"
+        ? "PayPal"
+        : extId?.startsWith("qrph:")
+          ? "QR Ph"
+          : "PayMongo";
+
+    const descPromoCode = parsePromoCodeFromDescription(inv.description);
+    const matchedRedemption = descPromoCode
+      ? (redemptions.find(
+          (r: any) =>
+            String(r.business_id) === bizId && String(r.code ?? "").toUpperCase() === descPromoCode,
+        ) ?? null)
+      : null;
+
+    const promo = resolvePromoDetails({
+      currency,
+      exactPaid: exactPaidAmount,
+      promoCode: descPromoCode,
+      redemption: matchedRedemption,
+    });
+
+    const row: AdminPaidPaymentRow = {
+      id: `invoice:${inv.id}`,
+      dedupeKey: extId ?? `invoice:${inv.id}`,
+      businessId: bizId,
+      businessName: biz?.name ?? "—",
+      businessLifecycle: biz?.lifecycle ?? "active",
+      ownerName: biz?.ownerName ?? null,
+      ownerEmail: biz?.ownerEmail ?? null,
+      planSlug: (plan?.slug as string | null) ?? null,
+      planName: (plan?.name as string | null) ?? (inv.description || "All-Access Subscription"),
+      gateway,
+      paidAt,
+      currency,
+      exactPaidAmount,
+      originalAmount: promo.originalAmount,
+      promoCode: promo.promoCode,
+      promoDiscountType: promo.promoDiscountType,
+      promoDiscountValue: promo.promoDiscountValue,
+      promoDiscountAmount: promo.promoDiscountAmount,
+      promoRuleLabel: promo.promoRuleLabel,
+      reference: (inv.invoice_number as string | null) ?? extId ?? String(inv.id),
+      testMode: Boolean(sub?.test_mode),
+    };
+
+    canonicalRows.push(row);
+    registerAliases(row, aliases);
+  }
+
+  // 3. Direct PayMongo subscription payments (any charge not already attached to an invoice/checkout)
+  for (const pay of payments) {
+    const aliases = [
+      pay.invoice_id ? `invId:${pay.invoice_id}` : null,
+      pay.payment_intent_id ? `intent:${pay.payment_intent_id}` : null,
+      pay.paymongo_payment_id ? `pay:${pay.paymongo_payment_id}` : null,
+    ];
+    const existing = findExisting(aliases);
+    if (existing) {
+      registerAliases(existing, aliases);
+      continue;
+    }
+
+    const exactPaidAmount = round2(Number(pay.amount ?? 0));
+    if (exactPaidAmount <= 0) continue;
+
+    const bizId = String(pay.business_id);
+    const biz = bizInfoMap.get(bizId);
+    const sub =
+      (pay.subscription_id ? subById.get(String(pay.subscription_id)) : null) ??
+      subByBiz.get(bizId);
+    const plan = sub?.plan_id ? planMap.get(String(sub.plan_id)) : null;
+    const currency = normalizeCurrency(pay.currency);
+
+    const row: AdminPaidPaymentRow = {
+      id: `payment:${pay.id}`,
+      dedupeKey: String(pay.paymongo_payment_id ?? pay.id),
+      businessId: bizId,
+      businessName: biz?.name ?? "—",
+      businessLifecycle: biz?.lifecycle ?? "active",
+      ownerName: biz?.ownerName ?? null,
+      ownerEmail: biz?.ownerEmail ?? null,
+      planSlug: (plan?.slug as string | null) ?? null,
+      planName: (plan?.name as string | null) ?? "All-Access Subscription",
+      gateway: currency === "USD" ? "PayPal" : "PayMongo",
+      paidAt: String(pay.paid_at ?? pay.created_at ?? new Date().toISOString()),
+      currency,
+      exactPaidAmount,
+      originalAmount: exactPaidAmount,
+      promoCode: null,
+      promoDiscountType: null,
+      promoDiscountValue: null,
+      promoDiscountAmount: 0,
+      promoRuleLabel: null,
+      reference: (pay.paymongo_payment_id as string | null) ?? String(pay.id),
+      testMode: Boolean(sub?.test_mode),
+    };
+
+    canonicalRows.push(row);
+    registerAliases(row, aliases);
+  }
+
+  canonicalRows.sort((a, b) => new Date(b.paidAt).getTime() - new Date(a.paidAt).getTime());
+
+  // Revenue totals and subscriber metrics focus on active (non-deactivated) shops.
+  const activeShopPayments = canonicalRows.filter((p) => p.businessLifecycle === "active");
+  const fromMs = new Date(bounds.fromIso).getTime();
+  const toMs = new Date(bounds.toIso).getTime();
+
+  const paymentsInRange = activeShopPayments.filter((p) => {
+    const ms = new Date(p.paidAt).getTime();
+    return Number.isFinite(ms) && ms >= fromMs && ms <= toMs;
+  });
+
+  const usdTotal = round2(
+    paymentsInRange
+      .filter((p) => p.currency === "USD")
+      .reduce((sum, p) => sum + p.exactPaidAmount, 0),
+  );
+  const phpTotal = round2(
+    paymentsInRange
+      .filter((p) => p.currency === "PHP")
+      .reduce((sum, p) => sum + p.exactPaidAmount, 0),
+  );
+  const combinedPhpEquivalent = round2(phpTotal + usdTotal * fxRate);
+  const payingShopsInRange = new Set(paymentsInRange.map((p) => p.businessId));
+  const promoPaymentsInRange = paymentsInRange.filter((p) => Boolean(p.promoCode));
+  const totalDiscountUsd = round2(
+    paymentsInRange
+      .filter((p) => p.currency === "USD")
+      .reduce((sum, p) => sum + p.promoDiscountAmount, 0),
+  );
+  const totalDiscountPhp = round2(
+    paymentsInRange
+      .filter((p) => p.currency === "PHP")
+      .reduce((sum, p) => sum + p.promoDiscountAmount, 0),
+  );
+
+  const revenueSummary: AdminRevenueSummary = {
+    preset: bounds.preset,
+    startDate: bounds.startDate,
+    endDate: bounds.endDate,
+    label: bounds.label,
+    fxRate: round2(fxRate),
+    usdTotal,
+    phpTotal,
+    combinedPhpEquivalent,
+    paidPaymentsCount: paymentsInRange.length,
+    payingShopsCount: payingShopsInRange.size,
+    promoRedemptionCount: promoPaymentsInRange.length,
+    totalDiscountUsd,
+    totalDiscountPhp,
+  };
+
+  // Group all-time active-shop payments per business to determine who really subscribed.
+  const paymentsByBusiness = new Map<string, AdminPaidPaymentRow[]>();
+  for (const p of activeShopPayments) {
+    const list = paymentsByBusiness.get(p.businessId) ?? [];
+    list.push(p);
+    paymentsByBusiness.set(p.businessId, list);
+  }
+
+  return {
+    businesses,
+    activeBusinessIds,
+    bizInfoMap,
+    subs,
+    plans,
+    planMap,
+    activeShopPayments,
+    paymentsInRange,
+    paymentsByBusiness,
+    revenueSummary,
+  };
+}
+
+export async function resolveAdminOverview(
+  admin: AdminClient,
+  dateInput: AdminDateRangeInput = {},
+  deps: AdminRevenueDeps = {},
+) {
+  const [
+    ledger,
     { count: users },
-    { data: subs },
-    { data: plans },
-    { data: commissions },
-    { data: referrals },
+    commissions,
+    referrals,
     { count: partners },
     { count: pendingApplications },
   ] = await Promise.all([
-    admin.from("businesses").select("id, status").limit(2000),
-    admin.from("business_settings").select("business_id, extra").limit(2000),
+    resolveAdminPaidRevenueLedger(admin, dateInput, deps),
     admin.from("profiles").select("id", { count: "exact", head: true }),
-    admin.from("subscriptions").select("id, business_id, plan_id, status"),
-    admin.from("subscription_plans").select("id, slug, name, price"),
-    admin.from("affiliate_commissions").select("commission_amount, status, business_id"),
-    admin.from("affiliate_referrals").select("business_id"),
+    safeAdminSelect(
+      admin.from("affiliate_commissions").select("commission_amount, status, business_id"),
+    ),
+    safeAdminSelect(admin.from("affiliate_referrals").select("business_id")),
     admin.from("affiliate_partners").select("id", { count: "exact", head: true }),
     admin
       .from("affiliate_applications")
@@ -208,49 +777,112 @@ export async function resolveAdminOverview(admin: AdminClient) {
       .eq("status", "pending"),
   ]);
 
-  const extraByBiz = new Map<string, any>(
-    (settingsRows ?? []).map((row: any) => [String(row.business_id), row.extra ?? {}]),
-  );
-  const activeBusinessIds = new Set<string>();
-  for (const b of businesses ?? []) {
-    const extra = extraByBiz.get(String(b.id));
-    if (resolveBusinessLifecycleStatus(b, extra) === "active") {
-      activeBusinessIds.add(String(b.id));
-    }
-  }
+  const paidSubscriberSubs = ledger.subs.filter((s: any) => {
+    const bizId = String(s.business_id);
+    if (!ledger.activeBusinessIds.has(bizId)) return false;
+    if (s.status !== "active") return false;
+    return (ledger.paymentsByBusiness.get(bizId)?.length ?? 0) > 0;
+  });
 
-  const planMap = new Map<string, any>((plans ?? []).map((p: any) => [p.id, p]));
-  const priceOf = (s: any) => Number(planMap.get(s.plan_id)?.price ?? 0);
-  const activeSubs = (subs ?? []).filter(
-    (s: any) => s.status === "active" && activeBusinessIds.has(String(s.business_id)),
-  );
-  const mrr = activeSubs.reduce((sum: number, s: any) => sum + priceOf(s), 0);
-  const referredIds = new Set((referrals ?? []).map((r: any) => r.business_id));
-  const affiliateMrr = activeSubs
+  const priceOf = (s: any) => Number(ledger.planMap.get(String(s.plan_id))?.price ?? 0);
+  const mrr = paidSubscriberSubs.reduce((sum: number, s: any) => sum + priceOf(s), 0);
+  const referredIds = new Set(referrals.map((r: any) => r.business_id));
+  const affiliateMrr = paidSubscriberSubs
     .filter((s: any) => referredIds.has(s.business_id))
     .reduce((sum: number, s: any) => sum + priceOf(s), 0);
-  const pendingCommissions = (commissions ?? [])
+  const pendingCommissions = commissions
     .filter((c: any) => c.status === "pending" || c.status === "approved")
     .reduce((s: number, c: any) => s + Number(c.commission_amount ?? 0), 0);
 
   return {
-    businesses: activeBusinessIds.size,
-    totalBusinesses: (businesses ?? []).length,
+    businesses: ledger.activeBusinessIds.size,
+    totalBusinesses: ledger.businesses.length,
     users: users ?? 0,
-    activeSubscriptions: activeSubs.length,
-    trials: (subs ?? []).filter(
-      (s: any) => s.status === "trialing" && activeBusinessIds.has(String(s.business_id)),
+    activeSubscriptions: paidSubscriberSubs.length,
+    paidSubscribersCount: paidSubscriberSubs.length,
+    trials: ledger.subs.filter(
+      (s: any) => s.status === "trialing" && ledger.activeBusinessIds.has(String(s.business_id)),
     ).length,
-    pastDue: (subs ?? []).filter(
+    pastDue: ledger.subs.filter(
       (s: any) =>
-        ["past_due", "unpaid"].includes(s.status) && activeBusinessIds.has(String(s.business_id)),
+        ["past_due", "unpaid"].includes(s.status) &&
+        ledger.activeBusinessIds.has(String(s.business_id)),
     ).length,
-    mrr: Math.round(mrr * 100) / 100,
-    affiliateMrr: Math.round(affiliateMrr * 100) / 100,
-    pendingCommissions: Math.round(pendingCommissions * 100) / 100,
+    mrr: round2(mrr),
+    affiliateMrr: round2(affiliateMrr),
+    pendingCommissions: round2(pendingCommissions),
     referredBusinesses: referredIds.size,
     partners: partners ?? 0,
     pendingApplications: pendingApplications ?? 0,
+    revenueSummary: ledger.revenueSummary,
+    paidPayments: ledger.paymentsInRange,
+    allTimePaidPaymentsCount: ledger.activeShopPayments.length,
+  };
+}
+
+export async function resolveAdminSubscriptions(
+  admin: AdminClient,
+  dateInput: AdminDateRangeInput = {},
+  deps: AdminRevenueDeps = {},
+) {
+  const ledger = await resolveAdminPaidRevenueLedger(admin, dateInput, deps);
+
+  const subscriptions: AdminSubscriptionRow[] = ledger.subs.map((s: any) => {
+    const bizId = String(s.business_id);
+    const biz = ledger.bizInfoMap.get(bizId);
+    const plan = ledger.planMap.get(String(s.plan_id)) ?? null;
+    const bizPayments = ledger.paymentsByBusiness.get(bizId) ?? [];
+    const latestPayment = bizPayments[0] ?? null;
+    const lifecycle = biz?.lifecycle ?? "active";
+    const isPaidSubscriber =
+      lifecycle === "active" && s.status === "active" && bizPayments.length > 0;
+
+    return {
+      id: String(s.id),
+      business_id: bizId,
+      business_name: biz?.name ?? "—",
+      business_lifecycle: lifecycle,
+      owner_name: biz?.ownerName ?? null,
+      owner_email: biz?.ownerEmail ?? null,
+      plan_id: String(s.plan_id ?? ""),
+      plan_slug: (plan?.slug as string | null) ?? null,
+      plan_name: (plan?.name as string | null) ?? "—",
+      plan_price: Number(plan?.price ?? 0),
+      plan_currency: String(plan?.currency ?? "USD"),
+      status: String(s.status ?? "inactive"),
+      is_paid_subscriber: isPaidSubscriber,
+      payment_count: bizPayments.length,
+      lifetime_usd_paid: round2(
+        bizPayments
+          .filter((p) => p.currency === "USD")
+          .reduce((sum, p) => sum + p.exactPaidAmount, 0),
+      ),
+      lifetime_php_paid: round2(
+        bizPayments
+          .filter((p) => p.currency === "PHP")
+          .reduce((sum, p) => sum + p.exactPaidAmount, 0),
+      ),
+      last_payment_at: latestPayment?.paidAt ?? null,
+      last_paid_amount: latestPayment?.exactPaidAmount ?? null,
+      last_paid_currency: latestPayment?.currency ?? null,
+      last_original_amount: latestPayment?.originalAmount ?? null,
+      last_gateway: latestPayment?.gateway ?? null,
+      last_promo_code: latestPayment?.promoCode ?? null,
+      last_promo_discount_amount: latestPayment?.promoDiscountAmount ?? null,
+      last_promo_rule_label: latestPayment?.promoRuleLabel ?? null,
+      trial_ends_at: (s.trial_ends_at as string | null) ?? null,
+      current_period_start: (s.current_period_start as string | null) ?? null,
+      current_period_end: (s.current_period_end as string | null) ?? null,
+      created_at: (s.created_at as string | null) ?? null,
+    };
+  });
+
+  return {
+    subscriptions,
+    plans: ledger.plans,
+    revenueSummary: ledger.revenueSummary,
+    paidPayments: ledger.paymentsInRange,
+    allTimePaidPaymentsCount: ledger.activeShopPayments.length,
   };
 }
 

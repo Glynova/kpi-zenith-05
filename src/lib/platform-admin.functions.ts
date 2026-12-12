@@ -26,12 +26,28 @@ async function requirePlatformAdmin(context: any) {
   return supabaseAdmin as any;
 }
 
+const adminDateRangeInput = z
+  .object({
+    preset: z.enum(["today", "last7", "last30", "month", "all", "custom"]).optional(),
+    startDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    endDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+  })
+  .optional()
+  .default({});
+
 export const adminOverview = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .inputValidator((d: unknown) => adminDateRangeInput.parse(d))
+  .handler(async ({ data, context }) => {
     const admin = await requirePlatformAdmin(context);
     const { resolveAdminOverview } = await import("@/lib/platform-admin.server");
-    return resolveAdminOverview(admin);
+    return resolveAdminOverview(admin, data);
   });
 
 export const adminBusinesses = createServerFn({ method: "GET" })
@@ -52,60 +68,18 @@ export const adminUsers = createServerFn({ method: "GET" })
 
 export const adminSubscriptions = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .inputValidator((d: unknown) => adminDateRangeInput.parse(d))
+  .handler(async ({ data, context }) => {
     const admin = await requirePlatformAdmin(context);
-    const [
-      { data: subs },
-      { data: plans },
-      { data: businesses },
-      { data: payments },
-      { data: invoices },
-    ] = await Promise.all([
-      admin.from("subscriptions").select("*").order("created_at", { ascending: false }),
-      admin.from("subscription_plans").select("*").order("sort_order"),
-      admin.from("businesses").select("id, name"),
-      admin
-        .from("subscription_payments")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(200),
-      admin
-        .from("billing_invoices")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(200),
-    ]);
+    const { resolveAdminSubscriptions } = await import("@/lib/platform-admin.server");
     const { isAllAccessSlug } = await import("@/lib/billing");
-    let resolvedPlans = (plans ?? []) as any[];
-    if (!resolvedPlans.some((p: any) => p.status === "active" && isAllAccessSlug(p.slug))) {
+    const result = await resolveAdminSubscriptions(admin, data);
+    if (!result.plans.some((p: any) => p.status === "active" && isAllAccessSlug(p.slug))) {
       const { ensureAllAccessPlansSeeded } = await import("@/lib/billing.server");
       await ensureAllAccessPlansSeeded(admin);
-      const { data: reloadedPlans } = await admin
-        .from("subscription_plans")
-        .select("*")
-        .order("sort_order");
-      if (reloadedPlans) resolvedPlans = reloadedPlans;
+      return resolveAdminSubscriptions(admin, data);
     }
-    const bizMap = new Map<string, string>((businesses ?? []).map((b: any) => [b.id, b.name]));
-    const planMap = new Map<string, any>(resolvedPlans.map((p: any) => [p.id, p]));
-    return {
-      subscriptions: (subs ?? []).map((s: any) => ({
-        ...s,
-        business_name: bizMap.get(s.business_id) ?? "—",
-        plan_name: planMap.get(s.plan_id)?.name ?? "—",
-        plan_price: Number(planMap.get(s.plan_id)?.price ?? 0),
-        plan_currency: planMap.get(s.plan_id)?.currency ?? "USD",
-      })),
-      plans: resolvedPlans,
-      payments: (payments ?? []).map((p: any) => ({
-        ...p,
-        business_name: bizMap.get(p.business_id) ?? "—",
-      })),
-      invoices: (invoices ?? []).map((i: any) => ({
-        ...i,
-        business_name: bizMap.get(i.business_id) ?? "—",
-      })),
-    };
+    return result;
   });
 
 export const adminEvents = createServerFn({ method: "GET" })
