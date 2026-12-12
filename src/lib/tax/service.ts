@@ -504,6 +504,19 @@ export async function loadBusinessTaxWorkspace(
         },
         invoiceTemplateConfig: {
           ...baseProfile.invoiceTemplateConfig,
+          ...(isPh && compRow?.pos_accreditation_no
+            ? { posAccreditationNo: String(compRow.pos_accreditation_no) }
+            : {}),
+          ...(isPh && compRow?.pos_ptu_no ? { posPtuNo: String(compRow.pos_ptu_no) } : {}),
+          ...(isPh && compRow?.machine_id_no ? { machineIdNo: String(compRow.machine_id_no) } : {}),
+          ...(isPh && compRow?.acknowledgement_certificate_no
+            ? { acknowledgementCertificateNo: String(compRow.acknowledgement_certificate_no) }
+            : {}),
+          ...(isPh && compRow?.acknowledgement_certificate_date
+            ? {
+                acknowledgementCertificateDate: String(compRow.acknowledgement_certificate_date),
+              }
+            : {}),
           ...(pRow.invoice_template_config ?? {}),
         },
         eisConfig: isPh

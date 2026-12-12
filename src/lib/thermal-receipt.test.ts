@@ -96,12 +96,14 @@ import {
   SEEDED_WITHHOLDING_CATEGORIES,
 } from "./tax/packs";
 import {
+  buildPhPosComplianceFooterLines,
   buildReceiptPresentationSnapshot,
   buildSampleSaleReceiptPayload,
   buildThermalReceiptPayloadFromSaleAndSnapshots,
   clampReceiptFooter,
   DEFAULT_RECEIPT_FOOTER_SUGGESTION,
   getMissingRequiredLegalFieldsForPack,
+  getPhPosComplianceAlert,
   migrateLegacyShopFieldsToTaxProfile,
   RECEIPT_FOOTER_MAX_LENGTH,
   resolveReceiptAddressLines,
@@ -577,5 +579,318 @@ describe("country-pack receipt templates, migration, and frozen snapshots", () =
     expect(emailHtml).toContain("VAT12");
     expect(emailHtml).toContain("VATable sales (VAT12)");
     expect(emailHtml).toContain("12% VAT (VAT12)");
+  });
+
+  it("prints legal wording, buyer IDs, and honors Shop showVat: false breakdown toggle", async () => {
+    const profile = createDefaultBusinessTaxProfile("b-compliance", {
+      countryCode: "PH",
+      taxStatus: "vat_registered",
+      tin: "222-333-444",
+      tinBranchCode: "001",
+      legalEntityName: "Compliance Roasters Inc.",
+      registeredAddress: "77 Paseo de Roxas, Makati",
+      invoiceTemplateConfig: {
+        title: "SALES INVOICE",
+        showVatBreakdown: true,
+        legalWording: "THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.",
+      },
+    });
+    const calc = calculateTax(
+      {
+        businessId: "b-compliance",
+        documentType: "pos_sale",
+        documentDate: "2026-12-12",
+        scope: "sales",
+        profile,
+        countryPack: getCountryPack("PH"),
+        regimes: SEEDED_REGIMES,
+        rules: SEEDED_RULES,
+        withholdingCategories: SEEDED_WITHHOLDING_CATEGORIES,
+        businessTaxCodes: buildPackTaxCodesForProfile(profile, [], SEEDED_RULES, SEEDED_REGIMES),
+        overrides: [],
+        customerTaxId: "888-999-000",
+        statutoryDiscountType: "senior_citizen",
+        statutoryBuyerId: "SC-9001",
+      },
+      [
+        {
+          lineId: "l1",
+          productId: "p1",
+          description: "House Blend",
+          quantity: 1,
+          unitPrice: 112,
+        },
+      ],
+    );
+
+    const snapshot = buildReceiptPresentationSnapshot({
+      profile,
+      displayName: "Compliance Coffee",
+      useRegisteredAddress: true,
+      footerMessage: "See you soon!",
+      currencyCode: "PHP",
+      calculation: calc,
+      showVat: false,
+      buyerTaxId: "888-999-000",
+      statutoryBuyerId: "SC-9001",
+    });
+    expect(snapshot.legalWording).toBe("THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.");
+    expect(snapshot.buyerTaxId).toBe("888-999-000");
+    expect(snapshot.statutoryBuyerId).toBe("SC-9001");
+    expect(snapshot.showVat).toBe(false);
+
+    const hiddenBreakdownPayload = buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale: {
+        id: "sale-comp-1",
+        receiptNo: "SI-000042",
+        createdAt: "2026-12-12T10:00:00.000Z",
+        customerName: "Lola Maria",
+        cashierName: "Alex",
+        method: "Cash",
+        items: [{ name: "House Blend", qty: 1, price: 112, taxCode: "SCPWD_EX" }],
+        subtotal: 112,
+        discountLabel: "Senior Citizen",
+        discountAmount: 32,
+        total: 80,
+        receiptSnapshot: snapshot,
+      },
+      activeProfile: profile,
+      shopFallback: {
+        shopName: "Compliance Coffee",
+        useRegisteredAddress: true,
+        showVat: true,
+      },
+    });
+
+    const legacyHiddenPayload = buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale: {
+        id: "sale-comp-legacy",
+        receiptNo: "SI-000041",
+        createdAt: "2026-12-12T09:00:00.000Z",
+        customerName: "Walk-in",
+        cashierName: "Alex",
+        method: "Cash",
+        items: [{ name: "House Blend", qty: 1, price: 112 }],
+        subtotal: 112,
+        discountAmount: 0,
+        total: 112,
+      },
+      activeProfile: profile,
+      shopFallback: {
+        shopName: "Compliance Coffee",
+        useRegisteredAddress: true,
+        showVat: false,
+      },
+    });
+    expect(legacyHiddenPayload.showVat).toBe(false);
+    expect(legacyHiddenPayload.taxBreakdown).toEqual([]);
+
+    expect(hiddenBreakdownPayload.showVat).toBe(false);
+    expect(hiddenBreakdownPayload.buyerTaxId).toBe("888-999-000");
+    expect(hiddenBreakdownPayload.discountIdNumber).toBe("SC-9001");
+    expect(hiddenBreakdownPayload.legalWording).toBe(
+      "THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.",
+    );
+
+    const plain = buildReceiptPlainText(hiddenBreakdownPayload);
+    expect(plain).toContain("Buyer Tax ID: 888-999-000");
+    expect(plain).toContain("Buyer ID No.: SC-9001");
+    expect(plain).toContain("THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.");
+    expect(plain).toContain("[SCPWD_EX]");
+    expect(plain).not.toContain("VATable sales");
+    expect(plain).not.toContain("VAT-exempt sales");
+    expect(plain).not.toContain("12% VAT");
+
+    const html = await buildThermalReceiptHtml(hiddenBreakdownPayload);
+    expect(html).toContain("888-999-000");
+    expect(html).toContain("SC-9001");
+    expect(html).toContain("THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.");
+    expect(html).not.toContain("VAT-exempt sales");
+
+    const esc = new TextDecoder().decode(buildEscPosReceiptBytes(hiddenBreakdownPayload));
+    expect(esc).toContain("Buyer Tax ID: 888-999-000");
+    expect(esc).toContain("Buyer ID No.: SC-9001");
+    expect(esc.replace(/\s+/g, " ")).toContain(
+      "THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.",
+    );
+    expect(esc).not.toContain("VAT-exempt sales");
+
+    const emailHtml = buildReceiptEmailHtml(hiddenBreakdownPayload);
+    expect(emailHtml).toContain("888-999-000");
+    expect(emailHtml).toContain("SC-9001");
+    expect(emailHtml).toContain("THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.");
+    expect(emailHtml).not.toContain("VAT-exempt sales");
+  });
+
+  it("omits unconfigured PH BIR POS fields cleanly and flags missing or expired alerts in Tax settings", async () => {
+    const emptyPh = createDefaultBusinessTaxProfile("b-ph-empty", {
+      countryCode: "PH",
+      taxStatus: "vat_registered",
+      tin: "123-456-789",
+      tinBranchCode: "000",
+      legalEntityName: "Manila Goods Inc.",
+      registeredAddress: "100 Ayala Ave, Makati",
+    });
+    expect(buildPhPosComplianceFooterLines(emptyPh)).toEqual([]);
+
+    const emptyPreview = buildSampleSaleReceiptPayload({
+      profile: emptyPh,
+      displayName: "Manila Goods",
+      useRegisteredAddress: true,
+    });
+    expect(emptyPreview.presentation.complianceLines).toBeUndefined();
+    const emptyPlain = buildReceiptPlainText(emptyPreview.payload);
+    expect(emptyPlain).not.toContain("PTU No.:");
+    expect(emptyPlain).not.toContain("MIN:");
+    expect(emptyPlain).not.toContain("Accreditation No.:");
+    expect(emptyPlain).not.toContain("POS Supplier:");
+
+    const missingAlert = getPhPosComplianceAlert(emptyPh, "2026-12-12");
+    expect(missingAlert.hasAlert).toBe(true);
+    expect(missingAlert.missingFields).toContain("PTU Number");
+    expect(missingAlert.missingFields).toContain("Machine Identification Number (MIN)");
+    expect(missingAlert.missingFields).toContain("Accreditation Number");
+    expect(missingAlert.bannerMessage).toContain("Empty fields are omitted cleanly");
+
+    const partialPh = createDefaultBusinessTaxProfile("b-ph-partial", {
+      countryCode: "PH",
+      taxStatus: "vat_registered",
+      tin: "123-456-789",
+      tinBranchCode: "000",
+      legalEntityName: "Manila Goods Inc.",
+      registeredAddress: "100 Ayala Ave, Makati",
+      invoiceTemplateConfig: {
+        title: "SALES INVOICE",
+        showVatBreakdown: true,
+        posPtuNo: "FP012026-044-0001234",
+        machineIdNo: "2601234567890123",
+      },
+    });
+    expect(buildPhPosComplianceFooterLines(partialPh)).toEqual([
+      "PTU No.: FP012026-044-0001234",
+      "MIN: 2601234567890123",
+    ]);
+
+    const sgProfile = createDefaultBusinessTaxProfile("b-sg-none", {
+      countryCode: "SG",
+      taxStatus: "gst_registered",
+    });
+    expect(getPhPosComplianceAlert(sgProfile, "2026-12-12").hasAlert).toBe(false);
+    expect(buildPhPosComplianceFooterLines(sgProfile)).toEqual([]);
+  });
+
+  it("renders configured PH PTU, MIN, supplier details, Accreditation No., and validity dates into frozen snapshots, thermal print, and emails", async () => {
+    const fullPh = createDefaultBusinessTaxProfile("b-ph-full", {
+      countryCode: "PH",
+      taxStatus: "vat_registered",
+      tin: "321-654-987",
+      tinBranchCode: "000",
+      legalEntityName: "Pasig Retail OPC",
+      registeredAddress: "25 Ortigas Ave, Pasig",
+      invoiceTemplateConfig: {
+        title: "SALES INVOICE",
+        showVatBreakdown: true,
+        posSupplierName: "Bayan POS Systems Corp.",
+        posSupplierAddress: "10 Shaw Blvd, Mandaluyong",
+        posSupplierTin: "444-555-666-000",
+        posAccreditationNo: "04400000000020260001",
+        posAccreditationDateIssued: "2026-01-15",
+        posAccreditationValidUntil: "2031-01-14",
+        posPtuNo: "FP022026-044-0009999",
+        posPtuDateIssued: "2026-02-01",
+        posPtuValidUntil: "2031-01-31",
+        machineIdNo: "MIN-2602-00088",
+      },
+    });
+
+    expect(getPhPosComplianceAlert(fullPh, "2026-12-12").hasAlert).toBe(false);
+    const expiredCheck = getPhPosComplianceAlert(fullPh, "2031-02-01");
+    expect(expiredCheck.hasAlert).toBe(true);
+    expect(expiredCheck.expiredWarnings).toHaveLength(2);
+
+    const calc = calculateTax(
+      {
+        businessId: "b-ph-full",
+        documentType: "pos_sale",
+        documentDate: "2026-12-12",
+        scope: "sales",
+        profile: fullPh,
+        countryPack: getCountryPack("PH"),
+        regimes: SEEDED_REGIMES,
+        rules: SEEDED_RULES,
+        withholdingCategories: SEEDED_WITHHOLDING_CATEGORIES,
+        businessTaxCodes: buildPackTaxCodesForProfile(fullPh, [], SEEDED_RULES, SEEDED_REGIMES),
+        overrides: [],
+      },
+      [{ lineId: "l1", description: "Brewed Coffee", quantity: 1, unitPrice: 112 }],
+    );
+
+    const snapshot = buildReceiptPresentationSnapshot({
+      profile: fullPh,
+      displayName: "Pasig Brew",
+      useRegisteredAddress: true,
+      footerMessage: "Thanks!",
+      currencyCode: "PHP",
+      calculation: calc,
+    });
+    expect(snapshot.complianceLines).toEqual([
+      "POS Supplier: Bayan POS Systems Corp.",
+      "Supplier Address: 10 Shaw Blvd, Mandaluyong",
+      "Supplier TIN: 444-555-666-000",
+      "Accreditation No.: 04400000000020260001",
+      "Accred. Date Issued: 2026-01-15",
+      "Accred. Valid Until: 2031-01-14",
+      "PTU No.: FP022026-044-0009999",
+      "PTU Date Issued: 2026-02-01",
+      "PTU Valid Until: 2031-01-31",
+      "MIN: MIN-2602-00088",
+    ]);
+
+    const clearedProfile = createDefaultBusinessTaxProfile("b-ph-full", {
+      countryCode: "PH",
+      taxStatus: "vat_registered",
+      tin: "321-654-987",
+    });
+
+    const reprintedPayload = buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale: {
+        id: "sale-ph-full",
+        receiptNo: "SI-000100",
+        createdAt: "2026-12-12T10:00:00.000Z",
+        customerName: "Walk-in",
+        method: "Cash",
+        items: [{ name: "Brewed Coffee", qty: 1, price: 112, taxCode: "VAT12" }],
+        subtotal: 112,
+        discountAmount: 0,
+        total: 112,
+        receiptSnapshot: snapshot,
+      },
+      activeProfile: clearedProfile,
+      shopFallback: { shopName: "Pasig Brew", useRegisteredAddress: true },
+    });
+
+    const plain = buildReceiptPlainText(reprintedPayload);
+    expect(plain).toContain("POS Supplier: Bayan POS Systems Corp.");
+    expect(plain).toContain("Supplier TIN: 444-555-666-000");
+    expect(plain).toContain("Accreditation No.: 04400000000020260001");
+    expect(plain).toContain("Accred. Valid Until: 2031-01-14");
+    expect(plain).toContain("PTU No.: FP022026-044-0009999");
+    expect(plain).toContain("PTU Valid Until: 2031-01-31");
+    expect(plain).toContain("MIN: MIN-2602-00088");
+
+    const html = await buildThermalReceiptHtml(reprintedPayload);
+    expect(html).toContain("FP022026-044-0009999");
+    expect(html).toContain("MIN-2602-00088");
+    expect(html).toContain("04400000000020260001");
+
+    const esc = new TextDecoder().decode(buildEscPosReceiptBytes(reprintedPayload));
+    expect(esc.replace(/\s+/g, " ")).toContain("FP022026-044-0009999");
+    expect(esc.replace(/\s+/g, " ")).toContain("MIN-2602-00088");
+    expect(esc.replace(/\s+/g, " ")).toContain("04400000000020260001");
+
+    const emailHtml = buildReceiptEmailHtml(reprintedPayload);
+    expect(emailHtml).toContain("Bayan POS Systems Corp.");
+    expect(emailHtml).toContain("FP022026-044-0009999");
+    expect(emailHtml).toContain("MIN-2602-00088");
   });
 });

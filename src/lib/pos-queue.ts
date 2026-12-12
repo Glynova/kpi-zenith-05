@@ -22,6 +22,8 @@ export type OfflineSalePayload = {
   statutoryBuyerId: string | null;
   statutoryBuyerTin: string | null;
   statutoryItemsEligible: boolean;
+  taxInclusive?: boolean;
+  receiptSnapshot?: Record<string, unknown> | null;
   lines: CartLine[];
   payments: Array<{ method: string; amount: number; tendered?: number | null }>;
   total: number;
@@ -172,6 +174,8 @@ export async function migrateLegacyOfflineQueue(businessId: string): Promise<num
         statutoryBuyerId: item.statutoryBuyerId ?? null,
         statutoryBuyerTin: item.statutoryBuyerTin ?? null,
         statutoryItemsEligible: !!item.statutoryItemsEligible,
+        ...(item.taxInclusive !== undefined ? { taxInclusive: !!item.taxInclusive } : {}),
+        ...(item.receiptSnapshot ? { receiptSnapshot: item.receiptSnapshot } : {}),
         lines: Array.isArray(item.lines) ? item.lines : [],
         payments: Array.isArray(item.payments) ? item.payments : [],
         total: Number(item.total ?? 0),

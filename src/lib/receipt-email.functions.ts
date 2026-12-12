@@ -12,9 +12,11 @@ import {
 } from "@/lib/receipt-email";
 import { buildReceiptPlainText, type ThermalReceiptPayload } from "@/lib/thermal-printer";
 import {
+  buildPhPosComplianceFooterLines,
   buildThermalReceiptPayloadFromSaleAndSnapshots,
   parseReceiptPresentationSnapshot,
 } from "@/lib/tax/receipt-template";
+import { TAX_TABLES } from "@/lib/tax/service";
 
 const ReceiptEmailInputSchema = z.object({
   businessId: z.string().uuid(),
@@ -35,7 +37,7 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
     const { data: sale, error: saleError } = await supabase
       .from("sales")
       .select(
-        "id, business_id, customer_id, sale_number, sale_date, created_at, status, inventory_posted, payment_method, subtotal, discount, tax, total, currency, notes",
+        "id, business_id, customer_id, sale_number, sale_date, created_at, status, inventory_posted, payment_method, subtotal, discount, statutory_discount_type, statutory_buyer_id, statutory_buyer_tin, tax, total, currency, notes",
       )
       .eq("id", data.saleId)
       .eq("business_id", data.businessId)
@@ -56,6 +58,8 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
       { data: business },
       { data: customer },
       { data: compliance },
+      { data: taxProfileRow },
+      { data: shopSettingsRow },
       { data: saleItems },
       snapshotResult,
     ] = await Promise.all([
@@ -66,15 +70,25 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
         .maybeSingle(),
       supabase
         .from("customers")
-        .select("id, name, email")
+        .select("id, name, email, notes")
         .eq("business_id", sale.business_id)
         .eq("id", sale.customer_id)
         .maybeSingle(),
       supabase
         .from("business_compliance")
         .select(
-          "jurisdiction, legal_name, business_address, tin, invoice_title, base_currency, is_vat_registered",
+          "jurisdiction, legal_name, business_address, tin, invoice_title, base_currency, is_vat_registered, pos_accreditation_no, pos_ptu_no, machine_id_no",
         )
+        .eq("business_id", sale.business_id)
+        .maybeSingle(),
+      supabase
+        .from(TAX_TABLES.businessTaxProfiles)
+        .select("country_code, invoice_template_config")
+        .eq("business_id", sale.business_id)
+        .maybeSingle(),
+      supabase
+        .from("business_settings")
+        .select("extra")
         .eq("business_id", sale.business_id)
         .maybeSingle(),
       supabase
@@ -117,10 +131,55 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
     const parsedFulfillment = parseSaleFulfillmentNotes(
       typeof sale.notes === "string" ? sale.notes : null,
     );
+    const extra = ((shopSettingsRow as any)?.extra ?? {}) as Record<string, any>;
+    const shopShowVat =
+      typeof extra.show_vat_on_receipt === "boolean"
+        ? extra.show_vat_on_receipt
+        : extra.receipt_print && typeof extra.receipt_print.showTaxDetails === "boolean"
+          ? Boolean(extra.receipt_print.showTaxDetails)
+          : true;
+    const customerTaxId =
+      (typeof sale.statutory_buyer_tin === "string" && sale.statutory_buyer_tin.trim()) ||
+      (typeof customer.notes === "string"
+        ? customer.notes.match(/(?:TIN|UEN|EIN|VAT|GST|TAX ID)[:\s#]*([A-Z0-9-]{4,})/i)?.[1]
+        : undefined);
+    const buyerIdNo =
+      typeof sale.statutory_buyer_id === "string" && sale.statutory_buyer_id.trim()
+        ? sale.statutory_buyer_id.trim()
+        : undefined;
+    const legacyInv = ((taxProfileRow as any)?.invoice_template_config ?? {}) as Record<
+      string,
+      any
+    >;
+    const legacyCountry =
+      (taxProfileRow as any)?.country_code ?? compliance?.jurisdiction ?? undefined;
+    const legacyComplianceLines =
+      legacyCountry === "PH"
+        ? buildPhPosComplianceFooterLines({
+            countryCode: "PH",
+            fields: {
+              posSupplierName: legacyInv.posSupplierName,
+              posSupplierAddress: legacyInv.posSupplierAddress,
+              posSupplierTin: legacyInv.posSupplierTin,
+              posAccreditationNo: legacyInv.posAccreditationNo ?? compliance?.pos_accreditation_no,
+              posAccreditationDateIssued: legacyInv.posAccreditationDateIssued,
+              posAccreditationValidUntil: legacyInv.posAccreditationValidUntil,
+              posPtuNo: legacyInv.posPtuNo ?? compliance?.pos_ptu_no,
+              posPtuDateIssued: legacyInv.posPtuDateIssued,
+              posPtuValidUntil: legacyInv.posPtuValidUntil,
+              machineIdNo: legacyInv.machineIdNo ?? compliance?.machine_id_no,
+            },
+          })
+        : [];
     const legacyPayload: ThermalReceiptPayload = {
       receiptNo: String(sale.sale_number),
-      countryCode: compliance?.jurisdiction ?? undefined,
+      countryCode: legacyCountry,
       invoiceTitle: compliance?.invoice_title ?? undefined,
+      legalWording:
+        typeof legacyInv.legalWording === "string" && legacyInv.legalWording.trim()
+          ? legacyInv.legalWording.trim()
+          : undefined,
+      ...(legacyComplianceLines.length > 0 ? { complianceLines: legacyComplianceLines } : {}),
       shopName: String(business.name),
       legalEntityName: compliance?.legal_name ?? undefined,
       shopAddress: compliance?.business_address ?? business.address ?? undefined,
@@ -129,6 +188,7 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
       createdAt,
       timeLabel: createdAt,
       customerName: String(customer.name),
+      buyerTaxId: customerTaxId,
       orderTypeLabel: parsedFulfillment.orderTypeLabel,
       tableLabel: parsedFulfillment.tableLabel,
       fulfillmentNote: parsedFulfillment.fulfillmentNote,
@@ -140,14 +200,17 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
         ...(item.notes ? { note: String(item.notes) } : {}),
       })),
       subtotal: Number(sale.subtotal ?? 0),
+      discountLabel:
+        typeof sale.statutory_discount_type === "string" ? sale.statutory_discount_type : undefined,
       discountAmount: Number(sale.discount ?? 0),
+      discountIdNumber: buyerIdNo,
       total: Number(sale.total ?? 0),
       currencyCode: String(
         sale.currency ?? compliance?.base_currency ?? business.currency ?? "PHP",
       ),
-      showVat: Boolean(compliance?.is_vat_registered),
+      showVat: shopShowVat && Boolean(compliance?.is_vat_registered),
       taxBreakdown:
-        Number(sale.tax ?? 0) !== 0 || compliance?.is_vat_registered
+        shopShowVat && (Number(sale.tax ?? 0) !== 0 || compliance?.is_vat_registered)
           ? [
               { label: "Taxable sales", amount: Number(sale.total ?? 0) - Number(sale.tax ?? 0) },
               { label: "Tax", amount: Number(sale.tax ?? 0) },
@@ -173,6 +236,7 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
             createdAt,
             timeLabel: createdAt,
             customerName: legacyPayload.customerName,
+            buyerTaxId: customerTaxId,
             orderType: parsedFulfillment.orderType,
             orderTypeLabel: parsedFulfillment.orderTypeLabel,
             tableLabel: parsedFulfillment.tableLabel,
@@ -180,11 +244,17 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
             method: legacyPayload.paymentMethod,
             items: legacyPayload.items,
             subtotal: legacyPayload.subtotal,
+            discountLabel: legacyPayload.discountLabel,
             discountAmount: legacyPayload.discountAmount ?? 0,
+            discountIdNumber: buyerIdNo,
             total: legacyPayload.total,
             receiptSnapshot: frozen,
           },
-          shopFallback: { shopName: legacyPayload.shopName },
+          shopFallback: {
+            shopName: legacyPayload.shopName,
+            phone: business.phone ?? undefined,
+            showVat: shopShowVat,
+          },
         })
       : legacyPayload;
 

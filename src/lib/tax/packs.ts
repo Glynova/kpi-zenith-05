@@ -318,6 +318,25 @@ export const COUNTRY_PACKS: Record<string, CountryPackConfig> = {
       },
       ...SHARED_INVOICE_FIELDS,
       {
+        key: "invoiceTemplateConfig.legalWording",
+        section: "invoice",
+        kind: "textarea",
+        label: "Legal wording (optional)",
+        placeholder: "e.g. THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.",
+        helpText:
+          "Optional legal statement printed above your custom footer on Philippine receipts.",
+        colSpan: 2,
+      },
+      {
+        key: "invoiceTemplateConfig.phPosCompliance",
+        section: "invoice",
+        kind: "ph_pos_compliance_block",
+        label: "BIR POS Permit (PTU), MIN & Supplier Accreditation",
+        helpText:
+          "Enter your official PTU Number, Machine Identification Number (MIN), supplier details, Accreditation Number, and validity dates. Empty fields are omitted cleanly on receipts.",
+        colSpan: 2,
+      },
+      {
         key: "eisConfig",
         section: "invoice",
         kind: "bir_eis_block",
@@ -2340,6 +2359,42 @@ export function sanitizeProfileForSave(profile: BusinessTaxProfile): BusinessTax
   };
 
   if (pack.countryCode === "PH") {
+    const inv =
+      profile.invoiceTemplateConfig ?? ({} as BusinessTaxProfile["invoiceTemplateConfig"]);
+    const trimOpt = (v?: string) => {
+      const t = (v ?? "").trim();
+      return t ? t : undefined;
+    };
+    const legalWording = trimOpt(inv.legalWording);
+    const posPtuNo = trimOpt(inv.posPtuNo);
+    const posPtuDateIssued = trimOpt(inv.posPtuDateIssued);
+    const posPtuValidUntil = trimOpt(inv.posPtuValidUntil);
+    const machineIdNo = trimOpt(inv.machineIdNo);
+    const posSupplierName = trimOpt(inv.posSupplierName);
+    const posSupplierAddress = trimOpt(inv.posSupplierAddress);
+    const posSupplierTin = trimOpt(inv.posSupplierTin);
+    const posAccreditationNo = trimOpt(inv.posAccreditationNo);
+    const posAccreditationDateIssued = trimOpt(inv.posAccreditationDateIssued);
+    const posAccreditationValidUntil = trimOpt(inv.posAccreditationValidUntil);
+    const acknowledgementCertificateNo = trimOpt(inv.acknowledgementCertificateNo);
+    const acknowledgementCertificateDate = trimOpt(inv.acknowledgementCertificateDate);
+
+    base.invoiceTemplateConfig = {
+      ...base.invoiceTemplateConfig,
+      ...(legalWording ? { legalWording } : {}),
+      ...(posPtuNo ? { posPtuNo } : {}),
+      ...(posPtuDateIssued ? { posPtuDateIssued } : {}),
+      ...(posPtuValidUntil ? { posPtuValidUntil } : {}),
+      ...(machineIdNo ? { machineIdNo } : {}),
+      ...(posSupplierName ? { posSupplierName } : {}),
+      ...(posSupplierAddress ? { posSupplierAddress } : {}),
+      ...(posSupplierTin ? { posSupplierTin } : {}),
+      ...(posAccreditationNo ? { posAccreditationNo } : {}),
+      ...(posAccreditationDateIssued ? { posAccreditationDateIssued } : {}),
+      ...(posAccreditationValidUntil ? { posAccreditationValidUntil } : {}),
+      ...(acknowledgementCertificateNo ? { acknowledgementCertificateNo } : {}),
+      ...(acknowledgementCertificateDate ? { acknowledgementCertificateDate } : {}),
+    };
     base.tin = (profile.tin ?? "").trim();
     base.tinBranchCode = (profile.tinBranchCode ?? "").trim();
     base.rdoCode = (profile.rdoCode ?? "").trim();

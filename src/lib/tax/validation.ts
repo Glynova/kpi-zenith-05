@@ -90,6 +90,28 @@ export function validateTaxProfileSave(
     if (next.eisConfig?.hasPtiPermit && !next.eisConfig.ptiNumber?.trim()) {
       setErr("eisConfig.ptiNumber", "PTI number is required when Permit to Issue is enabled.");
     }
+
+    const inv = next.invoiceTemplateConfig;
+    if (
+      inv?.posPtuDateIssued &&
+      inv?.posPtuValidUntil &&
+      inv.posPtuValidUntil < inv.posPtuDateIssued
+    ) {
+      setErr(
+        "invoiceTemplateConfig.posPtuValidUntil",
+        "PTU Valid Until date cannot be earlier than Date Issued.",
+      );
+    }
+    if (
+      inv?.posAccreditationDateIssued &&
+      inv?.posAccreditationValidUntil &&
+      inv.posAccreditationValidUntil < inv.posAccreditationDateIssued
+    ) {
+      setErr(
+        "invoiceTemplateConfig.posAccreditationValidUntil",
+        "Accreditation Valid Until date cannot be earlier than Date Issued.",
+      );
+    }
   } else if (pack.countryCode === "SG") {
     const uen = next.sg?.uen?.trim() ?? "";
     if (!uen) {

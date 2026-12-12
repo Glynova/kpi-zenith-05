@@ -37,6 +37,7 @@ import {
   resolveInvoiceTitleForPack,
 } from "@/lib/tax/packs";
 import { getTaxProviderForCountry } from "@/lib/tax/provider";
+import { getPhPosComplianceAlert } from "@/lib/tax/receipt-template";
 import {
   archiveTaxOverrideRecord,
   loadBusinessTaxWorkspace,
@@ -980,6 +981,199 @@ export function TaxSettingsPanel() {
       );
     }
 
+    if (field.kind === "ph_pos_compliance_block") {
+      const inv = profile!.invoiceTemplateConfig;
+      const updateInvField = (
+        key:
+          | "posPtuNo"
+          | "posPtuDateIssued"
+          | "posPtuValidUntil"
+          | "machineIdNo"
+          | "posSupplierName"
+          | "posSupplierTin"
+          | "posSupplierAddress"
+          | "posAccreditationNo"
+          | "posAccreditationDateIssued"
+          | "posAccreditationValidUntil",
+        val: string,
+      ) => {
+        updateDraftProfile(
+          (prev) => ({
+            ...prev,
+            invoiceTemplateConfig: {
+              ...prev.invoiceTemplateConfig,
+              [key]: val,
+            },
+          }),
+          `invoiceTemplateConfig.${key}`,
+        );
+      };
+
+      return (
+        <div
+          key={field.key}
+          className={cn("rounded-2xl border border-border bg-muted/25 p-4 space-y-4", spanClass)}
+        >
+          <div>
+            <p className="text-sm font-bold text-foreground">{field.label}</p>
+            <p className="text-xs text-muted-foreground">{field.helpText}</p>
+          </div>
+
+          <div className="space-y-3">
+            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+              Permit to Use (PTU) &amp; Terminal Identification
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="text-xs font-semibold text-muted-foreground">PTU Number</label>
+                <input
+                  disabled={!canEdit || busy}
+                  maxLength={80}
+                  value={inv?.posPtuNo ?? ""}
+                  onChange={(e) => updateInvField("posPtuNo", e.target.value)}
+                  placeholder="Enter BIR Permit to Use number"
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-muted-foreground">
+                  Machine Identification Number (MIN)
+                </label>
+                <input
+                  disabled={!canEdit || busy}
+                  maxLength={80}
+                  value={inv?.machineIdNo ?? ""}
+                  onChange={(e) => updateInvField("machineIdNo", e.target.value)}
+                  placeholder="Enter BIR Machine ID (MIN)"
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-muted-foreground">
+                  PTU Date Issued
+                </label>
+                <input
+                  type="date"
+                  disabled={!canEdit || busy}
+                  value={inv?.posPtuDateIssued ?? ""}
+                  onChange={(e) => updateInvField("posPtuDateIssued", e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs tabular-nums text-foreground"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-muted-foreground">
+                  PTU Valid Until
+                </label>
+                <input
+                  type="date"
+                  disabled={!canEdit || busy}
+                  value={inv?.posPtuValidUntil ?? ""}
+                  onChange={(e) => updateInvField("posPtuValidUntil", e.target.value)}
+                  className={cn(
+                    "mt-1 h-10 w-full rounded-xl border bg-input-bg px-3 text-xs tabular-nums text-foreground",
+                    fieldErrors["invoiceTemplateConfig.posPtuValidUntil"]
+                      ? "border-destructive"
+                      : "border-border",
+                  )}
+                />
+                {renderFieldError("invoiceTemplateConfig.posPtuValidUntil")}
+              </div>
+            </div>
+          </div>
+
+          <div className="border-t border-border/70 pt-3.5 space-y-3">
+            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+              POS Supplier / System Provider &amp; Accreditation
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="text-xs font-semibold text-muted-foreground">
+                  Supplier / Provider Name
+                </label>
+                <input
+                  disabled={!canEdit || busy}
+                  maxLength={140}
+                  value={inv?.posSupplierName ?? ""}
+                  onChange={(e) => updateInvField("posSupplierName", e.target.value)}
+                  placeholder="Registered name of POS software/hardware provider"
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-semibold text-foreground"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-muted-foreground">Supplier TIN</label>
+                <input
+                  disabled={!canEdit || busy}
+                  maxLength={32}
+                  value={inv?.posSupplierTin ?? ""}
+                  onChange={(e) => updateInvField("posSupplierTin", e.target.value)}
+                  placeholder="000-000-000-000"
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="text-xs font-semibold text-muted-foreground">
+                  Supplier Registered Address
+                </label>
+                <input
+                  disabled={!canEdit || busy}
+                  maxLength={240}
+                  value={inv?.posSupplierAddress ?? ""}
+                  onChange={(e) => updateInvField("posSupplierAddress", e.target.value)}
+                  placeholder="Registered business address of POS supplier"
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-semibold text-foreground"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-muted-foreground">
+                  Supplier Accreditation Number
+                </label>
+                <input
+                  disabled={!canEdit || busy}
+                  maxLength={80}
+                  value={inv?.posAccreditationNo ?? ""}
+                  onChange={(e) => updateInvField("posAccreditationNo", e.target.value)}
+                  placeholder="Enter BIR supplier accreditation number"
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+                />
+              </div>
+              <div className="grid gap-3 grid-cols-2">
+                <div>
+                  <label className="text-xs font-semibold text-muted-foreground">
+                    Accred. Date Issued
+                  </label>
+                  <input
+                    type="date"
+                    disabled={!canEdit || busy}
+                    value={inv?.posAccreditationDateIssued ?? ""}
+                    onChange={(e) => updateInvField("posAccreditationDateIssued", e.target.value)}
+                    className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs tabular-nums text-foreground"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-muted-foreground">
+                    Accred. Valid Until
+                  </label>
+                  <input
+                    type="date"
+                    disabled={!canEdit || busy}
+                    value={inv?.posAccreditationValidUntil ?? ""}
+                    onChange={(e) => updateInvField("posAccreditationValidUntil", e.target.value)}
+                    className={cn(
+                      "mt-1 h-10 w-full rounded-xl border bg-input-bg px-3 text-xs tabular-nums text-foreground",
+                      fieldErrors["invoiceTemplateConfig.posAccreditationValidUntil"]
+                        ? "border-destructive"
+                        : "border-border",
+                    )}
+                  />
+                </div>
+              </div>
+            </div>
+            {renderFieldError("invoiceTemplateConfig.posAccreditationValidUntil")}
+          </div>
+        </div>
+      );
+    }
+
     if (field.kind === "bir_eis_block") {
       const ruleRef = countryPack.statutoryConfig.eisRuleRef ?? "RMC 98-2026";
       const deadlineLabel = countryPack.statutoryConfig.eisDeadlineLabel ?? "31 Dec 2026";
@@ -1509,6 +1703,27 @@ export function TaxSettingsPanel() {
       {/* TAB 1: TAX PROFILE (100% rendered from country pack config) */}
       {activeTab === "profile" && (
         <div className="space-y-4">
+          {profile.countryCode === "PH" &&
+            (() => {
+              const phComplianceAlert = getPhPosComplianceAlert(profile);
+              if (!phComplianceAlert.hasAlert || !phComplianceAlert.bannerMessage) return null;
+              return (
+                <GroupCard className="border-amber-500/40 bg-amber-500/10 p-4">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <div className="space-y-1">
+                      <p className="text-sm font-bold text-foreground">
+                        Philippine BIR POS receipt compliance alert
+                      </p>
+                      <p className="text-xs leading-relaxed text-muted-foreground">
+                        {phComplianceAlert.bannerMessage}
+                      </p>
+                    </div>
+                  </div>
+                </GroupCard>
+              );
+            })()}
+
           {pendingCountrySwitch && (
             <GroupCard className="border-amber-500/40 bg-amber-500/10 p-4 space-y-3">
               <div className="flex items-start gap-2.5">

@@ -1,4 +1,5 @@
 import type { OrderFulfillmentType } from "@/lib/pos-order-details";
+import type { XReadingRecord, ZReadingRecord } from "@/lib/pos-readings";
 import { getCountryEntry, getCurrencySymbol, resolvePackCountryCode } from "../locale-catalog";
 import { buildTaxPostingArtifacts, formatManilaTimestamp } from "./engine";
 import {
@@ -708,11 +709,19 @@ export type LocalPreviewSale = {
   customerEmail?: string;
   cashierName: string;
   method: "Cash" | "GCash" | "Card" | "Pay later";
-  items: Array<{ itemId: string; name: string; qty: number; price: number; note?: string }>;
+  items: Array<{
+    itemId: string;
+    name: string;
+    qty: number;
+    price: number;
+    note?: string;
+    taxCode?: string;
+  }>;
   subtotal: number;
   discountLabel?: string;
   discountAmount: number;
   discountIdNumber?: string;
+  buyerTaxId?: string;
   total: number;
   cashGiven?: number;
   changeGiven?: number;
@@ -739,6 +748,7 @@ export type LocalPreviewShop = {
   useRegisteredAddress?: boolean;
   customAddress?: string;
   receiptFooter?: string;
+  showVatOnReceipt?: boolean;
   receiptMigrationDone?: boolean;
   receiptMigrationNoticePending?: boolean;
   userPhone: string;
@@ -779,6 +789,13 @@ export type LocalPreviewShop = {
     lastOrder: string;
   }>;
   sales: LocalPreviewSale[];
+  lastGrandTotal?: number;
+  xReadings?: XReadingRecord[];
+  zReadings?: ZReadingRecord[];
+  cashDrawerOpen?: boolean;
+  openingCash?: number;
+  cashAddedToday?: number;
+  cashRemovedToday?: number;
 };
 
 function createInitialLocalPreviewShop(): LocalPreviewShop {
@@ -795,6 +812,7 @@ function createInitialLocalPreviewShop(): LocalPreviewShop {
     useRegisteredAddress: true,
     customAddress: "",
     receiptFooter: "Thank you, please order again!",
+    showVatOnReceipt: true,
     receiptMigrationDone: false,
     receiptMigrationNoticePending: false,
     businessLogoUrl: null,
@@ -870,6 +888,13 @@ function createInitialLocalPreviewShop(): LocalPreviewShop {
       },
     ],
     sales: [],
+    lastGrandTotal: 0,
+    xReadings: [],
+    zReadings: [],
+    cashDrawerOpen: false,
+    openingCash: 0,
+    cashAddedToday: 0,
+    cashRemovedToday: 0,
   };
 }
 

@@ -384,4 +384,63 @@ describe("Country Pack Config-Driven Tax Profiles", () => {
     expect(sgCalc.lines[0].taxCode).toBe("OS");
     expect(sgCalc.totals.taxAmount).toBe(0);
   });
+
+  it("Preserves PH BIR POS compliance fields on save, strips them on pack switch, and validates date order", () => {
+    const phWithPermits = createDefaultBusinessTaxProfile("b-ph-permits", {
+      countryCode: "PH",
+      taxStatus: "vat_registered",
+      legalEntityName: "Cebu Retail Corp.",
+      registeredAddress: "Colon St, Cebu City",
+      tin: "111-222-333",
+      tinBranchCode: "000",
+      statusEffectiveFrom: FUTURE_DATE,
+      invoiceTemplateConfig: {
+        title: "SALES INVOICE",
+        showVatBreakdown: true,
+        legalWording: "THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.",
+        posSupplierName: " Cebu Tech Solutions ",
+        posSupplierAddress: " 12 IT Park, Cebu ",
+        posSupplierTin: " 999-888-777-000 ",
+        posAccreditationNo: " ACC-2026-001 ",
+        posAccreditationDateIssued: "2026-01-01",
+        posAccreditationValidUntil: "2031-01-01",
+        posPtuNo: " PTU-2026-888 ",
+        posPtuDateIssued: "2026-02-01",
+        posPtuValidUntil: "2031-02-01",
+        machineIdNo: " MIN-001 ",
+      },
+    });
+
+    const { sanitized, dbPayload } = buildSanitizedTaxProfilePayload(phWithPermits);
+    expect(sanitized.invoiceTemplateConfig.posPtuNo).toBe("PTU-2026-888");
+    expect(sanitized.invoiceTemplateConfig.machineIdNo).toBe("MIN-001");
+    expect(sanitized.invoiceTemplateConfig.posSupplierName).toBe("Cebu Tech Solutions");
+    expect(sanitized.invoiceTemplateConfig.posAccreditationNo).toBe("ACC-2026-001");
+    expect(sanitized.invoiceTemplateConfig.legalWording).toBe(
+      "THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.",
+    );
+    expect(dbPayload.invoice_template_config.posPtuValidUntil).toBe("2031-02-01");
+
+    const switched = applyCountryPackSwitch(sanitized, "SG", SEEDED_REGIMES);
+    expect(switched.invoiceTemplateConfig.posPtuNo).toBeUndefined();
+    expect(switched.invoiceTemplateConfig.machineIdNo).toBeUndefined();
+    expect(switched.invoiceTemplateConfig.posSupplierName).toBeUndefined();
+
+    const invalidDateProfile = {
+      ...phWithPermits,
+      invoiceTemplateConfig: {
+        ...phWithPermits.invoiceTemplateConfig,
+        posPtuDateIssued: "2026-05-10",
+        posPtuValidUntil: "2026-05-01",
+        posAccreditationDateIssued: "2026-06-10",
+        posAccreditationValidUntil: "2026-06-01",
+      },
+    };
+    const dateValidation = validateTaxProfileSave(invalidDateProfile, null, null, TODAY_FIXED);
+    expect(dateValidation.valid).toBe(false);
+    expect(dateValidation.fieldErrors["invoiceTemplateConfig.posPtuValidUntil"]).toBeTruthy();
+    expect(
+      dateValidation.fieldErrors["invoiceTemplateConfig.posAccreditationValidUntil"],
+    ).toBeTruthy();
+  });
 });

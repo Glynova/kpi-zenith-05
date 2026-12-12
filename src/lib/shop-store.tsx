@@ -27,6 +27,20 @@ import {
   type OrderFulfillmentType,
 } from "@/lib/pos-order-details";
 import { mergeTableOrderLines } from "@/lib/production-bom";
+import { logDocumentEvent, logPrintEvent } from "@/lib/audit";
+import {
+  buildReadingPreviewFromSales,
+  computeAccumulatingGrandTotalSummary,
+  hasZReadingForDayAndRegister,
+  isMissingReadingBackendError,
+  parseNumericRecord,
+  POS_READING_RPCS,
+  POS_READING_TABLES,
+  toBusinessDateStr,
+  type RegisterOption,
+  type XReadingRecord,
+  type ZReadingRecord,
+} from "@/lib/pos-readings";
 import { fetchAddonGroups, fetchAddonLinks } from "@/lib/addons";
 import { defaultsForType, DEFAULT_SETTINGS } from "@/lib/business-config";
 import { isAllAccessSlug, type AllAccessSlug } from "@/lib/billing";
@@ -54,6 +68,7 @@ import {
   broadcastBusinessSwitch,
   evictTenantCaches,
 } from "@/lib/tenant-isolation";
+import { evaluatePosOrderTax } from "@/lib/pos-tax";
 import { getCurrencySymbol, resolvePackCountryCode } from "@/lib/locale-catalog";
 import {
   createDefaultBusinessTaxProfile,
@@ -61,7 +76,6 @@ import {
   getCountryPack,
 } from "@/lib/tax/packs";
 import type { CountryCode, TaxStatus } from "@/lib/tax/types";
-import { getTaxProviderForCountry } from "@/lib/tax/provider";
 import {
   ensureUniqueSequentialSalesNumbers,
   resolveNextSequentialInvoiceNumber,
@@ -114,6 +128,7 @@ import {
   recordDocumentVoidLog,
   saveBusinessTaxProfile,
   TAX_TABLES,
+  type TaxWorkspaceData,
 } from "@/lib/tax/service";
 import { fetchAllQueryRows } from "@/lib/pagination";
 import type { BulkImportItemInput } from "@/lib/stock-bulk-import";
@@ -251,6 +266,7 @@ export type ShopSale = {
   discountLabel?: string;
   discountAmount: number;
   discountIdNumber?: string;
+  buyerTaxId?: string;
   total: number;
   cashGiven?: number;
   changeGiven?: number;
@@ -260,6 +276,14 @@ export type ShopSale = {
   orderType?: OrderFulfillmentType;
   tableLabel?: string;
   fulfillmentNote?: string;
+  registerId?: string | null;
+  vatableAmount?: number;
+  vatAmount?: number;
+  vatExemptAmount?: number;
+  zeroRatedAmount?: number;
+  nonVatAmount?: number;
+  grandTotalBefore?: number | null;
+  grandTotalAfter?: number | null;
   receiptSnapshot?: ReceiptPresentationSnapshot | null;
 };
 
@@ -398,16 +422,8 @@ export type OnlineChannel = {
   ordersToday: number;
 };
 
-export type ZReadingSummary = {
-  id: string;
-  zNumber: number;
-  readingDate: string;
-  grossSales: number;
-  netSales: number;
-  vatAmount: number;
-  discounts: number;
-  transactionCount: number;
-};
+export type ZReadingSummary = ZReadingRecord;
+export type { RegisterOption, XReadingRecord };
 
 export type ShopBusinessSummary = {
   id: string;
@@ -462,9 +478,11 @@ export type ShopState = {
   onlinePaymentAcceptsGcash: boolean;
   cashDrawerOpen: boolean;
   activeRegisterId: string | null;
+  cashRegisters: RegisterOption[];
   openingCash: number;
   cashAddedToday: number;
   cashRemovedToday: number;
+  lastGrandTotal: number;
   accountantEmail: string;
   notificationPrefs: {
     lowStock: boolean;
@@ -492,6 +510,7 @@ export type ShopState = {
   activities: ActivityEntry[];
   stockMovements: StockMovementEntry[];
   channels: OnlineChannel[];
+  xReadings: XReadingRecord[];
   zReadings: ZReadingSummary[];
   cart: SaleItemLine[];
   activeDiscount: ActiveDiscount | null;
@@ -698,7 +717,10 @@ export const EMPTY_STATE: ShopState = {
       ordersToday: 0,
     },
   ],
+  xReadings: [],
   zReadings: [],
+  cashRegisters: [],
+  lastGrandTotal: 0,
   cart: [],
   activeDiscount: null,
   weeklySales: emptyWeeklySales(),
@@ -894,7 +916,21 @@ type ShopStoreCtx = {
   toggleClockIn: (employeeId: string) => Promise<void>;
   openRegister: (openingCash: number) => Promise<void>;
   addCashTransaction: (type: "cash_in" | "cash_out", amount: number, note: string) => Promise<void>;
-  closeDay: (actualCash: number, reason: string) => Promise<void>;
+  generateXReading: (input?: {
+    registerId?: string | null;
+    businessDate?: string;
+  }) => Promise<XReadingRecord>;
+  closeDay: (
+    actualCash: number,
+    reason: string,
+    options?: { registerId?: string | null; businessDate?: string },
+  ) => Promise<ZReadingSummary | void>;
+  logReadingAudit: (input: {
+    action: "PRINT" | "REPRINT" | "EXPORT";
+    module: string;
+    recordId: string;
+    details?: Record<string, unknown>;
+  }) => Promise<void>;
   saveRecipe: (
     productId: string,
     ingredients: { componentProductId: string; qty: number; unit: string }[],
@@ -1086,6 +1122,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           useRegisteredAddress: shop.useRegisteredAddress !== false,
           customAddress: shop.customAddress ?? "",
           receiptFooter: shop.receiptFooter ?? DEFAULT_RECEIPT_FOOTER_SUGGESTION,
+          showVatOnReceipt: shop.showVatOnReceipt !== false,
           receiptMigrationDone: !!shop.receiptMigrationDone,
           receiptMigrationNoticePending: !!shop.receiptMigrationNoticePending,
           vatRegistered:
@@ -1131,6 +1168,27 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           items: shop.items,
           customers: shop.customers,
           suppliers: shop.suppliers,
+          cashDrawerOpen: Boolean(shop.cashDrawerOpen),
+          activeRegisterId: shop.cashDrawerOpen ? "preview-reg-1" : null,
+          cashRegisters: [
+            {
+              id: "preview-reg-1",
+              name: "Main till",
+              status: shop.cashDrawerOpen ? "open" : "closed",
+              openingCash: Number(shop.openingCash ?? 0),
+            },
+          ],
+          openingCash: Number(shop.openingCash ?? 0),
+          cashAddedToday: Number(shop.cashAddedToday ?? 0),
+          cashRemovedToday: Number(shop.cashRemovedToday ?? 0),
+          lastGrandTotal: Number(
+            shop.lastGrandTotal ??
+              shop.sales
+                .filter((s) => s.status !== "Refunded")
+                .reduce((sum, s) => sum + Number(s.total ?? 0), 0),
+          ),
+          xReadings: Array.isArray(shop.xReadings) ? shop.xReadings : [],
+          zReadings: Array.isArray(shop.zReadings) ? shop.zReadings : [],
           sales: shop.sales.map((s) => ({
             ...s,
             receiptSnapshot: parseReceiptPresentationSnapshot(s.receiptSnapshot),
@@ -1240,6 +1298,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         connectionsRes,
         registersRes,
         cashTxnRes,
+        xReadingsRes,
         zReadingsRes,
         addonGroups,
         addonLinks,
@@ -1314,7 +1373,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .select("*")
           .eq("business_id", businessId)
           .order("created_at", { ascending: false })
-          .limit(150),
+          .limit(500),
         db
           .from("sale_items")
           .select("*")
@@ -1375,12 +1434,20 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .select("*")
           .eq("business_id", businessId)
           .gte("transaction_date", new Date().toISOString().slice(0, 10)),
+        Promise.resolve(
+          db
+            .from(POS_READING_TABLES.xReadings)
+            .select("*")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .limit(100),
+        ).catch(() => ({ data: [] })),
         db
           .from("z_readings")
           .select("*")
           .eq("business_id", businessId)
           .order("reading_date", { ascending: false })
-          .limit(30),
+          .limit(100),
         fetchAddonGroups(businessId).catch(() => []),
         fetchAddonLinks(businessId).catch(() => ({}) as Record<string, string[]>),
         listOfflineSales(businessId).catch(() => []),
@@ -1707,6 +1774,16 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         const parsedFulfillment = parseSaleFulfillmentNotes(
           typeof s.notes === "string" ? s.notes : null,
         );
+        const snap = receiptSnapshotByDocId.get(sid) ?? null;
+        const extractedTin =
+          linkedCust?.notes
+            ?.match(/(?:TIN|UEN|EIN|VAT|GST|TAX ID)[:\s#]*([A-Z0-9-]{4,})/i)?.[1]
+            ?.trim() ?? undefined;
+        const rawItems = saleItemsBySale.get(sid) ?? [];
+        const itemsWithTaxCode = rawItems.map((it, idx) => {
+          const code = snap?.itemTaxCodes?.[idx]?.trim();
+          return code && !it.taxCode ? { ...it, taxCode: code } : it;
+        });
         return {
           id: sid,
           receiptNo: String(s.sale_number || `#${sid.slice(0, 6)}`),
@@ -1717,23 +1794,42 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           customerEmail: linkedCust?.email || undefined,
           cashierName: staffByUserId.get(String(s.created_by ?? "")) ?? ownerName,
           method: mapSaleMethod(s.payment_method),
-          items: saleItemsBySale.get(sid) ?? [],
+          items: itemsWithTaxCode,
           subtotal: Number(s.subtotal ?? s.total ?? 0),
           discountLabel: s.statutory_discount_type ? String(s.statutory_discount_type) : undefined,
           discountAmount: Number(s.discount ?? 0),
-          discountIdNumber: s.statutory_buyer_id ? String(s.statutory_buyer_id) : undefined,
+          discountIdNumber: s.statutory_buyer_id
+            ? String(s.statutory_buyer_id)
+            : snap?.statutoryBuyerId || undefined,
+          buyerTaxId: s.statutory_buyer_tin
+            ? String(s.statutory_buyer_tin)
+            : snap?.buyerTaxId || extractedTin,
           total: Number(s.total ?? 0),
           status: isRefund ? "Refunded" : isPayLater ? "Pay later" : "Paid",
           queuedOffline: false,
           orderType: parsedFulfillment.orderType,
           tableLabel: parsedFulfillment.tableLabel,
           fulfillmentNote: parsedFulfillment.fulfillmentNote,
-          receiptSnapshot: receiptSnapshotByDocId.get(sid) ?? null,
+          registerId: s.register_id ? String(s.register_id) : null,
+          vatableAmount: s.vatable_amount != null ? Number(s.vatable_amount) : undefined,
+          vatAmount: s.vat_amount != null ? Number(s.vat_amount) : undefined,
+          vatExemptAmount: s.vat_exempt_amount != null ? Number(s.vat_exempt_amount) : undefined,
+          zeroRatedAmount: s.zero_rated_amount != null ? Number(s.zero_rated_amount) : undefined,
+          nonVatAmount: s.non_vat_amount != null ? Number(s.non_vat_amount) : undefined,
+          grandTotalBefore: s.grand_total_before != null ? Number(s.grand_total_before) : undefined,
+          grandTotalAfter: s.grand_total_after != null ? Number(s.grand_total_after) : undefined,
+          receiptSnapshot: snap,
         };
       });
 
       const queuedSales: ShopSale[] = offlineQueue.map((q) => {
         const parsedFulfillment = parseSaleFulfillmentNotes(q.notes ?? null);
+        const parsedSnap = parseReceiptPresentationSnapshot(q.receiptSnapshot);
+        const qLineSubtotal = q.lines.reduce(
+          (sum, l) => sum + Number(l.quantity ?? 0) * Number(l.unit_price ?? 0),
+          0,
+        );
+        const qDiscount = q.lines.reduce((sum, l) => sum + Number(l.discount ?? 0), 0);
         return {
           id: q.id,
           receiptNo: `QUEUED-${q.id.slice(0, 4).toUpperCase()}`,
@@ -1743,21 +1839,29 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           customerName: q.customerName || "Walk-in",
           cashierName: ownerName,
           method: mapSaleMethod(q.payments[0]?.method),
-          items: q.lines.map((l) => ({
-            itemId: l.product_id,
-            name: l.product_name,
-            qty: l.quantity,
-            price: l.unit_price,
-            note: l.notes ?? undefined,
-          })),
-          subtotal: q.total,
-          discountAmount: 0,
+          items: q.lines.map((l, idx) => {
+            const code = parsedSnap?.itemTaxCodes?.[idx]?.trim();
+            return {
+              itemId: l.product_id,
+              name: l.product_name,
+              qty: l.quantity,
+              price: l.unit_price,
+              note: l.notes ?? undefined,
+              ...(code ? { taxCode: code } : {}),
+            };
+          }),
+          subtotal: qLineSubtotal > 0 ? qLineSubtotal : q.total,
+          discountLabel: q.statutoryDiscountType ?? undefined,
+          discountAmount: qDiscount,
+          discountIdNumber: q.statutoryBuyerId ?? parsedSnap?.statutoryBuyerId ?? undefined,
+          buyerTaxId: q.statutoryBuyerTin ?? parsedSnap?.buyerTaxId ?? undefined,
           total: q.total,
           status: "Paid",
           queuedOffline: true,
           orderType: q.orderType ?? parsedFulfillment.orderType,
           tableLabel: q.tableLabel ?? parsedFulfillment.tableLabel,
           fulfillmentNote: q.fulfillmentNote ?? parsedFulfillment.fulfillmentNote,
+          receiptSnapshot: parsedSnap,
         };
       });
 
@@ -2041,6 +2145,17 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       });
 
       const registers = (registersRes.data ?? []) as Row[];
+      const registerNamesById = new Map<string, string>(
+        registers.map((r) => [String(r.id), String(r.name || "Main till")]),
+      );
+      const cashRegisters: RegisterOption[] = registers.map((r) => ({
+        id: String(r.id),
+        name: String(r.name || "Main till"),
+        status: String(r.status || "closed"),
+        openedAt: r.opened_at ? String(r.opened_at) : null,
+        closedAt: r.closed_at ? String(r.closed_at) : null,
+        openingCash: Number(r.opening_cash ?? 0),
+      }));
       const openReg = registers.find((r) => r.status === "open") ?? null;
       const cashTxns = (cashTxnRes.data ?? []) as Row[];
       const cashAddedToday = cashTxns
@@ -2050,16 +2165,93 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         .filter((t) => t.type === "cash_out" || t.type === "out")
         .reduce((s, t) => s + Number(t.amount ?? 0), 0);
 
-      const zReadings: ZReadingSummary[] = ((zReadingsRes.data ?? []) as Row[]).map((z) => ({
-        id: String(z.id),
-        zNumber: Number(z.z_number ?? 1),
-        readingDate: String(z.reading_date),
-        grossSales: Number(z.gross_sales ?? 0),
-        netSales: Number(z.net_sales ?? 0),
-        vatAmount: Number(z.vat_amount ?? 0),
-        discounts: Number(z.discounts ?? 0),
-        transactionCount: Number(z.transaction_count ?? 0),
-      }));
+      const xReadingsFromDb: XReadingRecord[] = ((xReadingsRes?.data ?? []) as Row[]).map((x) => {
+        const regId = x.register_id ? String(x.register_id) : null;
+        return {
+          id: String(x.id),
+          xNumber: Number(x.x_number ?? 1),
+          readingDate: String(x.reading_date),
+          registerId: regId,
+          registerName: (regId ? registerNamesById.get(regId) : undefined) || "All registers",
+          periodStart: String(x.period_start ?? x.created_at),
+          periodEnd: String(x.period_end ?? x.created_at),
+          beginningInvoice: x.beginning_invoice ? String(x.beginning_invoice) : null,
+          endingInvoice: x.ending_invoice ? String(x.ending_invoice) : null,
+          transactionCount: Number(x.transaction_count ?? 0),
+          beginningGrandTotal: Number(x.beginning_grand_total ?? 0),
+          endingGrandTotal: Number(x.ending_grand_total ?? 0),
+          grossSales: Number(x.gross_sales ?? 0),
+          vatableSales: Number(x.vatable_sales ?? 0),
+          vatAmount: Number(x.vat_amount ?? 0),
+          vatExemptSales: Number(x.vat_exempt_sales ?? 0),
+          zeroRatedSales: Number(x.zero_rated_sales ?? 0),
+          nonVatSales: Number(x.non_vat_sales ?? 0),
+          discounts: Number(x.discounts ?? 0),
+          statutoryDiscounts: parseNumericRecord(x.statutory_discounts),
+          voids: Number(x.voids ?? 0),
+          voidCount: Number(x.void_count ?? 0),
+          refunds: Number(x.refunds ?? 0),
+          netSales: Number(x.net_sales ?? 0),
+          paymentTotals: parseNumericRecord(x.payment_totals),
+          openingCash: Number(x.opening_cash ?? 0),
+          cashAdded: Number(x.cash_added ?? 0),
+          cashRemoved: Number(x.cash_removed ?? 0),
+          expectedCash: Number(x.expected_cash ?? 0),
+          generatedByName:
+            (typeof x.generated_by_name === "string" && x.generated_by_name.trim()) ||
+            staffByUserId.get(String(x.created_by ?? "")) ||
+            ownerName,
+          createdAt: String(x.created_at ?? x.period_end ?? new Date().toISOString()),
+        };
+      });
+      const xReadingsFallback = Array.isArray(extra.x_readings_fallback)
+        ? (extra.x_readings_fallback as XReadingRecord[])
+        : [];
+      const xMap = new Map<string, XReadingRecord>();
+      for (const rec of [...xReadingsFromDb, ...xReadingsFallback]) {
+        if (!rec?.id) continue;
+        if (!xMap.has(rec.id)) xMap.set(rec.id, rec);
+      }
+      const xReadings = [...xMap.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+      const zReadings: ZReadingSummary[] = ((zReadingsRes.data ?? []) as Row[]).map((z) => {
+        const regId = z.register_id ? String(z.register_id) : null;
+        return {
+          id: String(z.id),
+          zNumber: Number(z.z_number ?? 1),
+          resetCounter: Number(z.reset_counter ?? 0),
+          readingDate: String(z.reading_date),
+          registerId: regId,
+          registerName: (regId ? registerNamesById.get(regId) : undefined) || "All registers",
+          beginningInvoice: z.beginning_invoice ? String(z.beginning_invoice) : null,
+          endingInvoice: z.ending_invoice ? String(z.ending_invoice) : null,
+          transactionCount: Number(z.transaction_count ?? 0),
+          beginningGrandTotal: Number(z.beginning_grand_total ?? 0),
+          endingGrandTotal: Number(z.ending_grand_total ?? 0),
+          grossSales: Number(z.gross_sales ?? 0),
+          vatableSales: Number(z.vatable_sales ?? 0),
+          vatAmount: Number(z.vat_amount ?? 0),
+          vatExemptSales: Number(z.vat_exempt_sales ?? 0),
+          zeroRatedSales: Number(z.zero_rated_sales ?? 0),
+          nonVatSales: Number(z.non_vat_sales ?? 0),
+          discounts: Number(z.discounts ?? 0),
+          statutoryDiscounts: parseNumericRecord(z.statutory_discounts),
+          voids: Number(z.voids ?? 0),
+          voidCount: Number(z.void_count ?? 0),
+          refunds: Number(z.refunds ?? 0),
+          netSales: Number(z.net_sales ?? 0),
+          paymentTotals: parseNumericRecord(z.payment_totals),
+          openingCash: Number(z.opening_cash ?? 0),
+          expectedCash: Number(z.expected_cash ?? 0),
+          countedCash: z.counted_cash != null ? Number(z.counted_cash) : null,
+          cashVariance: z.cash_variance != null ? Number(z.cash_variance) : null,
+          generatedByName:
+            (typeof z.generated_by_name === "string" && z.generated_by_name.trim()) ||
+            staffByUserId.get(String(z.created_by ?? "")) ||
+            ownerName,
+          createdAt: z.created_at ? String(z.created_at) : undefined,
+        };
+      });
 
       const planSlugRaw = String(subPlan?.slug ?? "");
       const trialEnds = sub?.trial_ends_at ? new Date(String(sub.trial_ends_at)) : null;
@@ -2153,7 +2345,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         receiptMigrationDone: !!extra.receipt_migration_done,
         receiptMigrationNoticePending: !!extra.receipt_migration_notice_pending,
         receiptSettings: normalizeReceiptSettings(extra.receipt_print),
-        showVatOnReceipt: extra.show_vat_on_receipt !== false,
+        showVatOnReceipt:
+          typeof extra.show_vat_on_receipt === "boolean"
+            ? extra.show_vat_on_receipt
+            : normalizeReceiptSettings(extra.receipt_print).showTaxDetails,
         autoPrintReceipt: !!extra.auto_print_receipt,
         currency: currencySymbol(resolvedCurrencyCode),
         currencyCode: resolvedCurrencyCode,
@@ -2177,9 +2372,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         onlinePaymentAcceptsGcash: extra.online_accepts_gcash !== false,
         cashDrawerOpen: !!openReg,
         activeRegisterId: openReg ? String(openReg.id) : null,
+        cashRegisters,
         openingCash: Number(openReg?.opening_cash ?? 0),
         cashAddedToday,
         cashRemovedToday,
+        lastGrandTotal: Number(compliance?.last_grand_total ?? 0),
         accountantEmail: String(extra.accountant_email ?? ""),
         notificationPrefs: {
           lowStock: extra.notify_low_stock !== false,
@@ -2207,6 +2404,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         activities,
         stockMovements,
         channels,
+        xReadings,
         zReadings,
         cart: localCart,
         activeDiscount: localDiscount,
@@ -2595,46 +2793,88 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       });
 
       const appliedDiscount = localDiscount;
-      const subtotal = lines.reduce((sum, l) => sum + l.qty * l.price, 0);
-      const pct = appliedDiscount?.pct ?? 0;
-      const discountAmount = computeDiscountAmount(subtotal, appliedDiscount);
-      const total = Math.max(0, subtotal - discountAmount);
       const saleId = crypto.randomUUID();
       const saleDate = new Date().toISOString().slice(0, 10);
+      const attachedCust = input.customerId
+        ? state.customers.find((c) => c.id === input.customerId)
+        : undefined;
 
-      const cartLines = lines.map((l, idx) => {
-        const product = state.items.find((i) => i.id === l.itemId);
-        return {
-          key: `${l.itemId}-${idx}`,
-          product_id: l.itemId,
-          product_name: l.name,
-          unit: product?.sellBy ?? "pc",
-          quantity: l.qty,
-          unit_price: l.price,
-          unit_cost: product?.cost ?? 0,
-          discount: 0,
-          tax_rate: state.vatRegistered ? 12 : 0,
-          tax_type: (state.vatRegistered ? "VAT" : "VAT_EXEMPT") as "VAT" | "VAT_EXEMPT",
-          notes: l.note ?? null,
-        };
-      });
+      const isLocalPreview = !hasConfiguredSupabaseEnv();
+      const shouldQueue = !isLocalPreview && typeof navigator !== "undefined" && !navigator.onLine;
 
-      const hasExactAmount = appliedDiscount?.amount != null;
-      let orderDiscountValue = pct;
-      let orderDiscountType: "amount" | "percent" = "percent";
-      if (hasExactAmount) {
-        orderDiscountType = "amount";
-        if (discountAmount > 0 && subtotal > 0) {
-          const totalsBeforeOrder = orderTotals(cartLines, { taxInclusive: true });
-          const netSub = totalsBeforeOrder.subtotal;
-          orderDiscountValue =
-            netSub > 0 && Math.abs(netSub - subtotal) > 0.005
-              ? Math.round(((discountAmount * netSub) / subtotal) * 100) / 100
-              : discountAmount;
-        } else {
-          orderDiscountValue = 0;
+      let loadedTaxWs: TaxWorkspaceData | null =
+        queryClient.getQueryData<TaxWorkspaceData>(["tax-workspace", state.businessId]) ?? null;
+      if (!shouldQueue) {
+        try {
+          loadedTaxWs = await loadBusinessTaxWorkspace(state.businessId);
+        } catch {
+          // Use cached query or shop-state fallback when workspace fetch is unavailable
         }
       }
+
+      const resolvedTaxSeq = resolveNextSequentialInvoiceNumber({
+        existingReceiptNos: state.sales.map((s) => s.receiptNo),
+        storedNextSequence: loadedTaxWs?.profile.numberSeriesConfig?.nextSalesSequence ?? 1,
+        highWaterMark: readInvoiceHighWaterMark(state.businessId),
+        prefix: loadedTaxWs?.profile.numberSeriesConfig?.salesInvoicePrefix,
+        countryCode:
+          loadedTaxWs?.profile.countryCode ?? resolvePackCountryCode(state.country || "PH"),
+      });
+      const cleanInvoiceNo = resolvedTaxSeq.invoiceNo;
+      const assignedSeq = resolvedTaxSeq.seq;
+
+      const taxEval = evaluatePosOrderTax({
+        businessId: state.businessId,
+        documentId: saleId,
+        documentNumber: cleanInvoiceNo,
+        documentDate: saleDate,
+        taxWorkspace: loadedTaxWs,
+        fallbackShop: {
+          businessId: state.businessId,
+          country: state.country,
+          taxStatus: state.taxStatus,
+          vatRegistered: state.vatRegistered,
+          tin: state.tin,
+          address: state.address,
+          shopName: state.shopName,
+          currencyCode: state.currencyCode,
+        },
+        lines,
+        items: state.items,
+        customer: attachedCust
+          ? {
+              id: attachedCust.id,
+              name: input.customerName?.trim() || attachedCust.name,
+              notes: attachedCust.notes,
+            }
+          : null,
+        activeDiscount: appliedDiscount,
+      });
+
+      const subtotal = taxEval.subtotal;
+      const discountAmount = taxEval.discountAmount;
+      const total = taxEval.total;
+      const cartLines = taxEval.dbCartLines;
+      const computedDbTotals = orderTotals(cartLines, {
+        taxInclusive: taxEval.priceIncludesTax,
+        orderDiscount: 0,
+        orderDiscountType: "amount",
+      });
+      const paymentAmount = computedDbTotals.total;
+      const frozenReceiptSnapshot = buildReceiptPresentationSnapshot({
+        profile: taxEval.profile,
+        displayName: state.shopName || taxEval.profile.legalEntityName || "My Shop",
+        logoUrl: state.businessLogoUrl,
+        useRegisteredAddress: state.useRegisteredAddress,
+        storeAddress: state.customAddress,
+        footerMessage: state.receiptFooter || state.receiptSettings.footer || "",
+        currencyCode:
+          state.currencyCode || getCountryPack(taxEval.profile.countryCode).currencyCode || "PHP",
+        calculation: taxEval.calculation,
+        showVat: state.showVatOnReceipt,
+        buyerTaxId: taxEval.buyerTaxId,
+        statutoryBuyerId: taxEval.statutoryBuyerId,
+      });
 
       const dbMethod = toDbPaymentMethod(input.method);
       const payments =
@@ -2643,7 +2883,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           : [
               {
                 method: dbMethod,
-                amount: total,
+                amount: paymentAmount,
                 tendered: input.cashGiven ?? null,
                 ...(input.method === "GCash" && input.gcashRef
                   ? { reference: input.gcashRef }
@@ -2651,8 +2891,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               },
             ];
 
-      const isLocalPreview = !hasConfiguredSupabaseEnv();
-      const shouldQueue = !isLocalPreview && typeof navigator !== "undefined" && !navigator.onLine;
       if (shouldQueue) {
         await enqueueOfflineSale({
           id: saleId,
@@ -2666,13 +2904,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           locationId: state.activeWarehouseId,
           registerId: state.activeRegisterId,
           saleDate,
-          orderDiscount: orderDiscountValue,
-          orderDiscountType,
+          orderDiscount: 0,
+          orderDiscountType: "amount",
           statutoryDiscountType: appliedDiscount?.idNumber ? appliedDiscount.label : null,
-          statutoryBuyerName: input.customerName ?? null,
+          statutoryBuyerName: input.customerName ?? attachedCust?.name ?? null,
           statutoryBuyerId: appliedDiscount?.idNumber ?? null,
-          statutoryBuyerTin: null,
-          statutoryItemsEligible: false,
+          statutoryBuyerTin: taxEval.buyerTaxId,
+          statutoryItemsEligible: !!taxEval.statutoryDiscountType,
+          taxInclusive: taxEval.priceIncludesTax,
+          receiptSnapshot: frozenReceiptSnapshot as unknown as Record<string, unknown>,
           lines: cartLines,
           payments,
           total,
@@ -2686,14 +2926,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           locationId: state.activeWarehouseId,
           registerId: state.activeRegisterId,
           currency: state.currencyCode,
-          taxInclusive: true,
+          taxInclusive: taxEval.priceIncludesTax,
           saleDate,
-          orderDiscount: orderDiscountValue,
-          orderDiscountType,
+          orderDiscount: 0,
+          orderDiscountType: "amount",
           statutoryDiscountType: appliedDiscount?.idNumber ? appliedDiscount.label : null,
-          statutoryBuyerName: input.customerName ?? null,
+          statutoryBuyerName: input.customerName ?? attachedCust?.name ?? null,
           statutoryBuyerId: appliedDiscount?.idNumber ?? null,
-          statutoryEligibilityConfirmed: !!appliedDiscount?.idNumber,
+          statutoryBuyerTin: taxEval.buyerTaxId,
+          statutoryEligibilityConfirmed: !!taxEval.statutoryDiscountType,
           lines: cartLines,
           payments,
           pin: input.pin ?? null,
@@ -2732,43 +2973,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       }
       setLocalDiscount(null);
 
-      const initialSeq = resolveNextSequentialInvoiceNumber({
-        existingReceiptNos: state.sales.map((s) => s.receiptNo),
-        highWaterMark: readInvoiceHighWaterMark(state.businessId),
-        prefix: "SI-",
-        countryCode: "PH",
-      });
-      let cleanInvoiceNo = initialSeq.invoiceNo;
-      let assignedSeq = initialSeq.seq;
-      let frozenReceiptSnapshot: ReceiptPresentationSnapshot | null = null;
-
       // Post immutable tax snapshot, double-entry journal & EIS queue payload (best-effort when online)
-      if (!shouldQueue) {
+      if (!shouldQueue && taxEval.calculation) {
         try {
-          const taxWs = await loadBusinessTaxWorkspace(state.businessId);
-          const provider = getTaxProviderForCountry(taxWs.profile.countryCode);
-          const attachedCustomer = input.customerId
-            ? state.customers.find((c) => c.id === input.customerId)
-            : undefined;
-          const resolvedTaxSeq = resolveNextSequentialInvoiceNumber({
-            existingReceiptNos: state.sales.map((s) => s.receiptNo),
-            storedNextSequence: taxWs.profile.numberSeriesConfig?.nextSalesSequence ?? 1,
-            highWaterMark: readInvoiceHighWaterMark(state.businessId),
-            prefix: taxWs.profile.numberSeriesConfig?.salesInvoicePrefix,
-            countryCode: taxWs.profile.countryCode,
-          });
-          cleanInvoiceNo = resolvedTaxSeq.invoiceNo;
-          assignedSeq = resolvedTaxSeq.seq;
-          const nextSeq = resolvedTaxSeq.seq;
-          const customerTaxId =
-            attachedCustomer?.notes?.match(
-              /(?:TIN|UEN|EIN|VAT|GST|TAX ID)[:\s#]*([A-Z0-9-]{4,})/i,
-            )?.[1] ?? null;
-          const shipToState =
-            attachedCustomer?.notes?.match(/(?:State|Ship-to|Ship to)[:\s]*([A-Z]{2})\b/i)?.[1] ??
-            taxWs.profile.us?.homeState ??
-            null;
-          const baseTaxCtx = {
+          const calc = taxEval.calculation;
+          const resolvedName = input.customerName?.trim() || attachedCust?.name || "Walk-in";
+          const taxCtx = {
             businessId: state.businessId,
             documentType: "pos_sale" as const,
             documentId: saleId,
@@ -2776,66 +2986,33 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             documentDate: saleDate,
             scope: "sales" as const,
             customerId: input.customerId ?? null,
-            customerName: input.customerName?.trim() || attachedCustomer?.name || "Walk-in",
-            customerTaxId,
-            shipToState,
-            statutoryDiscountType: appliedDiscount?.idNumber
-              ? appliedDiscount.label.toLowerCase().includes("pwd")
-                ? ("pwd" as const)
-                : ("senior_citizen" as const)
-              : null,
-            statutoryBuyerId: appliedDiscount?.idNumber ?? null,
-            profile: taxWs.profile,
-            countryPack: getCountryPack(taxWs.profile.countryCode),
-            regimes: taxWs.regimes,
-            rules: taxWs.rules,
-            withholdingCategories: taxWs.withholdingCategories,
-            businessTaxCodes: taxWs.businessTaxCodes,
-            overrides: taxWs.overrides,
-          };
-          const taxLines = lines.map((l, idx) => {
-            const product = state.items.find((i) => i.id === l.itemId);
-            return {
-              lineId: `${saleId}-${idx}`,
-              productId: l.itemId,
-              categoryId: product?.categoryId ?? null,
-              description: l.name,
-              quantity: l.qty,
-              unitPrice: l.price,
-            };
-          });
-          const calc = provider.calculateTax(baseTaxCtx, taxLines);
-          frozenReceiptSnapshot = buildReceiptPresentationSnapshot({
-            profile: taxWs.profile,
-            displayName: state.shopName || taxWs.profile.legalEntityName || "My Shop",
-            logoUrl: state.businessLogoUrl,
-            useRegisteredAddress: state.useRegisteredAddress,
-            storeAddress: state.customAddress,
-            footerMessage: state.receiptFooter || state.receiptSettings.footer || "",
-            currencyCode:
-              state.currencyCode || getCountryPack(taxWs.profile.countryCode).currencyCode || "PHP",
-            calculation: calc,
-          });
-          const taxCtx = {
-            ...baseTaxCtx,
+            customerName: resolvedName,
+            customerTaxId: taxEval.buyerTaxId,
+            shipToState: taxEval.shipToState,
+            statutoryDiscountType: taxEval.statutoryDiscountType,
+            statutoryBuyerId: taxEval.statutoryBuyerId,
+            profile: taxEval.profile,
+            countryPack: taxEval.countryPack,
+            regimes: taxEval.regimes,
+            rules: taxEval.rules,
+            withholdingCategories: taxEval.withholdingCategories,
+            businessTaxCodes: taxEval.businessTaxCodes,
+            overrides: taxEval.overrides,
             receiptPresentation: frozenReceiptSnapshot as unknown as Record<string, unknown>,
           };
           await persistPostedTaxArtifacts({
             ctx: taxCtx,
-            lines: taxLines,
+            lines: taxEval.taxLines,
             calculation: calc,
             eisInput: {
               documentType: "pos_sale",
               documentId: saleId,
               documentNumber: cleanInvoiceNo,
               issuedAtIso: new Date().toISOString(),
-              currencyCode:
-                getCountryPack(taxWs.profile.countryCode).currencyCode ||
-                state.currencyCode ||
-                "PHP",
-              buyerName: input.customerName?.trim() || attachedCustomer?.name || "Walk-in",
-              buyerTin: customerTaxId,
-              statutoryId: appliedDiscount?.idNumber ?? null,
+              currencyCode: taxEval.countryPack.currencyCode || state.currencyCode || "PHP",
+              buyerName: resolvedName,
+              buyerTin: taxEval.buyerTaxId,
+              statutoryId: taxEval.statutoryBuyerId,
               vatableSales: calc.totals.vatableSales,
               vatAmount: calc.totals.taxAmount,
               vatExemptSales: calc.totals.exemptSales,
@@ -2856,8 +3033,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           });
           await bumpNextSalesSequence(
             state.businessId,
-            taxWs.profile.numberSeriesConfig,
-            nextSeq + 1,
+            taxEval.profile.numberSeriesConfig,
+            assignedSeq + 1,
           );
         } catch {
           // Do not block POS checkout if tax snapshot migration has not yet run on host
@@ -2869,9 +3046,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         hour: "numeric",
         minute: "2-digit",
       });
-      const attachedCust = input.customerId
-        ? state.customers.find((c) => c.id === input.customerId)
-        : undefined;
       const completedSale: ShopSale = {
         id: saleId,
         receiptNo: cleanInvoiceNo,
@@ -2883,13 +3057,17 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         cashierName: state.userName || "Cashier",
         method: input.method,
         items: lines.map((line, idx) => {
-          const code = frozenReceiptSnapshot?.itemTaxCodes?.[idx]?.trim();
+          const code =
+            frozenReceiptSnapshot.itemTaxCodes?.[idx]?.trim() ||
+            taxEval.itemTaxCodes[idx] ||
+            undefined;
           return code ? { ...line, taxCode: code } : line;
         }),
         subtotal,
         discountLabel: appliedDiscount?.label,
         discountAmount,
         discountIdNumber: appliedDiscount?.idNumber,
+        buyerTaxId: taxEval.buyerTaxId ?? undefined,
         total,
         cashGiven: input.cashGiven,
         changeGiven:
@@ -2907,17 +3085,27 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
       if (isLocalPreview) {
         const curShop = loadLocalPreviewShop();
+        const prevGrand = Number(
+          curShop.lastGrandTotal ??
+            curShop.sales
+              .filter((s) => s.status !== "Refunded")
+              .reduce((sum, s) => sum + Number(s.total ?? 0), 0),
+        );
+        const nextGrand =
+          completedSale.status === "Refunded" ? prevGrand : prevGrand + completedSale.total;
+        completedSale.grandTotalBefore = prevGrand;
+        completedSale.grandTotalAfter = nextGrand;
+
         const safeMethod: "Cash" | "GCash" | "Card" | "Pay later" =
           input.method === "Split" ? "Cash" : input.method;
         updateLocalPreviewShop({
+          lastGrandTotal: nextGrand,
           sales: [
             {
               ...completedSale,
               method: safeMethod,
               status: completedSale.status,
-              ...(frozenReceiptSnapshot
-                ? { receiptSnapshot: frozenReceiptSnapshot as unknown as Record<string, unknown> }
-                : {}),
+              receiptSnapshot: frozenReceiptSnapshot as unknown as Record<string, unknown>,
             },
             ...curShop.sales,
           ],
@@ -3031,7 +3219,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           locationId: rec.locationId,
           registerId: rec.registerId,
           currency: state.currencyCode,
-          taxInclusive: true,
+          taxInclusive: rec.taxInclusive ?? true,
           saleDate: rec.saleDate,
           orderDiscount: rec.orderDiscount,
           orderDiscountType: rec.orderDiscountType,
@@ -4129,6 +4317,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   const openRegister = useCallback(
     async (openingCash: number) => {
       if (!state.businessId) return;
+      if (!hasConfiguredSupabaseEnv()) {
+        updateLocalPreviewShop({
+          cashDrawerOpen: true,
+          openingCash,
+        });
+        refresh();
+        return;
+      }
       const { error } = await db.from("cash_registers").insert({
         business_id: state.businessId,
         location_id: state.activeWarehouseId,
@@ -4148,6 +4344,21 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   const addCashTransaction = useCallback(
     async (type: "cash_in" | "cash_out", amount: number, note: string) => {
       if (!state.businessId) return;
+      if (!hasConfiguredSupabaseEnv()) {
+        const cur = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          cashAddedToday:
+            type === "cash_in"
+              ? Number(cur.cashAddedToday ?? 0) + amount
+              : Number(cur.cashAddedToday ?? 0),
+          cashRemovedToday:
+            type === "cash_out"
+              ? Number(cur.cashRemovedToday ?? 0) + amount
+              : Number(cur.cashRemovedToday ?? 0),
+        });
+        refresh();
+        return;
+      }
       const { error } = await db.from("cash_transactions").insert({
         business_id: state.businessId,
         type,
@@ -4162,25 +4373,429 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [state.businessId, state.userId, refresh],
   );
 
-  const closeDay = useCallback(
-    async (actualCash: number, reason: string) => {
-      if (!state.businessId) return;
-      const todayStr = new Date().toISOString().slice(0, 10);
-      await callRpc("close_day_z", {
-        _business_id: state.businessId,
-        _date: todayStr,
-        _register_id: state.activeRegisterId ?? undefined,
+  const logReadingAudit = useCallback(
+    async (input: {
+      action: "PRINT" | "REPRINT" | "EXPORT";
+      module: string;
+      recordId: string;
+      details?: Record<string, unknown>;
+    }) => {
+      if (!state.businessId || !hasConfiguredSupabaseEnv()) return;
+      try {
+        if (input.action === "EXPORT") {
+          await logDocumentEvent(
+            state.businessId,
+            "EXPORT",
+            input.module,
+            input.recordId,
+            input.details,
+          );
+        } else {
+          await logPrintEvent(state.businessId, input.module, input.recordId, input.details);
+        }
+      } catch {
+        // Do not block browser print/export if audit RPC is temporarily unavailable
+      }
+    },
+    [state.businessId],
+  );
+
+  const generateXReading = useCallback(
+    async (input?: {
+      registerId?: string | null;
+      businessDate?: string;
+    }): Promise<XReadingRecord> => {
+      if (!state.businessId) {
+        throw new Error("Select a business first.");
+      }
+      const businessDate = input?.businessDate || toBusinessDateStr(new Date(), state.timezone);
+      const targetRegisterId =
+        input?.registerId !== undefined ? input.registerId : state.activeRegisterId;
+      const targetReg = state.cashRegisters.find((r) => r.id === targetRegisterId);
+      const registerName = targetReg?.name || (targetRegisterId ? "Register" : "All registers");
+      const nowIso = new Date().toISOString();
+
+      const priorXToday = state.xReadings
+        .filter(
+          (x) =>
+            x.readingDate === businessDate &&
+            (!targetRegisterId || !x.registerId || x.registerId === targetRegisterId),
+        )
+        .sort((a, b) => b.periodEnd.localeCompare(a.periodEnd))[0];
+
+      const periodStart =
+        priorXToday?.periodEnd ?? targetReg?.openedAt ?? `${businessDate}T00:00:00.000Z`;
+
+      const gtSummary = computeAccumulatingGrandTotalSummary({
+        lastGrandTotal: state.lastGrandTotal,
+        sales: state.sales,
+        zReadings: state.zReadings,
+        businessDate,
+        registerId: targetRegisterId,
+        timeZone: state.timezone,
       });
-      if (state.activeRegisterId) {
-        await callRpc("close_register", {
-          _register_id: state.activeRegisterId,
+
+      const shiftSales = state.sales.filter((s) => {
+        const sDate = toBusinessDateStr(s.createdAt, state.timezone);
+        if (sDate !== businessDate) return false;
+        if (targetRegisterId && s.registerId && s.registerId !== targetRegisterId) return false;
+        return s.createdAt >= periodStart;
+      });
+
+      const cashSales = shiftSales
+        .filter((s) => s.status !== "Refunded" && s.method === "Cash")
+        .reduce((sum, s) => sum + s.total, 0);
+      const expectedCash = Math.max(
+        0,
+        state.openingCash + cashSales + state.cashAddedToday - state.cashRemovedToday,
+      );
+
+      if (hasConfiguredSupabaseEnv()) {
+        const { data: rpcData, error: rpcError } = await db.rpc(POS_READING_RPCS.generateXReading, {
+          _business_id: state.businessId,
+          _date: businessDate,
+          _register_id: targetRegisterId ?? null,
+          _since: periodStart,
+          _opening_cash: state.openingCash,
+          _cash_added: state.cashAddedToday,
+          _cash_removed: state.cashRemovedToday,
+          _expected_cash: expectedCash,
+          _generated_by_name: state.userName || state.userEmail || "Staff",
+        });
+
+        if (!rpcError && rpcData) {
+          const xRow = rpcData as Row;
+          const record: XReadingRecord = {
+            id: String(xRow.id),
+            xNumber: Number(xRow.x_number ?? 1),
+            readingDate: String(xRow.reading_date ?? businessDate),
+            registerId: xRow.register_id ? String(xRow.register_id) : (targetRegisterId ?? null),
+            registerName,
+            periodStart: String(xRow.period_start ?? periodStart),
+            periodEnd: String(xRow.period_end ?? nowIso),
+            beginningInvoice: xRow.beginning_invoice ? String(xRow.beginning_invoice) : null,
+            endingInvoice: xRow.ending_invoice ? String(xRow.ending_invoice) : null,
+            transactionCount: Number(xRow.transaction_count ?? 0),
+            beginningGrandTotal: Number(xRow.beginning_grand_total ?? gtSummary.currentGrandTotal),
+            endingGrandTotal: Number(xRow.ending_grand_total ?? gtSummary.currentGrandTotal),
+            grossSales: Number(xRow.gross_sales ?? 0),
+            vatableSales: Number(xRow.vatable_sales ?? 0),
+            vatAmount: Number(xRow.vat_amount ?? 0),
+            vatExemptSales: Number(xRow.vat_exempt_sales ?? 0),
+            zeroRatedSales: Number(xRow.zero_rated_sales ?? 0),
+            nonVatSales: Number(xRow.non_vat_sales ?? 0),
+            discounts: Number(xRow.discounts ?? 0),
+            statutoryDiscounts: parseNumericRecord(xRow.statutory_discounts),
+            voids: Number(xRow.voids ?? 0),
+            voidCount: Number(xRow.void_count ?? 0),
+            refunds: Number(xRow.refunds ?? 0),
+            netSales: Number(xRow.net_sales ?? 0),
+            paymentTotals: parseNumericRecord(xRow.payment_totals),
+            openingCash: Number(xRow.opening_cash ?? state.openingCash),
+            cashAdded: Number(xRow.cash_added ?? state.cashAddedToday),
+            cashRemoved: Number(xRow.cash_removed ?? state.cashRemovedToday),
+            expectedCash: Number(xRow.expected_cash ?? expectedCash),
+            generatedByName:
+              (typeof xRow.generated_by_name === "string" && xRow.generated_by_name.trim()) ||
+              state.userName ||
+              "Staff",
+            createdAt: String(xRow.created_at ?? nowIso),
+          };
+          refresh();
+          return record;
+        }
+        if (rpcError && !isMissingReadingBackendError(rpcError)) {
+          throw rpcError;
+        }
+      }
+
+      // Fallback (unmigrated DB or local preview): compute immutable X-Reading snapshot without resetting
+      const nextXNumber =
+        state.xReadings
+          .filter((x) =>
+            !targetRegisterId ? true : !x.registerId || x.registerId === targetRegisterId,
+          )
+          .reduce((max, x) => Math.max(max, x.xNumber), 0) + 1;
+
+      const preview = buildReadingPreviewFromSales({
+        kind: "x",
+        readingDate: businessDate,
+        periodStart,
+        periodEnd: nowIso,
+        nextCounter: nextXNumber,
+        beginningGrandTotal: gtSummary.dayOpeningGrandTotal,
+        registerId: targetRegisterId ?? null,
+        registerName,
+        generatedBy: state.userName || state.userEmail || "Staff",
+        sales: shiftSales,
+        openingCash: state.openingCash,
+        cashAdded: state.cashAddedToday,
+        cashRemoved: state.cashRemovedToday,
+        vatRegistered: state.vatRegistered,
+      });
+
+      const createdRecord: XReadingRecord = {
+        id: crypto.randomUUID(),
+        xNumber: preview.counter,
+        readingDate: businessDate,
+        registerId: preview.registerId,
+        registerName: preview.registerName,
+        periodStart,
+        periodEnd: nowIso,
+        beginningInvoice: preview.beginningInvoice,
+        endingInvoice: preview.endingInvoice,
+        transactionCount: preview.transactionCount,
+        beginningGrandTotal: preview.beginningGrandTotal,
+        endingGrandTotal: Math.max(preview.endingGrandTotal, gtSummary.currentGrandTotal),
+        grossSales: preview.grossSales,
+        vatableSales: preview.vatableSales,
+        vatAmount: preview.vatAmount,
+        vatExemptSales: preview.vatExemptSales,
+        zeroRatedSales: preview.zeroRatedSales,
+        nonVatSales: preview.nonVatSales,
+        discounts: preview.discounts,
+        statutoryDiscounts: preview.statutoryDiscounts,
+        voids: preview.voids,
+        voidCount: preview.voidCount,
+        refunds: preview.refunds,
+        netSales: preview.netSales,
+        paymentTotals: preview.paymentTotals,
+        openingCash: preview.openingCash,
+        cashAdded: preview.cashAdded,
+        cashRemoved: preview.cashRemoved,
+        expectedCash: preview.expectedCash,
+        generatedByName: preview.generatedBy,
+        createdAt: nowIso,
+      };
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          xReadings: [createdRecord, ...(curShop.xReadings ?? [])],
+        });
+      } else {
+        const { data: bsRow } = await db
+          .from("business_settings")
+          .select("extra")
+          .eq("business_id", state.businessId)
+          .maybeSingle();
+        const curExtra = ((bsRow?.extra ?? {}) as Record<string, any>) ?? {};
+        const prevList = Array.isArray(curExtra.x_readings_fallback)
+          ? (curExtra.x_readings_fallback as XReadingRecord[])
+          : [];
+        await db.from("business_settings").upsert(
+          {
+            business_id: state.businessId,
+            extra: { ...curExtra, x_readings_fallback: [createdRecord, ...prevList] },
+          },
+          { onConflict: "business_id" },
+        );
+      }
+
+      refresh();
+      return createdRecord;
+    },
+    [
+      state.businessId,
+      state.timezone,
+      state.activeRegisterId,
+      state.cashRegisters,
+      state.xReadings,
+      state.zReadings,
+      state.lastGrandTotal,
+      state.sales,
+      state.openingCash,
+      state.cashAddedToday,
+      state.cashRemovedToday,
+      state.vatRegistered,
+      state.userName,
+      state.userEmail,
+      refresh,
+    ],
+  );
+
+  const closeDay = useCallback(
+    async (
+      actualCash: number,
+      reason: string,
+      options?: { registerId?: string | null; businessDate?: string },
+    ): Promise<ZReadingSummary | void> => {
+      if (!state.businessId) return;
+      const businessDate = options?.businessDate || toBusinessDateStr(new Date(), state.timezone);
+      const targetRegisterId =
+        options?.registerId !== undefined ? options.registerId : state.activeRegisterId;
+
+      if (hasZReadingForDayAndRegister(state.zReadings, businessDate, targetRegisterId)) {
+        throw new Error(
+          "A locked Z-Reading has already been generated for this register and business day.",
+        );
+      }
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const todaysSales = state.sales.filter(
+          (s) =>
+            toBusinessDateStr(s.createdAt, state.timezone) === businessDate &&
+            (!targetRegisterId || !s.registerId || s.registerId === targetRegisterId),
+        );
+        const gtSummary = computeAccumulatingGrandTotalSummary({
+          lastGrandTotal: state.lastGrandTotal,
+          sales: state.sales,
+          zReadings: state.zReadings,
+          businessDate,
+          registerId: targetRegisterId,
+          timeZone: state.timezone,
+        });
+        const nextZNumber =
+          state.zReadings
+            .filter((z) =>
+              !targetRegisterId ? true : !z.registerId || z.registerId === targetRegisterId,
+            )
+            .reduce((max, z) => Math.max(max, z.zNumber), 0) + 1;
+        const preview = buildReadingPreviewFromSales({
+          kind: "z",
+          readingDate: businessDate,
+          periodStart: `${businessDate}T00:00:00.000Z`,
+          periodEnd: new Date().toISOString(),
+          nextCounter: nextZNumber,
+          beginningGrandTotal: gtSummary.dayOpeningGrandTotal,
+          registerId: targetRegisterId ?? null,
+          registerName:
+            state.cashRegisters.find((r) => r.id === targetRegisterId)?.name || "Main till",
+          generatedBy: state.userName || "Manager",
+          sales: todaysSales,
+          openingCash: state.openingCash,
+          cashAdded: state.cashAddedToday,
+          cashRemoved: state.cashRemovedToday,
+          vatRegistered: state.vatRegistered,
+          countedCash: actualCash,
+        });
+
+        const zRecord: ZReadingSummary = {
+          id: crypto.randomUUID(),
+          zNumber: preview.counter,
+          resetCounter: 0,
+          readingDate: businessDate,
+          registerId: preview.registerId,
+          registerName: preview.registerName,
+          beginningInvoice: preview.beginningInvoice,
+          endingInvoice: preview.endingInvoice,
+          transactionCount: preview.transactionCount,
+          beginningGrandTotal: preview.beginningGrandTotal,
+          endingGrandTotal: Math.max(preview.endingGrandTotal, gtSummary.currentGrandTotal),
+          grossSales: preview.grossSales,
+          vatableSales: preview.vatableSales,
+          vatAmount: preview.vatAmount,
+          vatExemptSales: preview.vatExemptSales,
+          zeroRatedSales: preview.zeroRatedSales,
+          nonVatSales: preview.nonVatSales,
+          discounts: preview.discounts,
+          statutoryDiscounts: preview.statutoryDiscounts,
+          voids: preview.voids,
+          voidCount: preview.voidCount,
+          refunds: preview.refunds,
+          netSales: preview.netSales,
+          paymentTotals: preview.paymentTotals,
+          openingCash: preview.openingCash,
+          expectedCash: preview.expectedCash,
+          countedCash: actualCash,
+          cashVariance: preview.cashVariance,
+          generatedByName: preview.generatedBy,
+          createdAt: new Date().toISOString(),
+        };
+        updateLocalPreviewShop({
+          zReadings: [zRecord, ...(curShop.zReadings ?? [])],
+          lastGrandTotal: zRecord.endingGrandTotal,
+          cashDrawerOpen: false,
+          openingCash: 0,
+          cashAddedToday: 0,
+          cashRemovedToday: 0,
+        });
+        refresh();
+        return zRecord;
+      }
+
+      const { data: zId, error: zError } = await callRpc("close_day_z", {
+        _business_id: state.businessId,
+        _date: businessDate,
+        _register_id: targetRegisterId ?? undefined,
+      });
+      if (zError) throw zError;
+
+      if (targetRegisterId && targetRegisterId === state.activeRegisterId) {
+        const { error: regError } = await callRpc("close_register", {
+          _register_id: targetRegisterId,
           _actual: actualCash,
           _reason: reason || "End of day close",
         });
+        if (regError) throw regError;
       }
+
+      let createdZ: ZReadingSummary | undefined;
+      if (zId) {
+        const { data: zRow } = await db
+          .from("z_readings")
+          .select("*")
+          .eq("id", String(zId))
+          .maybeSingle();
+        if (zRow) {
+          createdZ = {
+            id: String(zRow.id),
+            zNumber: Number(zRow.z_number ?? 1),
+            resetCounter: Number(zRow.reset_counter ?? 0),
+            readingDate: String(zRow.reading_date),
+            registerId: zRow.register_id ? String(zRow.register_id) : null,
+            registerName:
+              state.cashRegisters.find((r) => r.id === zRow.register_id)?.name || "Main till",
+            beginningInvoice: zRow.beginning_invoice ? String(zRow.beginning_invoice) : null,
+            endingInvoice: zRow.ending_invoice ? String(zRow.ending_invoice) : null,
+            transactionCount: Number(zRow.transaction_count ?? 0),
+            beginningGrandTotal: Number(zRow.beginning_grand_total ?? 0),
+            endingGrandTotal: Number(zRow.ending_grand_total ?? 0),
+            grossSales: Number(zRow.gross_sales ?? 0),
+            vatableSales: Number(zRow.vatable_sales ?? 0),
+            vatAmount: Number(zRow.vat_amount ?? 0),
+            vatExemptSales: Number(zRow.vat_exempt_sales ?? 0),
+            zeroRatedSales: Number(zRow.zero_rated_sales ?? 0),
+            nonVatSales: Number(zRow.non_vat_sales ?? 0),
+            discounts: Number(zRow.discounts ?? 0),
+            statutoryDiscounts: parseNumericRecord(zRow.statutory_discounts),
+            voids: Number(zRow.voids ?? 0),
+            voidCount: Number(zRow.void_count ?? 0),
+            refunds: Number(zRow.refunds ?? 0),
+            netSales: Number(zRow.net_sales ?? 0),
+            paymentTotals: parseNumericRecord(zRow.payment_totals),
+            openingCash: Number(zRow.opening_cash ?? state.openingCash),
+            expectedCash: Number(zRow.expected_cash ?? 0),
+            countedCash: zRow.counted_cash != null ? Number(zRow.counted_cash) : actualCash,
+            cashVariance: zRow.cash_variance != null ? Number(zRow.cash_variance) : null,
+            generatedByName:
+              (typeof zRow.generated_by_name === "string" && zRow.generated_by_name.trim()) ||
+              state.userName ||
+              "Manager",
+            createdAt: zRow.created_at ? String(zRow.created_at) : new Date().toISOString(),
+          };
+        }
+      }
+
       refresh();
+      return createdZ;
     },
-    [state.businessId, state.activeRegisterId, refresh],
+    [
+      state.businessId,
+      state.timezone,
+      state.activeRegisterId,
+      state.zReadings,
+      state.sales,
+      state.lastGrandTotal,
+      state.cashRegisters,
+      state.userName,
+      state.openingCash,
+      state.cashAddedToday,
+      state.cashRemovedToday,
+      state.vatRegistered,
+      refresh,
+    ],
   );
 
   const saveRecipe = useCallback(
@@ -4277,6 +4892,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           useRegisteredAddress: merged.useRegisteredAddress,
           customAddress: merged.customAddress,
           receiptFooter: merged.receiptFooter,
+          showVatOnReceipt: merged.showVatOnReceipt,
           receiptMigrationDone: merged.receiptMigrationDone,
           receiptMigrationNoticePending: merged.receiptMigrationNoticePending,
         });
@@ -4316,14 +4932,25 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         .select("extra")
         .eq("business_id", state.businessId)
         .maybeSingle();
+      const currentExtra = (currentSet?.extra as Record<string, any>) ?? {};
+      const nextPrintSettings =
+        patch.showVatOnReceipt !== undefined
+          ? {
+              ...normalizeReceiptSettings(currentExtra.receipt_print),
+              showTaxDetails: merged.showVatOnReceipt,
+            }
+          : patch.receiptSettings
+            ? normalizeReceiptSettings(patch.receiptSettings)
+            : undefined;
       const extra = {
-        ...((currentSet?.extra as Record<string, any>) ?? {}),
+        ...currentExtra,
         language: merged.language,
         printer_name: merged.printerName,
         receipt_footer: merged.receiptFooter,
         receipt_migration_done: merged.receiptMigrationDone,
         receipt_migration_notice_pending: merged.receiptMigrationNoticePending,
         show_vat_on_receipt: merged.showVatOnReceipt,
+        ...(nextPrintSettings ? { receipt_print: nextPrintSettings } : {}),
         auto_print_receipt: merged.autoPrintReceipt,
         accountant_email: merged.accountantEmail,
         notify_low_stock: merged.notificationPrefs.lowStock,
@@ -4778,7 +5405,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         toggleClockIn,
         openRegister,
         addCashTransaction,
+        generateXReading,
         closeDay,
+        logReadingAudit,
         saveRecipe,
         addSerialNumber,
         toggleOnlineChannel,

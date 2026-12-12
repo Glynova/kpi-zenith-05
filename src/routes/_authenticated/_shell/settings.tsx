@@ -33,6 +33,7 @@ import {
   DEFAULT_RECEIPT_FOOTER_SUGGESTION,
   getLegalDetailsSummaryForPack,
   getMissingRequiredLegalFieldsForPack,
+  getPhPosComplianceAlert,
   RECEIPT_FOOTER_MAX_LENGTH,
 } from "@/lib/tax/receipt-template";
 import { ensureLegacyShopTinAndAddressMigrated, loadBusinessTaxWorkspace } from "@/lib/tax/service";
@@ -107,6 +108,7 @@ function SettingsPage() {
   const [storeAddress, setStoreAddress] = useState<string | null>(null);
   const [footerDraft, setFooterDraft] = useState<string | null>(null);
   const [logoUrlDraft, setLogoUrlDraft] = useState<string | null | undefined>(undefined);
+  const [showTaxBreakdownDraft, setShowTaxBreakdownDraft] = useState<boolean | null>(null);
 
   // Account form (Y11)
   const [userName, setUserName] = useState<string | null>(null);
@@ -126,6 +128,7 @@ function SettingsPage() {
     setStoreAddress(null);
     setFooterDraft(null);
     setLogoUrlDraft(undefined);
+    setShowTaxBreakdownDraft(null);
   }, [state.businessId]);
 
   useEffect(() => {
@@ -189,6 +192,7 @@ function SettingsPage() {
     footerDraft ?? (state.receiptFooter || DEFAULT_RECEIPT_FOOTER_SUGGESTION),
   );
   const effectiveLogoUrl = logoUrlDraft === undefined ? state.businessLogoUrl : logoUrlDraft;
+  const effectiveShowTaxBreakdown = showTaxBreakdownDraft ?? state.showVatOnReceipt;
   const canManageBrand = state.businessRole === "owner" || state.businessRole === "admin";
   const effectiveUserName = userName ?? state.userName;
   const effectiveUserPhone = userPhone ?? state.userPhone;
@@ -226,6 +230,7 @@ function SettingsPage() {
     const profile = taxWorkspace?.profile;
     const pack = getCountryPack(profile?.countryCode ?? "PH");
     const missingInfo = profile ? getMissingRequiredLegalFieldsForPack(profile) : null;
+    const phPosAlert = profile ? getPhPosComplianceAlert(profile) : null;
     const legalSummary = profile ? getLegalDetailsSummaryForPack(profile) : null;
     const livePreview = profile
       ? buildSampleSaleReceiptPayload({
@@ -241,6 +246,7 @@ function SettingsPage() {
           storeAddress: effectiveStoreAddress,
           footerMessage: effectiveFooter,
           currencyCode: state.currencyCode || pack.currencyCode,
+          showVat: effectiveShowTaxBreakdown,
         })
       : null;
 
@@ -447,6 +453,26 @@ function SettingsPage() {
                   )}
                 </div>
               </div>
+
+              <div className="rounded-2xl border border-border/80 bg-muted/25 p-4">
+                <label className="flex cursor-pointer items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-bold text-foreground">
+                      Show tax breakdown lines on receipt
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      When off, receipt breakdown summary lines stay hidden across print, preview,
+                      and email while keeping totals and legal business tax headers intact.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={effectiveShowTaxBreakdown}
+                    onChange={(e) => setShowTaxBreakdownDraft(e.target.checked)}
+                    className="size-5 shrink-0 accent-primary"
+                  />
+                </label>
+              </div>
             </GroupCard>
 
             <GroupCard className="space-y-3 p-5">
@@ -498,6 +524,40 @@ function SettingsPage() {
                     <span className="font-mono text-muted-foreground">Not set</span>
                   </div>
                 )}
+                {profile?.countryCode === "PH" && (
+                  <>
+                    <div className="flex flex-wrap justify-between gap-2 border-t border-border/60 pt-2">
+                      <span className="text-muted-foreground">PTU No. / MIN</span>
+                      <span className="font-mono font-semibold text-foreground">
+                        {[
+                          profile.invoiceTemplateConfig?.posPtuNo?.trim(),
+                          profile.invoiceTemplateConfig?.machineIdNo?.trim(),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || "Not set"}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <span className="text-muted-foreground">Accreditation No.</span>
+                      <span className="font-mono font-semibold text-foreground">
+                        {profile.invoiceTemplateConfig?.posAccreditationNo?.trim() || "Not set"}
+                      </span>
+                    </div>
+                    {phPosAlert?.hasAlert && (
+                      <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-300">
+                        Some BIR POS permit/supplier fields are still empty or expired—blank fields
+                        are omitted cleanly on receipts.{" "}
+                        <button
+                          type="button"
+                          onClick={() => setSub("tax")}
+                          className="font-semibold underline"
+                        >
+                          Review in Tax settings
+                        </button>
+                      </p>
+                    )}
+                  </>
+                )}
               </div>
             </GroupCard>
 
@@ -513,6 +573,7 @@ function SettingsPage() {
                       useRegisteredAddress: effectiveUseRegAddr,
                       customAddress: effectiveStoreAddress.trim(),
                       receiptFooter: clampReceiptFooter(effectiveFooter),
+                      showVatOnReceipt: effectiveShowTaxBreakdown,
                       ...(logoUrlDraft !== undefined ? { businessLogoUrl: logoUrlDraft } : {}),
                     });
                     setShopNameDraft(null);
@@ -520,6 +581,7 @@ function SettingsPage() {
                     setStoreAddress(null);
                     setFooterDraft(null);
                     setLogoUrlDraft(undefined);
+                    setShowTaxBreakdownDraft(null);
                     setSavedBanner(true);
                     toast.success("Saved!");
                   } catch (err) {
@@ -743,6 +805,7 @@ function SettingsPage() {
                         state.receiptSettings.footer ||
                         DEFAULT_RECEIPT_FOOTER_SUGGESTION,
                       currencyCode: state.currencyCode,
+                      showVat: state.showVatOnReceipt,
                       receiptNo: "#TEST-001",
                       itemName: "Test item",
                       unitPrice: 150,

@@ -99,12 +99,8 @@ import {
   toggleShopPromotion,
   type ShopPromoRecord,
 } from "@/lib/retail-modules";
-import {
-  computeDiscountAmount,
-  computeInclusiveVat,
-  reconcileActiveDiscount,
-  type ActiveDiscountSource,
-} from "@/lib/pos-discount";
+import { reconcileActiveDiscount, type ActiveDiscountSource } from "@/lib/pos-discount";
+import { evaluatePosOrderTax } from "@/lib/pos-tax";
 import {
   ORDER_FULFILLMENT_OPTIONS,
   formatOrderFulfillmentSummary,
@@ -359,9 +355,51 @@ function SellPosPage() {
     : null;
 
   const currentLines = chargeSource === "table" && activeTable ? activeTable.items : state.cart;
-  const subtotal = currentLines.reduce((sum, l) => sum + l.qty * l.price, 0);
-  const discountAmt = computeDiscountAmount(subtotal, state.activeDiscount);
-  const totalDue = Math.max(0, subtotal - discountAmt);
+  const posTaxEval = useMemo(
+    () =>
+      evaluatePosOrderTax({
+        businessId: state.businessId || "preview",
+        taxWorkspace: taxWorkspace ?? null,
+        fallbackShop: {
+          businessId: state.businessId || "preview",
+          country: state.country,
+          taxStatus: state.taxStatus,
+          vatRegistered: state.vatRegistered,
+          tin: state.tin,
+          address: state.address,
+          shopName: state.shopName,
+          currencyCode: state.currencyCode,
+        },
+        lines: currentLines,
+        items: state.items,
+        customer: selectedCustomer
+          ? {
+              id: selectedCustomer.id,
+              name: selectedCustomer.name,
+              notes: selectedCustomer.notes,
+            }
+          : null,
+        activeDiscount: state.activeDiscount,
+      }),
+    [
+      state.businessId,
+      state.country,
+      state.taxStatus,
+      state.vatRegistered,
+      state.tin,
+      state.address,
+      state.shopName,
+      state.currencyCode,
+      state.items,
+      state.activeDiscount,
+      taxWorkspace,
+      currentLines,
+      selectedCustomer,
+    ],
+  );
+  const subtotal = posTaxEval.subtotal;
+  const discountAmt = posTaxEval.discountAmount;
+  const totalDue = posTaxEval.total;
 
   const retailData = retailQuery.data;
   const promoMatch = useMemo(
@@ -1730,9 +1768,20 @@ function SellPosPage() {
           <p className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums text-white">
             {formatPhp(totalDue)}
           </p>
-          {discountAmt > 0 && (
-            <p className="mt-1 text-xs font-semibold text-gold">
-              Includes {state.activeDiscount?.label} (-{formatPhp(discountAmt)})
+          {(discountAmt > 0 || (state.showVatOnReceipt && posTaxEval.taxAmount > 0)) && (
+            <p className="mt-1 text-xs font-medium text-white/80">
+              {[
+                discountAmt > 0 && state.activeDiscount?.label
+                  ? `${state.activeDiscount.label} (-${formatPhp(discountAmt)})`
+                  : discountAmt > 0
+                    ? `Discount (-${formatPhp(discountAmt)})`
+                    : null,
+                state.showVatOnReceipt && posTaxEval.taxAmount > 0
+                  ? `${posTaxEval.summaryLabel}: ${formatPhp(posTaxEval.taxAmount)}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
           )}
         </div>
@@ -1968,84 +2017,105 @@ function SellPosPage() {
   /* 4 Sale complete */
   if (view === "complete" && lastSale) {
     const receiptPayload = buildSaleReceiptPayload(lastSale);
+    const receiptHeadingParts = [
+      receiptPayload.invoiceTitle || "Invoice preview",
+      receiptPayload.taxStatusLabel,
+    ].filter(Boolean);
+
     return (
-      <PageStage size="narrow" className="py-4">
+      <PageStage size="wide" className="py-4">
         {receiptSentToast && (
           <ShopBannerToast
             text={receiptSentEmail ? `Receipt sent to ${receiptSentEmail}!` : "Receipt sent!"}
           />
         )}
 
-        <div className="shop-card rounded-[28px] p-7 text-center">
-          <div className="mx-auto grid size-16 place-items-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300">
-            <Check className="size-8 stroke-[2.5]" />
-          </div>
-          <h1 className="mt-5 font-display text-2xl font-extrabold text-foreground">
-            Sale complete!
-          </h1>
-          <p className="mt-1 font-display text-3xl font-extrabold tabular-nums text-primary dark:text-blue-300">
-            {formatPhp(lastSale.total)}
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {[
-              `Receipt ${lastSale.receiptNo}`,
-              lastSale.method,
-              getOrderFulfillmentLabel(lastSale.orderType),
-              lastSale.tableLabel,
-              lastSale.customerName && lastSale.customerName !== "Walk-in"
-                ? lastSale.customerName
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-          {lastSale.fulfillmentNote && (
-            <p className="mt-1 text-xs font-medium text-muted-foreground">
-              {lastSale.orderType === "deliver" ? "Delivery" : "Pickup"} note:{" "}
-              {lastSale.fulfillmentNote}
-            </p>
-          )}
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+          <div className="space-y-5">
+            <div className="shop-card rounded-[28px] p-7 text-center">
+              <div className="mx-auto grid size-16 place-items-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300">
+                <Check className="size-8 stroke-[2.5]" />
+              </div>
+              <h1 className="mt-5 font-display text-2xl font-extrabold text-foreground">
+                Sale complete!
+              </h1>
+              <p className="mt-1 font-display text-3xl font-extrabold tabular-nums text-primary dark:text-blue-300">
+                {formatPhp(lastSale.total)}
+              </p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {[
+                  `${receiptPayload.invoiceTitle || "Receipt"} ${lastSale.receiptNo}`,
+                  lastSale.method,
+                  getOrderFulfillmentLabel(lastSale.orderType),
+                  lastSale.tableLabel,
+                  lastSale.customerName && lastSale.customerName !== "Walk-in"
+                    ? lastSale.customerName
+                    : null,
+                  lastSale.buyerTaxId ? `TIN/Tax ID: ${lastSale.buyerTaxId}` : null,
+                  lastSale.discountIdNumber ? `ID: ${lastSale.discountIdNumber}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+              {lastSale.fulfillmentNote && (
+                <p className="mt-1 text-xs font-medium text-muted-foreground">
+                  {lastSale.orderType === "deliver" ? "Delivery" : "Pickup"} note:{" "}
+                  {lastSale.fulfillmentNote}
+                </p>
+              )}
 
-          {lastSale.changeGiven !== undefined && lastSale.changeGiven > 0 && (
-            <div className="mt-4 rounded-2xl bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
-              Give change: {formatPhp(lastSale.changeGiven)}
+              {lastSale.changeGiven !== undefined && lastSale.changeGiven > 0 && (
+                <div className="mt-4 rounded-2xl bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+                  Give change: {formatPhp(lastSale.changeGiven)}
+                </div>
+              )}
+
+              <div className="mt-6 grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setView("receipt")}
+                  className="flex h-12 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl bg-muted/70 text-xs font-semibold text-foreground hover:bg-secondary"
+                >
+                  <ReceiptIcon className="size-4 text-primary dark:text-blue-300" />
+                  Receipt
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSendReceiptOpen(true)}
+                  className="flex h-12 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl bg-muted/70 text-xs font-semibold text-foreground hover:bg-secondary"
+                >
+                  <Share2 className="size-4 text-primary dark:text-blue-300" />
+                  Send
+                </button>
+                <button
+                  type="button"
+                  disabled={printingReceipt}
+                  onClick={() => void handlePrintSaleReceipt(lastSale)}
+                  className="flex h-12 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl bg-muted/70 text-xs font-semibold text-foreground hover:bg-secondary disabled:opacity-60"
+                >
+                  <Printer className="size-4 text-primary dark:text-blue-300" />
+                  {printingReceipt ? "Printing..." : "Print"}
+                </button>
+              </div>
             </div>
-          )}
 
-          <div className="mt-6 grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => setView("receipt")}
-              className="flex h-12 flex-col items-center justify-center gap-1 rounded-2xl bg-muted/70 text-xs font-semibold text-foreground hover:bg-secondary"
-            >
-              <ReceiptIcon className="size-4 text-primary dark:text-blue-300" />
-              Receipt
-            </button>
-            <button
-              type="button"
-              onClick={() => setSendReceiptOpen(true)}
-              className="flex h-12 flex-col items-center justify-center gap-1 rounded-2xl bg-muted/70 text-xs font-semibold text-foreground hover:bg-secondary"
-            >
-              <Share2 className="size-4 text-primary dark:text-blue-300" />
-              Send
-            </button>
-            <button
-              type="button"
-              disabled={printingReceipt}
-              onClick={() => void handlePrintSaleReceipt(lastSale)}
-              className="flex h-12 flex-col items-center justify-center gap-1 rounded-2xl bg-muted/70 text-xs font-semibold text-foreground hover:bg-secondary disabled:opacity-60"
-            >
-              <Printer className="size-4 text-primary dark:text-blue-300" />
-              {printingReceipt ? "Printing..." : "Print"}
-            </button>
+            <ActionBar align="start">
+              <PrimaryButton inline onClick={() => setView("sell")}>
+                New sale
+              </PrimaryButton>
+            </ActionBar>
+          </div>
+
+          <div className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-xs lg:sticky lg:top-20">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <p className="font-display text-sm font-bold text-foreground">Invoice receipt</p>
+              <p className="truncate text-xs text-muted-foreground">
+                {receiptHeadingParts.join(" · ")}
+              </p>
+            </div>
+            <ReceiptPaperPreview payload={receiptPayload} compact />
           </div>
         </div>
-
-        <ActionBar>
-          <PrimaryButton inline onClick={() => setView("sell")}>
-            New sale
-          </PrimaryButton>
-        </ActionBar>
 
         <SendReceiptModal
           open={sendReceiptOpen}
@@ -2120,7 +2190,6 @@ function SellPosPage() {
   }
 
   /* 2 Sell main POS view */
-  const vatIncluded = state.showVatOnReceipt ? computeInclusiveVat(totalDue) : 0;
   const activePromoCount = retailData?.promotions.filter((p) => p.active).length ?? 0;
   const tablesProductionCount = state.tables.filter((t) => {
     const ps = getTableProductionStatus(t);
@@ -2911,17 +2980,31 @@ function SellPosPage() {
                       {formatPhp(subtotal)}
                     </span>
                   </div>
-                  {state.showVatOnReceipt && totalDue > 0 && (
+                  {state.showVatOnReceipt && currentLines.length > 0 && (
                     <div className="flex items-center justify-between text-muted-foreground">
-                      <span>Tax (12% VAT incl.)</span>
+                      <span>{posTaxEval.summaryLabel}</span>
                       <span className="font-semibold tabular-nums text-foreground">
-                        {formatPhp(vatIncluded)}
+                        {formatPhp(posTaxEval.taxAmount)}
                       </span>
                     </div>
                   )}
+                  {!state.showVatOnReceipt &&
+                    !posTaxEval.priceIncludesTax &&
+                    posTaxEval.taxAmount > 0 && (
+                      <div className="flex items-center justify-between text-muted-foreground">
+                        <span>Tax added ({posTaxEval.summaryLabel})</span>
+                        <span className="font-semibold tabular-nums text-foreground">
+                          {formatPhp(posTaxEval.taxAmount)}
+                        </span>
+                      </div>
+                    )}
                   {discountAmt > 0 && (
                     <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400">
-                      <span>Discount</span>
+                      <span>
+                        {state.activeDiscount?.label
+                          ? `Discount (${state.activeDiscount.label})`
+                          : "Discount"}
+                      </span>
                       <span className="font-semibold tabular-nums">-{formatPhp(discountAmt)}</span>
                     </div>
                   )}
@@ -3091,6 +3174,45 @@ function SellPosPage() {
                 );
               })}
             </GroupCard>
+
+            {currentLines.length > 0 && (
+              <div className="space-y-1.5 rounded-2xl border border-border bg-card px-4 py-3 text-xs">
+                <div className="flex items-center justify-between text-muted-foreground">
+                  <span>Subtotal</span>
+                  <span className="font-semibold tabular-nums text-foreground">
+                    {formatPhp(subtotal)}
+                  </span>
+                </div>
+                {state.showVatOnReceipt && (
+                  <div className="flex items-center justify-between text-muted-foreground">
+                    <span>{posTaxEval.summaryLabel}</span>
+                    <span className="font-semibold tabular-nums text-foreground">
+                      {formatPhp(posTaxEval.taxAmount)}
+                    </span>
+                  </div>
+                )}
+                {!state.showVatOnReceipt &&
+                  !posTaxEval.priceIncludesTax &&
+                  posTaxEval.taxAmount > 0 && (
+                    <div className="flex items-center justify-between text-muted-foreground">
+                      <span>Tax added ({posTaxEval.summaryLabel})</span>
+                      <span className="font-semibold tabular-nums text-foreground">
+                        {formatPhp(posTaxEval.taxAmount)}
+                      </span>
+                    </div>
+                  )}
+                {discountAmt > 0 && (
+                  <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400">
+                    <span>Discount</span>
+                    <span className="font-semibold tabular-nums">-{formatPhp(discountAmt)}</span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between border-t border-dashed border-border pt-2 font-display text-sm font-bold text-foreground">
+                  <span>Total</span>
+                  <span className="tabular-nums">{formatPhp(totalDue)}</span>
+                </div>
+              </div>
+            )}
 
             <div className="space-y-2">
               {orderType === "dine_in" && (

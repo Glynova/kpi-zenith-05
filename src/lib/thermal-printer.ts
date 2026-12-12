@@ -35,6 +35,8 @@ export type ThermalReceiptPayload = {
   taxStatus?: string;
   taxStatusLabel?: string;
   invoiceTitle?: string;
+  legalWording?: string;
+  complianceLines?: string[];
   shopName: string;
   legalEntityName?: string;
   shopAddress?: string;
@@ -49,6 +51,7 @@ export type ThermalReceiptPayload = {
   timeLabel?: string;
   cashierName?: string;
   customerName?: string;
+  buyerTaxId?: string;
   orderTypeLabel?: string;
   tableLabel?: string;
   fulfillmentNote?: string;
@@ -87,17 +90,29 @@ function resolveTaxIdLines(receipt: ThermalReceiptPayload): string[] {
       .filter((entry) => entry.value?.trim())
       .map((entry) => `${entry.label}: ${entry.value.trim()}`);
   }
-  return receipt.tin?.trim() ? [`VAT Reg TIN: ${receipt.tin.trim()}`] : [];
+  if (!receipt.tin?.trim()) return [];
+  const label =
+    receipt.taxStatus === "non_vat"
+      ? "Non-VAT TIN"
+      : receipt.taxStatus === "exempt"
+        ? "VAT-Exempt TIN"
+        : "VAT Reg TIN";
+  return [`${label}: ${receipt.tin.trim()}`];
 }
 
 function resolveTaxBreakdownLines(
   receipt: ThermalReceiptPayload,
   showVat: boolean,
 ): ThermalReceiptTaxBreakdownLine[] {
+  if (!showVat) return [];
   if (Array.isArray(receipt.taxBreakdown) && receipt.taxBreakdown.length > 0) {
     return receipt.taxBreakdown;
   }
-  if (!showVat) return [];
+  const canUseLegacyPhVatFallback =
+    !receipt.countryCode ||
+    (receipt.countryCode === "PH" &&
+      (!receipt.taxStatus || receipt.taxStatus === "vat_registered"));
+  if (!canUseLegacyPhVatFallback) return [];
   const vatable = Math.round(receipt.total / 1.12);
   const vat = receipt.total - vatable;
   return [
@@ -332,6 +347,12 @@ export function buildEscPosReceiptBytes(
   );
   if (receipt.cashierName) pushLine(padColumns("Cashier:", receipt.cashierName, cols));
   pushLine(padColumns("Customer:", receipt.customerName || "Walk-in", cols));
+  if (receipt.buyerTaxId?.trim()) {
+    pushLine(padColumns("Buyer Tax ID:", receipt.buyerTaxId.trim(), cols));
+  }
+  if (receipt.discountIdNumber?.trim()) {
+    pushLine(padColumns("Buyer ID No.:", receipt.discountIdNumber.trim(), cols));
+  }
   const orderSummary = [receipt.orderTypeLabel, receipt.tableLabel].filter(Boolean).join(" / ");
   if (orderSummary) pushLine(padColumns("Order:", orderSummary, cols));
   if (receipt.fulfillmentNote?.trim()) {
@@ -391,6 +412,26 @@ export function buildEscPosReceiptBytes(
   }
   if (receipt.gcashRef) {
     pushLine(padColumns("Ref no.:", receipt.gcashRef, cols));
+  }
+
+  const complianceLines = (receipt.complianceLines ?? []).map((l) => l.trim()).filter(Boolean);
+  if (complianceLines.length > 0) {
+    pushLine(divider);
+    alignCenter();
+    for (const cLine of complianceLines) {
+      for (const line of wrapLines(cLine, cols)) {
+        pushLine(line);
+      }
+    }
+  }
+
+  const legalWordingText = (receipt.legalWording ?? "").trim();
+  if (legalWordingText) {
+    pushLine(divider);
+    alignCenter();
+    for (const line of wrapLines(legalWordingText, cols)) {
+      pushLine(line);
+    }
   }
 
   const footerText = (receipt.footer ?? settings.footer ?? "").trim();
@@ -504,6 +545,16 @@ export async function buildThermalReceiptHtml(
   ${receipt.cashierName ? `<div class="kv"><span>Cashier:</span><span>${escHtml(receipt.cashierName)}</span></div>` : ""}
   <div class="kv"><span>Customer:</span><span>${escHtml(receipt.customerName || "Walk-in")}</span></div>
   ${
+    receipt.buyerTaxId?.trim()
+      ? `<div class="kv"><span>Buyer Tax ID:</span><span>${escHtml(receipt.buyerTaxId.trim())}</span></div>`
+      : ""
+  }
+  ${
+    receipt.discountIdNumber?.trim()
+      ? `<div class="kv"><span>Buyer ID No.:</span><span>${escHtml(receipt.discountIdNumber.trim())}</span></div>`
+      : ""
+  }
+  ${
     receipt.orderTypeLabel || receipt.tableLabel
       ? `<div class="kv"><span>Order:</span><span>${escHtml(
           [receipt.orderTypeLabel, receipt.tableLabel].filter(Boolean).join(" · "),
@@ -542,6 +593,20 @@ export async function buildThermalReceiptHtml(
       ? `<div class="kv muted"><span>Reference</span><span>${escHtml(receipt.gcashRef)}</span></div>`
       : ""
   }
+  ${
+    (receipt.complianceLines ?? []).map((l) => l.trim()).filter(Boolean).length > 0
+      ? `<hr /><div class="footer muted">${(receipt.complianceLines ?? [])
+          .map((l) => l.trim())
+          .filter(Boolean)
+          .map((l) => escHtml(l))
+          .join("<br />")}</div>`
+      : ""
+  }
+  ${
+    receipt.legalWording?.trim()
+      ? `<hr /><div class="footer muted">${escHtml(receipt.legalWording.trim())}</div>`
+      : ""
+  }
   ${footerText ? `<hr /><div class="footer muted">${escHtml(footerText)}</div>` : ""}
 </body>
 </html>`;
@@ -554,7 +619,7 @@ export function buildReceiptPlainText(receipt: ThermalReceiptPayload): string {
   const legalName = resolveDistinctLegalName(receipt);
   const addressLines = resolveDisplayAddressLines(receipt);
   const taxIdLines = resolveTaxIdLines(receipt);
-  const breakdownLines = resolveTaxBreakdownLines(receipt, !!receipt.showVat);
+  const breakdownLines = resolveTaxBreakdownLines(receipt, receipt.showVat !== false);
 
   const taxStatusLine = resolveTaxStatusLine(receipt);
 
@@ -571,6 +636,10 @@ export function buildReceiptPlainText(receipt: ThermalReceiptPayload): string {
     `Date: ${receipt.timeLabel || new Date(receipt.createdAt || Date.now()).toLocaleString()}`,
     ...(receipt.cashierName ? [`Cashier: ${receipt.cashierName}`] : []),
     `Customer: ${receipt.customerName || "Walk-in"}`,
+    ...(receipt.buyerTaxId?.trim() ? [`Buyer Tax ID: ${receipt.buyerTaxId.trim()}`] : []),
+    ...(receipt.discountIdNumber?.trim()
+      ? [`Buyer ID No.: ${receipt.discountIdNumber.trim()}`]
+      : []),
     ...(receipt.orderTypeLabel || receipt.tableLabel
       ? [`Order: ${[receipt.orderTypeLabel, receipt.tableLabel].filter(Boolean).join(" · ")}`]
       : []),
@@ -599,6 +668,15 @@ export function buildReceiptPlainText(receipt: ThermalReceiptPayload): string {
       ? [`Change: ${money(receipt.changeGiven)}`]
       : []),
     ...(receipt.gcashRef ? [`Reference: ${receipt.gcashRef}`] : []),
+    ...((receipt.complianceLines ?? []).map((l) => l.trim()).filter(Boolean).length > 0
+      ? [
+          "--------------------------------",
+          ...(receipt.complianceLines ?? []).map((l) => l.trim()).filter(Boolean),
+        ]
+      : []),
+    ...(receipt.legalWording?.trim()
+      ? ["--------------------------------", receipt.legalWording.trim()]
+      : []),
     ...(receipt.footer?.trim() ? ["--------------------------------", receipt.footer.trim()] : []),
   ];
   return lines.join("\n");
@@ -796,6 +874,79 @@ export async function printThermalReceipt(
 
   const html = await buildThermalReceiptHtml(receipt, settings);
   const ok = await printHtmlDocument(html);
+  if (!ok) {
+    throw new Error("Could not open system print dialog.");
+  }
+  return { mode: "system" };
+}
+
+/** Encodes pre-formatted plain-text tape lines (X/Z readings, E-Journal) into ESC/POS bytes. */
+export function buildEscPosPlainLinesBytes(
+  lines: string[],
+  currencyCode = "PHP",
+  rawSettings?: unknown,
+): Uint8Array {
+  const settings = normalizeReceiptSettings(rawSettings);
+  const cols = settings.paperWidth === "58mm" ? 32 : 48;
+  const encoder = new TextEncoder();
+  const out: number[] = [0x1b, 0x40]; // ESC @ reset
+  const textLines: string[] = [];
+
+  for (const rawLine of lines) {
+    const clean = sanitizeEscPosText(rawLine, currencyCode);
+    if (!clean) {
+      textLines.push("");
+      continue;
+    }
+    if (/^[=-]{4,}$/.test(clean.trim())) {
+      const ch = clean.trim()[0] === "=" ? "=" : "-";
+      textLines.push(ch.repeat(cols));
+      continue;
+    }
+    if (clean.length <= cols) {
+      textLines.push(clean);
+    } else {
+      textLines.push(...wrapLines(clean, cols));
+    }
+  }
+
+  for (const line of textLines) {
+    out.push(...encoder.encode(`${line}\n`));
+  }
+  out.push(0x0a, 0x0a, 0x0a);
+  out.push(0x1d, 0x56, 0x41, 0x10);
+  return new Uint8Array(out);
+}
+
+/** Prints pre-formatted plain lines over Bluetooth/USB ESC/POS printer or falls back to system HTML print. */
+export async function printThermalLinesDocument(
+  lines: string[],
+  fallbackHtml: string,
+  currencyCode = "PHP",
+  rawSettings?: unknown,
+): Promise<{ mode: "bluetooth" | "usb" | "system"; printerLabel?: string }> {
+  const escPosBytes = buildEscPosPlainLinesBytes(lines, currencyCode, rawSettings);
+
+  if (activeBluetoothDevice) {
+    try {
+      const printerLabel = await writeBluetoothEscPos(activeBluetoothDevice, escPosBytes);
+      return { mode: "bluetooth", printerLabel };
+    } catch {
+      // Fall through to USB or system print
+    }
+  }
+
+  const usbDevice = await resolveUsbSessionDevice();
+  if (usbDevice) {
+    try {
+      const printerLabel = await writeUsbEscPos(usbDevice, escPosBytes);
+      return { mode: "usb", printerLabel };
+    } catch {
+      // Fall through to system print
+    }
+  }
+
+  const ok = await printHtmlDocument(fallbackHtml);
   if (!ok) {
     throw new Error("Could not open system print dialog.");
   }

@@ -43,18 +43,32 @@ export function ReceiptPaperPreview({
           .filter((e) => e.value?.trim())
           .map((e) => `${e.label}: ${e.value.trim()}`)
       : payload.tin?.trim()
-        ? [`VAT Reg TIN: ${payload.tin.trim()}`]
-        : [];
-
-  const breakdownLines =
-    Array.isArray(payload.taxBreakdown) && payload.taxBreakdown.length > 0
-      ? payload.taxBreakdown
-      : payload.showVat
         ? [
-            { label: "VATable sales", amount: Math.round(payload.total / 1.12) },
-            { label: "12% VAT", amount: payload.total - Math.round(payload.total / 1.12) },
+            `${
+              payload.taxStatus === "non_vat"
+                ? "Non-VAT TIN"
+                : payload.taxStatus === "exempt"
+                  ? "VAT-Exempt TIN"
+                  : "VAT Reg TIN"
+            }: ${payload.tin.trim()}`,
           ]
         : [];
+
+  const canUseLegacyPhVatFallback =
+    !payload.countryCode ||
+    (payload.countryCode === "PH" &&
+      (!payload.taxStatus || payload.taxStatus === "vat_registered"));
+  const breakdownLines =
+    payload.showVat === false
+      ? []
+      : Array.isArray(payload.taxBreakdown) && payload.taxBreakdown.length > 0
+        ? payload.taxBreakdown
+        : payload.showVat && canUseLegacyPhVatFallback
+          ? [
+              { label: "VATable sales", amount: Math.round(payload.total / 1.12) },
+              { label: "12% VAT", amount: payload.total - Math.round(payload.total / 1.12) },
+            ]
+          : [];
 
   const dateLabel =
     payload.timeLabel ||
@@ -133,6 +147,18 @@ export function ReceiptPaperPreview({
           <span>Customer</span>
           <span>{payload.customerName || "Walk-in"}</span>
         </div>
+        {payload.buyerTaxId?.trim() && (
+          <div className="flex justify-between gap-2">
+            <span>Buyer Tax ID</span>
+            <span className="font-semibold tabular-nums">{payload.buyerTaxId.trim()}</span>
+          </div>
+        )}
+        {payload.discountIdNumber?.trim() && (
+          <div className="flex justify-between gap-2">
+            <span>Buyer ID No.</span>
+            <span className="font-semibold tabular-nums">{payload.discountIdNumber.trim()}</span>
+          </div>
+        )}
         {(payload.orderTypeLabel || payload.tableLabel) && (
           <div className="flex justify-between gap-2">
             <span>Order</span>
@@ -217,6 +243,24 @@ export function ReceiptPaperPreview({
           </div>
         )}
       </div>
+
+      {Array.isArray(payload.complianceLines) &&
+        payload.complianceLines.map((l) => l.trim()).filter(Boolean).length > 0 && (
+          <div className="space-y-0.5 border-t border-dashed border-slate-300 py-2.5 text-center text-[10px] leading-relaxed text-slate-600 tabular-nums">
+            {payload.complianceLines
+              .map((l) => l.trim())
+              .filter(Boolean)
+              .map((line, idx) => (
+                <p key={idx}>{line}</p>
+              ))}
+          </div>
+        )}
+
+      {payload.legalWording?.trim() && (
+        <div className="border-t border-dashed border-slate-300 py-2.5 text-center text-[10px] leading-relaxed text-slate-600">
+          {payload.legalWording.trim()}
+        </div>
+      )}
 
       {payload.footer?.trim() && (
         <div className="border-t border-dashed border-slate-300 pt-2.5 text-center text-[11px] text-slate-600">

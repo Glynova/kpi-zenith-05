@@ -42,6 +42,8 @@ export type ReceiptPresentationSnapshot = {
   taxStatusLabel?: string;
   currencyCode: string;
   invoiceTitle: string;
+  legalWording?: string;
+  complianceLines?: string[];
   logoUrl: string | null;
   displayName: string;
   legalEntityName: string;
@@ -52,9 +54,130 @@ export type ReceiptPresentationSnapshot = {
   taxIdLines: ThermalReceiptTaxIdEntry[];
   taxBreakdown: ThermalReceiptTaxBreakdownLine[];
   itemTaxCodes?: string[];
+  buyerTaxId?: string;
+  statutoryBuyerId?: string;
   footerMessage: string;
   showVat: boolean;
 };
+
+export type PhPosComplianceFields = {
+  posPtuNo?: string | null;
+  posPtuDateIssued?: string | null;
+  posPtuValidUntil?: string | null;
+  machineIdNo?: string | null;
+  posSupplierName?: string | null;
+  posSupplierAddress?: string | null;
+  posSupplierTin?: string | null;
+  posAccreditationNo?: string | null;
+  posAccreditationDateIssued?: string | null;
+  posAccreditationValidUntil?: string | null;
+};
+
+/**
+ * Formats Philippine BIR POS permit, MIN, supplier details, Accreditation No., and validity dates
+ * for receipt footers. Empty fields are strictly omitted and never hardcoded.
+ */
+export function buildPhPosComplianceFooterLines(
+  input:
+    BusinessTaxProfile | { countryCode?: string | null; fields?: PhPosComplianceFields | null },
+): string[] {
+  const countryCode = "countryCode" in input ? input.countryCode : undefined;
+  if (countryCode && countryCode !== "PH") return [];
+
+  const fields: PhPosComplianceFields | undefined | null =
+    "invoiceTemplateConfig" in input ? input.invoiceTemplateConfig : input.fields;
+  if (!fields) return [];
+
+  const clean = (value?: string | null) => (value ?? "").trim();
+  const lines: string[] = [];
+
+  const supplierName = clean(fields.posSupplierName);
+  const supplierAddress = clean(fields.posSupplierAddress);
+  const supplierTin = clean(fields.posSupplierTin);
+  const accreditationNo = clean(fields.posAccreditationNo);
+  const accreditationIssued = clean(fields.posAccreditationDateIssued);
+  const accreditationValid = clean(fields.posAccreditationValidUntil);
+  const ptuNo = clean(fields.posPtuNo);
+  const ptuIssued = clean(fields.posPtuDateIssued);
+  const ptuValid = clean(fields.posPtuValidUntil);
+  const min = clean(fields.machineIdNo);
+
+  if (supplierName) lines.push(`POS Supplier: ${supplierName}`);
+  if (supplierAddress) lines.push(`Supplier Address: ${supplierAddress}`);
+  if (supplierTin) lines.push(`Supplier TIN: ${supplierTin}`);
+  if (accreditationNo) lines.push(`Accreditation No.: ${accreditationNo}`);
+  if (accreditationIssued) lines.push(`Accred. Date Issued: ${accreditationIssued}`);
+  if (accreditationValid) lines.push(`Accred. Valid Until: ${accreditationValid}`);
+  if (ptuNo) lines.push(`PTU No.: ${ptuNo}`);
+  if (ptuIssued) lines.push(`PTU Date Issued: ${ptuIssued}`);
+  if (ptuValid) lines.push(`PTU Valid Until: ${ptuValid}`);
+  if (min) lines.push(`MIN: ${min}`);
+
+  return lines;
+}
+
+/**
+ * Evaluates missing or expired Philippine BIR POS receipt compliance details for non-blocking alerts
+ * inside Tax & compliance settings. Never blocks POS checkout.
+ */
+export function getPhPosComplianceAlert(
+  profile: BusinessTaxProfile,
+  todayIso: string = new Date().toISOString().slice(0, 10),
+): {
+  hasAlert: boolean;
+  missingFields: string[];
+  expiredWarnings: string[];
+  bannerMessage: string | null;
+} {
+  if (profile.countryCode !== "PH") {
+    return {
+      hasAlert: false,
+      missingFields: [],
+      expiredWarnings: [],
+      bannerMessage: null,
+    };
+  }
+
+  const inv = profile.invoiceTemplateConfig;
+  const missing: string[] = [];
+  if (!inv?.posPtuNo?.trim()) missing.push("PTU Number");
+  if (!inv?.posPtuDateIssued?.trim()) missing.push("PTU Date Issued");
+  if (!inv?.posPtuValidUntil?.trim()) missing.push("PTU Valid Until");
+  if (!inv?.machineIdNo?.trim()) missing.push("Machine Identification Number (MIN)");
+  if (!inv?.posSupplierName?.trim()) missing.push("POS Supplier Name");
+  if (!inv?.posSupplierAddress?.trim()) missing.push("Supplier Address");
+  if (!inv?.posSupplierTin?.trim()) missing.push("Supplier TIN");
+  if (!inv?.posAccreditationNo?.trim()) missing.push("Accreditation Number");
+  if (!inv?.posAccreditationDateIssued?.trim()) missing.push("Accreditation Date Issued");
+  if (!inv?.posAccreditationValidUntil?.trim()) missing.push("Accreditation Valid Until");
+
+  const expiredWarnings: string[] = [];
+  const ptuValid = inv?.posPtuValidUntil?.trim();
+  if (ptuValid && ptuValid < todayIso) {
+    expiredWarnings.push(`PTU Valid Until (${ptuValid}) has expired`);
+  }
+  const accredValid = inv?.posAccreditationValidUntil?.trim();
+  if (accredValid && accredValid < todayIso) {
+    expiredWarnings.push(`Supplier Accreditation Valid Until (${accredValid}) has expired`);
+  }
+
+  const parts: string[] = [];
+  if (missing.length > 0) {
+    parts.push(
+      `Missing for BIR POS receipts: ${missing.join(", ")}. Empty fields are omitted cleanly on printed and emailed receipts.`,
+    );
+  }
+  if (expiredWarnings.length > 0) {
+    parts.push(`Expired dates: ${expiredWarnings.join("; ")}.`);
+  }
+
+  return {
+    hasAlert: missing.length > 0 || expiredWarnings.length > 0,
+    missingFields: missing,
+    expiredWarnings,
+    bannerMessage: parts.length > 0 ? parts.join(" ") : null,
+  };
+}
 
 export function resolveTaxStatusLabel(
   countryCode?: CountryCode | string | null,
@@ -379,6 +502,8 @@ export function buildReceiptPresentationSnapshot(input: {
   footerMessage?: string | null;
   currencyCode?: string;
   calculation: TaxCalculationResult;
+  buyerTaxId?: string | null;
+  statutoryBuyerId?: string | null;
   showVat?: boolean;
 }): ReceiptPresentationSnapshot {
   const pack = getCountryPack(input.profile.countryCode);
@@ -392,14 +517,14 @@ export function buildReceiptPresentationSnapshot(input: {
     pack,
   });
   const taxBreakdown = buildPackReceiptTaxBreakdown(input.profile, input.calculation);
-  const showVat =
-    input.showVat !== undefined
-      ? input.showVat
-      : taxBreakdown.length > 0 &&
-        !(input.profile.countryCode === "SG" && input.profile.taxStatus === "non_gst");
+  const showVat = input.showVat !== undefined ? input.showVat : taxBreakdown.length > 0;
 
   const itemTaxCodes = input.calculation.lines.map((l) => (l.taxCode ?? "").trim());
   const hasItemTaxCodes = itemTaxCodes.some(Boolean);
+  const legalWording = input.profile.invoiceTemplateConfig?.legalWording?.trim() || undefined;
+  const complianceLines = buildPhPosComplianceFooterLines(input.profile);
+  const buyerTaxId = input.buyerTaxId?.trim() || undefined;
+  const statutoryBuyerId = input.statutoryBuyerId?.trim() || undefined;
 
   return {
     countryCode: input.profile.countryCode,
@@ -407,6 +532,8 @@ export function buildReceiptPresentationSnapshot(input: {
     taxStatusLabel: resolveTaxStatusLabel(input.profile.countryCode, input.profile.taxStatus),
     currencyCode,
     invoiceTitle: resolveInvoiceTitleForPack(input.profile),
+    ...(legalWording ? { legalWording } : {}),
+    ...(complianceLines.length > 0 ? { complianceLines } : {}),
     logoUrl: input.logoUrl ?? null,
     displayName: input.displayName.trim() || input.profile.legalEntityName.trim() || "My Shop",
     legalEntityName: input.profile.legalEntityName.trim(),
@@ -417,6 +544,8 @@ export function buildReceiptPresentationSnapshot(input: {
     taxIdLines: formatTaxIdEntriesForReceipt(input.profile),
     taxBreakdown,
     ...(hasItemTaxCodes ? { itemTaxCodes } : {}),
+    ...(buyerTaxId ? { buyerTaxId } : {}),
+    ...(statutoryBuyerId ? { statutoryBuyerId } : {}),
     footerMessage: clampReceiptFooter(input.footerMessage),
     showVat,
   };
@@ -462,6 +591,19 @@ export function parseReceiptPresentationSnapshot(raw: unknown): ReceiptPresentat
   const parsedItemTaxCodes = Array.isArray(obj.itemTaxCodes)
     ? obj.itemTaxCodes.map((c) => String(c ?? "").trim())
     : undefined;
+  const parsedLegalWording =
+    typeof obj.legalWording === "string" && obj.legalWording.trim()
+      ? obj.legalWording.trim()
+      : undefined;
+  const parsedComplianceLines = Array.isArray(obj.complianceLines)
+    ? obj.complianceLines.map((l) => String(l ?? "").trim()).filter(Boolean)
+    : [];
+  const parsedBuyerTaxId =
+    typeof obj.buyerTaxId === "string" && obj.buyerTaxId.trim() ? obj.buyerTaxId.trim() : undefined;
+  const parsedStatutoryBuyerId =
+    typeof obj.statutoryBuyerId === "string" && obj.statutoryBuyerId.trim()
+      ? obj.statutoryBuyerId.trim()
+      : undefined;
 
   return {
     countryCode: parsedCountry,
@@ -469,6 +611,8 @@ export function parseReceiptPresentationSnapshot(raw: unknown): ReceiptPresentat
     ...(parsedTaxStatusLabel ? { taxStatusLabel: parsedTaxStatusLabel } : {}),
     currencyCode: String(obj.currencyCode || "PHP").toUpperCase(),
     invoiceTitle: String(obj.invoiceTitle || "Invoice"),
+    ...(parsedLegalWording ? { legalWording: parsedLegalWording } : {}),
+    ...(parsedComplianceLines.length > 0 ? { complianceLines: parsedComplianceLines } : {}),
     logoUrl: typeof obj.logoUrl === "string" && obj.logoUrl.trim() ? obj.logoUrl : null,
     displayName: String(obj.displayName || "My Shop"),
     legalEntityName: String(obj.legalEntityName || ""),
@@ -483,6 +627,8 @@ export function parseReceiptPresentationSnapshot(raw: unknown): ReceiptPresentat
     ...(parsedItemTaxCodes && parsedItemTaxCodes.some(Boolean)
       ? { itemTaxCodes: parsedItemTaxCodes }
       : {}),
+    ...(parsedBuyerTaxId ? { buyerTaxId: parsedBuyerTaxId } : {}),
+    ...(parsedStatutoryBuyerId ? { statutoryBuyerId: parsedStatutoryBuyerId } : {}),
     footerMessage: clampReceiptFooter(
       typeof obj.footerMessage === "string" ? obj.footerMessage : "",
     ),
@@ -512,6 +658,7 @@ export function buildSampleSaleReceiptPayload(input: {
   itemName?: string;
   customerName?: string;
   receiptNo?: string;
+  showVat?: boolean;
 }): {
   payload: ThermalReceiptPayload;
   presentation: ReceiptPresentationSnapshot;
@@ -568,6 +715,7 @@ export function buildSampleSaleReceiptPayload(input: {
     footerMessage: input.footerMessage,
     currencyCode,
     calculation,
+    showVat: input.showVat,
   });
 
   const prefix = input.profile.numberSeriesConfig?.salesInvoicePrefix || pack.defaultSalesPrefix;
@@ -580,13 +728,15 @@ export function buildSampleSaleReceiptPayload(input: {
     taxStatus: presentation.taxStatus,
     taxStatusLabel: presentation.taxStatusLabel,
     invoiceTitle: presentation.invoiceTitle,
+    legalWording: presentation.legalWording,
+    complianceLines: presentation.complianceLines,
     shopName: presentation.displayName,
     legalEntityName: presentation.legalEntityName || undefined,
     shopAddress: presentation.addressLines[0],
     addressLines: presentation.addressLines,
     tin: presentation.taxIdLines[0]?.value,
     taxIdLines: presentation.taxIdLines,
-    taxBreakdown: presentation.taxBreakdown,
+    taxBreakdown: presentation.showVat ? presentation.taxBreakdown : [],
     logoUrl: presentation.logoUrl,
     createdAt: new Date().toISOString(),
     timeLabel: "Sample preview",
@@ -619,6 +769,7 @@ export type ReceiptSaleSource = {
   timeLabel?: string;
   cashierName?: string;
   customerName?: string;
+  buyerTaxId?: string;
   method: string;
   items: Array<{ name: string; qty: number; price: number; note?: string; taxCode?: string }>;
   subtotal: number;
@@ -688,12 +839,15 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
     const frozenTaxStatus = frozen.taxStatus ?? snapshot?.taxStatus ?? undefined;
     const frozenTaxStatusLabel =
       frozen.taxStatusLabel ?? resolveTaxStatusLabel(frozen.countryCode, frozenTaxStatus);
+    const effectiveShowVat = frozen.showVat;
     return {
       receiptNo: sale.receiptNo,
       countryCode: frozen.countryCode,
       taxStatus: frozenTaxStatus,
       taxStatusLabel: frozenTaxStatusLabel,
       invoiceTitle: frozen.invoiceTitle,
+      legalWording: frozen.legalWording || undefined,
+      complianceLines: frozen.complianceLines?.length ? frozen.complianceLines : undefined,
       shopName: frozen.displayName,
       legalEntityName: frozen.legalEntityName || undefined,
       shopAddress: frozen.addressLines[0],
@@ -702,12 +856,13 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
       shopEmail: shopFallback.email || undefined,
       tin: frozen.taxIdLines[0]?.value,
       taxIdLines: frozen.taxIdLines,
-      taxBreakdown: frozen.taxBreakdown,
+      taxBreakdown: effectiveShowVat ? frozen.taxBreakdown : [],
       logoUrl: frozen.logoUrl,
       createdAt: sale.createdAt,
       timeLabel: sale.timeLabel,
       cashierName: sale.cashierName,
       customerName: sale.customerName,
+      buyerTaxId: sale.buyerTaxId?.trim() || frozen.buyerTaxId || undefined,
       orderTypeLabel: resolvedOrderTypeLabel,
       tableLabel: sale.tableLabel,
       fulfillmentNote: sale.fulfillmentNote,
@@ -722,13 +877,13 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
       subtotal: sale.subtotal,
       discountLabel: sale.discountLabel,
       discountAmount: sale.discountAmount,
-      discountIdNumber: sale.discountIdNumber,
+      discountIdNumber: sale.discountIdNumber?.trim() || frozen.statutoryBuyerId || undefined,
       total: sale.total,
       cashGiven: sale.cashGiven,
       changeGiven: sale.changeGiven,
       gcashRef: sale.gcashRef,
       currencyCode: frozen.currencyCode || shopFallback.currencyCode || "PHP",
-      showVat: frozen.showVat,
+      showVat: effectiveShowVat,
       footer: frozen.footerMessage || undefined,
     };
   }
@@ -804,6 +959,15 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
 
   const fallbackTaxStatus = snapshot?.taxStatus ?? profile?.taxStatus ?? undefined;
   const fallbackTaxStatusLabel = resolveTaxStatusLabel(countryCode, fallbackTaxStatus);
+  const resolvedShowVat =
+    shopFallback.showVat !== undefined
+      ? shopFallback.showVat
+      : taxBreakdown !== undefined
+        ? taxBreakdown.length > 0
+        : true;
+
+  const fallbackComplianceLines =
+    countryCode === "PH" && profile ? buildPhPosComplianceFooterLines(profile) : [];
 
   return {
     receiptNo: sale.receiptNo,
@@ -811,6 +975,8 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
     taxStatus: fallbackTaxStatus,
     taxStatusLabel: fallbackTaxStatusLabel,
     invoiceTitle,
+    legalWording: profile?.invoiceTemplateConfig?.legalWording?.trim() || undefined,
+    ...(fallbackComplianceLines.length > 0 ? { complianceLines: fallbackComplianceLines } : {}),
     shopName: shopFallback.shopName || "My Shop",
     legalEntityName: profile?.legalEntityName?.trim() || undefined,
     shopAddress: addressLines[0],
@@ -819,12 +985,13 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
     shopEmail: shopFallback.email || undefined,
     tin: taxIdLines[0]?.value || shopFallback.tin || undefined,
     taxIdLines,
-    taxBreakdown,
+    taxBreakdown: resolvedShowVat ? taxBreakdown : [],
     logoUrl: shopFallback.logoUrl,
     createdAt: sale.createdAt,
     timeLabel: sale.timeLabel,
     cashierName: sale.cashierName,
     customerName: sale.customerName,
+    buyerTaxId: sale.buyerTaxId?.trim() || undefined,
     orderTypeLabel: resolvedOrderTypeLabel,
     tableLabel: sale.tableLabel,
     fulfillmentNote: sale.fulfillmentNote,
@@ -845,7 +1012,7 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
     changeGiven: sale.changeGiven,
     gcashRef: sale.gcashRef,
     currencyCode,
-    showVat: taxBreakdown !== undefined ? taxBreakdown.length > 0 : (shopFallback.showVat ?? true),
+    showVat: resolvedShowVat,
     footer: clampReceiptFooter(shopFallback.footer) || undefined,
   };
 }

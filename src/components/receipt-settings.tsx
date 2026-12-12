@@ -98,9 +98,11 @@ export function ReceiptSettings() {
   async function save() {
     if (!businessId || !isAdmin) return;
     setSaving(true);
+    const normalized = normalizeReceiptSettings(draft);
     const extra = {
       ...(receiptQuery.data?.extra ?? {}),
-      receipt_print: normalizeReceiptSettings(draft),
+      receipt_print: normalized,
+      show_vat_on_receipt: normalized.showTaxDetails,
     } as Json;
     try {
       const result = receiptQuery.data?.exists
@@ -108,6 +110,7 @@ export function ReceiptSettings() {
         : await db.from("business_settings").insert({ business_id: businessId, extra });
       if (result.error) throw result.error;
       await queryClient.invalidateQueries({ queryKey });
+      await queryClient.invalidateQueries({ queryKey: ["shop-workspace"] });
       refreshSettings();
       toast.success("Receipt settings saved");
     } catch (error) {

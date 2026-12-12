@@ -53,20 +53,34 @@ export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
           .filter((e) => e.value?.trim())
           .map((e) => `${e.label}: ${e.value.trim()}`)
       : receipt.tin?.trim()
-        ? [`VAT Reg TIN: ${receipt.tin.trim()}`]
+        ? [
+            `${
+              receipt.taxStatus === "non_vat"
+                ? "Non-VAT TIN"
+                : receipt.taxStatus === "exempt"
+                  ? "VAT-Exempt TIN"
+                  : "VAT Reg TIN"
+            }: ${receipt.tin.trim()}`,
+          ]
         : [];
 
   const vatable = Math.round(receipt.total / 1.12);
   const vat = receipt.total - vatable;
+  const canUseLegacyPhVatFallback =
+    !receipt.countryCode ||
+    (receipt.countryCode === "PH" &&
+      (!receipt.taxStatus || receipt.taxStatus === "vat_registered"));
   const breakdownLines =
-    Array.isArray(receipt.taxBreakdown) && receipt.taxBreakdown.length > 0
-      ? receipt.taxBreakdown
-      : receipt.showVat
-        ? [
-            { label: "VATable sales", amount: vatable },
-            { label: "12% VAT", amount: vat },
-          ]
-        : [];
+    receipt.showVat === false
+      ? []
+      : Array.isArray(receipt.taxBreakdown) && receipt.taxBreakdown.length > 0
+        ? receipt.taxBreakdown
+        : receipt.showVat && canUseLegacyPhVatFallback
+          ? [
+              { label: "VATable sales", amount: vatable },
+              { label: "12% VAT", amount: vat },
+            ]
+          : [];
 
   const taxStatusLine =
     receipt.taxStatusLabel?.trim() ||
@@ -121,6 +135,16 @@ export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
                 <tr><td>Date</td><td align="right">${escHtml(dateLabel)}</td></tr>
                 ${receipt.cashierName ? `<tr><td>Cashier</td><td align="right">${escHtml(receipt.cashierName)}</td></tr>` : ""}
                 <tr><td>Customer</td><td align="right">${escHtml(receipt.customerName || "Walk-in")}</td></tr>
+                ${
+                  receipt.buyerTaxId?.trim()
+                    ? `<tr><td>Buyer Tax ID</td><td align="right" style="font-weight:600;">${escHtml(receipt.buyerTaxId.trim())}</td></tr>`
+                    : ""
+                }
+                ${
+                  receipt.discountIdNumber?.trim()
+                    ? `<tr><td>Buyer ID No.</td><td align="right" style="font-weight:600;">${escHtml(receipt.discountIdNumber.trim())}</td></tr>`
+                    : ""
+                }
                 ${
                   receipt.orderTypeLabel || receipt.tableLabel
                     ? `<tr><td>Order</td><td align="right">${escHtml(
@@ -180,8 +204,24 @@ export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
             </td>
           </tr>
           ${
+            (receipt.complianceLines ?? []).map((l) => l.trim()).filter(Boolean).length > 0
+              ? `<tr><td style="padding-top:14px;border-top:1px dashed #cbd5e1;text-align:center;font-size:11px;line-height:1.5;color:#59627e;">${(
+                  receipt.complianceLines ?? []
+                )
+                  .map((l) => l.trim())
+                  .filter(Boolean)
+                  .map((l) => escHtml(l))
+                  .join("<br />")}</td></tr>`
+              : ""
+          }
+          ${
+            receipt.legalWording?.trim()
+              ? `<tr><td style="padding-top:14px;border-top:1px dashed #cbd5e1;text-align:center;font-size:11px;color:#59627e;">${escHtml(receipt.legalWording.trim())}</td></tr>`
+              : ""
+          }
+          ${
             receipt.footer?.trim()
-              ? `<tr><td style="padding-top:18px;border-top:1px dashed #cbd5e1;text-align:center;font-size:12px;color:#59627e;">${escHtml(receipt.footer.trim())}</td></tr>`
+              ? `<tr><td style="padding-top:14px;border-top:1px dashed #cbd5e1;text-align:center;font-size:12px;color:#59627e;">${escHtml(receipt.footer.trim())}</td></tr>`
               : ""
           }
         </table>

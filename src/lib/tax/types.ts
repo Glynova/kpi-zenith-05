@@ -84,6 +84,7 @@ export type TaxFieldKind =
   | "invoice_title"
   | "ewt_block"
   | "bir_eis_block"
+  | "ph_pos_compliance_block"
   | "sg_invoicenow_block"
   | "us_permits_list"
   | "link_to_overrides"
@@ -364,8 +365,15 @@ export type BusinessTaxProfile = {
     showVatBreakdown: boolean;
     legalWording?: string;
     posAccreditationNo?: string;
+    posAccreditationDateIssued?: string;
+    posAccreditationValidUntil?: string;
     posPtuNo?: string;
+    posPtuDateIssued?: string;
+    posPtuValidUntil?: string;
     machineIdNo?: string;
+    posSupplierName?: string;
+    posSupplierAddress?: string;
+    posSupplierTin?: string;
     acknowledgementCertificateNo?: string;
     acknowledgementCertificateDate?: string;
   };
