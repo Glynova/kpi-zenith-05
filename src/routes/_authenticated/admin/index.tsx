@@ -1,13 +1,7 @@
-import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, CreditCard, Handshake, Store, Users } from "lucide-react";
 
-import {
-  AdminDateRangeBar,
-  AdminPaidPaymentsList,
-  AdminRevenueSummaryGrid,
-} from "@/components/admin/admin-revenue-panel";
 import { PortalErrorState } from "@/components/portal-states";
 import {
   BackHeader,
@@ -18,14 +12,6 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
-import {
-  getDefaultAdminDateSelection,
-  resolveAdminDateBounds,
-  type AdminDatePreset,
-  type AdminDateRangeInput,
-  type AdminPaidPaymentRow,
-  type AdminRevenueSummary,
-} from "@/lib/admin-revenue";
 import { formatPHP, formatUSD } from "@/lib/billing";
 import { adminOverview } from "@/lib/platform-admin.functions";
 
@@ -39,14 +25,10 @@ function formatPhpRounded(n: number) {
 
 function AdminOverviewPage() {
   const navigate = useNavigate();
-  const [dateRange, setDateRange] = useState<AdminDateRangeInput>(() =>
-    getDefaultAdminDateSelection(),
-  );
 
   const overview = useQuery({
-    queryKey: ["admin", "overview", dateRange],
-    queryFn: () => adminOverview({ data: dateRange }),
-    placeholderData: keepPreviousData,
+    queryKey: ["admin", "overview"],
+    queryFn: () => adminOverview({ data: {} }),
   });
 
   if (overview.isLoading && !overview.data) {
@@ -68,35 +50,14 @@ function AdminOverviewPage() {
   }
 
   const data = overview.data;
-  const fallbackBounds = resolveAdminDateBounds(dateRange);
-  const revenueSummary: AdminRevenueSummary = data?.revenueSummary ?? {
-    preset: fallbackBounds.preset,
-    startDate: fallbackBounds.startDate,
-    endDate: fallbackBounds.endDate,
-    label: fallbackBounds.label,
-    fxRate: 58.25,
-    usdTotal: 0,
-    phpTotal: 0,
-    combinedPhpEquivalent: 0,
-    paidPaymentsCount: 0,
-    payingShopsCount: 0,
-    promoRedemptionCount: 0,
-    totalDiscountUsd: 0,
-    totalDiscountPhp: 0,
-  };
-  const paidPayments = (data?.paidPayments ?? []) as AdminPaidPaymentRow[];
+  const revenueSummary = data?.revenueSummary;
   const paidSubscribersCount = data?.paidSubscribersCount ?? data?.activeSubscriptions ?? 0;
-
-  function handleExpandRange(preset: Exclude<AdminDatePreset, "custom">) {
-    const bounds = resolveAdminDateBounds({ preset });
-    setDateRange({ preset, startDate: bounds.startDate, endDate: bounds.endDate });
-  }
 
   return (
     <PageStage size="wide">
       <BackHeader
         title="Admin (staff only)"
-        subtitle="Live platform shops, verified paid subscriptions, and date-range collections."
+        subtitle="Live platform shops, verified paid subscriptions, and today's revenue."
         backTo="/more"
         right={<StatusPill tone="navy">Staff</StatusPill>}
       />
@@ -115,13 +76,13 @@ function AdminOverviewPage() {
           </p>
         </div>
         <div>
-          <p className="text-xs text-white/70">Revenue · {revenueSummary.label}</p>
+          <p className="text-xs text-white/70">Today's revenue</p>
           <p className="mt-1 font-display text-2xl font-extrabold tabular-nums">
-            {formatPHP(revenueSummary.combinedPhpEquivalent)}
+            {formatPHP(revenueSummary?.combinedPhpEquivalent ?? 0)}
           </p>
           <p className="mt-0.5 text-[11px] text-white/75 tabular-nums">
-            {formatUSD(revenueSummary.usdTotal, { decimals: true })} +{" "}
-            {formatPHP(revenueSummary.phpTotal)}
+            {formatUSD(revenueSummary?.usdTotal ?? 0, { decimals: true })} +{" "}
+            {formatPHP(revenueSummary?.phpTotal ?? 0)}
           </p>
         </div>
         <div>
@@ -131,52 +92,6 @@ function AdminOverviewPage() {
           </p>
         </div>
       </div>
-
-      <section className="space-y-3" aria-label="Revenue and paid subscriber collections">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-base font-extrabold text-foreground">
-              Paid collections & subscriber revenue
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Completed PayPal (USD) and QR Ph / PayMongo (PHP) payments · Today by default
-            </p>
-          </div>
-          {overview.isFetching && (
-            <span className="text-xs font-medium text-muted-foreground">Refreshing...</span>
-          )}
-        </div>
-
-        <AdminDateRangeBar value={dateRange} onChange={setDateRange} />
-
-        <AdminRevenueSummaryGrid
-          summary={revenueSummary}
-          paidSubscribersCount={paidSubscribersCount}
-        />
-
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <p className="text-xs font-semibold text-muted-foreground tabular-nums">
-            {paidPayments.length} payment{paidPayments.length === 1 ? "" : "s"} in{" "}
-            {revenueSummary.label}
-          </p>
-          <button
-            type="button"
-            onClick={() => navigate({ to: "/admin/subscriptions" })}
-            className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-primary hover:underline"
-          >
-            <span>Open Plans & subscriptions</span>
-            <ArrowUpRight className="size-3.5" />
-          </button>
-        </div>
-
-        <AdminPaidPaymentsList
-          payments={paidPayments.slice(0, 6)}
-          rangeLabel={revenueSummary.label}
-          allTimePaidCount={data?.allTimePaidPaymentsCount ?? 0}
-          onExpandRange={handleExpandRange}
-          compact
-        />
-      </section>
 
       <GroupCard>
         <ListRow

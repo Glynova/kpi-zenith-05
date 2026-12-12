@@ -197,7 +197,7 @@ function AdminSubscriptionsPage() {
       <section className="space-y-2.5" aria-label="Completed payments in selected date range">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-display text-sm font-bold text-foreground">
-            Completed payments · {revenueSummary.label}
+            Completed live payments · {revenueSummary.label}
           </h3>
           <span className="text-xs text-muted-foreground tabular-nums">
             {filteredPayments.length} transaction{filteredPayments.length === 1 ? "" : "s"}
@@ -219,7 +219,7 @@ function AdminSubscriptionsPage() {
               Active shops by subscription status
             </h3>
             <p className="text-xs text-muted-foreground">
-              Default shows active shops with verified completed payments
+              Default shows active shops with verified live payments
             </p>
           </div>
 
@@ -263,7 +263,7 @@ function AdminSubscriptionsPage() {
               subs.length === 0
                 ? "Active plans, trials, and verified payments appear here as shops subscribe."
                 : filter === "paid"
-                  ? "Only active shops with at least one completed PayPal or QR Ph payment appear under Paid. Switch tabs to inspect trials."
+                  ? "Only active shops with at least one completed live PayPal or QR Ph payment appear under Paid. Switch tabs to inspect trials."
                   : "Try switching to another status tab or clearing your search."
             }
             actionLabel={

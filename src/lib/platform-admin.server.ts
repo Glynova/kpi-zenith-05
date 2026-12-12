@@ -249,7 +249,7 @@ export async function resolveAdminPaidRevenueLedger(
     promoCodes,
     fxInfo,
   ] = await Promise.all([
-    safeAdminSelect(admin.from("businesses").select("id, name, status, created_by").limit(2000)),
+    safeAdminSelect(admin.from("businesses").select("*").limit(2000)),
     safeAdminSelect(admin.from("business_settings").select("business_id, extra").limit(2000)),
     safeAdminSelect(admin.from("user_businesses").select("business_id, user_id, role, status")),
     safeAdminSelect(admin.from("profiles").select("id, full_name, email")),
@@ -618,7 +618,7 @@ export async function resolveAdminPaidRevenueLedger(
       promoDiscountAmount: promo.promoDiscountAmount,
       promoRuleLabel: promo.promoRuleLabel,
       reference: (inv.invoice_number as string | null) ?? extId ?? String(inv.id),
-      testMode: Boolean(sub?.test_mode),
+      testMode: Boolean(inv.test_mode ?? sub?.test_mode),
     };
 
     canonicalRows.push(row);
@@ -670,7 +670,7 @@ export async function resolveAdminPaidRevenueLedger(
       promoDiscountAmount: 0,
       promoRuleLabel: null,
       reference: (pay.paymongo_payment_id as string | null) ?? String(pay.id),
-      testMode: Boolean(sub?.test_mode),
+      testMode: Boolean(pay.test_mode ?? sub?.test_mode),
     };
 
     canonicalRows.push(row);
@@ -679,8 +679,10 @@ export async function resolveAdminPaidRevenueLedger(
 
   canonicalRows.sort((a, b) => new Date(b.paidAt).getTime() - new Date(a.paidAt).getTime());
 
-  // Revenue totals and subscriber metrics focus on active (non-deactivated) shops.
-  const activeShopPayments = canonicalRows.filter((p) => p.businessLifecycle === "active");
+  // Revenue totals and subscriber metrics focus on active (non-deactivated) shops and live (non-sandbox) payments.
+  const activeShopPayments = canonicalRows.filter(
+    (p) => p.businessLifecycle === "active" && !p.testMode,
+  );
   const fromMs = new Date(bounds.fromIso).getTime();
   const toMs = new Date(bounds.toIso).getTime();
 
@@ -960,7 +962,7 @@ export async function resolveAdminUsersList(admin: AdminClient) {
   ] = await Promise.all([
     admin.from("profiles").select("*").order("created_at", { ascending: false }).limit(500),
     admin.from("user_businesses").select("user_id, business_id, role, status"),
-    admin.from("businesses").select("id, name, status"),
+    admin.from("businesses").select("*"),
     admin.from("business_settings").select("business_id, extra"),
     admin.from("platform_admins").select("user_id, status").eq("status", "active"),
   ]);
@@ -1042,7 +1044,7 @@ export async function inspectUserDeletion(
       .eq("status", "active")
       .maybeSingle(),
     admin.from("user_businesses").select("id, user_id, business_id, role, status"),
-    admin.from("businesses").select("id, name, created_by, status"),
+    admin.from("businesses").select("*"),
     admin.from("business_settings").select("business_id, extra"),
     admin.from("profiles").select("id, email, full_name").order("full_name"),
   ]);

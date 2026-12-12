@@ -218,12 +218,12 @@ export function AdminPaidPaymentsList({
           <CreditCard className="size-5" />
         </div>
         <p className="mt-3 text-sm font-bold text-foreground">
-          No completed subscription payments for {rangeLabel}
+          No completed live subscription payments for {rangeLabel}
         </p>
         <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
           {allTimePaidCount > 0
-            ? `${allTimePaidCount} paid transaction${allTimePaidCount === 1 ? " is" : "s are"} recorded in earlier dates.`
-            : "Completed PayPal and QR Ph subscription payments appear here with exact paid amounts and promo values."}
+            ? `${allTimePaidCount} live paid transaction${allTimePaidCount === 1 ? " is" : "s are"} recorded in earlier dates.`
+            : "Completed live PayPal and QR Ph subscription payments appear here with exact paid amounts and promo values."}
         </p>
         {onExpandRange && allTimePaidCount > 0 && (
           <div className="mt-4 flex flex-wrap justify-center gap-2">

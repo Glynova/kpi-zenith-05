@@ -70,8 +70,10 @@ function createMockAdmin(seed: RowMap, options?: { missingLifecycleColumn?: bool
     let ignoreDuplicates = false;
 
     let selectCountHead = false;
+    let selectedCols: string | undefined;
     const builder: any = {
-      select(_cols?: string, opts?: { count?: string; head?: boolean }) {
+      select(cols?: string, opts?: { count?: string; head?: boolean }) {
+        selectedCols = cols;
         selectCountHead = Boolean(opts?.head);
         return builder;
       },
@@ -193,6 +195,25 @@ function createMockAdmin(seed: RowMap, options?: { missingLifecycleColumn?: bool
         const remaining = list.filter((r) => !matchFilters(r, filters));
         tables[table] = remaining;
         return { data: null, error: null };
+      }
+
+      if (
+        table === "businesses" &&
+        options?.missingLifecycleColumn &&
+        selectedCols &&
+        selectedCols !== "*" &&
+        selectedCols
+          .split(",")
+          .map((s) => s.trim())
+          .includes("status")
+      ) {
+        return {
+          data: null,
+          error: {
+            code: "42703",
+            message: 'column "status" of relation "businesses" does not exist',
+          },
+        };
       }
 
       const matched = list.filter((r) => matchFilters(r, filters));
@@ -503,6 +524,28 @@ describe("admin paid subscribers, Today-default date range, and promo revenue", 
           paymongo_payment_intent_id: "paypal:ORD_DEAD",
           completed_at: "2026-12-12T05:00:00Z",
         },
+        // Sandbox/test checkout (test_mode: true) must be excluded from live revenue & paid subscribers
+        {
+          id: "chk-sandbox",
+          business_id: "biz-manual",
+          plan_id: "plan-1m",
+          status: "succeeded",
+          test_mode: true,
+          amount: 0.02,
+          currency: "USD",
+          paymongo_payment_intent_id: "paypal:ORD_TEST3",
+          promo_code: "TEST3",
+          promo_snapshot: {
+            gateway: "paypal",
+            code: "TEST3",
+            discountType: "percentage",
+            discountValue: 99.9,
+            originalAmount: 20,
+            discountAmount: 19.98,
+            finalAmount: 0.02,
+          },
+          completed_at: "2026-12-12T05:54:00Z",
+        },
       ],
       // Duplicate billing_invoices matching the checkouts above — must NOT double count!
       billing_invoices: [
@@ -526,6 +569,16 @@ describe("admin paid subscribers, Today-default date range, and promo revenue", 
           status: "paid",
           paid_at: "2026-12-11T08:00:00Z",
         },
+        {
+          id: "inv-sandbox",
+          business_id: "biz-manual",
+          subscription_id: "sub-manual",
+          external_invoice_id: "paypal:ORD_TEST3",
+          amount: 0.02,
+          currency: "USD",
+          status: "paid",
+          paid_at: "2026-12-12T05:54:00Z",
+        },
       ],
     });
 
@@ -535,7 +588,7 @@ describe("admin paid subscribers, Today-default date range, and promo revenue", 
       {},
       { now, getFxRate: async () => ({ rate: 58.25 }) },
     );
-    expect(todayOverview.paidSubscribersCount).toBe(2); // Harbor Cafe + Bayan Mart only
+    expect(todayOverview.paidSubscribersCount).toBe(2); // Harbor Cafe + Bayan Mart only (excludes TEST3)
     expect(todayOverview.trials).toBe(1);
     expect(todayOverview.revenueSummary).toMatchObject({
       preset: "today",
@@ -588,6 +641,60 @@ describe("admin paid subscribers, Today-default date range, and promo revenue", 
       last_promo_code: "SAVE500",
       last_promo_discount_amount: 500,
       last_promo_rule_label: "₱500 off",
+    });
+  });
+
+  it("resolves real shop names and paid counts when businesses.status column is not yet migrated", async () => {
+    const now = new Date("2026-12-12T06:00:00Z");
+    const admin = createMockAdmin(
+      {
+        profiles: [{ id: "owner-1", email: "cafe@shop.test", full_name: "Cafe Owner" }],
+        businesses: [{ id: "biz-1", name: "Harbor Cafe", created_by: "owner-1" }],
+        user_businesses: [
+          { business_id: "biz-1", user_id: "owner-1", role: "owner", status: "active" },
+        ],
+        subscription_plans: [
+          { id: "plan-1m", slug: "all_access_1m", name: "All-Access · 1 Month", price: 20 },
+        ],
+        subscriptions: [
+          { id: "sub-1", business_id: "biz-1", plan_id: "plan-1m", status: "active" },
+        ],
+        billing_checkouts: [
+          {
+            id: "chk-live",
+            business_id: "biz-1",
+            plan_id: "plan-1m",
+            status: "succeeded",
+            test_mode: false,
+            amount: 20,
+            currency: "USD",
+            paymongo_payment_intent_id: "paypal:ORD_LIVE_1",
+            completed_at: "2026-12-12T05:00:00Z",
+          },
+        ],
+      },
+      { missingLifecycleColumn: true },
+    );
+
+    const overview = await resolveAdminOverview(
+      admin,
+      {},
+      { now, getFxRate: async () => ({ rate: 58.25 }) },
+    );
+    expect(overview.businesses).toBe(1);
+    expect(overview.paidSubscribersCount).toBe(1);
+    expect(overview.revenueSummary.usdTotal).toBe(20);
+    expect(overview.paidPayments).toHaveLength(1);
+    expect(overview.paidPayments[0].businessName).toBe("Harbor Cafe");
+
+    const subs = await resolveAdminSubscriptions(
+      admin,
+      {},
+      { now, getFxRate: async () => ({ rate: 58.25 }) },
+    );
+    expect(subs.subscriptions[0]).toMatchObject({
+      business_name: "Harbor Cafe",
+      is_paid_subscriber: true,
     });
   });
 });
