@@ -8,9 +8,48 @@ import {
   SEEDED_RULES,
   SEEDED_WITHHOLDING_CATEGORIES,
 } from "./packs";
+import type { CountryPackConfig } from "./types";
 import { TAX_TABLES } from "./service";
 
 import { readServerEnv } from "@/lib/env";
+
+export type AdminCountryPackSummary = {
+  countryCode: string;
+  countryName: string;
+  currencyCode: string;
+  timezone: string;
+  eisAdapterKey: string;
+  verificationDisclaimer: string;
+  version: number;
+};
+
+export function toAdminCountryPackSummary(value: unknown): AdminCountryPackSummary {
+  const row = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  const rawCountryCode = row["country_code"] ?? row["countryCode"];
+  const countryCode = typeof rawCountryCode === "string" ? rawCountryCode : "XX";
+  const fallback =
+    Object.values(COUNTRY_PACKS).find((pack) => pack.countryCode === countryCode) ??
+    COUNTRY_PACKS.XX;
+  const text = (snake: string, camel: string, fallbackValue: string): string => {
+    const raw = row[snake] ?? row[camel];
+    return typeof raw === "string" ? raw : fallbackValue;
+  };
+  const rawVersion = Number(row["version"] ?? fallback.version);
+
+  return {
+    countryCode,
+    countryName: text("country_name", "countryName", fallback.countryName),
+    currencyCode: text("currency_code", "currencyCode", fallback.currencyCode),
+    timezone: text("timezone", "timezone", fallback.timezone),
+    eisAdapterKey: text("eis_adapter_key", "eisAdapterKey", fallback.eisAdapterKey),
+    verificationDisclaimer: text(
+      "verification_disclaimer",
+      "verificationDisclaimer",
+      fallback.verificationDisclaimer,
+    ),
+    version: Number.isFinite(rawVersion) ? rawVersion : (fallback as CountryPackConfig).version,
+  };
+}
 
 async function verifyPlatformAdminMembership(context: any) {
   const { data, error } = await context.supabase
@@ -48,7 +87,7 @@ export const adminGetCountryPacks = createServerFn({ method: "GET" })
     );
     if (!hasAdminCreds) {
       return {
-        packs: Object.values(COUNTRY_PACKS),
+        packs: Object.values(COUNTRY_PACKS).map(toAdminCountryPackSummary),
         regimes: SEEDED_REGIMES,
         rules: SEEDED_RULES,
         withholdingCategories: SEEDED_WITHHOLDING_CATEGORIES,
@@ -72,7 +111,9 @@ export const adminGetCountryPacks = createServerFn({ method: "GET" })
       ]);
 
     return {
-      packs: packs?.length ? packs : Object.values(COUNTRY_PACKS),
+      packs: (packs?.length ? packs : Object.values(COUNTRY_PACKS)).map(
+        toAdminCountryPackSummary,
+      ),
       regimes: regimes?.length ? regimes : SEEDED_REGIMES,
       rules: rules?.length ? rules : SEEDED_RULES,
       withholdingCategories: wht?.length ? wht : SEEDED_WITHHOLDING_CATEGORIES,

@@ -12,6 +12,7 @@ import {
   SEEDED_RULES,
   SEEDED_WITHHOLDING_CATEGORIES,
 } from "./packs";
+import { toAdminCountryPackSummary } from "./admin.functions";
 import { buildSanitizedTaxProfilePayload } from "./service";
 import { validateTaxProfileSave } from "./validation";
 
@@ -68,6 +69,41 @@ describe("Country Pack Config-Driven Tax Profiles", () => {
     expect(getTaxAdviceDisclaimer("XX")).toContain("local tax authority");
 
     expect(Object.keys(COUNTRY_PACKS)).toEqual(["PH", "SG", "US", "XX"]);
+  });
+
+  it("returns callback-free, serializable country-pack summaries for platform admin", () => {
+    const summaries = Object.values(COUNTRY_PACKS).map(toAdminCountryPackSummary);
+
+    expect(() => JSON.stringify(summaries)).not.toThrow();
+    expect(summaries.map((pack) => pack.countryCode)).toEqual(["PH", "SG", "US", "XX"]);
+    expect(summaries.find((pack) => pack.countryCode === "PH")).toMatchObject({
+      countryName: "Philippines",
+      currencyCode: "PHP",
+      eisAdapterKey: "ph_bir_eis",
+    });
+    expect(summaries[0]).not.toHaveProperty("fields");
+  });
+
+  it("maps hosted country-pack rows into the same serializable display shape", () => {
+    expect(
+      toAdminCountryPackSummary({
+        country_code: "SG",
+        country_name: "Singapore",
+        currency_code: "SGD",
+        timezone: "Asia/Singapore",
+        eis_adapter_key: "peppol_stub",
+        verification_disclaimer: "Review local requirements.",
+        version: 3,
+      }),
+    ).toEqual({
+      countryCode: "SG",
+      countryName: "Singapore",
+      currencyCode: "SGD",
+      timezone: "Asia/Singapore",
+      eisAdapterKey: "peppol_stub",
+      verificationDisclaimer: "Review local requirements.",
+      version: 3,
+    });
   });
 
   it("Evaluates SG showWhen conditions and dynamic invoice title cleanly", () => {
