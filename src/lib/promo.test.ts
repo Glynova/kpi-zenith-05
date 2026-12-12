@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   computeDiscount,
+  computeUsdPromoDiscount,
   isPromoEligibleForPlan,
   MIN_SUBSCRIPTION_PAYABLE_PHP,
+  MIN_SUBSCRIPTION_PAYABLE_USD,
   PROMO_ERROR_MESSAGE,
 } from "./affiliate";
 import {
@@ -12,6 +14,7 @@ import {
   redeemCheckoutPromoSnapshot,
   validatePromoCode,
 } from "./affiliate.server";
+import { capturePayPalCheckoutOrder, createPayPalCheckoutOrder } from "./paypal.server";
 import { processPlanQrPhEvent } from "./plan-qrph.server";
 
 /**
@@ -584,5 +587,277 @@ describe("snapshot redemption, idempotency & QR Ph end-to-end", () => {
       discount_amount: 2505.6,
       commission_amount: 2505.6,
     });
+  });
+});
+
+describe("PayPal USD promo discount math & end-to-end checkout/capture", () => {
+  it("computes USD percentage, FX-converted fixed PHP discounts, and the $1.00 floor", () => {
+    expect(MIN_SUBSCRIPTION_PAYABLE_USD).toBe(1);
+    expect(
+      computeUsdPromoDiscount({
+        usdAmount: 20,
+        discountType: "percentage",
+        discountValue: 50,
+        fxRate: 58,
+      }),
+    ).toEqual({
+      originalUsd: 20,
+      discountUsd: 10,
+      finalUsd: 10,
+      minimumApplied: false,
+    });
+
+    expect(
+      computeUsdPromoDiscount({
+        usdAmount: 20,
+        discountType: "fixed",
+        discountValue: 580,
+        fxRate: 58,
+      }),
+    ).toEqual({
+      originalUsd: 20,
+      discountUsd: 10,
+      finalUsd: 10,
+      minimumApplied: false,
+    });
+
+    expect(
+      computeUsdPromoDiscount({
+        usdAmount: 20,
+        discountType: "percentage",
+        discountValue: 100,
+        fxRate: 58,
+      }),
+    ).toEqual({
+      originalUsd: 20,
+      discountUsd: 19,
+      finalUsd: 1,
+      minimumApplied: true,
+    });
+  });
+
+  it("creates a discounted PayPal order, persists frozen checkout snapshot, and redeems + attributes commission on capture", async () => {
+    const admin = createPromoAdminMock({
+      subscription_plans: [
+        {
+          id: "plan-1m",
+          slug: "all_access_1m",
+          name: "All-Access · 1 Month",
+          price: 20,
+          currency: "USD",
+          billing_interval: "1_month",
+        },
+      ],
+      promo_codes: [
+        {
+          id: "promo-pp-50",
+          code: "HALF50",
+          description: "50% off first month",
+          discount_type: "percentage",
+          discount_value: 50,
+          duration: "first_payment",
+          applicable_plans: ["all_access_1m"],
+          min_amount: 1000, // PHP minimum (₱1,160 >= ₱1,000)
+          max_redemptions: 10,
+          max_per_business: 1,
+          redemption_count: 0,
+          active: true,
+          affiliate_partner_id: "partner-pp",
+        },
+      ],
+      affiliate_partners: [
+        {
+          id: "partner-pp",
+          status: "active",
+          commission_rate: 20,
+          commission_duration: "lifetime",
+        },
+      ],
+    });
+
+    const gatewayCalls: Array<{ amountUsd: number; customId?: string }> = [];
+    const created = await createPayPalCheckoutOrder(
+      admin,
+      {
+        businessId: "biz-pp",
+        userId: "user-pp",
+        planSlug: "all_access_1m",
+        promoCode: " half50 ",
+        returnUrl: "https://daraven.com/billing?paypal_success=true",
+        cancelUrl: "https://daraven.com/billing?paypal_cancel=true",
+      },
+      {
+        resolvePlan: async () => admin.tables.subscription_plans[0],
+        getFxRate: async () => ({
+          rate: 58,
+          source: "fallback",
+          fetchedAt: "2026-12-12T00:00:00Z",
+        }),
+        createOrder: async (input) => {
+          gatewayCalls.push({ amountUsd: input.amountUsd, customId: input.customId });
+          return {
+            orderId: "ORDER_HALF50",
+            approvalUrl: "https://www.paypal.com/checkoutnow?token=ORDER_HALF50",
+          };
+        },
+      },
+    );
+
+    expect(gatewayCalls).toHaveLength(1);
+    expect(gatewayCalls[0]?.amountUsd).toBe(10);
+    expect(created).toMatchObject({
+      orderId: "ORDER_HALF50",
+      amountUsd: 10,
+      originalUsd: 20,
+      discountUsd: 10,
+      promoCode: "HALF50",
+    });
+    expect(admin.tables.billing_checkouts[0]).toMatchObject({
+      business_id: "biz-pp",
+      amount: 10,
+      currency: "USD",
+      payment_method_type: null,
+      paymongo_payment_intent_id: "paypal:ORDER_HALF50",
+      promo_code: "HALF50",
+      status: "awaiting_action",
+    });
+
+    const captured = await capturePayPalCheckoutOrder(
+      admin,
+      {
+        businessId: "biz-pp",
+        userId: "user-pp",
+        orderId: "ORDER_HALF50",
+        planSlug: "all_access_5y", // tampered query param must not override checkout.plan_id
+      },
+      {
+        getFxRate: async () => ({
+          rate: 58,
+          source: "fallback",
+          fetchedAt: "2026-12-12T00:00:00Z",
+        }),
+        captureOrder: async () => ({
+          status: "COMPLETED",
+          id: "ORDER_HALF50",
+          captureId: "CAP_HALF50",
+          capturedAmountUsd: 10,
+          capturedCurrency: "USD",
+        }),
+        upsertSubscription: async (a, opts) => {
+          const row = {
+            id: "sub-pp-1",
+            business_id: opts.businessId,
+            plan_id: "plan-1m",
+            status: opts.status,
+            current_period_start: opts.currentPeriodStart,
+            current_period_end: opts.currentPeriodEnd,
+          };
+          a.tables.subscriptions.push(row);
+          return row;
+        },
+      },
+    );
+
+    expect(captured).toMatchObject({
+      success: true,
+      captureId: "CAP_HALF50",
+      duplicate: false,
+      amountUsd: 10,
+      promoCode: "HALF50",
+    });
+    expect(admin.tables.billing_checkouts[0].status).toBe("succeeded");
+    expect(admin.tables.billing_invoices[0]).toMatchObject({
+      external_invoice_id: "paypal:ORDER_HALF50",
+      amount: 10,
+      currency: "USD",
+      status: "paid",
+    });
+    expect(admin.tables.promo_codes[0].redemption_count).toBe(1);
+    expect(admin.tables.promo_code_redemptions[0]).toMatchObject({
+      code: "HALF50",
+      checkout_id: admin.tables.billing_checkouts[0].id,
+      original_amount: 20,
+      discount_amount: 10,
+      final_amount: 10,
+    });
+    expect(admin.tables.subscription_discounts[0]).toMatchObject({
+      code: "HALF50",
+      provider_applied: true,
+      discount_amount: 10,
+      final_amount: 10,
+    });
+    expect(admin.tables.affiliate_commissions[0]).toMatchObject({
+      gross_amount: 20,
+      discount_amount: 10,
+      net_amount: 10,
+      commission_amount: 2,
+      currency: "USD",
+    });
+
+    // Replaying capture is idempotent and must not re-redeem or double-commission.
+    const replay = await capturePayPalCheckoutOrder(admin, {
+      businessId: "biz-pp",
+      userId: "user-pp",
+      orderId: "ORDER_HALF50",
+      planSlug: "all_access_1m",
+    });
+    expect(replay.duplicate).toBe(true);
+    expect(admin.tables.promo_codes[0].redemption_count).toBe(1);
+    expect(admin.tables.promo_code_redemptions).toHaveLength(1);
+    expect(admin.tables.affiliate_commissions).toHaveLength(1);
+  });
+
+  it("rejects invalid promo codes during PayPal checkout without calling PayPal", async () => {
+    const admin = createPromoAdminMock({
+      subscription_plans: [
+        {
+          id: "plan-1m",
+          slug: "all_access_1m",
+          name: "All-Access · 1 Month",
+          price: 20,
+          currency: "USD",
+        },
+      ],
+      promo_codes: [
+        {
+          id: "promo-expired",
+          code: "OLD20",
+          discount_type: "percentage",
+          discount_value: 20,
+          duration: "first_payment",
+          ends_at: new Date(Date.now() - 60_000).toISOString(),
+          active: true,
+        },
+      ],
+    });
+
+    let gatewayCalled = false;
+    await expect(
+      createPayPalCheckoutOrder(
+        admin,
+        {
+          businessId: "biz-pp",
+          userId: "user-pp",
+          planSlug: "all_access_1m",
+          promoCode: "OLD20",
+          returnUrl: "https://daraven.com/billing?paypal_success=true",
+          cancelUrl: "https://daraven.com/billing?paypal_cancel=true",
+        },
+        {
+          resolvePlan: async () => admin.tables.subscription_plans[0],
+          getFxRate: async () => ({
+            rate: 58,
+            source: "fallback",
+            fetchedAt: "2026-12-12T00:00:00Z",
+          }),
+          createOrder: async () => {
+            gatewayCalled = true;
+            return { orderId: "NEVER", approvalUrl: "https://example.com" };
+          },
+        },
+      ),
+    ).rejects.toThrow(PROMO_ERROR_MESSAGE.expired);
+    expect(gatewayCalled).toBe(false);
+    expect(admin.tables.billing_checkouts).toHaveLength(0);
   });
 });

@@ -63,6 +63,10 @@ type PromoPreview = {
   finalAmount: number;
   originalAmount: number;
   minimumApplied?: boolean;
+  usdDiscountAmount: number;
+  usdFinalAmount: number;
+  usdOriginalAmount: number;
+  usdMinimumApplied?: boolean;
 };
 
 export function PlanAndBillingPage() {
@@ -142,6 +146,7 @@ export function PlanAndBillingPage() {
     return resolved > 0 ? resolved : selectedSpec.totalUsd;
   }, [matchedDbPlan, selectedSpec.totalUsd, fxRate]);
 
+  const finalUsd = appliedPromo ? appliedPromo.usdFinalAmount : totalUsd;
   const monthlyUsd = Math.round((totalUsd / selectedSpec.months) * 100) / 100;
   const standardTotalUsd = ALL_ACCESS_BASE_MONTHLY_USD * selectedSpec.months;
   const savingsUsd = Math.max(0, Math.round((standardTotalUsd - totalUsd) * 100) / 100);
@@ -164,6 +169,10 @@ export function PlanAndBillingPage() {
             finalAmount: res.finalAmount,
             originalAmount: res.originalAmount,
             minimumApplied: res.minimumApplied,
+            usdDiscountAmount: res.usdDiscountAmount,
+            usdFinalAmount: res.usdFinalAmount,
+            usdOriginalAmount: res.usdOriginalAmount,
+            usdMinimumApplied: res.usdMinimumApplied,
           });
           setPromoError(null);
         } else {
@@ -210,6 +219,10 @@ export function PlanAndBillingPage() {
         finalAmount: res.finalAmount,
         originalAmount: res.originalAmount,
         minimumApplied: res.minimumApplied,
+        usdDiscountAmount: res.usdDiscountAmount,
+        usdFinalAmount: res.usdFinalAmount,
+        usdOriginalAmount: res.usdOriginalAmount,
+        usdMinimumApplied: res.usdMinimumApplied,
       });
       toast.success(`Promo ${res.code} applied`);
     } catch (err) {
@@ -601,9 +614,16 @@ export function PlanAndBillingPage() {
               </div>
 
               <div className="text-left sm:text-right">
-                <p className="text-sm font-bold tabular-nums text-foreground">
-                  {formatUSD(totalUsd)} USD total
-                </p>
+                <div className="flex flex-wrap items-baseline gap-2 tabular-nums sm:justify-end">
+                  {appliedPromo && appliedPromo.usdDiscountAmount > 0 && (
+                    <span className="text-xs font-semibold text-muted-foreground line-through">
+                      {formatUSD(totalUsd)}
+                    </span>
+                  )}
+                  <p className="text-sm font-bold text-foreground">
+                    {formatUSD(finalUsd)} USD total
+                  </p>
+                </div>
                 <p className="text-xs text-muted-foreground tabular-nums">
                   {selectedSpec.label}
                   {savingsUsd > 0 ? ` · Save ${formatUSD(savingsUsd)} vs monthly` : ""}
@@ -670,14 +690,23 @@ export function PlanAndBillingPage() {
               {appliedPromo && (
                 <div className="space-y-0.5 text-xs tabular-nums">
                   <p className="font-semibold text-emerald-700 dark:text-emerald-400">
-                    Code {appliedPromo.code} applied — {formatPHP(appliedPromo.discountAmount)} off
-                    at checkout
+                    Code {appliedPromo.code} applied —{" "}
+                    {paymentMethod === "paypal"
+                      ? formatUSD(appliedPromo.usdDiscountAmount)
+                      : formatPHP(appliedPromo.discountAmount)}{" "}
+                    off at checkout
                   </p>
-                  {appliedPromo.minimumApplied && (
-                    <p className="text-muted-foreground">
-                      Minimum QR Ph checkout charge of ₱1.00 applies.
-                    </p>
-                  )}
+                  {paymentMethod === "paypal"
+                    ? appliedPromo.usdMinimumApplied && (
+                        <p className="text-muted-foreground">
+                          Minimum PayPal checkout charge of $1.00 applies.
+                        </p>
+                      )
+                    : appliedPromo.minimumApplied && (
+                        <p className="text-muted-foreground">
+                          Minimum QR Ph checkout charge of ₱1.00 applies.
+                        </p>
+                      )}
                 </div>
               )}
               {promoError && <p className="text-xs font-semibold text-destructive">{promoError}</p>}
@@ -750,7 +779,7 @@ export function PlanAndBillingPage() {
                       : isPaidCurrentTerm
                         ? `Current plan (${selectedSpec.label})`
                         : paymentMethod === "paypal"
-                          ? `Pay ${formatUSD(totalUsd)} via PayPal`
+                          ? `Pay ${formatUSD(finalUsd)} via PayPal`
                           : appliedPromo
                             ? `Pay ${formatPHP(finalPhp)} via QR Ph`
                             : `Pay ${formatUSD(totalUsd)} (${formatPHP(estimatedPhp)}) via QR Ph`}
@@ -844,7 +873,8 @@ export function PlanAndBillingPage() {
             planSlug={selectedTerm}
             planName={selectedSpec.name}
             termLabel={selectedSpec.label}
-            usdTotal={totalUsd}
+            usdTotal={finalUsd}
+            originalUsdTotal={totalUsd}
             promoCode={appliedPromo?.code}
             open={paypalOpen}
             onOpenChange={setPaypalOpen}

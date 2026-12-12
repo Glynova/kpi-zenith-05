@@ -100,6 +100,7 @@ export function promoDurationCycles(duration: PromoDuration): number | null {
 }
 
 export const MIN_SUBSCRIPTION_PAYABLE_PHP = 1;
+export const MIN_SUBSCRIPTION_PAYABLE_USD = 1;
 
 export function round2(n: number) {
   return Math.round((n + Number.EPSILON) * 100) / 100;
@@ -128,6 +129,50 @@ export function computeDiscount(
   const final = minimumApplied ? round2(minFinal) : unclampedFinal;
   const discount = round2(Math.max(0, base - final));
   return { discount, final, minimumApplied };
+}
+
+/**
+ * Computes the discounted USD total for USD checkouts (e.g. PayPal).
+ * Percentage promos apply directly to the USD total; fixed-amount promos
+ * (authored in PHP) convert to USD via the active FX rate, clamped to a $1.00 floor.
+ */
+export function computeUsdPromoDiscount(opts: {
+  usdAmount: number;
+  discountType: DiscountType;
+  discountValue: number;
+  fxRate: number;
+  minFinalUsd?: number;
+}): {
+  originalUsd: number;
+  discountUsd: number;
+  finalUsd: number;
+  minimumApplied: boolean;
+} {
+  const baseUsd = round2(Math.max(0, Number(opts.usdAmount) || 0));
+  const minFinalUsd = opts.minFinalUsd ?? MIN_SUBSCRIPTION_PAYABLE_USD;
+  if (opts.discountType === "percentage") {
+    const res = computeDiscount(baseUsd, "percentage", opts.discountValue, {
+      minFinalAmount: minFinalUsd,
+    });
+    return {
+      originalUsd: baseUsd,
+      discountUsd: res.discount,
+      finalUsd: res.final,
+      minimumApplied: res.minimumApplied,
+    };
+  }
+  const safeRate = Number.isFinite(opts.fxRate) && opts.fxRate > 0 ? opts.fxRate : 0;
+  const fixedUsd =
+    safeRate > 0 ? round2(Math.max(0, Number(opts.discountValue) || 0) / safeRate) : 0;
+  const res = computeDiscount(baseUsd, "fixed", fixedUsd, {
+    minFinalAmount: minFinalUsd,
+  });
+  return {
+    originalUsd: baseUsd,
+    discountUsd: res.discount,
+    finalUsd: res.final,
+    minimumApplied: res.minimumApplied,
+  };
 }
 
 /**

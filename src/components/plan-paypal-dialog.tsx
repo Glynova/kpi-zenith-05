@@ -21,6 +21,7 @@ type Props = {
   planName: string;
   termLabel?: string;
   usdTotal?: number;
+  originalUsdTotal?: number;
   promoCode?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -37,6 +38,7 @@ export function PlanPayPalDialog({
   planName,
   termLabel,
   usdTotal = 20,
+  originalUsdTotal,
   promoCode,
   open,
   onOpenChange,
@@ -52,6 +54,13 @@ export function PlanPayPalDialog({
   const capturedTokenRef = useRef<string | null>(null);
   const onPaidRef = useRef(onPaid);
   onPaidRef.current = onPaid;
+
+  const displayUsd =
+    typeof usdTotal === "number" && Number.isFinite(usdTotal) && usdTotal > 0 ? usdTotal : 20;
+  const hasDiscount =
+    typeof originalUsdTotal === "number" &&
+    Number.isFinite(originalUsdTotal) &&
+    originalUsdTotal > displayUsd;
 
   useEffect(() => {
     if (!open) {
@@ -73,7 +82,7 @@ export function PlanPayPalDialog({
               businessId,
               orderId: token!,
               planSlug,
-              usdTotal: usdTotal || 20,
+              usdTotal: displayUsd,
             },
           });
           setSuccess(true);
@@ -89,7 +98,7 @@ export function PlanPayPalDialog({
       }
       void capture();
     }
-  }, [open, businessId, planSlug, planName, usdTotal, captureOrderFn]);
+  }, [open, businessId, planSlug, planName, displayUsd, captureOrderFn]);
 
   async function handlePayPalCheckout() {
     setLoading(true);
@@ -97,13 +106,15 @@ export function PlanPayPalDialog({
     try {
       const returnUrl = `${window.location.origin}/billing?paypal_success=true&plan=${planSlug}`;
       const cancelUrl = `${window.location.origin}/billing?paypal_cancel=true`;
+      const trimmedPromo = promoCode?.trim();
 
       const res = await createOrderFn({
         data: {
           businessId,
           planSlug,
           planName,
-          usdTotal: usdTotal || 20,
+          usdTotal: displayUsd,
+          ...(trimmedPromo ? { promoCode: trimmedPromo } : {}),
           returnUrl,
           cancelUrl,
         },
@@ -129,7 +140,7 @@ export function PlanPayPalDialog({
             <span>Pay {planName} with PayPal</span>
           </DialogTitle>
           <DialogDescription>
-            {termLabel ? `${termLabel} term` : "All-Access"} ({formatUSD(usdTotal || 20)} USD)
+            {termLabel ? `${termLabel} term` : "All-Access"} ({formatUSD(displayUsd)} USD)
             {promoCode ? ` · Promo ${promoCode}` : ""}. Secure live checkout via PayPal.
           </DialogDescription>
         </DialogHeader>
@@ -141,9 +152,20 @@ export function PlanPayPalDialog({
             <div className="w-full space-y-4">
               <div className="rounded-2xl border border-border bg-muted/30 p-4 text-center">
                 <p className="text-xs text-muted-foreground">Total due via PayPal</p>
-                <p className="mt-1 text-3xl font-extrabold tabular-nums text-foreground">
-                  {formatUSD(usdTotal || 20)}
-                </p>
+                <div className="mt-1 flex items-baseline justify-center gap-2 tabular-nums">
+                  {hasDiscount && (
+                    <span className="text-base font-semibold text-muted-foreground line-through">
+                      {formatUSD(originalUsdTotal!)}
+                    </span>
+                  )}
+                  <p className="text-3xl font-extrabold text-foreground">{formatUSD(displayUsd)}</p>
+                </div>
+                {hasDiscount && (
+                  <p className="mt-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                    {promoCode ? `Promo ${promoCode} applied · ` : ""}
+                    Save {formatUSD(Math.round((originalUsdTotal! - displayUsd) * 100) / 100)}
+                  </p>
+                )}
                 <p className="mt-1 text-[11px] text-muted-foreground">Live Production Mode</p>
               </div>
 

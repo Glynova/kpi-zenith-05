@@ -142,7 +142,7 @@ export const previewPromoCode = createServerFn({ method: "POST" })
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { validatePromoCode } = await import("@/lib/affiliate.server");
-    const { PROMO_ERROR_MESSAGE } = await import("@/lib/affiliate");
+    const { computeUsdPromoDiscount, PROMO_ERROR_MESSAGE } = await import("@/lib/affiliate");
     const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
     const {
       ALL_ACCESS_SLUGS,
@@ -184,6 +184,14 @@ export const previewPromoCode = createServerFn({ method: "POST" })
         message: PROMO_ERROR_MESSAGE[check.error],
         reason: PROMO_ERROR_MESSAGE[check.error],
       };
+
+    const usdPromo = computeUsdPromoDiscount({
+      usdAmount,
+      discountType: check.promo.discount_type,
+      discountValue: Number(check.promo.discount_value),
+      fxRate: fx.rate,
+    });
+
     return {
       ok: true as const,
       code: check.promo.code as string,
@@ -193,6 +201,10 @@ export const previewPromoCode = createServerFn({ method: "POST" })
       duration: check.promo.duration as string,
       currency: "PHP" as const,
       usdAmount,
+      usdOriginalAmount: usdPromo.originalUsd,
+      usdDiscountAmount: usdPromo.discountUsd,
+      usdFinalAmount: usdPromo.finalUsd,
+      usdMinimumApplied: usdPromo.minimumApplied,
       fxRate: fx.rate,
       originalAmount: check.originalAmount,
       discountAmount: check.discountAmount,
