@@ -380,15 +380,13 @@ export function buildPackReceiptTaxBreakdown(
 ): ThermalReceiptTaxBreakdownLine[] {
   const allCodes = uniqueCodes(calc.lines.map((l) => l.taxCode));
   const vatableCodes =
-    uniqueCodes(
-      calc.lines.filter((l) => l.taxCategory === "output_tax" && l.rate > 0).map((l) => l.taxCode),
-    ) ??
+    uniqueCodes(calc.lines.filter((l) => l.treatment === "taxable").map((l) => l.taxCode)) ??
     allCodes;
   const exemptCodes =
-    uniqueCodes(calc.lines.filter((l) => l.taxCategory === "exempt").map((l) => l.taxCode)) ??
+    uniqueCodes(calc.lines.filter((l) => l.treatment === "exempt").map((l) => l.taxCode)) ??
     allCodes;
   const zeroCodes =
-    uniqueCodes(calc.lines.filter((l) => l.taxCategory === "zero_rated").map((l) => l.taxCode)) ??
+    uniqueCodes(calc.lines.filter((l) => l.treatment === "zero_rated").map((l) => l.taxCode)) ??
     allCodes;
 
   const withCode = (line: ThermalReceiptTaxBreakdownLine, code?: string) =>
@@ -855,13 +853,19 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
     const frozenTaxStatus = frozen.taxStatus ?? snapshot?.taxStatus ?? undefined;
     const frozenTaxStatusLabel =
       frozen.taxStatusLabel ?? resolveTaxStatusLabel(frozen.countryCode, frozenTaxStatus);
+    const frozenHasNonVatSignal =
+      /non[\s-]*vat|exempt/i.test(frozenTaxStatusLabel ?? "") ||
+      /non[\s-]*vat|exempt/i.test(frozen.invoiceTitle ?? "") ||
+      frozen.taxIdLines.some((entry) => /non[\s-]*vat|exempt/i.test(entry.label ?? ""));
     const frozenIsVatRegistered =
       frozen.countryCode === "PH" || frozen.countryCode === "XX"
-        ? frozenTaxStatus === "vat_registered"
-          ? true
-          : frozenTaxStatus
-            ? false
-            : shopFallback.vatRegistered
+        ? frozenHasNonVatSignal
+          ? false
+          : frozenTaxStatus === "vat_registered"
+            ? true
+            : frozenTaxStatus
+              ? false
+              : shopFallback.vatRegistered
         : undefined;
     const effectiveShowVat = frozen.showVat;
     return {
@@ -931,16 +935,24 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
     pack,
   });
 
-  const explicitTaxStatus = snapshot?.taxStatus ?? profile?.taxStatus ?? shopFallback.taxStatus;
+  const cleanFallbackTaxStatus = shopFallback.taxStatus?.trim() || undefined;
+  const explicitTaxStatus =
+    snapshot?.taxStatus?.trim() || profile?.taxStatus || cleanFallbackTaxStatus;
+  const hasExplicitNonVatSaleColumns =
+    countryCode === "PH" &&
+    Number(sale.nonVatAmount ?? 0) > 0 &&
+    Number(sale.vatableAmount ?? 0) === 0 &&
+    Number(sale.vatAmount ?? 0) === 0;
+  const hasExplicitExemptSaleColumns =
+    countryCode === "PH" &&
+    Number(sale.vatExemptAmount ?? 0) > 0 &&
+    Number(sale.vatableAmount ?? 0) === 0 &&
+    Number(sale.vatAmount ?? 0) === 0;
   const inferredFromSaleColumns =
-    countryCode === "PH" && !explicitTaxStatus && shopFallback.vatRegistered === undefined
-      ? Number(sale.nonVatAmount ?? 0) > 0 &&
-        Number(sale.vatableAmount ?? 0) === 0 &&
-        Number(sale.vatAmount ?? 0) === 0
+    countryCode === "PH" && !explicitTaxStatus
+      ? hasExplicitNonVatSaleColumns
         ? "non_vat"
-        : Number(sale.vatExemptAmount ?? 0) > 0 &&
-            Number(sale.vatableAmount ?? 0) === 0 &&
-            Number(sale.vatAmount ?? 0) === 0
+        : hasExplicitExemptSaleColumns
           ? "exempt"
           : undefined
       : undefined;
@@ -1004,11 +1016,14 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
           { label: "12% VAT", amount: snapshot.outputVat ?? 0 },
         ];
       } else if (snapshot.taxStatus === "non_vat") {
+        const nonVatBase = round2(
+          Number(sale.nonVatAmount ?? 0) > 0 ? Number(sale.nonVatAmount) : sale.total,
+        );
         taxBreakdown = snapshot.eightPercentIncomeTaxOption
-          ? [{ label: "Non-VAT sales (8% tax)", amount: sale.total }]
+          ? [{ label: "Non-VAT sales (8% tax)", amount: nonVatBase, taxCode: "NVEX" }]
           : snapshot.percentageTax3
-            ? [{ label: "Percentage tax (3%)", amount: snapshot.percentageTax3 }]
-            : [{ label: "Non-VAT sales", amount: sale.total }];
+            ? [{ label: "Percentage tax (3%)", amount: snapshot.percentageTax3, taxCode: "PT3" }]
+            : [{ label: "Non-VAT sales", amount: nonVatBase }];
       } else {
         taxBreakdown = [
           { label: "VAT-exempt sales", amount: snapshot.vatExemptSales ?? sale.total },
@@ -1037,30 +1052,17 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
     if (fallbackTaxStatus === "non_vat") {
       const useEightPct = Boolean(
         snapshot?.eightPercentIncomeTaxOption ??
-          profile?.eightPercentIncomeTaxOption ??
-          shopFallback.eightPercentIncomeTaxOption,
+        profile?.eightPercentIncomeTaxOption ??
+        shopFallback.eightPercentIncomeTaxOption,
       );
       const nonVatBase = round2(
         Number(sale.nonVatAmount ?? 0) > 0 ? Number(sale.nonVatAmount) : sale.total,
       );
       if (useEightPct) {
-        taxBreakdown = [
-          { label: "Non-VAT sales (8% tax)", amount: nonVatBase, taxCode: "NVEX" },
-        ];
+        taxBreakdown = [{ label: "Non-VAT sales (8% tax)", amount: nonVatBase, taxCode: "NVEX" }];
       } else if (Number(sale.tax ?? 0) > 0) {
         taxBreakdown = [
           { label: "Percentage tax (3%)", amount: round2(Number(sale.tax)), taxCode: "PT3" },
-        ];
-      } else if (
-        nonVatBase > 0 &&
-        (profile?.taxStatus === "non_vat" || shopFallback.taxStatus === "non_vat")
-      ) {
-        taxBreakdown = [
-          {
-            label: "Percentage tax (3%)",
-            amount: round2(nonVatBase * 0.03),
-            taxCode: "PT3",
-          },
         ];
       } else {
         taxBreakdown = [{ label: "Non-VAT sales", amount: nonVatBase }];
@@ -1070,7 +1072,11 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
         Number(sale.vatExemptAmount ?? 0) > 0 ? Number(sale.vatExemptAmount) : sale.total,
       );
       taxBreakdown = [{ label: "VAT-exempt sales", amount: exemptBase, taxCode: "VATEX" }];
-    } else if (fallbackTaxStatus === "vat_registered") {
+    } else if (
+      fallbackTaxStatus === "vat_registered" &&
+      fallbackIsVatRegistered === true &&
+      !hasExplicitNonVatSaleColumns
+    ) {
       const hasSaleVatColumns =
         Number(sale.vatableAmount ?? 0) > 0 ||
         Number(sale.vatAmount ?? 0) > 0 ||

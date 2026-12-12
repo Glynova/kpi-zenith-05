@@ -57,6 +57,7 @@ export type ReadingSaleInput = {
   tableLabel?: string;
   fulfillmentNote?: string;
   registerId?: string | null;
+  tax?: number;
   vatableAmount?: number;
   vatAmount?: number;
   vatExemptAmount?: number;
@@ -74,10 +75,13 @@ export type ReadingHeaderContext = {
   shopAddress?: string;
   shopPhone?: string;
   tin?: string;
+  countryCode?: string;
+  taxStatus?: string;
   taxStatusLabel?: string;
   complianceLines?: string[];
   currencyCode?: string;
   vatRegistered?: boolean;
+  showVat?: boolean;
   timeZone?: string;
 };
 
@@ -292,6 +296,25 @@ function extractTaxComponentsForSale(
   }
 
   const total = Math.max(0, Number(sale.total ?? 0));
+  const snapTaxStatus = sale.receiptSnapshot?.taxStatus?.trim().toLowerCase();
+  if (snapTaxStatus === "non_vat") {
+    return {
+      vatable: 0,
+      vat: 0,
+      exempt: 0,
+      zeroRated: 0,
+      nonVat: round2(total),
+    };
+  }
+  if (snapTaxStatus === "exempt") {
+    return {
+      vatable: 0,
+      vat: 0,
+      exempt: round2(total),
+      zeroRated: 0,
+      nonVat: 0,
+    };
+  }
   if (vatRegistered && !sale.discountLabel) {
     const vatable = round2(total / 1.12);
     return {
@@ -839,11 +862,48 @@ export function saleToThermalReceiptPayload(
   header: ReadingHeaderContext,
 ): ThermalReceiptPayload {
   const snap = sale.receiptSnapshot;
+  const resolvedCountryCode = snap?.countryCode ?? header.countryCode ?? "PH";
+  const resolvedTaxStatus =
+    snap?.taxStatus ??
+    header.taxStatus ??
+    (header.vatRegistered
+      ? "vat_registered"
+      : resolvedCountryCode === "PH"
+        ? "non_vat"
+        : undefined);
+  const resolvedIsVatRegistered =
+    snap?.taxStatus != null
+      ? snap.taxStatus === "vat_registered"
+      : resolvedTaxStatus === "vat_registered" && Boolean(header.vatRegistered);
+  const resolvedShowVat = snap?.showVat ?? header.showVat ?? Boolean(header.vatRegistered);
+  const fallbackNonVatBreakdown =
+    !snap?.taxBreakdown?.length &&
+    resolvedShowVat &&
+    !resolvedIsVatRegistered &&
+    resolvedCountryCode === "PH"
+      ? resolvedTaxStatus === "exempt"
+        ? [
+            {
+              label: "VAT-exempt sales",
+              amount: round2(Number(sale.vatExemptAmount ?? sale.total ?? 0)),
+            },
+          ]
+        : Number(sale.tax ?? 0) > 0
+          ? [{ label: "Percentage tax (3%)", amount: round2(Number(sale.tax)), taxCode: "PT3" }]
+          : [
+              {
+                label: "Non-VAT sales",
+                amount: round2(Number(sale.nonVatAmount ?? sale.total ?? 0)),
+              },
+            ]
+      : undefined;
+
   return {
     receiptNo: sale.receiptNo,
-    countryCode: snap?.countryCode,
-    taxStatus: snap?.taxStatus,
+    countryCode: resolvedCountryCode,
+    taxStatus: resolvedTaxStatus,
     taxStatusLabel: snap?.taxStatusLabel ?? header.taxStatusLabel,
+    isVatRegistered: resolvedIsVatRegistered,
     invoiceTitle: snap?.invoiceTitle,
     legalWording: snap?.legalWording,
     complianceLines:
@@ -857,7 +917,7 @@ export function saleToThermalReceiptPayload(
     shopPhone: header.shopPhone,
     tin: header.tin,
     taxIdLines: snap?.taxIdLines,
-    taxBreakdown: snap?.taxBreakdown,
+    taxBreakdown: snap?.taxBreakdown ?? fallbackNonVatBreakdown,
     createdAt: sale.createdAt,
     timeLabel: sale.timeLabel,
     cashierName: sale.cashierName,
@@ -877,7 +937,7 @@ export function saleToThermalReceiptPayload(
     changeGiven: sale.changeGiven,
     gcashRef: sale.gcashRef,
     currencyCode: snap?.currencyCode || header.currencyCode || "PHP",
-    showVat: snap?.showVat ?? Boolean(header.vatRegistered),
+    showVat: resolvedShowVat,
     footer: snap?.footerMessage,
   };
 }

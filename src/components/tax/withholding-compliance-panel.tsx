@@ -197,8 +197,6 @@ export function WithholdingCompliancePanel() {
     );
   }
 
-  const profile = activeProfile;
-
   async function handleIssue2307FromHub(doc: WithholdingPayableDocument) {
     if (!state.businessId) return;
     const certNumber =
@@ -210,9 +208,9 @@ export function WithholdingCompliancePanel() {
 
     const payload = buildForm2307QuarterData({
       certificateNumber: certNumber,
-      payorName: profile.legalEntityName || state.shopName || "Company",
-      payorTin: formatPhTin(profile.tin || state.tin, profile.tinBranchCode || "000"),
-      payorAddress: profile.registeredAddress || state.address || "Philippines",
+      payorName: activeProfile.legalEntityName || state.shopName || "Company",
+      payorTin: formatPhTin(activeProfile.tin || state.tin, activeProfile.tinBranchCode || "000"),
+      payorAddress: activeProfile.registeredAddress || state.address || "Philippines",
       payeeName: doc.payeeName,
       payeeTin: doc.payeeTin || "",
       payeeAddress: doc.payeeAddress || "Philippines",

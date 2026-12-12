@@ -264,9 +264,7 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
           invoiceTitle: compliance?.invoice_title ?? builtPayload.invoiceTitle,
           legalEntityName: compliance?.legal_name ?? builtPayload.legalEntityName,
           legalWording: legacyLegalWording ?? builtPayload.legalWording,
-          ...(legacyComplianceLines.length > 0
-            ? { complianceLines: legacyComplianceLines }
-            : {}),
+          ...(legacyComplianceLines.length > 0 ? { complianceLines: legacyComplianceLines } : {}),
           ...(legacyCountry !== "PH" &&
           legacyCountry !== "SG" &&
           shopShowVat &&

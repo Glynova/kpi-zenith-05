@@ -41,6 +41,11 @@ export function ReceiptPaperPreview({
         ? [payload.shopAddress.trim()]
         : [];
 
+  const statusLabelText = payload.taxStatusLabel?.trim() ?? "";
+  const titleText = payload.invoiceTitle?.trim() ?? "";
+  const hasNonVatTextSignal =
+    /non[\s-]*vat|exempt/i.test(statusLabelText) || /non[\s-]*vat|exempt/i.test(titleText);
+
   const taxIdLines =
     Array.isArray(payload.taxIdLines) && payload.taxIdLines.length > 0
       ? payload.taxIdLines
@@ -49,10 +54,12 @@ export function ReceiptPaperPreview({
       : payload.tin?.trim()
         ? [
             `${
-              payload.taxStatus === "non_vat" || payload.isVatRegistered === false
-                ? "Non-VAT TIN"
-                : payload.taxStatus === "exempt"
-                  ? "VAT-Exempt TIN"
+              payload.taxStatus === "exempt" || /exempt/i.test(statusLabelText)
+                ? "VAT-Exempt TIN"
+                : payload.taxStatus === "non_vat" ||
+                    payload.isVatRegistered === false ||
+                    hasNonVatTextSignal
+                  ? "Non-VAT TIN"
                   : payload.taxStatus === "vat_registered"
                     ? "VAT Reg TIN"
                     : "TIN"

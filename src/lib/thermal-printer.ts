@@ -85,6 +85,8 @@ function resolveDistinctLegalName(receipt: ThermalReceiptPayload): string | null
   return legal.toLowerCase() !== display.toLowerCase() ? legal : null;
 }
 
+const NON_VAT_SIGNAL_RE = /non[\s-]*vat|exempt|non[\s-]*gst|not[\s-]*(collecting|registered)/i;
+
 function resolveTaxIdLines(receipt: ThermalReceiptPayload): string[] {
   if (Array.isArray(receipt.taxIdLines) && receipt.taxIdLines.length > 0) {
     return receipt.taxIdLines
@@ -93,18 +95,23 @@ function resolveTaxIdLines(receipt: ThermalReceiptPayload): string[] {
   }
   if (!receipt.tin?.trim()) return [];
   const status = receipt.taxStatus?.trim().toLowerCase();
-  const label =
-    status === "non_vat" || receipt.isVatRegistered === false
+  const statusLabel = receipt.taxStatusLabel?.trim() ?? "";
+  const titleText = receipt.invoiceTitle?.trim() ?? "";
+  const isExempt = status === "exempt" || /exempt/i.test(statusLabel);
+  const isNonVat =
+    status === "non_vat" ||
+    receipt.isVatRegistered === false ||
+    NON_VAT_SIGNAL_RE.test(statusLabel) ||
+    NON_VAT_SIGNAL_RE.test(titleText);
+  const label = isExempt
+    ? "VAT-Exempt TIN"
+    : isNonVat
       ? "Non-VAT TIN"
-      : status === "exempt"
-        ? "VAT-Exempt TIN"
-        : status === "vat_registered"
-          ? "VAT Reg TIN"
-          : "TIN";
+      : status === "vat_registered"
+        ? "VAT Reg TIN"
+        : "TIN";
   return [`${label}: ${receipt.tin.trim()}`];
 }
-
-const NON_VAT_SIGNAL_RE = /non[\s-]*vat|exempt|non[\s-]*gst|not[\s-]*(collecting|registered)/i;
 
 export function resolveReceiptTaxBreakdownLines(
   receipt: ThermalReceiptPayload,
@@ -116,6 +123,7 @@ export function resolveReceiptTaxBreakdownLines(
   }
   const normalizedStatus = receipt.taxStatus?.trim().toLowerCase() ?? "";
   const normalizedLabel = receipt.taxStatusLabel?.trim() ?? "";
+  const normalizedTitle = receipt.invoiceTitle?.trim() ?? "";
   const hasNonVatTaxId =
     Array.isArray(receipt.taxIdLines) &&
     receipt.taxIdLines.some((entry) => NON_VAT_SIGNAL_RE.test(entry.label ?? ""));
@@ -123,6 +131,7 @@ export function resolveReceiptTaxBreakdownLines(
     receipt.isVatRegistered === false ||
     normalizedStatus !== "vat_registered" ||
     NON_VAT_SIGNAL_RE.test(normalizedLabel) ||
+    NON_VAT_SIGNAL_RE.test(normalizedTitle) ||
     hasNonVatTaxId;
   const canUseLegacyPhVatFallback =
     (!receipt.countryCode || receipt.countryCode === "PH") &&

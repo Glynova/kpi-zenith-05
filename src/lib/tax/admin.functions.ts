@@ -111,9 +111,7 @@ export const adminGetCountryPacks = createServerFn({ method: "GET" })
       ]);
 
     return {
-      packs: (packs?.length ? packs : Object.values(COUNTRY_PACKS)).map(
-        toAdminCountryPackSummary,
-      ),
+      packs: (packs?.length ? packs : Object.values(COUNTRY_PACKS)).map(toAdminCountryPackSummary),
       regimes: regimes?.length ? regimes : SEEDED_REGIMES,
       rules: rules?.length ? rules : SEEDED_RULES,
       withholdingCategories: wht?.length ? wht : SEEDED_WITHHOLDING_CATEGORIES,

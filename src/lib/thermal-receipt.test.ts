@@ -938,7 +938,7 @@ describe("country-pack receipt templates, migration, and frozen snapshots", () =
       tinBranchCode: "000",
       eightPercentIncomeTaxOption: false,
     });
-    const ptPayload = buildThermalReceiptPayloadFromSaleAndSnapshots({
+    const noRecordedTaxPayload = buildThermalReceiptPayloadFromSaleAndSnapshots({
       sale: {
         id: "sale-nv-1",
         receiptNo: "SI-000010",
@@ -961,10 +961,37 @@ describe("country-pack receipt templates, migration, and frozen snapshots", () =
         vatRegistered: false,
       },
     });
-    expect(ptPayload.taxStatus).toBe("non_vat");
-    expect(ptPayload.isVatRegistered).toBe(false);
-    expect(ptPayload.taxIdLines).toEqual([{ label: "Non-VAT TIN", value: "555-444-333-000" }]);
-    expect(ptPayload.taxBreakdown).toEqual([
+    expect(noRecordedTaxPayload.taxStatus).toBe("non_vat");
+    expect(noRecordedTaxPayload.isVatRegistered).toBe(false);
+    expect(noRecordedTaxPayload.taxIdLines).toEqual([
+      { label: "Non-VAT TIN", value: "555-444-333-000" },
+    ]);
+    expect(noRecordedTaxPayload.taxBreakdown).toEqual([{ label: "Non-VAT sales", amount: 50 }]);
+
+    const recordedPtPayload = buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale: {
+        id: "sale-nv-pt",
+        receiptNo: "SI-000010B",
+        createdAt: "2026-12-12T08:00:00Z",
+        method: "Cash",
+        items: [{ name: "Bottled Water", qty: 2, price: 25 }],
+        subtotal: 50,
+        discountAmount: 0,
+        total: 50,
+        nonVatAmount: 50,
+        tax: 1.5,
+      },
+      activeProfile: nonVatPtProfile,
+      shopFallback: {
+        shopName: "Sari Shop",
+        tin: "555-444-333-000",
+        showVat: true,
+        countryCode: "PH",
+        taxStatus: "non_vat",
+        vatRegistered: false,
+      },
+    });
+    expect(recordedPtPayload.taxBreakdown).toEqual([
       { label: "Percentage tax (3%)", amount: 1.5, taxCode: "PT3" },
     ]);
 
@@ -1026,5 +1053,24 @@ describe("country-pack receipt templates, migration, and frozen snapshots", () =
     expect(loadingHtml).toContain("Non-VAT sales");
     expect(loadingHtml).not.toContain("12% VAT");
     expect(loadingHtml).not.toContain("VATable sales");
+
+    const labelGuardedHtml = await buildThermalReceiptHtml({
+      shopName: "Sari Shop",
+      tin: "555-444-333-000",
+      receiptNo: "SI-000013",
+      dateLabel: "2026-12-12 08:00",
+      method: "Cash",
+      items: [{ name: "Snack", qty: 1, price: 100 }],
+      subtotal: 100,
+      discountAmount: 0,
+      total: 100,
+      countryCode: "PH",
+      taxStatusLabel: "Non-VAT",
+      showVat: true,
+    });
+    expect(labelGuardedHtml).toContain("Non-VAT TIN");
+    expect(labelGuardedHtml).not.toContain("VAT Reg TIN");
+    expect(labelGuardedHtml).not.toContain("12% VAT");
+    expect(labelGuardedHtml).not.toContain("VATable sales");
   });
 });

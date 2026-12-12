@@ -1195,65 +1195,65 @@ export function ReturnsAndPeriodsPanel() {
     <div className="space-y-4">
       {countryCode === "PH" && summary && (
         <div className="grid gap-4 md:grid-cols-2">
-          <LedgerSurface className="space-y-3 p-5">
-            <p className="text-sm font-semibold text-foreground">
+          <LedgerSurface className="shop-navy-metallic-card space-y-3 p-5">
+            <p className="text-sm font-semibold text-white">
               {summary.taxStatus === "vat_registered"
                 ? "BIR 2550Q — VAT Return Summary Data"
                 : "BIR 2551Q — Percentage Tax Summary Data"}
             </p>
             {summary.taxStatus === "vat_registered" ? (
-              <div className="space-y-1.5 text-xs tabular-nums">
+              <div className="space-y-1.5 text-xs tabular-nums text-white">
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">VATable Sales</span>
+                  <span className="text-white/75">VATable Sales</span>
                   <span className="font-semibold">{formatPhp(summary.vat2550Q.vatableSales)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Output VAT</span>
+                  <span className="text-white/75">Output VAT</span>
                   <span className="font-semibold">{formatPhp(summary.vat2550Q.outputVat)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Zero-Rated Sales</span>
+                  <span className="text-white/75">Zero-Rated Sales</span>
                   <span className="font-semibold">
                     {formatPhp(summary.vat2550Q.zeroRatedSales)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">VAT-Exempt Sales</span>
+                  <span className="text-white/75">VAT-Exempt Sales</span>
                   <span className="font-semibold">{formatPhp(summary.vat2550Q.exemptSales)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Less: Input VAT</span>
+                  <span className="text-white/75">Less: Input VAT</span>
                   <span className="font-semibold">{formatPhp(summary.vat2550Q.inputVat)}</span>
                 </div>
-                <div className="flex justify-between border-t border-border pt-2 text-sm font-semibold">
+                <div className="flex justify-between border-t border-white/20 pt-2 text-sm font-semibold text-white">
                   <span>Net VAT Payable</span>
                   <span>{formatPhp(summary.vat2550Q.netVatPayable)}</span>
                 </div>
               </div>
             ) : activeProfile.eightPercentIncomeTaxOption ? (
-              <div className="space-y-2 text-xs">
-                <p className="text-muted-foreground">
+              <div className="space-y-2 text-xs text-white">
+                <p className="text-white/75">
                   The 8% flat income tax option is active. Percentage tax (Form 2551Q) is waived in
                   lieu of 8% income tax on gross sales/receipts.
                 </p>
-                <div className="flex justify-between border-t border-border pt-2 text-sm font-semibold tabular-nums">
+                <div className="flex justify-between border-t border-white/20 pt-2 text-sm font-semibold tabular-nums text-white">
                   <span>Gross Sales Base</span>
                   <span>{formatPhp(summary.percentageTax2551Q.taxableGrossReceipts)}</span>
                 </div>
               </div>
             ) : (
-              <div className="space-y-1.5 text-xs tabular-nums">
+              <div className="space-y-1.5 text-xs tabular-nums text-white">
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Taxable Gross Receipts</span>
+                  <span className="text-white/75">Taxable Gross Receipts</span>
                   <span className="font-semibold">
                     {formatPhp(summary.percentageTax2551Q.taxableGrossReceipts)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Percentage Tax Rate</span>
+                  <span className="text-white/75">Percentage Tax Rate</span>
                   <span className="font-semibold">{summary.percentageTax2551Q.ratePercent}%</span>
                 </div>
-                <div className="flex justify-between border-t border-border pt-2 text-sm font-semibold">
+                <div className="flex justify-between border-t border-white/20 pt-2 text-sm font-semibold text-white">
                   <span>Estimated Percentage Tax Due</span>
                   <span>{formatPhp(summary.percentageTax2551Q.taxDue)}</span>
                 </div>
@@ -1261,25 +1261,25 @@ export function ReturnsAndPeriodsPanel() {
             )}
           </LedgerSurface>
 
-          <LedgerSurface className="space-y-3 p-5">
-            <p className="text-sm font-semibold text-foreground">
+          <LedgerSurface className="shop-navy-metallic-card space-y-3 p-5">
+            <p className="text-sm font-semibold text-white">
               Expanded Withholding Tax (0619E / 1601EQ / Form 2307)
             </p>
-            <div className="space-y-1.5 text-xs tabular-nums">
+            <div className="space-y-1.5 text-xs tabular-nums text-white">
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Total Income Payments Subject to EWT</span>
+                <span className="text-white/75">Total Income Payments Subject to EWT</span>
                 <span className="font-semibold">
                   {formatPhp(summary.ewtRemittance.totalIncomePayments)}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Total Tax Withheld</span>
+                <span className="text-white/75">Total Tax Withheld</span>
                 <span className="font-semibold">
                   {formatPhp(summary.ewtRemittance.totalTaxWithheld)}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Form 2307 Payee Certificates</span>
+                <span className="text-white/75">Form 2307 Payee Certificates</span>
                 <span className="font-semibold">
                   {summary.ewtRemittance.form2307Certificates.length} payees
                 </span>
@@ -1296,10 +1296,9 @@ export function ReturnsAndPeriodsPanel() {
                   );
                   toast.success("Return & Form 2307 dataset exported.");
                 }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-3.5 text-xs font-medium text-foreground hover:bg-muted"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/25 bg-white/12 px-3.5 text-xs font-medium text-white hover:bg-white/20"
               >
-                <Download className="size-3.5 text-muted-foreground" /> Export return &amp; 2307
-                JSON
+                <Download className="size-3.5 text-white/80" /> Export return &amp; 2307 JSON
               </button>
             </ActionBar>
           </LedgerSurface>

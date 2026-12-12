@@ -4,6 +4,10 @@ import { toast } from "sonner";
 
 import { db, type Row } from "@/lib/db";
 import { useBusiness } from "@/lib/business-context";
+import { resolvePackCountryCode } from "@/lib/locale-catalog";
+import { createDefaultBusinessTaxProfile } from "@/lib/tax/packs";
+import { loadBusinessTaxWorkspace, saveBusinessTaxProfile } from "@/lib/tax/service";
+import type { TaxStatus } from "@/lib/tax/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -103,21 +107,102 @@ export function ComplianceSettings() {
 
   async function save() {
     setSaving(true);
-    const vat = form.vat_registration_type === "vat";
+    const vatType = String(form.vat_registration_type ?? "non_vat").toLowerCase();
+    const vat = vatType === "vat";
     const payload: Row = { business_id: businessId, jurisdiction: form.jurisdiction ?? "PH" };
     for (const f of TEXT_FIELDS) payload[f.key] = form[f.key] || null;
     payload.base_currency = form.base_currency || "PHP";
     payload.timezone = form.timezone || "Asia/Manila";
-    payload.vat_registration_type = form.vat_registration_type ?? "non_vat";
+    payload.vat_registration_type = vatType;
     payload.is_vat_registered = vat;
     payload.acknowledgement_certificate_date = form.acknowledgement_certificate_date || null;
     payload.invoice_title = form.invoice_title ?? "SALES INVOICE";
     payload.statutory_discount_rules = form.statutory_discount_rules ?? {};
     const { error } = await db.from("business_compliance").upsert(payload);
+    if (error) {
+      setSaving(false);
+      return toast.error(error.message);
+    }
+
+    if (businessId) {
+      try {
+        const ws = await loadBusinessTaxWorkspace(businessId);
+        const countryCode = resolvePackCountryCode(
+          String(form.jurisdiction ?? ws.profile.countryCode ?? "PH"),
+        );
+        const syncedTaxStatus: TaxStatus =
+          vatType === "vat"
+            ? "vat_registered"
+            : vatType === "vat_exempt" || vatType === "exempt"
+              ? "exempt"
+              : countryCode === "PH"
+                ? "non_vat"
+                : countryCode === "SG"
+                  ? "non_gst"
+                  : countryCode === "US"
+                    ? "not_collecting"
+                    : "not_registered";
+        const baseProfile =
+          ws.profile ?? createDefaultBusinessTaxProfile(businessId, { countryCode });
+        await saveBusinessTaxProfile(
+          {
+            ...baseProfile,
+            countryCode,
+            taxStatus: syncedTaxStatus,
+            legalEntityName: String(payload.legal_name ?? baseProfile.legalEntityName ?? ""),
+            tin:
+              countryCode === "PH" ? String(payload.tin ?? baseProfile.tin ?? "") : baseProfile.tin,
+            tinBranchCode:
+              countryCode === "PH"
+                ? String(payload.tin_branch_code ?? baseProfile.tinBranchCode ?? "000")
+                : baseProfile.tinBranchCode,
+            rdoCode:
+              countryCode === "PH"
+                ? String(payload.rdo_code ?? baseProfile.rdoCode ?? "")
+                : baseProfile.rdoCode,
+            registeredAddress: String(
+              payload.business_address ?? baseProfile.registeredAddress ?? "",
+            ),
+            eightPercentIncomeTaxOption:
+              countryCode === "PH" && syncedTaxStatus === "non_vat"
+                ? baseProfile.eightPercentIncomeTaxOption
+                : false,
+            invoiceTemplateConfig: {
+              ...baseProfile.invoiceTemplateConfig,
+              title: String(payload.invoice_title ?? baseProfile.invoiceTemplateConfig.title),
+              posAccreditationNo: payload.pos_accreditation_no
+                ? String(payload.pos_accreditation_no)
+                : baseProfile.invoiceTemplateConfig.posAccreditationNo,
+              posPtuNo: payload.pos_ptu_no
+                ? String(payload.pos_ptu_no)
+                : baseProfile.invoiceTemplateConfig.posPtuNo,
+              machineIdNo: payload.machine_id_no
+                ? String(payload.machine_id_no)
+                : baseProfile.invoiceTemplateConfig.machineIdNo,
+              acknowledgementCertificateNo: payload.acknowledgement_certificate_no
+                ? String(payload.acknowledgement_certificate_no)
+                : baseProfile.invoiceTemplateConfig.acknowledgementCertificateNo,
+              acknowledgementCertificateDate: payload.acknowledgement_certificate_date
+                ? String(payload.acknowledgement_certificate_date)
+                : baseProfile.invoiceTemplateConfig.acknowledgementCertificateDate,
+            },
+          },
+          ws.profile,
+          null,
+          {
+            currencyCode: String(payload.base_currency ?? "PHP"),
+            timezone: String(payload.timezone ?? "Asia/Manila"),
+          },
+        );
+      } catch {
+        // Non-blocking if tax profile migration has not been run on host
+      }
+    }
+
     setSaving(false);
-    if (error) return toast.error(error.message);
     qc.invalidateQueries({ queryKey: ["compliance", businessId] });
     qc.invalidateQueries({ queryKey: ["tax-workspace", businessId] });
+    qc.invalidateQueries({ queryKey: ["tax-workspace-readings", businessId] });
     qc.invalidateQueries({ queryKey: ["shop-workspace"] });
     toast.success("Tax registration saved");
   }

@@ -56,6 +56,7 @@ import {
   type ReadingHeaderContext,
   type XReadingRecord,
 } from "@/lib/pos-readings";
+import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { useShopStore, type ZReadingSummary } from "@/lib/shop-store";
 import { getCountryPack } from "@/lib/tax/packs";
 import { buildPhPosComplianceFooterLines } from "@/lib/tax/receipt-template";
@@ -128,13 +129,26 @@ function DailyClosePage() {
   const activeProfile = taxWorkspaceQuery.data?.profile ?? null;
 
   const readingHeader: ReadingHeaderContext = useMemo(() => {
-    const pack = activeProfile ? getCountryPack(activeProfile.countryCode) : null;
+    const fallbackCountryCode = resolvePackCountryCode(state.country || "PH");
+    const resolvedCountryCode = activeProfile?.countryCode ?? fallbackCountryCode;
+    const pack = getCountryPack(resolvedCountryCode);
+    const resolvedTaxStatus =
+      activeProfile?.taxStatus ??
+      (state.taxStatus ||
+        (resolvedCountryCode === "PH"
+          ? state.vatRegistered
+            ? "vat_registered"
+            : "non_vat"
+          : undefined));
     const taxStatusLabel =
-      pack && activeProfile
-        ? pack.statuses.find((s) => s.value === activeProfile.taxStatus)?.label
-        : state.vatRegistered
-          ? "VAT-Registered"
-          : undefined;
+      (resolvedTaxStatus
+        ? pack.statuses.find((s) => s.value === resolvedTaxStatus)?.label
+        : undefined) ??
+      (state.vatRegistered
+        ? "VAT-Registered"
+        : resolvedCountryCode === "PH"
+          ? "Non-VAT"
+          : undefined);
     const complianceLines = activeProfile ? buildPhPosComplianceFooterLines(activeProfile) : [];
     const primaryAddress =
       state.useRegisteredAddress && activeProfile?.registeredAddress?.trim()
@@ -147,10 +161,13 @@ function DailyClosePage() {
       shopAddress: primaryAddress || undefined,
       shopPhone: state.userPhone || undefined,
       tin: activeProfile?.tin || state.tin || undefined,
+      countryCode: resolvedCountryCode,
+      taxStatus: resolvedTaxStatus,
       taxStatusLabel,
       complianceLines,
       currencyCode: state.currencyCode || "PHP",
       vatRegistered: state.vatRegistered,
+      showVat: state.showVatOnReceipt,
       timeZone: state.timezone || undefined,
     };
   }, [activeProfile, state]);

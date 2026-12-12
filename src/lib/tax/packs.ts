@@ -2745,19 +2745,21 @@ export function reconcileTaxStatusWithCompliance(input: {
   }
 
   if (profileStatus && complianceStatus && profileStatus !== complianceStatus) {
+    const isComplianceNonVatOrExempt =
+      complianceStatus === "non_vat" ||
+      complianceStatus === "exempt" ||
+      complianceStatus === "non_gst" ||
+      complianceStatus === "not_collecting" ||
+      complianceStatus === "not_registered";
+    if (isComplianceNonVatOrExempt) {
+      return complianceStatus;
+    }
     const pUpdated = typeof pRow?.updated_at === "string" ? pRow.updated_at : "";
     const cUpdated = typeof compRow?.updated_at === "string" ? compRow.updated_at : "";
     if (cUpdated && pUpdated && cUpdated !== pUpdated) {
       return cUpdated > pUpdated ? complianceStatus : profileStatus;
     }
-    if (
-      input.countryCode === "PH" &&
-      (complianceStatus === "non_vat" || complianceStatus === "exempt")
-    ) {
-      return complianceStatus;
-    }
   }
 
   return profileStatus ?? complianceStatus ?? pack.defaultTaxStatus;
 }
-

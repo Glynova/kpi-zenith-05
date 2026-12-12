@@ -142,7 +142,9 @@ function InvoicesPage() {
 
   async function handlePrintInvoice(inv: ShopInvoice) {
     const cust = state.customers.find((c) => c.id === inv.customerId);
-    const isVatSeller = isPhilippines ? inv.vatRegisteredSnapshot || isCompanyVatRegistered : false;
+    const isVatSeller = isPhilippines
+      ? (inv.vatRegisteredSnapshot ?? isCompanyVatRegistered)
+      : false;
     const taxBase = isVatSeller ? round2(inv.amount / 1.12) : inv.amount;
     const vatAmt = isVatSeller ? round2(inv.amount - taxBase) : 0;
 

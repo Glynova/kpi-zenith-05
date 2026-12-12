@@ -228,7 +228,7 @@ export function determineTax(
                   code: "PT3",
                   name: "3% Percentage Tax",
                   rate: 3,
-                  taxCategory: "output_tax",
+                  taxCategory: "other",
                   scope: "sales",
                   validFrom: "2024-01-01",
                   isActive: true,
@@ -348,10 +348,11 @@ export function determineTax(
     ) {
       if (ctx.profile.taxStatus === "non_vat") {
         resolvedCode = businessDefaultCode;
-        finalCode = businessDefaultCode?.code ?? (ctx.profile.eightPercentIncomeTaxOption ? "NVEX" : "PT3");
+        finalCode =
+          businessDefaultCode?.code ?? (ctx.profile.eightPercentIncomeTaxOption ? "NVEX" : "PT3");
         finalCategory =
           businessDefaultCode?.taxCategory ??
-          (ctx.profile.eightPercentIncomeTaxOption ? "exempt" : "output_tax");
+          (ctx.profile.eightPercentIncomeTaxOption ? "exempt" : "other");
         finalRate = Number(
           businessDefaultCode?.rate ?? (ctx.profile.eightPercentIncomeTaxOption ? 0 : 3),
         );

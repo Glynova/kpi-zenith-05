@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { db, type Row } from "@/lib/db";
 import { supabase } from "@/integrations/supabase/client";
 import { useBusiness } from "@/lib/business-context";
+import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { useShopStore } from "@/lib/shop-store";
 import { useImageSrc } from "@/components/image-upload";
 import { ActionBar, BackHeader, GroupCard, PageStage, PrimaryButton } from "@/components/shop-ui";
@@ -62,7 +63,7 @@ function AddItemPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { businessId, currency, canWrite } = useBusiness();
-  const { refresh } = useShopStore();
+  const { state, refresh } = useShopStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [imagePath, setImagePath] = useState<string | null>(null);
@@ -177,6 +178,8 @@ function AddItemPage() {
 
       const alertLevel = warnLow ? DEFAULT_LOW_STOCK_THRESHOLD : 0;
       const sku = `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+      const packCode = resolvePackCountryCode(state.country || "PH");
+      const isNonVatPh = packCode === "PH" && !state.vatRegistered;
 
       const { data: created, error } = await db
         .from("products")
@@ -192,6 +195,8 @@ function AddItemPage() {
           reorder_level: alertLevel,
           min_stock: alertLevel,
           track_stock: true,
+          tax_rate: isNonVatPh ? 0 : packCode === "PH" ? 12 : 0,
+          default_tax_type: isNonVatPh ? "VAT_EXEMPT" : "VAT",
           negative_stock_mode: "inherit",
           inventory_model: "stocked_item",
           product_type: "standard",

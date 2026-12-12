@@ -9,11 +9,13 @@ import {
   filterEJournalEntries,
   formatReadingTapeLines,
   hasZReadingForDayAndRegister,
+  saleToThermalReceiptPayload,
   type ReadingHeaderContext,
   type ReadingSaleInput,
   type XReadingRecord,
   type ZReadingRecord,
 } from "@/lib/pos-readings";
+import { buildReceiptPlainText } from "@/lib/thermal-printer";
 
 const BASE_HEADER: ReadingHeaderContext = {
   shopName: "Manila Bakehouse",
@@ -423,6 +425,38 @@ describe("pos-readings", () => {
       const csv = buildEJournalCsvExport(entries);
       expect(csv).toContain('"\'=SUM(A1:A5)"');
       expect(csv).toContain('"\'+CMD"');
+    });
+
+    it("keeps Non-VAT reprint payloads free of 12% VAT when snapshots are missing", () => {
+      const nonVatHeader: ReadingHeaderContext = {
+        ...BASE_HEADER,
+        countryCode: "PH",
+        taxStatus: "non_vat",
+        taxStatusLabel: "Non-VAT",
+        vatRegistered: false,
+        showVat: true,
+      };
+      const nonVatSale = makeSale({
+        id: "nv-1",
+        receiptNo: "SI-000777",
+        total: 100,
+        subtotal: 100,
+        vatableAmount: 0,
+        vatAmount: 0,
+        nonVatAmount: 100,
+        tax: 0,
+      });
+
+      const payload = saleToThermalReceiptPayload(nonVatSale, nonVatHeader);
+      expect(payload.taxStatus).toBe("non_vat");
+      expect(payload.isVatRegistered).toBe(false);
+      expect(payload.taxBreakdown).toEqual([{ label: "Non-VAT sales", amount: 100 }]);
+      const plainText = buildReceiptPlainText(payload);
+      expect(plainText).toContain("Non-VAT TIN: 123-456-789-000");
+      expect(plainText).toContain("Non-VAT sales");
+      expect(plainText).not.toContain("VAT Reg TIN");
+      expect(plainText).not.toContain("12% VAT");
+      expect(plainText).not.toContain("VATable sales");
     });
   });
 });

@@ -156,7 +156,7 @@ function ExpensesPage() {
           actorEmail: state.userEmail,
           auditReason: `Recorded Expense (${title.trim()}) with EWT ${breakdown.atcCode} (${breakdown.withholdingRate}%)`,
           draft: {
-            journalType: "cash_disbursements",
+            journalType: "cash_disbursement",
             entryDate: new Date().toISOString().slice(0, 10),
             sourceDocumentType: "expense",
             sourceDocumentId: created?.id ?? `exp-${Date.now()}`,

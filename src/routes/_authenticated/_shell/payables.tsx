@@ -187,7 +187,7 @@ function BillsToPayPage() {
           actorEmail: state.userEmail,
           auditReason: `Recorded AP Bill with EWT (${breakdown.atcCode} ${breakdown.withholdingRate}%) for ${payTo}`,
           draft: {
-            journalType: "purchases",
+            journalType: "purchase",
             entryDate: new Date().toISOString().slice(0, 10),
             sourceDocumentType: "ap_bill",
             sourceDocumentId: created?.id ?? `bill-${Date.now()}`,
@@ -275,7 +275,7 @@ function BillsToPayPage() {
           actorEmail: state.userEmail,
           auditReason: `Paid AP Bill (${selectedBill.supplierName}) with EWT ${breakdown.atcCode} (${breakdown.withholdingRate}%)`,
           draft: {
-            journalType: "cash_disbursements",
+            journalType: "cash_disbursement",
             entryDate: payDate,
             sourceDocumentType: "ap_bill_payment",
             sourceDocumentId: selectedBill.id,

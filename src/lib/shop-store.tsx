@@ -1296,7 +1296,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               count: c.count,
             }));
           })(),
-          items: shop.items,
+          items:
+            taxWs.profile.countryCode === "PH" && taxWs.profile.taxStatus !== "vat_registered"
+              ? shop.items.map((it) => ({
+                  ...it,
+                  taxRate: 0,
+                  defaultTaxType: taxWs.profile.taxStatus === "exempt" ? "VAT_EXEMPT" : "NON_VAT",
+                }))
+              : shop.items,
           customers: shop.customers,
           suppliers: shop.suppliers,
           bills: shop.bills ?? [],
@@ -1601,6 +1608,34 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const settings = (settingsRes.data ?? null) as Row | null;
       const onboarding = (onboardingRes.data ?? null) as Row | null;
       const extra = (settings?.extra as Record<string, any>) ?? {};
+
+      const resolvedCountry = String(
+        business?.country ?? taxProfileRow?.country_code ?? compliance?.jurisdiction ?? "",
+      );
+      const resolvedPackCode = resolvedCountry
+        ? resolvePackCountryCode(resolvedCountry)
+        : resolvePackCountryCode(String(compliance?.jurisdiction ?? "PH"));
+      const resolvedPack = getCountryPack(resolvedPackCode);
+      const resolvedCurrencyCode = String(
+        business?.currency ?? compliance?.base_currency ?? resolvedPack.currencyCode,
+      );
+      const resolvedTimezone = String(
+        business?.timezone ?? compliance?.timezone ?? resolvedPack.timezone,
+      );
+      const resolvedTaxStatus: TaxStatus | "" =
+        taxProfileRow || compliance
+          ? reconcileTaxStatusWithCompliance({
+              countryCode: resolvedPackCode,
+              profileRow: taxProfileRow,
+              complianceRow: compliance,
+            })
+          : "";
+      const resolvedVatRegistered =
+        resolvedPackCode === "PH"
+          ? resolvedTaxStatus === "vat_registered"
+          : !!compliance?.is_vat_registered;
+      const forceNonVatItems = resolvedPackCode === "PH" && !resolvedVatRegistered;
+
       const sub = (subRes.data ?? null) as Row | null;
       const plans = (plansRes.data ?? []) as Row[];
       const subPlan = plans.find((p) => p.id === sub?.plan_id);
@@ -1678,8 +1713,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           trackSerials: !!p.track_serial,
           isIngredientOnly: p.inventory_model === "raw_material" || p.is_sellable === false,
           sellOnline: p.is_sellable !== false,
-          taxRate: p.tax_rate != null ? Number(p.tax_rate) : null,
-          defaultTaxType: p.default_tax_type ? String(p.default_tax_type) : null,
+          taxRate: forceNonVatItems ? 0 : p.tax_rate != null ? Number(p.tax_rate) : null,
+          defaultTaxType: forceNonVatItems
+            ? resolvedTaxStatus === "exempt"
+              ? "VAT_EXEMPT"
+              : "NON_VAT"
+            : p.default_tax_type
+              ? String(p.default_tax_type)
+              : null,
           tone: TONES[idx % TONES.length],
           optionGroups: optionGroups.length > 0 ? optionGroups : undefined,
         };
@@ -1904,7 +1945,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           estimatedCwtAtc: inv.estimated_cwt_atc ? String(inv.estimated_cwt_atc) : null,
           estimatedCwtRate: Number(inv.estimated_cwt_rate ?? 0),
           estimatedCwtAmount: Number(inv.estimated_cwt_amount ?? 0),
-          vatRegisteredSnapshot: !!inv.vat_registered_snapshot,
+          vatRegisteredSnapshot:
+            inv.vat_registered_snapshot != null ? Boolean(inv.vat_registered_snapshot) : undefined,
           items: [
             { name: String(inv.notes || "Invoice items"), qty: 1, price: Number(inv.total ?? 0) },
           ],
@@ -2486,32 +2528,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const businessLogoUrl = extractBucketObjectPath(rawLogo) ?? (rawLogo || null);
       const businessRole = (activeMember?.role as AppRole) ?? null;
 
-      const resolvedCountry = String(
-        business?.country ?? taxProfileRow?.country_code ?? compliance?.jurisdiction ?? "",
-      );
-      const resolvedPackCode = resolvedCountry
-        ? resolvePackCountryCode(resolvedCountry)
-        : resolvePackCountryCode(String(compliance?.jurisdiction ?? "PH"));
-      const resolvedPack = getCountryPack(resolvedPackCode);
-      const resolvedCurrencyCode = String(
-        business?.currency ?? compliance?.base_currency ?? resolvedPack.currencyCode,
-      );
-      const resolvedTimezone = String(
-        business?.timezone ?? compliance?.timezone ?? resolvedPack.timezone,
-      );
-      const resolvedTaxStatus: TaxStatus | "" =
-        taxProfileRow || compliance
-          ? reconcileTaxStatusWithCompliance({
-              countryCode: resolvedPackCode,
-              profileRow: taxProfileRow,
-              complianceRow: compliance,
-            })
-          : "";
-      const resolvedVatRegistered =
-        resolvedPackCode === "PH"
-          ? resolvedTaxStatus === "vat_registered"
-          : !!compliance?.is_vat_registered;
-
       return {
         signedIn: true,
         userId: uid,
@@ -3043,10 +3059,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           : null,
         activeDiscount: appliedDiscount,
       });
-      const saleTaxCalculation = taxEval.calculation;
-      if (!saleTaxCalculation) {
-        throw new Error("Unable to calculate tax for this sale.");
-      }
 
       const subtotal = taxEval.subtotal;
       const discountAmount = taxEval.discountAmount;
@@ -3067,7 +3079,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         footerMessage: state.receiptFooter || state.receiptSettings.footer || "",
         currencyCode:
           state.currencyCode || getCountryPack(taxEval.profile.countryCode).currencyCode || "PHP",
-        calculation: saleTaxCalculation,
+        calculation: taxEval.calculation,
         showVat: state.showVatOnReceipt,
         buyerTaxId: taxEval.buyerTaxId,
         statutoryBuyerId: taxEval.statutoryBuyerId,
@@ -3795,6 +3807,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       sellOnline?: boolean;
     }) => {
       if (!state.businessId) throw new Error("Complete shop setup first.");
+      const packCode = resolvePackCountryCode(state.country || "PH");
+      const isNonVatPh = packCode === "PH" && !state.vatRegistered;
+      const itemTaxRate = isNonVatPh ? 0 : packCode === "PH" ? 12 : 0;
+      const itemDefaultTaxType = isNonVatPh ? "VAT_EXEMPT" : "VAT";
       if (!hasConfiguredSupabaseEnv()) {
         const curShop = loadLocalPreviewShop();
         const nextItem = {
@@ -3809,6 +3825,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           lowStockAlert: input.lowStockAlert,
           barcode: input.barcode?.trim() || "",
           sku: `ITM-${Date.now().toString().slice(-4)}`,
+          taxRate: itemTaxRate,
+          defaultTaxType: isNonVatPh
+            ? state.taxStatus === "exempt"
+              ? "VAT_EXEMPT"
+              : "NON_VAT"
+            : itemDefaultTaxType,
           tone: "blue" as const,
         };
         updateLocalPreviewShop({ items: [...curShop.items, nextItem] });
@@ -3837,6 +3859,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           barcode: input.barcode?.trim() || null,
           track_serial: !!input.trackSerials,
           track_stock: true,
+          tax_rate: itemTaxRate,
+          default_tax_type: itemDefaultTaxType,
           is_sellable: input.isIngredientOnly ? false : input.sellOnline !== false,
           inventory_model: input.isIngredientOnly ? "raw_material" : "stocked_item",
           default_location_id: state.activeWarehouseId,
@@ -3863,7 +3887,16 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       }
       refresh();
     },
-    [state.businessId, state.activeWarehouseId, state.userId, state.categories, refresh],
+    [
+      state.businessId,
+      state.activeWarehouseId,
+      state.userId,
+      state.categories,
+      state.country,
+      state.vatRegistered,
+      state.taxStatus,
+      refresh,
+    ],
   );
 
   const bulkCreateItems = useCallback(
@@ -4052,6 +4085,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       let duplicateSkuAdjustedCount = 0;
       const errors: string[] = [];
 
+      const bulkPackCode = resolvePackCountryCode(state.country || "PH");
+      const bulkIsNonVatPh = bulkPackCode === "PH" && !state.vatRegistered;
+      const bulkTaxRate = bulkIsNonVatPh ? 0 : bulkPackCode === "PH" ? 12 : 0;
+      const bulkDefaultTaxType = bulkIsNonVatPh ? "VAT_EXEMPT" : "VAT";
+
       for (let start = 0; start < itemsInput.length; start += CHUNK_SIZE) {
         const slice = itemsInput.slice(start, start + CHUNK_SIZE);
         const prepared = slice.map((item) => {
@@ -4082,6 +4120,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               reorder_level: lowAlert,
               min_stock: lowAlert,
               track_stock: true,
+              tax_rate: bulkTaxRate,
+              default_tax_type: bulkDefaultTaxType,
               negative_stock_mode: "inherit",
               inventory_model: "stocked_item",
               product_type: "standard",
@@ -4188,7 +4228,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         errors,
       };
     },
-    [state.businessId, state.activeWarehouseId, state.userId, queryClient, refresh],
+    [
+      state.businessId,
+      state.activeWarehouseId,
+      state.userId,
+      state.country,
+      state.vatRegistered,
+      queryClient,
+      refresh,
+    ],
   );
 
   const updateItem = useCallback(
@@ -4779,7 +4827,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               estimatedCwtAtc: input.estimatedCwtAtc ?? null,
               estimatedCwtRate: input.estimatedCwtRate ?? 0,
               estimatedCwtAmount: input.estimatedCwtAmount ?? 0,
-              vatRegisteredSnapshot: !!input.vatRegisteredSnapshot,
+              vatRegisteredSnapshot: input.vatRegisteredSnapshot,
               items: [{ name: input.title.trim(), qty: 1, price: input.amount }],
             },
             ...existingInvoices,
@@ -5384,7 +5432,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .select("extra")
           .eq("business_id", state.businessId)
           .maybeSingle();
-        const curExtra = (bsRow?.extra ?? {}) as Record<string, any>;
+        const curExtra = ((bsRow?.extra ?? {}) as Record<string, any>) ?? {};
         const prevList = Array.isArray(curExtra.x_readings_fallback)
           ? (curExtra.x_readings_fallback as XReadingRecord[])
           : [];

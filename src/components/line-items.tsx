@@ -28,7 +28,7 @@ export type LineItem = {
   tax_type: "VAT" | "VAT_EXEMPT" | "ZERO_RATED";
 };
 
-export function emptyLine(): LineItem {
+export function emptyLine(taxEnabled = true): LineItem {
   return {
     key: Math.random().toString(36).slice(2),
     product_id: null,
@@ -39,7 +39,7 @@ export function emptyLine(): LineItem {
     unit_cost: 0,
     discount: 0,
     tax_rate: 0,
-    tax_type: "VAT",
+    tax_type: taxEnabled ? "VAT" : "VAT_EXEMPT",
   };
 }
 
@@ -146,7 +146,7 @@ export function LineItemsEditor({
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => setItems([...items, emptyLine()])}
+          onClick={() => setItems([...items, emptyLine(taxEnabled)])}
         >
           <Plus className="size-4" /> Add line
         </Button>
@@ -219,11 +219,17 @@ export function LineItemsEditor({
                   <div className="mt-2">
                     <Label className="mb-1 block text-[11px] text-muted-foreground">Tax type</Label>
                     <Select
-                      value={item.tax_type}
+                      value={
+                        taxEnabled
+                          ? item.tax_type
+                          : item.tax_type === "VAT"
+                            ? "VAT_EXEMPT"
+                            : item.tax_type
+                      }
                       onValueChange={(taxType) =>
                         update(item.key, {
-                          tax_type: taxType as LineItem["tax_type"],
-                          tax_rate: taxType === "VAT" ? effectiveRate : 0,
+                          tax_type: (taxEnabled ? taxType : "VAT_EXEMPT") as LineItem["tax_type"],
+                          tax_rate: taxEnabled && taxType === "VAT" ? effectiveRate : 0,
                         })
                       }
                     >
@@ -231,8 +237,10 @@ export function LineItemsEditor({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="VAT">VATable</SelectItem>
-                        <SelectItem value="VAT_EXEMPT">VAT-exempt</SelectItem>
+                        {taxEnabled && <SelectItem value="VAT">VATable</SelectItem>}
+                        <SelectItem value="VAT_EXEMPT">
+                          {taxEnabled ? "VAT-exempt" : "Non-VAT / Exempt"}
+                        </SelectItem>
                         <SelectItem value="ZERO_RATED">Zero-rated</SelectItem>
                       </SelectContent>
                     </Select>

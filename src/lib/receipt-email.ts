@@ -48,6 +48,11 @@ export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
         ? [receipt.shopAddress.trim()]
         : [];
 
+  const statusLabelText = receipt.taxStatusLabel?.trim() ?? "";
+  const titleText = receipt.invoiceTitle?.trim() ?? "";
+  const hasNonVatTextSignal =
+    /non[\s-]*vat|exempt/i.test(statusLabelText) || /non[\s-]*vat|exempt/i.test(titleText);
+
   const taxIdLines =
     Array.isArray(receipt.taxIdLines) && receipt.taxIdLines.length > 0
       ? receipt.taxIdLines
@@ -56,10 +61,12 @@ export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
       : receipt.tin?.trim()
         ? [
             `${
-              receipt.taxStatus === "non_vat" || receipt.isVatRegistered === false
-                ? "Non-VAT TIN"
-                : receipt.taxStatus === "exempt"
-                  ? "VAT-Exempt TIN"
+              receipt.taxStatus === "exempt" || /exempt/i.test(statusLabelText)
+                ? "VAT-Exempt TIN"
+                : receipt.taxStatus === "non_vat" ||
+                    receipt.isVatRegistered === false ||
+                    hasNonVatTextSignal
+                  ? "Non-VAT TIN"
                   : receipt.taxStatus === "vat_registered"
                     ? "VAT Reg TIN"
                     : "TIN"

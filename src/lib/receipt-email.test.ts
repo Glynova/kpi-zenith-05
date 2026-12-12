@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isReceiptEmailAuthorized } from "./receipt-email";
+import { buildReceiptEmailHtml, isReceiptEmailAuthorized } from "./receipt-email";
 import {
   buildThermalReceiptPayloadFromSaleAndSnapshots,
   type ReceiptPresentationSnapshot,
@@ -61,5 +61,36 @@ describe("isReceiptEmailAuthorized", () => {
     expect(
       isReceiptEmailAuthorized("inventory_staff", "buyer@example.com", "buyer@example.com"),
     ).toBe(false);
+  });
+
+  it("renders Non-VAT TIN and Non-VAT sales without 12% VAT fallback on emailed receipts", () => {
+    const payload = buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale: {
+        id: "sale-nv-email",
+        receiptNo: "SI-000099",
+        createdAt: "2026-12-12T00:00:00Z",
+        method: "Cash",
+        items: [{ name: "Iced Coffee", qty: 1, price: 85 }],
+        subtotal: 85,
+        discountAmount: 0,
+        total: 85,
+        nonVatAmount: 85,
+        tax: 0,
+      },
+      shopFallback: {
+        shopName: "Kape Non-VAT",
+        tin: "999-888-777-000",
+        countryCode: "PH",
+        taxStatus: "non_vat",
+        vatRegistered: false,
+        showVat: true,
+      },
+    });
+    const html = buildReceiptEmailHtml(payload);
+    expect(html).toContain("Non-VAT TIN");
+    expect(html).toContain("Non-VAT sales");
+    expect(html).not.toContain("VAT Reg TIN");
+    expect(html).not.toContain("12% VAT");
+    expect(html).not.toContain("VATable sales");
   });
 });

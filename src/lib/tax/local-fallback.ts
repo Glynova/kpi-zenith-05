@@ -171,14 +171,47 @@ function writeStoredTaxState(businessId: string, state: StoredTaxState): void {
 export function loadLocalTaxWorkspace(businessId: string): TaxWorkspaceData {
   const stored = readStoredTaxState(businessId);
   const shop = loadLocalPreviewShop();
+  const matchesShop = shop.businessId === businessId;
+  const shopIndicatesNonVat =
+    matchesShop &&
+    (shop.taxStatus === "non_vat" ||
+      shop.taxStatus === "exempt" ||
+      shop.taxStatus === "non_gst" ||
+      shop.taxStatus === "not_collecting" ||
+      shop.taxStatus === "not_registered" ||
+      shop.vatRegistered === false);
+  const reconciledTaxStatus: TaxStatus = shopIndicatesNonVat
+    ? shop.taxStatus && shop.taxStatus !== "vat_registered"
+      ? shop.taxStatus
+      : stored.profile.countryCode === "PH"
+        ? "non_vat"
+        : stored.profile.countryCode === "SG"
+          ? "non_gst"
+          : stored.profile.countryCode === "US"
+            ? "not_collecting"
+            : "not_registered"
+    : stored.profile.taxStatus;
+  const activeProfile =
+    reconciledTaxStatus !== stored.profile.taxStatus
+      ? buildSanitizedTaxProfilePayload({
+          ...stored.profile,
+          taxStatus: reconciledTaxStatus,
+          defaultSalesTaxCodeId: null,
+          eightPercentIncomeTaxOption:
+            stored.profile.countryCode === "PH" && reconciledTaxStatus === "non_vat"
+              ? stored.profile.eightPercentIncomeTaxOption
+              : false,
+        }).sanitized
+      : stored.profile;
+
   const businessTaxCodes = buildPackTaxCodesForProfile(
-    stored.profile,
+    activeProfile,
     stored.customCodes,
     SEEDED_RULES,
     SEEDED_REGIMES,
   );
   const countryPacks = Object.values(COUNTRY_PACKS).map((pack) => {
-    if (shop.businessId === businessId && pack.countryCode === stored.profile.countryCode) {
+    if (matchesShop && pack.countryCode === activeProfile.countryCode) {
       return {
         ...pack,
         currencyCode: shop.currencyCode || pack.currencyCode,
@@ -200,7 +233,7 @@ export function loadLocalTaxWorkspace(businessId: string): TaxWorkspaceData {
     withholdingCategories,
     businessWithholdingAtcs,
     cwtCollections,
-    profile: stored.profile,
+    profile: activeProfile,
     businessTaxCodes,
     overrides: stored.overrides,
     snapshots: stored.snapshots,
@@ -838,7 +871,7 @@ export function updateLocalCwtCollection2307(input: {
 
   appendLocalSettingsAuditLog({
     businessId: input.businessId,
-    actorEmail: input.actorEmail ?? null,
+    actorEmail: input.actorEmail,
     entityName: "withholding_cwt_collections",
     entityId: updated.id,
     fieldName: "attach_form_2307",

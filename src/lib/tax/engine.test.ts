@@ -543,7 +543,19 @@ describe("Multi-Country Golden Tax Engine", () => {
           updated_at: "2026-12-10T00:00:00Z",
         },
       }),
-    ).toBe("vat_registered");
+    ).toBe("non_vat");
+
+    expect(
+      reconcileTaxStatusWithCompliance({
+        countryCode: "PH",
+        profileRow: { tax_status: "vat_registered", updated_at: "2026-12-11T00:00:00Z" },
+        complianceRow: {
+          vat_registration_type: "vat_exempt",
+          is_vat_registered: false,
+          updated_at: "2026-12-10T00:00:00Z",
+        },
+      }),
+    ).toBe("exempt");
   });
 
   it("Suppresses VAT12 item/default overrides when a PH business is Non-VAT or VAT-exempt", () => {
