@@ -364,7 +364,7 @@ export const startSubscription = createServerFn({ method: "POST" })
         description: `Daraven All-Access (${termLabel} · $${usdAmount} USD @ ₱${fx.rate.toFixed(2)})`,
         email: business?.email || (context.claims as any)?.email || undefined,
         successUrl: `${origin}/billing?checkout=success`,
-        cancelUrl: `${origin}/upgrade?checkout=cancelled`,
+        cancelUrl: `${origin}/billing?checkout=cancelled`,
         reference: row.id,
         metadata: {
           checkout_id: row.id,

@@ -39,10 +39,10 @@ function ExpiringSoonPage() {
       <GroupCard>
         {expiring.length === 0 ? (
           <div className="p-7 text-center">
-            <p className="font-display text-base font-bold text-foreground">No expiring items</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Items with expiration dates or batch expiry records will appear here.
-            </p>
+            <h2 className="font-display text-base font-bold text-foreground">No expiring items</h2>
+            <span className="mt-1 block text-sm text-muted-foreground">
+              Items with expiration dates or batch expiry appear here.
+            </span>
           </div>
         ) : (
           expiring.map((it) => {

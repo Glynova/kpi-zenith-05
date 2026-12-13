@@ -200,7 +200,9 @@ export function InventorySettings() {
                 ))}
               </SelectContent>
             </Select>
-            {selected && <p className="mt-1.5 text-xs text-muted-foreground">{selected.summary}</p>}
+            {selected && (
+              <span className="mt-1.5 block text-xs text-muted-foreground">{selected.summary}</span>
+            )}
           </div>
           <div className="min-w-0">
             <Label className="text-xs">Costing method</Label>
@@ -220,18 +222,17 @@ export function InventorySettings() {
                 ))}
               </SelectContent>
             </Select>
-            <p className="mt-1.5 text-xs text-muted-foreground">
+            <span className="mt-1.5 block text-xs text-muted-foreground">
               {
                 COSTING_METHODS.find(
                   (m) => m.value === (config.costing_method ?? settings.costing_method),
                 )?.description
               }
-            </p>
+            </span>
             {costingLocked && (
-              <p className="mt-1.5 text-xs text-warning">
-                Locked: items using this method have stock on hand. Changing it would mix costs
-                already recorded under the current method. Bring that stock to zero first.
-              </p>
+              <span className="mt-1.5 block text-xs text-warning">
+                Locked while items hold stock. Bring stock to zero before switching.
+              </span>
             )}
           </div>
           <div className="sm:col-span-2">
@@ -262,17 +263,17 @@ export function InventorySettings() {
                   className="flex items-start justify-between gap-3 rounded-lg border border-border p-3"
                 >
                   <div className="min-w-0">
-                    <p className="text-sm font-medium">{item.label}</p>
-                    <p className="text-xs text-muted-foreground">{item.hint}</p>
+                    <span className="block text-sm font-medium">{item.label}</span>
+                    <span className="block text-xs text-muted-foreground">{item.hint}</span>
                     {usedBy.length > 0 && (
-                      <p className="mt-1 text-[11px] text-muted-foreground">
+                      <span className="mt-1 block text-[11px] text-muted-foreground">
                         Used by: {usedBy.join(", ")}
-                      </p>
+                      </span>
                     )}
                     {status.enabled && status.missing.length > 0 && (
-                      <p className="mt-1 text-[11px] font-medium text-destructive">
+                      <span className="mt-1 block text-[11px] font-medium text-destructive">
                         Needs {status.missing.map(capabilityLabel).join(" and ")}
-                      </p>
+                      </span>
                     )}
                   </div>
                   <Switch
@@ -353,10 +354,10 @@ export function InventorySettings() {
           </div>
           <div className="flex items-start justify-between gap-3 rounded-lg border border-border p-3 sm:col-span-2">
             <div className="min-w-0">
-              <p className="text-sm font-medium">Automatic alerts</p>
-              <p className="text-xs text-muted-foreground">
-                Create notifications for low stock, pending approvals and overdue payments.
-              </p>
+              <span className="block text-sm font-medium">Automatic alerts</span>
+              <span className="block text-xs text-muted-foreground">
+                Notify on low stock, pending approvals, and overdue payments.
+              </span>
             </div>
             <Switch
               checked={config.enable_alerts ?? settings.enable_alerts ?? true}
@@ -374,10 +375,9 @@ export function InventorySettings() {
               value={config.po_approval_threshold ?? settings.po_approval_threshold ?? 0}
               onChange={(e) => setConfig({ ...config, po_approval_threshold: e.target.value })}
             />
-            <p className="mt-1.5 text-xs text-muted-foreground">
-              Orders at or above this total must be submitted for approval first. 0 disables the
-              rule.
-            </p>
+            <span className="mt-1.5 block text-xs text-muted-foreground">
+              Orders at or above this total require approval (0 disables).
+            </span>
           </div>
           <div className="min-w-0">
             <Label className="text-xs">Maximum discount without approval (%)</Label>
@@ -389,18 +389,16 @@ export function InventorySettings() {
               value={config.discount_limit_percent ?? settings.discount_limit_percent ?? 0}
               onChange={(e) => setConfig({ ...config, discount_limit_percent: e.target.value })}
             />
-            <p className="mt-1.5 text-xs text-muted-foreground">
-              Staff discounts are capped at 20%. Discounts above that require an owner, admin or
-              manager. A lower configured limit is also enforced.
-            </p>
+            <span className="mt-1.5 block text-xs text-muted-foreground">
+              Staff cap is 20%; higher discounts need manager approval.
+            </span>
           </div>
           <div className="flex items-start justify-between gap-3 rounded-lg border border-border p-3 sm:col-span-2">
             <div className="min-w-0">
-              <p className="text-sm font-medium">Allow Negative Stock</p>
-              <p className="text-xs text-muted-foreground">
-                Permit eligible users to complete sales that take a stocked item below zero.
-                Disabled by default; the server checks every sale.
-              </p>
+              <span className="block text-sm font-medium">Allow Negative Stock</span>
+              <span className="block text-xs text-muted-foreground">
+                Let eligible staff complete sales below zero stock (server-verified).
+              </span>
             </div>
             <Switch
               checked={!!(config.allow_negative_stock ?? settings.allow_negative_stock ?? false)}
@@ -410,11 +408,10 @@ export function InventorySettings() {
           </div>
           <div className="flex items-start justify-between gap-3 rounded-lg border border-border p-3 sm:col-span-2">
             <div className="min-w-0">
-              <p className="text-sm font-medium">Require manager PIN</p>
-              <p className="text-xs text-muted-foreground">
-                Ask for an enrolled owner, admin or manager PIN before posting a sale that would
-                result in negative stock. The approver is recorded on the stock movement.
-              </p>
+              <span className="block text-sm font-medium">Require manager PIN</span>
+              <span className="block text-xs text-muted-foreground">
+                Require an owner, admin, or manager PIN before negative-stock sales.
+              </span>
             </div>
             <Switch
               checked={
@@ -445,15 +442,15 @@ export function InventorySettings() {
               value={config.max_negative_qty ?? settings.max_negative_qty ?? ""}
               onChange={(e) => setConfig({ ...config, max_negative_qty: e.target.value })}
             />
-            <p className="mt-1.5 text-xs text-muted-foreground">
-              Maximum units below zero for a product at a location. Leave blank for unlimited.
-            </p>
+            <span className="mt-1.5 block text-xs text-muted-foreground">
+              Max units below zero per location (blank = unlimited).
+            </span>
           </div>
           <div className="sm:col-span-2">
-            <p className="text-xs font-medium">Roles allowed to sell into negative stock</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Applies only when Allow Negative Stock is on. Cashiers are included by default.
-            </p>
+            <h3 className="text-xs font-medium">Roles allowed to sell into negative stock</h3>
+            <span className="mt-1 block text-xs text-muted-foreground">
+              Applies when Allow Negative Stock is enabled.
+            </span>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {(["owner", "admin", "manager", "cashier"] as const).map((allowedRole) => (
                 <div

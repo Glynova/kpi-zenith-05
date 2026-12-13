@@ -9,6 +9,7 @@ import {
   ChefHat,
   ChevronDown,
   Clock,
+  Coins,
   CreditCard,
   Gift,
   Minus,
@@ -26,6 +27,7 @@ import {
   Tag,
   Trash2,
   UtensilsCrossed,
+  Wallet,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -73,6 +75,7 @@ import {
   MobileCameraScannerDialog,
   type ScanLookupOutcome,
 } from "@/components/pos-barcode-modals";
+import { CashInOutDialog, OpenRegisterDialog } from "@/components/cash-drawer-dialog";
 import { SendReceiptModal } from "@/components/pos-receipt-modal";
 import { TablesProductionWorkspace } from "@/components/tables-production-workspace";
 import {
@@ -149,6 +152,7 @@ function SellPosPage() {
     holdCurrentOrder,
     resumeHeldOrder,
     completeSale,
+    openRegister,
     createCustomer,
     saveTables,
     sendCartToTableProduction,
@@ -160,6 +164,14 @@ function SellPosPage() {
   const [search, setSearch] = useState("");
   const [cat, setCat] = useState("All");
   const [busy, setBusy] = useState(false);
+  const [openRegisterModalOpen, setOpenRegisterModalOpen] = useState(false);
+  const [cashInOutModalOpen, setCashInOutModalOpen] = useState(false);
+  const [registerBannerDismissed, setRegisterBannerDismissed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return window.sessionStorage.getItem("daraven-pos-register-dismissed") === "1";
+  });
+  const [inlineFloatInput, setInlineFloatInput] = useState("2500");
+  const [openingRegisterBusy, setOpeningRegisterBusy] = useState(false);
 
   // Dual-mode barcode scanning state (mobile WebRTC camera + desktop/tablet HID hardware)
   const [cameraScannerOpen, setCameraScannerOpen] = useState(false);
@@ -756,11 +768,11 @@ function SellPosPage() {
 
         <GroupCard>
           {state.heldOrders.length === 0 ? (
-            <div className="p-7 text-center">
-              <p className="font-display text-base font-bold text-foreground">No held orders</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Put an order on hold when a customer steps aside.
-              </p>
+            <div className="flex flex-col items-center p-7 text-center">
+              <h2 className="font-display text-base font-bold text-foreground">No held orders</h2>
+              <span className="mt-1 text-sm text-muted-foreground">
+                Park an order when a customer steps aside.
+              </span>
             </div>
           ) : (
             state.heldOrders.map((hold) => {
@@ -895,9 +907,9 @@ function SellPosPage() {
         {discountTab === "promos" && (
           <div className="space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <p className="text-xs font-medium text-muted-foreground">
-                Apply active business deals to this order or launch a quick promo.
-              </p>
+              <span className="text-xs font-medium text-muted-foreground">
+                Apply deals to this order or create a promo.
+              </span>
               <button
                 type="button"
                 onClick={() => setPromoCreatorOpen((open) => !open)}
@@ -936,7 +948,9 @@ function SellPosPage() {
                 </div>
 
                 <div>
-                  <p className="mb-2 text-xs font-bold text-muted-foreground">What is the deal?</p>
+                  <span className="mb-2 block text-xs font-bold text-muted-foreground">
+                    What is the deal?
+                  </span>
                   <div className="flex flex-wrap gap-2">
                     {(
                       [
@@ -984,7 +998,9 @@ function SellPosPage() {
                 )}
 
                 <div>
-                  <p className="mb-2 text-xs font-bold text-muted-foreground">Which items?</p>
+                  <span className="mb-2 block text-xs font-bold text-muted-foreground">
+                    Which items?
+                  </span>
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
@@ -1027,7 +1043,9 @@ function SellPosPage() {
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
-                    <p className="mb-2 text-xs font-bold text-muted-foreground">Schedule</p>
+                    <span className="mb-2 block text-xs font-bold text-muted-foreground">
+                      Schedule
+                    </span>
                     <div className="flex flex-wrap gap-1.5">
                       {(
                         [
@@ -1116,12 +1134,12 @@ function SellPosPage() {
                   <Sparkles className="size-5" />
                 </div>
                 <div className="space-y-1">
-                  <p className="font-display text-base font-bold text-foreground">
+                  <h3 className="font-display text-base font-bold text-foreground">
                     No business promo deals yet
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    Create happy hours, category discounts, or buy-2-get-1 offers for your shop.
-                  </p>
+                  </h3>
+                  <span className="block text-sm text-muted-foreground">
+                    Create happy hours, category discounts, or buy-2-get-1 offers.
+                  </span>
                 </div>
                 {!promoCreatorOpen && (
                   <div className="pt-1">
@@ -1153,18 +1171,18 @@ function SellPosPage() {
                         </IconTile>
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <p className="truncate font-display text-sm font-bold text-foreground">
+                            <h3 className="truncate font-display text-sm font-bold text-foreground">
                               {promo.name}
-                            </p>
+                            </h3>
                             {isApplied && <StatusPill tone="green">Applied</StatusPill>}
                           </div>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
+                          <span className="mt-0.5 block text-xs text-muted-foreground">
                             {ruleText} · {promo.scopeLabel} ·{" "}
                             {promo.timeWindow || promo.schedule.replace("_", " ")}
-                          </p>
-                          <p
+                          </span>
+                          <span
                             className={cn(
-                              "mt-1 text-xs font-semibold tabular-nums",
+                              "mt-1 block text-xs font-semibold tabular-nums",
                               evalRes.eligible
                                 ? "text-emerald-600 dark:text-emerald-400"
                                 : "text-muted-foreground",
@@ -1173,7 +1191,7 @@ function SellPosPage() {
                             {evalRes.eligible
                               ? `Saves ${formatPhp(evalRes.discountAmount)} on this order`
                               : evalRes.reason}
-                          </p>
+                          </span>
                         </div>
                       </div>
 
@@ -1250,12 +1268,12 @@ function SellPosPage() {
                     <Sparkles className="size-5" />
                   </IconTile>
                   <div>
-                    <p className="font-display text-sm font-extrabold text-foreground">
+                    <h3 className="font-display text-sm font-extrabold text-foreground">
                       {promoMatch.promo.name}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
+                    </h3>
+                    <span className="block text-xs text-muted-foreground">
                       Saves {formatPhp(promoMatch.discountAmount)} on this basket
-                    </p>
+                    </span>
                   </div>
                 </div>
                 <button
@@ -1283,9 +1301,12 @@ function SellPosPage() {
             )}
 
             <GroupCard className="space-y-3 p-4">
-              <p className="text-xs font-semibold text-muted-foreground">
+              <label
+                htmlFor="sell-sc-pwd-id"
+                className="block text-xs font-semibold text-muted-foreground"
+              >
                 Senior / PWD ID (optional for BIR log)
-              </p>
+              </label>
               <input
                 value={scPwdId}
                 onChange={(e) => setScPwdId(e.target.value)}
@@ -1352,9 +1373,9 @@ function SellPosPage() {
         {discountTab === "points" && (
           <GroupCard className="space-y-4 p-5">
             {state.customers.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                Add customers first under Customers to earn and redeem loyalty points.
-              </p>
+              <span className="block text-sm text-muted-foreground">
+                Add a customer first to earn or redeem loyalty points.
+              </span>
             ) : (
               <>
                 <div>
@@ -1491,9 +1512,9 @@ function SellPosPage() {
                 </span>
               </div>
             ) : cleanCode ? (
-              <p className="text-xs font-semibold text-destructive">
+              <span className="block text-xs font-semibold text-destructive">
                 No active gift card matches &quot;{cleanCode}&quot;.
-              </p>
+              </span>
             ) : null}
 
             <PrimaryButton
@@ -1541,14 +1562,14 @@ function SellPosPage() {
         <BackHeader title="Pay with GCash" onBack={() => setView("charge")} />
 
         <GroupCard className="space-y-4 p-6 text-center">
-          <div>
-            <p className="text-sm font-medium text-muted-foreground">
+          <dl>
+            <dt className="text-sm font-medium text-muted-foreground">
               Amount due via QR Ph / GCash
-            </p>
-            <p className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums text-foreground">
+            </dt>
+            <dd className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums text-foreground">
               {formatPhp(totalDue)}
-            </p>
-          </div>
+            </dd>
+          </dl>
 
           {qrState.loading ? (
             <div className="py-8">
@@ -1566,9 +1587,9 @@ function SellPosPage() {
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <StatusPill tone="green">Live PayMongo QR Ph ({qrResult.mode})</StatusPill>
               </div>
-              <p className="text-xs text-muted-foreground">
-                Waiting automatically for customer payment confirmation.
-              </p>
+              <span className="block text-xs text-muted-foreground">
+                Waiting for customer scan confirmation.
+              </span>
               <button
                 type="button"
                 disabled={checkingQr || busy}
@@ -1601,18 +1622,18 @@ function SellPosPage() {
               </button>
             </div>
           ) : (
-            <div className="space-y-3 rounded-2xl bg-muted/50 p-4 text-left">
+            <div className="space-y-2 rounded-2xl bg-muted/50 p-4 text-left">
               <div className="flex items-center justify-between gap-2">
-                <p className="font-display text-sm font-bold text-foreground">
+                <h3 className="font-display text-sm font-bold text-foreground">
                   Automated PayMongo QR Ph is not configured
-                </p>
+                </h3>
                 <StatusPill tone="amber">Setup needed</StatusPill>
               </div>
-              <p className="text-xs leading-relaxed text-muted-foreground">
+              <span className="block text-xs leading-relaxed text-muted-foreground">
                 {qrState.error
                   ? qrState.error
-                  : "Add PayMongo API keys on the server to display live verified QR Ph codes at checkout. If the customer sent money directly to your shop GCash wallet or standee QR, enter their reference number below to record the sale."}
-              </p>
+                  : "Enter the customer's GCash reference number below, or add PayMongo keys for live QR Ph."}
+              </span>
               {qrState.error && (
                 <button
                   type="button"
@@ -1755,8 +1776,8 @@ function SellPosPage() {
           }
         />
 
-        <div className="shop-navy-card p-6 text-center">
-          <p className="text-sm text-white/75">
+        <dl className="shop-navy-card p-6 text-center">
+          <dt className="text-sm text-white/75">
             {[
               "Total to pay",
               getOrderFulfillmentLabel(orderType),
@@ -1765,12 +1786,12 @@ function SellPosPage() {
             ]
               .filter(Boolean)
               .join(" · ")}
-          </p>
-          <p className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums text-white">
+          </dt>
+          <dd className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums text-white">
             {formatPhp(totalDue)}
-          </p>
+          </dd>
           {(discountAmt > 0 || (state.showVatOnReceipt && posTaxEval.taxAmount > 0)) && (
-            <p className="mt-1 text-xs font-medium text-white/80">
+            <dd className="mt-1 text-xs font-medium text-white/80">
               {[
                 discountAmt > 0 && state.activeDiscount?.label
                   ? `${state.activeDiscount.label} (-${formatPhp(discountAmt)})`
@@ -1783,9 +1804,9 @@ function SellPosPage() {
               ]
                 .filter(Boolean)
                 .join(" · ")}
-            </p>
+            </dd>
           )}
-        </div>
+        </dl>
 
         {promoMatch && !state.activeDiscount && (
           <GroupCard className="flex items-center justify-between gap-3 px-4 py-3">
@@ -2044,10 +2065,10 @@ function SellPosPage() {
               <h1 className="mt-5 font-display text-2xl font-extrabold text-foreground">
                 Sale complete!
               </h1>
-              <p className="mt-1 font-display text-3xl font-extrabold tabular-nums text-primary dark:text-blue-300">
+              <span className="mt-1 block font-display text-3xl font-extrabold tabular-nums text-primary dark:text-blue-300">
                 {formatPhp(lastSale.total)}
-              </p>
-              <p className="mt-1 text-sm text-muted-foreground">
+              </span>
+              <span className="mt-1 block text-sm text-muted-foreground">
                 {[
                   `${receiptPayload.invoiceTitle || "Receipt"} ${lastSale.receiptNo}`,
                   lastSale.method,
@@ -2061,12 +2082,12 @@ function SellPosPage() {
                 ]
                   .filter(Boolean)
                   .join(" · ")}
-              </p>
+              </span>
               {lastSale.fulfillmentNote && (
-                <p className="mt-1 text-xs font-medium text-muted-foreground">
+                <span className="mt-1 block text-xs font-medium text-muted-foreground">
                   {lastSale.orderType === "deliver" ? "Delivery" : "Pickup"} note:{" "}
                   {lastSale.fulfillmentNote}
-                </p>
+                </span>
               )}
 
               {lastSale.changeGiven !== undefined && lastSale.changeGiven > 0 && (
@@ -2113,10 +2134,10 @@ function SellPosPage() {
 
           <div className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-xs lg:sticky lg:top-20">
             <div className="flex items-center justify-between gap-2 px-1">
-              <p className="font-display text-sm font-bold text-foreground">Invoice receipt</p>
-              <p className="truncate text-xs text-muted-foreground">
+              <h2 className="font-display text-sm font-bold text-foreground">Invoice receipt</h2>
+              <span className="truncate text-xs text-muted-foreground">
                 {receiptHeadingParts.join(" · ")}
-              </p>
+              </span>
             </div>
             <ReceiptPaperPreview payload={receiptPayload} compact />
           </div>
@@ -2460,10 +2481,10 @@ function SellPosPage() {
               })}
             </select>
             {activeTable && activeTable.items.length > 0 && (
-              <p className="text-[11px] font-medium text-muted-foreground">
+              <span className="block text-[11px] font-medium text-muted-foreground">
                 {activeTable.number} already has {activeTable.items.reduce((s, l) => s + l.qty, 0)}{" "}
                 item(s) · Sending merges this order.
-              </p>
+              </span>
             )}
           </div>
         )}
@@ -2559,12 +2580,43 @@ function SellPosPage() {
           </span>
         </button>
       )}
-      <Link
-        to="/daily-close"
-        className="inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-muted-foreground shadow-xs hover:bg-muted/60 hover:text-foreground md:px-2.5 xl:px-3"
-      >
-        Cash drawer
-      </Link>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60 md:px-2.5 xl:px-3"
+          >
+            <Wallet className="size-3.5 shrink-0 text-primary" />
+            <span>Cash drawer</span>
+            <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-56 rounded-2xl p-1.5 shadow-lg">
+          <DropdownMenuItem
+            onSelect={() => setOpenRegisterModalOpen(true)}
+            className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-sm font-medium"
+          >
+            <Wallet className="size-4 text-primary" />
+            <span>{state.cashDrawerOpen ? "Update opening float" : "Open register"}</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => setCashInOutModalOpen(true)}
+            className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-sm font-medium"
+          >
+            <Coins className="size-4 text-primary" />
+            <span>Cash in / Cash out</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            asChild
+            className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-sm font-medium"
+          >
+            <Link to="/daily-close">
+              <Clock className="size-4 text-muted-foreground" />
+              <span>Daily close &amp; Z-Reading</span>
+            </Link>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </>
   );
 
@@ -2650,6 +2702,87 @@ function SellPosPage() {
         </div>
       </div>
 
+      {!state.cashDrawerOpen && !registerBannerDismissed && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-[var(--shadow-card)] sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-500/12 text-amber-700 dark:text-amber-400">
+              <Wallet className="size-5" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-foreground">Register drawer is closed</h2>
+              <span className="block text-xs text-muted-foreground">
+                Enter starting float or skip for now.
+              </span>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1">
+              {[1000, 2500, 5000].map((amt) => (
+                <button
+                  key={amt}
+                  type="button"
+                  onClick={() => setInlineFloatInput(String(amt))}
+                  className={cn(
+                    "h-9 cursor-pointer rounded-lg px-2.5 text-xs font-semibold tabular-nums transition",
+                    Number(inlineFloatInput) === amt
+                      ? "bg-pill-active text-pill-active-foreground"
+                      : "border border-border bg-muted/40 text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {formatPhp(amt)}
+                </button>
+              ))}
+            </div>
+            <input
+              type="number"
+              min={0}
+              step="any"
+              aria-label="Opening drawer cash"
+              value={inlineFloatInput}
+              onChange={(e) => setInlineFloatInput(e.target.value)}
+              className="h-9 w-24 rounded-lg border border-border bg-input-bg px-2.5 text-sm font-bold tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            />
+            <button
+              type="button"
+              disabled={openingRegisterBusy}
+              onClick={async () => {
+                if (!state.businessId) {
+                  toast.error("Set up your shop first.");
+                  return;
+                }
+                const amt = Math.max(0, Number(inlineFloatInput) || 0);
+                setOpeningRegisterBusy(true);
+                try {
+                  await openRegister(amt);
+                  toast.success(`Shift started with ${formatPhp(amt)}.`);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not open register.");
+                } finally {
+                  setOpeningRegisterBusy(false);
+                }
+              }}
+              className="inline-flex h-9 cursor-pointer items-center rounded-lg bg-primary px-3.5 text-xs font-bold text-primary-foreground transition hover:opacity-95 disabled:opacity-60"
+            >
+              {openingRegisterBusy ? "Opening..." : "Open till"}
+            </button>
+            <button
+              type="button"
+              aria-label="Skip opening register for now"
+              onClick={() => {
+                setRegisterBannerDismissed(true);
+                if (typeof window !== "undefined") {
+                  window.sessionStorage.setItem("daraven-pos-register-dismissed", "1");
+                }
+              }}
+              className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+            >
+              <span>Skip</span>
+              <X className="size-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_320px] md:items-start lg:grid-cols-[minmax(0,1fr)_348px] xl:grid-cols-[minmax(0,1fr)_372px]">
         {/* Left: Mobile Category Pills & Visual Product Card Grid */}
         <div className="min-w-0 space-y-4">
@@ -2666,15 +2799,15 @@ function SellPosPage() {
           </div>
 
           {sellableItems.length === 0 ? (
-            <GroupCard className="space-y-3 p-8 text-center">
-              <p className="font-display text-base font-bold text-foreground">
+            <GroupCard className="flex flex-col items-center space-y-2.5 p-8 text-center">
+              <h2 className="font-display text-base font-bold text-foreground">
                 {state.items.length === 0 ? "No items to sell yet" : "No matching items"}
-              </p>
-              <p className="text-sm text-muted-foreground">
+              </h2>
+              <span className="text-sm text-muted-foreground">
                 {state.items.length === 0
-                  ? "Add your first item in Stock to start ringing up sales."
-                  : "Try a different category or search term."}
-              </p>
+                  ? "Add your first stock item to start ringing up sales."
+                  : "Try another category or search."}
+              </span>
               {state.items.length === 0 && (
                 <div>
                   <Link
@@ -2731,9 +2864,9 @@ function SellPosPage() {
                       </div>
 
                       <div className="mb-3 space-y-0.5">
-                        <p className="truncate font-display text-[14px] font-semibold leading-snug text-foreground sm:text-[15px]">
+                        <span className="block truncate font-display text-[14px] font-semibold leading-snug text-foreground sm:text-[15px]">
                           {item.name}
-                        </p>
+                        </span>
                         <div className="flex items-baseline gap-1.5 tabular-nums">
                           <span className="font-display text-[15px] font-bold text-foreground">
                             {formatPhp(item.price)}
@@ -2818,9 +2951,9 @@ function SellPosPage() {
 
             {state.cart.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-border bg-muted/35 px-4 py-10 text-center">
-                <p className="text-sm font-medium text-muted-foreground">
-                  Tap items on the left or scan a barcode to start an order.
-                </p>
+                <span className="block text-sm font-medium text-muted-foreground">
+                  Tap items or scan a barcode to start.
+                </span>
               </div>
             ) : (
               <>
@@ -2845,18 +2978,18 @@ function SellPosPage() {
 
                         <div className="min-w-0 flex-1">
                           <div className="flex items-baseline justify-between gap-2">
-                            <p className="truncate font-display text-sm font-semibold text-foreground">
+                            <span className="truncate font-display text-sm font-semibold text-foreground">
                               {line.name}
-                            </p>
+                            </span>
                           </div>
-                          <p className="mt-0.5 text-[13px] font-bold tabular-nums text-foreground">
+                          <span className="mt-0.5 block text-[13px] font-bold tabular-nums text-foreground">
                             {formatPhp(line.price * line.qty)}
                             {line.qty > 1 && (
                               <span className="ml-1.5 text-xs font-normal text-muted-foreground">
                                 ({formatPhp(line.price)} ea)
                               </span>
                             )}
-                          </p>
+                          </span>
 
                           <div className="mt-2 flex items-center justify-between gap-2">
                             <div className="inline-flex h-8 items-center gap-1 rounded-full border border-border bg-muted/40 px-1">
@@ -3044,9 +3177,9 @@ function SellPosPage() {
                           : "Send to production"}
                       </PrimaryButton>
                       {!activeTable && (
-                        <p className="text-center text-[11px] font-medium text-muted-foreground">
-                          Select a table above to enable Send to production.
-                        </p>
+                        <span className="block text-center text-[11px] font-medium text-muted-foreground">
+                          Select a table above to send to production.
+                        </span>
                       )}
                     </>
                   )}
@@ -3101,7 +3234,7 @@ function SellPosPage() {
               onClick={() => setMobileOrderOpen(true)}
               className="min-w-0 flex-1 cursor-pointer text-left"
             >
-              <p className="truncate text-xs text-white/75">
+              <span className="block truncate text-xs text-white/75">
                 {[
                   `${totalItemsCount} item${totalItemsCount === 1 ? "" : "s"}`,
                   orderSummaryContextText,
@@ -3109,8 +3242,10 @@ function SellPosPage() {
                 ]
                   .filter(Boolean)
                   .join(" · ")}
-              </p>
-              <p className="font-display text-lg font-bold tabular-nums">{formatPhp(totalDue)}</p>
+              </span>
+              <span className="block font-display text-lg font-bold tabular-nums">
+                {formatPhp(totalDue)}
+              </span>
             </button>
             <button
               type="button"
@@ -3382,7 +3517,9 @@ function SellPosPage() {
             <GroupCard className="space-y-4 p-4">
               {optionPickerItem.optionGroups?.map((grp) => (
                 <div key={grp.id} className="space-y-2">
-                  <p className="text-xs font-semibold text-muted-foreground">{grp.name}</p>
+                  <span className="block text-xs font-semibold text-muted-foreground">
+                    {grp.name}
+                  </span>
                   <div className="grid grid-cols-2 gap-2">
                     {grp.choices.map((ch) => (
                       <button
@@ -3420,6 +3557,8 @@ function SellPosPage() {
           </div>
         </div>
       )}
+      <OpenRegisterDialog open={openRegisterModalOpen} onOpenChange={setOpenRegisterModalOpen} />
+      <CashInOutDialog open={cashInOutModalOpen} onOpenChange={setCashInOutModalOpen} />
     </div>
   );
 }

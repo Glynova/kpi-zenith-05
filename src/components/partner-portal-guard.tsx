@@ -96,9 +96,9 @@ export function PartnerPortalView({
             <h2 className="font-display text-lg font-bold text-foreground">
               Partner account {partner.status}
             </h2>
-            <p className="text-sm text-muted-foreground">
-              Your partner profile is currently {partner.status}. Contact support if you need help.
-            </p>
+            <span className="block text-sm text-muted-foreground">
+              Partner profile {partner.status}. Contact support if you need help.
+            </span>
           </GroupCard>
         </PageStage>
       );
@@ -117,10 +117,9 @@ export function PartnerPortalView({
               <h2 className="mt-3 font-display text-xl font-bold text-foreground">
                 We received your application
               </h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Once an administrator approves your partner application, your referral link, live
-                earnings ledger, and payouts will appear here.
-              </p>
+              <span className="mt-1 block text-sm text-muted-foreground">
+                Your referral link, earnings ledger, and payouts unlock once approved.
+              </span>
             </div>
           </GroupCard>
         </PageStage>

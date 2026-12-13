@@ -266,7 +266,7 @@ function SettingsPage() {
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-sm text-foreground">
             <div className="flex items-center gap-3">
               <AlertTriangle className="size-5 shrink-0 text-amber-600 dark:text-amber-400" />
-              <p>We moved your TIN and address to Tax settings. Please check them.</p>
+              <span>TIN and address moved to Tax settings. Please review.</span>
             </div>
             <button
               type="button"
@@ -285,7 +285,7 @@ function SettingsPage() {
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-foreground">
             <div className="flex items-center gap-3">
               <AlertTriangle className="size-5 shrink-0 text-amber-600 dark:text-amber-400" />
-              <p>{missingInfo.bannerMessage}</p>
+              <span>{missingInfo.bannerMessage}</span>
             </div>
             <button
               type="button"
@@ -309,12 +309,12 @@ function SettingsPage() {
                       size="lg"
                     />
                     <div className="min-w-0">
-                      <p className="text-sm font-bold text-foreground">Shop logo</p>
-                      <p className="text-xs text-muted-foreground">
+                      <h2 className="text-sm font-bold text-foreground">Shop logo</h2>
+                      <span className="block text-xs text-muted-foreground">
                         {canManageBrand
                           ? "Shown on sidebar, receipts, invoices & store"
-                          : "Only shop owners or admins can update the logo"}
-                      </p>
+                          : "Only owners or admins can update the logo"}
+                      </span>
                     </div>
                   </div>
                   <button
@@ -367,22 +367,22 @@ function SettingsPage() {
                   onChange={(e) => setShopNameDraft(e.target.value)}
                   className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground"
                 />
-                <p className="mt-1 text-xs text-muted-foreground">
-                  The name customers see. Your legal name comes from Tax settings.
-                </p>
+                <span className="mt-1 block text-xs text-muted-foreground">
+                  Customer display name · Legal name is set in Tax settings
+                </span>
               </div>
 
               <div className="space-y-3 rounded-2xl border border-border/80 bg-muted/25 p-4">
                 <label className="flex cursor-pointer items-center justify-between gap-3">
                   <div>
-                    <p className="text-sm font-bold text-foreground">
+                    <span className="block text-sm font-bold text-foreground">
                       Use registered business address from Tax settings
-                    </p>
-                    <p className="text-xs text-muted-foreground">
+                    </span>
+                    <span className="block text-xs text-muted-foreground">
                       {legalSummary?.requiresRegisteredAddress
-                        ? "When off, your store address prints at the top and your registered address prints underneath."
+                        ? "When off, store address prints first with registered address below."
                         : "Turn off to print a branch or store address instead."}
-                    </p>
+                    </span>
                   </div>
                   <input
                     type="checkbox"
@@ -439,9 +439,9 @@ function SettingsPage() {
                   className="mt-1 w-full rounded-2xl border border-border bg-input-bg p-3.5 text-sm text-foreground"
                 />
                 <div className="mt-1.5 flex items-center justify-between">
-                  <p className="text-xs text-muted-foreground">
+                  <span className="text-xs text-muted-foreground">
                     Max {RECEIPT_FOOTER_MAX_LENGTH} characters
-                  </p>
+                  </span>
                   {effectiveFooter !== DEFAULT_RECEIPT_FOOTER_SUGGESTION && (
                     <button
                       type="button"
@@ -457,13 +457,12 @@ function SettingsPage() {
               <div className="rounded-2xl border border-border/80 bg-muted/25 p-4">
                 <label className="flex cursor-pointer items-center justify-between gap-3">
                   <div>
-                    <p className="text-sm font-bold text-foreground">
+                    <span className="block text-sm font-bold text-foreground">
                       Show tax breakdown lines on receipt
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      When off, receipt breakdown summary lines stay hidden across print, preview,
-                      and email while keeping totals and legal business tax headers intact.
-                    </p>
+                    </span>
+                    <span className="block text-xs text-muted-foreground">
+                      Hides VAT breakdown lines while keeping totals and legal tax headers intact.
+                    </span>
                   </div>
                   <input
                     type="checkbox"
@@ -478,11 +477,13 @@ function SettingsPage() {
             <GroupCard className="space-y-3 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="text-sm font-bold text-foreground">Legal details on your receipt</p>
-                  <p className="text-xs text-muted-foreground">
-                    {legalSummary ? `${legalSummary.countryName} · ` : ""}Single source of truth in
-                    Tax &amp; compliance settings
-                  </p>
+                  <h2 className="text-sm font-bold text-foreground">
+                    Legal details on your receipt
+                  </h2>
+                  <span className="block text-xs text-muted-foreground">
+                    {legalSummary ? `${legalSummary.countryName} · ` : ""}Managed in Tax &amp;
+                    compliance settings
+                  </span>
                 </div>
                 <button
                   type="button"
@@ -544,9 +545,8 @@ function SettingsPage() {
                       </span>
                     </div>
                     {phPosAlert?.hasAlert && (
-                      <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-300">
-                        Some BIR POS permit/supplier fields are still empty or expired—blank fields
-                        are omitted cleanly on receipts.{" "}
+                      <span className="block text-[11px] leading-snug text-amber-700 dark:text-amber-300">
+                        Empty BIR POS permit/supplier fields are omitted on receipts.{" "}
                         <button
                           type="button"
                           onClick={() => setSub("tax")}
@@ -554,7 +554,7 @@ function SettingsPage() {
                         >
                           Review in Tax settings
                         </button>
-                      </p>
+                      </span>
                     )}
                   </>
                 )}
@@ -600,10 +600,12 @@ function SettingsPage() {
             <div className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xs">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <p className="font-display text-sm font-bold text-foreground">Receipt preview</p>
-                  <p className="text-xs text-muted-foreground">
+                  <h2 className="font-display text-sm font-bold text-foreground">
+                    Receipt preview
+                  </h2>
+                  <span className="block text-xs text-muted-foreground">
                     Live sample sale ({pack.countryName})
-                  </p>
+                  </span>
                 </div>
                 {profile && (
                   <span className="text-xs font-medium text-muted-foreground">
@@ -728,14 +730,13 @@ function SettingsPage() {
               <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-secondary text-primary">
                 <Printer className="size-6" />
               </div>
-              <div>
-                <p className="font-display text-base font-bold text-foreground">
+              <div className="space-y-1">
+                <h2 className="font-display text-base font-bold text-foreground">
                   No thermal printer paired yet
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Pair a Bluetooth or USB thermal printer below, or print directly through your
-                  browser&apos;s system print dialog.
-                </p>
+                </h2>
+                <span className="block text-xs text-muted-foreground">
+                  Pair Bluetooth or USB below, or use browser system print.
+                </span>
               </div>
             </div>
           )}

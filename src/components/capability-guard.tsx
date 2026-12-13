@@ -38,11 +38,11 @@ export function CapabilityBlocked({
     <div className="mx-auto max-w-md space-y-3 py-16 text-center">
       <SlidersHorizontal className="mx-auto size-10 text-muted-foreground" />
       <h1 className="font-display text-xl font-semibold">{capability} is switched off</h1>
-      <p className="text-sm text-muted-foreground">
+      <span className="block text-sm text-muted-foreground">
         {missing.length
-          ? `This area also needs ${missing.join(" and ")} switched on first.`
-          : "Turn this on in Settings to use this area."}
-      </p>
+          ? `Enable ${missing.join(" and ")} in Settings first.`
+          : "Enable this feature in Settings to continue."}
+      </span>
       <Button variant="outline" onClick={() => navigate({ to: "/settings" })}>
         {isAdmin ? "Open settings" : "Ask an admin to enable it"}
       </Button>

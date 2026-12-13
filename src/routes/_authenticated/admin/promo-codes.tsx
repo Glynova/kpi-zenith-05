@@ -347,18 +347,18 @@ function AdminPromoCodesPage() {
                   </IconTile>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-display text-sm font-extrabold tracking-tight text-foreground">
+                      <span className="font-display text-sm font-extrabold tracking-tight text-foreground">
                         {c.code}
-                      </p>
+                      </span>
                       {c.description && (
                         <span className="truncate text-xs text-muted-foreground">
                           · {c.description}
                         </span>
                       )}
                     </div>
-                    <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground tabular-nums">
+                    <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground tabular-nums">
                       {details}
-                    </p>
+                    </span>
                   </div>
                 </div>
 
@@ -399,9 +399,9 @@ function AdminPromoCodesPage() {
                 <h2 className="font-display text-xl font-bold text-foreground">
                   {editingId ? "Edit promo code" : "New promo code"}
                 </h2>
-                <p className="text-xs text-muted-foreground">
+                <span className="block text-xs text-muted-foreground">
                   Applied to PayMongo checkout &amp; QR Ph totals (₱1.00 minimum charge).
-                </p>
+                </span>
               </div>
               <button
                 type="button"
@@ -484,9 +484,9 @@ function AdminPromoCodesPage() {
               </GroupCard>
 
               <GroupCard className="space-y-3 p-4">
-                <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                <h3 className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
                   Limits &amp; Schedule
-                </p>
+                </h3>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-muted-foreground">Total cap</label>
@@ -558,9 +558,9 @@ function AdminPromoCodesPage() {
 
               <GroupCard className="space-y-3 p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                  <h3 className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
                     Eligible All-Access terms
-                  </p>
+                  </h3>
                   <button
                     type="button"
                     onClick={() =>

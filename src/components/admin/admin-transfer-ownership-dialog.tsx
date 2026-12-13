@@ -136,10 +136,9 @@ export function AdminTransferOwnershipDialog({
           </label>
 
           {availableCandidates.length === 0 && (
-            <p className="text-xs text-amber-600 dark:text-amber-400">
-              No other registered users are available to receive ownership. Deactivate the shop
-              instead if it is no longer needed.
-            </p>
+            <span className="block text-xs text-amber-600 dark:text-amber-400">
+              No eligible users available. Deactivate the shop instead if no longer needed.
+            </span>
           )}
 
           <DialogFooter>

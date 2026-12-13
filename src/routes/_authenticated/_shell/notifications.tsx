@@ -208,10 +208,10 @@ function NotificationsPage() {
 
       {filtered.length === 0 ? (
         <GroupCard className="p-8 text-center">
-          <p className="font-display text-lg font-bold text-foreground">You are all caught up</p>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <h2 className="font-display text-lg font-bold text-foreground">You are all caught up</h2>
+          <span className="mt-1 block text-sm text-muted-foreground">
             Stock alerts, customer payments, and bill reminders appear here.
-          </p>
+          </span>
         </GroupCard>
       ) : (
         <GroupCard>

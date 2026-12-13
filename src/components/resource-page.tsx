@@ -505,7 +505,7 @@ export function ResourcePage({
           </DialogHeader>
           {!!importReport?.created.length && (
             <div className="text-sm">
-              <p className="font-medium">Created automatically</p>
+              <span className="block font-medium">Created automatically</span>
               <ul className="list-disc pl-5 text-muted-foreground">
                 {importReport.created.map((c) => (
                   <li key={c}>{c}</li>
@@ -581,10 +581,10 @@ export function ResourcePage({
           />
         </div>
         {!isLoading && !isError && (
-          <p className="shrink-0 text-xs text-muted-foreground tabular-nums" aria-live="polite">
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums" aria-live="polite">
             {rows.length} {rows.length === 1 ? "record" : "records"}
             {search.trim() && data ? ` of ${data.length}` : ""}
-          </p>
+          </span>
         )}
         <Button variant="outline" onClick={exportCsv} className="sm:ml-auto">
           <Download /> Export
@@ -607,9 +607,9 @@ export function ResourcePage({
             <h3 className="font-display text-base font-semibold">
               We could not load {title.toLowerCase()}
             </h3>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <span className="mt-1 block text-sm text-muted-foreground">
               {(error as any)?.message ?? "Please check your connection and try again."}
-            </p>
+            </span>
           </div>
           <Button variant="outline" onClick={() => refetch()} disabled={isFetching}>
             {isFetching ? "Retrying..." : "Try again"}

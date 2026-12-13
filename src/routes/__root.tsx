@@ -26,7 +26,7 @@ function NotFoundComponent() {
         </div>
         <h1 className="font-display text-2xl font-bold text-foreground">Nothing found</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          This screen does not exist or may have moved. Head back to your shop home.
+          Page not found or moved. Return to your shop home.
         </p>
         <div className="mt-6">
           <Link
@@ -90,8 +90,8 @@ function ErrorComponent({ error, reset }: import("@tanstack/react-router").Error
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
           {isChunkFailure
-            ? "A new version of the app or route module failed to load. Reload to refresh the page."
-            : "We could not open this page right now. You can try again or go back home."}
+            ? "A new app version is available. Reload to continue."
+            : "Could not load this page. Try again or go home."}
         </p>
         <div className="mt-6 flex flex-col gap-2.5">
           <button

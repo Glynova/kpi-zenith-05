@@ -392,11 +392,13 @@ export function useProductVariants(businessId: string | null) {
           <span className="text-xs text-muted-foreground">Stock is tracked per row</span>
         </div>
         <div className="space-y-2 p-4">
-          {loading && <p className="text-xs text-muted-foreground">Loading variants…</p>}
+          {loading && (
+            <span className="block text-xs text-muted-foreground">Loading variants…</span>
+          )}
           {variants.length === 0 && !loading ? (
-            <p className="text-xs text-muted-foreground">
-              Fill in the options above and press Generate variants.
-            </p>
+            <span className="block text-xs text-muted-foreground">
+              Add options above and select Generate variants.
+            </span>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] text-left">
@@ -499,10 +501,9 @@ export function useProductVariants(businessId: string | null) {
               </table>
             </div>
           )}
-          <p className="rounded-lg bg-primary/10 px-3 py-2 text-xs text-primary">
-            Each row becomes its own item in the stock ledger, purchase orders, and POS. Remove a
-            row to skip that combination.
-          </p>
+          <span className="block rounded-lg bg-primary/10 px-3 py-2 text-xs text-primary">
+            Each row tracks its own stock, PO, and POS SKU. Remove unused rows.
+          </span>
         </div>
       </div>
     );

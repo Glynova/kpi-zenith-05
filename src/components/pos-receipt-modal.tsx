@@ -152,12 +152,12 @@ export function SendReceiptModal({
         <div className="mb-3 flex items-center justify-between">
           <div>
             <h2 className="font-display text-xl font-bold text-foreground">Send receipt</h2>
-            <p className="mt-0.5 text-xs font-medium text-muted-foreground">
+            <span className="mt-0.5 block text-xs font-medium text-muted-foreground">
               Receipt {sale.receiptNo} · {itemCount} {itemCount === 1 ? "item" : "items"} ·{" "}
               <span className="tabular-nums font-bold text-foreground">
                 {formatPhp(sale.total)}
               </span>
-            </p>
+            </span>
           </div>
           <button
             type="button"
@@ -222,10 +222,9 @@ export function SendReceiptModal({
 
           {fallbackMode ? (
             <div className="space-y-3 rounded-2xl bg-muted/80 p-4 text-left ring-1 ring-border">
-              <p className="text-xs font-semibold leading-relaxed text-foreground">
-                Direct email sending needs a server email key (RESEND_API_KEY). You can send this
-                receipt right away using your device&apos;s email app or copy it below.
-              </p>
+              <span className="block text-xs font-semibold leading-snug text-foreground">
+                Direct email needs RESEND_API_KEY. Send via your email app or copy below.
+              </span>
               <div className="flex flex-col gap-2 sm:flex-row">
                 {mailtoUrl && (
                   <a

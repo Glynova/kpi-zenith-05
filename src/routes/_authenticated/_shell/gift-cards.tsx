@@ -82,7 +82,9 @@ function GiftCardsPage() {
 
         <GroupCard className="space-y-4 p-5">
           <div>
-            <p className="mb-2 text-sm font-extrabold text-foreground">How much is on the card?</p>
+            <span className="mb-2 block text-sm font-extrabold text-foreground">
+              How much is on the card?
+            </span>
             <div className="flex flex-wrap gap-2">
               {AMOUNTS.map((amt) => (
                 <button
@@ -149,9 +151,9 @@ function GiftCardsPage() {
           </div>
 
           <div>
-            <p className="mb-2 text-xs font-extrabold text-muted-foreground">
+            <span className="mb-2 block text-xs font-extrabold text-muted-foreground">
               How is the customer paying?
-            </p>
+            </span>
             <div className="flex flex-wrap gap-2">
               {(["Cash", "GCash", "Card"] as const).map((m) => (
                 <button
@@ -171,9 +173,9 @@ function GiftCardsPage() {
             </div>
           </div>
 
-          <p className="rounded-[14px] bg-secondary px-4 py-3 text-sm font-semibold text-secondary-foreground">
-            We generate a unique card number. Customers can redeem it on any future sale in Sell.
-          </p>
+          <span className="block rounded-[14px] bg-secondary px-4 py-3 text-sm font-semibold text-secondary-foreground">
+            Generates a unique card number redeemable on any future Sell order.
+          </span>
         </GroupCard>
 
         <ActionBar>
@@ -222,10 +224,9 @@ function GiftCardsPage() {
       {needsMigration && (
         <GroupCard className="p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-muted-foreground">
-              Dedicated `gift_cards` table is pending database migration; issued cards are safely
-              synced via your shop settings storage.
-            </p>
+            <span className="text-xs font-semibold text-muted-foreground">
+              Issued cards are synced via shop settings storage.
+            </span>
             <StatusPill tone="amber">Settings sync</StatusPill>
           </div>
         </GroupCard>
@@ -244,12 +245,12 @@ function GiftCardsPage() {
       <GroupCard>
         {visible.length === 0 ? (
           <div className="p-7 text-center">
-            <p className="font-display text-base font-extrabold text-foreground">
+            <h3 className="font-display text-base font-extrabold text-foreground">
               No gift cards yet
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Sell prepaid gift cards and let customers redeem balances during checkout.
-            </p>
+            </h3>
+            <span className="mt-1 block text-sm text-muted-foreground">
+              Issue prepaid cards for customers to redeem at checkout.
+            </span>
           </div>
         ) : (
           visible.map((card) => (

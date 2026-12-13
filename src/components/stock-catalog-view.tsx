@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -77,6 +77,7 @@ type StockToolId =
 type StockToolDef = {
   id: StockToolId;
   to: string;
+  search?: { filter: "low" };
   label: string;
   description: string;
   icon: LucideIcon;
@@ -92,7 +93,8 @@ const STOCK_TOOL_CATALOG: StockToolDef[] = [
   },
   {
     id: "restock",
-    to: "/restock",
+    to: "/stock",
+    search: { filter: "low" },
     label: "Running low",
     description: "Items at or below your alert threshold",
     icon: AlertTriangle,
@@ -212,12 +214,40 @@ const STOCK_TOOL_GROUPS: {
 
 export function StockCatalogView() {
   const navigate = useNavigate();
+  const routeSearch = useSearch({ strict: false }) as { filter?: string; tab?: string };
+  const urlStockFilter: "all" | "low" =
+    (routeSearch?.filter ?? routeSearch?.tab) === "low" ? "low" : "all";
   const { state, loading, formatPhp } = useShopStore();
   const [search, setSearch] = useState("");
+  const [stockFilter, setStockFilter] = useState<"all" | "low">(urlStockFilter);
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
   const [mobileToolGroupId, setMobileToolGroupId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setStockFilter(urlStockFilter);
+  }, [urlStockFilter]);
+
+  function handleStockFilterChange(next: "all" | "low") {
+    setStockFilter(next);
+    pagination.resetPage();
+    navigate({
+      to: "/stock",
+      search: next === "low" ? { filter: "low" } : {},
+      replace: true,
+    });
+  }
+
+  function handleCategoryChange(next: string) {
+    setCategoryFilter(next);
+    pagination.resetPage();
+  }
+
+  function handleSearchChange(next: string) {
+    setSearch(next);
+    pagination.resetPage();
+  }
 
   const activeMobileGroup = useMemo(
     () => STOCK_TOOL_GROUPS.find((g) => g.id === mobileToolGroupId) ?? null,
@@ -225,16 +255,30 @@ export function StockCatalogView() {
   );
 
   const items = state.items;
+  const lowStockCount = useMemo(
+    () => items.filter((i) => i.stock <= i.lowStockAlert).length,
+    [items],
+  );
+
+  const statusScoped = useMemo(() => {
+    if (stockFilter === "low") {
+      return items.filter((i) => i.stock <= i.lowStockAlert);
+    }
+    return items;
+  }, [items, stockFilter]);
 
   const categoryScoped = useMemo(() => {
-    if (categoryFilter === "all") return items;
+    if (categoryFilter === "all") return statusScoped;
     if (categoryFilter === "uncategorized") {
-      return items.filter((i) => !i.categoryId);
+      return statusScoped.filter((i) => !i.categoryId);
     }
-    return items.filter((i) => i.categoryId === categoryFilter);
-  }, [items, categoryFilter]);
+    return statusScoped.filter((i) => i.categoryId === categoryFilter);
+  }, [statusScoped, categoryFilter]);
 
-  const uncategorizedCount = useMemo(() => items.filter((i) => !i.categoryId).length, [items]);
+  const uncategorizedCount = useMemo(
+    () => statusScoped.filter((i) => !i.categoryId).length,
+    [statusScoped],
+  );
   const activeCategoryName = useMemo(() => {
     if (categoryFilter === "all") return "All";
     if (categoryFilter === "uncategorized") return "Uncategorized";
@@ -353,7 +397,7 @@ export function StockCatalogView() {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" collisionPadding={12} className="w-56 rounded-2xl p-1.5">
             <DropdownMenuItem
-              onSelect={() => setCategoryFilter("all")}
+              onSelect={() => handleCategoryChange("all")}
               className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium"
             >
               <span>All categories ({items.length})</span>
@@ -362,7 +406,7 @@ export function StockCatalogView() {
             {state.categories.map((c) => (
               <DropdownMenuItem
                 key={c.id}
-                onSelect={() => setCategoryFilter(c.id)}
+                onSelect={() => handleCategoryChange(c.id)}
                 className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium"
               >
                 <span className="truncate">
@@ -373,7 +417,7 @@ export function StockCatalogView() {
             ))}
             {uncategorizedCount > 0 && (
               <DropdownMenuItem
-                onSelect={() => setCategoryFilter("uncategorized")}
+                onSelect={() => handleCategoryChange("uncategorized")}
                 className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium"
               >
                 <span>Uncategorized ({uncategorizedCount})</span>
@@ -390,7 +434,7 @@ export function StockCatalogView() {
           <div className="min-w-[140px] flex-1">
             <SearchField
               value={search}
-              onChange={setSearch}
+              onChange={handleSearchChange}
               placeholder="Search items, SKU, or barcode"
               className="h-10 gap-1.5 rounded-xl border-border/80 bg-card px-2.5 shadow-xs xl:gap-2 xl:px-3"
             />
@@ -434,7 +478,13 @@ export function StockCatalogView() {
                     return (
                       <DropdownMenuItem
                         key={tool.id}
-                        onSelect={() => navigate({ to: tool.to })}
+                        onSelect={() => {
+                          if (tool.search?.filter === "low") {
+                            handleStockFilterChange("low");
+                            return;
+                          }
+                          navigate({ to: tool.to });
+                        }}
                         className="cursor-pointer items-start gap-2.5 rounded-xl px-2.5 py-2 focus:bg-secondary/80"
                       >
                         <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-secondary/80 text-primary">
@@ -484,7 +534,7 @@ export function StockCatalogView() {
               className="w-56 rounded-2xl p-1.5 shadow-lg"
             >
               <DropdownMenuItem
-                onSelect={() => setCategoryFilter("all")}
+                onSelect={() => handleCategoryChange("all")}
                 className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium"
               >
                 <span>All categories ({items.length})</span>
@@ -493,7 +543,7 @@ export function StockCatalogView() {
               {state.categories.map((c) => (
                 <DropdownMenuItem
                   key={c.id}
-                  onSelect={() => setCategoryFilter(c.id)}
+                  onSelect={() => handleCategoryChange(c.id)}
                   className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium"
                 >
                   <span className="truncate">
@@ -504,7 +554,7 @@ export function StockCatalogView() {
               ))}
               {uncategorizedCount > 0 && (
                 <DropdownMenuItem
-                  onSelect={() => setCategoryFilter("uncategorized")}
+                  onSelect={() => handleCategoryChange("uncategorized")}
                   className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium"
                 >
                   <span>Uncategorized ({uncategorizedCount})</span>
@@ -522,9 +572,9 @@ export function StockCatalogView() {
             <Package className="size-8" />
           </div>
           <h2 className="mt-5 font-display text-2xl font-bold text-foreground">No items yet</h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Add what you sell or bring in a list from Excel or CSV.
-          </p>
+          <span className="mt-2 block text-sm text-muted-foreground">
+            Add products manually or import CSV/Excel.
+          </span>
           <div className="mt-6 space-y-2.5">
             <PrimaryButton onClick={() => navigate({ to: "/stock/add" })}>
               Add my first item
@@ -545,17 +595,101 @@ export function StockCatalogView() {
           <div className="md:hidden">
             <SearchField
               value={search}
-              onChange={setSearch}
+              onChange={handleSearchChange}
               placeholder="Search items, SKU, or barcode"
             />
           </div>
 
+          {/* All items vs Running low segmented bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div
+              role="tablist"
+              aria-label="Stock status filter"
+              className="inline-flex items-center gap-1 rounded-xl border border-border/80 bg-muted/50 p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={stockFilter === "all"}
+                onClick={() => handleStockFilterChange("all")}
+                className={cn(
+                  "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-semibold tabular-nums transition",
+                  stockFilter === "all"
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <span>All items</span>
+                <span className="text-[11px] opacity-75">{items.length}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={stockFilter === "low"}
+                onClick={() => handleStockFilterChange("low")}
+                className={cn(
+                  "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-semibold tabular-nums transition",
+                  stockFilter === "low"
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <AlertTriangle
+                  className={cn(
+                    "size-3.5",
+                    lowStockCount > 0
+                      ? "text-amber-600 dark:text-amber-400"
+                      : "text-muted-foreground",
+                  )}
+                />
+                <span>Running low</span>
+                <span
+                  className={cn(
+                    "text-[11px]",
+                    lowStockCount > 0 && stockFilter !== "low"
+                      ? "font-bold text-amber-700 dark:text-amber-400"
+                      : "opacity-75",
+                  )}
+                >
+                  {lowStockCount}
+                </span>
+              </button>
+            </div>
+
+            {stockFilter === "low" && lowStockCount > 0 && (
+              <Link
+                to="/purchase-orders"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-secondary px-3 text-xs font-semibold text-primary transition hover:bg-accent dark:text-blue-300"
+              >
+                <ClipboardList className="size-3.5" />
+                <span>Order from suppliers</span>
+              </Link>
+            )}
+          </div>
+
           {filtered.length === 0 ? (
-            <ShopEmptySearchState
-              query={search}
-              actionLabel="Add it as a new item"
-              onAction={() => navigate({ to: "/stock/add" })}
-            />
+            stockFilter === "low" && !search.trim() && categoryFilter === "all" ? (
+              <div className="shop-card mx-auto max-w-md space-y-3 p-8 text-center">
+                <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-success/12 text-success">
+                  <Check className="size-6" />
+                </div>
+                <h2 className="font-display text-lg font-bold text-foreground">All stocked up</h2>
+                <span className="block text-sm text-muted-foreground">
+                  No items below low-stock threshold.
+                </span>
+                <div className="pt-1">
+                  <PrimaryButton inline onClick={() => handleStockFilterChange("all")}>
+                    Show all items
+                  </PrimaryButton>
+                </div>
+              </div>
+            ) : (
+              <ShopEmptySearchState
+                query={search}
+                actionLabel="Add it as a new item"
+                onAction={() => navigate({ to: "/stock/add" })}
+              />
+            )
           ) : (
             <>
               {/* Mobile (< md): Clean grouped card list */}
@@ -628,41 +762,43 @@ export function StockCatalogView() {
                           <h2 className="truncate font-display text-lg font-bold text-foreground">
                             {selectedItem.name}
                           </h2>
-                          <p className="truncate text-xs font-medium text-muted-foreground">
+                          <span className="block truncate text-xs font-medium text-muted-foreground">
                             {selectedItem.category} · {selectedItem.sellBy}
-                          </p>
+                          </span>
                         </div>
                       </div>
                       {renderStatusPill(selectedItem)}
                     </div>
 
-                    <div>
-                      <p className="text-xs font-semibold text-muted-foreground">In stock</p>
-                      <p className="mt-1 font-display text-3xl font-extrabold tracking-tight tabular-nums text-foreground">
+                    <dl>
+                      <dt className="text-xs font-semibold text-muted-foreground">In stock</dt>
+                      <dd className="mt-1 font-display text-3xl font-extrabold tracking-tight tabular-nums text-foreground">
                         {selectedItem.stock === 0
                           ? "Out of stock"
                           : `${selectedItem.stock} ${selectedItem.sellBy}`}
-                      </p>
+                      </dd>
                       {selectedItem.lowStockAlert > 0 && (
-                        <p className="mt-1 text-xs text-muted-foreground">
+                        <dd className="mt-1 text-xs text-muted-foreground">
                           Low alert at {selectedItem.lowStockAlert} {selectedItem.sellBy}
-                        </p>
+                        </dd>
                       )}
-                    </div>
+                    </dl>
 
                     <div className="grid grid-cols-2 gap-3 border-t border-divider pt-4">
-                      <div className="rounded-2xl bg-muted/50 p-3 ring-1 ring-border/70">
-                        <p className="text-xs font-semibold text-muted-foreground">Selling price</p>
-                        <p className="mt-1 font-display text-base font-bold tabular-nums text-foreground">
+                      <dl className="rounded-2xl bg-muted/50 p-3 ring-1 ring-border/70">
+                        <dt className="text-xs font-semibold text-muted-foreground">
+                          Selling price
+                        </dt>
+                        <dd className="mt-1 font-display text-base font-bold tabular-nums text-foreground">
                           {formatPhp(selectedItem.price)}
-                        </p>
-                      </div>
-                      <div className="rounded-2xl bg-muted/50 p-3 ring-1 ring-border/70">
-                        <p className="text-xs font-semibold text-muted-foreground">Cost price</p>
-                        <p className="mt-1 font-display text-base font-bold tabular-nums text-foreground">
+                        </dd>
+                      </dl>
+                      <dl className="rounded-2xl bg-muted/50 p-3 ring-1 ring-border/70">
+                        <dt className="text-xs font-semibold text-muted-foreground">Cost price</dt>
+                        <dd className="mt-1 font-display text-base font-bold tabular-nums text-foreground">
                           {formatPhp(selectedItem.cost)}
-                        </p>
-                      </div>
+                        </dd>
+                      </dl>
                     </div>
 
                     <div className="rounded-2xl bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
@@ -685,10 +821,10 @@ export function StockCatalogView() {
                       </PrimaryButton>
                       <div className="grid grid-cols-2 gap-2">
                         <Link
-                          to="/restock"
+                          to="/purchase-orders"
                           className="inline-flex h-10 items-center justify-center rounded-full bg-secondary px-3 text-xs font-semibold text-primary hover:bg-accent dark:text-blue-300"
                         >
-                          Add stock
+                          Order stock
                         </Link>
                         <Link
                           to="/wastage"
@@ -758,6 +894,10 @@ export function StockCatalogView() {
                       type="button"
                       onClick={() => {
                         setMobileToolGroupId(null);
+                        if (tool.search?.filter === "low") {
+                          handleStockFilterChange("low");
+                          return;
+                        }
                         navigate({ to: tool.to });
                       }}
                       className="flex min-h-[56px] w-full cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition hover:bg-muted/50 active:bg-muted/70"

@@ -85,7 +85,9 @@ function PromosPage() {
           </div>
 
           <div>
-            <p className="mb-2 text-xs font-extrabold text-muted-foreground">What is the deal?</p>
+            <span className="mb-2 block text-xs font-extrabold text-muted-foreground">
+              What is the deal?
+            </span>
             <div className="flex flex-wrap gap-2">
               {(
                 [
@@ -129,7 +131,9 @@ function PromosPage() {
           )}
 
           <div>
-            <p className="mb-2 text-xs font-extrabold text-muted-foreground">Which items?</p>
+            <span className="mb-2 block text-xs font-extrabold text-muted-foreground">
+              Which items?
+            </span>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -168,7 +172,7 @@ function PromosPage() {
           </div>
 
           <div>
-            <p className="mb-2 text-xs font-extrabold text-muted-foreground">When?</p>
+            <span className="mb-2 block text-xs font-extrabold text-muted-foreground">When?</span>
             <div className="flex flex-wrap gap-2">
               {(
                 [
@@ -260,10 +264,9 @@ function PromosPage() {
       {needsMigration && (
         <GroupCard className="p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-muted-foreground">
-              Dedicated `shop_promotions` table is pending database migration; active promos are
-              safely synced via your shop settings storage.
-            </p>
+            <span className="text-xs font-semibold text-muted-foreground">
+              Active promos are synced via shop settings storage.
+            </span>
             <StatusPill tone="amber">Settings sync</StatusPill>
           </div>
         </GroupCard>
@@ -272,10 +275,10 @@ function PromosPage() {
       <GroupCard>
         {promos.length === 0 ? (
           <div className="p-7 text-center">
-            <p className="font-display text-base font-extrabold text-foreground">No promos yet</p>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <h3 className="font-display text-base font-extrabold text-foreground">No promos yet</h3>
+            <span className="mt-1 block text-sm text-muted-foreground">
               Create happy hours, percentage deals, or buy-2-get-1 offers.
-            </p>
+            </span>
           </div>
         ) : (
           promos.map((p) => (

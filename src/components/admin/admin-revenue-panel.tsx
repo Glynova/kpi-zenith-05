@@ -101,54 +101,54 @@ export function AdminRevenueSummaryGrid({
   paidSubscribersCount: number;
 }) {
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <div className="rounded-xl border border-border bg-card p-4">
-        <p className="text-xs font-medium text-muted-foreground">USD Revenue · {summary.label}</p>
-        <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-foreground">
+        <dt className="text-xs font-medium text-muted-foreground">USD Revenue · {summary.label}</dt>
+        <dd className="mt-1 font-display text-2xl font-extrabold tabular-nums text-foreground">
           {formatUSD(summary.usdTotal, { decimals: true })}
-        </p>
-        <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+        </dd>
+        <dd className="mt-1 text-xs tabular-nums text-muted-foreground">
           PayPal collections
           {summary.totalDiscountUsd > 0
             ? ` · ${formatUSD(summary.totalDiscountUsd, { decimals: true })} promo off`
             : ""}
-        </p>
+        </dd>
       </div>
 
       <div className="rounded-xl border border-border bg-card p-4">
-        <p className="text-xs font-medium text-muted-foreground">PHP Revenue · {summary.label}</p>
-        <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-foreground">
+        <dt className="text-xs font-medium text-muted-foreground">PHP Revenue · {summary.label}</dt>
+        <dd className="mt-1 font-display text-2xl font-extrabold tabular-nums text-foreground">
           {formatPHP(summary.phpTotal)}
-        </p>
-        <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+        </dd>
+        <dd className="mt-1 text-xs tabular-nums text-muted-foreground">
           QR Ph & PayMongo
           {summary.totalDiscountPhp > 0
             ? ` · ${formatPHP(summary.totalDiscountPhp)} promo off`
             : ""}
-        </p>
+        </dd>
       </div>
 
       <div className="rounded-xl border border-border bg-card p-4">
-        <p className="text-xs font-medium text-muted-foreground">Combined PHP Equivalent</p>
-        <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-foreground">
+        <dt className="text-xs font-medium text-muted-foreground">Combined PHP Equivalent</dt>
+        <dd className="mt-1 font-display text-2xl font-extrabold tabular-nums text-foreground">
           {formatPHP(summary.combinedPhpEquivalent)}
-        </p>
-        <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+        </dd>
+        <dd className="mt-1 text-xs tabular-nums text-muted-foreground">
           @ ₱{summary.fxRate.toFixed(2)}/USD · {summary.paidPaymentsCount} payment
           {summary.paidPaymentsCount === 1 ? "" : "s"}
-        </p>
+        </dd>
       </div>
 
       <div className="rounded-xl border border-border bg-card p-4">
-        <p className="text-xs font-medium text-muted-foreground">Paid Shops & Promos</p>
-        <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-foreground">
+        <dt className="text-xs font-medium text-muted-foreground">Paid Shops & Promos</dt>
+        <dd className="mt-1 font-display text-2xl font-extrabold tabular-nums text-foreground">
           {paidSubscribersCount} active paid
-        </p>
-        <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+        </dd>
+        <dd className="mt-1 text-xs tabular-nums text-muted-foreground">
           {summary.payingShopsCount} paying in range · {summary.promoRedemptionCount} promo used
-        </p>
+        </dd>
       </div>
-    </div>
+    </dl>
   );
 }
 
@@ -217,14 +217,14 @@ export function AdminPaidPaymentsList({
         <div className="mx-auto grid size-10 place-items-center rounded-full bg-muted text-muted-foreground">
           <CreditCard className="size-5" />
         </div>
-        <p className="mt-3 text-sm font-bold text-foreground">
+        <h3 className="mt-3 text-sm font-bold text-foreground">
           No completed live subscription payments for {rangeLabel}
-        </p>
-        <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+        </h3>
+        <span className="mx-auto mt-1 block max-w-md text-xs text-muted-foreground">
           {allTimePaidCount > 0
-            ? `${allTimePaidCount} live paid transaction${allTimePaidCount === 1 ? " is" : "s are"} recorded in earlier dates.`
-            : "Completed live PayPal and QR Ph subscription payments appear here with exact paid amounts and promo values."}
-        </p>
+            ? `${allTimePaidCount} live paid transaction${allTimePaidCount === 1 ? " is" : "s are"} recorded earlier.`
+            : "Completed PayPal and QR Ph subscription payments appear here."}
+        </span>
         {onExpandRange && allTimePaidCount > 0 && (
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <button
@@ -267,7 +267,7 @@ export function AdminPaidPaymentsList({
           >
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <p className="truncate text-sm font-bold text-foreground">{p.businessName}</p>
+                <span className="truncate text-sm font-bold text-foreground">{p.businessName}</span>
                 {p.ownerEmail && (
                   <span className="truncate text-xs text-muted-foreground">· {p.ownerEmail}</span>
                 )}

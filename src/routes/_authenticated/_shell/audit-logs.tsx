@@ -37,10 +37,10 @@ function ActivityLogPage() {
 
       {state.activities.length === 0 ? (
         <GroupCard className="p-8 text-center">
-          <p className="font-display text-lg font-bold text-foreground">No activity logged yet</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Price edits, stock counts, and refunds appear here automatically.
-          </p>
+          <h2 className="font-display text-lg font-bold text-foreground">No activity logged yet</h2>
+          <span className="mt-1 block text-sm text-muted-foreground">
+            Price edits, stock counts, and refunds appear here.
+          </span>
         </GroupCard>
       ) : (
         <GroupCard>

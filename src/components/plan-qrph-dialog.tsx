@@ -157,7 +157,7 @@ export function PlanQrPhDialog({
         <div className="flex flex-col items-center gap-4 py-2">
           {loading && <Loader2 className="size-8 animate-spin text-muted-foreground" />}
           {error && state !== "pending" && (
-            <p className="text-center text-sm text-destructive">{error}</p>
+            <span className="text-center text-sm text-destructive">{error}</span>
           )}
           {!loading && (error || state === "failed") && (
             <Button onClick={generate}>Try again</Button>
@@ -170,34 +170,34 @@ export function PlanQrPhDialog({
                 className="size-64 rounded-md border bg-background p-2"
               />
               <div className="space-y-0.5 text-center">
-                <p className="text-2xl font-semibold tabular-nums">{amount}</p>
+                <span className="block text-2xl font-semibold tabular-nums">{amount}</span>
                 {typeof resolvedUsd === "number" && resolvedUsd > 0 && (
-                  <p className="text-xs text-muted-foreground tabular-nums">
+                  <span className="block text-xs text-muted-foreground tabular-nums">
                     {formatUSD(resolvedUsd)} USD
                     {qr.fxRate ? ` · 1 USD = ₱${qr.fxRate.toFixed(2)}` : ""}
                     {promoCode ? ` · Promo ${promoCode}` : ""}
-                  </p>
+                  </span>
                 )}
                 {qr.minimumApplied && (
-                  <p className="text-xs text-muted-foreground">
+                  <span className="block text-xs text-muted-foreground">
                     Minimum QR Ph charge of ₱1.00 applies.
-                  </p>
+                  </span>
                 )}
               </div>
               {qr.mode !== "live" && (
-                <p className="text-xs text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   Test mode — no real money is charged.
-                </p>
+                </span>
               )}
-              <p className="text-sm text-muted-foreground tabular-nums">
+              <span className="text-sm text-muted-foreground tabular-nums">
                 Expires in {mm}:{ss} · Waiting for payment…
-              </p>
+              </span>
             </>
           )}
           {state === "paid" && (
             <div className="flex flex-col items-center gap-3 py-6 text-center">
               <CheckCircle2 className="size-14 text-primary" />
-              <p className="text-lg font-semibold">Payment received — {planName} is active</p>
+              <h3 className="text-lg font-semibold">Payment received — {planName} is active</h3>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                 <Button
                   onClick={() => {
@@ -215,7 +215,7 @@ export function PlanQrPhDialog({
           )}
           {state === "expired" && (
             <div className="flex flex-col items-center gap-3 py-6">
-              <p className="text-sm text-muted-foreground">This QR code has expired.</p>
+              <span className="text-sm text-muted-foreground">This QR code has expired.</span>
               <Button onClick={generate}>Make a new QR code</Button>
             </div>
           )}

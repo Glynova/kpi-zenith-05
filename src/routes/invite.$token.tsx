@@ -112,7 +112,7 @@ function StaffInvitePage() {
                   : "Invitation not found"}
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              Ask your shop owner for a new invite link, or sign in with your existing account.
+              Ask your shop owner for a new invite link, or sign in below.
             </p>
             <div className="mt-5">
               <Link
@@ -132,7 +132,9 @@ function StaffInvitePage() {
               <h2 className="mt-4 break-words font-display text-xl font-bold text-foreground">
                 You were invited to {invite.business_name}
               </h2>
-              <p className="mt-1 break-all text-sm text-muted-foreground">{invite.email}</p>
+              <span className="mt-1 block break-all text-sm text-muted-foreground">
+                {invite.email}
+              </span>
               <div className="mt-3">
                 <StatusPill tone="blue">Role: {invite.role}</StatusPill>
               </div>

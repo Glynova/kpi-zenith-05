@@ -203,7 +203,9 @@ export function BackHeader({
           </div>
         )}
       </div>
-      {subtitle && <p className="shop-body-fluid max-w-2xl text-muted-foreground">{subtitle}</p>}
+      {subtitle && (
+        <span className="shop-body-fluid block max-w-2xl text-muted-foreground">{subtitle}</span>
+      )}
     </header>
   );
 }
@@ -412,11 +414,13 @@ export function ListRow({
       <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-3.5">
         {leading}
         <div className="min-w-0 flex-1">
-          <p className="break-words text-[15px] font-bold leading-snug text-foreground">{title}</p>
+          <span className="block break-words text-[15px] font-bold leading-snug text-foreground">
+            {title}
+          </span>
           {subtitle && (
-            <p className="mt-0.5 break-words text-[13px] font-medium leading-snug text-muted-foreground">
+            <span className="mt-0.5 block break-words text-[13px] font-medium leading-snug text-muted-foreground">
               {subtitle}
-            </p>
+            </span>
           )}
         </div>
       </div>
@@ -595,8 +599,8 @@ export function ManagerPinModal({
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-5 backdrop-blur-xs sm:items-center sm:p-6">
       <div className="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-[14px] border border-border bg-card p-6 text-card-foreground shadow-2xl">
         <div className="text-center">
-          <p className="font-display text-xl font-extrabold text-foreground">Manager approval</p>
-          <p className="mt-1 text-sm text-muted-foreground">{reason}</p>
+          <h2 className="font-display text-xl font-extrabold text-foreground">Manager approval</h2>
+          <span className="mt-1 block text-sm text-muted-foreground">{reason}</span>
           <div className="mt-5 flex justify-center gap-3">
             {[0, 1, 2, 3].map((idx) => (
               <span
@@ -609,11 +613,11 @@ export function ManagerPinModal({
             ))}
           </div>
           {error ? (
-            <p className="mt-2 text-xs font-semibold text-destructive">{error}</p>
+            <span className="mt-2 block text-xs font-semibold text-destructive">{error}</span>
           ) : (
-            <p className="mt-2 text-xs text-muted-foreground">
+            <span className="mt-2 block text-xs text-muted-foreground">
               {checking ? "Verifying PIN..." : "Enter 4-digit manager PIN"}
-            </p>
+            </span>
           )}
         </div>
 
@@ -703,7 +707,9 @@ export function PermissionPromptModal({
           <Icon className="size-8" />
         </div>
         <h2 className="mt-5 font-display text-2xl font-extrabold text-foreground">{copy.title}</h2>
-        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{copy.body}</p>
+        <span className="mt-2 block text-sm leading-relaxed text-muted-foreground">
+          {copy.body}
+        </span>
         <div className="mt-6 space-y-2.5">
           <PrimaryButton onClick={onAllow}>{copy.cta}</PrimaryButton>
           <PrimaryButton variant="white" onClick={onClose}>
@@ -719,14 +725,14 @@ export function ShopLoadingState({ label = "Getting your numbers..." }: { label?
   return (
     <div className="flex min-h-[55vh] flex-col items-center justify-center gap-4 text-center">
       <div className="grid size-14 animate-spin place-items-center rounded-full border-4 border-secondary border-t-primary" />
-      <p className="font-display text-base font-bold text-foreground">{label}</p>
+      <span className="font-display text-base font-bold text-foreground">{label}</span>
     </div>
   );
 }
 
 export function ShopErrorState({
   title = "Something went wrong",
-  body = "We could not load this right now. Check your connection and try again.",
+  body = "Could not load right now. Check connection and retry.",
   onRetry,
 }: {
   title?: string;
@@ -739,7 +745,7 @@ export function ShopErrorState({
         <AlertCircle className="size-6" />
       </div>
       <h2 className="mt-4 font-display text-xl font-extrabold text-foreground">{title}</h2>
-      <p className="mt-1.5 text-sm text-muted-foreground">{body}</p>
+      <span className="mt-1.5 block text-sm text-muted-foreground">{body}</span>
       {onRetry && (
         <div className="mt-5">
           <PrimaryButton onClick={onRetry}>Try again</PrimaryButton>
@@ -764,9 +770,9 @@ export function ShopEmptySearchState({
         <Search className="size-6" />
       </div>
       <h2 className="mt-4 font-display text-lg font-extrabold text-foreground">Nothing found</h2>
-      <p className="mt-1 text-sm text-muted-foreground">
+      <span className="mt-1 block text-sm text-muted-foreground">
         {query ? `No match for "${query}".` : "Try a different search word."}
-      </p>
+      </span>
       {onAction && (
         <div className="mt-5">
           <PrimaryButton variant="soft" onClick={onAction}>
@@ -879,10 +885,10 @@ export function BusinessSwitcherControl({
             >
               <ShopLogoBadge logoUrl={biz.logoUrl} name={biz.name} size="xs" />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold text-foreground">{biz.name}</p>
-                <p className="truncate text-[11px] font-medium capitalize text-muted-foreground">
+                <span className="block truncate text-sm font-bold text-foreground">{biz.name}</span>
+                <span className="block truncate text-[11px] font-medium capitalize text-muted-foreground">
                   {biz.role} · {biz.currencyCode}
-                </p>
+                </span>
               </div>
               {isCurrent && <Check className="size-4 shrink-0 text-primary" />}
             </DropdownMenuItem>
@@ -995,11 +1001,16 @@ export function AppNavShell({ children }: { children: ReactNode }) {
             to={workspaceLocked ? "/billing" : item.to}
             aria-disabled={workspaceLocked || undefined}
             className={cn(
-              "flex flex-col items-center justify-end gap-1 pb-1",
+              "flex flex-col items-center justify-end gap-0.5 pb-1",
               workspaceLocked && "opacity-55",
             )}
           >
-            <span className="relative -mt-6 grid size-14 place-items-center rounded-full border-4 border-card bg-primary text-primary-foreground shadow-[var(--shadow-fab)]">
+            <span
+              className={cn(
+                "relative -mt-7 grid size-[58px] place-items-center rounded-full border-[5px] border-card bg-primary text-primary-foreground shadow-[var(--shadow-fab)] transition-transform duration-150 active:scale-95",
+                item.active && "ring-2 ring-primary/25",
+              )}
+            >
               {workspaceLocked ? <Lock className="size-5" /> : <Icon className="size-6" />}
               {!workspaceLocked && cartCount > 0 && (
                 <span className="absolute -right-0.5 -top-0.5 grid min-w-5 place-items-center rounded-full bg-gold px-1 text-[11px] font-extrabold text-gold-foreground tabular-nums">
@@ -1009,7 +1020,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
             </span>
             <span
               className={cn(
-                "text-xs font-bold",
+                "text-[11px] font-bold tracking-tight",
                 item.active ? "text-primary" : "text-muted-foreground",
               )}
             >
@@ -1024,15 +1035,15 @@ export function AppNavShell({ children }: { children: ReactNode }) {
           to={workspaceLocked ? "/billing" : item.to}
           aria-disabled={workspaceLocked || undefined}
           className={cn(
-            "flex min-h-12 flex-col items-center justify-center gap-1 py-1",
+            "flex min-h-12 flex-col items-center justify-center gap-1 py-1 transition-colors duration-150",
             workspaceLocked && "opacity-45",
           )}
         >
           <span
             className={cn(
-              "grid h-8 w-12 place-items-center rounded-full transition",
+              "grid h-8 w-14 place-items-center rounded-full transition-colors duration-150",
               item.active
-                ? "bg-secondary text-primary dark:text-secondary-foreground"
+                ? "bg-secondary text-primary dark:bg-primary/20 dark:text-blue-300"
                 : "text-muted-foreground",
             )}
           >
@@ -1040,8 +1051,8 @@ export function AppNavShell({ children }: { children: ReactNode }) {
           </span>
           <span
             className={cn(
-              "text-xs font-bold",
-              item.active ? "text-primary" : "text-muted-foreground",
+              "text-[11px] font-bold tracking-tight",
+              item.active ? "text-primary dark:text-blue-300" : "text-muted-foreground",
             )}
           >
             {item.label}
@@ -1164,7 +1175,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
               showExpandedBlock,
             )}
           >
-            <p className="text-[13px] font-extrabold text-gold">
+            <span className="block text-[13px] font-extrabold text-gold">
               {workspaceLocked
                 ? "Payment required"
                 : state.planSlug === "all_access_trial"
@@ -1172,8 +1183,8 @@ export function AppNavShell({ children }: { children: ReactNode }) {
                   : state.planSlug === "inactive"
                     ? "All-Access"
                     : "All-Access active"}
-            </p>
-            <p className="mt-0.5 text-xs text-white/80">
+            </span>
+            <span className="mt-0.5 block text-xs text-white/80">
               {workspaceLocked
                 ? "Unlock workspace via Billing"
                 : state.planSlug === "all_access_trial"
@@ -1181,7 +1192,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
                   : state.planSlug === "inactive"
                     ? "Activate for $20/mo"
                     : `Today · ${formatPhp(todaySalesTotal)}`}
-            </p>
+            </span>
             <div className="mt-2.5 flex items-center justify-between text-xs font-extrabold">
               <Link to="/billing" className="text-white hover:underline">
                 {workspaceLocked || state.planSlug === "inactive" ? "Activate" : "Manage plan"}
@@ -1267,7 +1278,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
       {isPrimaryTab && (
         <nav
           aria-label="Mobile and tablet tabs"
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-md lg:hidden"
+          className="fixed inset-x-0 bottom-0 z-40 rounded-t-[24px] border-t border-border/70 bg-card/95 px-2 pb-[max(0.45rem,env(safe-area-inset-bottom))] pt-1.5 shadow-[0_-4px_24px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:shadow-[0_-4px_24px_rgba(2,6,23,0.45)] lg:hidden"
         >
           <div className="mx-auto grid max-w-md grid-cols-5 items-end md:max-w-lg">
             {renderBottomTabItems()}

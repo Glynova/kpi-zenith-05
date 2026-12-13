@@ -360,14 +360,14 @@ export function MoreNavSheet({
                 <Store className="size-6" />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[17px] font-extrabold">{business.name}</p>
-                <p className="text-[13px] font-medium text-muted-foreground">
+                <span className="block truncate text-[17px] font-extrabold">{business.name}</span>
+                <span className="block text-[13px] font-medium text-muted-foreground">
                   {role ? titleCase(role) : "Member"}
-                </p>
+                </span>
               </div>
-              {canAccessRoute(role, "/upgrade") && (
+              {canAccessRoute(role, "/billing") && (
                 <Link
-                  to="/upgrade"
+                  to="/billing"
                   onClick={() => onOpenChange(false)}
                   className="shrink-0 rounded-[8px] bg-warning/15 px-2.5 py-1 text-xs font-bold text-warning"
                 >
@@ -402,10 +402,10 @@ export function MoreNavSheet({
                     <tile.icon className="size-[22px]" />
                   </span>
                   <div className="min-w-0">
-                    <p className="truncate text-[15px] font-extrabold">{tile.title}</p>
-                    <p className="truncate text-[13px] font-medium text-muted-foreground">
+                    <span className="block truncate text-[15px] font-extrabold">{tile.title}</span>
+                    <span className="block truncate text-[13px] font-medium text-muted-foreground">
                       {tile.subtitle}
-                    </p>
+                    </span>
                   </div>
                 </Link>
               );
@@ -420,10 +420,10 @@ export function MoreNavSheet({
                 <Globe className="size-[22px]" />
               </span>
               <div className="min-w-0">
-                <p className="truncate text-[15px] font-extrabold">Website preview</p>
-                <p className="truncate text-[13px] font-medium text-muted-foreground">
+                <span className="block truncate text-[15px] font-extrabold">Website preview</span>
+                <span className="block truncate text-[13px] font-medium text-muted-foreground">
                   What visitors see
-                </p>
+                </span>
               </div>
             </Link>
 
@@ -436,10 +436,10 @@ export function MoreNavSheet({
                 <Sparkles className="size-[22px]" />
               </span>
               <div className="min-w-0">
-                <p className="truncate text-[15px] font-extrabold">Partner program</p>
-                <p className="truncate text-[13px] font-medium text-muted-foreground">
+                <span className="block truncate text-[15px] font-extrabold">Partner program</span>
+                <span className="block truncate text-[13px] font-medium text-muted-foreground">
                   Earn by sharing
-                </p>
+                </span>
               </div>
             </Link>
 
@@ -453,10 +453,10 @@ export function MoreNavSheet({
                   <ShieldCheck className="size-[22px]" />
                 </span>
                 <div className="min-w-0">
-                  <p className="truncate text-[15px] font-extrabold">Admin console</p>
-                  <p className="truncate text-[13px] font-medium text-muted-foreground">
+                  <span className="block truncate text-[15px] font-extrabold">Admin console</span>
+                  <span className="block truncate text-[13px] font-medium text-muted-foreground">
                     Platform oversight
-                  </p>
+                  </span>
                 </div>
               </Link>
             ) : null}

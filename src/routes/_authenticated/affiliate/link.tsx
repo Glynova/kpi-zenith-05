@@ -24,13 +24,13 @@ function PartnerLinkPage() {
             <div className="flex justify-center">
               <QrCodeSvg value={refUrl} size={180} />
             </div>
-            <p className="mt-4 break-all font-mono text-xs font-semibold text-primary dark:text-blue-400">
+            <span className="mt-4 block break-all font-mono text-xs font-semibold text-primary dark:text-blue-400">
               {refUrl}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
+            </span>
+            <span className="mt-1 block text-xs text-muted-foreground">
               Code <span className="font-mono font-semibold">{data.partner.referral_code}</span> ·
-              Let shop owners scan this QR code or tap your link.
-            </p>
+              Scan QR or copy link to refer shops.
+            </span>
           </GroupCard>
           <ActionBar>
             <PrimaryButton

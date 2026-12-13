@@ -130,7 +130,7 @@ function StorefrontPage() {
               )}
               <h2 className="font-medium">{check.label}</h2>
             </div>
-            <p className="mt-2 text-sm text-muted-foreground">{check.detail}</p>
+            <span className="mt-2 block text-sm text-muted-foreground">{check.detail}</span>
           </div>
         ))}
       </section>
@@ -155,14 +155,13 @@ function StorefrontPage() {
               </h2>
               <Badge variant="outline">Preview only</Badge>
             </div>
-            <p className="mt-1 text-sm text-muted-foreground">
-              This view is not public and does not publish products, reserve stock, or accept
-              payments.
-            </p>
+            <span className="mt-1 block text-sm text-muted-foreground">
+              Preview only — does not publish products, reserve stock, or accept payments.
+            </span>
           </div>
         </div>
         <Button variant="outline" asChild className="shrink-0">
-          <Link to="/products">
+          <Link to="/stock">
             <ShoppingBag />
             Manage products
           </Link>
@@ -175,10 +174,9 @@ function StorefrontPage() {
             <h2 id="storefront-catalog-heading" className="font-display text-xl font-semibold">
               Catalog preview
             </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Active sellable products only. Items with variants are shown by active variant SKU and
-              price.
-            </p>
+            <span className="mt-1 block text-sm text-muted-foreground">
+              Active sellable products; variant items show active variant SKU and price.
+            </span>
           </div>
           <div className="relative w-full sm:max-w-xs">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -193,9 +191,9 @@ function StorefrontPage() {
         </div>
 
         {catalogQuery.isError && (
-          <p role="alert" className="text-sm text-destructive">
+          <span role="alert" className="block text-sm text-destructive">
             Catalog preview could not be loaded. No products or stock were changed.
-          </p>
+          </span>
         )}
         {catalogQuery.isPending ? (
           <div className="surface-card p-6 text-sm text-muted-foreground">
@@ -221,16 +219,16 @@ function StorefrontPage() {
                   <div className="flex min-w-0 items-start justify-between gap-3">
                     <div className="min-w-0">
                       <h3 className="break-words font-medium">{item.title}</h3>
-                      <p className="mt-1 break-all text-xs text-muted-foreground">
+                      <span className="mt-1 block break-all text-xs text-muted-foreground">
                         {item.sku ? `SKU ${item.sku}` : "SKU not set"}
-                      </p>
+                      </span>
                     </div>
-                    <p className="shrink-0 text-right font-semibold tabular-nums">
+                    <span className="shrink-0 text-right font-semibold tabular-nums">
                       {formatCurrency(item.price, currency)}
                       <span className="block text-xs font-normal text-muted-foreground">
                         per {item.unit}
                       </span>
-                    </p>
+                    </span>
                   </div>
                 </div>
               </article>
@@ -239,20 +237,20 @@ function StorefrontPage() {
         ) : catalogQuery.isError ? null : previewItems.length ? (
           <div className="surface-card p-8 text-center">
             <Search className="mx-auto size-6 text-muted-foreground" />
-            <p className="mt-3 font-medium">No matching catalog items</p>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <h3 className="mt-3 font-medium">No matching catalog items</h3>
+            <span className="mt-1 block text-sm text-muted-foreground">
               Try a different product name or SKU.
-            </p>
+            </span>
           </div>
         ) : (
           <div className="surface-card p-8 text-center">
             <ShoppingBag className="mx-auto size-6 text-muted-foreground" />
-            <p className="mt-3 font-medium">No active catalog items to preview</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Add or activate sellable products in the existing product workspace.
-            </p>
+            <h3 className="mt-3 font-medium">No active catalog items to preview</h3>
+            <span className="mt-1 block text-sm text-muted-foreground">
+              Add or activate sellable products in Stock.
+            </span>
             <Button asChild variant="outline" className="mt-4">
-              <Link to="/products">Go to products</Link>
+              <Link to="/stock">Go to stock</Link>
             </Button>
           </div>
         )}

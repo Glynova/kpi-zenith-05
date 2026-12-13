@@ -80,26 +80,26 @@ function LoyaltyPage() {
           onBack={() => setView("overview")}
         />
 
-        <div className="shop-navy-card space-y-3 p-6">
-          <p className="text-xs font-semibold text-white/80">{selectedCustomer.name} has</p>
-          <p className="font-display text-4xl font-extrabold tabular-nums text-white">
+        <dl className="shop-navy-card space-y-3 p-6">
+          <dt className="text-xs font-semibold text-white/80">{selectedCustomer.name} has</dt>
+          <dd className="font-display text-4xl font-extrabold tabular-nums text-white">
             {pts.toLocaleString()} points
-          </p>
-          <p className="text-sm text-white/90">
+          </dd>
+          <dd className="text-sm text-white/90">
             Worth ₱{Math.round(pts * config.redeemPesoPerPoint).toLocaleString()} off
-          </p>
+          </dd>
           <div className="h-2 w-full overflow-hidden rounded-full bg-white/20">
             <div className="h-full rounded-full bg-gold" style={{ width: `${pct}%` }} />
           </div>
-          <p className="text-xs text-white/80">
+          <dd className="text-xs text-white/80">
             {remaining === 0
               ? `Ready for ${config.rewardDescription}!`
               : `${remaining} more points for ${config.rewardDescription}`}
-          </p>
-        </div>
+          </dd>
+        </dl>
 
         <GroupCard className="space-y-3 p-5">
-          <p className="text-sm font-extrabold text-foreground">Add or adjust points</p>
+          <h2 className="text-sm font-extrabold text-foreground">Add or adjust points</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             <input
               type="number"
@@ -199,10 +199,10 @@ function LoyaltyPage() {
         <GroupCard className="space-y-4 p-5">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-sm font-extrabold text-foreground">Rewards program</p>
-              <p className="text-xs text-muted-foreground">
+              <h2 className="text-sm font-extrabold text-foreground">Rewards program</h2>
+              <span className="block text-xs text-muted-foreground">
                 Customers earn points automatically on sales
-              </p>
+              </span>
             </div>
             <button
               type="button"
@@ -332,25 +332,24 @@ function LoyaltyPage() {
       {needsMigration && (
         <GroupCard className="p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-muted-foreground">
-              Dedicated loyalty tables (`loyalty_programs`, `loyalty_ledger`) are pending database
-              migration; rules and points are safely synced via your shop settings storage.
-            </p>
+            <span className="text-xs font-semibold text-muted-foreground">
+              Loyalty tables pending migration · Rules &amp; points stay synced in shop settings
+            </span>
             <StatusPill tone="amber">Settings sync</StatusPill>
           </div>
         </GroupCard>
       )}
 
       <div className="shop-navy-card flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
-        <div className="space-y-1">
-          <p className="text-xs font-semibold text-white/80">Program status</p>
-          <p className="font-display text-2xl font-extrabold text-white">
+        <dl className="space-y-1">
+          <dt className="text-xs font-semibold text-white/80">Program status</dt>
+          <dd className="font-display text-2xl font-extrabold text-white">
             {config.enabled ? "Active rewards" : "Rewards paused"}
-          </p>
-          <p className="text-xs text-white/80">
+          </dd>
+          <dd className="text-xs text-white/80">
             Free reward at {config.rewardThreshold} points ({config.rewardDescription})
-          </p>
-        </div>
+          </dd>
+        </dl>
         <PrimaryButton
           inline
           variant="white"
@@ -368,13 +367,13 @@ function LoyaltyPage() {
         </h2>
         <GroupCard>
           {state.customers.length === 0 ? (
-            <div className="p-7 text-center">
-              <p className="font-display text-base font-extrabold text-foreground">
+            <div className="flex flex-col items-center p-7 text-center">
+              <h3 className="font-display text-base font-extrabold text-foreground">
                 No customers yet
-              </p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Add customers under Customers so they can collect and spend reward points.
-              </p>
+              </h3>
+              <span className="mt-1 text-sm text-muted-foreground">
+                Add customers first to collect and redeem points.
+              </span>
             </div>
           ) : (
             state.customers.map((cust) => {

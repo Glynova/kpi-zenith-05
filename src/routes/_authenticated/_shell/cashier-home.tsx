@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { PauseCircle, Package, ShoppingCart, UtensilsCrossed, Wallet, Unlock } from "lucide-react";
 
+import { CashInOutDialog, OpenRegisterDialog } from "@/components/cash-drawer-dialog";
 import { BackHeader, PrimaryButton, ShopLoadingState, ShopLogoBadge } from "@/components/shop-ui";
 import { useShopStore } from "@/lib/shop-store";
 import { cn } from "@/lib/utils";
@@ -12,6 +14,8 @@ export const Route = createFileRoute("/_authenticated/_shell/cashier-home")({
 function CashierHomePage() {
   const navigate = useNavigate();
   const { state, loading, formatPhp } = useShopStore();
+  const [openRegisterOpen, setOpenRegisterOpen] = useState(false);
+  const [cashDrawerOpen, setCashDrawerOpen] = useState(false);
 
   if (loading) {
     return (
@@ -31,28 +35,34 @@ function CashierHomePage() {
       sub: `${state.heldOrders.length} waiting`,
       icon: PauseCircle,
       tone: "bg-secondary text-secondary-foreground",
-      to: "/pos",
+      onClick: () => navigate({ to: "/pos" }),
     },
     {
       label: "Check stock",
       sub: `${state.items.length} items`,
       icon: Package,
       tone: "bg-success/12 text-success",
-      to: "/stock",
+      onClick: () => navigate({ to: "/stock" }),
     },
     {
       label: "Tables",
       sub: state.tables.length > 0 ? `${busyTables} busy` : "No tables yet",
       icon: UtensilsCrossed,
       tone: "bg-warning/15 text-warning",
-      to: "/tables",
+      onClick: () => navigate({ to: "/tables" }),
     },
     {
       label: state.cashDrawerOpen ? "Cash in / out" : "Open drawer",
       sub: state.cashDrawerOpen ? `Drawer · ${formatPhp(expectedCash)}` : "Start shift cash",
       icon: state.cashDrawerOpen ? Wallet : Unlock,
       tone: "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300",
-      to: state.cashDrawerOpen ? "/cash-drawer" : "/open-day",
+      onClick: () => {
+        if (state.cashDrawerOpen) {
+          setCashDrawerOpen(true);
+        } else {
+          setOpenRegisterOpen(true);
+        }
+      },
     },
   ];
 
@@ -72,19 +82,19 @@ function CashierHomePage() {
       />
 
       <div className="shop-navy-card flex flex-wrap items-center justify-between gap-3 p-5 sm:p-6">
-        <div>
-          <p className="text-xs font-semibold text-white/75">
+        <dl>
+          <dt className="text-xs font-semibold text-white/75">
             {state.cashDrawerOpen ? "Drawer open for shift" : "Register drawer closed"}
-          </p>
-          <p className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
+          </dt>
+          <dd className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
             {state.cashDrawerOpen ? `Opening ${formatPhp(state.openingCash)}` : "Ready to open day"}
-          </p>
-        </div>
+          </dd>
+        </dl>
         {!state.cashDrawerOpen && (
           <button
             type="button"
-            onClick={() => navigate({ to: "/open-day" as never })}
-            className="inline-flex h-11 items-center rounded-[10px] bg-gold px-4 font-display text-sm font-extrabold text-gold-foreground hover:opacity-95"
+            onClick={() => setOpenRegisterOpen(true)}
+            className="inline-flex h-11 cursor-pointer items-center rounded-[10px] bg-gold px-4 font-display text-sm font-extrabold text-gold-foreground hover:opacity-95"
           >
             Open day
           </button>
@@ -106,20 +116,27 @@ function CashierHomePage() {
             <button
               key={t.label}
               type="button"
-              onClick={() => navigate({ to: t.to as never })}
+              onClick={t.onClick}
               className="shop-card-interactive flex flex-col items-start gap-3 p-4 text-left sm:p-5"
             >
               <span className={cn("grid size-11 place-items-center rounded-[14px]", t.tone)}>
                 <Icon className="size-5" />
               </span>
               <div>
-                <p className="font-display text-base font-extrabold text-foreground">{t.label}</p>
-                <p className="mt-0.5 text-xs font-medium text-muted-foreground">{t.sub}</p>
+                <span className="block font-display text-base font-extrabold text-foreground">
+                  {t.label}
+                </span>
+                <span className="mt-0.5 block text-xs font-medium text-muted-foreground">
+                  {t.sub}
+                </span>
               </div>
             </button>
           );
         })}
       </div>
+
+      <OpenRegisterDialog open={openRegisterOpen} onOpenChange={setOpenRegisterOpen} />
+      <CashInOutDialog open={cashDrawerOpen} onOpenChange={setCashDrawerOpen} />
     </div>
   );
 }

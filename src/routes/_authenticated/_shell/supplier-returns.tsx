@@ -110,10 +110,9 @@ function SupplierReturnsPage() {
             <h2 className="font-display text-lg font-extrabold text-foreground">
               No received deliveries yet
             </h2>
-            <p className="mx-auto max-w-sm text-sm text-muted-foreground">
-              Once a supplier delivery is marked Received under Orders to suppliers, you can start a
-              return here.
-            </p>
+            <span className="mx-auto block max-w-sm text-sm text-muted-foreground">
+              Mark a supplier delivery Received under Orders to suppliers to start a return.
+            </span>
             <div>
               <PrimaryButton inline onClick={() => navigate({ to: "/purchase-orders" })}>
                 Go to Orders to suppliers
@@ -145,12 +144,12 @@ function SupplierReturnsPage() {
         )
       ) : returnRows.length === 0 ? (
         <GroupCard className="p-8 text-center">
-          <p className="font-display text-base font-extrabold text-foreground">
+          <h2 className="font-display text-base font-extrabold text-foreground">
             No supplier returns posted yet
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Completed supplier returns will appear here with credit amounts.
-          </p>
+          </h2>
+          <span className="mt-1 block text-sm text-muted-foreground">
+            Completed supplier returns and credits appear here.
+          </span>
         </GroupCard>
       ) : (
         <GroupCard>

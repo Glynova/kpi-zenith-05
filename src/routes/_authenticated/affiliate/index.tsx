@@ -32,12 +32,12 @@ function PartnerHomePage() {
           <div className="grid gap-4 md:grid-cols-[0.9fr_1.1fr] md:items-start md:gap-5">
             <div className="shop-navy-card space-y-4 p-5 sm:p-6">
               <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-xs text-white/70">Earned this month</p>
-                  <p className="mt-1 font-display text-3xl font-extrabold tabular-nums">
+                <dl>
+                  <dt className="text-xs text-white/70">Earned this month</dt>
+                  <dd className="mt-1 font-display text-3xl font-extrabold tabular-nums">
                     {formatPhp(data.totals.thisMonth)}
-                  </p>
-                </div>
+                  </dd>
+                </dl>
                 <StatusPill tone="amber">
                   {data.referrals.length} shop{data.referrals.length === 1 ? "" : "s"}
                 </StatusPill>

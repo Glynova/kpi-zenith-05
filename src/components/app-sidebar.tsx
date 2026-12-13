@@ -82,19 +82,19 @@ export function AppSidebar({ onOpenPalette }: { onOpenPalette?: () => void }) {
       </SidebarContent>
 
       <SidebarFooter className="gap-2.5 p-4 pt-2">
-        {!collapsed && canAccessRoute(role, "/upgrade") && (
+        {!collapsed && canAccessRoute(role, "/billing") && (
           <Link
-            to="/upgrade"
+            to="/billing"
             className="block rounded-[12px] border border-white/10 bg-white/8 p-3.5 transition-colors hover:bg-white/12"
           >
-            <p className="text-[14px] font-extrabold text-gold">
+            <span className="block text-[14px] font-extrabold text-gold">
               {isTrialing ? "Free trial" : `${effectivePlan?.name ?? "Free"} plan`}
-            </p>
-            <p className="mt-0.5 text-[13px] text-white/85">
+            </span>
+            <span className="mt-0.5 block text-[13px] text-white/85">
               {isTrialing && typeof trialDaysLeft === "number"
                 ? `${trialDaysLeft} day${trialDaysLeft === 1 ? "" : "s"} left`
                 : "Manage features & limits"}
-            </p>
+            </span>
             <span className="mt-2.5 block text-[13px] font-extrabold text-white">See plans</span>
           </Link>
         )}

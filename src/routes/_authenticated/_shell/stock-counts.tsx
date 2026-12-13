@@ -55,12 +55,12 @@ function CountStockPage() {
       <GroupCard>
         {state.items.length === 0 ? (
           <div className="p-7 text-center">
-            <p className="font-display text-base font-bold text-foreground">
+            <h3 className="font-display text-base font-bold text-foreground">
               No items to count yet
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
+            </h3>
+            <span className="mt-1 block text-sm text-muted-foreground">
               Add items under Stock before running a shelf count.
-            </p>
+            </span>
           </div>
         ) : (
           state.items.map((item) => {
@@ -72,10 +72,12 @@ function CountStockPage() {
                 className="flex flex-wrap items-center justify-between gap-3 border-b border-divider px-4 py-3.5 last:border-b-0 sm:px-5"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="break-words text-[15px] font-semibold text-foreground">
+                  <span className="block break-words text-[15px] font-semibold text-foreground">
                     {item.name}
-                  </p>
-                  <p className="text-[13px] text-muted-foreground">We have {item.stock}</p>
+                  </span>
+                  <span className="block text-[13px] text-muted-foreground">
+                    We have {item.stock}
+                  </span>
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2.5">

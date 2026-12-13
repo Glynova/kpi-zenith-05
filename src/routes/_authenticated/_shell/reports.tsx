@@ -84,7 +84,7 @@ function ReportsPage() {
       <FlatNavLinks
         links={[
           { to: "/analytics", label: "Insights" },
-          { to: "/cash-flow", label: "Cash flow" },
+          { to: "/money", search: { view: "ledger" }, label: "Cash flow" },
           { to: "/audit-logs", label: "Activity" },
           { to: "/tax", label: "Receipts & tax" },
         ]}
@@ -166,19 +166,19 @@ function ReportsPage() {
               );
             })}
           </div>
-          <p className="mt-3 text-xs text-muted-foreground">
-            Today highlighted in cobalt; prior 6 days shown in neutral slate.
-          </p>
+          <span className="mt-3 block text-xs text-muted-foreground">
+            Today highlighted in cobalt; prior 6 days in neutral slate.
+          </span>
         </LedgerSurface>
 
         <div className="space-y-2.5">
           <h2 className="text-sm font-semibold text-foreground">Best sellers</h2>
           {bestSellers.length === 0 ? (
             <LedgerSurface className="p-8 text-center">
-              <p className="text-sm font-semibold text-foreground">No sales in this period yet</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Complete sales at the register to see top-selling items here.
-              </p>
+              <h3 className="text-sm font-semibold text-foreground">No sales in this period yet</h3>
+              <span className="mt-1 block text-xs text-muted-foreground">
+                Complete register sales to see top-selling items.
+              </span>
             </LedgerSurface>
           ) : (
             <LedgerSurface divided>

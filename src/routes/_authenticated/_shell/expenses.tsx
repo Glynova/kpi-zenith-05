@@ -296,12 +296,12 @@ function ExpensesPage() {
 
       {state.expenses.length === 0 ? (
         <LedgerSurface className="p-8 text-center">
-          <p className="font-display text-base font-semibold text-foreground">
+          <h3 className="font-display text-base font-semibold text-foreground">
             No expenses logged yet
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
+          </h3>
+          <span className="mt-1 block text-sm text-muted-foreground">
             Record daily shop costs like supplies, delivery, or utilities.
-          </p>
+          </span>
           <div className="mt-5 flex justify-center">
             <PrimaryButton inline onClick={() => setOpenAdd(true)}>
               Add expense
@@ -333,13 +333,13 @@ function ExpensesPage() {
                 subtitle={subtitleParts.join(" · ")}
                 trailing={
                   <div className="text-right">
-                    <p className="text-sm font-semibold tabular-nums text-destructive">
+                    <span className="block text-sm font-semibold tabular-nums text-destructive">
                       -{formatPhp(netPaid)}
-                    </p>
+                    </span>
                     {hasEwt && (
-                      <p className="text-[11px] tabular-nums text-muted-foreground">
+                      <span className="block text-[11px] tabular-nums text-muted-foreground">
                         Gross {formatPhp(exp.amount)}
-                      </p>
+                      </span>
                     )}
                     <InlineStatus
                       tone={hasEwt ? (exp.form2307Number ? "nominal" : "warning") : "muted"}
@@ -530,10 +530,10 @@ function ExpensesPage() {
                 <h2 className="font-display text-lg font-semibold text-foreground">
                   {selectedExpense.title}
                 </h2>
-                <p className="text-xs text-muted-foreground">
+                <span className="block text-xs text-muted-foreground">
                   {selectedExpense.supplierName || selectedExpense.category} ·{" "}
                   {selectedExpense.date}
-                </p>
+                </span>
               </div>
               <button
                 type="button"

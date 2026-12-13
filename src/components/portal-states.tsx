@@ -24,11 +24,9 @@ export function PortalErrorState({
         <h2 className="font-display text-lg font-bold text-foreground">
           {forbidden ? "Access restricted" : "Unable to load data"}
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {forbidden
-            ? "Your signed-in account does not have permission to view this portal."
-            : message}
-        </p>
+        <span className="mt-1 block text-sm text-muted-foreground">
+          {forbidden ? "Account lacks permission to view this portal." : message}
+        </span>
       </div>
       <div className="flex justify-center">
         <PrimaryButton inline onClick={() => navigate({ to: backTo as never })}>
@@ -58,8 +56,10 @@ export function PortalGuidanceCard({
         <Icon className="size-7" />
       </div>
       <div className="mx-auto max-w-sm">
-        <p className="font-display text-lg font-bold text-foreground">{title}</p>
-        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{description}</p>
+        <h2 className="font-display text-lg font-bold text-foreground">{title}</h2>
+        <span className="mt-1 block text-sm leading-relaxed text-muted-foreground">
+          {description}
+        </span>
       </div>
       {actionLabel && onAction && (
         <div className="flex justify-center">

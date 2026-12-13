@@ -28,14 +28,13 @@ export function UpgradePrompt({
           <h2 className="font-display text-xl font-semibold">
             {label} requires {plan}
           </h2>
-          <p className="text-sm text-muted-foreground">
-            {description ??
-              `Activate ${plan} ($20/month per business, or save up to 20% on multi-year terms) to unlock ${label.toLowerCase()} and every Daraven module. Your existing business data stays intact.`}
-          </p>
+          <span className="block text-sm text-muted-foreground">
+            {description ?? "$20/mo per business · All 24 modules · Existing data stays saved"}
+          </span>
         </div>
         <div className="flex flex-wrap justify-center gap-2">
           <Button asChild>
-            <Link to="/upgrade">
+            <Link to="/billing">
               <Sparkles className="size-4" /> Activate {plan}
             </Link>
           </Button>

@@ -103,13 +103,13 @@ function BackupExportPage() {
           <span className="grid size-11 place-items-center rounded-[10px] bg-white/15 text-success">
             <ShieldCheck className="size-6" />
           </span>
-          <div>
-            <p className="font-display text-lg font-extrabold text-white">Live shop snapshot</p>
-            <p className="text-xs text-white/75">
+          <dl>
+            <dt className="font-display text-lg font-extrabold text-white">Live shop snapshot</dt>
+            <dd className="text-xs text-white/75">
               {state.items.length} items · {state.sales.length} sales · {state.customers.length}{" "}
               customers · {state.expenses.length} expenses
-            </p>
-          </div>
+            </dd>
+          </dl>
         </div>
         <StatusPill tone="green">Ready to export</StatusPill>
       </div>

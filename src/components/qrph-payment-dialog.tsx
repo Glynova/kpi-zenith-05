@@ -128,7 +128,9 @@ export function QrPhPaymentDialog({ invoiceId, open, onOpenChange, onPaid }: Pro
           {loading && <Loader2 className="size-8 animate-spin text-muted-foreground" />}
           {error && (
             <>
-              <p className="text-center text-sm text-destructive">{error}</p>
+              <span role="alert" className="text-center text-sm text-destructive">
+                {error}
+              </span>
               <Button onClick={generate}>Try again</Button>
             </>
           )}
@@ -139,22 +141,22 @@ export function QrPhPaymentDialog({ invoiceId, open, onOpenChange, onPaid }: Pro
                 alt="QR Ph payment code"
                 className="size-64 rounded-md border bg-background p-2"
               />
-              <p className="text-2xl font-semibold">{amount}</p>
-              <p className="text-sm text-muted-foreground">
+              <span className="text-2xl font-semibold tabular-nums">{amount}</span>
+              <span className="text-sm text-muted-foreground tabular-nums">
                 Expires in {mm}:{ss} · Waiting for payment…
-              </p>
+              </span>
             </>
           )}
           {status === "paid" && (
             <div className="flex flex-col items-center gap-2 py-6">
               <CheckCircle2 className="size-14 text-primary" />
-              <p className="text-lg font-semibold">Payment received</p>
+              <h3 className="text-lg font-semibold">Payment received</h3>
               <Button onClick={() => onOpenChange(false)}>Done</Button>
             </div>
           )}
           {status === "expired" && (
             <div className="flex flex-col items-center gap-3 py-6">
-              <p className="text-sm text-muted-foreground">This QR code has expired.</p>
+              <span className="text-sm text-muted-foreground">This QR code has expired.</span>
               <Button onClick={generate}>Make a new QR code</Button>
             </div>
           )}

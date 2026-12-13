@@ -53,7 +53,9 @@ function ItemDetailPage() {
       <PageStage size="narrow">
         <BackHeader title="Item not found" backTo="/stock" />
         <GroupCard className="p-6 text-center">
-          <p className="text-sm text-muted-foreground">This item was removed or does not exist.</p>
+          <span className="block text-sm text-muted-foreground">
+            This item was removed or does not exist.
+          </span>
         </GroupCard>
       </PageStage>
     );
@@ -205,15 +207,15 @@ function ItemDetailPage() {
           <GroupCard className="space-y-3 p-5">
             <div>
               <h2 className="font-display text-lg font-bold text-foreground">Sizes and options</h2>
-              <p className="text-xs text-muted-foreground">
-                Let cashiers pick sizes or add-ons fast.
-              </p>
+              <span className="block text-xs text-muted-foreground">
+                Quick size and add-on choices for cashiers.
+              </span>
             </div>
 
             {item.optionGroups?.map((grp) => (
               <div key={grp.id} className="space-y-2 rounded-2xl bg-muted/60 p-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-bold text-foreground">{grp.name}</p>
+                  <h3 className="text-sm font-bold text-foreground">{grp.name}</h3>
                   <StatusPill tone={grp.required ? "blue" : "slate"}>
                     {grp.required ? "Pick 1" : "Optional"}
                   </StatusPill>

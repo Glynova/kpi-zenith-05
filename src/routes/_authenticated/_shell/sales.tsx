@@ -85,7 +85,9 @@ function SalesHistoryPage() {
 
         <GroupCard className="space-y-4 p-5">
           <div>
-            <p className="text-xs font-semibold text-muted-foreground">Give money back via</p>
+            <span className="block text-xs font-semibold text-muted-foreground">
+              Give money back via
+            </span>
             <div className="mt-2 grid grid-cols-2 gap-2.5">
               {(["Cash", "GCash"] as const).map((m) => (
                 <button
@@ -187,8 +189,8 @@ function SalesHistoryPage() {
 
         <div className="grid gap-5 md:grid-cols-[0.82fr_1.18fr] md:items-start">
           <div className="space-y-4">
-            <div className="shop-navy-card p-6 text-center">
-              <p className="text-xs text-white/70">
+            <dl className="shop-navy-card p-6 text-center">
+              <dt className="text-xs text-white/70">
                 {[
                   selected.method,
                   getOrderFulfillmentLabel(selected.orderType),
@@ -196,15 +198,15 @@ function SalesHistoryPage() {
                 ]
                   .filter(Boolean)
                   .join(" · ")}
-              </p>
-              <p className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums">
+              </dt>
+              <dd className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums">
                 {formatPhp(selected.total)}
-              </p>
-              <p className="mt-1 text-xs text-white/75">{selected.customerName}</p>
+              </dd>
+              <dd className="mt-1 text-xs text-white/75">{selected.customerName}</dd>
               {selected.fulfillmentNote && (
-                <p className="mt-1 text-xs text-white/70">Note: {selected.fulfillmentNote}</p>
+                <dd className="mt-1 text-xs text-white/70">Note: {selected.fulfillmentNote}</dd>
               )}
-            </div>
+            </dl>
 
             <ActionBar align="start">
               <PrimaryButton
@@ -288,7 +290,8 @@ function SalesHistoryPage() {
           Customers
         </Link>
         <Link
-          to={"/cash-drawer" as never}
+          to="/daily-close"
+          search={{ tab: "cash" }}
           className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
         >
           <Coins className="size-3.5 text-primary dark:text-blue-400" />
@@ -325,13 +328,13 @@ function SalesHistoryPage() {
 
       <GroupCard>
         {filtered.length === 0 ? (
-          <div className="p-7 text-center">
-            <p className="font-display text-base font-bold text-foreground">No sales recorded</p>
-            <p className="mt-1 text-sm text-muted-foreground">
+          <div className="flex flex-col items-center p-7 text-center">
+            <h2 className="font-display text-base font-bold text-foreground">No sales recorded</h2>
+            <span className="mt-1 text-sm text-muted-foreground">
               {state.sales.length === 0
-                ? "Completed POS sales will show up here."
-                : "No sales match your current filter."}
-            </p>
+                ? "Completed POS sales appear here."
+                : "No sales match this filter."}
+            </span>
           </div>
         ) : (
           filtered.map((sale) => (
@@ -365,9 +368,9 @@ function SalesHistoryPage() {
                 .join(" · ")}
               trailing={
                 <div className="text-right">
-                  <p className="font-display text-[15px] font-bold tabular-nums text-foreground">
+                  <span className="block font-display text-[15px] font-bold tabular-nums text-foreground">
                     {formatPhp(sale.total)}
-                  </p>
+                  </span>
                   {sale.status !== "Paid" && (
                     <StatusPill tone={sale.status === "Refunded" ? "red" : "amber"}>
                       {sale.status}

@@ -180,9 +180,9 @@ function SearchEverythingPage() {
           {recent.length > 0 && (
             <GroupCard className="space-y-3 p-5">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-extrabold uppercase tracking-wide text-muted-foreground">
+                <h3 className="text-xs font-extrabold uppercase tracking-wide text-muted-foreground">
                   Recent searches
-                </p>
+                </h3>
                 <button
                   type="button"
                   onClick={clearRecent}
@@ -254,9 +254,9 @@ function SearchEverythingPage() {
         <div className="space-y-4">
           {showItems && matches.items.length > 0 && (
             <div className="space-y-2">
-              <p className="px-1 text-xs font-extrabold uppercase tracking-wide text-muted-foreground">
+              <h3 className="px-1 text-xs font-extrabold uppercase tracking-wide text-muted-foreground">
                 Items ({matches.items.length})
-              </p>
+              </h3>
               <GroupCard>
                 {matches.items.slice(0, 8).map((item) => (
                   <ListRow
@@ -286,9 +286,9 @@ function SearchEverythingPage() {
 
           {showCustomers && matches.customers.length > 0 && (
             <div className="space-y-2">
-              <p className="px-1 text-xs font-extrabold uppercase tracking-wide text-muted-foreground">
+              <h3 className="px-1 text-xs font-extrabold uppercase tracking-wide text-muted-foreground">
                 Customers ({matches.customers.length})
-              </p>
+              </h3>
               <GroupCard>
                 {matches.customers.slice(0, 8).map((c) => (
                   <ListRow
@@ -323,9 +323,9 @@ function SearchEverythingPage() {
 
           {showSales && matches.sales.length > 0 && (
             <div className="space-y-2">
-              <p className="px-1 text-xs font-extrabold uppercase tracking-wide text-muted-foreground">
+              <h3 className="px-1 text-xs font-extrabold uppercase tracking-wide text-muted-foreground">
                 Sales &amp; receipts ({matches.sales.length})
-              </p>
+              </h3>
               <GroupCard>
                 {matches.sales.slice(0, 8).map((s) => (
                   <ListRow
@@ -355,9 +355,9 @@ function SearchEverythingPage() {
 
           {showInvoices && matches.invoices.length > 0 && (
             <div className="space-y-2">
-              <p className="px-1 text-xs font-extrabold uppercase tracking-wide text-muted-foreground">
+              <h3 className="px-1 text-xs font-extrabold uppercase tracking-wide text-muted-foreground">
                 Invoices ({matches.invoices.length})
-              </p>
+              </h3>
               <GroupCard>
                 {matches.invoices.slice(0, 8).map((inv) => (
                   <ListRow
@@ -387,9 +387,9 @@ function SearchEverythingPage() {
 
           {showSuppliers && matches.suppliers.length > 0 && (
             <div className="space-y-2">
-              <p className="px-1 text-xs font-extrabold uppercase tracking-wide text-muted-foreground">
+              <h3 className="px-1 text-xs font-extrabold uppercase tracking-wide text-muted-foreground">
                 Suppliers ({matches.suppliers.length})
-              </p>
+              </h3>
               <GroupCard>
                 {matches.suppliers.slice(0, 8).map((sup) => (
                   <ListRow

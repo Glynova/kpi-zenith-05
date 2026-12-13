@@ -28,19 +28,19 @@ function PartnerPayoutsPage() {
         return (
           <div className="grid gap-4 md:grid-cols-[0.88fr_1.12fr] md:items-start md:gap-5">
             <div className="space-y-4">
-              <div className="shop-navy-card p-5 sm:p-6">
-                <p className="text-xs text-white/70">Unpaid commission balance</p>
-                <p className="mt-1 font-display text-3xl font-extrabold tabular-nums">
+              <dl className="shop-navy-card p-5 sm:p-6">
+                <dt className="text-xs text-white/70">Unpaid commission balance</dt>
+                <dd className="mt-1 font-display text-3xl font-extrabold tabular-nums">
                   {formatPhp(unpaidBalance)}
-                </p>
-                <p className="mt-1 text-xs text-gold">{destination}</p>
-              </div>
+                </dd>
+                <dd className="mt-1 text-xs text-gold">{destination}</dd>
+              </dl>
 
               <GroupCard className="space-y-3 p-4">
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  Payout batches are issued by platform billing once commissions clear. Keep your
-                  payout destination current so transfers arrive smoothly.
-                </p>
+                <span className="block text-xs leading-relaxed text-muted-foreground">
+                  Payout batches are issued once commissions clear. Keep your payout destination up
+                  to date.
+                </span>
                 <PrimaryButton
                   variant={partner.payout_method ? "soft" : "primary"}
                   onClick={() => navigate({ to: "/affiliate/settings" })}

@@ -17,7 +17,9 @@ export function PageHeader({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           {description && (
-            <p className="text-[13px] font-medium text-muted-foreground">{description}</p>
+            <span className="block text-[13px] font-medium text-muted-foreground">
+              {description}
+            </span>
           )}
           <h1 className="break-words font-display text-[26px] font-extrabold leading-tight tracking-tight sm:text-[28px]">
             {title}
@@ -46,7 +48,7 @@ export function EmptyState({
       <EmptyIllustration kind={illustration} />
       <h3 className="mt-4 font-display text-lg font-extrabold">{title}</h3>
       {description && (
-        <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">{description}</p>
+        <span className="mt-1.5 block max-w-sm text-sm text-muted-foreground">{description}</span>
       )}
       {action && <div className="mt-5">{action}</div>}
     </div>

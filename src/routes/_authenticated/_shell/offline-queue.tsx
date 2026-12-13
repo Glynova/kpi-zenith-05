@@ -47,10 +47,10 @@ function WaitingToSendPage() {
       <GroupCard>
         {queued.length === 0 ? (
           <div className="p-7 text-center">
-            <p className="font-display text-lg font-bold text-foreground">All caught up</p>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <h2 className="font-display text-lg font-bold text-foreground">All caught up</h2>
+            <span className="mt-1 block text-sm text-muted-foreground">
               Every sale has synced to your shop.
-            </p>
+            </span>
           </div>
         ) : (
           queued.map((sale) => (

@@ -299,12 +299,12 @@ function AddItemPage() {
                 )}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[15px] font-bold text-foreground">
+                <span className="block truncate text-[15px] font-bold text-foreground">
                   {imageName ?? "Photo attached"}
-                </p>
-                <p className="text-[13px] font-medium text-muted-foreground">
+                </span>
+                <span className="block text-[13px] font-medium text-muted-foreground">
                   Ready to show on Sell screen
-                </p>
+                </span>
               </div>
               <Button
                 type="button"
@@ -361,12 +361,12 @@ function AddItemPage() {
                 )}
               </span>
               <div className="min-w-0">
-                <p className="text-[15px] font-bold text-primary dark:text-blue-300">
+                <span className="block text-[15px] font-bold text-primary dark:text-blue-300">
                   {uploading ? "Uploading photo..." : "Add a photo"}
-                </p>
-                <p className="text-[13px] font-medium text-muted-foreground">
+                </span>
+                <span className="block text-[13px] font-medium text-muted-foreground">
                   Optional. Makes selling faster.
-                </p>
+                </span>
               </div>
             </button>
           )}
@@ -533,10 +533,12 @@ function AddItemPage() {
         {/* Low stock alert card */}
         <GroupCard className="flex items-center justify-between gap-4 px-5 py-4">
           <div className="min-w-0">
-            <p className="text-[15px] font-bold text-foreground">Warn me when it is low</p>
-            <p className="text-[13px] font-medium text-muted-foreground">
+            <span className="block text-[15px] font-bold text-foreground">
+              Warn me when it is low
+            </span>
+            <span className="block text-[13px] font-medium text-muted-foreground">
               Tell me when {DEFAULT_LOW_STOCK_THRESHOLD} or fewer are left
-            </p>
+            </span>
           </div>
           <Switch
             checked={warnLow}

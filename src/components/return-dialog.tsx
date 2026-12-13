@@ -285,15 +285,14 @@ export function ReturnDialog({
         <DialogHeader>
           <DialogTitle>Return items from {sale?.sale_number}</DialogTitle>
           <DialogDescription>
-            Choose what is coming back. Stock, cost of goods and the customer balance are updated
-            automatically for the exact item or variant that was sold.
+            Select items to return. Stock, cost, and customer balance update automatically.
           </DialogDescription>
         </DialogHeader>
 
         {loading ? (
-          <p className="py-6 text-sm text-muted-foreground">Loading the original items…</p>
+          <span className="block py-6 text-sm text-muted-foreground">Loading original items…</span>
         ) : lines.length === 0 ? (
-          <p className="py-6 text-sm text-muted-foreground">This sale has no items.</p>
+          <span className="block py-6 text-sm text-muted-foreground">No items on this sale.</span>
         ) : (
           <div className="overflow-x-auto">
             <Table>
@@ -376,9 +375,9 @@ export function ReturnDialog({
                                   </SelectContent>
                                 </Select>
                                 {lineBatches.length === 0 ? (
-                                  <p className="text-xs text-muted-foreground">
-                                    No batches recorded for this item yet.
-                                  </p>
+                                  <span className="block text-xs text-muted-foreground">
+                                    No batches recorded yet.
+                                  </span>
                                 ) : null}
                               </div>
                             ) : null}
@@ -389,9 +388,9 @@ export function ReturnDialog({
                                 </Label>
                                 <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border p-2">
                                   {lineSerials.length === 0 ? (
-                                    <p className="text-xs text-muted-foreground">
-                                      No serial numbers recorded for this item yet.
-                                    </p>
+                                    <span className="block text-xs text-muted-foreground">
+                                      No serials recorded yet.
+                                    </span>
                                   ) : (
                                     lineSerials.map((s) => {
                                       const id = String(s.id);

@@ -37,9 +37,9 @@ function ReferralLandingPage() {
           <h2 className="shop-title-fluid mt-4 font-display font-bold text-white">
             Start your shop with a friend&apos;s link
           </h2>
-          <p className="shop-body-fluid mt-2 text-white/75">
-            Try Daraven free for 14 days — track sales, stock, cash & receipts from your phone.
-          </p>
+          <span className="shop-body-fluid mt-2 block text-white/75">
+            14-day free trial · Sales, stock, cash &amp; receipts from your phone
+          </span>
           <div className="mt-4">
             <StatusPill tone="amber">Code: {code.toUpperCase()}</StatusPill>
           </div>

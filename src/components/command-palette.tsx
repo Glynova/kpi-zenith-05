@@ -63,9 +63,16 @@ export function CommandPalette({
               .filter((i) => i.group === group)
               .map((item) => (
                 <CommandItem
-                  key={item.url}
+                  key={`${item.url}-${item.title}`}
                   value={`${item.group} ${item.title} ${item.keywords ?? ""}`}
-                  onSelect={() => run(() => navigate({ to: item.url }))}
+                  onSelect={() =>
+                    run(() =>
+                      navigate({
+                        to: item.url as never,
+                        ...(item.search ? { search: item.search as never } : {}),
+                      }),
+                    )
+                  }
                 >
                   <item.icon className="size-4" />
                   <span>{item.title}</span>

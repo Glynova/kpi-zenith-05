@@ -153,9 +153,9 @@ export function LineItemsEditor({
       </div>
 
       {items.length === 0 && (
-        <p className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">
+        <span className="block rounded-lg border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">
           No line items yet. Add one to build this document.
-        </p>
+        </span>
       )}
 
       <div className="space-y-2">
@@ -289,9 +289,9 @@ export function LineItemsEditor({
                 </Button>
               </div>
               {negative && (
-                <p
+                <span
                   role="status"
-                  className={`col-span-2 text-xs font-medium sm:col-span-5 ${
+                  className={`col-span-2 block text-xs font-medium sm:col-span-5 ${
                     productAllowsNegative && roleAllowsNegative && withinLimit
                       ? "text-warning"
                       : "text-destructive"
@@ -304,7 +304,7 @@ export function LineItemsEditor({
                       : !withinLimit
                         ? `This sale exceeds the maximum negative stock limit of ${negativeStock?.maxQuantity}`
                         : "Insufficient stock"}
-                </p>
+                </span>
               )}
             </div>
           );

@@ -77,12 +77,12 @@ function SerialNumbersPage() {
       <GroupCard>
         {filtered.length === 0 ? (
           <div className="p-7 text-center">
-            <p className="font-display text-base font-bold text-foreground">
+            <h2 className="font-display text-base font-bold text-foreground">
               No serial numbers yet
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Add serial numbers for serialized products to track each unit.
-            </p>
+            </h2>
+            <span className="mt-1 block text-sm text-muted-foreground">
+              Add serial numbers to track serialized units.
+            </span>
           </div>
         ) : (
           filtered.map((s) => (

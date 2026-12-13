@@ -219,9 +219,9 @@ function SupplierHubPage() {
         </div>
 
         {catalogQuery.isError && (
-          <p role="alert" className="text-sm text-destructive">
-            Supplier catalog could not be loaded. Your existing supplier records were not changed.
-          </p>
+          <span role="alert" className="block text-sm text-destructive">
+            Supplier catalog could not be loaded. Existing supplier records are unchanged.
+          </span>
         )}
 
         {catalogQuery.isPending ? (
@@ -243,44 +243,44 @@ function SupplierHubPage() {
                         </h2>
                         {offer.is_preferred && <Badge variant="secondary">Preferred</Badge>}
                       </div>
-                      <p className="text-sm text-muted-foreground">
+                      <span className="block text-sm text-muted-foreground">
                         {supplier?.name ?? "Supplier record unavailable"}
                         {offer.supplier_sku ? ` · Supplier SKU ${offer.supplier_sku}` : ""}
-                      </p>
-                      <p className="text-sm">
+                      </span>
+                      <span className="block text-sm">
                         ERP item: {product?.name ?? "No matching item"}
                         {product?.sku ? ` · ${product.sku}` : ""}
-                      </p>
+                      </span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3 text-sm">
+                    <dl className="grid grid-cols-2 gap-3 text-sm">
                       <div>
-                        <p className="text-xs text-muted-foreground">Supplier cost</p>
-                        <p className="mt-1 font-medium tabular-nums">
+                        <dt className="text-xs text-muted-foreground">Supplier cost</dt>
+                        <dd className="mt-1 font-medium tabular-nums">
                           {formatCurrency(offer.unit_cost, offerCurrency)} /{" "}
                           {offer.purchase_unit || itemUnit}
-                        </p>
+                        </dd>
                       </div>
                       <div>
-                        <p className="text-xs text-muted-foreground">Lead time · minimum</p>
-                        <p className="mt-1 font-medium">
+                        <dt className="text-xs text-muted-foreground">Lead time · minimum</dt>
+                        <dd className="mt-1 font-medium">
                           {formatNumber(offer.lead_time_days)} days ·{" "}
                           {formatNumber(offer.min_order_quantity)}
-                        </p>
+                        </dd>
                       </div>
                       <div>
-                        <p className="text-xs text-muted-foreground">Last purchase</p>
-                        <p className="mt-1 font-medium">
+                        <dt className="text-xs text-muted-foreground">Last purchase</dt>
+                        <dd className="mt-1 font-medium">
                           {offer.last_purchase_price == null
                             ? "No recorded price"
                             : formatCurrency(offer.last_purchase_price, offerCurrency)}
-                        </p>
+                        </dd>
                       </div>
                       <div>
-                        <p className="text-xs text-muted-foreground">Purchase date</p>
-                        <p className="mt-1 font-medium">{formatDate(offer.last_purchase_date)}</p>
+                        <dt className="text-xs text-muted-foreground">Purchase date</dt>
+                        <dd className="mt-1 font-medium">{formatDate(offer.last_purchase_date)}</dd>
                       </div>
-                    </div>
+                    </dl>
 
                     <div className="flex flex-wrap items-center gap-2 md:justify-end">
                       {product && (
@@ -293,14 +293,14 @@ function SupplierHubPage() {
                     </div>
                   </div>
                   {offer.notes && (
-                    <p className="mt-3 border-t border-border pt-3 text-sm text-muted-foreground">
+                    <span className="mt-3 block border-t border-border pt-3 text-sm text-muted-foreground">
                       {offer.notes}
-                    </p>
+                    </span>
                   )}
                   {product?.status !== "active" && product && (
-                    <p className="mt-2 text-xs text-warning">
+                    <span className="mt-2 block text-xs text-warning">
                       This linked item is not currently active.
-                    </p>
+                    </span>
                   )}
                 </article>
               );
@@ -336,10 +336,9 @@ function SupplierHubPage() {
                 <h3 className="font-medium">CJdropshipping</h3>
                 <Badge variant="outline">Not connected</Badge>
               </div>
-              <p className="mt-1 text-sm text-muted-foreground">
-                API access and sandbox confirmation are still required. No account, order, or API
-                request is configured here.
-              </p>
+              <span className="mt-1 block text-sm text-muted-foreground">
+                Pending API access and sandbox verification.
+              </span>
             </div>
           </div>
           <div className="surface-card flex min-w-0 items-start gap-3 p-4">
@@ -349,10 +348,9 @@ function SupplierHubPage() {
                 <h3 className="font-medium">AliExpress</h3>
                 <Badge variant="outline">Access unverified</Badge>
               </div>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Integration remains blocked until current seller API access and permitted use are
-                confirmed.
-              </p>
+              <span className="mt-1 block text-sm text-muted-foreground">
+                Blocked pending seller API access verification.
+              </span>
             </div>
           </div>
         </div>

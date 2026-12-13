@@ -65,11 +65,13 @@ const CONDITIONS = ["Good", "Damaged packaging", "Partially damaged", "Wrong ite
 function LineLabel({ l }: { l: Line }) {
   return (
     <div className="min-w-0">
-      <p className="truncate text-sm font-medium">
+      <span className="block truncate text-sm font-medium">
         {l.name}
         {l.variant_name ? `, ${l.variant_name}` : ""}
-      </p>
-      {l.sku && <p className="truncate text-[11px] text-muted-foreground">SKU {l.sku}</p>}
+      </span>
+      {l.sku && (
+        <span className="block truncate text-[11px] text-muted-foreground">SKU {l.sku}</span>
+      )}
     </div>
   );
 }
@@ -341,12 +343,12 @@ export function ReceiveDialog({
         </div>
 
         {isLoading ? (
-          <p className="text-sm text-muted-foreground">Loading order lines...</p>
+          <span className="block text-sm text-muted-foreground">Loading order lines...</span>
         ) : reviewing ? (
           <div className="overflow-x-auto rounded-lg border border-border">
-            <p className="border-b border-border px-3 py-2 text-xs font-semibold">
+            <h3 className="border-b border-border px-3 py-2 text-xs font-semibold">
               Delivery validation summary
-            </p>
+            </h3>
             <table className="w-full min-w-[560px] text-sm">
               <thead className="text-[11px] text-muted-foreground">
                 <tr className="border-b border-border">
@@ -366,10 +368,10 @@ export function ReceiveDialog({
                       <td className="sticky left-0 z-10 max-w-[220px] bg-background px-3 py-2">
                         <LineLabel l={l} />
                         {(l.condition !== "Good" || l.note) && (
-                          <p className="text-[11px] text-muted-foreground">
+                          <span className="block text-[11px] text-muted-foreground">
                             {l.condition}
                             {l.note ? ` · ${l.note}` : ""}
-                          </p>
+                          </span>
                         )}
                       </td>
                       <td className="px-2 py-2 text-right">{formatNumber(l.receive, 0)}</td>
@@ -525,15 +527,15 @@ export function ReceiveDialog({
                                     onChange={(e) => update(l.id, { expiry_date: e.target.value })}
                                   />
                                   {exp && (
-                                    <p
+                                    <span
                                       className={
                                         exp.tone === "valid"
-                                          ? "mt-1 text-[11px] text-muted-foreground"
-                                          : "mt-1 text-[11px] font-medium text-destructive"
+                                          ? "mt-1 block text-[11px] text-muted-foreground"
+                                          : "mt-1 block text-[11px] font-medium text-destructive"
                                       }
                                     >
                                       {exp.label}
-                                    </p>
+                                    </span>
                                   )}
                                 </div>
                               )}

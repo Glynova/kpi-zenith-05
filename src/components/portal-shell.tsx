@@ -126,19 +126,19 @@ export function StatCard({
   icon?: LucideIcon;
 }) {
   return (
-    <div className="shop-card rounded-[20px] p-5">
+    <dl className="shop-card rounded-[20px] p-5">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+        <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
           {label}
-        </p>
+        </dt>
         {Icon && (
           <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-muted text-primary">
             <Icon className="size-4" />
           </span>
         )}
       </div>
-      <p className="mt-2 font-display text-2xl font-bold tracking-tight tabular-nums">{value}</p>
-      {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
-    </div>
+      <dd className="mt-2 font-display text-2xl font-bold tracking-tight tabular-nums">{value}</dd>
+      {hint && <span className="mt-1 block text-xs text-muted-foreground">{hint}</span>}
+    </dl>
   );
 }

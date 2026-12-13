@@ -217,10 +217,9 @@ export function ComplianceSettings() {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Tax registration and compliance</CardTitle>
-        <p className="text-xs text-muted-foreground">
-          Used on receipts, invoices, daily close and tax records. A business is treated as not
-          VAT-registered until you change it here.
-        </p>
+        <span className="block text-xs text-muted-foreground">
+          Used on receipts, invoices, daily close, and tax filings. Non-VAT by default.
+        </span>
       </CardHeader>
       <CardContent className="grid gap-4 sm:grid-cols-2">
         <div>
@@ -301,11 +300,10 @@ export function ComplianceSettings() {
               </Select>
             </div>
             <div className="sm:col-span-2">
-              <p className="mb-2 text-sm font-medium">Statutory discount configuration</p>
-              <p className="mb-3 text-xs text-muted-foreground">
-                Rates are business-configured. VAT treatment is not automatically inferred; the
-                exempt treatment currently requires every sale line to be classified as VAT-exempt.
-              </p>
+              <h3 className="mb-2 text-sm font-medium">Statutory discount configuration</h3>
+              <span className="mb-3 block text-xs text-muted-foreground">
+                Rates are business-configured. Exempt VAT requires VAT-exempt line items.
+              </span>
               <div className="space-y-3">
                 {STATUTORY_DISCOUNTS.map(([type, label]) => {
                   const rule = ((discountRules as Row)[type] ?? {}) as Row;

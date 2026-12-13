@@ -184,22 +184,22 @@ function AdminCountryPacksPage() {
                 <Globe2 className="size-5" />
               </IconTile>
               <div>
-                <p className="text-sm font-bold text-foreground">
+                <h3 className="text-sm font-bold text-foreground">
                   {activePack.country_name ?? activePack.countryName} Pack (v
                   {activePack.version ?? 1})
-                </p>
-                <p className="text-xs text-muted-foreground">
+                </h3>
+                <span className="block text-xs text-muted-foreground">
                   Currency {activePack.currency_code ?? activePack.currencyCode} · Timezone{" "}
                   {activePack.timezone} · Adapter{" "}
                   {activePack.eis_adapter_key ?? activePack.eisAdapterKey}
-                </p>
+                </span>
               </div>
             </div>
             <StatusPill tone="amber">Platform Locked</StatusPill>
           </div>
-          <p className="text-xs text-muted-foreground">
+          <span className="block text-xs text-muted-foreground">
             {activePack.verification_disclaimer ?? activePack.verificationDisclaimer}
-          </p>
+          </span>
         </GroupCard>
       )}
 
@@ -226,13 +226,13 @@ function AdminCountryPacksPage() {
 
       {/* Publish New Rule Version */}
       <GroupCard className="space-y-3 p-5">
-        <p className="text-sm font-bold text-foreground">
+        <h3 className="text-sm font-bold text-foreground">
           Publish new rule version ({selectedCountry})
-        </p>
-        <p className="text-xs text-muted-foreground">
-          Publishing increments the rule version and archives the previous active row; historical
-          invoices remain bound to their snapped rule version.
-        </p>
+        </h3>
+        <span className="block text-xs text-muted-foreground">
+          Increments the rule version and archives the previous active row; historical invoices stay
+          bound to their snapped rule version.
+        </span>
         <div className="grid gap-3 sm:grid-cols-3">
           <input
             value={ruleGroupKey}
@@ -295,14 +295,13 @@ function AdminCountryPacksPage() {
         <div className="flex items-start gap-2.5">
           <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-600" />
           <div>
-            <p className="text-sm font-bold text-foreground">
+            <h3 className="text-sm font-bold text-foreground">
               BIR RMC 110-2026 — Hosted E-Invoicing Provider Accreditation Flag
-            </p>
-            <p className="text-xs text-muted-foreground">
-              If Daraven provides hosted e-invoicing transmission on behalf of tenant businesses,
-              BIR provider accreditation rules under RMC 110-2026 may apply. Do not enable live
-              hosted relay without completed BIR accreditation.
-            </p>
+            </h3>
+            <span className="block text-xs text-muted-foreground">
+              BIR provider accreditation rules under RMC 110-2026 apply to hosted relay. Do not
+              enable live hosted relay without completed BIR accreditation.
+            </span>
           </div>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">

@@ -62,9 +62,9 @@ export function WorkspaceMockup() {
             <span className="size-2.5 rounded-full bg-white/15" />
             <span className="size-2.5 rounded-full bg-white/15" />
             <span className="size-2.5 rounded-full bg-white/15" />
-            <p className="ml-2 truncate text-[11px] tracking-[0.2em] text-white/45">
+            <span className="ml-2 truncate text-[11px] tracking-[0.2em] text-white/45">
               DARAVEN · COMMAND CENTER
-            </p>
+            </span>
             <span className="ml-auto shrink-0 rounded-full border border-white/12 px-2 py-0.5 text-[9px] uppercase tracking-[0.14em] text-white/45">
               Sample data
             </span>
@@ -73,7 +73,7 @@ export function WorkspaceMockup() {
 
           <div className="grid gap-3 p-3 sm:p-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <div className="min-w-0 space-y-3">
-              <div className="grid grid-cols-3 gap-2 sm:gap-3">
+              <dl className="grid grid-cols-3 gap-2 sm:gap-3">
                 {[
                   { l: "Revenue", v: "₱1.84M", d: "+12.4%", i: CircleDollarSign },
                   { l: "Gross margin", v: "38.2%", d: "+2.1%", i: TrendingUp },
@@ -83,26 +83,26 @@ export function WorkspaceMockup() {
                     key={k.l}
                     className="rounded-xl border border-white/10 bg-white/[0.04] p-2.5 sm:p-3"
                   >
-                    <div className="flex items-center gap-1.5 text-white/45">
+                    <dt className="flex items-center gap-1.5 text-white/45">
                       <k.i className="size-3 shrink-0" />
                       <span className="truncate text-[9px] uppercase tracking-[0.14em] sm:text-[10px]">
                         {k.l}
                       </span>
-                    </div>
-                    <p className="mt-1.5 truncate font-display text-sm font-semibold text-white sm:text-lg">
+                    </dt>
+                    <dd className="mt-1.5 truncate font-display text-sm font-semibold text-white sm:text-lg">
                       {k.v}
-                    </p>
-                    <p className="text-[9px] text-gold sm:text-[10px]">{k.d}</p>
+                    </dd>
+                    <dd className="text-[9px] text-gold sm:text-[10px]">{k.d}</dd>
                   </div>
                 ))}
-              </div>
+              </dl>
 
               {/* revenue chart */}
               <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
                 <div className="flex items-center justify-between">
-                  <p className="text-[10px] uppercase tracking-[0.18em] text-white/45">
+                  <span className="text-[10px] uppercase tracking-[0.18em] text-white/45">
                     Revenue trend
-                  </p>
+                  </span>
                   <span className="text-[10px] text-white/35">12 months</span>
                 </div>
                 <svg viewBox="0 0 320 90" className="mt-3 h-20 w-full" aria-hidden>
@@ -172,9 +172,9 @@ export function WorkspaceMockup() {
             {/* operations rail */}
             <div className="min-w-0 space-y-3">
               <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                <p className="text-[10px] uppercase tracking-[0.18em] text-white/45">
+                <span className="block text-[10px] uppercase tracking-[0.18em] text-white/45">
                   Stock levels
-                </p>
+                </span>
                 <div className="mt-3 space-y-2.5">
                   {[
                     ["Warehouse A", 82],
@@ -202,7 +202,9 @@ export function WorkspaceMockup() {
               </div>
 
               <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                <p className="text-[10px] uppercase tracking-[0.18em] text-white/45">Activity</p>
+                <span className="block text-[10px] uppercase tracking-[0.18em] text-white/45">
+                  Activity
+                </span>
                 <ul className="mt-2.5 space-y-2">
                   {[
                     "Low stock — 6 SKUs below reorder point",
@@ -221,25 +223,25 @@ export function WorkspaceMockup() {
         </div>
 
         {/* floating layered cards */}
-        <div
+        <dl
           className="absolute -left-3 bottom-10 hidden w-40 rounded-2xl border border-white/12 bg-[oklch(0.19_0.04_264)]/95 p-3 shadow-[0_30px_60px_-30px_oklch(0_0_0/0.9)] sm:block"
           style={{ transform: "translateZ(70px)" }}
         >
-          <p className="text-[10px] uppercase tracking-[0.16em] text-white/45">Net profit</p>
-          <p className="mt-1 font-display text-2xl font-semibold text-white">₱12,480</p>
-          <p className="flex items-center gap-1 text-[10px] text-emerald-300">
+          <dt className="text-[10px] uppercase tracking-[0.16em] text-white/45">Net profit</dt>
+          <dd className="mt-1 font-display text-2xl font-semibold text-white">₱12,480</dd>
+          <dd className="flex items-center gap-1 text-[10px] text-emerald-300">
             <ArrowUpRight className="size-3" /> +8.2% vs yesterday
-          </p>
-        </div>
-        <div
+          </dd>
+        </dl>
+        <dl
           className="absolute -right-3 top-16 hidden w-40 rounded-2xl border border-white/12 bg-[oklch(0.19_0.04_264)]/95 p-3 shadow-[0_30px_60px_-30px_oklch(0_0_0/0.9)] lg:block"
           style={{ transform: "translateZ(90px)" }}
         >
-          <p className="text-[10px] uppercase tracking-[0.16em] text-white/45">
+          <dt className="text-[10px] uppercase tracking-[0.16em] text-white/45">
             Today&apos;s sales
-          </p>
-          <p className="mt-1 font-display text-2xl font-semibold text-white">₱48,210</p>
-          <div className="mt-2 flex h-8 items-end gap-1">
+          </dt>
+          <dd className="mt-1 font-display text-2xl font-semibold text-white">₱48,210</dd>
+          <dd className="mt-2 flex h-8 items-end gap-1" aria-hidden="true">
             {[5, 9, 6, 12, 8, 14, 11].map((h, i) => (
               <span
                 key={i}
@@ -247,8 +249,8 @@ export function WorkspaceMockup() {
                 style={{ height: `${h * 6}%` }}
               />
             ))}
-          </div>
-        </div>
+          </dd>
+        </dl>
       </div>
     </div>
   );

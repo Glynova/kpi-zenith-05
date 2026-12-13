@@ -59,7 +59,8 @@ const QUICK_SEARCH_ROUTES = [
   {
     label: "Restock needed",
     detail: "Low stock items list",
-    to: "/restock",
+    to: "/stock",
+    search: { filter: "low" },
     keywords: "restock low alert",
   },
   {
@@ -107,7 +108,8 @@ const QUICK_SEARCH_ROUTES = [
   {
     label: "Cash drawer",
     detail: "Open day & cash in/out",
-    to: "/cash-drawer",
+    to: "/daily-close",
+    search: { tab: "cash" },
     keywords: "cash drawer open close day",
   },
   {
@@ -468,9 +470,9 @@ function HomeDashboardPage() {
               <div className="space-y-3 p-4">
                 {recentSearches.length > 0 && (
                   <div className="space-y-2">
-                    <p className="text-[11px] font-extrabold uppercase tracking-wide text-muted-foreground">
+                    <span className="block text-[11px] font-extrabold uppercase tracking-wide text-muted-foreground">
                       Recent searches
-                    </p>
+                    </span>
                     <div className="flex flex-wrap gap-2">
                       {recentSearches.map((term) => (
                         <button
@@ -486,19 +488,18 @@ function HomeDashboardPage() {
                     </div>
                   </div>
                 )}
-                <p className="text-xs font-medium text-muted-foreground">
-                  Type an item name, barcode, customer, receipt #, supplier, or page name to see
-                  results right here.
-                </p>
+                <span className="block text-xs font-medium text-muted-foreground">
+                  Search items, barcodes, customers, receipts, suppliers, or pages.
+                </span>
               </div>
             ) : inlineResultCount === 0 ? (
-              <div className="space-y-3 p-5 text-center">
-                <p className="font-display text-sm font-extrabold text-foreground">
+              <div className="flex flex-col items-center space-y-2.5 p-5 text-center">
+                <h3 className="font-display text-sm font-extrabold text-foreground">
                   No matches for &ldquo;{searchQuery.trim()}&rdquo;
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Try another item, customer, receipt number, or add it to stock.
-                </p>
+                </h3>
+                <span className="text-xs text-muted-foreground">
+                  Try another search or add as a new stock item.
+                </span>
                 <div className="flex flex-wrap justify-center gap-2 pt-1">
                   <button
                     type="button"
@@ -633,10 +634,13 @@ function HomeDashboardPage() {
 
                 {inlineResults.pages.map((pg) => (
                   <ListRow
-                    key={`page-${pg.to}`}
+                    key={`page-${pg.label}`}
                     onClick={() => {
                       persistRecentTerm(searchQuery);
-                      navigate({ to: pg.to as never });
+                      navigate({
+                        to: pg.to as never,
+                        ...("search" in pg && pg.search ? { search: pg.search as never } : {}),
+                      });
                     }}
                     leading={
                       <IconTile tone="slate">
@@ -656,9 +660,9 @@ function HomeDashboardPage() {
 
       {/* Home Greeting & Shop Name Header */}
       <div className="min-w-0">
-        <p className="text-sm font-medium text-muted-foreground">
+        <span className="block text-sm font-medium text-muted-foreground">
           {greetingForHour()}, {firstName}
-        </p>
+        </span>
         <h1 className="shop-title-fluid hidden break-words font-display font-bold text-foreground md:block">
           {state.shopName || "My Shop"}
         </h1>
@@ -670,17 +674,17 @@ function HomeDashboardPage() {
           {/* Deep Navy Today's sales Card */}
           <div className="shop-navy-card min-w-0 p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-white/75">{t.todaysSales}</p>
-                <p className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums text-white">
+              <dl className="min-w-0">
+                <dt className="text-sm font-medium text-white/75">{t.todaysSales}</dt>
+                <dd className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums text-white">
                   {formatPhp(todaysSales)}
-                </p>
-                <p className="mt-1 text-xs text-white/70">
+                </dd>
+                <dd className="mt-1 text-xs text-white/70">
                   {todaysCompletedSales.length === 0
                     ? "Your sales for today will appear here"
                     : `${todaysCompletedSales.length} sale${todaysCompletedSales.length > 1 ? "s" : ""} today`}
-                </p>
-              </div>
+                </dd>
+              </dl>
               {todaysCompletedSales.length > 0 && (
                 <span className="shrink-0 whitespace-nowrap rounded-full bg-[#ECFDF5]/15 px-3 py-1 text-xs font-semibold text-[#6EE7B7]">
                   Live
@@ -811,7 +815,7 @@ function HomeDashboardPage() {
             </h2>
             <GroupCard>
               <ListRow
-                onClick={() => navigate({ to: "/restock" })}
+                onClick={() => navigate({ to: "/stock", search: { filter: "low" } })}
                 leading={
                   <IconTile tone="amber">
                     <AlertTriangle className="size-5" />
@@ -857,11 +861,11 @@ function HomeDashboardPage() {
             </div>
             <GroupCard>
               {state.sales.length === 0 ? (
-                <div className="p-6 text-center">
-                  <p className="font-display text-base font-bold text-foreground">No sales yet</p>
-                  <p className="mt-1 text-sm text-muted-foreground">
+                <div className="flex flex-col items-center p-6 text-center">
+                  <h3 className="font-display text-base font-bold text-foreground">No sales yet</h3>
+                  <span className="mt-1 text-sm text-muted-foreground">
                     Tap Sell to ring up your first order.
-                  </p>
+                  </span>
                 </div>
               ) : (
                 state.sales.slice(0, 4).map((sale) => (

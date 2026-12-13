@@ -265,15 +265,14 @@ export function SupplierReturnDialog({
         <DialogHeader>
           <DialogTitle>Return goods to supplier — {order?.po_number ?? ""}</DialogTitle>
           <DialogDescription>
-            Choose what is going back. Stock is reduced for the exact item or variant that was
-            received, and a supplier credit is raised for the value returned.
+            Select items to return. Stock and supplier credit update on post.
           </DialogDescription>
         </DialogHeader>
 
         {loading ? (
-          <p className="py-6 text-sm text-muted-foreground">Loading the received items…</p>
+          <span className="block py-6 text-sm text-muted-foreground">Loading received items…</span>
         ) : lines.length === 0 ? (
-          <p className="py-6 text-sm text-muted-foreground">This order has no items.</p>
+          <span className="block py-6 text-sm text-muted-foreground">No items on this order.</span>
         ) : (
           <div className="overflow-x-auto">
             <Table>
@@ -343,9 +342,9 @@ export function SupplierReturnDialog({
                                   </SelectContent>
                                 </Select>
                                 {lineBatches.length === 0 ? (
-                                  <p className="text-xs text-muted-foreground">
-                                    No batch stock on hand at this location for this item.
-                                  </p>
+                                  <span className="block text-xs text-muted-foreground">
+                                    No batch stock on hand here.
+                                  </span>
                                 ) : null}
                               </div>
                             ) : null}
@@ -356,9 +355,9 @@ export function SupplierReturnDialog({
                                 </Label>
                                 <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border p-2">
                                   {lineSerials.length === 0 ? (
-                                    <p className="text-xs text-muted-foreground">
-                                      No serial numbers in stock at this location for this item.
-                                    </p>
+                                    <span className="block text-xs text-muted-foreground">
+                                      No serials in stock here.
+                                    </span>
                                   ) : (
                                     lineSerials.map((s) => {
                                       const id = String(s.id);

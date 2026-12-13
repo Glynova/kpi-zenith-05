@@ -1,6 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { StockCatalogView } from "@/components/stock-catalog-view";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/_authenticated/_shell/products")({
-  component: StockCatalogView,
+  beforeLoad: () => {
+    throw redirect({ to: "/stock", replace: true });
+  },
 });

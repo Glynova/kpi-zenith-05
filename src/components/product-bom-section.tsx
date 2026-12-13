@@ -280,7 +280,9 @@ export function useProductBom(businessId: string | null, currency: string) {
         </div>
 
         <div className="space-y-2">
-          {loading && <p className="text-xs text-muted-foreground">Loading components…</p>}
+          {loading && (
+            <span className="block text-xs text-muted-foreground">Loading components…</span>
+          )}
           {components.map((c) => (
             <div key={c.key} className="grid grid-cols-[minmax(0,1fr)_90px_auto] items-end gap-2">
               <div className="min-w-0">
@@ -310,9 +312,9 @@ export function useProductBom(businessId: string | null, currency: string) {
                 {(() => {
                   const component = products.find((p) => p.id === c.component_product_id);
                   return component && Number(component.stock ?? 0) <= 0 ? (
-                    <p className="mt-1 text-[11px] font-medium text-warning">
+                    <span className="mt-1 block text-[11px] font-medium text-warning">
                       Component shortage: {component.name}
-                    </p>
+                    </span>
                   ) : null;
                 })()}
               </div>
@@ -345,7 +347,7 @@ export function useProductBom(businessId: string | null, currency: string) {
           ))}
         </div>
 
-        {error && <p className="text-xs text-destructive">{error}</p>}
+        {error && <span className="block text-xs text-destructive">{error}</span>}
       </div>
     );
   }

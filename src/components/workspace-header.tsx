@@ -146,12 +146,12 @@ export function WorkspaceUtilityActions({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-64">
           <DropdownMenuLabel className="min-w-0">
-            <p className="truncate text-sm font-bold">{email ?? "Signed in"}</p>
+            <span className="block truncate text-sm font-bold">{email ?? "Signed in"}</span>
             {business && (
-              <p className="truncate text-xs font-medium text-muted-foreground">
+              <span className="block truncate text-xs font-medium text-muted-foreground">
                 {role ? `${titleCase(role)} · ` : ""}
                 {business.name}
-              </p>
+              </span>
             )}
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
@@ -199,7 +199,9 @@ export function WorkspaceHeader({
     <header className={cn("min-w-0 space-y-4", className)}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          {subtitle && <p className="text-[13px] font-medium text-muted-foreground">{subtitle}</p>}
+          {subtitle && (
+            <span className="block text-[13px] font-medium text-muted-foreground">{subtitle}</span>
+          )}
           <h1 className="truncate font-display text-[24px] font-extrabold tracking-tight sm:text-[26px]">
             {title}
           </h1>

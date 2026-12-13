@@ -269,12 +269,12 @@ function ReceiptsAndTaxPage() {
         />
         {seniorSales.length === 0 ? (
           <LedgerSurface className="p-8 text-center">
-            <p className="font-display text-base font-semibold text-foreground">
+            <h2 className="font-display text-base font-semibold text-foreground">
               No Senior or PWD discounts yet
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Receipts with a Senior Citizen or PWD discount appear here automatically.
-            </p>
+            </h2>
+            <span className="mt-1 block text-sm text-muted-foreground">
+              Senior Citizen and PWD discounted receipts appear here automatically.
+            </span>
           </LedgerSurface>
         ) : (
           <LedgerSurface divided>
@@ -307,9 +307,9 @@ function ReceiptsAndTaxPage() {
       <PageStage size="narrow">
         <BackHeader title={meta.title} subtitle={meta.subtitle} onBack={() => setView("hub")} />
         <LedgerSurface className="space-y-4 p-5">
-          <p className="text-xs text-muted-foreground">
+          <span className="block text-xs text-muted-foreground">
             {variant.hub.accountantSummaryDescription}
-          </p>
+          </span>
           <div>
             <label className="text-xs font-medium text-muted-foreground">Accountant email</label>
             <input

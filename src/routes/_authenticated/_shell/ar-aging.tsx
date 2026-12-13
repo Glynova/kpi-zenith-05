@@ -1,6 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { OwedToYouPage } from "@/routes/_authenticated/_shell/receivables";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/_authenticated/_shell/ar-aging")({
-  component: OwedToYouPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/receivables", replace: true });
+  },
 });

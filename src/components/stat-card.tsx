@@ -54,9 +54,11 @@ export function StatCard({
   const DeltaIcon = up ? ArrowUpRight : down ? ArrowDownRight : Minus;
 
   return (
-    <div className={cn("shop-card relative isolate min-h-32 overflow-hidden p-6", className)}>
+    <dl className={cn("shop-card relative isolate min-h-32 overflow-hidden p-6", className)}>
       <div className="flex items-start justify-between gap-3">
-        <p className="min-w-0 truncate text-[13px] font-semibold text-muted-foreground">{label}</p>
+        <dt className="min-w-0 truncate text-[13px] font-semibold text-muted-foreground">
+          {label}
+        </dt>
         {Icon && (
           <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-muted">
             <Icon className={cn("size-4", t.text)} />
@@ -64,21 +66,21 @@ export function StatCard({
         )}
       </div>
 
-      <p
+      <dd
         className={cn(
           "mt-2.5 truncate font-display font-extrabold tracking-tight tabular-nums",
           value.length > 12 ? "text-2xl" : "text-3xl sm:text-4xl",
         )}
       >
         {error ? "—" : value}
-      </p>
+      </dd>
 
       <div className="mt-2.5 flex items-end justify-between gap-3">
         <div className="min-w-0">
           {error ? (
-            <p className="mt-1 truncate text-sm text-destructive" role="status">
+            <span className="mt-1 block truncate text-sm text-destructive" role="status">
               Could not load
-            </p>
+            </span>
           ) : null}
           {hasDelta && (
             <span
@@ -96,9 +98,9 @@ export function StatCard({
             </span>
           )}
           {!error && (sub || deltaLabel) && (
-            <p className="mt-1.5 truncate text-[13px] font-medium text-muted-foreground sm:text-sm">
+            <span className="mt-1.5 block truncate text-[13px] font-medium text-muted-foreground sm:text-sm">
               {sub ?? deltaLabel}
-            </p>
+            </span>
           )}
         </div>
         {!error && series && series.length > 1 && (
@@ -119,6 +121,6 @@ export function StatCard({
           />
         )}
       </div>
-    </div>
+    </dl>
   );
 }

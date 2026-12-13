@@ -123,14 +123,13 @@ export function DateRangePicker({
             defaultMonth={calendarDate(selection.start) ?? calendarDate(today)}
           />
           <div className="space-y-3 border-t border-border p-3">
-            <p className="min-h-5 text-xs text-destructive" role="status">
-              {validationMessage ??
-                "Select a start date, then an end date. Maximum range: 5 years."}
-            </p>
+            <span className="block min-h-5 text-xs text-destructive" role="status">
+              {validationMessage ?? "Choose start and end dates (max 5 years)."}
+            </span>
             {pendingRange?.from && pendingRange.to && (
-              <p className="text-sm text-muted-foreground">
+              <span className="block text-sm text-muted-foreground">
                 {dateValue(pendingRange.from)} - {dateValue(pendingRange.to)}
-              </p>
+              </span>
             )}
             <div className="flex justify-end gap-2">
               <Button

@@ -161,10 +161,10 @@ function OrdersToSuppliersPage() {
 
       {filtered.length === 0 ? (
         <GroupCard className="p-8 text-center">
-          <p className="font-display text-lg font-bold text-foreground">No supplier orders yet</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Create a purchase order when you need to restock from a supplier.
-          </p>
+          <h2 className="font-display text-lg font-bold text-foreground">No supplier orders yet</h2>
+          <span className="mt-1 block text-sm text-muted-foreground">
+            Create a purchase order to restock from a supplier.
+          </span>
           <div className="mt-5 flex justify-center">
             <PrimaryButton inline onClick={() => setOpenNew(true)}>
               New order
@@ -211,9 +211,9 @@ function OrdersToSuppliersPage() {
             </div>
             {state.suppliers.length === 0 || state.items.length === 0 ? (
               <GroupCard className="p-5 text-center">
-                <p className="text-sm text-muted-foreground">
-                  Add at least one supplier and one item before creating a restock order.
-                </p>
+                <span className="block text-sm text-muted-foreground">
+                  Add a supplier and an item before creating a restock order.
+                </span>
               </GroupCard>
             ) : (
               <form onSubmit={handleCreateOrder} className="space-y-4">

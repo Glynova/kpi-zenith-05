@@ -110,20 +110,20 @@ function RecipesPage() {
           right={<StatusPill tone="green">Profit {formatPhp(profit)}</StatusPill>}
         />
 
-        <div className="grid grid-cols-2 gap-3">
+        <dl className="grid grid-cols-2 gap-3">
           <GroupCard className="p-4">
-            <p className="text-xs font-semibold text-muted-foreground">Cost to make</p>
-            <p className="mt-1 font-display text-2xl font-bold tabular-nums text-foreground">
+            <dt className="text-xs font-semibold text-muted-foreground">Cost to make</dt>
+            <dd className="mt-1 font-display text-2xl font-bold tabular-nums text-foreground">
               {formatPhp(totalCost)}
-            </p>
+            </dd>
           </GroupCard>
           <GroupCard className="p-4">
-            <p className="text-xs font-semibold text-muted-foreground">Selling price</p>
-            <p className="mt-1 font-display text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+            <dt className="text-xs font-semibold text-muted-foreground">Selling price</dt>
+            <dd className="mt-1 font-display text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
               {formatPhp(selected.sellingPrice)}
-            </p>
+            </dd>
           </GroupCard>
-        </div>
+        </dl>
 
         <GroupCard>
           {selected.ingredients.map((ing) => (
@@ -141,7 +141,7 @@ function RecipesPage() {
         </GroupCard>
 
         <GroupCard className="space-y-3 p-4 sm:p-5">
-          <p className="text-sm font-bold text-foreground">Add ingredient from stock</p>
+          <h3 className="text-sm font-bold text-foreground">Add ingredient from stock</h3>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_110px_auto]">
             <select
               value={ingProductId || state.items.find((i) => i.id !== selected.productId)?.id || ""}
@@ -192,10 +192,10 @@ function RecipesPage() {
       <GroupCard>
         {state.recipes.length === 0 ? (
           <div className="p-7 text-center">
-            <p className="font-display text-base font-bold text-foreground">No recipes yet</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Link ingredients from your stock to calculate unit costs automatically.
-            </p>
+            <h3 className="font-display text-base font-bold text-foreground">No recipes yet</h3>
+            <span className="mt-1 block text-sm text-muted-foreground">
+              Link stock ingredients to calculate unit costs automatically.
+            </span>
           </div>
         ) : (
           state.recipes.map((rec) => {

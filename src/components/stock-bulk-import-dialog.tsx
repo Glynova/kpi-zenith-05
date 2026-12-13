@@ -352,12 +352,12 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
                   <Upload className="size-6" />
                 )}
               </span>
-              <p className="mt-4 font-display text-base font-bold text-foreground">
+              <span className="mt-4 block font-display text-base font-bold text-foreground">
                 {parsing ? "Reading file..." : "Choose a spreadsheet or drag it here"}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
+              </span>
+              <span className="mt-1 block text-xs text-muted-foreground">
                 CSV, TSV, semicolon text, or Excel (.xlsx, .xls) · No row limit
-              </p>
+              </span>
             </button>
 
             {parseError && (
@@ -368,10 +368,9 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-              <p className="text-xs text-muted-foreground">
-                Columns are detected automatically — you can review and edit all rows in the next
-                step.
-              </p>
+              <span className="text-xs text-muted-foreground">
+                Columns auto-detect; edit any row next.
+              </span>
               <Button
                 type="button"
                 variant="outline"
@@ -437,13 +436,13 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
             {/* Full editable preview table */}
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-muted-foreground">
-                  All imported products (
+                <span className="text-xs font-semibold text-muted-foreground">
+                  Imported products (
                   <span className="tabular-nums text-foreground">
                     {editableRows.length.toLocaleString()}
                   </span>{" "}
                   {editableRows.length === 1 ? "row" : "rows"}) — click any field to edit
-                </p>
+                </span>
                 <Button
                   type="button"
                   variant="outline"
@@ -602,14 +601,14 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
               )}
 
               {(importMeta.autoSkuCount > 0 || importMeta.duplicateSkuAdjustedCount > 0) && (
-                <p className="text-[11px] text-muted-foreground tabular-nums">
+                <span className="block text-[11px] text-muted-foreground tabular-nums">
                   {importMeta.autoSkuCount > 0
-                    ? `${importMeta.autoSkuCount.toLocaleString()} items without a SKU got an automatic SKU. `
+                    ? `${importMeta.autoSkuCount.toLocaleString()} auto SKUs generated. `
                     : ""}
                   {importMeta.duplicateSkuAdjustedCount > 0
-                    ? `${importMeta.duplicateSkuAdjustedCount.toLocaleString()} duplicate SKUs were made unique automatically.`
+                    ? `${importMeta.duplicateSkuAdjustedCount.toLocaleString()} duplicate SKUs made unique.`
                     : ""}
-                </p>
+                </span>
               )}
             </div>
 
@@ -652,9 +651,9 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
                 style={{ width: `${progressPct}%` }}
               />
             </div>
-            <p className="text-xs text-muted-foreground">
-              Writing items and opening stock in batches. Keep this window open until finished.
-            </p>
+            <span className="block text-xs text-muted-foreground">
+              Saving items and opening stock batches. Keep this window open.
+            </span>
           </div>
         )}
 
@@ -663,11 +662,11 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
             <div className="flex items-start gap-3 rounded-2xl border border-border bg-muted/30 p-4">
               <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <div className="space-y-1 text-sm">
-                <p className="font-display font-bold text-foreground tabular-nums">
+                <h3 className="font-display font-bold text-foreground tabular-nums">
                   Imported {summary.importedCount.toLocaleString()}{" "}
                   {summary.importedCount === 1 ? "product" : "products"}
-                </p>
-                <p className="text-xs text-muted-foreground tabular-nums">
+                </h3>
+                <span className="block text-xs text-muted-foreground tabular-nums">
                   {[
                     summary.createdCategories.length > 0
                       ? `${summary.createdCategories.length} new categories created`
@@ -683,16 +682,16 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
                       : null,
                   ]
                     .filter(Boolean)
-                    .join(" · ") || "All rows saved to your Stock catalog."}
-                </p>
+                    .join(" · ") || "All rows saved to Stock."}
+                </span>
               </div>
             </div>
 
             {summary.errors.length > 0 && (
               <div className="space-y-1 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
-                <p className="font-semibold tabular-nums">
-                  {summary.failedCount.toLocaleString()} rows could not be saved:
-                </p>
+                <span className="block font-semibold tabular-nums">
+                  {summary.failedCount.toLocaleString()} rows failed:
+                </span>
                 <ul className="list-disc space-y-0.5 pl-4">
                   {summary.errors.map((e, idx) => (
                     <li key={idx}>{e}</li>

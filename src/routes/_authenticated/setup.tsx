@@ -279,11 +279,11 @@ export function SetupWizardPage() {
                   ))}
                 </select>
                 {selectedCountry && activePack && (
-                  <p className="text-xs text-muted-foreground">
+                  <span className="block text-xs text-muted-foreground">
                     {selectedCountry.packCountryCode === "XX"
-                      ? `${selectedCountry.name} · Uses generic VAT / GST rules`
-                      : `${selectedCountry.name} · Uses ${activePack.countryName} (${activePack.authorityName}) tax rules`}
-                  </p>
+                      ? `${selectedCountry.name} · Generic VAT / GST rules`
+                      : `${selectedCountry.name} · ${activePack.countryName} (${activePack.authorityName}) rules`}
+                  </span>
                 )}
               </div>
 
@@ -345,16 +345,16 @@ export function SetupWizardPage() {
             </div>
 
             <div className="rounded-[24px] bg-card p-5 shadow-xs ring-1 ring-border">
-              <p className="text-sm font-semibold text-foreground">
+              <h2 className="text-sm font-semibold text-foreground">
                 What tax rules apply to your business?
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
+              </h2>
+              <span className="mt-1 block text-xs text-muted-foreground">
                 {activePack && selectedCountry
                   ? selectedCountry.packCountryCode === "XX"
-                    ? `Choose your tax status for ${selectedCountry.name}. This becomes your account's default.`
-                    : `Choose your ${activePack.countryName} tax status. This becomes your account's default.`
-                  : "Select your country above to view and choose your matching tax rules."}
-              </p>
+                    ? `Default status for ${selectedCountry.name}`
+                    : `Default ${activePack.countryName} tax status`
+                  : "Select your country above to view tax rules."}
+              </span>
 
               {activePack && (
                 <div className="mt-3 space-y-2.5">
@@ -373,8 +373,10 @@ export function SetupWizardPage() {
                         )}
                       >
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold">{opt.label}</p>
-                          <p className="mt-0.5 text-xs text-muted-foreground">{opt.helpText}</p>
+                          <span className="block text-sm font-semibold">{opt.label}</span>
+                          <span className="mt-0.5 block text-xs text-muted-foreground">
+                            {opt.helpText}
+                          </span>
                         </div>
                         {selected && (
                           <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">

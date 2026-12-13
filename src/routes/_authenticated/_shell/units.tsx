@@ -63,10 +63,12 @@ function WaysToSellPage() {
       <GroupCard>
         {state.units.length === 0 ? (
           <div className="p-7 text-center">
-            <p className="font-display text-base font-bold text-foreground">No custom units yet</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Add the units you use to sell or count your items.
-            </p>
+            <h2 className="font-display text-base font-bold text-foreground">
+              No custom units yet
+            </h2>
+            <span className="mt-1 block text-sm text-muted-foreground">
+              Add the units used to sell or count items.
+            </span>
           </div>
         ) : (
           state.units.map((u) => (

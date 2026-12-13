@@ -17,7 +17,7 @@ function SignedOutPage() {
         </div>
         <h1 className="mt-5 font-display text-2xl font-bold text-foreground">You are signed out</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          See you next shift. Your shop numbers and receipts stay safely saved.
+          See you next shift. Your shop data stays saved.
         </p>
         <div className="mt-6">
           <PrimaryButton onClick={() => navigate({ to: "/" })}>Sign back in</PrimaryButton>

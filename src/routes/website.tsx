@@ -39,10 +39,9 @@ export function WebsitePreviewPage() {
               <h2 className="font-display text-2xl font-extrabold text-white sm:text-3xl">
                 Sell fast, know your stock, and close the day in 1 minute.
               </h2>
-              <p className="text-sm text-white/75">
-                Works on any phone or desktop browser, with offline checkout, GCash QR Ph, Senior &
-                PWD VAT tracking, and online shop sync.
-              </p>
+              <span className="block text-sm text-white/75">
+                Offline-ready POS · GCash QR Ph · VAT tracking · Online store sync
+              </span>
             </div>
             <div className="shrink-0">
               <PrimaryButton inline onClick={() => navigate({ to: "/dashboard" })}>
@@ -99,24 +98,23 @@ export function WebsitePreviewPage() {
         <GroupCard className="p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1">
-              <p className="font-display text-lg font-bold text-foreground">
-                One All-Access plan · $20/month per business
-              </p>
-              <p className="text-sm text-muted-foreground">
-                Start with a 14-day All-Access free trial, then save up to 20% on multi-year terms.
-                USD pricing converts cleanly to PHP at PayMongo & QR Ph checkout.
-              </p>
+              <h3 className="font-display text-lg font-bold text-foreground">
+                One All-Access plan · $20/mo per business
+              </h3>
+              <span className="block text-sm text-muted-foreground">
+                14-day free trial · 24/24 modules · Save up to 20% multi-year
+              </span>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <StatusPill tone="green">
-                <Check className="size-3.5" /> 14-day free trial
-              </StatusPill>
-              <StatusPill tone="blue">
-                <Check className="size-3.5" /> 24/24 features included
-              </StatusPill>
-              <StatusPill tone="navy">
-                <Check className="size-3.5" /> Up to 20% off multi-year
-              </StatusPill>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-muted-foreground">
+              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                <Check className="size-3.5" /> 14-day trial
+              </span>
+              <span className="inline-flex items-center gap-1 text-primary">
+                <Check className="size-3.5" /> All 24 tools
+              </span>
+              <span className="inline-flex items-center gap-1 text-foreground">
+                <Check className="size-3.5" /> USD &amp; PHP checkout
+              </span>
             </div>
           </div>
           <div className="mt-4 flex flex-wrap gap-3">

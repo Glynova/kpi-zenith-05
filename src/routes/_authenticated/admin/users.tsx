@@ -294,24 +294,29 @@ function AdminUsersPage() {
           ) : inspection ? (
             <div className="space-y-4">
               {inspection.isSelf ? (
-                <p className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
+                <span
+                  role="alert"
+                  className="block rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300"
+                >
                   You cannot delete the admin account you are currently signed into.
-                </p>
+                </span>
               ) : inspection.isActivePlatformAdmin ? (
-                <p className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
-                  This user is an active Platform Admin. Suspend or remove their platform admin role
-                  before deleting the account.
-                </p>
+                <span
+                  role="alert"
+                  className="block rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300"
+                >
+                  Active Platform Admin. Remove platform admin access before deleting.
+                </span>
               ) : inspection.blockingBusinesses.length > 0 ? (
                 <div className="space-y-3">
-                  <p className="text-xs text-muted-foreground">
-                    This user is the sole active owner of{" "}
+                  <span className="block text-xs text-muted-foreground">
+                    Sole active owner of{" "}
                     <span className="font-semibold tabular-nums text-foreground">
                       {inspection.blockingBusinesses.length}
                     </span>{" "}
                     active shop{inspection.blockingBusinesses.length === 1 ? "" : "s"}. Transfer
-                    ownership or deactivate each shop before deleting this user.
-                  </p>
+                    ownership or deactivate each shop first.
+                  </span>
 
                   <div className="divide-y divide-border rounded-xl border border-border">
                     {inspection.blockingBusinesses.map((biz) => (
@@ -368,10 +373,10 @@ function AdminUsersPage() {
                     </div>
                   )}
 
-                  <p className="text-xs text-muted-foreground">
-                    Deleting removes authentication login credentials and user profile data while
-                    preserving historical shop sales and audit records.
-                  </p>
+                  <span className="block text-xs text-muted-foreground">
+                    Removes login credentials and user profile while keeping historical sales and
+                    audit records.
+                  </span>
 
                   <label className="block space-y-1.5">
                     <span className="text-xs font-medium text-foreground">

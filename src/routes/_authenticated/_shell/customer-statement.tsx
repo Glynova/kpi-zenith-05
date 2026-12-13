@@ -146,9 +146,9 @@ function CustomerStatementPage() {
             <Users className="size-7" />
           </div>
           <h2 className="font-display text-lg font-extrabold text-foreground">No customers yet</h2>
-          <p className="text-sm text-muted-foreground">
-            Add a customer first to view and print their account statement.
-          </p>
+          <span className="block text-sm text-muted-foreground">
+            Add a customer first to view and print their statement.
+          </span>
           <div>
             <PrimaryButton inline onClick={() => navigate({ to: "/customers" })}>
               Go to Customers
@@ -186,14 +186,14 @@ function CustomerStatementPage() {
                 size="md"
                 inverse
               />
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-white/75">{activeCustomer.name}</p>
-                <p className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
+              <dl className="min-w-0">
+                <dt className="text-xs font-semibold text-white/75">{activeCustomer.name}</dt>
+                <dd className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
                   {activeCustomer.balanceOwed > 0
                     ? `Owes ${formatPhp(activeCustomer.balanceOwed)}`
                     : "Paid up"}
-                </p>
-              </div>
+                </dd>
+              </dl>
             </div>
             <StatusPill tone={activeCustomer.balanceOwed > 0 ? "amber" : "green"}>
               {activeCustomer.daysOverdue > 0

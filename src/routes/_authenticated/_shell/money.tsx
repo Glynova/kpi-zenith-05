@@ -1,172 +1,659 @@
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowDownLeft, ArrowUpRight, Receipt } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight } from "lucide-react";
 
-import {
-  FlatNavLinks,
-  InlineStatus,
-  KpiStrip,
-  LedgerRow,
-  LedgerSurface,
-} from "@/components/financial-ui";
-import { ShopLoadingState } from "@/components/shop-ui";
+import { InlineStatus, LedgerSurface } from "@/components/financial-ui";
+import { PageStage } from "@/components/shop-ui";
 import { Button } from "@/components/ui/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  buildLatestMoneyMovements,
+  computeCashFlowTotals,
+  computeMoneySummary,
+  formatMoneyDecimal,
+  type MoneyMovementItem,
+} from "@/lib/money-summary";
 import { useShopStore } from "@/lib/shop-store";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/money")({
+  validateSearch: (search: Record<string, unknown>): { view?: "ledger" } =>
+    search.view === "ledger" ? { view: "ledger" } : {},
   component: MoneyPage,
 });
 
+function MoneyLoadingSkeleton() {
+  return (
+    <PageStage size="wide">
+      <div className="space-y-5">
+        <Skeleton className="h-9 w-28 rounded-lg" />
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-12 md:gap-6">
+          <div className="space-y-4 md:col-span-7">
+            <div className="grid grid-cols-2 gap-3.5 sm:gap-4">
+              <Skeleton className="h-32 rounded-2xl" />
+              <Skeleton className="h-32 rounded-2xl" />
+            </div>
+            <Skeleton className="h-28 rounded-2xl" />
+            <Skeleton className="h-28 rounded-2xl" />
+            <div className="grid grid-cols-2 gap-3.5">
+              <Skeleton className="h-12 rounded-xl" />
+              <Skeleton className="h-12 rounded-xl" />
+            </div>
+          </div>
+          <div className="space-y-3 md:col-span-5">
+            <div className="flex items-center justify-between">
+              <Skeleton className="h-6 w-20 rounded-md" />
+              <Skeleton className="h-5 w-24 rounded-md" />
+            </div>
+            <Skeleton className="h-64 rounded-2xl" />
+          </div>
+        </div>
+      </div>
+    </PageStage>
+  );
+}
+
 function MoneyPage() {
   const navigate = useNavigate();
+  const { view } = Route.useSearch();
   const { state, loading, formatPhp } = useShopStore();
+  const [selected, setSelected] = useState<MoneyMovementItem | null>(null);
+  const [ledgerOpen, setLedgerOpen] = useState(() => view === "ledger");
+  const [returnToLedger, setReturnToLedger] = useState(false);
+  const [ledgerFilter, setLedgerFilter] = useState<"all" | "in" | "out">("all");
 
-  if (loading) {
-    return <ShopLoadingState label="Loading money totals..." />;
+  useEffect(() => {
+    if (view === "ledger") {
+      setLedgerOpen(true);
+    }
+  }, [view]);
+
+  function openLedger() {
+    setLedgerOpen(true);
+    if (view !== "ledger") {
+      navigate({ to: "/money", search: { view: "ledger" }, replace: true });
+    }
   }
 
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const moneyInToday = state.sales
-    .filter((s) => s.status !== "Refunded" && s.createdAt.slice(0, 10) === todayStr)
-    .reduce((sum, s) => sum + s.total, 0);
+  function closeLedger() {
+    setLedgerOpen(false);
+    if (view === "ledger") {
+      navigate({ to: "/money", search: {}, replace: true });
+    }
+  }
 
-  const moneyOutToday = state.expenses
-    .filter((e) => (e.createdAt ? e.createdAt.slice(0, 10) === todayStr : e.date.includes("Today")))
-    .reduce((sum, e) => sum + e.amount, 0);
+  const metrics = useMemo(
+    () =>
+      computeMoneySummary({
+        sales: state.sales,
+        expenses: state.expenses,
+        bills: state.bills,
+        customers: state.customers,
+      }),
+    [state.sales, state.expenses, state.bills, state.customers],
+  );
 
-  const owedToYou = state.customers.reduce((s, c) => s + c.balanceOwed, 0);
-  const billsToPay = state.bills
-    .filter((b) => b.status !== "Paid")
-    .reduce((s, b) => s + b.amount, 0);
+  const cashFlowTotals = useMemo(
+    () =>
+      computeCashFlowTotals({
+        sales: state.sales,
+        expenses: state.expenses,
+        bills: state.bills,
+      }),
+    [state.sales, state.expenses, state.bills],
+  );
+
+  const movements = useMemo(
+    () =>
+      buildLatestMoneyMovements({
+        sales: state.sales,
+        expenses: state.expenses,
+        bills: state.bills,
+        limit: 5,
+      }),
+    [state.sales, state.expenses, state.bills],
+  );
+
+  const fullLedgerMovements = useMemo(() => {
+    const all = buildLatestMoneyMovements({
+      sales: state.sales,
+      expenses: state.expenses,
+      bills: state.bills,
+      limit: 100,
+    });
+    if (ledgerFilter === "in") return all.filter((m) => m.inflow);
+    if (ledgerFilter === "out") return all.filter((m) => !m.inflow);
+    return all;
+  }, [state.sales, state.expenses, state.bills, ledgerFilter]);
+
+  if (loading) {
+    return <MoneyLoadingSkeleton />;
+  }
+
+  const currencySymbol = state.currency || "₱";
+  const owedSubtitle =
+    metrics.owingCustomerCount === 0
+      ? "All customer balances settled"
+      : `${metrics.owingCustomerCount} ${
+          metrics.owingCustomerCount === 1 ? "customer has" : "customers have"
+        } not paid yet`;
+
+  const billsSubtitle =
+    metrics.unpaidBillCount === 0
+      ? "No supplier bills waiting"
+      : metrics.dueSoonOrLateBillCount > 0
+        ? `${metrics.dueSoonOrLateBillCount} ${
+            metrics.dueSoonOrLateBillCount === 1 ? "bill" : "bills"
+          } due soon`
+        : `${metrics.unpaidBillCount} ${metrics.unpaidBillCount === 1 ? "bill" : "bills"} waiting`;
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="shop-title-fluid font-display font-semibold text-balance text-foreground">
-              Money
-            </h1>
-            <p className="mt-0.5 text-sm text-muted-foreground">
-              Daily cash movement, open balances, and recent expenses.
-            </p>
+    <PageStage size="wide">
+      <div className="space-y-4 sm:space-y-5">
+        <h1 className="font-display text-[30px] font-extrabold leading-tight tracking-tight text-foreground sm:text-[32px]">
+          Money
+        </h1>
+
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-12 md:items-start md:gap-6">
+          {/* Left column: Daily cash KPIs, open balances, primary actions */}
+          <div className="min-w-0 space-y-4 md:col-span-7">
+            <div className="grid grid-cols-2 gap-3.5 sm:gap-4">
+              <button
+                type="button"
+                onClick={() => navigate({ to: "/sales" })}
+                className="group flex min-w-0 flex-col items-start rounded-2xl bg-card p-4 text-left shadow-[var(--shadow-card)] ring-1 ring-border/70 transition duration-150 hover:shadow-[var(--shadow-card-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.99] sm:p-5"
+              >
+                <span className="grid size-10 place-items-center rounded-xl bg-success/12 text-success dark:bg-success/18 sm:size-11">
+                  <ArrowDownLeft className="size-5 stroke-[2.2]" />
+                </span>
+                <span className="mt-3.5 block w-full truncate text-[13px] font-medium text-muted-foreground">
+                  Money in today
+                </span>
+                <span className="mt-0.5 block w-full truncate font-display text-[22px] font-extrabold tracking-tight tabular-nums text-foreground sm:text-[26px]">
+                  {formatPhp(metrics.moneyInToday)}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate({ to: "/expenses" })}
+                className="group flex min-w-0 flex-col items-start rounded-2xl bg-card p-4 text-left shadow-[var(--shadow-card)] ring-1 ring-border/70 transition duration-150 hover:shadow-[var(--shadow-card-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.99] sm:p-5"
+              >
+                <span className="grid size-10 place-items-center rounded-xl bg-destructive/12 text-destructive dark:bg-destructive/18 sm:size-11">
+                  <ArrowUpRight className="size-5 stroke-[2.2]" />
+                </span>
+                <span className="mt-3.5 block w-full truncate text-[13px] font-medium text-muted-foreground">
+                  Money out today
+                </span>
+                <span className="mt-0.5 block w-full truncate font-display text-[22px] font-extrabold tracking-tight tabular-nums text-foreground sm:text-[26px]">
+                  {formatPhp(metrics.moneyOutToday)}
+                </span>
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 rounded-2xl bg-card p-4 shadow-[var(--shadow-card)] ring-1 ring-border/70 sm:p-5">
+              <dl className="min-w-0 flex-1">
+                <dt className="text-[13px] font-medium text-muted-foreground">Owed to you</dt>
+                <dd className="mt-0.5 truncate font-display text-[26px] font-extrabold tracking-tight tabular-nums text-foreground sm:text-[28px]">
+                  {formatPhp(metrics.owedToYou)}
+                </dd>
+                <dd className="mt-1 truncate text-[13px] text-muted-foreground">{owedSubtitle}</dd>
+              </dl>
+              <button
+                type="button"
+                onClick={() => navigate({ to: "/receivables" })}
+                className="inline-flex h-11 shrink-0 items-center justify-center rounded-xl bg-secondary px-5 text-sm font-bold text-primary whitespace-nowrap transition duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.98] dark:bg-primary/18 dark:text-blue-300 dark:hover:bg-primary/26"
+              >
+                Collect
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 rounded-2xl bg-card p-4 shadow-[var(--shadow-card)] ring-1 ring-border/70 sm:p-5">
+              <dl className="min-w-0 flex-1">
+                <dt className="text-[13px] font-medium text-muted-foreground">You owe suppliers</dt>
+                <dd className="mt-0.5 truncate font-display text-[26px] font-extrabold tracking-tight tabular-nums text-foreground sm:text-[28px]">
+                  {formatPhp(metrics.youOweSuppliers)}
+                </dd>
+                <dd className="mt-1 truncate text-[13px] text-muted-foreground">{billsSubtitle}</dd>
+              </dl>
+              <button
+                type="button"
+                onClick={() => navigate({ to: "/payables" })}
+                className="inline-flex h-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card px-6 text-sm font-bold text-foreground whitespace-nowrap transition duration-150 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.98]"
+              >
+                Pay
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3.5 pt-0.5">
+              <button
+                type="button"
+                onClick={() => navigate({ to: "/expenses" })}
+                className="inline-flex h-12 items-center justify-center rounded-xl bg-primary px-4 text-[15px] font-bold text-primary-foreground shadow-[var(--shadow-fab)] whitespace-nowrap transition duration-150 hover:bg-primary/92 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 active:scale-[0.99]"
+              >
+                Add expense
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  navigate({
+                    to: metrics.owingCustomerCount > 0 ? "/receivables" : "/invoices",
+                  })
+                }
+                className="inline-flex h-12 items-center justify-center rounded-xl border border-border bg-card px-4 text-[15px] font-bold text-foreground shadow-[var(--shadow-card)] whitespace-nowrap transition duration-150 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 active:scale-[0.99]"
+              >
+                Get paid
+              </button>
+            </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => navigate({ to: "/expenses" })}
-              className="rounded-lg"
-            >
-              <Receipt className="size-4" />
-              Add expense
-            </Button>
-            <Button
-              type="button"
-              onClick={() => navigate({ to: "/receivables" })}
-              className="rounded-lg"
-            >
-              <ArrowDownLeft className="size-4" />
-              Get paid
-            </Button>
-          </div>
-        </div>
 
-        <FlatNavLinks
-          links={[
-            { to: "/cash-drawer", label: "Cash drawer" },
-            { to: "/cash-flow", label: "Cash flow" },
-            { to: "/invoices", label: "Invoices" },
-            { to: "/tax", label: "Receipts & tax" },
-            { to: "/reports", label: "Reports" },
-          ]}
-        />
-      </div>
+          {/* Right column: Combined chronological Latest feed & quick links */}
+          <div className="min-w-0 space-y-3 md:col-span-5">
+            <div className="flex items-center justify-between gap-3 pt-1 md:pt-0">
+              <h2 className="font-display text-lg font-extrabold tracking-tight text-foreground">
+                Latest
+              </h2>
+              <button
+                type="button"
+                onClick={openLedger}
+                className="shrink-0 cursor-pointer whitespace-nowrap text-sm font-bold text-primary transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                See cash flow
+              </button>
+            </div>
 
-      <KpiStrip
-        columns={2}
-        items={[
-          {
-            id: "in-today",
-            label: "Money in today",
-            value: formatPhp(moneyInToday),
-            tone: "nominal",
-          },
-          {
-            id: "out-today",
-            label: "Money out today",
-            value: formatPhp(moneyOutToday),
-            tone: "danger",
-          },
-        ]}
-      />
-
-      <div className="grid gap-6 md:grid-cols-2 md:items-start">
-        <div className="min-w-0 space-y-2.5">
-          <h2 className="text-sm font-semibold text-foreground">Receivables &amp; payables</h2>
-          <LedgerSurface divided>
-            <LedgerRow
-              onClick={() => navigate({ to: "/receivables" })}
-              leading={<ArrowDownLeft className="size-4" />}
-              title="Owed to you"
-              subtitle={`${state.customers.filter((c) => c.balanceOwed > 0).length} customers with balances`}
-              trailing={
-                <InlineStatus tone={owedToYou > 0 ? "warning" : "muted"}>
-                  {formatPhp(owedToYou)} · Collect
-                </InlineStatus>
-              }
-              showChevron
-            />
-            <LedgerRow
-              onClick={() => navigate({ to: "/payables" })}
-              leading={<ArrowUpRight className="size-4" />}
-              title="Bills to pay"
-              subtitle={`${state.bills.filter((b) => b.status !== "Paid").length} bills waiting`}
-              trailing={
-                <InlineStatus tone={billsToPay > 0 ? "danger" : "muted"}>
-                  {formatPhp(billsToPay)} · Pay
-                </InlineStatus>
-              }
-              showChevron
-            />
-          </LedgerSurface>
-        </div>
-
-        <div className="min-w-0 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-foreground">Latest expenses</h2>
-            <Link to="/cash-flow" className="text-xs font-semibold text-primary hover:underline">
-              See all
-            </Link>
-          </div>
-          <LedgerSurface divided>
-            {state.expenses.length === 0 ? (
-              <div className="p-6 text-center">
-                <p className="text-sm font-semibold text-foreground">No expenses yet</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Recorded shop expenses will show up here.
-                </p>
-              </div>
-            ) : (
-              state.expenses
-                .slice(0, 5)
-                .map((exp) => (
-                  <LedgerRow
-                    key={exp.id}
-                    onClick={() => navigate({ to: "/expenses" })}
-                    leading={<Receipt className="size-4" />}
-                    title={exp.title}
-                    subtitle={`${exp.date} · ${exp.paidWith}`}
-                    trailing={
-                      <span className="text-sm font-semibold tabular-nums text-destructive">
-                        -{formatPhp(exp.amount)}
+            <div className="overflow-hidden rounded-2xl bg-card shadow-[var(--shadow-card)] ring-1 ring-border/70 divide-y divide-border/80">
+              {movements.length === 0 ? (
+                <div className="flex flex-col items-center p-6 text-center">
+                  <span className="text-sm font-bold text-foreground">No money activity yet</span>
+                  <span className="mt-1 text-xs text-muted-foreground">
+                    Sales, expenses, and supplier payments appear here.
+                  </span>
+                </div>
+              ) : (
+                movements.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setSelected(item)}
+                    className="flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate text-[14px] font-bold text-foreground">
+                        {item.title}
                       </span>
-                    }
-                  />
+                      <span className="mt-0.5 block truncate text-[12px] font-medium text-muted-foreground">
+                        {item.subtitle}
+                      </span>
+                    </div>
+                    <span
+                      className={cn(
+                        "shrink-0 text-[15px] font-extrabold tabular-nums",
+                        item.inflow ? "text-emerald-700 dark:text-emerald-400" : "text-destructive",
+                      )}
+                    >
+                      {item.inflow ? "+" : "-"}
+                      {formatMoneyDecimal(item.amount, currencySymbol)}
+                    </span>
+                  </button>
                 ))
-            )}
-          </LedgerSurface>
+              )}
+            </div>
+
+            <nav
+              aria-label="Money tools"
+              className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1 pt-1 text-xs font-semibold text-muted-foreground"
+            >
+              <Link
+                to="/daily-close"
+                search={{ tab: "cash" }}
+                className="hover:text-foreground hover:underline"
+              >
+                Cash drawer
+              </Link>
+              <Link to="/invoices" className="hover:text-foreground hover:underline">
+                Invoices
+              </Link>
+              <Link to="/tax" className="hover:text-foreground hover:underline">
+                Receipts &amp; tax
+              </Link>
+              <Link to="/reports" className="hover:text-foreground hover:underline">
+                Reports
+              </Link>
+            </nav>
+          </div>
         </div>
       </div>
-    </div>
+
+      <Sheet
+        open={ledgerOpen}
+        onOpenChange={(open) => {
+          if (!open) closeLedger();
+        }}
+      >
+        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl">
+          <div className="space-y-5">
+            <SheetHeader className="text-left">
+              <SheetTitle className="font-display text-xl font-bold">Cash flow</SheetTitle>
+              <SheetDescription>Money coming in and going out across your shop.</SheetDescription>
+            </SheetHeader>
+
+            <div className="grid grid-cols-3 gap-2.5">
+              <dl className="rounded-xl border border-border bg-card p-3">
+                <dt className="text-[11px] font-medium text-muted-foreground">Money in</dt>
+                <dd className="mt-1 font-display text-base font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                  {formatPhp(cashFlowTotals.totalIn)}
+                </dd>
+              </dl>
+              <dl className="rounded-xl border border-border bg-card p-3">
+                <dt className="text-[11px] font-medium text-muted-foreground">Money out</dt>
+                <dd className="mt-1 font-display text-base font-bold tabular-nums text-destructive">
+                  {formatPhp(cashFlowTotals.totalOut)}
+                </dd>
+              </dl>
+              <dl className="rounded-xl border border-border bg-card p-3">
+                <dt className="text-[11px] font-medium text-muted-foreground">Net balance</dt>
+                <dd
+                  className={cn(
+                    "mt-1 font-display text-base font-bold tabular-nums",
+                    cashFlowTotals.netBalance >= 0
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : "text-destructive",
+                  )}
+                >
+                  {formatPhp(cashFlowTotals.netBalance)}
+                </dd>
+              </dl>
+            </div>
+
+            <div className="flex items-center gap-1 rounded-xl border border-border bg-muted/45 p-1">
+              {[
+                { id: "all" as const, label: "All activity" },
+                { id: "in" as const, label: "Money in" },
+                { id: "out" as const, label: "Money out" },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setLedgerFilter(opt.id)}
+                  className={cn(
+                    "h-9 flex-1 cursor-pointer rounded-lg text-xs font-semibold transition",
+                    ledgerFilter === opt.id
+                      ? "bg-card text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="overflow-hidden rounded-2xl border border-border bg-card divide-y divide-border/80">
+              {fullLedgerMovements.length === 0 ? (
+                <div className="flex flex-col items-center p-8 text-center">
+                  <span className="text-sm font-bold text-foreground">No cash movements yet</span>
+                  <span className="mt-1 text-xs text-muted-foreground">
+                    Sales, expenses, and paid supplier bills appear here.
+                  </span>
+                </div>
+              ) : (
+                fullLedgerMovements.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      setReturnToLedger(true);
+                      setLedgerOpen(false);
+                      setSelected(item);
+                    }}
+                    className="flex min-h-[60px] w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-muted/40"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-bold text-foreground">
+                        {item.title}
+                      </span>
+                      <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                        {item.subtitle}
+                      </span>
+                    </div>
+                    <span
+                      className={cn(
+                        "shrink-0 text-sm font-extrabold tabular-nums",
+                        item.inflow ? "text-emerald-700 dark:text-emerald-400" : "text-destructive",
+                      )}
+                    >
+                      {item.inflow ? "+" : "-"}
+                      {formatMoneyDecimal(item.amount, currencySymbol)}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet
+        open={selected !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSelected(null);
+            if (returnToLedger) {
+              setReturnToLedger(false);
+              setLedgerOpen(true);
+            }
+          }
+        }}
+      >
+        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
+          {returnToLedger && selected && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelected(null);
+                setReturnToLedger(false);
+                setLedgerOpen(true);
+              }}
+              className="mb-3 inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+            >
+              <ArrowLeft className="size-3.5" />
+              Back to cash flow
+            </button>
+          )}
+          {selected?.kind === "sale" && (
+            <div className="space-y-5">
+              <SheetHeader className="text-left">
+                <div className="flex flex-wrap items-center gap-2">
+                  <InlineStatus tone={selected.sale.status === "Pay later" ? "warning" : "nominal"}>
+                    {selected.sale.status}
+                  </InlineStatus>
+                  <span className="text-xs text-muted-foreground">· {selected.sale.method}</span>
+                </div>
+                <SheetTitle className="font-display text-xl font-bold">
+                  Sale {selected.sale.receiptNo}
+                </SheetTitle>
+                <SheetDescription>
+                  {selected.sale.customerName} · {selected.sale.timeLabel}
+                </SheetDescription>
+              </SheetHeader>
+
+              <LedgerSurface className="p-4">
+                <dl>
+                  <dt className="text-xs font-medium text-muted-foreground">Total received</dt>
+                  <dd className="mt-1 font-display text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                    +{formatMoneyDecimal(selected.sale.total, currencySymbol)}
+                  </dd>
+                </dl>
+                {selected.sale.cashierName && (
+                  <span className="mt-2 block text-xs text-muted-foreground">
+                    Cashier: {selected.sale.cashierName}
+                  </span>
+                )}
+              </LedgerSurface>
+
+              <div className="space-y-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Items ({selected.sale.items.length})
+                </h3>
+                <LedgerSurface divided>
+                  {selected.sale.items.length === 0 ? (
+                    <div className="p-4 text-sm text-muted-foreground">No line items recorded.</div>
+                  ) : (
+                    selected.sale.items.map((line, idx) => (
+                      <div
+                        key={`${line.name}-${idx}`}
+                        className="flex items-center justify-between gap-3 px-4 py-3"
+                      >
+                        <div className="min-w-0">
+                          <span className="block truncate text-sm font-medium text-foreground">
+                            {line.name}
+                          </span>
+                          <span className="block text-xs text-muted-foreground tabular-nums">
+                            {line.qty} × {formatMoneyDecimal(line.price, currencySymbol)}
+                          </span>
+                        </div>
+                        <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">
+                          {formatMoneyDecimal(line.qty * line.price, currencySymbol)}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </LedgerSurface>
+              </div>
+
+              <Button
+                type="button"
+                onClick={() => {
+                  setSelected(null);
+                  navigate({ to: "/sales" });
+                }}
+                className="w-full rounded-xl"
+              >
+                Open Sales history
+              </Button>
+            </div>
+          )}
+
+          {selected?.kind === "expense" && (
+            <div className="space-y-5">
+              <SheetHeader className="text-left">
+                <div className="flex flex-wrap items-center gap-2">
+                  <InlineStatus tone="warning">{selected.expense.category}</InlineStatus>
+                  <span className="text-xs text-muted-foreground">
+                    · {selected.expense.paidWith}
+                  </span>
+                </div>
+                <SheetTitle className="font-display text-xl font-bold">
+                  {selected.expense.title}
+                </SheetTitle>
+                <SheetDescription>{selected.expense.date}</SheetDescription>
+              </SheetHeader>
+
+              <LedgerSurface className="p-4">
+                <dl>
+                  <dt className="text-xs font-medium text-muted-foreground">Amount spent</dt>
+                  <dd className="mt-1 font-display text-2xl font-bold tabular-nums text-destructive">
+                    -{formatMoneyDecimal(selected.expense.amount, currencySymbol)}
+                  </dd>
+                </dl>
+              </LedgerSurface>
+
+              <LedgerSurface divided>
+                <div className="flex items-center justify-between gap-2 px-4 py-3 text-sm">
+                  <span className="text-muted-foreground">Category</span>
+                  <span className="font-medium text-foreground">{selected.expense.category}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 px-4 py-3 text-sm">
+                  <span className="text-muted-foreground">Paid with</span>
+                  <span className="font-medium text-foreground">{selected.expense.paidWith}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 px-4 py-3 text-sm">
+                  <span className="text-muted-foreground">Date</span>
+                  <span className="font-medium text-foreground">{selected.expense.date}</span>
+                </div>
+                {selected.expense.note && (
+                  <dl className="px-4 py-3">
+                    <dt className="text-xs font-medium text-muted-foreground">Note</dt>
+                    <dd className="mt-1 text-sm text-foreground">{selected.expense.note}</dd>
+                  </dl>
+                )}
+              </LedgerSurface>
+
+              <Button
+                type="button"
+                onClick={() => {
+                  setSelected(null);
+                  navigate({ to: "/expenses" });
+                }}
+                className="w-full rounded-xl"
+              >
+                Open Expenses
+              </Button>
+            </div>
+          )}
+
+          {selected?.kind === "bill" && (
+            <div className="space-y-5">
+              <SheetHeader className="text-left">
+                <div className="flex flex-wrap items-center gap-2">
+                  <InlineStatus tone="nominal">Paid</InlineStatus>
+                  <span className="text-xs text-muted-foreground">
+                    · {selected.bill.paymentMethod || "Supplier payment"}
+                  </span>
+                </div>
+                <SheetTitle className="font-display text-xl font-bold">
+                  {selected.bill.supplierName}
+                </SheetTitle>
+                <SheetDescription>{selected.bill.category}</SheetDescription>
+              </SheetHeader>
+
+              <LedgerSurface className="p-4">
+                <dl>
+                  <dt className="text-xs font-medium text-muted-foreground">Amount paid</dt>
+                  <dd className="mt-1 font-display text-2xl font-bold tabular-nums text-destructive">
+                    -{formatMoneyDecimal(selected.amount, currencySymbol)}
+                  </dd>
+                </dl>
+              </LedgerSurface>
+
+              <LedgerSurface divided>
+                <div className="flex items-center justify-between gap-2 px-4 py-3 text-sm">
+                  <span className="text-muted-foreground">Supplier</span>
+                  <span className="font-medium text-foreground">{selected.bill.supplierName}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 px-4 py-3 text-sm">
+                  <span className="text-muted-foreground">Category</span>
+                  <span className="font-medium text-foreground">{selected.bill.category}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 px-4 py-3 text-sm">
+                  <span className="text-muted-foreground">Payment method</span>
+                  <span className="font-medium text-foreground">
+                    {selected.bill.paymentMethod || "Cash"}
+                  </span>
+                </div>
+              </LedgerSurface>
+
+              <Button
+                type="button"
+                onClick={() => {
+                  setSelected(null);
+                  navigate({ to: "/payables" });
+                }}
+                className="w-full rounded-xl"
+              >
+                Open Bills to pay
+              </Button>
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
+    </PageStage>
   );
 }

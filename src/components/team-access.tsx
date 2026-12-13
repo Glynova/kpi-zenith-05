@@ -114,9 +114,9 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
 
   if (!canManage) {
     return (
-      <p className="text-xs text-muted-foreground">
-        Only owners and admins can add team members or change their roles.
-      </p>
+      <span className="block text-xs text-muted-foreground">
+        Only owners and admins can add team members or change roles.
+      </span>
     );
   }
 
@@ -163,11 +163,10 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
 
       {lastLink && (
         <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs">
-          <p className="font-medium text-foreground">Send this join link to {lastLink.email}</p>
-          <p className="mt-1 text-muted-foreground">
-            They sign in or create their own login with that email, then join this workspace. They
-            set their own password; the link works once and expires in 7 days.
-          </p>
+          <h3 className="font-medium text-foreground">Send join link to {lastLink.email}</h3>
+          <span className="mt-1 block text-muted-foreground">
+            Single-use link · Expires in 7 days · Recipient sets their own password
+          </span>
           <div className="mt-2 flex min-w-0 items-center gap-2">
             <code className="min-w-0 flex-1 truncate rounded bg-background px-2 py-1">
               {lastLink.link}
@@ -181,20 +180,20 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
 
       {(invitesQuery.data ?? []).length > 0 && (
         <div className="space-y-2">
-          <p className="text-xs font-medium">Pending invitations</p>
+          <h3 className="text-xs font-medium">Pending invitations</h3>
           <div className="divide-y divide-border rounded-lg border border-border">
             {(invitesQuery.data ?? []).map((i) => {
               const expired = new Date(i.expires_at) < new Date();
               return (
                 <div key={i.id} className="flex flex-wrap items-center gap-3 p-3">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{i.email}</p>
-                    <p className="text-xs text-muted-foreground">
+                    <span className="block truncate text-sm font-medium">{i.email}</span>
+                    <span className="block text-xs text-muted-foreground">
                       {ROLE_LABEL[i.role] ?? i.role} ·{" "}
                       {expired
                         ? "Expired"
                         : `Expires ${new Date(i.expires_at).toLocaleDateString()}`}
-                    </p>
+                    </span>
                   </div>
                   {expired && <Badge variant="outline">Expired</Badge>}
                   <Button
@@ -221,15 +220,15 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
       )}
 
       {seats.reached && (
-        <p className="text-xs text-destructive">
-          Your plan includes {seats.max} team member{seats.max === 1 ? "" : "s"}. Upgrade in Billing
-          to invite more.
-        </p>
+        <span className="block text-xs text-destructive">
+          Plan includes {seats.max} team member{seats.max === 1 ? "" : "s"} · Upgrade in Billing to
+          invite more.
+        </span>
       )}
 
-      <p className="text-xs text-muted-foreground">
+      <span className="block text-xs text-muted-foreground">
         {ROLE_OPTIONS.find((r) => r.value === role)?.description}
-      </p>
+      </span>
 
       {teamQuery.isLoading ? (
         <div className="space-y-2">
@@ -242,8 +241,10 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
           {(teamQuery.data ?? []).map((m: any) => (
             <div key={m.id} className="flex flex-wrap items-center gap-3 p-3">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{m.full_name ?? m.email ?? "Member"}</p>
-                <p className="truncate text-xs text-muted-foreground">{m.email}</p>
+                <span className="block truncate text-sm font-medium">
+                  {m.full_name ?? m.email ?? "Member"}
+                </span>
+                <span className="block truncate text-xs text-muted-foreground">{m.email}</span>
               </div>
               {m.role === "owner" ? (
                 <Badge>Owner</Badge>
@@ -277,13 +278,13 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
             </div>
           ))}
           {(teamQuery.data ?? []).length === 0 && (
-            <p className="p-4 text-sm text-muted-foreground">No team members yet.</p>
+            <span className="block p-4 text-sm text-muted-foreground">No team members yet.</span>
           )}
         </div>
       )}
 
       <div className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
-        <p className="mb-1 font-medium text-foreground">What each role can open</p>
+        <h3 className="mb-1 font-medium text-foreground">What each role can open</h3>
         <ul className="space-y-0.5">
           {ROLE_OPTIONS.map((r) => (
             <li key={r.value}>

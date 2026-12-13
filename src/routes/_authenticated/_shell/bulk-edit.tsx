@@ -70,7 +70,9 @@ function BulkEditPage() {
 
         <GroupCard className="space-y-4 p-5">
           <div>
-            <p className="mb-2 text-xs font-extrabold text-muted-foreground">What to change?</p>
+            <span className="mb-2 block text-xs font-extrabold text-muted-foreground">
+              What to change?
+            </span>
             <div className="flex flex-wrap gap-2">
               {(
                 [
@@ -99,7 +101,9 @@ function BulkEditPage() {
           {field === "price" && (
             <>
               <div>
-                <p className="mb-2 text-xs font-extrabold text-muted-foreground">Action</p>
+                <span className="mb-2 block text-xs font-extrabold text-muted-foreground">
+                  Action
+                </span>
                 <div className="flex flex-wrap gap-2">
                   {(
                     [

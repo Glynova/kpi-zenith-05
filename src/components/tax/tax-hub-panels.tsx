@@ -119,7 +119,7 @@ export function StatusChangeNotice({ banner }: { banner: StatusChangeBanner | nu
       className="flex items-start gap-2.5 rounded-lg border border-border border-l-2 border-l-amber-600/70 bg-card px-4 py-3 text-xs text-foreground"
     >
       <Info className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-      <p className="font-medium">{banner.message}</p>
+      <span className="font-medium">{banner.message}</span>
     </div>
   );
 }
@@ -571,12 +571,12 @@ export function BooksOfAccountsPanel() {
       <LedgerSurface>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3.5">
           <div>
-            <p className="text-sm font-semibold text-foreground">{report.title}</p>
-            <p className="text-xs text-muted-foreground">
+            <h3 className="text-sm font-semibold text-foreground">{report.title}</h3>
+            <span className="block text-xs text-muted-foreground">
               {isSalesJournal
                 ? `${variant.salesJournal.subtitle} · ${report.rows.length} entries`
                 : `Generated (${activePack.timezone}): ${formatTimestampInTimezone(activePack.timezone)} · ${report.rows.length} entries`}
-            </p>
+            </span>
           </div>
           <div className="flex flex-wrap gap-2">
             {isSalesJournal && (
@@ -683,14 +683,14 @@ export function BooksOfAccountsPanel() {
         {isSalesJournal && problems !== null && (
           <div className="space-y-2 border-b border-border bg-muted/20 px-4 py-3">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-foreground">
+              <span className="text-xs font-semibold text-foreground">
                 {problems.length === 0
                   ? "No Sales Journal issues found"
                   : `${problems.length} issue(s) flagged in Sales Journal`}
                 {frozenInvoices.length !== filteredInvoices.length
                   ? ` · Checked all ${frozenInvoices.length} invoices across all dates`
                   : ""}
-              </p>
+              </span>
               <button
                 type="button"
                 onClick={() => setProblems(null)}
@@ -700,11 +700,11 @@ export function BooksOfAccountsPanel() {
               </button>
             </div>
             {problems.length === 0 ? (
-              <p className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400">
+              <span className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400">
                 <CheckCircle2 className="size-4 shrink-0" />
                 Zero-net invoices, sequence gaps/duplicates, mixed number formats, and required tax
                 IDs all look clean.
-              </p>
+              </span>
             ) : (
               <div className="space-y-1.5">
                 {problems.map((p) => (
@@ -715,8 +715,8 @@ export function BooksOfAccountsPanel() {
                       p.severity === "error" ? "border-l-destructive" : "border-l-amber-600/70",
                     )}
                   >
-                    <p className="font-semibold text-foreground">{p.title}</p>
-                    <p className="text-muted-foreground">{p.detail}</p>
+                    <span className="block font-semibold text-foreground">{p.title}</span>
+                    <span className="block text-muted-foreground">{p.detail}</span>
                   </div>
                 ))}
               </div>
@@ -873,19 +873,19 @@ export function BooksOfAccountsPanel() {
           <LedgerSurface className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto p-5">
             <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
               <div>
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                <span className="block text-xs font-medium uppercase tracking-wider text-muted-foreground">
                   {selectedSnapshot.invoiceTitle} · Original Receipt Snapshot
-                </p>
-                <p className="mt-0.5 font-mono text-lg font-semibold text-foreground">
+                </span>
+                <h2 className="mt-0.5 font-mono text-lg font-semibold text-foreground">
                   {selectedSnapshot.invoiceNo}
-                </p>
-                <p className="text-xs text-muted-foreground">
+                </h2>
+                <span className="block text-xs text-muted-foreground">
                   Date: {selectedSnapshot.date} · Customer: {selectedSnapshot.customerName}
                   {selectedSnapshot.customerTaxId
                     ? ` · ${variant.taxIdLabel}: ${selectedSnapshot.customerTaxId}`
                     : ""}
                   {selectedSnapshot.shipToState ? ` · State: ${selectedSnapshot.shipToState}` : ""}
-                </p>
+                </span>
               </div>
               <button
                 type="button"
@@ -1087,9 +1087,9 @@ export function BooksOfAccountsPanel() {
               </>
             )}
 
-            <p className="font-mono text-[11px] text-muted-foreground">
+            <span className="block font-mono text-[11px] text-muted-foreground">
               Support record ID: {selectedSnapshot.internalId}
-            </p>
+            </span>
           </LedgerSurface>
         </div>
       )}
@@ -1196,11 +1196,11 @@ export function ReturnsAndPeriodsPanel() {
       {countryCode === "PH" && summary && (
         <div className="grid gap-4 md:grid-cols-2">
           <LedgerSurface className="shop-navy-card space-y-3 p-5">
-            <p className="text-sm font-semibold text-white">
+            <h3 className="text-sm font-semibold text-white">
               {summary.taxStatus === "vat_registered"
                 ? "BIR 2550Q — VAT Return Summary Data"
                 : "BIR 2551Q — Percentage Tax Summary Data"}
-            </p>
+            </h3>
             {summary.taxStatus === "vat_registered" ? (
               <div className="space-y-1.5 text-xs tabular-nums text-white">
                 <div className="flex justify-between">
@@ -1232,10 +1232,10 @@ export function ReturnsAndPeriodsPanel() {
               </div>
             ) : activeProfile.eightPercentIncomeTaxOption ? (
               <div className="space-y-2 text-xs text-white">
-                <p className="text-white/75">
+                <span className="block text-white/75">
                   The 8% flat income tax option is active. Percentage tax (Form 2551Q) is waived in
                   lieu of 8% income tax on gross sales/receipts.
-                </p>
+                </span>
                 <div className="flex justify-between border-t border-white/20 pt-2 text-sm font-semibold tabular-nums text-white">
                   <span>Gross Sales Base</span>
                   <span>{formatPhp(summary.percentageTax2551Q.taxableGrossReceipts)}</span>
@@ -1262,9 +1262,9 @@ export function ReturnsAndPeriodsPanel() {
           </LedgerSurface>
 
           <LedgerSurface className="shop-navy-card space-y-3 p-5">
-            <p className="text-sm font-semibold text-white">
+            <h3 className="text-sm font-semibold text-white">
               Expanded Withholding Tax (0619E / 1601EQ / Form 2307)
-            </p>
+            </h3>
             <div className="space-y-1.5 text-xs tabular-nums text-white">
               <div className="flex justify-between">
                 <span className="text-white/75">Total Income Payments Subject to EWT</span>
@@ -1308,7 +1308,7 @@ export function ReturnsAndPeriodsPanel() {
       {countryCode === "SG" && (
         <LedgerSurface className="space-y-3 p-5">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-sm font-semibold text-foreground">IRAS GST F5 Return Data</p>
+            <h3 className="text-sm font-semibold text-foreground">IRAS GST F5 Return Data</h3>
             <span className="font-mono text-xs text-muted-foreground">
               UEN: {activeProfile.sg?.uen || "Not set"}
             </span>
@@ -1375,17 +1375,17 @@ export function ReturnsAndPeriodsPanel() {
       {countryCode === "US" && (
         <LedgerSurface className="space-y-3 p-5">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-sm font-semibold text-foreground">
+            <h3 className="text-sm font-semibold text-foreground">
               Sales Tax Collected by State &amp; Local Area
-            </p>
+            </h3>
             <span className="font-mono text-xs text-muted-foreground">
               EIN: {activeProfile.us?.ein || "Not set"}
             </span>
           </div>
           {usByState.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
+            <span className="block text-xs text-muted-foreground">
               No sales recorded between {periodStart} and {periodEnd}.
-            </p>
+            </span>
           ) : (
             <div className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-left text-xs">
@@ -1430,10 +1430,10 @@ export function ReturnsAndPeriodsPanel() {
       {countryCode !== "PH" && countryCode !== "SG" && countryCode !== "US" && (
         <LedgerSurface className="space-y-3 p-5">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-sm font-semibold text-foreground">
+            <h3 className="text-sm font-semibold text-foreground">
               VAT/GST Return Data ({activeProfile.other?.jurisdictionName || "Generic Jurisdiction"}
               )
-            </p>
+            </h3>
             <span className="font-mono text-xs text-muted-foreground">
               VAT/GST no.: {activeProfile.other?.vatGstNumber || "Not set"}
             </span>
@@ -1463,12 +1463,12 @@ export function ReturnsAndPeriodsPanel() {
       <LedgerSurface className="space-y-3 p-5">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <p className="text-sm font-semibold text-foreground">
+            <h3 className="text-sm font-semibold text-foreground">
               Accounting Period Close &amp; Lock
-            </p>
-            <p className="text-xs text-muted-foreground">
+            </h3>
+            <span className="block text-xs text-muted-foreground">
               Closed periods prevent retroactive tax setting changes and backdated postings.
-            </p>
+            </span>
           </div>
           <Lock className="size-4 text-muted-foreground" />
         </div>
@@ -1566,13 +1566,13 @@ export function ReliefSlspPanel() {
     <LedgerSurface className="space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-sm font-semibold text-foreground">
+          <h3 className="text-sm font-semibold text-foreground">
             BIR RELIEF — Summary List of Sales (SLS) &amp; Purchases (SLP)
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Generates standard 9-digit-TIN grouped `.DAT` files. Counterparties without a valid
-            9-digit TIN are excluded per RELIEF spec.
-          </p>
+          </h3>
+          <span className="block text-xs text-muted-foreground">
+            Generates standard 9-digit-TIN grouped `.DAT` files; missing-TIN rows are excluded per
+            RELIEF spec.
+          </span>
         </div>
         <input
           type="date"
@@ -1584,12 +1584,13 @@ export function ReliefSlspPanel() {
 
       <div className="grid divide-y divide-border border-t border-border pt-4 sm:grid-cols-2 sm:gap-6 sm:divide-x sm:divide-y-0">
         <div className="space-y-2 pb-4 sm:pb-0 sm:pr-4">
-          <p className="text-xs font-semibold text-foreground">Summary List of Sales (SLS .DAT)</p>
-          <p className="text-xs text-muted-foreground tabular-nums">
-            Included buyers with valid TIN:{" "}
-            <strong className="text-foreground">{sls.buyers}</strong> · Skipped (missing TIN):{" "}
-            <strong className="text-foreground">{sls.skipped}</strong>
-          </p>
+          <h4 className="text-xs font-semibold text-foreground">
+            Summary List of Sales (SLS .DAT)
+          </h4>
+          <span className="block text-xs text-muted-foreground tabular-nums">
+            Valid TIN buyers: <strong className="text-foreground">{sls.buyers}</strong> · Skipped
+            (missing TIN): <strong className="text-foreground">{sls.skipped}</strong>
+          </span>
           <Button
             type="button"
             size="sm"
@@ -1604,14 +1605,13 @@ export function ReliefSlspPanel() {
         </div>
 
         <div className="space-y-2 pt-4 sm:pl-6 sm:pt-0">
-          <p className="text-xs font-semibold text-foreground">
+          <h4 className="text-xs font-semibold text-foreground">
             Summary List of Purchases (SLP .DAT)
-          </p>
-          <p className="text-xs text-muted-foreground tabular-nums">
-            Included suppliers with valid TIN:{" "}
-            <strong className="text-foreground">{slp.suppliers}</strong> · Skipped (missing TIN):{" "}
-            <strong className="text-foreground">{slp.skipped}</strong>
-          </p>
+          </h4>
+          <span className="block text-xs text-muted-foreground tabular-nums">
+            Valid TIN suppliers: <strong className="text-foreground">{slp.suppliers}</strong> ·
+            Skipped (missing TIN): <strong className="text-foreground">{slp.skipped}</strong>
+          </span>
           <Button
             type="button"
             size="sm"
@@ -1661,7 +1661,7 @@ export function EisQueuePanel() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Send className="size-4 text-muted-foreground" />
-            <p className="text-sm font-semibold text-foreground">{panelTitle}</p>
+            <h3 className="text-sm font-semibold text-foreground">{panelTitle}</h3>
           </div>
           {isPh ? (
             <InlineStatus tone={gate.ready ? "nominal" : "warning"}>
@@ -1683,34 +1683,34 @@ export function EisQueuePanel() {
         {isPh ? (
           <>
             <div className="space-y-1 border-l-2 border-amber-600/70 pl-3 text-xs">
-              <p className="font-semibold text-foreground">
+              <span className="block font-semibold text-foreground">
                 RMC 98-2026 Compliance Notice (Target Deadline: 31 December 2026)
-              </p>
-              <p className="text-muted-foreground">
+              </span>
+              <span className="block text-muted-foreground">
                 • A <strong>Permit to Issue (PTI)</strong> Electronic Invoice is mandatory before
                 issuing e-invoices; a CAS permit alone does not authorize EIS transmission.
-              </p>
-              <p className="text-muted-foreground">
+              </span>
+              <span className="block text-muted-foreground">
                 • EIS Certification follows within ~6 months of PTI. Electronic invoicing and
                 electronic sales reporting are separate BIR obligations.
-              </p>
+              </span>
               {query.data.hostedEisFlag.hosted_eis_provider_mode && (
-                <p className="font-semibold text-amber-700 dark:text-amber-400">
+                <span className="block font-semibold text-amber-700 dark:text-amber-400">
                   Hosted EIS Provider Mode (RMC 110-2026):{" "}
                   {query.data.hostedEisFlag.accreditation_status}
-                </p>
+                </span>
               )}
             </div>
 
             {!gate.ready && gate.reason && (
-              <p className="text-xs text-muted-foreground">
+              <span className="block text-xs text-muted-foreground">
                 <AlertTriangle className="mr-1 inline size-3.5 text-amber-600 dark:text-amber-400" />
                 {gate.reason} Configure PTI and feature flags in <strong>Settings &gt; Tax</strong>.
-              </p>
+              </span>
             )}
           </>
         ) : isSg ? (
-          <p className="text-xs text-muted-foreground">
+          <span className="block text-xs text-muted-foreground">
             Provider:{" "}
             <strong className="text-foreground">
               {activeProfile.sg?.invoiceNow.providerName || "Not configured"}
@@ -1723,15 +1723,15 @@ export function EisQueuePanel() {
             <strong className="text-foreground">
               {activeProfile.sg?.invoiceNow.status || "not_registered"}
             </strong>
-          </p>
+          </span>
         ) : (
-          <p className="text-xs text-muted-foreground">
+          <span className="block text-xs text-muted-foreground">
             E-invoice ID:{" "}
             <strong className="text-foreground">
               {activeProfile.other?.optionalEInvoiceId || "Not set"}
             </strong>{" "}
             · Configure Access Point details in <strong>Settings &gt; Tax</strong>.
-          </p>
+          </span>
         )}
       </LedgerSurface>
 
@@ -1797,7 +1797,7 @@ export function EisQueuePanel() {
       {selectedPayload && (
         <LedgerSurface className="space-y-2 p-4">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold">E-Invoice JSON Payload Inspector</p>
+            <h3 className="text-xs font-semibold">E-Invoice JSON Payload Inspector</h3>
             <button
               type="button"
               onClick={() => setSelectedPayload(null)}
@@ -1854,16 +1854,16 @@ export function CasControlsAndDocsPanel() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
-            <p className="text-sm font-semibold text-foreground">{packTitle}</p>
+            <h3 className="text-sm font-semibold text-foreground">{packTitle}</h3>
           </div>
           <InlineStatus tone="nominal">
             {getCountryPack(activeProfile.countryCode).timezone}
           </InlineStatus>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Posted records and snapshots are immutable (no hard deletes). Corrections require formal
-          void/reversal entries preserving original sequential invoice numbers.
-        </p>
+        <span className="block text-xs text-muted-foreground">
+          Posted records and snapshots are immutable. Corrections require formal void/reversal
+          entries preserving sequential numbers.
+        </span>
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
@@ -1921,9 +1921,9 @@ export function CasControlsAndDocsPanel() {
       <LedgerSurface divided>
         <div className="flex items-center gap-2 px-4 py-3">
           <ShieldAlert className="size-4 text-amber-600 dark:text-amber-400" />
-          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          <h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
             Sequential Numbering Void Log ({query.data.voidLogs.length})
-          </p>
+          </h3>
         </div>
         {query.data.voidLogs.length === 0 ? (
           <div className="p-5 text-xs text-muted-foreground">
@@ -1981,11 +1981,11 @@ export function IafExportPanel() {
     <LedgerSurface className="space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-sm font-semibold text-foreground">IRAS Audit File (IAF) Export</p>
-          <p className="text-xs text-muted-foreground">
-            Exports Singapore GST supply transactions (`SR`, `ZR`, `ES`) in pipe-delimited IRAS
-            Audit File layout.
-          </p>
+          <h3 className="text-sm font-semibold text-foreground">IRAS Audit File (IAF) Export</h3>
+          <span className="block text-xs text-muted-foreground">
+            Exports Singapore GST supply transactions (`SR`, `ZR`, `ES`) in pipe-delimited IAF
+            layout.
+          </span>
         </div>
         <span className="font-mono text-xs text-muted-foreground">
           UEN: {activeProfile.sg?.uen || "Not set"}
@@ -2044,10 +2044,10 @@ export function ExemptionCertificatesPanel() {
       <LedgerSurface className="flex flex-wrap items-center justify-between gap-3 p-4">
         <div className="flex items-start gap-2.5">
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-          <p className="text-xs text-muted-foreground">
-            Customer resale and tax-exemption certificates are managed in Tax settings under{" "}
+          <span className="text-xs text-muted-foreground">
+            Manage exemption and resale certificates in Tax settings under{" "}
             <strong className="text-foreground">Overrides &amp; exemptions</strong>.
-          </p>
+          </span>
         </div>
         <button
           type="button"
@@ -2111,12 +2111,12 @@ export function Vendors1099Panel() {
       <LedgerSurface className="flex flex-wrap items-center justify-between gap-3 p-4">
         <div className="flex items-center gap-2">
           <Users className="size-4 text-muted-foreground" />
-          <p className="text-xs text-muted-foreground">
-            1099 vendor tracking in Tax settings:{" "}
+          <span className="text-xs text-muted-foreground">
+            1099 vendor tracking:{" "}
             <strong className="text-foreground">
               {activeProfile.us?.track1099Vendors ? "Enabled" : "Disabled"}
             </strong>
-          </p>
+          </span>
         </div>
         <InlineStatus tone={activeProfile.us?.track1099Vendors ? "nominal" : "muted"}>
           {activeProfile.us?.track1099Vendors ? "W-9 tracking active" : "Tracking optional"}

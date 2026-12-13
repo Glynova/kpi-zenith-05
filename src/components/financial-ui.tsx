@@ -98,7 +98,7 @@ export function KpiStrip({
               : "sm:grid-cols-2 lg:grid-cols-4";
 
   return (
-    <div
+    <dl
       className={cn(
         "grid grid-cols-1 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card sm:divide-x sm:divide-y-0",
         colClass,
@@ -107,21 +107,21 @@ export function KpiStrip({
     >
       {items.map((item) => (
         <div key={item.id} className="min-w-0 px-4 py-3.5 sm:px-5">
-          <p className="text-xs font-medium text-muted-foreground">{item.label}</p>
-          <p
+          <dt className="text-xs font-medium text-muted-foreground">{item.label}</dt>
+          <dd
             className={cn(
               "mt-1 font-display text-xl font-semibold tracking-tight tabular-nums sm:text-2xl",
               item.tone ? INLINE_TONE_CLASS[item.tone] : "text-foreground",
             )}
           >
             {item.value}
-          </p>
+          </dd>
           {item.meta && (
-            <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">{item.meta}</p>
+            <dd className="mt-0.5 text-xs text-muted-foreground tabular-nums">{item.meta}</dd>
           )}
         </div>
       ))}
-    </div>
+    </dl>
   );
 }
 
@@ -213,7 +213,7 @@ export function FlatNavLinks({
   links,
   className,
 }: {
-  links: Array<{ to: string; label: string; active?: boolean }>;
+  links: Array<{ to: string; search?: Record<string, string>; label: string; active?: boolean }>;
   className?: string;
 }) {
   return (
@@ -225,8 +225,9 @@ export function FlatNavLinks({
     >
       {links.map((item) => (
         <Link
-          key={item.to}
+          key={`${item.to}-${item.label}`}
           to={item.to as never}
+          {...(item.search ? { search: item.search as never } : {})}
           className={cn(
             "whitespace-nowrap shrink-0 text-xs font-semibold transition-colors duration-150 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
             item.active ? "text-primary" : "text-muted-foreground",

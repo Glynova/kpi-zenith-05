@@ -45,7 +45,7 @@ function ForgotPasswordPage() {
       <div className="mx-auto w-full max-w-[440px]">
         <BackHeader
           title="Forgot password"
-          subtitle="Enter the email you use for your shop. We will send a reset link."
+          subtitle="We'll email your reset link."
           backTo="/auth"
         />
 

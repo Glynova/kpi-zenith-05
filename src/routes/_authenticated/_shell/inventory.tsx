@@ -85,14 +85,14 @@ function StockHistoryPage() {
       <GroupCard>
         {filtered.length === 0 ? (
           <div className="p-7 text-center">
-            <p className="font-display text-base font-bold text-foreground">
+            <h2 className="font-display text-base font-bold text-foreground">
               {filter === "all"
                 ? "No stock movements yet"
                 : `No ${filter === "adjustment" ? "adjustment" : filter} movements yet`}
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Sales, deliveries, wastage, transfers, and stock counts appear here automatically.
-            </p>
+            </h2>
+            <span className="mt-1 block text-sm text-muted-foreground">
+              Sales, deliveries, wastage, transfers, and stock counts appear here.
+            </span>
           </div>
         ) : (
           filtered.map((entry) => {

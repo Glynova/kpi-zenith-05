@@ -59,10 +59,9 @@ function WelcomePage() {
             <h1 className="shop-hero-fluid font-display font-extrabold tracking-tight text-white">
               From your first counter sale to growing online
             </h1>
-            <p className="shop-body-fluid mt-3 max-w-md text-white/75">
-              Daraven gives everyday shop owners one calm place to sell in person, manage stock,
-              serve orders, and expand online — without losing track of cash or tax.
-            </p>
+            <span className="shop-body-fluid mt-3 block max-w-md text-white/75">
+              Sell in person, sync online stock, and close daily cash and tax cleanly.
+            </span>
           </div>
 
           {/* Product Highlights Card (no fabricated figures) */}
@@ -72,17 +71,16 @@ function WelcomePage() {
                 <ShieldCheck className="size-5" />
               </span>
               <div className="min-w-0">
-                <p className="font-display text-sm font-bold text-white">
+                <h2 className="font-display text-sm font-bold text-white">
                   One record that grows with your shop
-                </p>
-                <p className="text-xs text-white/70">
-                  Start small at the counter and keep the same clean books as you add tables, staff,
-                  and online channels.
-                </p>
+                </h2>
+                <span className="block text-xs text-white/70">
+                  Same books from counter #1 to multi-branch and online channels.
+                </span>
               </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-3 gap-2.5 text-center">
+            <dl className="mt-4 grid grid-cols-3 gap-2.5 text-center">
               {[
                 { label: "In-Store", desc: "POS & orders" },
                 { label: "Online", desc: "One shared stock" },
@@ -92,11 +90,11 @@ function WelcomePage() {
                   key={pill.label}
                   className="min-w-0 rounded-[12px] bg-white/10 px-2.5 py-3 ring-1 ring-white/10"
                 >
-                  <p className="font-display text-xs font-bold text-white">{pill.label}</p>
-                  <p className="mt-0.5 text-[11px] text-white/70">{pill.desc}</p>
+                  <dt className="font-display text-xs font-bold text-white">{pill.label}</dt>
+                  <dd className="mt-0.5 text-[11px] text-white/70">{pill.desc}</dd>
                 </div>
               ))}
-            </div>
+            </dl>
           </div>
         </div>
 
@@ -116,13 +114,12 @@ function WelcomePage() {
                 <ShoppingBag className="size-5" />
               </div>
               <div className="min-w-0">
-                <p className="font-display text-[15px] font-bold text-foreground">
-                  Serve customers smoothly, anywhere
-                </p>
-                <p className="shop-caption-fluid mt-0.5 text-muted-foreground">
-                  Take dine-in, take-out, delivery, and pickup orders with cash, QR Ph, card, or
-                  offline backup.
-                </p>
+                <h2 className="font-display text-[15px] font-bold text-foreground">
+                  Sell smoothly, anywhere
+                </h2>
+                <span className="shop-caption-fluid mt-0.5 block text-muted-foreground">
+                  Dine-in, take-out, delivery &amp; pickup · Cash, QR Ph, card or offline
+                </span>
               </div>
             </div>
 
@@ -131,13 +128,12 @@ function WelcomePage() {
                 <Boxes className="size-5" />
               </div>
               <div className="min-w-0">
-                <p className="font-display text-[15px] font-bold text-foreground">
-                  Keep every shelf and recipe in sync
-                </p>
-                <p className="shop-caption-fluid mt-0.5 text-muted-foreground">
-                  Track real stock, variants, recipes, and bulk imports so your physical shop and
-                  online store match.
-                </p>
+                <h2 className="font-display text-[15px] font-bold text-foreground">
+                  Keep shelves and recipes in sync
+                </h2>
+                <span className="shop-caption-fluid mt-0.5 block text-muted-foreground">
+                  Real stock, variants, recipes &amp; bulk imports across store and web
+                </span>
               </div>
             </div>
 
@@ -146,13 +142,12 @@ function WelcomePage() {
                 <Wallet className="size-5" />
               </div>
               <div className="min-w-0">
-                <p className="font-display text-[15px] font-bold text-foreground">
+                <h2 className="font-display text-[15px] font-bold text-foreground">
                   Close every day with clear numbers
-                </p>
-                <p className="shop-caption-fluid mt-0.5 text-muted-foreground">
-                  Print and email receipts with your tax status and tax codes ready, backed by clean
-                  daily cash and tax records.
-                </p>
+                </h2>
+                <span className="shop-caption-fluid mt-0.5 block text-muted-foreground">
+                  Tax-ready print &amp; email receipts backed by clean cash logs
+                </span>
               </div>
             </div>
           </div>
@@ -161,10 +156,9 @@ function WelcomePage() {
           <div className="min-w-0 space-y-3 rounded-[12px] bg-card p-5 shadow-[var(--shadow-card)] ring-1 ring-border sm:p-6">
             {!configured && (
               <div className="space-y-2.5 rounded-[10px] bg-warning/15 p-3.5 text-xs font-medium text-warning">
-                <p>
-                  Supabase keys are not connected yet. You can test Tax settings, Receipts &amp;
-                  tax, and Books using local browser storage.
-                </p>
+                <span className="block">
+                  Local preview active · Test Tax, Receipts &amp; Books in browser storage.
+                </span>
                 <PrimaryButton onClick={() => navigate({ to: "/tax" })}>
                   Continue in local preview mode
                 </PrimaryButton>

@@ -62,36 +62,36 @@ function AdminOverviewPage() {
         right={<StatusPill tone="navy">Staff</StatusPill>}
       />
 
-      <div className="shop-navy-card grid grid-cols-2 gap-4 p-5 sm:grid-cols-4 sm:p-6">
+      <dl className="shop-navy-card grid grid-cols-2 gap-4 p-5 sm:grid-cols-4 sm:p-6">
         <div>
-          <p className="text-xs text-white/70">Active shops</p>
-          <p className="mt-1 font-display text-2xl font-extrabold tabular-nums">
+          <dt className="text-xs text-white/70">Active shops</dt>
+          <dd className="mt-1 font-display text-2xl font-extrabold tabular-nums">
             {data?.businesses ?? 0}
-          </p>
+          </dd>
         </div>
         <div>
-          <p className="text-xs text-white/70">Paid subscribers</p>
-          <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-gold">
+          <dt className="text-xs text-white/70">Paid subscribers</dt>
+          <dd className="mt-1 font-display text-2xl font-extrabold tabular-nums text-gold">
             {paidSubscribersCount}
-          </p>
+          </dd>
         </div>
         <div>
-          <p className="text-xs text-white/70">Today's revenue</p>
-          <p className="mt-1 font-display text-2xl font-extrabold tabular-nums">
+          <dt className="text-xs text-white/70">Today's revenue</dt>
+          <dd className="mt-1 font-display text-2xl font-extrabold tabular-nums">
             {formatPHP(revenueSummary?.combinedPhpEquivalent ?? 0)}
-          </p>
-          <p className="mt-0.5 text-[11px] text-white/75 tabular-nums">
+          </dd>
+          <dd className="mt-0.5 text-[11px] text-white/75 tabular-nums">
             {formatUSD(revenueSummary?.usdTotal ?? 0, { decimals: true })} +{" "}
             {formatPHP(revenueSummary?.phpTotal ?? 0)}
-          </p>
+          </dd>
         </div>
         <div>
-          <p className="text-xs text-white/70">Partners</p>
-          <p className="mt-1 font-display text-2xl font-extrabold tabular-nums">
+          <dt className="text-xs text-white/70">Partners</dt>
+          <dd className="mt-1 font-display text-2xl font-extrabold tabular-nums">
             {data?.partners ?? 0}
-          </p>
+          </dd>
         </div>
-      </div>
+      </dl>
 
       <GroupCard>
         <ListRow

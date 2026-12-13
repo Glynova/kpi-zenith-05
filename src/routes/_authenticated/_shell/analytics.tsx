@@ -172,7 +172,7 @@ function InsightsPage() {
         <div className="space-y-2">
           <h2 className="font-display text-lg font-bold text-foreground">Best times of day</h2>
           <GroupCard className="p-5">
-            <p className="mb-4 text-xs text-muted-foreground">{peakLabel}</p>
+            <span className="mb-4 block text-xs text-muted-foreground">{peakLabel}</span>
             <div className="grid grid-cols-7 items-end gap-2.5">
               {hourlyTraffic.map((slot) => (
                 <div key={slot.hour} className="flex flex-col items-center gap-2">

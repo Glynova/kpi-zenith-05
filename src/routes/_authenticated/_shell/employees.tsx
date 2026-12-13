@@ -91,10 +91,10 @@ function StaffPage() {
 
       {state.staff.length === 0 ? (
         <GroupCard className="p-8 text-center">
-          <p className="font-display text-lg font-bold text-foreground">No staff members yet</p>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <h2 className="font-display text-lg font-bold text-foreground">No staff members yet</h2>
+          <span className="mt-1 block text-sm text-muted-foreground">
             Add cashiers, managers, or stock staff to track shifts and payroll.
-          </p>
+          </span>
           <div className="mt-5 flex justify-center">
             <PrimaryButton inline onClick={() => setOpenAdd(true)}>
               Add staff

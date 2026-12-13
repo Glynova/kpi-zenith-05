@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  Coins,
   Download,
   FileText,
   Lock,
@@ -20,6 +21,7 @@ import {
   PrimaryButton,
   ShopLoadingState,
 } from "@/components/shop-ui";
+import { CashInOutDialog } from "@/components/cash-drawer-dialog";
 import { TablePagination } from "@/components/table-pagination";
 import { Button } from "@/components/ui/button";
 import {
@@ -63,11 +65,18 @@ import { buildPhPosComplianceFooterLines } from "@/lib/tax/receipt-template";
 import { loadBusinessTaxWorkspace } from "@/lib/tax/service";
 import { cn } from "@/lib/utils";
 
+const DAILY_CLOSE_TABS = ["z", "x", "ejournal", "cash"] as const;
+type DailyCloseTab = (typeof DAILY_CLOSE_TABS)[number];
+
 export const Route = createFileRoute("/_authenticated/_shell/daily-close")({
+  validateSearch: (search: Record<string, unknown>): { tab?: DailyCloseTab } => {
+    const raw = search.tab;
+    return typeof raw === "string" && (DAILY_CLOSE_TABS as readonly string[]).includes(raw)
+      ? { tab: raw as DailyCloseTab }
+      : {};
+  },
   component: DailyClosePage,
 });
-
-type DailyCloseTab = "z" | "x" | "ejournal" | "cash";
 
 type TapeInspectTarget =
   | { kind: "x"; reading: XReadingRecord }
@@ -92,6 +101,7 @@ function formatDisplayDateTime(iso: string, timeZone?: string): string {
 }
 
 function DailyClosePage() {
+  const { tab: routeTab } = Route.useSearch();
   const {
     state,
     loading,
@@ -103,7 +113,14 @@ function DailyClosePage() {
     formatPhp,
   } = useShopStore();
 
-  const [tab, setTab] = useState<DailyCloseTab>("z");
+  const [tab, setTab] = useState<DailyCloseTab>(routeTab ?? "z");
+  const [cashModalOpen, setCashModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (routeTab) {
+      setTab(routeTab);
+    }
+  }, [routeTab]);
   const [selectedRegisterId, setSelectedRegisterId] = useState<string>("active");
   const [countedCash, setCountedCash] = useState("");
   const [openingCashInput, setOpeningCashInput] = useState("");
@@ -507,31 +524,43 @@ function DailyClosePage() {
           backTo="/more"
         />
 
-        {state.cashRegisters.length > 0 && (
-          <div className="flex items-center gap-2 self-start sm:self-auto">
-            <span className="text-xs font-medium text-muted-foreground whitespace-nowrap">
-              Register
-            </span>
-            <Select value={selectedRegisterId} onValueChange={setSelectedRegisterId}>
-              <SelectTrigger aria-label="Select register" className="h-9 w-48">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {state.activeRegisterId && (
-                  <SelectItem value="active">
-                    Active ({registerNamesById.get(state.activeRegisterId) ?? "Main till"})
-                  </SelectItem>
-                )}
-                <SelectItem value="all">All registers</SelectItem>
-                {state.cashRegisters.map((reg) => (
-                  <SelectItem key={reg.id} value={reg.id}>
-                    {reg.name} · {reg.status === "open" ? "Open" : "Closed"}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-9 rounded-lg"
+            onClick={() => setCashModalOpen(true)}
+          >
+            <Coins className="mr-1.5 size-3.5 text-primary" />
+            Cash in / out
+          </Button>
+          {state.cashRegisters.length > 0 && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-medium text-muted-foreground whitespace-nowrap">
+                Register
+              </span>
+              <Select value={selectedRegisterId} onValueChange={setSelectedRegisterId}>
+                <SelectTrigger aria-label="Select register" className="h-9 w-48">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {state.activeRegisterId && (
+                    <SelectItem value="active">
+                      Active ({registerNamesById.get(state.activeRegisterId) ?? "Main till"})
+                    </SelectItem>
+                  )}
+                  <SelectItem value="all">All registers</SelectItem>
+                  {state.cashRegisters.map((reg) => (
+                    <SelectItem key={reg.id} value={reg.id}>
+                      {reg.name} · {reg.status === "open" ? "Open" : "Closed"}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Accumulating Grand Total Strip */}
@@ -591,9 +620,9 @@ function DailyClosePage() {
             <LedgerSurface divided className="p-5 lg:col-span-7">
               <div className="flex flex-wrap items-start justify-between gap-3 pb-4">
                 <div>
-                  <p className="text-xs text-muted-foreground">
+                  <span className="block text-xs text-muted-foreground">
                     {todayLockedZ ? "Locked Z-Reading" : "Live End-of-Day Z-Preview"} · {todayStr}
-                  </p>
+                  </span>
                   <h2 className="mt-0.5 font-display text-lg font-semibold text-foreground tabular-nums">
                     Z-
                     {String(todayLockedZ ? todayLockedZ.zNumber : liveZPreview.counter).padStart(
@@ -627,48 +656,48 @@ function DailyClosePage() {
                 const tenderEntries = Object.entries(viewData.paymentTotals ?? {});
                 return (
                   <>
-                    <div className="grid grid-cols-2 gap-4 py-4 text-sm sm:grid-cols-3">
+                    <dl className="grid grid-cols-2 gap-4 py-4 text-sm sm:grid-cols-3">
                       <div>
-                        <p className="text-xs text-muted-foreground">Beginning invoice</p>
-                        <p className="mt-0.5 font-mono text-xs font-semibold text-foreground tabular-nums">
+                        <dt className="text-xs text-muted-foreground">Beginning invoice</dt>
+                        <dd className="mt-0.5 font-mono text-xs font-semibold text-foreground tabular-nums">
                           {viewData.beginningInvoice || "—"}
-                        </p>
+                        </dd>
                       </div>
                       <div>
-                        <p className="text-xs text-muted-foreground">Ending invoice</p>
-                        <p className="mt-0.5 font-mono text-xs font-semibold text-foreground tabular-nums">
+                        <dt className="text-xs text-muted-foreground">Ending invoice</dt>
+                        <dd className="mt-0.5 font-mono text-xs font-semibold text-foreground tabular-nums">
                           {viewData.endingInvoice || "—"}
-                        </p>
+                        </dd>
                       </div>
                       <div>
-                        <p className="text-xs text-muted-foreground">Transactions</p>
-                        <p className="mt-0.5 font-semibold text-foreground tabular-nums">
+                        <dt className="text-xs text-muted-foreground">Transactions</dt>
+                        <dd className="mt-0.5 font-semibold text-foreground tabular-nums">
                           {viewData.transactionCount}
-                        </p>
+                        </dd>
                       </div>
                       <div>
-                        <p className="text-xs text-muted-foreground">Beginning grand total</p>
-                        <p className="mt-0.5 font-semibold text-foreground tabular-nums">
+                        <dt className="text-xs text-muted-foreground">Beginning grand total</dt>
+                        <dd className="mt-0.5 font-semibold text-foreground tabular-nums">
                           {formatPhp(viewData.beginningGrandTotal)}
-                        </p>
+                        </dd>
                       </div>
                       <div>
-                        <p className="text-xs text-muted-foreground">Ending grand total</p>
-                        <p className="mt-0.5 font-semibold text-foreground tabular-nums">
+                        <dt className="text-xs text-muted-foreground">Ending grand total</dt>
+                        <dd className="mt-0.5 font-semibold text-foreground tabular-nums">
                           {formatPhp(viewData.endingGrandTotal)}
-                        </p>
+                        </dd>
                       </div>
                       <div>
-                        <p className="text-xs text-muted-foreground">Net sales</p>
-                        <p className="mt-0.5 font-display text-base font-bold text-foreground tabular-nums">
+                        <dt className="text-xs text-muted-foreground">Net sales</dt>
+                        <dd className="mt-0.5 font-display text-base font-bold text-foreground tabular-nums">
                           {formatPhp(viewData.netSales)}
-                        </p>
+                        </dd>
                       </div>
-                    </div>
+                    </dl>
 
                     <div className="grid gap-4 py-4 text-xs sm:grid-cols-2">
                       <div className="space-y-2">
-                        <p className="font-semibold text-foreground">Sales &amp; tax breakdown</p>
+                        <h3 className="font-semibold text-foreground">Sales &amp; tax breakdown</h3>
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Gross sales</span>
                           <span className="font-medium tabular-nums">
@@ -714,9 +743,9 @@ function DailyClosePage() {
                       </div>
 
                       <div className="space-y-2">
-                        <p className="font-semibold text-foreground">
+                        <h3 className="font-semibold text-foreground">
                           Voids, refunds &amp; tenders
-                        </p>
+                        </h3>
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">
                             Voids ({viewData.voidCount})
@@ -733,7 +762,9 @@ function DailyClosePage() {
                         </div>
                         <div className="border-t border-border pt-2">
                           {tenderEntries.length === 0 ? (
-                            <p className="text-muted-foreground">No payments recorded today.</p>
+                            <span className="block text-muted-foreground">
+                              No payments recorded today.
+                            </span>
                           ) : (
                             tenderEntries.map(([method, amt]) => (
                               <div key={method} className="flex justify-between py-0.5">
@@ -757,52 +788,51 @@ function DailyClosePage() {
                   <h3 className="font-display text-base font-semibold text-foreground">
                     End-of-day drawer &amp; lock
                   </h3>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    One non-resettable Z-Reading is allowed per register and business day.
-                  </p>
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
+                    One non-resettable Z-Reading per register and business day.
+                  </span>
                 </div>
                 {isTodayZLocked && (
                   <Lock className="size-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3 py-4 text-xs">
+              <dl className="grid grid-cols-2 gap-3 py-4 text-xs">
                 <div>
-                  <p className="text-muted-foreground">Opening cash</p>
-                  <p className="mt-0.5 font-semibold tabular-nums text-foreground">
+                  <dt className="text-muted-foreground">Opening cash</dt>
+                  <dd className="mt-0.5 font-semibold tabular-nums text-foreground">
                     {formatPhp(state.openingCash)}
-                  </p>
+                  </dd>
                 </div>
                 <div>
-                  <p className="text-muted-foreground">Expected cash</p>
-                  <p className="mt-0.5 font-semibold tabular-nums text-foreground">
+                  <dt className="text-muted-foreground">Expected cash</dt>
+                  <dd className="mt-0.5 font-semibold tabular-nums text-foreground">
                     {formatPhp(expectedCash)}
-                  </p>
+                  </dd>
                 </div>
                 <div>
-                  <p className="text-muted-foreground">Cash added</p>
-                  <p className="mt-0.5 font-semibold tabular-nums text-foreground">
+                  <dt className="text-muted-foreground">Cash added</dt>
+                  <dd className="mt-0.5 font-semibold tabular-nums text-foreground">
                     {formatPhp(state.cashAddedToday)}
-                  </p>
+                  </dd>
                 </div>
                 <div>
-                  <p className="text-muted-foreground">Cash removed</p>
-                  <p className="mt-0.5 font-semibold tabular-nums text-foreground">
+                  <dt className="text-muted-foreground">Cash removed</dt>
+                  <dd className="mt-0.5 font-semibold tabular-nums text-foreground">
                     -{formatPhp(state.cashRemovedToday)}
-                  </p>
+                  </dd>
                 </div>
-              </div>
+              </dl>
 
               {isTodayZLocked && todayLockedZ ? (
                 <div className="space-y-3 pt-4 text-xs">
                   <InlineStatus tone="nominal">
                     Z-{String(todayLockedZ.zNumber).padStart(4, "0")} locked for {todayStr}
                   </InlineStatus>
-                  <p className="text-muted-foreground">
-                    Closed by {todayLockedZ.generatedByName || state.userName || "Manager"}. Totals
-                    and the accumulating grand total remain permanently preserved and cannot be
-                    reset.
-                  </p>
+                  <span className="block text-muted-foreground">
+                    Closed by {todayLockedZ.generatedByName || state.userName || "Manager"} · Totals
+                    permanently preserved.
+                  </span>
                   <div className="flex flex-wrap gap-2 pt-1">
                     <Button
                       type="button"
@@ -891,9 +921,9 @@ function DailyClosePage() {
                 <h3 className="font-display text-base font-semibold text-foreground">
                   Z-Reading History
                 </h3>
-                <p className="text-xs text-muted-foreground">
-                  Locked daily closures with non-resettable Z-counter and grand total continuity.
-                </p>
+                <span className="block text-xs text-muted-foreground">
+                  Locked closures · Non-resettable counter &amp; grand total continuity
+                </span>
               </div>
               <span className="text-xs font-medium text-muted-foreground tabular-nums">
                 {scopedZReadings.length} records
@@ -989,10 +1019,10 @@ function DailyClosePage() {
             <LedgerSurface divided className="p-5 lg:col-span-7">
               <div className="flex flex-wrap items-start justify-between gap-3 pb-4">
                 <div>
-                  <p className="text-xs text-muted-foreground">
+                  <span className="block text-xs text-muted-foreground">
                     Live Shift / Interim Preview · Since{" "}
                     {formatDisplayDateTime(liveXPreview.periodStart, state.timezone)}
-                  </p>
+                  </span>
                   <h2 className="mt-0.5 font-display text-lg font-semibold text-foreground tabular-nums">
                     Next X-{String(liveXPreview.counter).padStart(4, "0")} · {activeRegisterLabel}
                   </h2>
@@ -1000,50 +1030,50 @@ function DailyClosePage() {
                 <InlineStatus tone="accent">Non-resetting</InlineStatus>
               </div>
 
-              <div className="grid grid-cols-2 gap-4 py-4 text-sm sm:grid-cols-3">
+              <dl className="grid grid-cols-2 gap-4 py-4 text-sm sm:grid-cols-3">
                 <div>
-                  <p className="text-xs text-muted-foreground">Transactions in window</p>
-                  <p className="mt-0.5 font-semibold tabular-nums">
+                  <dt className="text-xs text-muted-foreground">Transactions in window</dt>
+                  <dd className="mt-0.5 font-semibold tabular-nums">
                     {liveXPreview.transactionCount}
-                  </p>
+                  </dd>
                 </div>
                 <div>
-                  <p className="text-xs text-muted-foreground">Invoice range</p>
-                  <p className="mt-0.5 font-mono text-xs font-semibold tabular-nums">
+                  <dt className="text-xs text-muted-foreground">Invoice range</dt>
+                  <dd className="mt-0.5 font-mono text-xs font-semibold tabular-nums">
                     {liveXPreview.beginningInvoice && liveXPreview.endingInvoice
                       ? `${liveXPreview.beginningInvoice} → ${liveXPreview.endingInvoice}`
                       : "—"}
-                  </p>
+                  </dd>
                 </div>
                 <div>
-                  <p className="text-xs text-muted-foreground">Shift net sales</p>
-                  <p className="mt-0.5 font-display text-base font-bold tabular-nums">
+                  <dt className="text-xs text-muted-foreground">Shift net sales</dt>
+                  <dd className="mt-0.5 font-display text-base font-bold tabular-nums">
                     {formatPhp(liveXPreview.netSales)}
-                  </p>
+                  </dd>
                 </div>
                 <div>
-                  <p className="text-xs text-muted-foreground">Gross sales</p>
-                  <p className="mt-0.5 font-semibold tabular-nums">
+                  <dt className="text-xs text-muted-foreground">Gross sales</dt>
+                  <dd className="mt-0.5 font-semibold tabular-nums">
                     {formatPhp(liveXPreview.grossSales)}
-                  </p>
+                  </dd>
                 </div>
                 <div>
-                  <p className="text-xs text-muted-foreground">Discounts</p>
-                  <p className="mt-0.5 font-semibold tabular-nums">
+                  <dt className="text-xs text-muted-foreground">Discounts</dt>
+                  <dd className="mt-0.5 font-semibold tabular-nums">
                     -{formatPhp(liveXPreview.discounts)}
-                  </p>
+                  </dd>
                 </div>
                 <div>
-                  <p className="text-xs text-muted-foreground">Expected drawer cash</p>
-                  <p className="mt-0.5 font-semibold tabular-nums">
+                  <dt className="text-xs text-muted-foreground">Expected drawer cash</dt>
+                  <dd className="mt-0.5 font-semibold tabular-nums">
                     {formatPhp(liveXPreview.expectedCash)}
-                  </p>
+                  </dd>
                 </div>
-              </div>
+              </dl>
 
               <div className="grid gap-4 pt-4 text-xs sm:grid-cols-2">
                 <div className="space-y-1.5">
-                  <p className="font-semibold text-foreground">Tax totals</p>
+                  <h3 className="font-semibold text-foreground">Tax totals</h3>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">VATable sales</span>
                     <span className="tabular-nums">{formatPhp(liveXPreview.vatableSales)}</span>
@@ -1064,9 +1094,11 @@ function DailyClosePage() {
                   </div>
                 </div>
                 <div className="space-y-1.5">
-                  <p className="font-semibold text-foreground">Payment tenders</p>
+                  <h3 className="font-semibold text-foreground">Payment tenders</h3>
                   {Object.entries(liveXPreview.paymentTotals).length === 0 ? (
-                    <p className="text-muted-foreground">No payments recorded in this window.</p>
+                    <span className="block text-muted-foreground">
+                      No payments recorded in this window.
+                    </span>
                   ) : (
                     Object.entries(liveXPreview.paymentTotals).map(([method, amt]) => (
                       <div key={method} className="flex justify-between">
@@ -1084,10 +1116,9 @@ function DailyClosePage() {
                 <h3 className="font-display text-base font-semibold text-foreground">
                   Save immutable X-Reading
                 </h3>
-                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  Generates a permanent mid-shift or cashier handover reading without resetting
-                  today&apos;s sales totals, drawer session, or accumulating grand total.
-                </p>
+                <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                  Permanent mid-shift snapshot · Preserves today&apos;s totals and grand total
+                </span>
               </div>
 
               <div className="space-y-1.5 py-4 text-xs">
@@ -1145,9 +1176,9 @@ function DailyClosePage() {
                 <h3 className="font-display text-base font-semibold text-foreground">
                   X-Reading History
                 </h3>
-                <p className="text-xs text-muted-foreground">
-                  Immutable interim shift readings saved across registers.
-                </p>
+                <span className="block text-xs text-muted-foreground">
+                  Immutable interim shift readings saved across registers
+                </span>
               </div>
               <span className="text-xs font-medium text-muted-foreground tabular-nums">
                 {scopedXReadings.length} records
@@ -1333,9 +1364,9 @@ function DailyClosePage() {
                 <h3 className="font-display text-base font-semibold text-foreground">
                   Electronic Journal (E-Journal)
                 </h3>
-                <p className="text-xs text-muted-foreground">
-                  Chronological electronic audit log of sales, refunds, X-Readings, and Z-Readings.
-                </p>
+                <span className="block text-xs text-muted-foreground">
+                  Audit log of sales, refunds, X-Readings, and Z-Readings
+                </span>
               </div>
               <span className="text-xs font-medium text-muted-foreground tabular-nums">
                 {filteredEJournal.length} entries
@@ -1438,9 +1469,9 @@ function DailyClosePage() {
               <h3 className="font-display text-base font-semibold text-foreground">
                 Start a shift
               </h3>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Open a register drawer with your starting float without affecting grand totals.
-              </p>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                Set starting drawer float · Grand totals stay unchanged
+              </span>
             </div>
             <div>
               <label className="text-xs font-semibold text-muted-foreground">
@@ -1495,9 +1526,9 @@ function DailyClosePage() {
               <h3 className="font-display text-base font-semibold text-foreground">
                 Cash in / out
               </h3>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Log petty cash additions or drawer drops during the current shift.
-              </p>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                Log petty cash additions or drawer drops
+              </span>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -1655,6 +1686,8 @@ function DailyClosePage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <CashInOutDialog open={cashModalOpen} onOpenChange={setCashModalOpen} />
     </PageStage>
   );
 }

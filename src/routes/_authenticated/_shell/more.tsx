@@ -79,18 +79,19 @@ function MoreDirectoryPage() {
           to: "/cashier-home",
         },
         {
-          label: "Open day",
-          sub: state.cashDrawerOpen ? "Register is open" : "Enter starting drawer cash",
+          label: "Sell & register",
+          sub: state.cashDrawerOpen ? "Register is open" : "Open till & start selling",
           icon: Unlock,
           tone: "green" as const,
-          to: "/open-day",
+          to: "/pos",
         },
         {
-          label: "Cash drawer",
-          sub: "Cash in & cash out",
+          label: "Cash drawer & close",
+          sub: "Cash in / out & Z-reading",
           icon: Coins,
           tone: "blue" as const,
-          to: "/cash-drawer",
+          to: "/daily-close",
+          search: { tab: "cash" },
         },
         {
           label: "Tables",
@@ -257,7 +258,8 @@ function MoreDirectoryPage() {
           sub: "In & out",
           icon: Wallet,
           tone: "green" as const,
-          to: "/cash-flow",
+          to: "/money",
+          search: { view: "ledger" },
         },
         {
           label: "Receipts and tax",
@@ -408,16 +410,16 @@ function MoreDirectoryPage() {
         className="shop-navy-card flex w-full items-center justify-between gap-3 p-5 text-left"
       >
         <div className="min-w-0">
-          <p className="truncate font-display text-lg font-bold text-white">
+          <h2 className="truncate font-display text-lg font-bold text-white">
             {state.shopName || "My Shop"}
-          </p>
-          <p className="text-xs text-white/75">
+          </h2>
+          <span className="mt-0.5 block text-xs text-white/75">
             {state.planSlug === "all_access_trial"
               ? `All-Access trial · ${state.trialDaysLeft} days left`
               : state.planSlug === "inactive"
                 ? "All-Access · $20/mo per business"
                 : "All-Access · Active"}
-          </p>
+          </span>
         </div>
         <StatusPill tone="amber">Manage plan</StatusPill>
       </button>
@@ -435,7 +437,14 @@ function MoreDirectoryPage() {
                 return (
                   <ListRow
                     key={item.label}
-                    onClick={() => navigate({ to: item.to as never })}
+                    onClick={() =>
+                      navigate({
+                        to: item.to as never,
+                        ...("search" in item && item.search
+                          ? { search: item.search as never }
+                          : {}),
+                      })
+                    }
                     leading={
                       <IconTile tone={item.tone}>
                         <Icon className="size-5" />

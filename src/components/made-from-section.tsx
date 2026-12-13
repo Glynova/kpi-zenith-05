@@ -311,7 +311,7 @@ export function MadeFromSection({
               </Button>
             </div>
             {opt && (
-              <p className="text-xs text-muted-foreground">
+              <span className="block text-xs text-muted-foreground">
                 On hand {opt.onHand} {opt.unit}
                 {q != null && normalizeUnit(unit) !== opt.unit && ` · = ${q} ${opt.unit}`}
                 {need != null && ` · costs ${fmt(need * opt.cost)}`}
@@ -324,13 +324,15 @@ export function MadeFromSection({
                 {Number(line.waste) > 50 && (
                   <span className="text-destructive"> · waste over 50%</span>
                 )}
-              </p>
+              </span>
             )}
           </div>
         );
       })}
       {!lines.length && (
-        <p className="text-sm text-muted-foreground">Add what this item is made from.</p>
+        <span className="block text-sm text-muted-foreground">
+          Add what this item is made from.
+        </span>
       )}
 
       <div className="grid gap-3 sm:grid-cols-3">
@@ -395,7 +397,7 @@ export function MadeFromSection({
         </div>
       </div>
 
-      <div className="grid gap-3 rounded-md bg-muted/40 p-3 sm:grid-cols-4">
+      <dl className="grid gap-3 rounded-md bg-muted/40 p-3 sm:grid-cols-4">
         <Stat label="Cost per unit" value={fmt(unitCost)} />
         <Stat
           label="Profit"
@@ -412,9 +414,11 @@ export function MadeFromSection({
           value={lines.length ? `${servings * output} units` : "—"}
           hint={limiting ? `Limited by ${limiting}` : undefined}
         />
-      </div>
+      </dl>
       {price > 0 && profit < 0 && (
-        <p className="text-sm text-destructive">Price is below cost. You can still save.</p>
+        <span role="alert" className="block text-sm text-destructive">
+          Price is below cost. You can still save.
+        </span>
       )}
 
       {onProduction && canProduce && (
@@ -465,9 +469,9 @@ function BatchCheck({
     return short > 0 ? [`${opt.label}: short by ${Math.round(short * 100) / 100} ${opt.unit}`] : [];
   });
   return (
-    <p className={`text-xs ${shortages.length ? "text-destructive" : "text-muted-foreground"}`}>
+    <span className={`text-xs ${shortages.length ? "text-destructive" : "text-muted-foreground"}`}>
       {shortages.length ? shortages.join(" · ") : "Enough stock for this batch."}
-    </p>
+    </span>
   );
 }
 
@@ -484,11 +488,11 @@ function Stat({
 }) {
   return (
     <div>
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={`text-base font-semibold tabular-nums ${danger ? "text-destructive" : ""}`}>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className={`text-base font-semibold tabular-nums ${danger ? "text-destructive" : ""}`}>
         {value}
-      </p>
-      {hint && <p className="text-[11px] text-muted-foreground">{hint}</p>}
+      </dd>
+      {hint && <dd className="text-[11px] text-muted-foreground">{hint}</dd>}
     </div>
   );
 }

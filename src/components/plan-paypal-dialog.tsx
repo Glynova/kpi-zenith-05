@@ -146,28 +146,34 @@ export function PlanPayPalDialog({
         </DialogHeader>
 
         <div className="flex flex-col items-center gap-5 py-4">
-          {error && <p className="text-center text-sm text-destructive">{error}</p>}
+          {error && (
+            <span role="alert" className="text-center text-sm text-destructive">
+              {error}
+            </span>
+          )}
 
           {!success ? (
             <div className="w-full space-y-4">
-              <div className="rounded-2xl border border-border bg-muted/30 p-4 text-center">
-                <p className="text-xs text-muted-foreground">Total due via PayPal</p>
-                <div className="mt-1 flex items-baseline justify-center gap-2 tabular-nums">
+              <dl className="rounded-2xl border border-border bg-muted/30 p-4 text-center">
+                <dt className="text-xs text-muted-foreground">Total due via PayPal</dt>
+                <dd className="mt-1 flex items-baseline justify-center gap-2 tabular-nums">
                   {hasDiscount && (
                     <span className="text-base font-semibold text-muted-foreground line-through">
                       {formatUSD(originalUsdTotal!)}
                     </span>
                   )}
-                  <p className="text-3xl font-extrabold text-foreground">{formatUSD(displayUsd)}</p>
-                </div>
+                  <span className="text-3xl font-extrabold text-foreground">
+                    {formatUSD(displayUsd)}
+                  </span>
+                </dd>
                 {hasDiscount && (
-                  <p className="mt-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  <dd className="mt-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
                     {promoCode ? `Promo ${promoCode} applied · ` : ""}
                     Save {formatUSD(Math.round((originalUsdTotal! - displayUsd) * 100) / 100)}
-                  </p>
+                  </dd>
                 )}
-                <p className="mt-1 text-[11px] text-muted-foreground">Live Production Mode</p>
-              </div>
+                <dd className="mt-1 text-[11px] text-muted-foreground">Live Production Mode</dd>
+              </dl>
 
               <button
                 type="button"
@@ -193,7 +199,7 @@ export function PlanPayPalDialog({
           ) : (
             <div className="flex flex-col items-center gap-3 py-6 text-center">
               <CheckCircle2 className="size-14 text-primary" />
-              <p className="text-lg font-semibold">Payment successful — {planName} is active</p>
+              <h3 className="text-lg font-semibold">Payment successful — {planName} is active</h3>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                 <Button
                   onClick={() => {

@@ -68,10 +68,12 @@ function LostOrSpoiledPage() {
 
       {state.items.length === 0 ? (
         <GroupCard className="p-7 text-center">
-          <p className="font-display text-base font-bold text-foreground">No items in stock yet</p>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <h2 className="font-display text-base font-bold text-foreground">
+            No items in stock yet
+          </h2>
+          <span className="mt-1 block text-sm text-muted-foreground">
             Add items first before recording damaged or spoiled stock.
-          </p>
+          </span>
         </GroupCard>
       ) : (
         <form onSubmit={submit} className="space-y-4">

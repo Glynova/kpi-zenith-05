@@ -50,7 +50,9 @@ export function DataCard<T>({
       <CardHeader className="grid grid-cols-1 items-start gap-3 space-y-0 border-b border-divider px-5 py-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
         <div className="min-w-0">
           <CardTitle className="text-base">{title}</CardTitle>
-          {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+          {description && (
+            <span className="mt-1 block text-sm text-muted-foreground">{description}</span>
+          )}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </CardHeader>

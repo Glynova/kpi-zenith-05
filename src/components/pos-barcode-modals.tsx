@@ -360,16 +360,16 @@ export function MobileCameraScannerDialog({
             {cameraState === "starting" && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center text-white">
                 <RefreshCw className="size-7 animate-spin text-primary" />
-                <p className="text-sm font-bold">Starting camera...</p>
+                <span className="text-sm font-bold">Starting camera...</span>
               </div>
             )}
 
             {cameraState === "error" && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center text-white">
                 <Camera className="size-8 text-white/70" />
-                <p className="text-sm font-semibold leading-relaxed text-white/90">
+                <span className="text-sm font-semibold leading-relaxed text-white/90">
                   {errorMessage}
-                </p>
+                </span>
               </div>
             )}
 
@@ -427,8 +427,10 @@ export function MobileCameraScannerDialog({
 
           <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
             <div className="min-w-0">
-              <p className="text-sm font-bold text-foreground">Keep camera open</p>
-              <p className="text-xs text-muted-foreground">Scan multiple items one after another</p>
+              <span className="block text-sm font-bold text-foreground">Keep camera open</span>
+              <span className="block text-xs text-muted-foreground">
+                Scan multiple items continuously
+              </span>
             </div>
             <Switch checked={continuousMode} onCheckedChange={setContinuousMode} />
           </div>
@@ -604,10 +606,10 @@ export function HardwareScannerSetupDialog({
                 <Usb className="size-5" />
               </div>
               <div>
-                <p className="text-[15px] font-bold">Listen for hardware scanner</p>
-                <p className="text-xs text-muted-foreground">
-                  Scan anywhere on Sell without tapping Search first
-                </p>
+                <span className="block text-[15px] font-bold">Listen for hardware scanner</span>
+                <span className="block text-xs text-muted-foreground">
+                  Scan anywhere on Sell without tapping Search
+                </span>
               </div>
             </div>
             <Switch
@@ -666,10 +668,10 @@ export function HardwareScannerSetupDialog({
                 <Volume2 className="size-5" />
               </div>
               <div>
-                <p className="text-[15px] font-bold">Beep on scan</p>
-                <p className="text-xs text-muted-foreground">
-                  Play a short tone when an item is found or missing
-                </p>
+                <span className="block text-[15px] font-bold">Beep on scan</span>
+                <span className="block text-xs text-muted-foreground">
+                  Play a short tone when found or missing
+                </span>
               </div>
             </div>
             <Switch
@@ -685,19 +687,18 @@ export function HardwareScannerSetupDialog({
               <span>Test your scanner right here</span>
             </div>
             {!lastTestScan ? (
-              <p className="mt-1.5 text-sm text-muted-foreground">
-                Scan any product barcode with your USB or Bluetooth scanner while this window is
-                open to verify it works.
-              </p>
+              <span className="mt-1.5 block text-sm text-muted-foreground">
+                Scan any product barcode now to verify your scanner.
+              </span>
             ) : (
               <div className="mt-3 space-y-2 rounded-xl border border-border bg-card p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-semibold text-muted-foreground">Detected code</p>
-                    <p className="font-mono text-base font-extrabold text-foreground">
+                  <dl>
+                    <dt className="text-xs font-semibold text-muted-foreground">Detected code</dt>
+                    <dd className="font-mono text-base font-extrabold text-foreground">
                       {lastTestScan.code}
-                    </p>
-                  </div>
+                    </dd>
+                  </dl>
                   <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-bold text-muted-foreground tabular-nums">
                     {lastTestScan.avgIntervalMs > 0
                       ? `${lastTestScan.avgIntervalMs} ms/key`
@@ -708,10 +709,12 @@ export function HardwareScannerSetupDialog({
                 {matchedTitle ? (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-success/14 px-3 py-2">
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-success">{matchedTitle}</p>
-                      <p className="text-xs font-semibold text-success/90 tabular-nums">
+                      <span className="block truncate text-sm font-bold text-success">
+                        {matchedTitle}
+                      </span>
+                      <span className="block text-xs font-semibold text-success/90 tabular-nums">
                         {formatCurrency(matchedPrice, currency)}
-                      </p>
+                      </span>
                     </div>
                     <Button
                       size="sm"
@@ -724,10 +727,9 @@ export function HardwareScannerSetupDialog({
                     </Button>
                   </div>
                 ) : (
-                  <p className="rounded-xl bg-warning/16 px-3 py-2 text-xs font-bold text-warning">
-                    Scanner works! No item in your catalog uses &ldquo;{lastTestScan.code}&rdquo;
-                    yet.
-                  </p>
+                  <span className="block rounded-xl bg-warning/16 px-3 py-2 text-xs font-bold text-warning">
+                    Scanner works! No catalog item matches &ldquo;{lastTestScan.code}&rdquo;.
+                  </span>
                 )}
               </div>
             )}
@@ -735,27 +737,29 @@ export function HardwareScannerSetupDialog({
 
           {/* 3-step setup guide */}
           <div className="shop-card space-y-2 p-4 text-xs text-muted-foreground">
-            <p className="text-sm font-extrabold text-foreground">Quick setup</p>
-            <p>
-              <strong className="text-foreground">1. Connect:</strong> Plug in your USB scanner or
-              pair your Bluetooth scanner in your tablet or computer settings.
-            </p>
-            <p>
-              <strong className="text-foreground">2. Keyboard mode:</strong> Keep your scanner in
-              standard keyboard (HID) mode ending with{" "}
-              <strong className="text-foreground">
-                {config.suffix === "tab"
-                  ? "Tab"
-                  : config.suffix === "both"
-                    ? "Enter or Tab"
-                    : "Enter"}
-              </strong>
-              .
-            </p>
-            <p>
-              <strong className="text-foreground">3. Scan anytime:</strong> Pull the trigger on the
-              Sell screen to add items straight to the cart.
-            </p>
+            <h3 className="text-sm font-extrabold text-foreground">Quick setup</h3>
+            <ol className="space-y-1.5">
+              <li>
+                <strong className="text-foreground">1. Connect:</strong> Plug in USB or pair via
+                Bluetooth.
+              </li>
+              <li>
+                <strong className="text-foreground">2. Keyboard mode:</strong> Use HID mode ending
+                with{" "}
+                <strong className="text-foreground">
+                  {config.suffix === "tab"
+                    ? "Tab"
+                    : config.suffix === "both"
+                      ? "Enter or Tab"
+                      : "Enter"}
+                </strong>
+                .
+              </li>
+              <li>
+                <strong className="text-foreground">3. Scan anytime:</strong> Pull trigger on Sell
+                to add items directly.
+              </li>
+            </ol>
           </div>
         </div>
 

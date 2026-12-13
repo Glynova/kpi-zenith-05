@@ -1,7 +1,6 @@
 import {
   Home,
   LayoutGrid,
-  Sparkles,
   LayoutDashboard,
   Package,
   Tags,
@@ -43,6 +42,7 @@ import type { FeatureKey } from "@/lib/business-config";
 export type NavItem = {
   title: string;
   url: string;
+  search?: Record<string, string>;
   icon: LucideIcon;
   feature?: FeatureKey;
   /** Extra words that should match in the command palette. */
@@ -91,12 +91,12 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Inventory",
     icon: Boxes,
     items: [
-      { title: "Products", url: "/products", icon: Package, keywords: "items catalog sku" },
+      { title: "Stock", url: "/stock", icon: Package, keywords: "items products catalog sku" },
       {
-        title: "Master Data",
-        url: "/inventory/master-data",
+        title: "Item Groups",
+        url: "/categories",
         icon: Tags,
-        keywords: "categories suppliers vendors units setup",
+        keywords: "categories groups setup",
       },
       { title: "Stock Movements", url: "/inventory", icon: Boxes, keywords: "ledger stock in out" },
       {
@@ -113,12 +113,14 @@ export const NAV_GROUPS: NavGroup[] = [
         keywords: "po purchasing receive",
       },
       {
-        title: "Restock List",
-        url: "/restock",
+        title: "Running Low",
+        url: "/stock",
+        search: { filter: "low" },
         icon: ClipboardList,
-        keywords: "reorder low stock",
+        keywords: "restock reorder low stock",
       },
       { title: "Wastage", url: "/wastage", icon: Boxes, keywords: "waste spoiled dropped expired" },
+      { title: "Suppliers", url: "/suppliers", icon: Truck, keywords: "vendors sourcing" },
       { title: "Units", url: "/units", icon: Ruler, keywords: "uom measure" },
       {
         title: "Batches",
@@ -160,21 +162,22 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Finance",
     icon: Landmark,
     items: [
+      { title: "Money", url: "/money", icon: Wallet, keywords: "summary inflows outflows" },
       { title: "Expenses", url: "/expenses", icon: Receipt, keywords: "costs spend" },
-      { title: "Cash Flow", url: "/cash-flow", icon: Wallet, keywords: "cash in out" },
+      {
+        title: "Cash Flow",
+        url: "/money",
+        search: { view: "ledger" },
+        icon: Wallet,
+        keywords: "cash in out ledger",
+      },
       {
         title: "Receivables",
         url: "/receivables",
         icon: ArrowDownLeft,
-        keywords: "ar debtors owed",
+        keywords: "ar debtors owed aging overdue as of",
       },
       { title: "Payables", url: "/payables", icon: ArrowUpRight, keywords: "ap creditors bills" },
-      {
-        title: "Receivables Aging",
-        url: "/ar-aging",
-        icon: ArrowDownLeft,
-        keywords: "aging overdue debtors as of",
-      },
       {
         title: "Tax Records",
         url: "/tax",
@@ -182,10 +185,10 @@ export const NAV_GROUPS: NavGroup[] = [
         keywords: "vat withholding 2307 bir certificate",
       },
       {
-        title: "Daily Close",
+        title: "Daily Close & Cash Drawer",
         url: "/daily-close",
         icon: CalendarClock,
-        keywords: "z reading end of day close",
+        keywords: "z reading x reading e-journal cash drawer open day end of day close",
       },
     ],
   },
@@ -195,8 +198,19 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: UsersRound,
     items: [
       { title: "Employees", url: "/employees", icon: UserCog, keywords: "staff team" },
-      { title: "Attendance", url: "/attendance", icon: CalendarClock, keywords: "time log shifts" },
-      { title: "Payroll", url: "/payroll", icon: BadgeDollarSign, keywords: "salary wages" },
+      {
+        title: "Time & Pay",
+        url: "/attendance",
+        icon: CalendarClock,
+        keywords: "time log shifts attendance payroll salary wages",
+      },
+      {
+        title: "Pay Review",
+        url: "/attendance",
+        search: { tab: "pay" },
+        icon: BadgeDollarSign,
+        keywords: "payroll salary wages pay review",
+      },
     ],
   },
   {
@@ -218,13 +232,7 @@ export const NAV_GROUPS: NavGroup[] = [
         title: "Billing",
         url: "/billing",
         icon: CreditCard,
-        keywords: "subscription plan invoice upgrade payment",
-      },
-      {
-        title: "Upgrade Plan",
-        url: "/upgrade",
-        icon: Sparkles,
-        keywords: "plan pro business promo code checkout",
+        keywords: "subscription plan pro business promo code invoice upgrade payment checkout",
       },
       { title: "Notifications", url: "/notifications", icon: Bell, keywords: "alerts" },
 
@@ -456,9 +464,9 @@ export const MORE_TILES: MoreTile[] = [
     fgClass: "text-cyan-600 dark:text-cyan-400",
   },
   {
-    title: "Payroll",
-    subtitle: "Wages & payslips",
-    url: "/payroll",
+    title: "Time & Pay",
+    subtitle: "Shifts & payroll",
+    url: "/attendance",
     icon: BadgeDollarSign,
     bgClass: "bg-emerald-500/15",
     fgClass: "text-emerald-600 dark:text-emerald-400",

@@ -71,10 +71,10 @@ function ItemGroupsPage() {
       <GroupCard>
         {state.categories.length === 0 ? (
           <div className="p-7 text-center">
-            <p className="font-display text-base font-bold text-foreground">No item groups yet</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Create groups to organize the items you sell.
-            </p>
+            <h2 className="font-display text-base font-bold text-foreground">No item groups yet</h2>
+            <span className="mt-1 block text-sm text-muted-foreground">
+              Create groups to organize items for sale.
+            </span>
           </div>
         ) : (
           state.categories.map((cat) => {

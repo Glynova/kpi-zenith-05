@@ -218,9 +218,9 @@ function AdminSubscriptionsPage() {
             <h3 className="font-display text-sm font-bold text-foreground">
               Active shops by subscription status
             </h3>
-            <p className="text-xs text-muted-foreground">
-              Default shows active shops with verified live payments
-            </p>
+            <span className="block text-xs text-muted-foreground">
+              Active shops with verified live payments
+            </span>
           </div>
 
           <div className="inline-flex flex-wrap items-center gap-1 self-start rounded-lg bg-muted p-1">
@@ -333,9 +333,9 @@ function AdminSubscriptionsPage() {
                       </IconTile>
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          <p className="truncate text-sm font-bold text-foreground">
+                          <span className="truncate text-sm font-bold text-foreground">
                             {s.business_name}
-                          </p>
+                          </span>
                           {s.owner_email && (
                             <span className="truncate text-xs text-muted-foreground">
                               · {s.owner_email}

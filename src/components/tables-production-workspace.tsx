@@ -448,7 +448,7 @@ export function TablesProductionWorkspace({
                   (activeTable.sentByName ||
                     activeTable.productionSentAt ||
                     activeTable.customerName) && (
-                    <p className="mt-2.5 text-xs text-muted-foreground">
+                    <span className="mt-2.5 block text-xs text-muted-foreground">
                       {[
                         "Dine-in",
                         activeTable.customerName ? `Customer: ${activeTable.customerName}` : null,
@@ -459,7 +459,7 @@ export function TablesProductionWorkspace({
                       ]
                         .filter(Boolean)
                         .join(" · ")}
-                    </p>
+                    </span>
                   )}
 
                 <div className="mt-3 space-y-3 divide-y divide-divider">
@@ -493,9 +493,9 @@ export function TablesProductionWorkspace({
                           ))}
                         </ul>
                       ) : (
-                        <p className="mt-1 pl-4 text-xs text-muted-foreground">
+                        <span className="mt-1 block pl-4 text-xs text-muted-foreground">
                           No recipe / BOM linked
-                        </p>
+                        </span>
                       )}
                     </div>
                   ))}
@@ -503,7 +503,7 @@ export function TablesProductionWorkspace({
 
                 {breakdown.aggregatedIngredients.length > 0 && (
                   <div className="mt-4 border-t border-dashed border-border pt-3">
-                    <p className="text-xs font-bold text-foreground">Total ingredients needed</p>
+                    <h3 className="text-xs font-bold text-foreground">Total ingredients needed</h3>
                     <div className="mt-1.5 grid grid-cols-1 gap-1 sm:grid-cols-2">
                       {breakdown.aggregatedIngredients.map((ing) => (
                         <div
@@ -520,9 +520,9 @@ export function TablesProductionWorkspace({
 
                 {inProd && (
                   <div className="mt-4 border-t border-divider pt-3">
-                    <p className="mb-2 text-xs font-semibold text-muted-foreground">
+                    <span className="mb-2 block text-xs font-semibold text-muted-foreground">
                       Production status
-                    </p>
+                    </span>
                     <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-muted/65 p-1">
                       {(["Preparing", "Ready", "Served"] as const).map((st) => {
                         const active = tblProdStatus === st;
@@ -611,9 +611,9 @@ export function TablesProductionWorkspace({
             />
             <GroupCard className="p-3">
               {sellableItems.length === 0 ? (
-                <p className="p-4 text-center text-sm text-muted-foreground">
+                <span className="block p-4 text-center text-sm text-muted-foreground">
                   No matching items in Stock yet.
-                </p>
+                </span>
               ) : (
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {sellableItems.slice(0, 14).map((it) => (
@@ -624,10 +624,12 @@ export function TablesProductionWorkspace({
                       className="flex min-h-12 cursor-pointer items-center justify-between gap-2 rounded-[14px] border border-border bg-background px-3.5 py-2 text-left transition hover:border-primary/40 hover:bg-secondary/50"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-bold text-foreground">{it.name}</p>
-                        <p className="text-xs tabular-nums text-muted-foreground">
+                        <span className="block truncate text-sm font-bold text-foreground">
+                          {it.name}
+                        </span>
+                        <span className="block text-xs tabular-nums text-muted-foreground">
                           {formatPhp(it.price)}
-                        </p>
+                        </span>
                       </div>
                       <span className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-primary">
                         <Plus className="size-4" />
@@ -748,10 +750,9 @@ export function TablesProductionWorkspace({
                 <UtensilsCrossed className="size-7" />
               </div>
               <h2 className="font-display text-lg font-extrabold text-foreground">No tables yet</h2>
-              <p className="mx-auto max-w-sm text-sm text-muted-foreground">
-                Add dine-in tables so cashiers can assign orders in Sell and send them to
-                production.
-              </p>
+              <span className="mx-auto block max-w-sm text-sm text-muted-foreground">
+                Add dine-in tables to assign orders and send tickets to production.
+              </span>
               <div>
                 <PrimaryButton inline onClick={() => void addTable()}>
                   Add first table
@@ -760,10 +761,12 @@ export function TablesProductionWorkspace({
             </GroupCard>
           ) : visibleTables.length === 0 ? (
             <GroupCard className="p-7 text-center">
-              <p className="font-display text-base font-bold text-foreground">No matching tables</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Try switching the table filter above.
-              </p>
+              <h3 className="font-display text-base font-bold text-foreground">
+                No matching tables
+              </h3>
+              <span className="mt-1 block text-sm text-muted-foreground">
+                Switch the table filter above.
+              </span>
             </GroupCard>
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
@@ -787,10 +790,12 @@ export function TablesProductionWorkspace({
                   >
                     <div className="flex w-full items-start justify-between gap-2">
                       <div>
-                        <p className="font-display text-lg font-extrabold text-foreground">
+                        <span className="block font-display text-lg font-extrabold text-foreground">
                           {tbl.number}
-                        </p>
-                        <p className="text-xs text-muted-foreground">{tbl.seats} seats</p>
+                        </span>
+                        <span className="block text-xs text-muted-foreground">
+                          {tbl.seats} seats
+                        </span>
                       </div>
                       <StatusPill
                         tone={
@@ -806,23 +811,23 @@ export function TablesProductionWorkspace({
                     </div>
 
                     <div className="space-y-1">
-                      <p className="text-xs font-bold tabular-nums text-foreground">
+                      <span className="block text-xs font-bold tabular-nums text-foreground">
                         {count > 0
                           ? `${count} item${count === 1 ? "" : "s"} · ${formatPhp(total)}`
                           : "Ready for guests"}
-                      </p>
+                      </span>
                       {tbl.customerName && (
-                        <p className="truncate text-xs font-medium text-muted-foreground">
+                        <span className="block truncate text-xs font-medium text-muted-foreground">
                           Dine-in · {tbl.customerName}
-                        </p>
+                        </span>
                       )}
                       {inProd && (
-                        <p className="flex items-center gap-1.5 text-xs font-semibold tabular-nums text-muted-foreground">
+                        <span className="flex items-center gap-1.5 text-xs font-semibold tabular-nums text-muted-foreground">
                           <ChefHat className="size-3.5 shrink-0 text-primary" />
                           <span>{productionStatusLabel(prodStatus)}</span>
                           <span aria-hidden="true">·</span>
                           <span>{formatPrepElapsed(tbl.productionSentAt, nowMs)}</span>
-                        </p>
+                        </span>
                       )}
                     </div>
                   </button>
@@ -881,11 +886,11 @@ export function TablesProductionWorkspace({
                   ? "No orders in production yet"
                   : "No matching production tickets"}
               </h2>
-              <p className="mx-auto max-w-md text-sm text-muted-foreground">
+              <span className="mx-auto block max-w-md text-sm text-muted-foreground">
                 {productionTables.length === 0
-                  ? "Assign a table in Sell Order details and tap Send to production so kitchen and bar staff can see items and recipe ingredients here."
-                  : "Adjust the status filter or search query to view other tickets."}
-              </p>
+                  ? "Assign a table in Sell and tap Send to production to view kitchen tickets here."
+                  : "Adjust the status filter or search query."}
+              </span>
               <div className="flex flex-wrap justify-center gap-2.5 pt-1">
                 {onGoToSell && (
                   <PrimaryButton inline onClick={onGoToSell}>
@@ -919,7 +924,7 @@ export function TablesProductionWorkspace({
                               {productionStatusLabel(status)}
                             </StatusPill>
                           </div>
-                          <p className="mt-1 text-xs font-medium text-muted-foreground">
+                          <span className="mt-1 block text-xs font-medium text-muted-foreground">
                             {[
                               "Dine-in",
                               tbl.customerName || null,
@@ -930,7 +935,7 @@ export function TablesProductionWorkspace({
                             ]
                               .filter(Boolean)
                               .join(" · ")}
-                          </p>
+                          </span>
                         </div>
 
                         <div className="flex items-center gap-1.5 rounded-xl bg-muted/65 px-2.5 py-1.5 text-xs font-bold tabular-nums text-foreground">
@@ -947,9 +952,9 @@ export function TablesProductionWorkspace({
                             className={cn(idx > 0 && "pt-3")}
                           >
                             <div className="flex items-baseline justify-between gap-2">
-                              <p className="text-sm font-bold text-foreground">
+                              <span className="text-sm font-bold text-foreground">
                                 {entry.line.qty}× {entry.line.name}
-                              </p>
+                              </span>
                               {entry.line.note && (
                                 <span className="shrink-0 text-xs font-medium text-muted-foreground">
                                   {entry.line.note}
@@ -974,9 +979,9 @@ export function TablesProductionWorkspace({
                                 ))}
                               </ul>
                             ) : (
-                              <p className="mt-1 pl-4 text-xs text-muted-foreground">
+                              <span className="mt-1 block pl-4 text-xs text-muted-foreground">
                                 No recipe / BOM linked
-                              </p>
+                              </span>
                             )}
                           </div>
                         ))}
@@ -985,9 +990,9 @@ export function TablesProductionWorkspace({
                       {/* Aggregated Ticket Ingredients Summary */}
                       {breakdown.aggregatedIngredients.length > 0 && (
                         <div className="mt-3.5 border-t border-dashed border-border pt-3">
-                          <p className="text-xs font-bold text-foreground">
+                          <h4 className="text-xs font-bold text-foreground">
                             Total recipe ingredients for ticket
-                          </p>
+                          </h4>
                           <div className="mt-1.5 grid grid-cols-1 gap-1 sm:grid-cols-2">
                             {breakdown.aggregatedIngredients.map((ing) => (
                               <div

@@ -82,11 +82,11 @@ function CheckEmailPage() {
               "Check your inbox for your reset link"
             )}
           </h2>
-          <p className="mt-2 text-sm text-muted-foreground">
+          <span className="mt-2 block text-sm text-muted-foreground">
             {isSignup
-              ? "Tap the confirmation link inside that email to activate your account and continue to Business Setup. If you do not see it, check spam."
-              : "Tap the link inside that email to set a new password. If you do not see it, check spam."}
-          </p>
+              ? "Tap the confirmation link in your email to continue to Business Setup."
+              : "Tap the link in your email to set a new password."}
+          </span>
 
           <div className="mt-6 space-y-2.5">
             <a

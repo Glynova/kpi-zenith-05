@@ -44,12 +44,12 @@ const HELP_TOPICS: HelpTopic[] = [
     question: "How do I open and close the day?",
     summary: "Keep your cash drawer accurate from opening float to Z-reading close.",
     steps: [
-      "Before ringing up sales, go to Open day and set your starting drawer cash.",
-      "Record any cash added or taken out during the shift under Cash drawer.",
-      "At closing time, open Close day, enter the counted cash, and review BIR VAT totals.",
+      "Before ringing up sales, open Sell (POS) and enter your starting drawer float in the open-register prompt.",
+      "Record any cash added or taken out during the shift from the Cash drawer menu in POS or Daily close.",
+      "At closing time, open Daily close, enter the counted cash, and lock your BIR Z-Reading.",
     ],
-    actionLabel: "Go to Open day",
-    to: "/open-day",
+    actionLabel: "Open Sell / POS",
+    to: "/pos",
   },
   {
     id: "count-stock",
@@ -103,16 +103,18 @@ function HelpCenterPage() {
         <BackHeader title={activeTopic.question} onBack={() => setActiveId(null)} />
 
         <GroupCard className="space-y-4 p-5">
-          <p className="text-sm font-medium leading-relaxed text-muted-foreground">
+          <span className="block text-sm font-medium leading-relaxed text-muted-foreground">
             {activeTopic.summary}
-          </p>
+          </span>
           <ol className="space-y-3">
             {activeTopic.steps.map((step, idx) => (
               <li key={idx} className="flex items-start gap-3">
                 <span className="grid size-7 shrink-0 place-items-center rounded-full bg-secondary font-display text-xs font-extrabold text-primary">
                   {idx + 1}
                 </span>
-                <p className="pt-0.5 text-sm font-semibold leading-snug text-foreground">{step}</p>
+                <span className="block pt-0.5 text-sm font-semibold leading-snug text-foreground">
+                  {step}
+                </span>
               </li>
             ))}
           </ol>
@@ -169,12 +171,12 @@ function HelpCenterPage() {
       </GroupCard>
 
       <GroupCard className="space-y-3 p-5">
-        <p className="font-display text-base font-extrabold text-foreground">
+        <h3 className="font-display text-base font-extrabold text-foreground">
           Need to adjust settings or export records?
-        </p>
-        <p className="text-sm text-muted-foreground">
-          Make text bigger, turn on Simple mode, or download a backup anytime.
-        </p>
+        </h3>
+        <span className="block text-sm text-muted-foreground">
+          Adjust text size, enable Simple mode, or export a backup.
+        </span>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <PrimaryButton variant="white" onClick={() => navigate({ to: "/text-size" as never })}>
             Text size &amp; Simple mode

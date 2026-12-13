@@ -1,7 +1,10 @@
+import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 
+import { SegmentedBar } from "@/components/financial-ui";
 import {
+  ActionBar,
   BackHeader,
   GroupCard,
   IconTile,
@@ -13,13 +16,34 @@ import {
 } from "@/components/shop-ui";
 import { useShopStore } from "@/lib/shop-store";
 
+type AttendanceTab = "shifts" | "pay";
+
 export const Route = createFileRoute("/_authenticated/_shell/attendance")({
+  validateSearch: (search: Record<string, unknown>): { tab?: AttendanceTab } =>
+    search.tab === "shifts" || search.tab === "pay" ? { tab: search.tab } : {},
   component: TimeAndPayPage,
 });
 
 function TimeAndPayPage() {
   const navigate = useNavigate();
+  const { tab: routeTab } = Route.useSearch();
   const { state, loading, toggleClockIn, formatPhp } = useShopStore();
+  const [tab, setTab] = useState<AttendanceTab>(routeTab ?? "shifts");
+
+  useEffect(() => {
+    if (routeTab) {
+      setTab(routeTab);
+    }
+  }, [routeTab]);
+
+  function handleTabChange(next: AttendanceTab) {
+    setTab(next);
+    navigate({
+      to: "/attendance",
+      search: next === "pay" ? { tab: "pay" } : {},
+      replace: true,
+    });
+  }
 
   if (loading) {
     return (
@@ -30,28 +54,50 @@ function TimeAndPayPage() {
     );
   }
 
-  const totalPayroll = state.staff.reduce(
-    (sum, s) => sum + Math.round((s.hoursThisPeriod / 8) * s.dailyRate),
-    0,
-  );
+  const rows = state.staff.map((st) => ({
+    ...st,
+    pay: Math.round((st.hoursThisPeriod / 8) * st.dailyRate),
+  }));
+  const totalPayroll = rows.reduce((sum, s) => sum + s.pay, 0);
 
   return (
     <PageStage size="balanced">
-      <BackHeader title="Time and pay" backTo="/more" />
+      <BackHeader
+        title="Time and pay"
+        subtitle={
+          tab === "pay"
+            ? "Check hours and days worked before paying your team."
+            : "Clock staff in or out and review period pay."
+        }
+        backTo="/more"
+        right={<StatusPill tone="blue">Current period</StatusPill>}
+      />
+
+      <SegmentedBar
+        variant="underline"
+        value={tab}
+        onChange={handleTabChange}
+        options={[
+          { id: "shifts", label: "Shifts" },
+          { id: "pay", label: "Pay Review" },
+        ]}
+      />
 
       {state.staff.length === 0 ? (
         <GroupCard className="p-8 text-center">
-          <p className="font-display text-lg font-bold text-foreground">No staff on your roster</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Add your staff members first to clock shifts in or out and review payroll.
-          </p>
+          <h3 className="font-display text-lg font-bold text-foreground">
+            No staff on your roster
+          </h3>
+          <span className="mt-1 block text-sm text-muted-foreground">
+            Add staff members to track shifts and payroll.
+          </span>
           <div className="mt-5 flex justify-center">
             <PrimaryButton inline onClick={() => navigate({ to: "/employees" })}>
               Go to Staff
             </PrimaryButton>
           </div>
         </GroupCard>
-      ) : (
+      ) : tab === "shifts" ? (
         <div className="grid gap-5 md:grid-cols-[1.15fr_0.85fr] md:items-start">
           <div className="space-y-4">
             <GroupCard>
@@ -104,19 +150,71 @@ function TimeAndPayPage() {
           </div>
 
           <GroupCard className="space-y-4 p-5">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">Current pay period</p>
-              <p className="mt-1 font-display text-3xl font-extrabold tabular-nums text-foreground">
+            <dl>
+              <dt className="text-xs font-medium text-muted-foreground">Current pay period</dt>
+              <dd className="mt-1 font-display text-3xl font-extrabold tabular-nums text-foreground">
                 {formatPhp(totalPayroll)}
-              </p>
-              <p className="text-xs text-muted-foreground">
+              </dd>
+              <dd className="text-xs text-muted-foreground">
                 For {state.staff.length} {state.staff.length === 1 ? "person" : "people"}
-              </p>
-            </div>
+              </dd>
+            </dl>
 
-            <PrimaryButton variant="white" onClick={() => navigate({ to: "/payroll" })}>
+            <PrimaryButton variant="white" onClick={() => handleTabChange("pay")}>
               Review pay
             </PrimaryButton>
+          </GroupCard>
+        </div>
+      ) : (
+        <div className="grid gap-5 md:grid-cols-[0.82fr_1.18fr] md:items-start">
+          <div className="space-y-4">
+            <dl className="shop-navy-card p-6">
+              <dt className="text-xs text-white/75">
+                Total pay for {rows.length} {rows.length === 1 ? "person" : "people"}
+              </dt>
+              <dd className="mt-1 font-display text-3xl font-extrabold tabular-nums">
+                {formatPhp(totalPayroll)}
+              </dd>
+            </dl>
+
+            <ActionBar align="start">
+              <PrimaryButton
+                inline
+                onClick={() => {
+                  toast.success(
+                    `Pay reviewed for ${rows.length} staff (${formatPhp(totalPayroll)}).`,
+                  );
+                  handleTabChange("shifts");
+                }}
+              >
+                Confirm pay · {formatPhp(totalPayroll)}
+              </PrimaryButton>
+            </ActionBar>
+          </div>
+
+          <GroupCard>
+            {rows.map((r, idx) => (
+              <ListRow
+                key={r.id}
+                leading={
+                  <IconTile tone={idx % 2 === 0 ? "blue" : "green"} rounded="full">
+                    {r.name
+                      .split(" ")
+                      .slice(0, 2)
+                      .map((w) => w[0])
+                      .join("")
+                      .toUpperCase()}
+                  </IconTile>
+                }
+                title={r.name}
+                subtitle={`${r.hoursThisPeriod} hrs · ${formatPhp(r.dailyRate)}/day`}
+                trailing={
+                  <span className="font-display text-base font-bold tabular-nums text-foreground">
+                    {formatPhp(r.pay)}
+                  </span>
+                }
+              />
+            ))}
           </GroupCard>
         </div>
       )}

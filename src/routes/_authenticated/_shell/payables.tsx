@@ -471,16 +471,16 @@ function BillsToPayPage() {
             <Receipt className="size-6" />
           </div>
           <div>
-            <p className="font-display text-base font-semibold text-foreground">
+            <h3 className="font-display text-base font-semibold text-foreground">
               {state.bills.length === 0
                 ? "No bills recorded yet"
                 : `No ${filter.toLowerCase()} bills`}
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
+            </h3>
+            <span className="mt-1 block text-sm text-muted-foreground">
               {state.bills.length === 0
-                ? "Add recurring rent, electricity, internet, or supplier bills so you never miss a due date."
+                ? "Add recurring rent, electricity, internet, or supplier bills."
                 : "Try another status filter or record a new bill."}
-            </p>
+            </span>
           </div>
           <div className="flex justify-center">
             <PrimaryButton inline onClick={() => setOpenAdd(true)}>
@@ -512,13 +512,13 @@ function BillsToPayPage() {
                 subtitle={subtitleParts.join(" · ")}
                 trailing={
                   <div className="text-right">
-                    <p className="text-sm font-semibold tabular-nums text-foreground">
+                    <span className="block text-sm font-semibold tabular-nums text-foreground">
                       {formatPhp(netPayable)}
-                    </p>
+                    </span>
                     {hasEwt && (
-                      <p className="text-[11px] tabular-nums text-muted-foreground">
+                      <span className="block text-[11px] tabular-nums text-muted-foreground">
                         Gross {formatPhp(bill.grossAmount ?? bill.amount)}
-                      </p>
+                      </span>
                     )}
                     <InlineStatus
                       tone={
@@ -674,9 +674,9 @@ function BillsToPayPage() {
                 <h2 className="font-display text-lg font-semibold text-foreground">
                   {selectedBill.status === "Paid" ? "Bill details" : "Pay bill & post GL"}
                 </h2>
-                <p className="text-xs text-muted-foreground">
+                <span className="block text-xs text-muted-foreground">
                   {selectedBill.supplierName} · {selectedBill.category}
-                </p>
+                </span>
               </div>
               <button
                 type="button"

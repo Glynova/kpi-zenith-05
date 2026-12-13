@@ -243,11 +243,11 @@ export function PhCwtCollectionModal({
             <h2 className="text-balance font-display text-lg font-semibold text-foreground">
               Record payment collection
             </h2>
-            <p className="text-xs text-muted-foreground">
+            <span className="block text-xs text-muted-foreground">
               {customerName}
               {documentNumber ? ` · ${documentNumber}` : ""} · Gross due{" "}
               <span className="tabular-nums">{formatMoney(grossAmountDue)}</span>
-            </p>
+            </span>
           </div>
           <button
             type="button"
@@ -312,13 +312,13 @@ export function PhCwtCollectionModal({
                   <div className="flex items-center gap-2">
                     <Scale className="size-4 text-muted-foreground" />
                     <div>
-                      <p className="text-xs font-semibold text-foreground">
+                      <span className="block text-xs font-semibold text-foreground">
                         Client Withheld Tax (CWT / Form 2307)
-                      </p>
-                      <p className="text-[11px] text-muted-foreground">
+                      </span>
+                      <span className="block text-[11px] text-muted-foreground">
                         Net-of-VAT Tax Base (
                         {isCompanyVatRegistered ? "12% VAT Seller" : "Non-VAT Seller"})
-                      </p>
+                      </span>
                     </div>
                   </div>
                   <button

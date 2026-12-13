@@ -73,7 +73,7 @@ function AuthPage() {
       <div className="mx-auto w-full max-w-[440px]">
         <BackHeader
           title={mode === "signin" ? "Sign in" : "Create account"}
-          subtitle="Use your account email to load your saved shop records."
+          subtitle="Load or start your shop workspace."
           backTo="/"
         />
 
@@ -183,13 +183,13 @@ function AuthPage() {
                 : "Create account"}
           </PrimaryButton>
 
-          <p className="text-center text-xs text-muted-foreground">
+          <span className="block text-center text-xs text-muted-foreground">
             By continuing, you agree to our{" "}
             <Link to="/terms" className="font-semibold text-primary dark:text-blue-400">
               Terms and Privacy Policy
             </Link>
             .
-          </p>
+          </span>
         </form>
       </div>
     </div>

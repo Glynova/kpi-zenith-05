@@ -52,8 +52,8 @@ function SwitchSetting({
   return (
     <div className="flex min-w-0 items-center justify-between gap-4 rounded-2xl border border-border bg-muted/60 p-4">
       <div className="min-w-0">
-        <p className="font-medium">{title}</p>
-        <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+        <span className="block font-medium">{title}</span>
+        <span className="mt-1 block text-sm text-muted-foreground">{description}</span>
       </div>
       <Switch checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />
     </div>
@@ -166,16 +166,13 @@ export function ReceiptSettings() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">POS receipt</CardTitle>
-          <CardDescription>
-            Configure thermal receipts printed after POS sales. A4 remains available for full-page
-            invoices, not receipt rolls.
-          </CardDescription>
+          <CardDescription>Thermal receipts for POS sales. Invoices stay on A4.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           {receiptQuery.isError && (
-            <p role="alert" className="text-sm text-destructive">
+            <span role="alert" className="block text-sm text-destructive">
               Could not load saved receipt settings.
-            </p>
+            </span>
           )}
 
           <div className="grid gap-5 sm:grid-cols-2">
@@ -219,7 +216,9 @@ export function ReceiptSettings() {
               <div className="flex h-12 items-center rounded-2xl border border-border bg-muted/60 px-4 font-medium">
                 Thermal receipt roll
               </div>
-              <p className="text-sm text-muted-foreground">Use invoice printing for A4 pages.</p>
+              <span className="block text-sm text-muted-foreground">
+                Use invoice printing for A4 pages.
+              </span>
             </div>
 
             <div className="min-w-0 space-y-2">

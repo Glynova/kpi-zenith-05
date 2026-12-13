@@ -68,14 +68,14 @@ function MoveStockPage() {
 
       {otherBusinesses.length === 0 || state.items.length === 0 ? (
         <GroupCard className="space-y-3 p-7 text-center">
-          <p className="font-display text-base font-bold text-foreground">
+          <h2 className="font-display text-base font-bold text-foreground">
             {otherBusinesses.length === 0 ? "Add another business first" : "No items to move yet"}
-          </p>
-          <p className="text-sm text-muted-foreground">
+          </h2>
+          <span className="block text-sm text-muted-foreground">
             {otherBusinesses.length === 0
-              ? "Stock transfers move items between two of your businesses."
-              : "Add items in Stock before transferring quantities."}
-          </p>
+              ? "Transfers move stock between two businesses."
+              : "Add items in Stock before transferring."}
+          </span>
           <div>
             <PrimaryButton
               inline

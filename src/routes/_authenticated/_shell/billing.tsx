@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Check, Lock, Receipt, ShieldCheck, Tag, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Lock, Receipt, ShieldCheck, Tag, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { OfficialPaymentLogo } from "@/components/payment-logos";
@@ -91,6 +91,7 @@ export function PlanAndBillingPage() {
   const [promoBusy, setPromoBusy] = useState(false);
   const [appliedPromo, setAppliedPromo] = useState<PromoPreview | null>(null);
   const [promoError, setPromoError] = useState<string | null>(null);
+  const [featuresOpen, setFeaturesOpen] = useState(false);
 
   useEffect(() => {
     if (sub.hasActiveAccess && !sub.isTrialing && isAllAccessSlug(sub.plan?.slug)) {
@@ -266,7 +267,7 @@ export function PlanAndBillingPage() {
     return (
       <PageStage size="narrow">
         <BackHeader title="Cancel subscription" onBack={() => setView("plans")} />
-        <LedgerSurface className="space-y-3 p-6">
+        <div className="space-y-3 rounded-2xl bg-card p-6 shadow-[var(--shadow-card)] ring-1 ring-border/70">
           <h2 className="font-display text-lg font-semibold text-foreground text-balance">
             Pause All-Access auto-renewal?
           </h2>
@@ -275,7 +276,7 @@ export function PlanAndBillingPage() {
             capabilities stay active until the end of your paid billing period, after which you can
             reactivate anytime.
           </p>
-        </LedgerSurface>
+        </div>
         <ActionBar>
           <PrimaryButton inline variant="danger" disabled={submitting} onClick={handleCancel}>
             {submitting ? "Updating..." : "Confirm cancel renewal"}
@@ -300,15 +301,18 @@ export function PlanAndBillingPage() {
         {historyQuery.isLoading ? (
           <ShopLoadingState label="Loading billing records..." />
         ) : (
-          <LedgerSurface divided>
+          <LedgerSurface
+            divided
+            className="rounded-2xl border-0 shadow-[var(--shadow-card)] ring-1 ring-border/70"
+          >
             {!hasRows ? (
               <div className="p-8 text-center">
-                <p className="font-display text-base font-semibold text-foreground">
+                <h3 className="font-display text-base font-semibold text-foreground">
                   No billing history yet
-                </p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Payments, invoices, and All-Access plan changes will appear here.
-                </p>
+                </h3>
+                <span className="mt-1 block text-sm text-muted-foreground">
+                  Payments, invoices, and plan updates appear here.
+                </span>
               </div>
             ) : (
               <>
@@ -393,12 +397,11 @@ export function PlanAndBillingPage() {
     hasBusiness && sub.hasActiveAccess && !sub.isTrialing && sub.plan?.slug === selectedTerm;
 
   let statusHeadline = "14-day All-Access trial";
-  let statusCopy = "All 24 business tools unlocked from day one — $20/mo base USD after trial.";
+  let statusCopy = "All 24 tools unlocked · $20/mo base USD after trial";
   if (hasBusiness) {
     if (sub.trialExpired || state.trialEnded) {
       statusHeadline = "Trial ended";
-      statusCopy =
-        "Activate an All-Access term to restore premium workflows. Your shop data stays intact.";
+      statusCopy = "Activate a term to restore tools · Shop data stays saved";
     } else if (sub.isTrialing || state.planSlug === "all_access_trial") {
       statusHeadline = "All-Access trial";
       statusCopy = `${trialDaysLeft} day${trialDaysLeft === 1 ? "" : "s"} left · Full access enabled`;
@@ -411,8 +414,7 @@ export function PlanAndBillingPage() {
           : "Active All-Access subscription";
     } else {
       statusHeadline = STATUS_LABEL[sub.status] ?? "Inactive";
-      statusCopy =
-        "Your business records are safe. Choose a term to activate All-Access capabilities.";
+      statusCopy = "Choose a term to unlock all 24 tools · Data saved";
     }
   }
 
@@ -422,14 +424,14 @@ export function PlanAndBillingPage() {
     <PageStage size="wide">
       <BackHeader
         title="All-Access Plan & Billing"
-        subtitle="One unified plan per business with all 24 capabilities, priced in USD and converted to PHP at checkout."
+        subtitle="$20/mo per business · All 24 modules · Cancel anytime"
         backTo={workspaceLocked ? undefined : state.signedIn ? "/more" : "/website"}
         right={
           hasBusiness ? (
             <button
               type="button"
               onClick={() => setView("history")}
-              className="h-9 shrink-0 whitespace-nowrap rounded-lg border border-border bg-card px-3.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted"
+              className="h-9 shrink-0 whitespace-nowrap rounded-xl border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-[var(--shadow-card)] transition-colors hover:bg-muted"
             >
               Billing history
             </button>
@@ -440,157 +442,154 @@ export function PlanAndBillingPage() {
       {workspaceLocked && (
         <div
           role="alert"
-          className="flex flex-wrap items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-50/70 p-4 text-amber-950 dark:bg-amber-500/10 dark:text-amber-200"
+          className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/40 bg-amber-50/70 px-4 py-3 text-amber-950 dark:bg-amber-500/10 dark:text-amber-200"
         >
-          <Lock className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
-          <div className="min-w-0 flex-1 space-y-1">
-            <p className="text-sm font-semibold">
+          <Lock className="size-4 shrink-0 text-amber-700 dark:text-amber-400" />
+          <div className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold">
               {sub.trialExpired || state.trialEnded
-                ? "Your 14-day trial has ended — complete payment to unlock your workspace"
-                : "Subscription payment required to unlock your workspace"}
-            </p>
-            <p className="text-xs leading-relaxed opacity-90">
-              Your business setup, products, and records are safely saved. Activate an All-Access
-              term below via PayPal or QR Ph to unlock all workspace tools immediately.
-            </p>
+                ? "14-day trial ended — complete payment to unlock"
+                : "Activate a plan to unlock your workspace"}
+            </span>
+            <span className="block text-xs opacity-90">
+              Products, sales, and tax records remain saved. Instant unlock after payment.
+            </span>
           </div>
         </div>
       )}
 
       <div className="grid gap-6 lg:grid-cols-[0.78fr_1.22fr] lg:items-start">
-        {/* Left column: Flat hairline current plan summary */}
-        <LedgerSurface divided>
-          <div className="space-y-3 p-5">
+        {/* Left column: Deep navy subscription status card matching Home */}
+        <div className="shop-navy-card overflow-hidden !rounded-2xl divide-y divide-white/15">
+          <div className="space-y-3.5 p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-xs font-medium text-muted-foreground">
+                <span className="block text-xs font-semibold text-white/75">
                   {hasBusiness ? "Workspace subscription" : "Every new business"}
-                </p>
-                <p className="mt-1 font-display text-xl font-semibold tracking-tight text-foreground text-balance">
+                </span>
+                <h2 className="mt-1 font-display text-xl font-bold tracking-tight text-white text-balance sm:text-2xl">
                   {statusHeadline}
-                </p>
-                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{statusCopy}</p>
+                </h2>
+                <span className="mt-1 block text-xs leading-relaxed text-white/75">
+                  {statusCopy}
+                </span>
               </div>
               {sub.subscription?.cancel_at_period_end && (
                 <button
                   type="button"
                   disabled={submitting}
                   onClick={handleResume}
-                  className="shrink-0 whitespace-nowrap rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-primary hover:bg-muted"
+                  className="shrink-0 whitespace-nowrap rounded-xl border border-white/25 bg-white/10 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                 >
                   Resume
                 </button>
               )}
             </div>
 
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
               <div
-                className="h-full rounded-full bg-primary transition-all duration-300"
+                className="h-full rounded-full bg-gold transition-all duration-300"
                 style={{ width: `${trialPct}%` }}
               />
             </div>
           </div>
 
-          {hasBusiness &&
-            ((sub.hasActiveAccess && !sub.isTrialing && !sub.subscription?.cancel_at_period_end) ||
-              sub.hasActiveAccess) && (
-              <div className="space-y-3 px-5 py-4">
-                {sub.hasActiveAccess &&
-                  !sub.isTrialing &&
-                  !sub.subscription?.cancel_at_period_end && (
-                    <div className="flex items-center justify-between text-xs text-muted-foreground">
-                      <span>Auto-renewal enabled</span>
-                      <button
-                        type="button"
-                        onClick={() => setView("cancel")}
-                        className="font-semibold text-foreground underline underline-offset-2 hover:text-destructive"
-                      >
-                        Cancel renewal
-                      </button>
-                    </div>
-                  )}
-
-                {sub.hasActiveAccess && (
+          {hasBusiness && sub.hasActiveAccess && (
+            <div className="space-y-3 px-5 py-4 sm:px-6">
+              {!sub.isTrialing && !sub.subscription?.cancel_at_period_end && (
+                <div className="flex items-center justify-between text-xs text-white/75">
+                  <span>Auto-renewal enabled</span>
                   <button
                     type="button"
-                    onClick={() => void navigate({ to: "/dashboard" })}
-                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 text-xs font-semibold text-foreground transition-colors hover:bg-muted"
+                    onClick={() => setView("cancel")}
+                    className="font-semibold text-white underline underline-offset-2 transition-colors hover:text-gold"
                   >
-                    <span>{sub.isTrialing ? "Continue with 14-day trial" : "Go to workspace"}</span>
-                    <ArrowRight className="size-3.5 shrink-0" />
+                    Cancel renewal
                   </button>
-                )}
-              </div>
-            )}
-        </LedgerSurface>
+                </div>
+              )}
 
-        {/* Right column: Unified All-Access Plan Surface ($20/mo Monthly + Other Plans dropdown) */}
-        <LedgerSurface divided>
-          <div className="p-5 sm:p-6">
+              <button
+                type="button"
+                onClick={() => void navigate({ to: "/dashboard" })}
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-navy shadow-sm transition duration-150 hover:bg-white/92 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white active:scale-[0.99]"
+              >
+                <span>{sub.isTrialing ? "Continue with 14-day trial" : "Go to workspace"}</span>
+                <ArrowRight className="size-4 shrink-0" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Right column: Soft elevated rounded All-Access Plan Surface with deep navy header */}
+        <div className="overflow-hidden rounded-2xl bg-card text-card-foreground shadow-[var(--shadow-card)] ring-1 ring-border/70 divide-y divide-border/80">
+          <div className="shop-navy-card !rounded-none !border-0 !shadow-none p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-gold">
                   <ShieldCheck className="size-4 shrink-0" />
                   <span>Daraven All-Access · Per Business</span>
                 </div>
-                <h2 className="mt-1 font-display text-xl font-semibold text-foreground sm:text-2xl text-balance">
+                <h2 className="mt-1 font-display text-xl font-bold text-white sm:text-2xl text-balance">
                   {selectedSpec.name}
                 </h2>
               </div>
               {selectedSpec.discountPct > 0 ? (
-                <InlineStatus tone="nominal">
+                <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-bold tabular-nums text-emerald-300">
                   Save {selectedSpec.discountPct}% ({formatUSD(savingsUsd)})
-                </InlineStatus>
+                </span>
               ) : (
-                <InlineStatus tone="accent">14-day free trial included</InlineStatus>
+                <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-bold text-gold">
+                  14-day free trial included
+                </span>
               )}
             </div>
+          </div>
 
-            {/* Plan Term Dropdown */}
-            <div className="mt-4 space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label
-                  htmlFor="all-access-other-plans"
-                  className="text-xs font-medium text-muted-foreground"
-                >
-                  Other plans (3 months – 5 years)
-                </label>
-                {!isMonthlySelected && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedTerm("all_access_1m")}
-                    className="whitespace-nowrap text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                  >
-                    Reset to $20/mo
-                  </button>
-                )}
-              </div>
-              <Select
-                value={isMonthlySelected ? "" : selectedTerm}
-                onValueChange={(value) => {
-                  if (value) setSelectedTerm(value as AllAccessSlug);
-                }}
+          {/* Plan Term Dropdown */}
+          <div className="space-y-1.5 p-5 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="all-access-other-plans"
+                className="text-xs font-medium text-muted-foreground"
               >
-                <SelectTrigger
-                  id="all-access-other-plans"
-                  aria-label="Other billing plans"
-                  className="h-10 rounded-lg border-border bg-input-bg px-3 text-xs font-medium tabular-nums sm:text-sm"
+                Other plans (3 months – 5 years)
+              </label>
+              {!isMonthlySelected && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedTerm("all_access_1m")}
+                  className="whitespace-nowrap text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
-                  <SelectValue placeholder="Choose another plan — 3 mos to 5 yrs (save up to 20%)" />
-                </SelectTrigger>
-                <SelectContent className="rounded-lg">
-                  {ALL_ACCESS_OTHER_TERMS.map((term) => (
-                    <SelectItem
-                      key={term.slug}
-                      value={term.slug}
-                      className="cursor-pointer rounded-md py-2 pl-3 pr-9 text-xs font-medium tabular-nums sm:text-sm"
-                    >
-                      {formatAllAccessDropdownLabel(term)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                  Reset to $20/mo
+                </button>
+              )}
             </div>
+            <Select
+              value={isMonthlySelected ? "" : selectedTerm}
+              onValueChange={(value) => {
+                if (value) setSelectedTerm(value as AllAccessSlug);
+              }}
+            >
+              <SelectTrigger
+                id="all-access-other-plans"
+                aria-label="Other billing plans"
+                className="h-10 rounded-xl border-border bg-input-bg px-3 text-xs font-medium tabular-nums sm:text-sm"
+              >
+                <SelectValue placeholder="Choose another plan — 3 mos to 5 yrs (save up to 20%)" />
+              </SelectTrigger>
+              <SelectContent className="rounded-xl">
+                {ALL_ACCESS_OTHER_TERMS.map((term) => (
+                  <SelectItem
+                    key={term.slug}
+                    value={term.slug}
+                    className="cursor-pointer rounded-lg py-2 pl-3 pr-9 text-xs font-medium tabular-nums sm:text-sm"
+                  >
+                    {formatAllAccessDropdownLabel(term)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           {/* Flat Pricing Breakdown */}
@@ -615,14 +614,14 @@ export function PlanAndBillingPage() {
                       {formatUSD(totalUsd)}
                     </span>
                   )}
-                  <p className="text-sm font-semibold text-foreground">
+                  <span className="block text-sm font-semibold text-foreground">
                     {formatUSD(finalUsd)} USD total
-                  </p>
+                  </span>
                 </div>
-                <p className="text-xs text-muted-foreground tabular-nums">
+                <span className="block text-xs text-muted-foreground tabular-nums">
                   {selectedSpec.label}
                   {savingsUsd > 0 ? ` · Save ${formatUSD(savingsUsd)} vs monthly` : ""}
-                </p>
+                </span>
               </div>
             </div>
 
@@ -705,29 +704,29 @@ export function PlanAndBillingPage() {
                 </div>
                 {appliedPromo && (
                   <div className="space-y-0.5 text-xs tabular-nums">
-                    <p className="font-semibold text-emerald-700 dark:text-emerald-400">
+                    <span className="block font-semibold text-emerald-700 dark:text-emerald-400">
                       Code {appliedPromo.code} applied —{" "}
                       {paymentMethod === "paypal"
                         ? formatUSD(appliedPromo.usdDiscountAmount)
                         : formatPHP(appliedPromo.discountAmount)}{" "}
-                      off at checkout
-                    </p>
+                      off
+                    </span>
                     {paymentMethod === "paypal"
                       ? appliedPromo.usdMinimumApplied && (
-                          <p className="text-muted-foreground">
-                            Minimum PayPal checkout charge of{" "}
+                          <span className="block text-muted-foreground">
+                            Minimum PayPal charge{" "}
                             {formatUSD(MIN_SUBSCRIPTION_PAYABLE_USD, { decimals: true })} applies.
-                          </p>
+                          </span>
                         )
                       : appliedPromo.minimumApplied && (
-                          <p className="text-muted-foreground">
-                            Minimum QR Ph checkout charge of ₱1.00 applies.
-                          </p>
+                          <span className="block text-muted-foreground">
+                            Minimum QR Ph charge ₱1.00 applies.
+                          </span>
                         )}
                   </div>
                 )}
                 {promoError && (
-                  <p className="text-xs font-semibold text-destructive">{promoError}</p>
+                  <span className="block text-xs font-semibold text-destructive">{promoError}</span>
                 )}
               </form>
             )}
@@ -788,7 +787,7 @@ export function PlanAndBillingPage() {
                         setPaypalOpen(true);
                       }
                     }}
-                    className="h-11 w-full rounded-lg shadow-none"
+                    className="h-12 w-full rounded-xl"
                   >
                     <Check className="size-4 shrink-0" />
                     <span className="whitespace-nowrap font-semibold">
@@ -807,60 +806,77 @@ export function PlanAndBillingPage() {
               ) : (
                 <PrimaryButton
                   onClick={() => navigate({ to: "/auth" })}
-                  className="h-11 w-full rounded-lg shadow-none"
+                  className="h-12 w-full rounded-xl"
                 >
                   <Check className="size-4 shrink-0" />
                   <span>Start 14-day free trial</span>
                 </PrimaryButton>
               )}
             </div>
-            <p className="text-xs text-muted-foreground">
+            <span className="block text-xs text-muted-foreground">
               {hasBusiness
                 ? getCheckoutMethodHelperCopy(paymentMethod)
-                : "14-day All-Access trial unlocks every tool immediately — no card required to explore."}
-            </p>
+                : "14-day free trial · Full access · No card required"}
+            </span>
           </div>
 
-          {/* Unboxed 24/24 Capabilities + Unlimited Quotas */}
-          <div className="space-y-5 p-5 sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-display text-sm font-semibold text-foreground">
-                Everything included in All-Access (24/24 features)
-              </p>
-              <span className="text-xs text-muted-foreground">
-                No hidden tiers or feature gates
+          {/* Collapsible 24/24 Capabilities + Unlimited Quotas */}
+          <div>
+            <button
+              type="button"
+              aria-expanded={featuresOpen}
+              onClick={() => setFeaturesOpen((open) => !open)}
+              className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary sm:px-6"
+            >
+              <div className="min-w-0">
+                <span className="block font-display text-sm font-semibold text-foreground">
+                  Includes all 24 tools &amp; unlimited quotas
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  POS · Inventory · Tax · Staff · Multi-branch
+                </span>
+              </div>
+              <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-primary">
+                <span>{featuresOpen ? "Hide" : "See all 24"}</span>
+                <ChevronDown
+                  className={`size-4 transition-transform duration-150 ${featuresOpen ? "rotate-180" : ""}`}
+                />
               </span>
-            </div>
+            </button>
 
-            <div className="grid gap-6 sm:grid-cols-2">
-              {ALL_ACCESS_CAPABILITY_GROUPS.map((group) => (
-                <div key={group.title} className="space-y-2">
-                  <p className="text-xs font-semibold text-foreground">{group.title}</p>
-                  <ul className="space-y-1.5 border-t border-border pt-2">
-                    {group.items.map((key) => (
-                      <li
-                        key={key}
-                        className="flex items-center gap-2 text-xs text-muted-foreground"
-                      >
-                        <Check className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                        <span>{FEATURE_LABEL[key] ?? key}</span>
-                      </li>
-                    ))}
-                  </ul>
+            {featuresOpen && (
+              <div className="space-y-5 border-t border-border/80 bg-muted/15 p-5 sm:p-6">
+                <div className="grid gap-6 sm:grid-cols-2">
+                  {ALL_ACCESS_CAPABILITY_GROUPS.map((group) => (
+                    <div key={group.title} className="space-y-2">
+                      <h3 className="text-xs font-semibold text-foreground">{group.title}</h3>
+                      <ul className="space-y-1.5 border-t border-border pt-2">
+                        {group.items.map((key) => (
+                          <li
+                            key={key}
+                            className="flex items-center gap-2 text-xs text-muted-foreground"
+                          >
+                            <Check className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            <span>{FEATURE_LABEL[key] ?? key}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
 
-            <div className="grid grid-cols-2 divide-y divide-border overflow-hidden rounded-lg border border-border sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-              {LIMIT_KEYS.map((key) => (
-                <div key={key} className="px-3 py-2.5 text-center">
-                  <p className="text-[11px] text-muted-foreground">{FEATURE_LABEL[key]}</p>
-                  <p className="mt-0.5 text-xs font-semibold text-foreground">Unlimited</p>
-                </div>
-              ))}
-            </div>
+                <dl className="grid grid-cols-2 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+                  {LIMIT_KEYS.map((key) => (
+                    <div key={key} className="px-3 py-2.5 text-center">
+                      <dt className="text-[11px] text-muted-foreground">{FEATURE_LABEL[key]}</dt>
+                      <dd className="mt-0.5 text-xs font-semibold text-foreground">Unlimited</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            )}
           </div>
-        </LedgerSurface>
+        </div>
       </div>
 
       {hasBusiness && state.businessId && (

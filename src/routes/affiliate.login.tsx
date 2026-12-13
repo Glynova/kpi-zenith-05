@@ -63,12 +63,12 @@ function PartnerLoginPage() {
           <PrimaryButton type="submit" disabled={loading}>
             {loading ? "Signing in..." : "Open Partner portal"}
           </PrimaryButton>
-          <p className="text-center text-xs text-muted-foreground">
+          <span className="block text-center text-xs text-muted-foreground">
             New partner?{" "}
             <Link to="/affiliate/signup" className="font-semibold text-primary dark:text-blue-400">
               Apply here
             </Link>
-          </p>
+          </span>
         </form>
       </div>
     </div>

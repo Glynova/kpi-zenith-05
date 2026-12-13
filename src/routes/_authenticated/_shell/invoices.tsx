@@ -204,10 +204,10 @@ function InvoicesPage() {
           size="sm"
         />
         <div className="min-w-0 flex-1">
-          <p className="truncate font-display text-sm font-semibold text-foreground">
+          <h2 className="truncate font-display text-sm font-semibold text-foreground">
             {state.shopName || "My Shop"}
-          </p>
-          <p className="truncate text-xs text-muted-foreground">
+          </h2>
+          <span className="block truncate text-xs text-muted-foreground">
             {(() => {
               const prof = taxWorkspace?.profile;
               if (prof) {
@@ -229,7 +229,7 @@ function InvoicesPage() {
                   .join(" · ") || "Issued customer invoices & payment tracking"
               );
             })()}
-          </p>
+          </span>
         </div>
       </LedgerSurface>
 
@@ -253,21 +253,21 @@ function InvoicesPage() {
               <FileText className="size-6" />
             )}
           </div>
-          <div>
-            <p className="font-display text-base font-semibold text-foreground">
+          <div className="space-y-1">
+            <h2 className="font-display text-base font-semibold text-foreground">
               {state.invoices.length === 0
                 ? state.customers.length === 0
                   ? "Add a customer first"
                   : "No invoices sent yet"
                 : `No ${filter.toLowerCase()} invoices`}
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
+            </h2>
+            <span className="block text-sm text-muted-foreground">
               {state.invoices.length === 0
                 ? state.customers.length === 0
-                  ? "Create a customer record so you can send them itemized invoices and track balances."
-                  : "Create your first invoice to track unpaid and collected customer bills."
-                : "Try switching filters or create a new invoice."}
-            </p>
+                  ? "Add a customer first to send itemized invoices."
+                  : "Create an invoice to track unpaid and collected bills."
+                : "Switch filters or create a new invoice."}
+            </span>
           </div>
           <div className="flex justify-center gap-2">
             {state.customers.length === 0 ? (
@@ -301,9 +301,9 @@ function InvoicesPage() {
                 subtitle={subtitleParts.join(" · ")}
                 trailing={
                   <div className="text-right">
-                    <p className="text-sm font-semibold tabular-nums text-foreground">
+                    <span className="block text-sm font-semibold tabular-nums text-foreground">
                       {formatPhp(inv.amount)}
-                    </p>
+                    </span>
                     <InlineStatus
                       tone={
                         inv.status === "Paid"
@@ -333,9 +333,9 @@ function InvoicesPage() {
                 <h2 className="font-display text-lg font-semibold text-foreground">
                   {selectedInvoice.invoiceNumber}
                 </h2>
-                <p className="text-xs text-muted-foreground">
+                <span className="block text-xs text-muted-foreground">
                   {selectedInvoice.customerName} · Issued {selectedInvoice.issuedDate}
-                </p>
+                </span>
               </div>
               <button
                 type="button"
@@ -450,9 +450,9 @@ function InvoicesPage() {
             </div>
             {state.customers.length === 0 ? (
               <div className="space-y-4 py-4 text-center">
-                <p className="text-sm text-muted-foreground">
-                  Add a customer before creating an invoice so their balance stays linked.
-                </p>
+                <span className="block text-sm text-muted-foreground">
+                  Add a customer first so their balance stays linked.
+                </span>
                 <PrimaryButton
                   onClick={() => {
                     setOpenNew(false);
@@ -533,14 +533,14 @@ function InvoicesPage() {
                         <div className="flex items-center gap-2">
                           <Scale className="size-4 text-primary" />
                           <div>
-                            <p className="text-xs font-semibold text-foreground">
+                            <span className="block text-xs font-semibold text-foreground">
                               Show Estimated Less: Withholding Tax (CWT)
-                            </p>
-                            <p className="text-[11px] text-muted-foreground">
+                            </span>
+                            <span className="block text-[11px] text-muted-foreground">
                               {isCompanyVatRegistered
-                                ? "VAT-Registered seller: calculated on Net-of-VAT (÷ 1.12)"
-                                : "Non-VAT seller: calculated on gross invoice amount"}
-                            </p>
+                                ? "VAT-Registered: Net-of-VAT base (÷ 1.12)"
+                                : "Non-VAT: gross invoice amount"}
+                            </span>
                           </div>
                         </div>
                         <button

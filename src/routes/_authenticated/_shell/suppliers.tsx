@@ -314,11 +314,12 @@ function SuppliersPage() {
               <div className="flex items-center gap-2">
                 <Scale className="size-4 text-primary" />
                 <div>
-                  <p className="text-sm font-bold text-foreground">BIR Tax Profile (EWT / 2307)</p>
-                  <p className="text-xs text-muted-foreground">
-                    Used to auto-detect VAT-Ex base &amp; suggest ATC on Supplier Bills &amp;
-                    Expenses
-                  </p>
+                  <h2 className="text-sm font-bold text-foreground">
+                    BIR Tax Profile (EWT / 2307)
+                  </h2>
+                  <span className="block text-xs text-muted-foreground">
+                    Auto-fills VAT-Ex base &amp; ATC on Supplier Bills &amp; Expenses
+                  </span>
                 </div>
               </div>
               <button
@@ -330,34 +331,34 @@ function SuppliersPage() {
                 Edit tax info
               </button>
             </div>
-            <div className="grid grid-cols-1 gap-2 pt-1 text-xs sm:grid-cols-2">
+            <dl className="grid grid-cols-1 gap-2 pt-1 text-xs sm:grid-cols-2">
               <div>
-                <p className="text-muted-foreground">Vendor TIN</p>
-                <p className="font-mono font-bold text-foreground">{live.tin || "Not set"}</p>
+                <dt className="text-muted-foreground">Vendor TIN</dt>
+                <dd className="font-mono font-bold text-foreground">{live.tin || "Not set"}</dd>
               </div>
               <div>
-                <p className="text-muted-foreground">VAT Registration</p>
-                <p className="font-bold text-foreground">
+                <dt className="text-muted-foreground">VAT Registration</dt>
+                <dd className="font-bold text-foreground">
                   {live.vatRegistered !== false ? "VAT-Registered (12%)" : "Non-VAT"}
-                </p>
+                </dd>
               </div>
               <div>
-                <p className="text-muted-foreground">Payee Classification</p>
-                <p className="font-bold capitalize text-foreground">
+                <dt className="text-muted-foreground">Payee Classification</dt>
+                <dd className="font-bold capitalize text-foreground">
                   {live.taxpayerClassification ?? "corporate"}
-                </p>
+                </dd>
               </div>
               <div>
-                <p className="text-muted-foreground">Default EWT ATC</p>
-                <p className="font-mono font-bold text-foreground">
+                <dt className="text-muted-foreground">Default EWT ATC</dt>
+                <dd className="font-mono font-bold text-foreground">
                   {live.defaultEwtAtc || "None set"}
-                </p>
+                </dd>
               </div>
               <div className="sm:col-span-2">
-                <p className="text-muted-foreground">Registered Address</p>
-                <p className="font-semibold text-foreground">{live.address || "Not set"}</p>
+                <dt className="text-muted-foreground">Registered Address</dt>
+                <dd className="font-semibold text-foreground">{live.address || "Not set"}</dd>
               </div>
-            </div>
+            </dl>
           </GroupCard>
         )}
 
@@ -476,47 +477,51 @@ function SuppliersPage() {
 
       <div className="grid grid-cols-2 items-stretch gap-3 sm:gap-4">
         <GroupCard className="p-4 sm:p-5">
-          <div className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
-            <Users className="size-4 shrink-0 text-primary dark:text-blue-400" />
-            <span>Total suppliers</span>
-          </div>
-          <p className="mt-2 font-display text-xl font-extrabold tabular-nums text-foreground sm:text-2xl">
-            {state.suppliers.length}
-          </p>
-          <p className="mt-1 text-xs font-medium text-muted-foreground">
-            {state.suppliers.length === 0
-              ? "Add your first vendor"
-              : `${summary.owesCount} with balance · ${summary.paidCount} paid up`}
-          </p>
+          <dl>
+            <dt className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
+              <Users className="size-4 shrink-0 text-primary dark:text-blue-400" />
+              <span>Total suppliers</span>
+            </dt>
+            <dd className="mt-2 font-display text-xl font-extrabold tabular-nums text-foreground sm:text-2xl">
+              {state.suppliers.length}
+            </dd>
+            <dd className="mt-1 text-xs font-medium text-muted-foreground">
+              {state.suppliers.length === 0
+                ? "Add your first vendor"
+                : `${summary.owesCount} with balance · ${summary.paidCount} paid up`}
+            </dd>
+          </dl>
         </GroupCard>
 
         <GroupCard className="p-4 sm:p-5">
-          <div className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
-            <Wallet
+          <dl>
+            <dt className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
+              <Wallet
+                className={cn(
+                  "size-4 shrink-0",
+                  summary.totalOwed > 0
+                    ? "text-amber-600 dark:text-amber-400"
+                    : "text-emerald-600 dark:text-emerald-400",
+                )}
+              />
+              <span>Total you owe</span>
+            </dt>
+            <dd
               className={cn(
-                "size-4 shrink-0",
+                "mt-2 break-words font-display text-xl font-extrabold tabular-nums sm:text-2xl",
                 summary.totalOwed > 0
-                  ? "text-amber-600 dark:text-amber-400"
-                  : "text-emerald-600 dark:text-emerald-400",
+                  ? "text-amber-700 dark:text-amber-400"
+                  : "text-emerald-700 dark:text-emerald-400",
               )}
-            />
-            <span>Total you owe</span>
-          </div>
-          <p
-            className={cn(
-              "mt-2 break-words font-display text-xl font-extrabold tabular-nums sm:text-2xl",
-              summary.totalOwed > 0
-                ? "text-amber-700 dark:text-amber-400"
-                : "text-emerald-700 dark:text-emerald-400",
-            )}
-          >
-            {formatPhp(summary.totalOwed)}
-          </p>
-          <p className="mt-1 text-xs font-medium text-muted-foreground">
-            {summary.owesCount > 0
-              ? `Across ${summary.owesCount} supplier${summary.owesCount === 1 ? "" : "s"}`
-              : "All suppliers paid up"}
-          </p>
+            >
+              {formatPhp(summary.totalOwed)}
+            </dd>
+            <dd className="mt-1 text-xs font-medium text-muted-foreground">
+              {summary.owesCount > 0
+                ? `Across ${summary.owesCount} supplier${summary.owesCount === 1 ? "" : "s"}`
+                : "All suppliers paid up"}
+            </dd>
+          </dl>
         </GroupCard>
       </div>
 
@@ -550,11 +555,11 @@ function SuppliersPage() {
 
       <GroupCard>
         {state.suppliers.length === 0 ? (
-          <div className="p-8 text-center">
-            <p className="font-display text-lg font-bold text-foreground">No suppliers yet</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Add your suppliers to track orders, contact numbers, and open balances.
-            </p>
+          <div className="flex flex-col items-center p-8 text-center">
+            <h2 className="font-display text-lg font-bold text-foreground">No suppliers yet</h2>
+            <span className="mt-1 text-sm text-muted-foreground">
+              Add vendors to track orders and open balances.
+            </span>
             <div className="mt-5 flex justify-center">
               <PrimaryButton inline onClick={() => setOpenAdd(true)}>
                 Add supplier
@@ -562,11 +567,13 @@ function SuppliersPage() {
             </div>
           </div>
         ) : filtered.length === 0 ? (
-          <div className="p-8 text-center">
-            <p className="font-display text-lg font-bold text-foreground">No matching suppliers</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Try another search term or clear your active filter.
-            </p>
+          <div className="flex flex-col items-center p-8 text-center">
+            <h2 className="font-display text-lg font-bold text-foreground">
+              No matching suppliers
+            </h2>
+            <span className="mt-1 text-sm text-muted-foreground">
+              Try another search or clear your filter.
+            </span>
             <div className="mt-5 flex justify-center">
               <PrimaryButton
                 inline
@@ -659,9 +666,9 @@ function SuppliersPage() {
 
                 {isPhilippines && (
                   <div className="space-y-3 border-t border-border pt-3">
-                    <p className="text-xs font-bold text-foreground">
+                    <h3 className="text-xs font-bold text-foreground">
                       BIR Tax Profile (Withholding / 2307)
-                    </p>
+                    </h3>
                     <div>
                       <label className="text-xs font-semibold text-muted-foreground">
                         TIN (000-000-000-000)

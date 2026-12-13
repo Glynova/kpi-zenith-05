@@ -402,12 +402,11 @@ function SalesChannelsPage() {
         >
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
           <div>
-            <p className="font-medium">Commerce setup is awaiting database review</p>
-            <p className="mt-1 text-muted-foreground">
-              This workspace is ready, but its store and listing records are not available yet. The
-              four Commerce database files remain review-only and have not been applied. No store
-              connections or stock changes were made.
-            </p>
+            <span className="block font-medium">Commerce setup is awaiting database review</span>
+            <span className="mt-1 block text-muted-foreground">
+              Store and listing records are pending commerce schema activation. No connections or
+              stock changes were made.
+            </span>
           </div>
         </div>
       )}
@@ -417,7 +416,7 @@ function SalesChannelsPage() {
           role="alert"
         >
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />
-          <p>Sales channel data could not be loaded. Check your access and try Refresh again.</p>
+          <span>Sales channel data could not be loaded. Check access and try Refresh.</span>
         </div>
       )}
       {!businessId && (
@@ -443,10 +442,9 @@ function SalesChannelsPage() {
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h2 className="text-lg font-semibold">Marketplace stores</h2>
-              <p className="text-sm text-muted-foreground">
-                Connection authorization is not enabled yet; no credentials are requested or stored
-                here.
-              </p>
+              <span className="block text-sm text-muted-foreground">
+                Authorization is not enabled yet; no credentials are stored.
+              </span>
             </div>
             {!isAdmin && <Badge variant="secondary">View only</Badge>}
           </div>
@@ -464,7 +462,9 @@ function SalesChannelsPage() {
                       </span>
                       <div>
                         <CardTitle className="text-base">{provider.name}</CardTitle>
-                        <p className="mt-1 text-xs text-muted-foreground">{provider.detail}</p>
+                        <span className="mt-1 block text-xs text-muted-foreground">
+                          {provider.detail}
+                        </span>
                       </div>
                     </div>
                     <Badge
@@ -491,19 +491,21 @@ function SalesChannelsPage() {
                             className="flex min-w-0 items-center justify-between gap-3 border-t border-border pt-3 text-sm"
                           >
                             <div className="min-w-0">
-                              <p className="truncate font-medium">
+                              <span className="block truncate font-medium">
                                 {String(store.display_name || store.external_store_id)}
-                              </p>
-                              <p className="truncate text-xs text-muted-foreground">
+                              </span>
+                              <span className="block truncate text-xs text-muted-foreground">
                                 {String(store.external_store_id)}
-                              </p>
+                              </span>
                             </div>
                             <Badge variant="outline">{statusLabel(store.status)}</Badge>
                           </div>
                         ))}
                       </div>
                     ) : (
-                      <p className="text-sm text-muted-foreground">No store has been connected.</p>
+                      <span className="block text-sm text-muted-foreground">
+                        No store has been connected.
+                      </span>
                     )}
                     <Button
                       variant="outline"
@@ -519,20 +521,19 @@ function SalesChannelsPage() {
               );
             })}
           </div>
-          <p className="flex items-center gap-2 text-xs text-muted-foreground">
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">
             <CheckCircle2 className="size-3.5 shrink-0 text-primary" />
-            Daraven remains the inventory source of truth. This screen does not push quantities or
-            import orders.
-          </p>
+            Daraven remains the inventory source of truth.
+          </span>
         </TabsContent>
 
         <TabsContent value="mappings" className="space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h2 className="text-lg font-semibold">External listings</h2>
-              <p className="text-sm text-muted-foreground">
-                Map each channel variant to one exact Daraven product or sellable variant.
-              </p>
+              <span className="block text-sm text-muted-foreground">
+                Map each channel variant to a Daraven product or variant.
+              </span>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row">
               <Input
@@ -561,11 +562,10 @@ function SalesChannelsPage() {
             ) : visibleListings.length === 0 ? (
               <div className="p-8 text-center">
                 <Package className="mx-auto size-8 text-muted-foreground" />
-                <p className="mt-3 font-medium">No external listings to map</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Listings appear here after a marketplace catalog sync is available. Nothing is
-                  imported or invented by this screen.
-                </p>
+                <h3 className="mt-3 font-medium">No external listings to map</h3>
+                <span className="mt-1 block text-sm text-muted-foreground">
+                  Listings appear after a marketplace catalog sync.
+                </span>
               </div>
             ) : (
               <Table>
@@ -585,23 +585,23 @@ function SalesChannelsPage() {
                     return (
                       <TableRow key={String(listing.id)}>
                         <TableCell className="min-w-52">
-                          <p className="font-medium">
+                          <span className="block font-medium">
                             {String(listing.external_sku || listing.external_variant_id)}
-                          </p>
-                          <p className="mt-1 text-xs text-muted-foreground">
+                          </span>
+                          <span className="mt-1 block text-xs text-muted-foreground">
                             {String(connection?.display_name || connection?.provider || "Channel")}{" "}
                             · {String(listing.external_product_id)}
-                          </p>
+                          </span>
                         </TableCell>
                         <TableCell className="min-w-48">
                           {product ? (
                             <>
-                              <p className="font-medium">{String(product.name)}</p>
-                              <p className="mt-1 text-xs text-muted-foreground">
+                              <span className="block font-medium">{String(product.name)}</span>
+                              <span className="mt-1 block text-xs text-muted-foreground">
                                 {variant
                                   ? `${String(variant.name)} · ${String(variant.sku || "No SKU")}`
                                   : String(product.sku || "No SKU")}
-                              </p>
+                              </span>
                             </>
                           ) : (
                             <span className="text-muted-foreground">Not mapped</span>
@@ -676,19 +676,18 @@ function SalesChannelsPage() {
             )}
           </div>
           {!isAdmin && (
-            <p className="text-xs text-muted-foreground">
+            <span className="block text-xs text-muted-foreground">
               Only business owners and administrators can change product mappings.
-            </p>
+            </span>
           )}
         </TabsContent>
 
         <TabsContent value="allocations" className="space-y-4">
           <div>
             <h2 className="text-lg font-semibold">Warehouse stock allocation</h2>
-            <p className="text-sm text-muted-foreground">
-              Set a safety buffer and optional channel cap for mapped listings. These are previews
-              only; no marketplace stock is updated.
-            </p>
+            <span className="block text-sm text-muted-foreground">
+              Preview safety buffers and channel caps (no marketplace stock is updated).
+            </span>
           </div>
           <div className="surface-card overflow-hidden">
             {(() => {
@@ -707,10 +706,10 @@ function SalesChannelsPage() {
                 return (
                   <div className="p-8 text-center">
                     <Package className="mx-auto size-8 text-muted-foreground" />
-                    <p className="mt-3 font-medium">Map a listing before setting a warehouse</p>
-                    <p className="mt-1 text-sm text-muted-foreground">
+                    <h3 className="mt-3 font-medium">Map a listing before setting a warehouse</h3>
+                    <span className="mt-1 block text-sm text-muted-foreground">
                       Only mapped product variants can receive stock allocations.
-                    </p>
+                    </span>
                   </div>
                 );
               }
@@ -814,9 +813,9 @@ function SalesChannelsPage() {
             })()}
           </div>
           {!isAdmin && (
-            <p className="text-xs text-muted-foreground">
+            <span className="block text-xs text-muted-foreground">
               Only business owners and administrators can change stock allocations.
-            </p>
+            </span>
           )}
         </TabsContent>
       </Tabs>
@@ -872,9 +871,9 @@ function SalesChannelsPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground">
-                  Variant products cannot be mapped to the parent stock total.
-                </p>
+                <span className="block text-xs text-muted-foreground">
+                  Variant products require an exact variant match.
+                </span>
               </div>
             )}
           </div>
@@ -1033,10 +1032,10 @@ function Metric({
         <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
           <Icon className="size-5" />
         </span>
-        <div className="min-w-0">
-          <p className="text-xs text-muted-foreground">{label}</p>
-          <p className="mt-1 text-xl font-semibold tabular-nums">{value}</p>
-        </div>
+        <dl className="min-w-0">
+          <dt className="text-xs text-muted-foreground">{label}</dt>
+          <dd className="mt-1 text-xl font-semibold tabular-nums">{value}</dd>
+        </dl>
       </CardContent>
     </Card>
   );

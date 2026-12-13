@@ -179,9 +179,9 @@ export function ItemImages({ businessId, images, onChange }: Props) {
             <DialogDescription>Use your camera to add an item image.</DialogDescription>
           </DialogHeader>
           {cameraError ? (
-            <p role="alert" className="text-sm text-muted-foreground">
+            <span role="alert" className="block text-sm text-muted-foreground">
               Camera unavailable or permission denied. Choose an image instead.
-            </p>
+            </span>
           ) : shot ? (
             <img src={shot} alt="Captured photo" className="w-full rounded-md" />
           ) : (

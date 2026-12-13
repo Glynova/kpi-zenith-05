@@ -398,12 +398,12 @@ export function WithholdingCompliancePanel() {
           <LedgerSurface>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
               <div>
-                <p className="text-sm font-semibold text-foreground">
+                <h3 className="text-sm font-semibold text-foreground">
                   BIR Form 0619-E — Monthly Remittance Summary ({selectedMonth})
-                </p>
-                <p className="text-xs text-muted-foreground">
+                </h3>
+                <span className="block text-xs text-muted-foreground">
                   Expanded Withholding Tax payable grouped by ATC on Net-of-VAT tax bases
-                </p>
+                </span>
               </div>
               <button
                 type="button"
@@ -474,13 +474,13 @@ export function WithholdingCompliancePanel() {
           <LedgerSurface>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
               <div>
-                <p className="text-sm font-semibold text-foreground">
+                <h3 className="text-sm font-semibold text-foreground">
                   BIR Form 1601-EQ / QAP — Quarterly Alphalist of Payees (Q{selectedQuarter}{" "}
                   {selectedYear})
-                </p>
-                <p className="text-xs text-muted-foreground">
+                </h3>
+                <span className="block text-xs text-muted-foreground">
                   Payee TIN, ATC, Net-of-VAT Income Payment, and Tax Withheld for quarterly eFiling
-                </p>
+                </span>
               </div>
               <button
                 type="button"
@@ -549,12 +549,12 @@ export function WithholdingCompliancePanel() {
           {/* Form 2307 Issuance Queue */}
           <LedgerSurface>
             <div className="border-b border-border px-4 py-3">
-              <p className="text-sm font-semibold text-foreground">
+              <h3 className="text-sm font-semibold text-foreground">
                 AP Bills &amp; Expenses Subject to EWT — BIR Form 2307 Issuance
-              </p>
-              <p className="text-xs text-muted-foreground">
+              </h3>
+              <span className="block text-xs text-muted-foreground">
                 Issue or reprint Certificate of Creditable Tax Withheld at Source (Form 2307)
-              </p>
+              </span>
             </div>
             <div className="divide-y divide-border">
               {payableDocs.length === 0 ? (
@@ -581,13 +581,13 @@ export function WithholdingCompliancePanel() {
                           <InlineStatus tone="nominal">{doc.form2307Number}</InlineStatus>
                         )}
                       </div>
-                      <p className="mt-0.5 text-muted-foreground tabular-nums">
+                      <span className="mt-0.5 block text-muted-foreground tabular-nums">
                         {doc.date} · Base {formatPhp(doc.taxBaseAmount)} · EWT{" "}
                         <span className="font-mono font-semibold text-foreground">
                           {formatPhp(doc.withholdingAmount)}
                         </span>{" "}
                         · Net Paid {formatPhp(doc.netPayableAmount)}
-                      </p>
+                      </span>
                     </div>
                     <Button
                       type="button"
@@ -645,14 +645,14 @@ export function WithholdingCompliancePanel() {
           <LedgerSurface>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
               <div>
-                <p className="text-sm font-semibold text-foreground">
+                <h3 className="text-sm font-semibold text-foreground">
                   BIR SAWT — Summary Alphalist of Withholding Taxes (Q{selectedQuarter}{" "}
                   {selectedYear})
-                </p>
-                <p className="text-xs text-muted-foreground">
+                </h3>
+                <span className="block text-xs text-muted-foreground">
                   Creditable Withholding Taxes (CWT) withheld by customers on Sales Invoices &amp;
                   AR
-                </p>
+                </span>
               </div>
               <button
                 type="button"
@@ -703,11 +703,13 @@ export function WithholdingCompliancePanel() {
                           {row.collectionDate}
                         </td>
                         <td className="px-3.5 py-2.5">
-                          <p className="font-medium text-foreground">{row.customerName}</p>
+                          <span className="block font-medium text-foreground">
+                            {row.customerName}
+                          </span>
                           {row.customerTin && (
-                            <p className="font-mono text-[11px] text-muted-foreground">
+                            <span className="block font-mono text-[11px] text-muted-foreground">
                               TIN {row.customerTin}
-                            </p>
+                            </span>
                           )}
                         </td>
                         <td className="px-3.5 py-2.5 font-mono">{row.documentNumber || "—"}</td>
@@ -773,13 +775,13 @@ export function WithholdingCompliancePanel() {
           <div className="flex items-center gap-2 border-b border-border px-4 py-3">
             <History className="size-4 text-muted-foreground" />
             <div>
-              <p className="text-sm font-semibold text-foreground">
+              <h3 className="text-sm font-semibold text-foreground">
                 Withholding Tax CAS Audit Trail
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Append-only log of ATC edits, TWA status changes, EWT/CWT GL postings &amp; Form
-                2307 events (Asia/Manila)
-              </p>
+              </h3>
+              <span className="block text-xs text-muted-foreground">
+                Append-only log of ATC edits, TWA changes, GL postings &amp; Form 2307 events
+                (Asia/Manila)
+              </span>
             </div>
           </div>
           <div className="divide-y divide-border">
@@ -798,9 +800,9 @@ export function WithholdingCompliancePanel() {
                       {log.manilaCreatedAt || formatManilaTimestamp(log.createdAt)}
                     </span>
                   </div>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
+                  <span className="mt-1 block text-[11px] text-muted-foreground">
                     Actor: {log.actorEmail || "system"} · Entity: {log.entityName} ({log.entityId})
-                  </p>
+                  </span>
                 </div>
               ))
             )}
@@ -817,9 +819,9 @@ export function WithholdingCompliancePanel() {
                 <h2 className="text-balance font-display text-lg font-semibold text-foreground">
                   Attach Customer Form 2307
                 </h2>
-                <p className="text-xs text-muted-foreground tabular-nums">
+                <span className="block text-xs text-muted-foreground tabular-nums">
                   {attachingRow.customerName} · CWT {formatPhp(attachingRow.cwtAmount)}
-                </p>
+                </span>
               </div>
               <button
                 type="button"
@@ -886,9 +888,9 @@ export function WithholdingCompliancePanel() {
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div className="flex items-center gap-2">
                 <Scale className="size-4 text-muted-foreground" />
-                <p className="text-sm font-semibold text-foreground">
+                <h3 className="text-sm font-semibold text-foreground">
                   Form 2307 Preview — {previewLabel}
-                </p>
+                </h3>
               </div>
               <button
                 type="button"

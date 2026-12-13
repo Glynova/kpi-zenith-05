@@ -221,9 +221,9 @@ export function AddonGroupsSection({ businessId, currency, selected, setSelected
             </div>
           ))}
           {!groups.length && (
-            <p className="text-sm text-muted-foreground">
-              No add-on groups yet. Make one, like "Size" or "Extras".
-            </p>
+            <span className="block text-sm text-muted-foreground">
+              No add-on groups yet. Create one like "Size" or "Extras".
+            </span>
           )}
           {!editing && (
             <Button
@@ -297,9 +297,9 @@ function GroupEditor({
         </Select>
       </div>
       {group.id && group.usage > 1 && (
-        <p className="text-xs text-muted-foreground">
-          Shared by {group.usage} items. Changes apply to all of them.
-        </p>
+        <span className="block text-xs text-muted-foreground">
+          Shared by {group.usage} items. Edits update all of them.
+        </span>
       )}
       {group.options.map((o) => {
         const cost = optionCost(o, catalog);

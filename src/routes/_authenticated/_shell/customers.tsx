@@ -196,10 +196,12 @@ function CustomersPage() {
               <div className="flex items-center gap-2">
                 <Scale className="size-4 text-primary" />
                 <div>
-                  <p className="text-sm font-bold text-foreground">BIR Tax Profile (CWT / 2307)</p>
-                  <p className="text-xs text-muted-foreground">
+                  <h2 className="text-sm font-bold text-foreground">
+                    BIR Tax Profile (CWT / 2307)
+                  </h2>
+                  <span className="block text-xs text-muted-foreground">
                     Used on Invoices &amp; SAWT when client withholds CWT
-                  </p>
+                  </span>
                 </div>
               </div>
               <button
@@ -211,36 +213,36 @@ function CustomersPage() {
                 Edit tax info
               </button>
             </div>
-            <div className="grid grid-cols-1 gap-2 pt-1 text-xs sm:grid-cols-2">
+            <dl className="grid grid-cols-1 gap-2 pt-1 text-xs sm:grid-cols-2">
               <div>
-                <p className="text-muted-foreground">Client TIN</p>
-                <p className="font-mono font-bold text-foreground">{live.tin || "Not set"}</p>
+                <dt className="text-muted-foreground">Client TIN</dt>
+                <dd className="font-mono font-bold text-foreground">{live.tin || "Not set"}</dd>
               </div>
               <div>
-                <p className="text-muted-foreground">Withholding Agent</p>
-                <p className="font-bold text-foreground">
+                <dt className="text-muted-foreground">Withholding Agent</dt>
+                <dd className="font-bold text-foreground">
                   {live.isWithholdingAgent ? "Yes (Withholds CWT)" : "No"}
-                </p>
+                </dd>
               </div>
               <div>
-                <p className="text-muted-foreground">Default CWT ATC</p>
-                <p className="font-mono font-bold text-foreground">
+                <dt className="text-muted-foreground">Default CWT ATC</dt>
+                <dd className="font-mono font-bold text-foreground">
                   {live.defaultCwtAtc || "None set"}
-                </p>
+                </dd>
               </div>
               <div>
-                <p className="text-muted-foreground">Registered Address</p>
-                <p className="font-semibold text-foreground">{live.address || "Not set"}</p>
+                <dt className="text-muted-foreground">Registered Address</dt>
+                <dd className="font-semibold text-foreground">{live.address || "Not set"}</dd>
               </div>
-            </div>
+            </dl>
           </GroupCard>
         )}
 
         {live.balanceOwed > 0 && (
           <GroupCard className="space-y-3 p-5">
-            <p className="text-sm font-bold text-foreground">
+            <h2 className="text-sm font-bold text-foreground">
               Record payment ({formatPhp(live.balanceOwed)} owed)
-            </p>
+            </h2>
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 type="number"
@@ -271,8 +273,8 @@ function CustomersPage() {
               </button>
             </div>
             {isPhilippines && (
-              <p className="text-xs text-muted-foreground">
-                Need to record Creditable Withholding Tax (CWT / Form 2307) on this collection?{" "}
+              <span className="block text-xs text-muted-foreground">
+                Recording CWT / Form 2307?{" "}
                 <button
                   type="button"
                   onClick={() => navigate({ to: "/receivables" })}
@@ -280,7 +282,7 @@ function CustomersPage() {
                 >
                   Open Owed to you
                 </button>
-              </p>
+              </span>
             )}
           </GroupCard>
         )}
@@ -387,11 +389,11 @@ function CustomersPage() {
 
       <GroupCard>
         {filtered.length === 0 ? (
-          <div className="p-7 text-center">
-            <p className="font-display text-base font-bold text-foreground">No customers yet</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Save regular customers and keep track of open balances.
-            </p>
+          <div className="flex flex-col items-center p-7 text-center">
+            <h2 className="font-display text-base font-bold text-foreground">No customers yet</h2>
+            <span className="mt-1 text-sm text-muted-foreground">
+              Save repeat buyers and track open balances.
+            </span>
           </div>
         ) : (
           filtered.map((cust, i) => {
@@ -478,9 +480,9 @@ function CustomersPage() {
 
                 {isPhilippines && (
                   <div className="space-y-3 border-t border-border pt-3">
-                    <p className="text-xs font-bold text-foreground">
+                    <h3 className="text-xs font-bold text-foreground">
                       BIR Tax Profile (CWT / 2307)
-                    </p>
+                    </h3>
                     <div>
                       <label className="text-xs font-semibold text-muted-foreground">
                         TIN (000-000-000-000)

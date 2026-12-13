@@ -53,11 +53,15 @@ function TextSizePage() {
       </div>
 
       <GroupCard className="space-y-1.5 p-5">
-        <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-          This is how it will look
-        </p>
-        <p className="font-display text-2xl font-extrabold text-foreground">Sample Shop Item</p>
-        <p className="text-base font-semibold text-muted-foreground">₱120.00 · 24 left</p>
+        <span className="block text-xs font-bold uppercase tracking-wide text-muted-foreground">
+          Preview
+        </span>
+        <span className="block font-display text-2xl font-extrabold text-foreground">
+          Sample Shop Item
+        </span>
+        <span className="block text-base font-semibold text-muted-foreground">
+          ₱120.00 · 24 left
+        </span>
       </GroupCard>
 
       <GroupCard>

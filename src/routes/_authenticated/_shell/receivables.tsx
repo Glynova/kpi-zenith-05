@@ -86,8 +86,10 @@ export function OwedToYouPage() {
       <LedgerSurface divided>
         {filtered.length === 0 ? (
           <div className="p-8 text-center">
-            <p className="text-base font-semibold text-foreground">Nobody owes anything</p>
-            <p className="mt-1 text-sm text-muted-foreground">All customer tabs are paid up.</p>
+            <h2 className="text-base font-semibold text-foreground">Nobody owes anything</h2>
+            <span className="mt-1 block text-sm text-muted-foreground">
+              All customer tabs are paid up.
+            </span>
           </div>
         ) : (
           filtered.map((cust) => (

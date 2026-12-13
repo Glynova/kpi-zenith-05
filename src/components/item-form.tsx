@@ -141,7 +141,7 @@ export function ItemForm({
         value={form[key] ?? ""}
         onChange={(e) => set(key, e.target.value)}
       />
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
     </div>
   );
   const choice = (key: string, label: string, options: Row[]) => (
@@ -195,9 +195,9 @@ export function ItemForm({
       <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b bg-background px-5 py-4 pr-14">
         <div>
           <h2 className="text-xl font-semibold">{editing ? "Edit item" : "New item"}</h2>
-          <p className="text-sm text-muted-foreground">
-            Pick what you're adding, then fill in the basics.
-          </p>
+          <span className="block text-sm text-muted-foreground">
+            Pick item type, then fill in details.
+          </span>
         </div>
         <div className="flex gap-2">
           <Button type="button" variant="outline" onClick={close}>
@@ -225,8 +225,8 @@ export function ItemForm({
                 onClick={() => pickKind(k)}
                 className={`rounded-md border p-3 text-left transition-colors ${kind === k ? "border-primary bg-primary/10" : "border-border hover:bg-muted/50"}`}
               >
-                <p className="text-sm font-medium">{KIND_INFO[k].label}</p>
-                <p className="text-xs text-muted-foreground">{KIND_INFO[k].hint}</p>
+                <span className="block text-sm font-medium">{KIND_INFO[k].label}</span>
+                <span className="block text-xs text-muted-foreground">{KIND_INFO[k].hint}</span>
               </button>
             ))}
           </div>
@@ -278,13 +278,13 @@ export function ItemForm({
             {ownStock && text("reorder_level", "Alert me below", "number")}
           </div>
           {!madeFrom && !isService && kind !== "ingredient" && (
-            <p className="text-sm text-muted-foreground">
+            <span className="block text-sm text-muted-foreground">
               Profit {fmt(price - cost)} · Margin{" "}
               {price > 0 ? `${(((price - cost) / price) * 100).toFixed(1)}%` : "Set a price"}
               {price > 0 && price < cost && (
                 <span className="text-destructive"> · price is below cost</span>
               )}
-            </p>
+            </span>
           )}
           {kind === "ready" &&
             variantsEnabled &&
@@ -316,11 +316,11 @@ export function ItemForm({
               {choice("assigned_employee_id", "Who does it", references?.employees ?? [])}
               {text("commission_rate", "Staff commission (%)", "number")}
             </div>
-            <p className="text-sm text-muted-foreground">
+            <span className="block text-sm text-muted-foreground">
               Commission {fmt(commission)} · Profit {fmt(effectivePrice - cost - commission)}
               {minutes > 0 &&
                 ` · Profit per hour ${fmt(((effectivePrice - cost - commission) * 60) / minutes)}`}
-            </p>
+            </span>
           </section>
         )}
 
@@ -403,9 +403,9 @@ export function ItemForm({
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {text("sku", "Item code", "text", "Left blank, one is made for you")}
                 {skuError && (
-                  <p role="alert" className="text-sm text-destructive sm:col-span-2">
+                  <span role="alert" className="text-sm text-destructive sm:col-span-2">
                     {skuError}
-                  </p>
+                  </span>
                 )}
                 {!isService && text("barcode", "Barcode")}
                 {text("brand", "Brand")}
