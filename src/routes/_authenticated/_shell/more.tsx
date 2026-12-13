@@ -43,6 +43,7 @@ import {
 
 import { GroupCard, IconTile, ListRow, StatusPill } from "@/components/shop-ui";
 import { useShopStore } from "@/lib/shop-store";
+import { useAdminSession } from "@/lib/use-admin-session";
 
 export const Route = createFileRoute("/_authenticated/_shell/more")({
   component: MoreDirectoryPage,
@@ -51,6 +52,7 @@ export const Route = createFileRoute("/_authenticated/_shell/more")({
 function MoreDirectoryPage() {
   const navigate = useNavigate();
   const { state } = useShopStore();
+  const { isPlatformAdmin } = useAdminSession();
   const unreadCount = state.notifications.filter((n) => n.unread).length;
   const categorySummary =
     state.categories.length > 0
@@ -386,13 +388,17 @@ function MoreDirectoryPage() {
           tone: "violet" as const,
           to: "/affiliate",
         },
-        {
-          label: "Admin (staff only)",
-          sub: "Platform console",
-          icon: Shield,
-          tone: "slate" as const,
-          to: "/admin",
-        },
+        ...(isPlatformAdmin
+          ? [
+              {
+                label: "Admin (staff only)",
+                sub: "Platform console",
+                icon: Shield,
+                tone: "slate" as const,
+                to: "/admin",
+              },
+            ]
+          : []),
       ],
     },
   ];

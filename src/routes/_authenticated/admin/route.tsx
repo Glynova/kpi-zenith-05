@@ -1,4 +1,4 @@
-import { createFileRoute, Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
 import {
   Shield,
   ShieldCheck,
@@ -16,14 +16,18 @@ import {
   Eye,
 } from "lucide-react";
 import { BrandIdentity } from "@/components/brand-logo";
-import { PortalGuidanceCard } from "@/components/portal-states";
+import { NotFoundView } from "@/components/not-found-view";
 import { ShopLoadingState, StatusPill } from "@/components/shop-ui";
 import { PLATFORM_ADMIN_ROLE_META } from "@/lib/admin-roles";
+import { ADMIN_ROBOTS_META } from "@/lib/admin-route-security";
 import { useTheme } from "@/lib/theme";
 import { useAdminSession } from "@/lib/use-admin-session";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/admin")({
+  head: () => ({
+    meta: [{ title: "Daraven" }, ...ADMIN_ROBOTS_META.map((m) => ({ ...m }))],
+  }),
   component: AdminLayout,
 });
 
@@ -41,10 +45,21 @@ const ADMIN_LINKS = [
 ];
 
 function AdminLayout() {
-  const navigate = useNavigate();
   const pathname = useRouterState({ select: (r) => r.location.pathname });
   const { theme, toggle: toggleTheme } = useTheme();
-  const { isLoading, isPlatformAdmin, role, capabilities } = useAdminSession();
+  const { isLoading, isError, isPlatformAdmin, role, capabilities } = useAdminSession();
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background px-5 py-7 sm:px-8">
+        <ShopLoadingState label="Opening page..." />
+      </div>
+    );
+  }
+
+  if (isError || !isPlatformAdmin) {
+    return <NotFoundView />;
+  }
 
   const roleMeta = role ? PLATFORM_ADMIN_ROLE_META[role] : null;
 
@@ -82,58 +97,42 @@ function AdminLayout() {
       </header>
 
       <div className="mx-auto max-w-[1040px] px-4 py-6 sm:px-6 md:px-8 md:py-8">
-        {isLoading ? (
-          <ShopLoadingState label="Verifying Admin Portal permissions..." />
-        ) : !isPlatformAdmin ? (
-          <div className="mx-auto max-w-lg py-8">
-            <PortalGuidanceCard
-              icon={Shield}
-              title="Admin Portal access required"
-              description="This account is not an active member of the Admin Team. Ask a Platform Superadmin for an invitation or sign in with an authorized staff account."
-              actionLabel="Back to workspace"
-              onAction={() => navigate({ to: "/dashboard" })}
-            />
+        <div className="mx-auto mb-5 max-w-[920px]">
+          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible md:pb-0">
+            {ADMIN_LINKS.map((item) => {
+              const Icon = item.icon;
+              const active = pathname === item.to;
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={cn(
+                    "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-xs font-semibold transition",
+                    active
+                      ? "bg-pill-active text-pill-active-foreground shadow-sm"
+                      : "bg-card text-muted-foreground ring-1 ring-border hover:bg-muted/60 hover:text-foreground",
+                  )}
+                >
+                  <Icon className="size-3.5" />
+                  {item.label}
+                </Link>
+              );
+            })}
           </div>
-        ) : (
-          <>
-            <div className="mx-auto mb-5 max-w-[920px]">
-              <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible md:pb-0">
-                {ADMIN_LINKS.map((item) => {
-                  const Icon = item.icon;
-                  const active = pathname === item.to;
-                  return (
-                    <Link
-                      key={item.to}
-                      to={item.to}
-                      className={cn(
-                        "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-xs font-semibold transition",
-                        active
-                          ? "bg-pill-active text-pill-active-foreground shadow-sm"
-                          : "bg-card text-muted-foreground ring-1 ring-border hover:bg-muted/60 hover:text-foreground",
-                      )}
-                    >
-                      <Icon className="size-3.5" />
-                      {item.label}
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
+        </div>
 
-            {capabilities.isReadOnly && (
-              <div className="mx-auto mb-5 flex max-w-[920px] items-center gap-2.5 rounded-xl border border-border bg-card px-4 py-2.5 text-xs text-muted-foreground">
-                <Eye className="size-4 shrink-0 text-primary" />
-                <span>
-                  <strong className="font-semibold text-foreground">Read-only oversight:</strong>{" "}
-                  You can inspect all Admin Portal reports and records, while edits and sensitive
-                  actions are disabled.
-                </span>
-              </div>
-            )}
-
-            <Outlet />
-          </>
+        {capabilities.isReadOnly && (
+          <div className="mx-auto mb-5 flex max-w-[920px] items-center gap-2.5 rounded-xl border border-border bg-card px-4 py-2.5 text-xs text-muted-foreground">
+            <Eye className="size-4 shrink-0 text-primary" />
+            <span>
+              <strong className="font-semibold text-foreground">Read-only oversight:</strong> You
+              can inspect all Admin Portal reports and records, while edits and sensitive actions
+              are disabled.
+            </span>
+          </div>
         )}
+
+        <Outlet />
       </div>
     </div>
   );

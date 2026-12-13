@@ -1,5 +1,6 @@
 import "./lib/error-capture";
 
+import { applyAdminSecurityHeaders } from "./lib/admin-route-security";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 
@@ -72,8 +73,10 @@ function isH3SwallowedErrorBody(body: string): boolean {
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    let pathname = "";
     try {
       const url = new URL(request.url);
+      pathname = url.pathname;
       if (
         (request.method === "GET" || request.method === "HEAD") &&
         (url.pathname === "/health" ||
@@ -87,10 +90,11 @@ export default {
       }
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(request, response);
+      const normalized = await normalizeCatastrophicSsrResponse(request, response);
+      return applyAdminSecurityHeaders(normalized, pathname);
     } catch (error) {
       console.error(error);
-      return buildCatastrophicErrorResponse(request);
+      return applyAdminSecurityHeaders(buildCatastrophicErrorResponse(request), pathname);
     }
   },
 };

@@ -1,45 +1,21 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   Outlet,
-  Link,
   createRootRouteWithContext,
   useRouter,
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
-import { AlertCircle, Search } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { NotFoundView } from "@/components/not-found-view";
 import { ThemeProvider } from "@/lib/theme";
 import { ShopStoreProvider } from "@/lib/shop-store";
 import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
-
-function NotFoundComponent() {
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="w-full max-w-sm rounded-[14px] border border-border bg-card p-8 text-center shadow-xs">
-        <div className="mx-auto mb-4 grid size-14 place-items-center rounded-[10px] bg-secondary text-primary">
-          <Search className="size-6" />
-        </div>
-        <h1 className="font-display text-2xl font-bold text-foreground">Nothing found</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Page not found or moved. Return to your shop home.
-        </p>
-        <div className="mt-6">
-          <Link
-            to="/dashboard"
-            className="inline-flex h-12 w-full items-center justify-center rounded-[10px] bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
-          >
-            Go home
-          </Link>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 const CHUNK_RELOAD_STORAGE_KEY = "daraven-chunk-reload-at";
 const CHUNK_RELOAD_COOLDOWN_MS = 15_000;
@@ -160,7 +136,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   }),
   shellComponent: RootShell,
   component: RootComponent,
-  notFoundComponent: NotFoundComponent,
+  notFoundComponent: NotFoundView,
   errorComponent: ErrorComponent,
 });
 

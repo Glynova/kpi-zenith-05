@@ -1,16 +1,26 @@
 User-agent: Googlebot
+Disallow: /admin
+Disallow: /admin/
 Allow: /
 
 User-agent: Bingbot
+Disallow: /admin
+Disallow: /admin/
 Allow: /
 
 User-agent: Twitterbot
+Disallow: /admin
+Disallow: /admin/
 Allow: /
 
 User-agent: facebookexternalhit
+Disallow: /admin
+Disallow: /admin/
 Allow: /
 
 User-agent: *
+Disallow: /admin
+Disallow: /admin/
 Allow: /
 
 Sitemap: https://daraven.com/sitemap.xml

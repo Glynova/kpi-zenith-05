@@ -3,6 +3,7 @@ import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/
 
 import { ShopLoadingState } from "@/components/shop-ui";
 import { supabase } from "@/integrations/supabase/client";
+import { isAdminRoutePathname } from "@/lib/admin-route-security";
 import { BusinessProvider } from "@/lib/business-context";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 
@@ -55,6 +56,10 @@ function AuthenticatedLayout() {
 
     const verify = async () => {
       if (!hasConfiguredSupabaseEnv()) {
+        if (isAdminRoutePathname(locationRef.current.pathname)) {
+          redirectToLogin();
+          return;
+        }
         if (active) setAuthState("authorized");
         return;
       }
@@ -88,7 +93,7 @@ function AuthenticatedLayout() {
       active = false;
       sub.subscription.unsubscribe();
     };
-  }, [navigate]);
+  }, [navigate, location.pathname]);
 
   if (authState !== "authorized") {
     return (

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { BackHeader, GroupCard, PrimaryButton, ShopLoadingState } from "@/components/shop-ui";
 import { supabase } from "@/integrations/supabase/client";
 import { PLATFORM_ADMIN_ROLE_META, type PlatformAdminRole } from "@/lib/admin-roles";
+import { ADMIN_ROBOTS_META } from "@/lib/admin-route-security";
 import {
   adminTeamAcceptInviteSignedIn,
   adminTeamAcceptInviteSignup,
@@ -17,6 +18,9 @@ import { extractErrorMessage } from "@/lib/setup-helpers";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 
 export const Route = createFileRoute("/admin/login")({
+  head: () => ({
+    meta: [{ title: "Daraven" }, ...ADMIN_ROBOTS_META.map((m) => ({ ...m }))],
+  }),
   validateSearch: (search: Record<string, unknown>): { invite?: string; redirect?: string } => ({
     invite:
       typeof search.invite === "string" && search.invite.trim() ? search.invite.trim() : undefined,
