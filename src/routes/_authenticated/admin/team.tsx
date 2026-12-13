@@ -3,6 +3,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Copy,
+  Eye,
+  EyeOff,
+  KeyRound,
   Lock,
   Mail,
   RefreshCw,
@@ -10,6 +13,7 @@ import {
   UserCheck,
   UserPlus,
   UserX,
+  Wand2,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -44,6 +48,7 @@ import {
   adminTeamRevokeInvite,
   adminTeamRevokeMember,
   adminTeamRotateInvite,
+  adminTeamSetMemberPassword,
   adminTeamUpdateMember,
 } from "@/lib/admin-team.functions";
 import type {
@@ -71,6 +76,37 @@ function formatShortDate(iso: string | null | undefined): string {
   });
 }
 
+function generateStrongAdminPassword(length = 16): string {
+  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const lower = "abcdefghijkmnopqrstuvwxyz";
+  const digits = "23456789";
+  const symbols = "!@#$%*-_";
+  const all = upper + lower + digits + symbols;
+  const pick = (charset: string, byte: number) => charset[byte % charset.length];
+
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+
+  const chars = [
+    pick(upper, bytes[0]),
+    pick(lower, bytes[1]),
+    pick(digits, bytes[2]),
+    pick(symbols, bytes[3]),
+  ];
+  for (let i = 4; i < length; i++) {
+    chars.push(pick(all, bytes[i]));
+  }
+  const shuffleBytes = new Uint8Array(chars.length);
+  crypto.getRandomValues(shuffleBytes);
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = shuffleBytes[i] % (i + 1);
+    const tmp = chars[i];
+    chars[i] = chars[j];
+    chars[j] = tmp;
+  }
+  return chars.join("");
+}
+
 function AdminTeamPage() {
   const queryClient = useQueryClient();
   const { capabilities } = useAdminSession();
@@ -86,21 +122,40 @@ function AdminTeamPage() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteFullName, setInviteFullName] = useState("");
   const [inviteRole, setInviteRole] = useState<PlatformAdminRole>("operations");
-  const [generatedLink, setGeneratedLink] = useState<{
-    email: string;
-    role: PlatformAdminRole;
-    inviteLink: string;
-    reissued: boolean;
-  } | null>(null);
+  const [invitePassword, setInvitePassword] = useState("");
+  const [showInvitePassword, setShowInvitePassword] = useState(false);
+  const [addResult, setAddResult] = useState<
+    | {
+        kind: "activated";
+        email: string;
+        role: PlatformAdminRole;
+        loginUrl: string;
+        temporaryPassword?: string;
+      }
+    | {
+        kind: "invite";
+        email: string;
+        role: PlatformAdminRole;
+        inviteLink: string;
+        reissued: boolean;
+      }
+    | null
+  >(null);
 
   const [candidateSearch, setCandidateSearch] = useState("");
   const [selectedUserId, setSelectedUserId] = useState("");
   const [promoteRole, setPromoteRole] = useState<PlatformAdminRole>("operations");
+  const [promotePassword, setPromotePassword] = useState("");
+  const [showPromotePassword, setShowPromotePassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
   const [busyInviteId, setBusyInviteId] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<AdminTeamMemberRow | null>(null);
+  const [passwordTarget, setPasswordTarget] = useState<AdminTeamMemberRow | null>(null);
+  const [memberPassword, setMemberPassword] = useState("");
+  const [showMemberPassword, setShowMemberPassword] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
 
   const query = useQuery({
     queryKey: ["admin", "team"],
@@ -177,16 +232,41 @@ function AdminTeamPage() {
     ]);
   }
 
+  function clearSensitiveModalState() {
+    setInvitePassword("");
+    setShowInvitePassword(false);
+    setPromotePassword("");
+    setShowPromotePassword(false);
+    setAddResult(null);
+  }
+
+  function closeAddModal() {
+    clearSensitiveModalState();
+    setAddOpen(false);
+  }
+
   function openAddModal(mode: "invite" | "promote" = "invite") {
     setAddMode(mode);
     setInviteEmail("");
     setInviteFullName("");
     setInviteRole("operations");
-    setGeneratedLink(null);
+    clearSensitiveModalState();
     setCandidateSearch("");
     setSelectedUserId(candidateUsers[0]?.id ?? "");
     setPromoteRole("operations");
     setAddOpen(true);
+  }
+
+  function openPasswordModal(member: AdminTeamMemberRow) {
+    setPasswordTarget(member);
+    setMemberPassword("");
+    setShowMemberPassword(false);
+  }
+
+  function closePasswordModal() {
+    setPasswordTarget(null);
+    setMemberPassword("");
+    setShowMemberPassword(false);
   }
 
   async function handleCreateInvite(e: React.FormEvent) {
@@ -196,6 +276,22 @@ function AdminTeamPage() {
       toast.error("Enter a valid email address.");
       return;
     }
+    if (invitePassword.length > 0) {
+      if (!invitePassword.trim()) {
+        toast.error("Password cannot be blank spaces.");
+        return;
+      }
+      if (invitePassword.length < 8) {
+        toast.error("Password must be at least 8 characters.");
+        return;
+      }
+      if (invitePassword.length > 72) {
+        toast.error("Password must be 72 characters or fewer.");
+        return;
+      }
+    }
+
+    const submittedPassword = invitePassword;
     setSubmitting(true);
     try {
       const res = await adminTeamCreateInvite({
@@ -203,18 +299,38 @@ function AdminTeamPage() {
           email,
           fullName: inviteFullName.trim() || undefined,
           role: inviteRole,
+          password: submittedPassword || undefined,
         },
       });
       await refreshTeamQueries();
-      setGeneratedLink({
-        email: res.email,
-        role: res.role,
-        inviteLink: res.inviteLink,
-        reissued: res.reissued,
-      });
-      toast.success(
-        res.reissued ? `Updated invite link for ${res.email}.` : `Invite created for ${res.email}.`,
-      );
+
+      if (res.activatedImmediately) {
+        setAddResult({
+          kind: "activated",
+          email: res.email,
+          role: res.role,
+          loginUrl: res.loginUrl,
+          temporaryPassword: submittedPassword,
+        });
+        setInvitePassword("");
+        setShowInvitePassword(false);
+        toast.success(
+          `${res.email} is now active as ${PLATFORM_ADMIN_ROLE_META[res.role].label}. They can sign in at ${res.loginUrl}.`,
+        );
+      } else {
+        setAddResult({
+          kind: "invite",
+          email: res.email,
+          role: res.role,
+          inviteLink: res.inviteLink ?? "",
+          reissued: res.reissued,
+        });
+        toast.success(
+          res.reissued
+            ? `Updated invite link for ${res.email}.`
+            : `Invite created for ${res.email}.`,
+        );
+      }
     } catch (err) {
       toast.error(extractErrorMessage(err, "Could not create admin invite."));
     } finally {
@@ -228,23 +344,76 @@ function AdminTeamPage() {
       toast.error("Select a registered account to promote.");
       return;
     }
+    if (promotePassword.length > 0) {
+      if (!promotePassword.trim()) {
+        toast.error("Password cannot be blank spaces.");
+        return;
+      }
+      if (promotePassword.length < 8) {
+        toast.error("Password must be at least 8 characters.");
+        return;
+      }
+      if (promotePassword.length > 72) {
+        toast.error("Password must be 72 characters or fewer.");
+        return;
+      }
+    }
     setSubmitting(true);
     try {
       const res = await adminTeamPromoteUser({
         data: {
           targetUserId: selectedUserId,
           role: promoteRole,
+          password: promotePassword || undefined,
         },
       });
       await refreshTeamQueries();
       toast.success(
-        `${res.email} added as ${PLATFORM_ADMIN_ROLE_META[res.role].label}. They can sign in directly at ${directLoginUrl}.`,
+        res.passwordUpdated
+          ? `${res.email} added as ${PLATFORM_ADMIN_ROLE_META[res.role].label} with an updated password. They can sign in at ${res.loginUrl || directLoginUrl}.`
+          : `${res.email} added as ${PLATFORM_ADMIN_ROLE_META[res.role].label}. They can sign in directly at ${res.loginUrl || directLoginUrl}.`,
       );
-      setAddOpen(false);
+      closeAddModal();
     } catch (err) {
       toast.error(extractErrorMessage(err, "Could not grant admin access."));
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleSaveMemberPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (!passwordTarget) return;
+    if (!memberPassword.trim()) {
+      toast.error("Password cannot be blank spaces.");
+      return;
+    }
+    if (memberPassword.length < 8) {
+      toast.error("Password must be at least 8 characters.");
+      return;
+    }
+    if (memberPassword.length > 72) {
+      toast.error("Password must be 72 characters or fewer.");
+      return;
+    }
+
+    setSavingPassword(true);
+    try {
+      const res = await adminTeamSetMemberPassword({
+        data: {
+          targetUserId: passwordTarget.userId,
+          password: memberPassword,
+        },
+      });
+      await refreshTeamQueries();
+      toast.success(
+        `Updated password for ${res.email || passwordTarget.fullName || "teammate"}. They can sign in at ${res.loginUrl || directLoginUrl}.`,
+      );
+      closePasswordModal();
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Could not update teammate password."));
+    } finally {
+      setSavingPassword(false);
     }
   }
 
@@ -306,7 +475,9 @@ function AdminTeamPage() {
     try {
       const res = await adminTeamRotateInvite({ data: { inviteId: inv.id } });
       await refreshTeamQueries();
-      setGeneratedLink({
+      clearSensitiveModalState();
+      setAddResult({
+        kind: "invite",
         email: res.email,
         role: res.role,
         inviteLink: res.inviteLink,
@@ -559,6 +730,16 @@ function AdminTeamPage() {
                           ))}
                         </select>
 
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => openPasswordModal(m)}
+                          className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted/60 disabled:opacity-50"
+                        >
+                          <KeyRound className="size-3.5" />
+                          <span>Set password</span>
+                        </button>
+
                         {!m.isSelf && (
                           <>
                             <button
@@ -687,15 +868,15 @@ function AdminTeamPage() {
       <Dialog
         open={addOpen}
         onOpenChange={(open) => {
-          if (!open && !submitting) setAddOpen(false);
+          if (!open && !submitting) closeAddModal();
         }}
       >
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Add Admin Portal teammate</DialogTitle>
             <DialogDescription>
-              Invite someone by email or immediately grant Admin Portal access to an existing
-              registered account.
+              Invite someone by email (with an optional password for instant login) or grant Admin
+              Portal access to an existing registered account.
             </DialogDescription>
           </DialogHeader>
 
@@ -705,7 +886,7 @@ function AdminTeamPage() {
               type="button"
               onClick={() => {
                 setAddMode("invite");
-                setGeneratedLink(null);
+                clearSensitiveModalState();
               }}
               className={cn(
                 "h-9 cursor-pointer rounded-md text-xs font-semibold transition-colors",
@@ -720,7 +901,7 @@ function AdminTeamPage() {
               type="button"
               onClick={() => {
                 setAddMode("promote");
-                setGeneratedLink(null);
+                clearSensitiveModalState();
               }}
               className={cn(
                 "h-9 cursor-pointer rounded-md text-xs font-semibold transition-colors",
@@ -734,12 +915,86 @@ function AdminTeamPage() {
           </div>
 
           {addMode === "invite" ? (
-            generatedLink ? (
+            addResult?.kind === "activated" ? (
               <div className="space-y-4 py-1">
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
-                  Admin invite ready for{" "}
-                  <span className="font-semibold">{generatedLink.email}</span> (
-                  {PLATFORM_ADMIN_ROLE_META[generatedLink.role].label}). Share this single-use link:
+                  <span className="font-semibold">{addResult.email}</span> is now active as{" "}
+                  <span className="font-semibold">
+                    {PLATFORM_ADMIN_ROLE_META[addResult.role].label}
+                  </span>
+                  . Share their Daraven Admin Portal sign-in link and password securely:
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-muted-foreground">
+                    Daraven Admin Login
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={addResult.loginUrl}
+                      className="h-10 w-full rounded-lg border border-border bg-muted/50 px-3 font-mono text-xs text-foreground"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(addResult.loginUrl);
+                        toast.success("Admin login link copied.");
+                      }}
+                      className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3.5 text-xs font-semibold text-foreground hover:bg-muted/60"
+                    >
+                      <Copy className="size-3.5" />
+                      <span>Copy URL</span>
+                    </button>
+                  </div>
+
+                  {addResult.temporaryPassword && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const details = [
+                          `Daraven Admin Login: ${addResult.loginUrl}`,
+                          `Email: ${addResult.email}`,
+                          `Password: ${addResult.temporaryPassword}`,
+                        ].join("\n");
+                        void navigator.clipboard.writeText(details);
+                        toast.success("Login details copied to clipboard.");
+                      }}
+                      className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted/60"
+                    >
+                      <Copy className="size-3.5" />
+                      <span>Copy login details (URL, email &amp; password)</span>
+                    </button>
+                  )}
+                </div>
+
+                <DialogFooter className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearSensitiveModalState();
+                      setInviteEmail("");
+                      setInviteFullName("");
+                    }}
+                    className="inline-flex h-10 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-muted/60"
+                  >
+                    Add another
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closeAddModal}
+                    className="inline-flex h-10 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+                  >
+                    Done
+                  </button>
+                </DialogFooter>
+              </div>
+            ) : addResult?.kind === "invite" ? (
+              <div className="space-y-4 py-1">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
+                  Admin invite ready for <span className="font-semibold">{addResult.email}</span> (
+                  {PLATFORM_ADMIN_ROLE_META[addResult.role].label}). Share this single-use link:
                 </div>
 
                 <div className="space-y-1.5">
@@ -750,13 +1005,13 @@ function AdminTeamPage() {
                     <input
                       type="text"
                       readOnly
-                      value={generatedLink.inviteLink}
+                      value={addResult.inviteLink}
                       className="h-10 w-full rounded-lg border border-border bg-muted/50 px-3 font-mono text-xs text-foreground"
                     />
                     <button
                       type="button"
                       onClick={() => {
-                        void navigator.clipboard.writeText(generatedLink.inviteLink);
+                        void navigator.clipboard.writeText(addResult.inviteLink);
                         toast.success("Admin invite link copied to clipboard.");
                       }}
                       className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3.5 text-xs font-semibold text-foreground hover:bg-muted/60"
@@ -775,7 +1030,7 @@ function AdminTeamPage() {
                       type="button"
                       onClick={() => {
                         setAddMode("promote");
-                        setGeneratedLink(null);
+                        clearSensitiveModalState();
                       }}
                       className="font-semibold text-primary hover:underline"
                     >
@@ -808,7 +1063,7 @@ function AdminTeamPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      setGeneratedLink(null);
+                      clearSensitiveModalState();
                       setInviteEmail("");
                       setInviteFullName("");
                     }}
@@ -818,7 +1073,7 @@ function AdminTeamPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setAddOpen(false)}
+                    onClick={closeAddModal}
                     className="inline-flex h-10 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
                   >
                     Done
@@ -870,12 +1125,58 @@ function AdminTeamPage() {
                       {PLATFORM_ADMIN_ROLE_META[inviteRole].description}
                     </span>
                   </label>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-foreground">
+                        Password (optional — activate immediately)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInvitePassword(generateStrongAdminPassword());
+                          setShowInvitePassword(true);
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                      >
+                        <Wand2 className="size-3" />
+                        <span>Generate</span>
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <input
+                        type={showInvitePassword ? "text" : "password"}
+                        autoComplete="new-password"
+                        value={invitePassword}
+                        onChange={(e) => setInvitePassword(e.target.value)}
+                        placeholder="Leave blank to generate an invite link"
+                        className="h-10 w-full rounded-lg border border-border bg-background pl-3 pr-10 text-sm text-foreground"
+                      />
+                      <button
+                        type="button"
+                        aria-label={showInvitePassword ? "Hide password" : "Show password"}
+                        onClick={() => setShowInvitePassword((v) => !v)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-muted-foreground hover:text-foreground"
+                      >
+                        {showInvitePassword ? (
+                          <EyeOff className="size-4" />
+                        ) : (
+                          <Eye className="size-4" />
+                        )}
+                      </button>
+                    </div>
+                    <span className="block text-[11px] leading-relaxed text-muted-foreground">
+                      Set a password (8+ chars) so this teammate can sign in immediately at{" "}
+                      <span className="font-medium text-foreground">daraven.com/admin/login</span>,
+                      or leave blank to generate an invite link.
+                    </span>
+                  </div>
                 </div>
 
                 <DialogFooter>
                   <button
                     type="button"
-                    onClick={() => setAddOpen(false)}
+                    onClick={closeAddModal}
                     disabled={submitting}
                     className="inline-flex h-10 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-muted/60"
                   >
@@ -886,7 +1187,13 @@ function AdminTeamPage() {
                     disabled={submitting || !inviteEmail.trim()}
                     className="inline-flex h-10 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                   >
-                    {submitting ? "Generating..." : "Generate invite link"}
+                    {submitting
+                      ? invitePassword
+                        ? "Activating..."
+                        : "Generating..."
+                      : invitePassword
+                        ? "Create & activate teammate"
+                        : "Generate invite link"}
                   </button>
                 </DialogFooter>
               </form>
@@ -898,7 +1205,10 @@ function AdminTeamPage() {
                   Every registered account with an email is already on the Admin Team. Use{" "}
                   <button
                     type="button"
-                    onClick={() => setAddMode("invite")}
+                    onClick={() => {
+                      setAddMode("invite");
+                      clearSensitiveModalState();
+                    }}
                     className="font-semibold text-primary hover:underline"
                   >
                     Invite by email
@@ -950,6 +1260,48 @@ function AdminTeamPage() {
                       {PLATFORM_ADMIN_ROLE_META[promoteRole].description}
                     </span>
                   </label>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-foreground">
+                        Set new password (optional)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPromotePassword(generateStrongAdminPassword());
+                          setShowPromotePassword(true);
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                      >
+                        <Wand2 className="size-3" />
+                        <span>Generate</span>
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <input
+                        type={showPromotePassword ? "text" : "password"}
+                        autoComplete="new-password"
+                        value={promotePassword}
+                        onChange={(e) => setPromotePassword(e.target.value)}
+                        placeholder="Keep current password if left blank"
+                        className="h-10 w-full rounded-lg border border-border bg-background pl-3 pr-10 text-sm text-foreground"
+                      />
+                      <button
+                        type="button"
+                        aria-label={showPromotePassword ? "Hide password" : "Show password"}
+                        onClick={() => setShowPromotePassword((v) => !v)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-muted-foreground hover:text-foreground"
+                      >
+                        {showPromotePassword ? (
+                          <EyeOff className="size-4" />
+                        ) : (
+                          <Eye className="size-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
                   <div className="rounded-lg border border-border bg-muted/30 p-3 text-[11px] leading-relaxed text-muted-foreground">
                     <span>After granting access, your teammate signs in directly at:</span>
                     <div className="mt-2 flex items-center gap-2">
@@ -978,7 +1330,7 @@ function AdminTeamPage() {
               <DialogFooter>
                 <button
                   type="button"
-                  onClick={() => setAddOpen(false)}
+                  onClick={closeAddModal}
                   disabled={submitting}
                   className="inline-flex h-10 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-muted/60"
                 >
@@ -996,6 +1348,106 @@ function AdminTeamPage() {
               </DialogFooter>
             </form>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Set / Reset Teammate Password Dialog */}
+      <Dialog
+        open={Boolean(passwordTarget)}
+        onOpenChange={(open) => {
+          if (!open && !savingPassword) closePasswordModal();
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Set teammate password</DialogTitle>
+            <DialogDescription>
+              {passwordTarget
+                ? `Set or reset the Daraven Admin Portal password for ${passwordTarget.fullName || passwordTarget.email || "this teammate"}.`
+                : "Set or reset the teammate password."}
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleSaveMemberPassword} className="space-y-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-foreground">New password</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMemberPassword(generateStrongAdminPassword());
+                    setShowMemberPassword(true);
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                >
+                  <Wand2 className="size-3" />
+                  <span>Generate strong password</span>
+                </button>
+              </div>
+              <div className="relative">
+                <input
+                  type={showMemberPassword ? "text" : "password"}
+                  required
+                  minLength={8}
+                  maxLength={72}
+                  autoComplete="new-password"
+                  value={memberPassword}
+                  onChange={(e) => setMemberPassword(e.target.value)}
+                  placeholder="At least 8 characters"
+                  className="h-10 w-full rounded-lg border border-border bg-background pl-3 pr-10 text-sm text-foreground"
+                />
+                <button
+                  type="button"
+                  aria-label={showMemberPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowMemberPassword((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-muted-foreground hover:text-foreground"
+                >
+                  {showMemberPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </div>
+              <span className="block text-[11px] text-muted-foreground">
+                Teammates sign in with their email and this password at{" "}
+                <span className="font-mono text-foreground">{directLoginUrl}</span>.
+              </span>
+            </div>
+
+            {memberPassword.length >= 8 && passwordTarget?.email && (
+              <button
+                type="button"
+                onClick={() => {
+                  const details = [
+                    `Daraven Admin Login: ${directLoginUrl}`,
+                    `Email: ${passwordTarget.email}`,
+                    `Password: ${memberPassword}`,
+                  ].join("\n");
+                  void navigator.clipboard.writeText(details);
+                  toast.success("Login details copied to clipboard.");
+                }}
+                className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted/60"
+              >
+                <Copy className="size-3.5" />
+                <span>Copy login details before saving</span>
+              </button>
+            )}
+
+            <DialogFooter>
+              <button
+                type="button"
+                onClick={closePasswordModal}
+                disabled={savingPassword}
+                className="inline-flex h-10 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-muted/60"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingPassword || memberPassword.length < 8}
+                className="inline-flex h-10 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              >
+                {savingPassword ? "Updating..." : "Save password"}
+              </button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 

@@ -14,9 +14,10 @@ import {
   revokeAdminTeamInvite,
   revokeAdminTeamMember,
   rotateAdminTeamInvite,
+  setAdminTeamMemberPassword,
   updateAdminTeamMember,
 } from "./admin-team.server";
-import { buildAdminInviteUrl } from "./invite-links";
+import { buildAdminInviteUrl, buildAdminLoginUrl } from "./invite-links";
 
 type RowMap = Record<string, any[]>;
 
@@ -254,6 +255,25 @@ function createMockAdminDb(
           });
           return { data: { user }, error: null };
         }),
+        updateUserById: vi.fn(async (uid: string, attrs: any) => {
+          const prof = tables.profiles.find((p) => p.id === uid);
+          if (!prof) {
+            return { data: { user: null }, error: { message: "Auth user not found" } };
+          }
+          if (typeof attrs?.user_metadata?.full_name === "string") {
+            prof.full_name = attrs.user_metadata.full_name;
+          }
+          return {
+            data: {
+              user: {
+                id: prof.id,
+                email: prof.email,
+                user_metadata: { full_name: prof.full_name },
+              },
+            },
+            error: null,
+          };
+        }),
         deleteUser: vi.fn(async (uid: string) => {
           deletedAuthUsers.push(uid);
           return { data: {}, error: null };
@@ -435,8 +455,10 @@ describe("admin email invite lifecycle & verification", () => {
       fullName: "Finance Lead",
       role: "readonly",
     });
+    expect(created.activatedImmediately).toBe(false);
     expect(created.hasAccount).toBe(true);
-    const token1 = created.inviteLink.split("?invite=")[1];
+    if (created.activatedImmediately) throw new Error("Expected invite link mode");
+    const token1 = (created.inviteLink ?? "").split("?invite=")[1];
     expect(created.inviteLink).toBe(buildAdminInviteUrl(token1, "https://daraven.com"));
 
     const lookup1 = await lookupAdminTeamInvite(admin, token1);
@@ -448,7 +470,7 @@ describe("admin email invite lifecycle & verification", () => {
     }
 
     // Rotate invalidates the previous token
-    const rotated = await rotateAdminTeamInvite(admin, "sa-1", created.inviteId);
+    const rotated = await rotateAdminTeamInvite(admin, "sa-1", created.inviteId ?? "");
     const token2 = rotated.inviteLink.split("?invite=")[1];
     expect(token2).not.toBe(token1);
     expect((await lookupAdminTeamInvite(admin, token1)).valid).toBe(false);
@@ -481,8 +503,9 @@ describe("admin email invite lifecycle & verification", () => {
       email: "temp@daraven.com",
       role: "operations",
     });
-    await revokeAdminTeamInvite(admin, "sa-1", created2.inviteId);
-    const revokedToken = created2.inviteLink.split("?invite=")[1];
+    if (created2.activatedImmediately) throw new Error("Expected invite link mode");
+    await revokeAdminTeamInvite(admin, "sa-1", created2.inviteId ?? "");
+    const revokedToken = (created2.inviteLink ?? "").split("?invite=")[1];
     const revokedLookup = await lookupAdminTeamInvite(admin, revokedToken);
     expect(revokedLookup.valid).toBe(false);
     expect(revokedLookup.status).toBe("revoked");
@@ -518,7 +541,7 @@ describe("admin email invite lifecycle & verification", () => {
     const rotatedPreview = await rotateAdminTeamInvite(
       admin,
       "sa-1",
-      createdPreview.inviteId,
+      createdPreview.inviteId ?? "",
       aistudioOrigin,
     );
     expect(rotatedPreview.inviteLink).toMatch(
@@ -528,11 +551,144 @@ describe("admin email invite lifecycle & verification", () => {
     const spoofed = await rotateAdminTeamInvite(
       admin,
       "sa-1",
-      createdPreview.inviteId,
+      createdPreview.inviteId ?? "",
       "https://phishing-site.example",
     );
     expect(spoofed.inviteLink).toMatch(
       /^https:\/\/daraven\.com\/admin\/login\?invite=[a-f0-9]{64}$/,
     );
+  });
+});
+
+describe("superadmin direct password provisioning & reset", () => {
+  it("activates a brand-new teammate immediately when a password is supplied on invite", async () => {
+    const admin = createMockAdminDb({
+      profiles: [{ id: "sa-1", email: "founder@daraven.com", full_name: "Founder" }],
+      platform_admin_allowlist: [{ email: "founder@daraven.com" }],
+      platform_admins: [{ user_id: "sa-1", role: "superadmin", status: "active" }],
+    });
+
+    // Seed a stale pending invite for the same email to verify cleanup
+    const pendingInvite = await createAdminTeamInvite(admin, "sa-1", {
+      email: "cashier-lead@daraven.com",
+      role: "readonly",
+    });
+    expect(pendingInvite.activatedImmediately).toBe(false);
+
+    const secretPassword = "StrongAdminPassword!99";
+    const res = await createAdminTeamInvite(admin, "sa-1", {
+      email: "cashier-lead@daraven.com",
+      fullName: "Cashier Lead",
+      role: "operations",
+      password: secretPassword,
+      appUrl: "https://id-preview--abc.lovable.app",
+    });
+
+    expect(res.activatedImmediately).toBe(true);
+    expect(res.inviteLink).toBeNull();
+    expect(res.loginUrl).toBe(buildAdminLoginUrl("https://daraven.com"));
+    expect(admin.auth.admin.createUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        email: "cashier-lead@daraven.com",
+        password: secretPassword,
+        email_confirm: true,
+      }),
+    );
+
+    const access = await resolvePlatformAdminAccess(admin, res.userId ?? "");
+    expect(access?.role).toBe("operations");
+    expect(
+      admin.tables.platform_admin_allowlist.some((a) => a.email === "cashier-lead@daraven.com"),
+    ).toBe(true);
+    expect(
+      admin.tables.platform_admin_invites.some(
+        (i) => i.email === "cashier-lead@daraven.com" && i.status === "pending",
+      ),
+    ).toBe(false);
+
+    // Ensure plaintext passwords are never persisted in audit, invites, or fallback settings
+    const serializedTables = JSON.stringify(admin.tables);
+    expect(serializedTables).not.toContain(secretPassword);
+  });
+
+  it("updates an existing non-admin account when invited with a password or promoted with a password", async () => {
+    const admin = createMockAdminDb({
+      profiles: [
+        { id: "sa-1", email: "founder@daraven.com", full_name: "Founder" },
+        { id: "u-existing", email: "ops2@daraven.com", full_name: "Ops Two" },
+        { id: "u-promote", email: "audit2@daraven.com", full_name: "Audit Two" },
+      ],
+      platform_admin_allowlist: [{ email: "founder@daraven.com" }],
+      platform_admins: [{ user_id: "sa-1", role: "superadmin", status: "active" }],
+    });
+
+    const inviteRes = await createAdminTeamInvite(admin, "sa-1", {
+      email: "ops2@daraven.com",
+      role: "operations",
+      password: "ExistingUserPass!12",
+    });
+    expect(inviteRes.activatedImmediately).toBe(true);
+    expect(inviteRes.userId).toBe("u-existing");
+    expect(admin.auth.admin.updateUserById).toHaveBeenCalledWith("u-existing", {
+      password: "ExistingUserPass!12",
+      email_confirm: true,
+    });
+
+    const promoteRes = await promoteUserToPlatformAdmin(admin, "sa-1", {
+      targetUserId: "u-promote",
+      role: "readonly",
+      password: "PromoteUserPass!34",
+    });
+    expect(promoteRes.passwordUpdated).toBe(true);
+    expect(promoteRes.loginUrl).toBe(buildAdminLoginUrl("https://daraven.com"));
+    expect(admin.auth.admin.updateUserById).toHaveBeenCalledWith("u-promote", {
+      password: "PromoteUserPass!34",
+      email_confirm: true,
+    });
+  });
+
+  it("rejects short passwords and restricts direct member password resets to Superadmins", async () => {
+    const admin = createMockAdminDb({
+      profiles: [
+        { id: "sa-1", email: "founder@daraven.com", full_name: "Founder" },
+        { id: "ops-1", email: "ops@daraven.com", full_name: "Ops Lead" },
+      ],
+      platform_admin_allowlist: [{ email: "founder@daraven.com" }, { email: "ops@daraven.com" }],
+      platform_admins: [
+        { user_id: "sa-1", role: "superadmin", status: "active" },
+        { user_id: "ops-1", role: "operations", status: "active" },
+      ],
+    });
+
+    await expect(
+      createAdminTeamInvite(admin, "sa-1", {
+        email: "short@daraven.com",
+        role: "operations",
+        password: "short",
+      }),
+    ).rejects.toThrow(/at least 8 characters/i);
+
+    await expect(
+      setAdminTeamMemberPassword(admin, "ops-1", {
+        targetUserId: "ops-1",
+        password: "NewPassword!99",
+      }),
+    ).rejects.toThrow(/Superadmin/i);
+
+    const resetRes = await setAdminTeamMemberPassword(admin, "sa-1", {
+      targetUserId: "ops-1",
+      password: "ResetBySuperadmin!99",
+    });
+    expect(resetRes).toEqual({
+      ok: true,
+      userId: "ops-1",
+      email: "ops@daraven.com",
+      loginUrl: buildAdminLoginUrl("https://daraven.com"),
+    });
+    expect(admin.auth.admin.updateUserById).toHaveBeenCalledWith("ops-1", {
+      password: "ResetBySuperadmin!99",
+      email_confirm: true,
+    });
+    expect(JSON.stringify(admin.tables)).not.toContain("ResetBySuperadmin!99");
   });
 });

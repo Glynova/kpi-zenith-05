@@ -7,7 +7,12 @@ import {
   type PlatformAdminStatus,
 } from "@/lib/admin-roles";
 import { readServerEnv } from "@/lib/env";
-import { APP_URL, buildAdminInviteUrl, resolveDaravenAdminOrigin } from "@/lib/invite-links";
+import {
+  APP_URL,
+  buildAdminInviteUrl,
+  buildAdminLoginUrl,
+  resolveDaravenAdminOrigin,
+} from "@/lib/invite-links";
 import { hashInviteToken, isInviteToken, validateInvite } from "@/lib/invite-validation";
 import type { Database, Json } from "@/integrations/supabase/types";
 
@@ -92,6 +97,67 @@ function generateRawToken(): string {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const MIN_ADMIN_PASSWORD_LENGTH = 8;
+const MAX_ADMIN_PASSWORD_LENGTH = 72;
+
+function validateOptionalPassword(raw: string | undefined): string | undefined {
+  if (raw === undefined || raw === "") return undefined;
+  if (!raw.trim()) {
+    throw new Error("Password cannot be blank spaces.");
+  }
+  if (raw.length < MIN_ADMIN_PASSWORD_LENGTH) {
+    throw new Error(`Password must be at least ${MIN_ADMIN_PASSWORD_LENGTH} characters.`);
+  }
+  if (raw.length > MAX_ADMIN_PASSWORD_LENGTH) {
+    throw new Error(`Password must be ${MAX_ADMIN_PASSWORD_LENGTH} characters or fewer.`);
+  }
+  return raw;
+}
+
+function validateRequiredPassword(raw: string): string {
+  const validated = validateOptionalPassword(raw);
+  if (!validated) {
+    throw new Error(`Enter a password of at least ${MIN_ADMIN_PASSWORD_LENGTH} characters.`);
+  }
+  return validated;
+}
+
+async function closePendingInvitesForEmail(
+  admin: AdminClient,
+  email: string,
+  userId: string,
+): Promise<void> {
+  const normalized = email.trim().toLowerCase();
+  const nowIso = new Date().toISOString();
+  try {
+    const { error } = await admin
+      .from("platform_admin_invites")
+      .update({
+        status: "accepted",
+        accepted_by: userId,
+        accepted_at: nowIso,
+      })
+      .ilike("email", normalized)
+      .eq("status", "pending");
+    if (error && isMissingRelationOrColumnError(error)) {
+      const list = await readFallbackInvites(admin);
+      let changed = false;
+      for (const inv of list) {
+        if (inv.email.toLowerCase() === normalized && inv.status === "pending") {
+          inv.status = "accepted";
+          inv.accepted_by = userId;
+          inv.accepted_at = nowIso;
+          inv.updated_at = nowIso;
+          changed = true;
+        }
+      }
+      if (changed) await writeFallbackInvites(admin, list);
+    }
+  } catch {
+    // Non-fatal cleanup when invite storage is not yet initialized
+  }
 }
 
 function supabaseFetch(apiKey: string): typeof fetch {
@@ -565,10 +631,11 @@ export async function listAdminTeamData(admin: AdminClient, callerUserId: string
 export async function promoteUserToPlatformAdmin(
   admin: AdminClient,
   callerUserId: string,
-  input: { targetUserId: string; role: PlatformAdminRole },
+  input: { targetUserId: string; role: PlatformAdminRole; password?: string },
 ) {
   await assertPlatformAdminPermission(admin, callerUserId, "superadmin");
 
+  const validatedPassword = validateOptionalPassword(input.password);
   const target = await resolveUserInfo(admin, input.targetUserId);
   if (!target) throw new Error("Registered account was not found.");
   if (!target.email) {
@@ -582,34 +649,84 @@ export async function promoteUserToPlatformAdmin(
     }
   }
 
+  if (validatedPassword) {
+    const { error: authErr } = await admin.auth.admin.updateUserById(input.targetUserId, {
+      password: validatedPassword,
+      email_confirm: true,
+    });
+    if (authErr) {
+      throw new Error(authErr.message ?? "Could not update the teammate's password.");
+    }
+  }
+
   const email = target.email.trim().toLowerCase();
   await syncAllowlistEmail(admin, email, `Promoted to ${input.role} via Admin Team`);
   await upsertPlatformAdminRow(admin, input.targetUserId, input.role, "active");
-
-  // Mark any pending invites for this email as accepted
-  try {
-    await admin
-      .from("platform_admin_invites")
-      .update({
-        status: "accepted",
-        accepted_by: input.targetUserId,
-        accepted_at: new Date().toISOString(),
-      })
-      .ilike("email", email)
-      .eq("status", "pending");
-  } catch {
-    // Non-fatal if invite table not migrated yet
-  }
+  await closePendingInvitesForEmail(admin, email, input.targetUserId);
 
   await writePlatformAdminAudit(admin, {
     user_id: callerUserId,
     email,
     action: "admin_team_promoted",
     success: true,
-    detail: { targetUserId: input.targetUserId, role: input.role },
+    detail: {
+      targetUserId: input.targetUserId,
+      role: input.role,
+      passwordUpdated: Boolean(validatedPassword),
+    },
   });
 
-  return { ok: true, userId: input.targetUserId, email, role: input.role };
+  return {
+    ok: true,
+    userId: input.targetUserId,
+    email,
+    role: input.role,
+    passwordUpdated: Boolean(validatedPassword),
+    loginUrl: buildAdminLoginUrl(getCanonicalAppUrl()),
+  };
+}
+
+export async function setAdminTeamMemberPassword(
+  admin: AdminClient,
+  callerUserId: string,
+  input: { targetUserId: string; password: string },
+) {
+  await assertPlatformAdminPermission(admin, callerUserId, "superadmin");
+  const validatedPassword = validateRequiredPassword(input.password);
+
+  const { data: existing, error } = await admin
+    .from("platform_admins")
+    .select("user_id")
+    .eq("user_id", input.targetUserId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!existing) throw new Error("Admin team member was not found.");
+
+  const target = await resolveUserInfo(admin, input.targetUserId);
+  if (!target) throw new Error("Admin team member account was not found.");
+
+  const { error: authErr } = await admin.auth.admin.updateUserById(input.targetUserId, {
+    password: validatedPassword,
+    email_confirm: true,
+  });
+  if (authErr) {
+    throw new Error(authErr.message ?? "Could not update teammate password.");
+  }
+
+  await writePlatformAdminAudit(admin, {
+    user_id: callerUserId,
+    email: target.email ?? null,
+    action: "admin_member_password_updated",
+    success: true,
+    detail: { targetUserId: input.targetUserId },
+  });
+
+  return {
+    ok: true,
+    userId: input.targetUserId,
+    email: target.email ?? null,
+    loginUrl: buildAdminLoginUrl(getCanonicalAppUrl()),
+  };
 }
 
 export async function updateAdminTeamMember(
@@ -727,6 +844,7 @@ export async function createAdminTeamInvite(
     email: string;
     fullName?: string;
     role: PlatformAdminRole;
+    password?: string;
     appUrl?: string;
   },
 ) {
@@ -736,6 +854,7 @@ export async function createAdminTeamInvite(
   if (!email || !email.includes("@")) {
     throw new Error("Enter a valid email address.");
   }
+  const validatedPassword = validateOptionalPassword(input.password);
 
   // Check if an existing user with this email is already an active platform admin
   const directory = await collectAllUserDirectory(admin);
@@ -750,8 +869,110 @@ export async function createAdminTeamInvite(
       .maybeSingle();
     if (existingAdmin?.status === "active") {
       throw new Error(
-        "That email already belongs to an active Admin Team member. Update their role from the member list.",
+        "That email already belongs to an active Admin Team member. Update their role or password from the member list.",
       );
+    }
+  }
+
+  const resolvedBaseUrl = resolveDaravenAdminOrigin(input.appUrl || getCanonicalAppUrl());
+  const loginUrl = buildAdminLoginUrl(resolvedBaseUrl);
+
+  if (validatedPassword) {
+    const fullName = input.fullName?.trim() || matchingUser?.fullName || null;
+    let userId: string;
+    let accountCreated = false;
+
+    if (matchingUser) {
+      const { error: authErr } = await admin.auth.admin.updateUserById(matchingUser.id, {
+        password: validatedPassword,
+        email_confirm: true,
+        ...(fullName && !matchingUser.fullName ? { user_metadata: { full_name: fullName } } : {}),
+      });
+      if (authErr) {
+        throw new Error(authErr.message ?? "Could not set the teammate's password.");
+      }
+      userId = matchingUser.id;
+    } else {
+      const { data: created, error: createErr } = await admin.auth.admin.createUser({
+        email,
+        password: validatedPassword,
+        email_confirm: true,
+        user_metadata: fullName ? { full_name: fullName } : {},
+      });
+
+      if (createErr || !created?.user) {
+        if (
+          createErr?.code === "email_exists" ||
+          /already (registered|exists)/i.test(createErr?.message ?? "")
+        ) {
+          const refreshed = await collectAllUserDirectory(admin);
+          const existingAuth = Array.from(refreshed.values()).find(
+            (u) => u.email?.trim().toLowerCase() === email,
+          );
+          if (!existingAuth) {
+            throw new Error(createErr?.message ?? "An account with this email already exists.");
+          }
+          const { error: authErr } = await admin.auth.admin.updateUserById(existingAuth.id, {
+            password: validatedPassword,
+            email_confirm: true,
+          });
+          if (authErr) {
+            throw new Error(authErr.message ?? "Could not update the teammate's password.");
+          }
+          userId = existingAuth.id;
+        } else {
+          throw new Error(createErr?.message ?? "Could not create the teammate's admin account.");
+        }
+      } else {
+        userId = String(created.user.id);
+        accountCreated = true;
+      }
+    }
+
+    try {
+      await admin.from("profiles").upsert(
+        {
+          id: userId,
+          email,
+          ...(fullName ? { full_name: fullName } : {}),
+        },
+        { onConflict: "id" },
+      );
+
+      await syncAllowlistEmail(admin, email, `Admin Team (${input.role})`);
+      await upsertPlatformAdminRow(admin, userId, input.role, "active");
+      await closePendingInvitesForEmail(admin, email, userId);
+
+      await writePlatformAdminAudit(admin, {
+        user_id: callerUserId,
+        email,
+        action: "admin_team_provisioned",
+        success: true,
+        detail: {
+          targetUserId: userId,
+          role: input.role,
+          accountCreated,
+          passwordSet: true,
+        },
+      });
+
+      return {
+        ok: true as const,
+        activatedImmediately: true as const,
+        userId,
+        email,
+        role: input.role,
+        loginUrl,
+        inviteId: null,
+        inviteLink: null,
+        reissued: false,
+        hasAccount: true,
+      };
+    } catch (err) {
+      if (accountCreated) {
+        await admin.auth.admin.deleteUser(userId);
+      }
+      throw err;
     }
   }
 
@@ -759,7 +980,6 @@ export async function createAdminTeamInvite(
   const tokenHash = await hashInviteToken(token);
   const expiresAt = new Date(Date.now() + 7 * 864e5).toISOString();
   const fullName = input.fullName?.trim() || null;
-  const resolvedBaseUrl = resolveDaravenAdminOrigin(input.appUrl || getCanonicalAppUrl());
   const inviteLink = buildAdminInviteUrl(token, resolvedBaseUrl);
 
   const { data: pending, error: pendingErr } = await admin
@@ -851,10 +1071,13 @@ export async function createAdminTeamInvite(
   });
 
   return {
-    ok: true,
-    inviteId,
+    ok: true as const,
+    activatedImmediately: false as const,
+    userId: null,
     email,
     role: input.role,
+    loginUrl,
+    inviteId,
     inviteLink,
     reissued,
     hasAccount: Boolean(matchingUser),

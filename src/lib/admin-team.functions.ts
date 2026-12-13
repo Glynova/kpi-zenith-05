@@ -32,6 +32,21 @@ export const adminTeamList = createServerFn({ method: "GET" })
     return listAdminTeamData(admin, context.userId);
   });
 
+const optionalAdminPasswordSchema = z
+  .string()
+  .max(72, "Password must be 72 characters or fewer.")
+  .refine(
+    (val) => val === "" || (val.trim().length > 0 && val.length >= 8),
+    "Password must be at least 8 characters.",
+  )
+  .optional();
+
+const requiredAdminPasswordSchema = z
+  .string()
+  .min(8, "Password must be at least 8 characters.")
+  .max(72, "Password must be 72 characters or fewer.")
+  .refine((val) => val.trim().length > 0, "Password cannot be blank spaces.");
+
 export const adminTeamPromoteUser = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
@@ -39,6 +54,7 @@ export const adminTeamPromoteUser = createServerFn({ method: "POST" })
       .object({
         targetUserId: z.string().uuid(),
         role: z.enum(PLATFORM_ADMIN_ROLES),
+        password: optionalAdminPasswordSchema,
       })
       .parse(d),
   )
@@ -46,6 +62,22 @@ export const adminTeamPromoteUser = createServerFn({ method: "POST" })
     const admin = await verifyCallerAdmin(context);
     const { promoteUserToPlatformAdmin } = await import("@/lib/admin-team.server");
     return promoteUserToPlatformAdmin(admin, context.userId, data);
+  });
+
+export const adminTeamSetMemberPassword = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        targetUserId: z.string().uuid(),
+        password: requiredAdminPasswordSchema,
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const admin = await verifyCallerAdmin(context);
+    const { setAdminTeamMemberPassword } = await import("@/lib/admin-team.server");
+    return setAdminTeamMemberPassword(admin, context.userId, data);
   });
 
 export const adminTeamUpdateMember = createServerFn({ method: "POST" })
@@ -82,6 +114,7 @@ export const adminTeamCreateInvite = createServerFn({ method: "POST" })
         email: z.string().email("Enter a valid email address."),
         fullName: z.string().max(120).optional(),
         role: z.enum(PLATFORM_ADMIN_ROLES),
+        password: optionalAdminPasswordSchema,
       })
       .parse(d),
   )
