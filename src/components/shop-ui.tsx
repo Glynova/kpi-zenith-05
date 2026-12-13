@@ -145,7 +145,7 @@ export function InlineAddButton({
       )}
     >
       <Plus className="size-4 shrink-0 stroke-[2.4]" />
-      <span>{label}</span>
+      {label}
     </button>
   );
 }
@@ -441,7 +441,7 @@ export function FabPill({ label, onClick }: { label: string; onClick: () => void
       className="shop-fab fixed bottom-24 right-5 z-30 inline-flex h-12 items-center gap-2 whitespace-nowrap rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground hover:opacity-95 md:hidden"
     >
       <Plus className="size-4 stroke-[2.5]" />
-      <span>{label}</span>
+      {label}
     </button>
   );
 }
@@ -805,7 +805,7 @@ export function ShopBannerToast({
       ) : (
         <Wifi className="size-4 shrink-0" />
       )}
-      <span>{text}</span>
+      {text}
     </div>
   );
 }
@@ -900,14 +900,14 @@ export function BusinessSwitcherControl({
           className="gap-2 font-semibold text-foreground"
         >
           <Settings className="size-4 text-muted-foreground" />
-          <span>Settings</span>
+          Settings
         </DropdownMenuItem>
         <DropdownMenuItem
           onClick={() => navigate({ to: "/setup", search: { new: "1" } as never })}
           className="gap-2 font-semibold text-primary"
         >
           <Plus className="size-4" />
-          <span>Create new business</span>
+          Create new business
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

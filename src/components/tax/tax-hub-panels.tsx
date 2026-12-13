@@ -781,7 +781,7 @@ export function BooksOfAccountsPanel() {
                                 title="View original receipt snapshot"
                               >
                                 <Receipt className="size-3.5 shrink-0" />
-                                <span>{String(val ?? "—")}</span>
+                                {String(val ?? "—")}
                               </button>
                             </td>
                           );
@@ -1462,14 +1462,9 @@ export function ReturnsAndPeriodsPanel() {
       {/* Period Close & Lock */}
       <LedgerSurface className="space-y-3 p-5">
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold text-foreground">
-              Accounting Period Close &amp; Lock
-            </h3>
-            <span className="block text-xs text-muted-foreground">
-              Closed periods prevent retroactive tax setting changes and backdated postings.
-            </span>
-          </div>
+          <h3 className="text-sm font-semibold text-foreground">
+            Accounting Period Close &amp; Lock
+          </h3>
           <Lock className="size-4 text-muted-foreground" />
         </div>
         {canEdit && (
@@ -1565,15 +1560,9 @@ export function ReliefSlspPanel() {
   return (
     <LedgerSurface className="space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-semibold text-foreground">
-            BIR RELIEF — Summary List of Sales (SLS) &amp; Purchases (SLP)
-          </h3>
-          <span className="block text-xs text-muted-foreground">
-            Generates standard 9-digit-TIN grouped `.DAT` files; missing-TIN rows are excluded per
-            RELIEF spec.
-          </span>
-        </div>
+        <h3 className="text-sm font-semibold text-foreground">
+          BIR RELIEF — Summary List of Sales (SLS) &amp; Purchases (SLP)
+        </h3>
         <input
           type="date"
           value={periodEnd}
@@ -1860,10 +1849,6 @@ export function CasControlsAndDocsPanel() {
             {getCountryPack(activeProfile.countryCode).timezone}
           </InlineStatus>
         </div>
-        <span className="block text-xs text-muted-foreground">
-          Posted records and snapshots are immutable. Corrections require formal void/reversal
-          entries preserving sequential numbers.
-        </span>
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
@@ -1980,13 +1965,7 @@ export function IafExportPanel() {
   return (
     <LedgerSurface className="space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-semibold text-foreground">IRAS Audit File (IAF) Export</h3>
-          <span className="block text-xs text-muted-foreground">
-            Exports Singapore GST supply transactions (`SR`, `ZR`, `ES`) in pipe-delimited IAF
-            layout.
-          </span>
-        </div>
+        <h3 className="text-sm font-semibold text-foreground">IRAS Audit File (IAF) Export</h3>
         <span className="font-mono text-xs text-muted-foreground">
           UEN: {activeProfile.sg?.uen || "Not set"}
         </span>
@@ -2042,12 +2021,9 @@ export function ExemptionCertificatesPanel() {
   return (
     <div className="space-y-4">
       <LedgerSurface className="flex flex-wrap items-center justify-between gap-3 p-4">
-        <div className="flex items-start gap-2.5">
-          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-          <span className="text-xs text-muted-foreground">
-            Manage exemption and resale certificates in Tax settings under{" "}
-            <strong className="text-foreground">Overrides &amp; exemptions</strong>.
-          </span>
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="size-4 shrink-0 text-muted-foreground" />
+          <span className="text-xs font-medium text-foreground">Exemption certificates</span>
         </div>
         <button
           type="button"

@@ -544,7 +544,7 @@ export function TablesProductionWorkspace({
                             )}
                           >
                             {active && <Check className="size-3.5" />}
-                            <span>{st}</span>
+                            {st}
                           </button>
                         );
                       })}
@@ -652,7 +652,6 @@ export function TablesProductionWorkspace({
     <PageStage size="wide">
       <BackHeader
         title="Tables"
-        subtitle="Select a table to take dine-in orders or open Production Overview for kitchen recipes."
         onBack={onBack}
         right={
           <div className="flex items-center gap-2">
@@ -690,7 +689,7 @@ export function TablesProductionWorkspace({
             )}
           >
             <UtensilsCrossed className="size-4 text-primary" />
-            <span>Tables</span>
+            Tables
             <span className="tabular-nums text-muted-foreground">{state.tables.length}</span>
           </button>
           <button
@@ -709,7 +708,7 @@ export function TablesProductionWorkspace({
             )}
           >
             <ChefHat className="size-4 text-primary" />
-            <span>Production overview</span>
+            Production overview
             {activeKitchenCount > 0 && (
               <span className="tabular-nums text-primary">{activeKitchenCount}</span>
             )}
@@ -726,7 +725,7 @@ export function TablesProductionWorkspace({
             className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60"
           >
             <RefreshCw className="size-3.5 text-primary" />
-            <span>Refresh</span>
+            Refresh
           </button>
         )}
       </div>
@@ -750,9 +749,6 @@ export function TablesProductionWorkspace({
                 <UtensilsCrossed className="size-7" />
               </div>
               <h2 className="font-display text-lg font-extrabold text-foreground">No tables yet</h2>
-              <span className="mx-auto block max-w-sm text-sm text-muted-foreground">
-                Add dine-in tables to assign orders and send tickets to production.
-              </span>
               <div>
                 <PrimaryButton inline onClick={() => void addTable()}>
                   Add first table
@@ -764,9 +760,6 @@ export function TablesProductionWorkspace({
               <h3 className="font-display text-base font-bold text-foreground">
                 No matching tables
               </h3>
-              <span className="mt-1 block text-sm text-muted-foreground">
-                Switch the table filter above.
-              </span>
             </GroupCard>
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
@@ -886,11 +879,6 @@ export function TablesProductionWorkspace({
                   ? "No orders in production yet"
                   : "No matching production tickets"}
               </h2>
-              <span className="mx-auto block max-w-md text-sm text-muted-foreground">
-                {productionTables.length === 0
-                  ? "Assign a table in Sell and tap Send to production to view kitchen tickets here."
-                  : "Adjust the status filter or search query."}
-              </span>
               <div className="flex flex-wrap justify-center gap-2.5 pt-1">
                 {onGoToSell && (
                   <PrimaryButton inline onClick={onGoToSell}>
@@ -1041,7 +1029,7 @@ export function TablesProductionWorkspace({
                               )}
                             >
                               {active && <Check className="size-3.5" />}
-                              <span>{st}</span>
+                              {st}
                             </button>
                           );
                         })}

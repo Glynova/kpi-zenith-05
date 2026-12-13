@@ -32,7 +32,6 @@ import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -328,11 +327,8 @@ export function MobileCameraScannerDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-xl font-extrabold">
             <Camera className="size-5 text-primary" />
-            <span>Scan barcode</span>
+            Scan barcode
           </DialogTitle>
-          <DialogDescription>
-            Point your phone camera at an item barcode or enter its code below.
-          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
@@ -426,12 +422,7 @@ export function MobileCameraScannerDialog({
           </div>
 
           <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
-            <div className="min-w-0">
-              <span className="block text-sm font-bold text-foreground">Keep camera open</span>
-              <span className="block text-xs text-muted-foreground">
-                Scan multiple items continuously
-              </span>
-            </div>
+            <span className="min-w-0 text-sm font-bold text-foreground">Keep camera open</span>
             <Switch checked={continuousMode} onCheckedChange={setContinuousMode} />
           </div>
 
@@ -576,7 +567,7 @@ export function HardwareScannerSetupDialog({
           <div className="flex items-center justify-between gap-3 pr-6">
             <DialogTitle className="flex items-center gap-2.5 text-xl font-extrabold">
               <ScanBarcode className="size-5 text-primary" />
-              <span>Hardware barcode scanner</span>
+              Hardware barcode scanner
             </DialogTitle>
             <span
               className={cn(
@@ -593,9 +584,6 @@ export function HardwareScannerSetupDialog({
               {config.enabled ? "Ready" : "Paused"}
             </span>
           </div>
-          <DialogDescription>
-            Configure a USB or Bluetooth barcode scanner for desktop and tablet counter selling.
-          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
@@ -605,12 +593,7 @@ export function HardwareScannerSetupDialog({
               <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/12 text-primary">
                 <Usb className="size-5" />
               </div>
-              <div>
-                <span className="block text-[15px] font-bold">Listen for hardware scanner</span>
-                <span className="block text-xs text-muted-foreground">
-                  Scan anywhere on Sell without tapping Search
-                </span>
-              </div>
+              <span className="text-[15px] font-bold">Listen for hardware scanner</span>
             </div>
             <Switch
               checked={config.enabled}
@@ -667,12 +650,7 @@ export function HardwareScannerSetupDialog({
               <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-foreground">
                 <Volume2 className="size-5" />
               </div>
-              <div>
-                <span className="block text-[15px] font-bold">Beep on scan</span>
-                <span className="block text-xs text-muted-foreground">
-                  Play a short tone when found or missing
-                </span>
-              </div>
+              <span className="text-[15px] font-bold">Beep on scan</span>
             </div>
             <Switch
               checked={config.soundEnabled}
@@ -684,11 +662,11 @@ export function HardwareScannerSetupDialog({
           <div className="rounded-2xl border-2 border-dashed border-primary/35 bg-primary/6 p-4">
             <div className="flex items-center gap-2 text-sm font-extrabold text-primary">
               <Keyboard className="size-4" />
-              <span>Test your scanner right here</span>
+              Test scanner
             </div>
             {!lastTestScan ? (
               <span className="mt-1.5 block text-sm text-muted-foreground">
-                Scan any product barcode now to verify your scanner.
+                Scan any barcode to test
               </span>
             ) : (
               <div className="mt-3 space-y-2 rounded-xl border border-border bg-card p-3.5">
@@ -734,33 +712,6 @@ export function HardwareScannerSetupDialog({
               </div>
             )}
           </div>
-
-          {/* 3-step setup guide */}
-          <div className="shop-card space-y-2 p-4 text-xs text-muted-foreground">
-            <h3 className="text-sm font-extrabold text-foreground">Quick setup</h3>
-            <ol className="space-y-1.5">
-              <li>
-                <strong className="text-foreground">1. Connect:</strong> Plug in USB or pair via
-                Bluetooth.
-              </li>
-              <li>
-                <strong className="text-foreground">2. Keyboard mode:</strong> Use HID mode ending
-                with{" "}
-                <strong className="text-foreground">
-                  {config.suffix === "tab"
-                    ? "Tab"
-                    : config.suffix === "both"
-                      ? "Enter or Tab"
-                      : "Enter"}
-                </strong>
-                .
-              </li>
-              <li>
-                <strong className="text-foreground">3. Scan anytime:</strong> Pull trigger on Sell
-                to add items directly.
-              </li>
-            </ol>
-          </div>
         </div>
 
         <DialogFooter className="flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -773,7 +724,7 @@ export function HardwareScannerSetupDialog({
             className="inline-flex cursor-pointer items-center justify-center gap-1.5 py-2 text-sm font-bold text-primary hover:underline"
           >
             <Camera className="size-4" />
-            <span>Use device camera instead</span>
+            Use device camera instead
           </button>
           <Button className="h-11 rounded-xl px-6 font-bold" onClick={() => onOpenChange(false)}>
             Done

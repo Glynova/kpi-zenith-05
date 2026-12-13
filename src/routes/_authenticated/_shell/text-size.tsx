@@ -21,11 +21,7 @@ function TextSizePage() {
 
   return (
     <PageStage size="narrow">
-      <BackHeader
-        title="Text size"
-        subtitle="Make the words bigger so they are easier to read."
-        backTo="/settings"
-      />
+      <BackHeader title="Text size" backTo="/settings" />
 
       <div className="flex flex-wrap gap-2">
         {SCALES.map((s) => {
@@ -77,7 +73,6 @@ function TextSizePage() {
             </span>
           }
           title="Simple mode"
-          subtitle="Fewer buttons. Only selling, stock, and money."
           trailing={
             <span
               className={cn(

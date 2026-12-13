@@ -70,7 +70,6 @@ function CashierHomePage() {
     <div className="mx-auto max-w-[660px] space-y-5">
       <BackHeader
         title={state.shopName || "My Shop"}
-        subtitle={`Hi ${firstName} · Counter mode`}
         backTo="/dashboard"
         right={
           <ShopLogoBadge

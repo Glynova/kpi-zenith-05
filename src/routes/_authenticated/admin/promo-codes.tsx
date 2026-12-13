@@ -305,8 +305,7 @@ function AdminPromoCodesPage() {
       {codes.length === 0 ? (
         <PortalGuidanceCard
           icon={Ticket}
-          title="No promo codes created yet"
-          description="Create percentage or fixed PHP subscription discounts with redemption caps, schedule windows, term restrictions, and partner attribution."
+          title="No promo codes yet"
           actionLabel={canManagePromos ? "Create first promo" : undefined}
           onAction={canManagePromos ? openCreateModal : undefined}
         />
@@ -389,7 +388,7 @@ function AdminPromoCodesPage() {
                         className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
                       >
                         <Pencil className="size-3.5" />
-                        <span>Edit</span>
+                        Edit
                       </button>
                     </>
                   ) : (
@@ -410,14 +409,9 @@ function AdminPromoCodesPage() {
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 backdrop-blur-xs sm:items-center">
           <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-[28px] border border-border/80 bg-background p-5 shadow-2xl">
             <div className="mb-4 flex items-center justify-between gap-3">
-              <div>
-                <h2 className="font-display text-xl font-bold text-foreground">
-                  {editingId ? "Edit promo code" : "New promo code"}
-                </h2>
-                <span className="block text-xs text-muted-foreground">
-                  Applied to PayMongo checkout &amp; QR Ph totals (₱1.00 minimum charge).
-                </span>
-              </div>
+              <h2 className="font-display text-xl font-bold text-foreground">
+                {editingId ? "Edit promo code" : "New promo code"}
+              </h2>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}

@@ -117,7 +117,6 @@ export function PortalShell({
 export function StatCard({
   label,
   value,
-  hint,
   icon: Icon,
 }: {
   label: string;
@@ -138,7 +137,6 @@ export function StatCard({
         )}
       </div>
       <dd className="mt-2 font-display text-2xl font-bold tracking-tight tabular-nums">{value}</dd>
-      {hint && <span className="mt-1 block text-xs text-muted-foreground">{hint}</span>}
     </dl>
   );
 }

@@ -64,11 +64,7 @@ function StockHistoryPage() {
 
   return (
     <PageStage size="balanced">
-      <BackHeader
-        title="Stock history"
-        subtitle="Real inventory movements from sales, restocks, transfers, wastage, and counts."
-        backTo="/stock"
-      />
+      <BackHeader title="Stock history" backTo="/stock" />
 
       <FilterPills<MovementFilter>
         singleRow
@@ -90,9 +86,6 @@ function StockHistoryPage() {
                 ? "No stock movements yet"
                 : `No ${filter === "adjustment" ? "adjustment" : filter} movements yet`}
             </h2>
-            <span className="mt-1 block text-sm text-muted-foreground">
-              Sales, deliveries, wastage, transfers, and stock counts appear here.
-            </span>
           </div>
         ) : (
           filtered.map((entry) => {

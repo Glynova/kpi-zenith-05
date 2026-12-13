@@ -34,11 +34,7 @@ function WaitingToSendPage() {
 
   return (
     <PageStage size="narrow">
-      <BackHeader
-        title="Waiting to send"
-        subtitle="Sales rung up offline stay safely on this phone until Wi-Fi returns."
-        backTo="/pos"
-      />
+      <BackHeader title="Waiting to send" backTo="/pos" />
 
       {backOnline && (
         <ShopBannerToast tone="green" text="Back online — all waiting sales sent safely!" />
@@ -48,9 +44,6 @@ function WaitingToSendPage() {
         {queued.length === 0 ? (
           <div className="p-7 text-center">
             <h2 className="font-display text-lg font-bold text-foreground">All caught up</h2>
-            <span className="mt-1 block text-sm text-muted-foreground">
-              Every sale has synced to your shop.
-            </span>
           </div>
         ) : (
           queued.map((sale) => (

@@ -634,7 +634,6 @@ export function TaxSettingsPanel() {
               </option>
             ))}
           </select>
-          <span className="mt-1 block text-[11px] text-muted-foreground">{field.helpText}</span>
           {countryPack.shortWarningNote && (
             <span className="mt-1 block text-[11px] font-medium text-amber-700 dark:text-amber-400">
               {countryPack.shortWarningNote}
@@ -690,9 +689,6 @@ export function TaxSettingsPanel() {
               </option>
             ))}
           </select>
-          <span className="mt-1 block text-[11px] text-muted-foreground">
-            {activeStatusMeta?.helpText ?? field.helpText}
-          </span>
           {renderFieldError(field.key)}
         </div>
       );
@@ -719,7 +715,6 @@ export function TaxSettingsPanel() {
             <option value="inclusive">Tax-inclusive prices</option>
             <option value="exclusive">Tax-exclusive prices</option>
           </select>
-          <span className="mt-1 block text-[11px] text-muted-foreground">{field.helpText}</span>
           {renderFieldError(field.key)}
         </div>
       );
@@ -749,7 +744,6 @@ export function TaxSettingsPanel() {
             <option value="line">Per line</option>
             <option value="document">Per invoice total</option>
           </select>
-          <span className="mt-1 block text-[11px] text-muted-foreground">{field.helpText}</span>
           {renderFieldError(field.key)}
         </div>
       );
@@ -782,7 +776,6 @@ export function TaxSettingsPanel() {
                 </option>
               ))}
           </select>
-          <span className="mt-1 block text-[11px] text-muted-foreground">{field.helpText}</span>
           {renderFieldError(field.key)}
         </div>
       );
@@ -815,7 +808,6 @@ export function TaxSettingsPanel() {
                 </option>
               ))}
           </select>
-          <span className="mt-1 block text-[11px] text-muted-foreground">{field.helpText}</span>
           {renderFieldError(field.key)}
         </div>
       );
@@ -850,7 +842,6 @@ export function TaxSettingsPanel() {
                 </option>
               ))}
             </select>
-            <span className="mt-1 block text-[11px] text-muted-foreground">{field.helpText}</span>
             {renderFieldError(field.key)}
           </div>
         );
@@ -869,7 +860,6 @@ export function TaxSettingsPanel() {
               value={currentTitle}
               className="mt-1 h-10 w-full rounded-lg border border-border bg-muted/40 px-3 text-sm font-medium text-foreground"
             />
-            <span className="mt-1 block text-[11px] text-muted-foreground">{field.helpText}</span>
           </div>
         );
       }
@@ -895,7 +885,6 @@ export function TaxSettingsPanel() {
               inputBorderClass,
             )}
           />
-          <span className="mt-1 block text-[11px] text-muted-foreground">{field.helpText}</span>
           {renderFieldError(field.key)}
         </div>
       );
@@ -909,10 +898,7 @@ export function TaxSettingsPanel() {
           className={cn("rounded-lg border border-border bg-card p-3.5", spanClass)}
         >
           <div className="flex items-center justify-between gap-3">
-            <div>
-              <span className="block text-sm font-semibold text-foreground">{field.label}</span>
-              <span className="block text-xs text-muted-foreground">{field.helpText}</span>
-            </div>
+            <span className="block text-sm font-semibold text-foreground">{field.label}</span>
             <input
               type="checkbox"
               disabled={!canEdit || busy}
@@ -1049,19 +1035,13 @@ export function TaxSettingsPanel() {
         <div key={field.key} className={cn("border-t border-border pt-4 space-y-3", spanClass)}>
           <div className="rounded-lg border border-border bg-card p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h3 className="text-sm font-semibold text-foreground">
-                    Top Withholding Agent (TWA) Status
-                  </h3>
-                  <InlineStatus tone={isTwaEnabled ? "nominal" : "warning"}>
-                    {isTwaEnabled ? "TWA Active (1% & 2% Unlocked)" : "TWA Off (1% & 2% Locked)"}
-                  </InlineStatus>
-                </div>
-                <span className="mt-1 block text-xs text-muted-foreground">
-                  Unlocks 1% goods (WC158/WI158) and 2% services (WC160/WI160) EWT on Supplier Bills
-                  &amp; Expenses. Rentals (5%) and Professional Fees (5%–15%) always apply.
-                </span>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h3 className="text-sm font-semibold text-foreground">
+                  Top Withholding Agent (TWA) Status
+                </h3>
+                <InlineStatus tone={isTwaEnabled ? "nominal" : "warning"}>
+                  {isTwaEnabled ? "TWA Active (1% & 2% Unlocked)" : "TWA Off (1% & 2% Locked)"}
+                </InlineStatus>
               </div>
               <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground">
                 <input
@@ -1083,15 +1063,9 @@ export function TaxSettingsPanel() {
 
           <div className="rounded-lg border border-border bg-card overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
-              <div>
-                <h4 className="text-xs font-semibold text-foreground">
-                  Alphanumeric Tax Code (ATC) Master Table — Form 2307 / EWT &amp; CWT
-                </h4>
-                <span className="block text-[11px] text-muted-foreground">
-                  BIR rates on Net-of-VAT base. Rate edits and custom ATCs log to the CAS audit
-                  trail.
-                </span>
-              </div>
+              <h4 className="text-xs font-semibold text-foreground">
+                Alphanumeric Tax Code (ATC) Master Table — Form 2307 / EWT &amp; CWT
+              </h4>
               {canEdit && (
                 <button
                   type="button"
@@ -1346,10 +1320,7 @@ export function TaxSettingsPanel() {
           key={field.key}
           className={cn("rounded-lg border border-border bg-card p-4 space-y-4", spanClass)}
         >
-          <div>
-            <h3 className="text-sm font-semibold text-foreground">{field.label}</h3>
-            <span className="block text-xs text-muted-foreground">{field.helpText}</span>
-          </div>
+          <h3 className="text-sm font-semibold text-foreground">{field.label}</h3>
 
           <div className="space-y-3">
             <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -1517,12 +1488,9 @@ export function TaxSettingsPanel() {
           )}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h4 className="text-xs font-semibold text-foreground">
-                {field.label} ({ruleRef} deadline: {deadlineLabel})
-              </h4>
-              <span className="block text-[11px] text-muted-foreground">{field.helpText}</span>
-            </div>
+            <h4 className="text-xs font-semibold text-foreground">
+              {field.label} ({ruleRef} deadline: {deadlineLabel})
+            </h4>
             <label className="flex items-center gap-2 text-xs font-semibold">
               <input
                 type="checkbox"
@@ -1612,10 +1580,7 @@ export function TaxSettingsPanel() {
           key={field.key}
           className={cn("rounded-lg border border-border bg-card p-3.5 space-y-2.5", spanClass)}
         >
-          <div>
-            <h4 className="text-xs font-semibold text-foreground">{field.label}</h4>
-            <span className="block text-[11px] text-muted-foreground">{field.helpText}</span>
-          </div>
+          <h4 className="text-xs font-semibold text-foreground">{field.label}</h4>
           <div className="grid gap-3 sm:grid-cols-4">
             <div>
               <label className="text-[11px] font-medium text-muted-foreground">Provider name</label>
@@ -1727,13 +1692,10 @@ export function TaxSettingsPanel() {
           )}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h4 className="text-xs font-semibold text-foreground">
-                {field.label}
-                {isRequired && <span className="ml-0.5 text-destructive">*</span>}
-              </h4>
-              <span className="block text-[11px] text-muted-foreground">{field.helpText}</span>
-            </div>
+            <h4 className="text-xs font-semibold text-foreground">
+              {field.label}
+              {isRequired && <span className="ml-0.5 text-destructive">*</span>}
+            </h4>
             {canEdit && (
               <button
                 type="button"
@@ -1861,10 +1823,7 @@ export function TaxSettingsPanel() {
             spanClass,
           )}
         >
-          <div>
-            <h4 className="text-sm font-semibold text-foreground">{field.label}</h4>
-            <span className="block text-xs text-muted-foreground">{field.helpText}</span>
-          </div>
+          <h4 className="text-sm font-semibold text-foreground">{field.label}</h4>
           <button
             type="button"
             onClick={() => {
@@ -1898,10 +1857,7 @@ export function TaxSettingsPanel() {
             spanClass,
           )}
         >
-          <div>
-            <h4 className="text-xs font-semibold text-foreground">{field.label}</h4>
-            <span className="block text-[11px] text-muted-foreground">{field.helpText}</span>
-          </div>
+          <h4 className="text-xs font-semibold text-foreground">{field.label}</h4>
           <div className="grid gap-3 sm:grid-cols-4">
             {rows.map((r) => (
               <div key={r.key}>
@@ -1931,7 +1887,6 @@ export function TaxSettingsPanel() {
                   }}
                   className="mt-1 h-9 w-full rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
                 />
-                <span className="mt-0.5 block text-[10px] text-muted-foreground">{r.hint}</span>
               </div>
             ))}
           </div>
@@ -1963,7 +1918,6 @@ export function TaxSettingsPanel() {
               inputBorderClass,
             )}
           />
-          <span className="mt-1 block text-[11px] text-muted-foreground">{field.helpText}</span>
           {renderFieldError(field.key)}
         </div>
       );
@@ -1994,7 +1948,6 @@ export function TaxSettingsPanel() {
             inputBorderClass,
           )}
         />
-        <span className="mt-1 block text-[11px] text-muted-foreground">{field.helpText}</span>
         {renderFieldError(field.key)}
       </div>
     );
@@ -2177,9 +2130,6 @@ export function TaxSettingsPanel() {
           {canEdit && countryPack.codesEditable && (
             <LedgerSurface className="space-y-3 p-5">
               <h3 className="text-sm font-semibold text-foreground">Add custom tax code</h3>
-              <span className="block text-xs text-muted-foreground">
-                Add extra VAT/GST rates or local surcharges for this country pack.
-              </span>
               <div className="grid gap-3 sm:grid-cols-5">
                 <input
                   value={newCode}

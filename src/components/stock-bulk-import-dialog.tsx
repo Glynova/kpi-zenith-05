@@ -26,7 +26,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -308,10 +307,6 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
           <DialogTitle className="font-display text-xl font-bold text-foreground">
             Bulk import product list
           </DialogTitle>
-          <DialogDescription>
-            Upload CSV, TSV, semicolon-delimited text, or Excel (.xlsx / .xls) files of any size.
-            Review and edit any item before importing.
-          </DialogDescription>
         </DialogHeader>
 
         <input
@@ -356,7 +351,7 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
                 {parsing ? "Reading file..." : "Choose a spreadsheet or drag it here"}
               </span>
               <span className="mt-1 block text-xs text-muted-foreground">
-                CSV, TSV, semicolon text, or Excel (.xlsx, .xls) · No row limit
+                CSV, TSV, or Excel (.xlsx, .xls)
               </span>
             </button>
 
@@ -367,10 +362,7 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-              <span className="text-xs text-muted-foreground">
-                Columns auto-detect; edit any row next.
-              </span>
+            <div className="flex items-center justify-end border-t border-border pt-3">
               <Button
                 type="button"
                 variant="outline"
@@ -651,9 +643,6 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
                 style={{ width: `${progressPct}%` }}
               />
             </div>
-            <span className="block text-xs text-muted-foreground">
-              Saving items and opening stock batches. Keep this window open.
-            </span>
           </div>
         )}
 

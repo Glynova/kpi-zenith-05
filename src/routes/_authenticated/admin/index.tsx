@@ -58,7 +58,6 @@ function AdminOverviewPage() {
     <PageStage size="wide">
       <BackHeader
         title="Admin (staff only)"
-        subtitle="Live platform shops, verified paid subscriptions, and today's revenue."
         backTo="/more"
         right={
           <StatusPill tone={roleMeta?.tone ?? "navy"}>{roleMeta?.shortLabel ?? "Staff"}</StatusPill>
@@ -105,7 +104,7 @@ function AdminOverviewPage() {
             </IconTile>
           }
           title="Shops"
-          subtitle={`${data?.businesses ?? 0} active registered businesses`}
+          subtitle={`${data?.businesses ?? 0} active`}
           trailing={
             <StatusPill tone={(data?.businesses ?? 0) > 0 ? "green" : "slate"}>
               {(data?.businesses ?? 0) > 0 ? "Live" : "Empty"}
@@ -121,7 +120,7 @@ function AdminOverviewPage() {
             </IconTile>
           }
           title="Users"
-          subtitle={`${data?.users ?? 0} registered accounts`}
+          subtitle={`${data?.users ?? 0} accounts`}
           showChevron
         />
         <ListRow
@@ -132,7 +131,7 @@ function AdminOverviewPage() {
             </IconTile>
           }
           title="Plans & subscriptions"
-          subtitle={`${paidSubscribersCount} paid · ${data?.trials ?? 0} trialing · ${data?.pastDue ?? 0} past due`}
+          subtitle={`${paidSubscribersCount} paid · ${data?.trials ?? 0} trial · ${data?.pastDue ?? 0} due`}
           showChevron
         />
         <ListRow
@@ -145,8 +144,8 @@ function AdminOverviewPage() {
           title="Partners"
           subtitle={
             (data?.pendingApplications ?? 0) > 0
-              ? `${data?.pendingApplications} application waiting · ${formatPhpRounded(data?.pendingCommissions ?? 0)} unpaid`
-              : `${data?.partners ?? 0} partners · ${formatPhpRounded(data?.pendingCommissions ?? 0)} unpaid`
+              ? `${data?.pendingApplications} pending · ${formatPhpRounded(data?.pendingCommissions ?? 0)} due`
+              : `${data?.partners ?? 0} partners · ${formatPhpRounded(data?.pendingCommissions ?? 0)} due`
           }
           trailing={<ArrowUpRight className="size-4 text-muted-foreground" />}
         />
@@ -158,7 +157,6 @@ function AdminOverviewPage() {
             </IconTile>
           }
           title="Admin Team"
-          subtitle="Manage Superadmins, Operations staff, Read-only reviewers, and invites"
           trailing={
             roleMeta ? (
               <StatusPill tone={roleMeta.tone}>{roleMeta.shortLabel}</StatusPill>

@@ -29,18 +29,11 @@ function ActivityLogPage() {
 
   return (
     <PageStage size="balanced">
-      <BackHeader
-        title="Activity"
-        subtitle="See who changed prices, gave discounts, or edited stock."
-        backTo="/more"
-      />
+      <BackHeader title="Activity" backTo="/more" />
 
       {state.activities.length === 0 ? (
         <GroupCard className="p-8 text-center">
           <h2 className="font-display text-lg font-bold text-foreground">No activity logged yet</h2>
-          <span className="mt-1 block text-sm text-muted-foreground">
-            Price edits, stock counts, and refunds appear here.
-          </span>
         </GroupCard>
       ) : (
         <GroupCard>

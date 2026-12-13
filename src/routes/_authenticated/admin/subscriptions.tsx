@@ -214,14 +214,7 @@ function AdminSubscriptionsPage() {
 
       <section className="space-y-3" aria-label="Subscribed shops list">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h3 className="font-display text-sm font-bold text-foreground">
-              Active shops by subscription status
-            </h3>
-            <span className="block text-xs text-muted-foreground">
-              Active shops with verified live payments
-            </span>
-          </div>
+          <h3 className="font-display text-sm font-bold text-foreground">Subscriptions</h3>
 
           <div className="inline-flex flex-wrap items-center gap-1 self-start rounded-lg bg-muted p-1">
             {(
@@ -256,15 +249,8 @@ function AdminSubscriptionsPage() {
               subs.length === 0
                 ? "No subscriptions yet"
                 : filter === "paid"
-                  ? "No active paid subscribers match"
+                  ? "No active paid subscribers"
                   : `No ${filter.replace("_", " ")} plans`
-            }
-            description={
-              subs.length === 0
-                ? "Active plans, trials, and verified payments appear here as shops subscribe."
-                : filter === "paid"
-                  ? "Only active shops with at least one completed live PayPal or QR Ph payment appear under Paid. Switch tabs to inspect trials."
-                  : "Try switching to another status tab or clearing your search."
             }
             actionLabel={
               search

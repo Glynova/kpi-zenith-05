@@ -102,9 +102,10 @@ function CustomerStatementPage() {
       : "";
 
     const html = `<!doctype html><html><head><meta charset="utf-8" /><title>Statement - ${esc(activeCustomer.name)}</title>
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400..800;1,400..800&display=swap" />
       <style>
-        body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#0F172A;margin:36px}
-        h1{margin:0;font-size:22px}
+        body{font-family:'Montserrat',system-ui,sans-serif;color:#0F172A;margin:36px}
+        h1{margin:0;font-size:22px;font-weight:700}
         .head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:2px solid #0F172A;padding-bottom:14px;margin-bottom:18px}
         .brand{display:flex;align-items:center;gap:12px}
         table{width:100%;border-collapse:collapse}
@@ -134,11 +135,7 @@ function CustomerStatementPage() {
 
   return (
     <PageStage size="balanced">
-      <BackHeader
-        title="Statement"
-        subtitle="Review purchases, open invoices, and balance owed."
-        backTo="/customers"
-      />
+      <BackHeader title="Statement" backTo="/customers" />
 
       {state.customers.length === 0 || !activeCustomer ? (
         <GroupCard className="space-y-3 p-8 text-center">
@@ -146,9 +143,6 @@ function CustomerStatementPage() {
             <Users className="size-7" />
           </div>
           <h2 className="font-display text-lg font-extrabold text-foreground">No customers yet</h2>
-          <span className="block text-sm text-muted-foreground">
-            Add a customer first to view and print their statement.
-          </span>
           <div>
             <PrimaryButton inline onClick={() => navigate({ to: "/customers" })}>
               Go to Customers

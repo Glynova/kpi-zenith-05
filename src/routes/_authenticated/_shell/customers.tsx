@@ -199,9 +199,6 @@ function CustomersPage() {
                   <h2 className="text-sm font-bold text-foreground">
                     BIR Tax Profile (CWT / 2307)
                   </h2>
-                  <span className="block text-xs text-muted-foreground">
-                    Used on Invoices &amp; SAWT when client withholds CWT
-                  </span>
                 </div>
               </div>
               <button
@@ -391,9 +388,6 @@ function CustomersPage() {
         {filtered.length === 0 ? (
           <div className="flex flex-col items-center p-7 text-center">
             <h2 className="font-display text-base font-bold text-foreground">No customers yet</h2>
-            <span className="mt-1 text-sm text-muted-foreground">
-              Save repeat buyers and track open balances.
-            </span>
           </div>
         ) : (
           filtered.map((cust, i) => {

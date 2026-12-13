@@ -74,7 +74,6 @@ function StaffPage() {
     <PageStage size="balanced">
       <BackHeader
         title="Staff"
-        subtitle="People who work in your shop."
         backTo="/more"
         right={
           <div className="flex flex-wrap items-center gap-2">
@@ -92,9 +91,6 @@ function StaffPage() {
       {state.staff.length === 0 ? (
         <GroupCard className="p-8 text-center">
           <h2 className="font-display text-lg font-bold text-foreground">No staff members yet</h2>
-          <span className="mt-1 block text-sm text-muted-foreground">
-            Add cashiers, managers, or stock staff to track shifts and payroll.
-          </span>
           <div className="mt-5 flex justify-center">
             <PrimaryButton inline onClick={() => setOpenAdd(true)}>
               Add staff

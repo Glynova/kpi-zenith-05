@@ -23,7 +23,6 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -239,12 +238,7 @@ function AdminUsersPage() {
       {filtered.length === 0 ? (
         <PortalGuidanceCard
           icon={Users}
-          title={users.length === 0 ? "No user profiles yet" : "No matching users"}
-          description={
-            users.length === 0
-              ? "Registered shop owners and invited staff members appear here once created."
-              : "Try clearing your search filter."
-          }
+          title={users.length === 0 ? "No users yet" : "No matching users"}
           actionLabel={users.length === 0 ? "Add member" : "Clear search"}
           onAction={() =>
             users.length === 0
@@ -313,7 +307,7 @@ function AdminUsersPage() {
                         className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted/60"
                       >
                         <Building2 className="size-3.5" />
-                        <span>Set up shop</span>
+                        Set up shop
                       </button>
                     )}
                     {capabilities.canDeleteUsers && (
@@ -323,7 +317,7 @@ function AdminUsersPage() {
                         className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-200 bg-card px-3 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
                       >
                         <Trash2 className="size-3.5" />
-                        <span>Delete</span>
+                        Delete
                       </button>
                     )}
                   </div>
@@ -365,18 +359,12 @@ function AdminUsersPage() {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Add platform member</DialogTitle>
-            <DialogDescription>
-              Create an account or issue an invite link for administrators, support staff, or
-              platform users.
-            </DialogDescription>
           </DialogHeader>
 
           {inviteResult ? (
             <div className="space-y-4 py-2">
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
-                Member account initialized for{" "}
-                <span className="font-semibold">{inviteResult.email}</span>. Share the secure
-                sign-in / invite link below:
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs font-medium text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
+                Invite ready · {inviteResult.email}
               </div>
 
               <div className="space-y-1.5">
@@ -463,22 +451,6 @@ function AdminUsersPage() {
                       <option value="administrator">Administrator (Operations admin)</option>
                     )}
                   </select>
-                  {capabilities.isSuperadmin && (
-                    <span className="block pt-1 text-[11px] text-muted-foreground">
-                      For Superadmin, Operations, or Read-only oversight invites, use{" "}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAddMemberOpen(false);
-                          void navigate({ to: "/admin/team" });
-                        }}
-                        className="font-semibold text-primary hover:underline"
-                      >
-                        Admin Team
-                      </button>
-                      .
-                    </span>
-                  )}
                 </label>
               </div>
 
@@ -512,12 +484,11 @@ function AdminUsersPage() {
       >
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Delete user account</DialogTitle>
-            <DialogDescription>
+            <DialogTitle>
               {deleteDialogUser
-                ? `Inspecting ownership and account access for ${deleteDialogUser.email || deleteDialogUser.full_name || deleteDialogUser.id}.`
-                : "Inspecting account access."}
-            </DialogDescription>
+                ? `Delete ${deleteDialogUser.email || deleteDialogUser.full_name || "account"}`
+                : "Delete user account"}
+            </DialogTitle>
           </DialogHeader>
 
           {inspectLoading ? (
@@ -547,13 +518,9 @@ function AdminUsersPage() {
                 </span>
               ) : inspection.blockingBusinesses.length > 0 ? (
                 <div className="space-y-3">
-                  <span className="block text-xs text-muted-foreground">
-                    Sole active owner of{" "}
-                    <span className="font-semibold tabular-nums text-foreground">
-                      {inspection.blockingBusinesses.length}
-                    </span>{" "}
-                    active shop{inspection.blockingBusinesses.length === 1 ? "" : "s"}. Transfer
-                    ownership or deactivate each shop first.
+                  <span className="block text-xs text-muted-foreground tabular-nums">
+                    Owner of {inspection.blockingBusinesses.length} active shop
+                    {inspection.blockingBusinesses.length === 1 ? "" : "s"}
                   </span>
 
                   <div className="divide-y divide-border rounded-xl border border-border">
@@ -601,7 +568,7 @@ function AdminUsersPage() {
                 <div className="space-y-3">
                   {inspection.memberships.length > 0 && (
                     <div className="rounded-xl border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-                      <span className="font-semibold text-foreground">Memberships to unlink: </span>
+                      <span className="font-semibold text-foreground">Memberships: </span>
                       {inspection.memberships
                         .map(
                           (m) =>
@@ -610,11 +577,6 @@ function AdminUsersPage() {
                         .join(" · ")}
                     </div>
                   )}
-
-                  <span className="block text-xs text-muted-foreground">
-                    Removes login credentials and user profile while keeping historical sales and
-                    audit records.
-                  </span>
 
                   <label className="block space-y-1.5">
                     <span className="text-xs font-medium text-foreground">

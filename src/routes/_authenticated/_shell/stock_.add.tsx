@@ -302,9 +302,6 @@ function AddItemPage() {
                 <span className="block truncate text-[15px] font-bold text-foreground">
                   {imageName ?? "Photo attached"}
                 </span>
-                <span className="block text-[13px] font-medium text-muted-foreground">
-                  Ready to show on Sell screen
-                </span>
               </div>
               <Button
                 type="button"
@@ -360,14 +357,9 @@ function AddItemPage() {
                   <Camera className="size-6" />
                 )}
               </span>
-              <div className="min-w-0">
-                <span className="block text-[15px] font-bold text-primary dark:text-blue-300">
-                  {uploading ? "Uploading photo..." : "Add a photo"}
-                </span>
-                <span className="block text-[13px] font-medium text-muted-foreground">
-                  Optional. Makes selling faster.
-                </span>
-              </div>
+              <span className="min-w-0 truncate text-[15px] font-bold text-primary dark:text-blue-300">
+                {uploading ? "Uploading photo..." : "Add a photo"}
+              </span>
             </button>
           )}
         </div>
@@ -532,14 +524,9 @@ function AddItemPage() {
 
         {/* Low stock alert card */}
         <GroupCard className="flex items-center justify-between gap-4 px-5 py-4">
-          <div className="min-w-0">
-            <span className="block text-[15px] font-bold text-foreground">
-              Warn me when it is low
-            </span>
-            <span className="block text-[13px] font-medium text-muted-foreground">
-              Tell me when {DEFAULT_LOW_STOCK_THRESHOLD} or fewer are left
-            </span>
-          </div>
+          <span className="min-w-0 text-[15px] font-bold text-foreground">
+            Warn me when it is low
+          </span>
           <Switch
             checked={warnLow}
             onCheckedChange={setWarnLow}

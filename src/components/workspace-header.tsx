@@ -179,7 +179,6 @@ export function WorkspaceUtilityActions({
  * Inline page header rendered directly inside workspace canvases (no sticky 72px header bar).
  */
 export function WorkspaceHeader({
-  subtitle,
   title,
   actions,
   bellAction,
@@ -199,9 +198,6 @@ export function WorkspaceHeader({
     <header className={cn("min-w-0 space-y-4", className)}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          {subtitle && (
-            <span className="block text-[13px] font-medium text-muted-foreground">{subtitle}</span>
-          )}
           <h1 className="truncate font-display text-[24px] font-extrabold tracking-tight sm:text-[26px]">
             {title}
           </h1>

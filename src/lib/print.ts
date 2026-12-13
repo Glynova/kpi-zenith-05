@@ -98,9 +98,10 @@ export async function printDocument({
 
   const html = `<!doctype html><html><head><meta charset="utf-8" />
   <title>${esc(documentTitle)} ${esc(doc.invoice_number ?? doc.sale_number ?? doc.po_number ?? "")}</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400..800;1,400..800&display=swap" />
   <style>
-    *{box-sizing:border-box} body{font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a;margin:40px;}
-    h1{font-size:24px;margin:0 0 4px} .muted{color:#64748b;font-size:12px}
+    *{box-sizing:border-box} body{font-family:'Montserrat',ui-sans-serif,system-ui,sans-serif;color:#0f172a;margin:40px;}
+    h1{font-size:24px;font-weight:700;margin:0 0 4px} .muted{color:#64748b;font-size:12px}
     .business-logo{display:block;max-width:180px;max-height:72px;object-fit:contain;object-position:left center;margin-bottom:10px}
     .reprint{text-align:center;color:#b91c1c;font-weight:800;letter-spacing:.2em;margin-bottom:12px}
     .head{display:flex;justify-content:space-between;gap:24px;border-bottom:2px solid #0f172a;padding-bottom:16px;margin-bottom:24px}

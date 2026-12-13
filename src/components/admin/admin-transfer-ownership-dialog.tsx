@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -94,12 +93,9 @@ export function AdminTransferOwnershipDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Transfer shop ownership</DialogTitle>
-          <DialogDescription>
-            {business
-              ? `Assign a new primary owner for ${business.name}.`
-              : "Assign a new primary owner."}
-          </DialogDescription>
+          <DialogTitle>
+            {business ? `Transfer ${business.name}` : "Transfer shop ownership"}
+          </DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -137,7 +133,7 @@ export function AdminTransferOwnershipDialog({
 
           {availableCandidates.length === 0 && (
             <span className="block text-xs text-amber-600 dark:text-amber-400">
-              No eligible users available. Deactivate the shop instead if no longer needed.
+              No eligible users available.
             </span>
           )}
 

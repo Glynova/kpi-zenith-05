@@ -71,18 +71,10 @@ function NotificationsPage() {
   if (settingsMode) {
     const prefs = state.notificationPrefs;
     const rows = [
-      {
-        key: "lowStock" as const,
-        title: "Running low alerts",
-        sub: "Tell me before an item runs out",
-      },
-      { key: "dailySummary" as const, title: "Daily summary", sub: "Evening report at 8:00 PM" },
-      { key: "billsDue" as const, title: "Bills due soon", sub: "Remind 3 days before due date" },
-      {
-        key: "customerPaid" as const,
-        title: "Customer payments",
-        sub: "When someone pays a balance",
-      },
+      { key: "lowStock" as const, title: "Running low alerts" },
+      { key: "dailySummary" as const, title: "Daily summary" },
+      { key: "billsDue" as const, title: "Bills due soon" },
+      { key: "customerPaid" as const, title: "Customer payments" },
     ];
     return (
       <PageStage size="balanced">
@@ -124,7 +116,6 @@ function NotificationsPage() {
               <ListRow
                 key={r.key}
                 title={r.title}
-                subtitle={r.sub}
                 trailing={
                   <button
                     type="button"
@@ -209,9 +200,6 @@ function NotificationsPage() {
       {filtered.length === 0 ? (
         <GroupCard className="p-8 text-center">
           <h2 className="font-display text-lg font-bold text-foreground">You are all caught up</h2>
-          <span className="mt-1 block text-sm text-muted-foreground">
-            Stock alerts, customer payments, and bill reminders appear here.
-          </span>
         </GroupCard>
       ) : (
         <GroupCard>

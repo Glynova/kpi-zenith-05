@@ -63,7 +63,6 @@ function ItemGroupsPage() {
     <PageStage size="balanced">
       <BackHeader
         title="Item groups"
-        subtitle="Organize your menu and stock into simple groups."
         backTo="/stock"
         right={<InlineAddButton label="Add group" onClick={() => setOpenAdd(true)} />}
       />
@@ -72,9 +71,6 @@ function ItemGroupsPage() {
         {state.categories.length === 0 ? (
           <div className="p-7 text-center">
             <h2 className="font-display text-base font-bold text-foreground">No item groups yet</h2>
-            <span className="mt-1 block text-sm text-muted-foreground">
-              Create groups to organize items for sale.
-            </span>
           </div>
         ) : (
           state.categories.map((cat) => {

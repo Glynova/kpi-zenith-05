@@ -151,19 +151,12 @@ function AdminCountryPacksPage() {
 
   return (
     <PageStage size="balanced">
-      <BackHeader
-        title="Country Tax Packs"
-        subtitle="Platform-locked statutory presets (versioned on change, never edited in place)."
-        backTo="/admin"
-      />
+      <BackHeader title="Country Tax Packs" backTo="/admin" />
 
       {!canManageCountryPacks && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-xs text-muted-foreground">
-          <Lock className="mt-0.5 size-4 shrink-0 text-primary" />
-          <span>
-            Publishing new statutory tax rule versions or changing RMC 110-2026 hosted EIS flags
-            requires <strong className="font-semibold text-foreground">Superadmin</strong> access.
-          </span>
+        <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-xs font-medium text-muted-foreground">
+          <Lock className="size-4 shrink-0 text-primary" />
+          Superadmin required to edit
         </div>
       )}
 
@@ -190,7 +183,7 @@ function AdminCountryPacksPage() {
       </div>
 
       {activePack && (
-        <GroupCard className="p-5 space-y-2">
+        <GroupCard className="p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <IconTile tone="blue">
@@ -202,17 +195,13 @@ function AdminCountryPacksPage() {
                   {activePack.version ?? 1})
                 </h3>
                 <span className="block text-xs text-muted-foreground">
-                  Currency {activePack.currency_code ?? activePack.currencyCode} · Timezone{" "}
-                  {activePack.timezone} · Adapter{" "}
+                  {activePack.currency_code ?? activePack.currencyCode} · {activePack.timezone} ·{" "}
                   {activePack.eis_adapter_key ?? activePack.eisAdapterKey}
                 </span>
               </div>
             </div>
             <StatusPill tone="amber">Platform Locked</StatusPill>
           </div>
-          <span className="block text-xs text-muted-foreground">
-            {activePack.verification_disclaimer ?? activePack.verificationDisclaimer}
-          </span>
         </GroupCard>
       )}
 
@@ -243,10 +232,6 @@ function AdminCountryPacksPage() {
           <h3 className="text-sm font-bold text-foreground">
             Publish new rule version ({selectedCountry})
           </h3>
-          <span className="block text-xs text-muted-foreground">
-            Increments the rule version and archives the previous active row; historical invoices
-            stay bound to their snapped rule version.
-          </span>
           <div className="grid gap-3 sm:grid-cols-3">
             <input
               value={ruleGroupKey}
@@ -307,17 +292,9 @@ function AdminCountryPacksPage() {
 
       {/* RMC 110-2026 Hosted E-Invoicing Provider Accreditation Flag */}
       <GroupCard className="space-y-3 p-5 border-amber-500/30">
-        <div className="flex items-start gap-2.5">
-          <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-600" />
-          <div>
-            <h3 className="text-sm font-bold text-foreground">
-              BIR RMC 110-2026 — Hosted E-Invoicing Provider Accreditation Flag
-            </h3>
-            <span className="block text-xs text-muted-foreground">
-              BIR provider accreditation rules under RMC 110-2026 apply to hosted relay. Do not
-              enable live hosted relay without completed BIR accreditation.
-            </span>
-          </div>
+        <div className="flex items-center gap-2.5">
+          <AlertTriangle className="size-5 shrink-0 text-amber-600" />
+          <h3 className="text-sm font-bold text-foreground">BIR RMC 110-2026 — Hosted EIS Flag</h3>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="flex items-center gap-2 text-xs font-semibold">

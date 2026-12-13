@@ -64,11 +64,6 @@ function TimeAndPayPage() {
     <PageStage size="balanced">
       <BackHeader
         title="Time and pay"
-        subtitle={
-          tab === "pay"
-            ? "Check hours and days worked before paying your team."
-            : "Clock staff in or out and review period pay."
-        }
         backTo="/more"
         right={<StatusPill tone="blue">Current period</StatusPill>}
       />
@@ -88,9 +83,6 @@ function TimeAndPayPage() {
           <h3 className="font-display text-lg font-bold text-foreground">
             No staff on your roster
           </h3>
-          <span className="mt-1 block text-sm text-muted-foreground">
-            Add staff members to track shifts and payroll.
-          </span>
           <div className="mt-5 flex justify-center">
             <PrimaryButton inline onClick={() => navigate({ to: "/employees" })}>
               Go to Staff

@@ -256,7 +256,6 @@ function PromosPage() {
     <PageStage size="balanced">
       <BackHeader
         title="Promos"
-        subtitle="Discounts that apply automatically in Sell."
         backTo="/more"
         right={<InlineAddButton label="New promo" onClick={() => setView("new")} />}
       />
@@ -276,9 +275,6 @@ function PromosPage() {
         {promos.length === 0 ? (
           <div className="p-7 text-center">
             <h3 className="font-display text-base font-extrabold text-foreground">No promos yet</h3>
-            <span className="mt-1 block text-sm text-muted-foreground">
-              Create happy hours, percentage deals, or buy-2-get-1 offers.
-            </span>
           </div>
         ) : (
           promos.map((p) => (

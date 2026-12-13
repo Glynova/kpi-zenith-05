@@ -86,11 +86,7 @@ function SupplierReturnsPage() {
 
   return (
     <PageStage size="balanced">
-      <BackHeader
-        title="Supplier returns"
-        subtitle="Send damaged or extra goods back to suppliers and raise supplier credits."
-        backTo="/suppliers"
-      />
+      <BackHeader title="Supplier returns" backTo="/suppliers" />
 
       <FilterPills
         value={tab}
@@ -110,9 +106,6 @@ function SupplierReturnsPage() {
             <h2 className="font-display text-lg font-extrabold text-foreground">
               No received deliveries yet
             </h2>
-            <span className="mx-auto block max-w-sm text-sm text-muted-foreground">
-              Mark a supplier delivery Received under Orders to suppliers to start a return.
-            </span>
             <div>
               <PrimaryButton inline onClick={() => navigate({ to: "/purchase-orders" })}>
                 Go to Orders to suppliers
@@ -147,9 +140,6 @@ function SupplierReturnsPage() {
           <h2 className="font-display text-base font-extrabold text-foreground">
             No supplier returns posted yet
           </h2>
-          <span className="mt-1 block text-sm text-muted-foreground">
-            Completed supplier returns and credits appear here.
-          </span>
         </GroupCard>
       ) : (
         <GroupCard>

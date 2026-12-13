@@ -97,11 +97,6 @@ export function StatCard({
               {Math.abs(delta as number).toFixed(1)}%
             </span>
           )}
-          {!error && (sub || deltaLabel) && (
-            <span className="mt-1.5 block truncate text-[13px] font-medium text-muted-foreground sm:text-sm">
-              {sub ?? deltaLabel}
-            </span>
-          )}
         </div>
         {!error && series && series.length > 1 && (
           <Sparkline

@@ -229,7 +229,7 @@ function SuppliersPage() {
               className="flex h-12 items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-card px-4 text-sm font-bold text-foreground shadow-xs ring-1 ring-border transition hover:bg-muted/60"
             >
               <Phone className="size-4 shrink-0 text-primary dark:text-blue-400" />
-              <span>Call supplier</span>
+              Call supplier
             </a>
           ) : (
             <button
@@ -239,7 +239,7 @@ function SuppliersPage() {
               className="flex h-12 cursor-not-allowed items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-card px-4 text-sm font-bold text-muted-foreground opacity-55 ring-1 ring-border"
             >
               <Phone className="size-4 shrink-0" />
-              <span>No phone saved</span>
+              No phone saved
             </button>
           )}
           <button
@@ -248,14 +248,13 @@ function SuppliersPage() {
             className="flex h-12 items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-primary px-4 text-sm font-bold text-primary-foreground shadow-sm transition hover:bg-primary/90"
           >
             <Truck className="size-4 shrink-0" />
-            <span>New order</span>
+            New order
           </button>
         </div>
 
         <GroupCard>
           <ListRow
             title="Contact person"
-            subtitle="Primary representative"
             trailing={
               <span
                 className={cn(
@@ -269,7 +268,6 @@ function SuppliersPage() {
           />
           <ListRow
             title="Phone number"
-            subtitle="Mobile or landline"
             trailing={
               <span
                 className={cn(
@@ -283,7 +281,6 @@ function SuppliersPage() {
           />
           <ListRow
             title="Last order"
-            subtitle="Most recent purchase order"
             trailing={
               <span className="text-sm font-bold text-foreground">
                 {live.lastOrder.trim() || "No orders yet"}
@@ -292,7 +289,6 @@ function SuppliersPage() {
           />
           <ListRow
             title="Balance you owe"
-            subtitle="Open supplier bills"
             trailing={
               <span
                 className={cn(
@@ -313,14 +309,7 @@ function SuppliersPage() {
             <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
               <div className="flex items-center gap-2">
                 <Scale className="size-4 text-primary" />
-                <div>
-                  <h2 className="text-sm font-bold text-foreground">
-                    BIR Tax Profile (EWT / 2307)
-                  </h2>
-                  <span className="block text-xs text-muted-foreground">
-                    Auto-fills VAT-Ex base &amp; ATC on Supplier Bills &amp; Expenses
-                  </span>
-                </div>
+                <h2 className="text-sm font-bold text-foreground">BIR Tax Profile (EWT / 2307)</h2>
               </div>
               <button
                 type="button"
@@ -470,7 +459,6 @@ function SuppliersPage() {
     <PageStage size="balanced">
       <BackHeader
         title="Suppliers"
-        subtitle="Manage your vendors, contact info, and open balances."
         backTo="/more"
         right={<InlineAddButton label="Add supplier" onClick={() => setOpenAdd(true)} />}
       />
@@ -480,7 +468,7 @@ function SuppliersPage() {
           <dl>
             <dt className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
               <Users className="size-4 shrink-0 text-primary dark:text-blue-400" />
-              <span>Total suppliers</span>
+              Total suppliers
             </dt>
             <dd className="mt-2 font-display text-xl font-extrabold tabular-nums text-foreground sm:text-2xl">
               {state.suppliers.length}
@@ -504,7 +492,7 @@ function SuppliersPage() {
                     : "text-emerald-600 dark:text-emerald-400",
                 )}
               />
-              <span>Total you owe</span>
+              Total you owe
             </dt>
             <dd
               className={cn(
@@ -538,7 +526,7 @@ function SuppliersPage() {
           className="inline-flex h-13 shrink-0 items-center gap-2 whitespace-nowrap rounded-[20px] bg-card px-4 text-sm font-bold text-foreground shadow-[var(--shadow-card)] ring-1 ring-border transition hover:bg-muted/60"
         >
           <RotateCcw className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-          <span>Returns</span>
+          Returns
         </button>
       </div>
 
@@ -557,9 +545,6 @@ function SuppliersPage() {
         {state.suppliers.length === 0 ? (
           <div className="flex flex-col items-center p-8 text-center">
             <h2 className="font-display text-lg font-bold text-foreground">No suppliers yet</h2>
-            <span className="mt-1 text-sm text-muted-foreground">
-              Add vendors to track orders and open balances.
-            </span>
             <div className="mt-5 flex justify-center">
               <PrimaryButton inline onClick={() => setOpenAdd(true)}>
                 Add supplier
@@ -571,9 +556,6 @@ function SuppliersPage() {
             <h2 className="font-display text-lg font-bold text-foreground">
               No matching suppliers
             </h2>
-            <span className="mt-1 text-sm text-muted-foreground">
-              Try another search or clear your filter.
-            </span>
             <div className="mt-5 flex justify-center">
               <PrimaryButton
                 inline

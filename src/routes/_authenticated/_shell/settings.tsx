@@ -264,11 +264,7 @@ function SettingsPage() {
 
     return (
       <PageStage size="wide">
-        <BackHeader
-          title="Shop and receipt"
-          subtitle="Logo, display name, store address choice & live receipt preview."
-          onBack={() => setSub("menu")}
-        />
+        <BackHeader title="Shop and receipt" onBack={() => setSub("menu")} />
 
         {savedBanner && <ShopBannerToast text="Saved!" />}
 
@@ -320,11 +316,11 @@ function SettingsPage() {
                     />
                     <div className="min-w-0">
                       <h2 className="text-sm font-bold text-foreground">Shop logo</h2>
-                      <span className="block text-xs text-muted-foreground">
-                        {canManageBrand
-                          ? "Shown on sidebar, receipts, invoices & store"
-                          : "Only owners or admins can update the logo"}
-                      </span>
+                      {!canManageBrand && (
+                        <span className="block text-xs text-muted-foreground">
+                          Only owners or admins can update the logo
+                        </span>
+                      )}
                     </div>
                   </div>
                   <button
@@ -377,23 +373,13 @@ function SettingsPage() {
                   onChange={(e) => setShopNameDraft(e.target.value)}
                   className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground"
                 />
-                <span className="mt-1 block text-xs text-muted-foreground">
-                  Customer display name · Legal name is set in Tax settings
-                </span>
               </div>
 
               <div className="space-y-3 rounded-2xl border border-border/80 bg-muted/25 p-4">
                 <label className="flex cursor-pointer items-center justify-between gap-3">
-                  <div>
-                    <span className="block text-sm font-bold text-foreground">
-                      Use registered business address from Tax settings
-                    </span>
-                    <span className="block text-xs text-muted-foreground">
-                      {legalSummary?.requiresRegisteredAddress
-                        ? "When off, store address prints first with registered address below."
-                        : "Turn off to print a branch or store address instead."}
-                    </span>
-                  </div>
+                  <span className="text-sm font-bold text-foreground">
+                    Use registered business address from Tax settings
+                  </span>
                   <input
                     type="checkbox"
                     checked={effectiveUseRegAddr}
@@ -448,11 +434,8 @@ function SettingsPage() {
                   placeholder={DEFAULT_RECEIPT_FOOTER_SUGGESTION}
                   className="mt-1 w-full rounded-2xl border border-border bg-input-bg p-3.5 text-sm text-foreground"
                 />
-                <div className="mt-1.5 flex items-center justify-between">
-                  <span className="text-xs text-muted-foreground">
-                    Max {RECEIPT_FOOTER_MAX_LENGTH} characters
-                  </span>
-                  {effectiveFooter !== DEFAULT_RECEIPT_FOOTER_SUGGESTION && (
+                {effectiveFooter !== DEFAULT_RECEIPT_FOOTER_SUGGESTION && (
+                  <div className="mt-1.5 flex justify-end">
                     <button
                       type="button"
                       onClick={() => setFooterDraft(DEFAULT_RECEIPT_FOOTER_SUGGESTION)}
@@ -460,20 +443,15 @@ function SettingsPage() {
                     >
                       Use default suggestion
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
 
               <div className="rounded-2xl border border-border/80 bg-muted/25 p-4">
                 <label className="flex cursor-pointer items-center justify-between gap-3">
-                  <div>
-                    <span className="block text-sm font-bold text-foreground">
-                      Show tax breakdown lines on receipt
-                    </span>
-                    <span className="block text-xs text-muted-foreground">
-                      Hides VAT breakdown lines while keeping totals and legal tax headers intact.
-                    </span>
-                  </div>
+                  <span className="text-sm font-bold text-foreground">
+                    Show tax breakdown lines on receipt
+                  </span>
                   <input
                     type="checkbox"
                     checked={effectiveShowTaxBreakdown}
@@ -486,15 +464,7 @@ function SettingsPage() {
 
             <GroupCard className="space-y-3 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-bold text-foreground">
-                    Legal details on your receipt
-                  </h2>
-                  <span className="block text-xs text-muted-foreground">
-                    {legalSummary ? `${legalSummary.countryName} · ` : ""}Managed in Tax &amp;
-                    compliance settings
-                  </span>
-                </div>
+                <h2 className="text-sm font-bold text-foreground">Legal details on your receipt</h2>
                 <button
                   type="button"
                   onClick={() => setSub("tax")}
@@ -609,14 +579,9 @@ function SettingsPage() {
           <div className="lg:sticky lg:top-24">
             <div className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xs">
               <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h2 className="font-display text-sm font-bold text-foreground">
-                    Receipt preview
-                  </h2>
-                  <span className="block text-xs text-muted-foreground">
-                    Live sample sale ({pack.countryName})
-                  </span>
-                </div>
+                <h2 className="font-display text-sm font-bold text-foreground">
+                  Receipt preview · {pack.countryName}
+                </h2>
                 {profile && (
                   <span className="text-xs font-medium text-muted-foreground">
                     {profile.priceIncludesTax ? "Tax-inclusive" : "Tax-exclusive"}
@@ -644,7 +609,6 @@ function SettingsPage() {
       <PageStage size="wide">
         <BackHeader
           title="Tax & compliance settings"
-          subtitle="Country tax rules, business profile, overrides, sample preview & audit trail."
           onBack={() => {
             setSub("menu");
             if (tab === "tax") {
@@ -663,7 +627,6 @@ function SettingsPage() {
       <PageStage size="wide">
         <BackHeader
           title="Team & access"
-          subtitle="Invite staff by email, assign workspace roles, and manage pending join links."
           onBack={() => {
             setSub("menu");
             if (tab === "team") {
@@ -719,7 +682,6 @@ function SettingsPage() {
       <PageStage size="balanced">
         <BackHeader
           title="Connect a printer"
-          subtitle="Pair a Bluetooth or USB receipt printer, or use your device's print dialog."
           onBack={() => setSub("menu")}
           right={
             <button
@@ -741,7 +703,6 @@ function SettingsPage() {
                 </IconTile>
               }
               title={state.printerName}
-              subtitle="Saved receipt printer"
               trailing={
                 <button
                   type="button"
@@ -757,18 +718,13 @@ function SettingsPage() {
               }
             />
           ) : (
-            <div className="space-y-3 p-6 text-center">
+            <div className="space-y-2 p-6 text-center">
               <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-secondary text-primary">
                 <Printer className="size-6" />
               </div>
-              <div className="space-y-1">
-                <h2 className="font-display text-base font-bold text-foreground">
-                  No thermal printer paired yet
-                </h2>
-                <span className="block text-xs text-muted-foreground">
-                  Pair Bluetooth or USB below, or use browser system print.
-                </span>
-              </div>
+              <h2 className="font-display text-base font-bold text-foreground">
+                No thermal printer paired yet
+              </h2>
             </div>
           )}
 
@@ -780,11 +736,7 @@ function SettingsPage() {
               </IconTile>
             }
             title="Pair via Bluetooth"
-            subtitle={
-              hasBluetooth
-                ? "Open browser Bluetooth device chooser"
-                : "Not supported in this browser — use system print"
-            }
+            subtitle={hasBluetooth ? undefined : "Not supported in this browser"}
             trailing={
               <StatusPill tone={hasBluetooth ? "blue" : "slate"}>
                 {hasBluetooth ? "Scan" : "Unavailable"}
@@ -799,11 +751,7 @@ function SettingsPage() {
               </IconTile>
             }
             title="Pair via USB"
-            subtitle={
-              hasUsb
-                ? "Connect a USB thermal receipt printer"
-                : "Not supported in this browser — use system print"
-            }
+            subtitle={hasUsb ? undefined : "Not supported in this browser"}
             trailing={
               <StatusPill tone={hasUsb ? "blue" : "slate"}>
                 {hasUsb ? "Connect" : "Unavailable"}
@@ -1032,11 +980,7 @@ function SettingsPage() {
     ];
     return (
       <PageStage size="balanced">
-        <BackHeader
-          title="Language"
-          subtitle="Changes tab names and main headings across the app."
-          onBack={() => setSub("menu")}
-        />
+        <BackHeader title="Language" onBack={() => setSub("menu")} />
         <GroupCard>
           {langs.map((l) => {
             const active = state.language === l.id;
@@ -1052,7 +996,6 @@ function SettingsPage() {
                   }
                 }}
                 title={l.label}
-                subtitle={l.sub}
                 trailing={
                   active ? (
                     <span className="grid size-7 place-items-center rounded-full bg-primary text-primary-foreground">
@@ -1072,12 +1015,7 @@ function SettingsPage() {
   if (sub === "backup") {
     return (
       <PageStage size="balanced">
-        <BackHeader
-          title="Back up and export"
-          subtitle="Download your items, sales, and cash records for Excel."
-          backTo="/more"
-          onBack={() => setSub("menu")}
-        />
+        <BackHeader title="Back up and export" backTo="/more" onBack={() => setSub("menu")} />
         <GroupCard>
           <ListRow
             onClick={() => downloadCsvBackup("all")}
@@ -1087,7 +1025,6 @@ function SettingsPage() {
               </IconTile>
             }
             title="Full shop backup (.csv)"
-            subtitle="All items, prices, stock & sales"
             trailing={<StatusPill tone="blue">Download</StatusPill>}
           />
           <ListRow
@@ -1098,7 +1035,6 @@ function SettingsPage() {
               </IconTile>
             }
             title="Items & stock list (.csv)"
-            subtitle="Open in Excel or Google Sheets"
             trailing={<StatusPill tone="slate">Download</StatusPill>}
           />
           <ListRow
@@ -1109,7 +1045,6 @@ function SettingsPage() {
               </IconTile>
             }
             title="Sales & receipts (.csv)"
-            subtitle="All completed orders"
             trailing={<StatusPill tone="slate">Download</StatusPill>}
           />
         </GroupCard>
@@ -1163,7 +1098,6 @@ function SettingsPage() {
                 </IconTile>
               }
               title="Tax & compliance settings"
-              subtitle="Country pack, tax codes, overrides & audit trail"
               trailing={(() => {
                 const profile = taxWorkspace?.profile;
                 if (profile) {
@@ -1224,7 +1158,6 @@ function SettingsPage() {
                 </IconTile>
               }
               title="Text size & simple mode"
-              subtitle="Make text bigger or hide extra buttons"
               showChevron
             />
             <ListRow
@@ -1260,7 +1193,6 @@ function SettingsPage() {
                 </IconTile>
               }
               title="Team & access"
-              subtitle="Invite staff, assign roles & manage join links"
               trailing={
                 activeRole ? (
                   <StatusPill tone={canManageBrand ? "blue" : "slate"}>
@@ -1289,7 +1221,6 @@ function SettingsPage() {
                 </IconTile>
               }
               title="Change password"
-              subtitle="Keep your login safe"
               showChevron
             />
             <ListRow
@@ -1300,7 +1231,6 @@ function SettingsPage() {
                 </IconTile>
               }
               title="Back up and export"
-              subtitle="Download JSON & Excel / CSV copy"
               showChevron
             />
             <ListRow
@@ -1311,7 +1241,6 @@ function SettingsPage() {
                 </IconTile>
               }
               title="Help and support"
-              subtitle="Guides for selling, stock & tax"
               showChevron
             />
             <ListRow
@@ -1322,7 +1251,6 @@ function SettingsPage() {
                 </IconTile>
               }
               title="Terms and privacy"
-              subtitle="Plain-language summary & full policy"
               showChevron
             />
           </GroupCard>

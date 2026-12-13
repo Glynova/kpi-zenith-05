@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Daraven — Supply chain ecosystem and dropshipping network</title>
+<meta name="claude:search" content="Landing page for Daraven, a supply chain ecosystem and dropshipping network with an ERP core. Light ghost white and alice blue design with an animated network background, a live order feed, tabs for suppliers, dropshipping, logistics, POS, inventory and accounting, a mini point-of-sale demo, a product costing calculator, a single all-access pricing card with term discounts, FAQ and a demo form. Similar to a dropshipping platform or supply chain marketplace homepage.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#030a2a;--bg2:#071240;--line:#14307a;--blue:#0a6cff;--sky:#12a8ff;--text:#fff;--mute:#9db0d8;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*,*::before,*::after{box-sizing:inherit}
+html{scroll-behavior:smooth;scroll-padding-top:90px}
+body{margin:0;background:var(--bg);color:var(--text);font-family:'Montserrat',system-ui,-apple-system,'Segoe UI',sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--sky);outline-offset:3px;border-radius:4px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 28px}
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:rgba(3,10,42,.72);backdrop-filter:blur(14px);border-bottom:1px solid transparent;transition:border-color .3s}
+.top.s{border-color:#0f2566}
+.top .wrap{display:flex;align-items:center;justify-content:space-between;height:74px}
+.top img{height:50px;width:auto;mix-blend-mode:lighten;display:block}
+nav{display:flex;gap:30px;font-size:14px;font-weight:500;color:var(--mute)}
+nav a:hover{color:#fff}
+.btn{display:inline-block;font:600 15px 'Montserrat',sans-serif;padding:14px 26px;border-radius:8px;border:1px solid var(--line);background:none;color:#fff;cursor:pointer;transition:transform .15s,border-color .15s}
+.btn:hover{border-color:var(--sky)}
+.btn.pri{background:linear-gradient(135deg,var(--sky),var(--blue));border-color:transparent;box-shadow:0 10px 30px -10px rgba(10,108,255,.8)}
+.btn.pri:hover{transform:translateY(-2px)}
+.hero{position:relative;overflow:hidden}
+#net{position:absolute;inset:0;width:100%;height:100%}
+.hg{position:relative;display:grid;grid-template-columns:1.05fr 1fr;gap:56px;align-items:center;padding:80px 0 100px}
+h1{font-size:clamp(38px,5.2vw,64px);line-height:1.08;font-weight:600;letter-spacing:-.02em;margin:0 0 22px}
+h1 span{background:linear-gradient(90deg,var(--sky),var(--blue));-webkit-background-clip:text;background-clip:text;color:transparent}
+h2{font-size:clamp(28px,3.6vw,42px);line-height:1.15;font-weight:600;letter-spacing:-.015em;margin:0 0 14px}
+.lead{font-size:18px;color:var(--mute);max-width:30em;margin:0 0 34px}
+.cta{display:flex;gap:14px;flex-wrap:wrap}
+.in{animation:in .9s cubic-bezier(.2,.7,.2,1) both}.in:nth-child(2){animation-delay:.12s}.in:nth-child(3){animation-delay:.24s}
+@keyframes in{from{opacity:0;transform:translateY(22px)}}
+.panel{background:linear-gradient(160deg,rgba(7,18,64,.92),rgba(5,14,51,.92));border:1px solid var(--line);border-radius:16px;padding:22px;box-shadow:0 40px 80px -30px rgba(0,0,0,.8)}
+.live{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mute);margin-bottom:16px}
+.live i{width:8px;height:8px;border-radius:50%;background:#2ee6a0;animation:p 1.6s infinite}
+@keyframes p{50%{box-shadow:0 0 0 7px rgba(46,230,160,0);opacity:.6}0%{box-shadow:0 0 0 0 rgba(46,230,160,.6)}}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px}
+.kpi,.chart{background:rgba(255,255,255,.04);border:1px solid #102566;border-radius:10px;padding:12px 14px}
+.kpi small,.chart small{display:block;color:var(--mute);font-size:12px}
+.kpi b{font-size:21px;font-weight:600;font-variant-numeric:tabular-nums}
+.chart svg{width:100%;height:auto;display:block;margin-top:6px}
+.feed{margin-top:14px;display:grid;gap:8px;font-size:13px;height:132px;overflow:hidden;align-content:start}
+.feed div{display:flex;justify-content:space-between;padding:9px 12px;border-radius:8px;background:rgba(255,255,255,.05);animation:fi .5s ease both}
+.feed span:last-child{color:var(--sky);font-weight:600}
+@keyframes fi{from{opacity:0;transform:translateY(-10px)}}
+section{padding:96px 0}
+.sub{color:var(--mute);max-width:36em;margin:0 0 44px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;border-block:1px solid #0f2566;padding:36px 0}
+.stats b{display:block;font-size:38px;font-weight:600;color:var(--sky);font-variant-numeric:tabular-nums}
+.stats span{color:var(--mute);font-size:14px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:24px}
+.tab{font:500 15px 'Montserrat',sans-serif;color:var(--mute);background:none;border:1px solid #0f2566;border-radius:999px;padding:10px 22px;cursor:pointer;transition:all .2s}
+.tab:hover{color:#fff;border-color:var(--sky)}
+.tab[aria-selected=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+.tp{display:grid;grid-template-columns:1.2fr 1fr;gap:40px;align-items:center;border:1px solid var(--line);border-radius:16px;padding:40px;background:linear-gradient(160deg,var(--bg2),#050e33);min-height:290px}
+.tp h3{font-size:26px;margin:0 0 12px;font-weight:600}
+.tp p{color:var(--mute);margin:0 0 16px}
+.tp ul{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+.tp li{padding-left:26px;position:relative}
+.tp li::before{content:"";position:absolute;left:0;top:.5em;width:12px;height:2px;background:var(--sky)}
+.big{text-align:center}
+.big b{display:block;font-size:64px;font-weight:600;line-height:1;color:var(--sky)}
+.big span{color:var(--mute);font-size:14px}
+.calc{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center}
+.fld{margin-bottom:26px}
+.fld label{display:flex;justify-content:space-between;font-weight:500;margin-bottom:10px}
+.fld output{color:var(--sky);font-weight:600}
+input[type=range]{width:100%;accent-color:var(--blue);height:6px}
+.res{border:1px solid var(--line);border-radius:16px;padding:36px;text-align:center;background:radial-gradient(circle at 50% 0,rgba(10,108,255,.28),transparent 70%),var(--bg2)}
+.res b{display:block;font-size:clamp(36px,5vw,56px);font-weight:600;font-variant-numeric:tabular-nums}
+.res span{color:var(--mute);font-size:14px}
+.tg{display:inline-flex;align-items:center;gap:14px;margin-bottom:36px;color:var(--mute);font-size:14px}
+.sw{width:50px;height:28px;border-radius:99px;background:#102566;border:0;position:relative;cursor:pointer}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .25s}
+.sw[aria-pressed=true]{background:var(--blue)}.sw[aria-pressed=true]::after{transform:translateX(22px)}
+.plans{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.plan{border:1px solid #0f2566;border-radius:16px;padding:32px;background:var(--bg2);transition:transform .25s,border-color .25s}
+.plan:hover{transform:translateY(-6px);border-color:var(--sky)}
+.plan.f{border-color:var(--blue);box-shadow:0 0 50px -15px rgba(10,108,255,.7)}
+.plan h3{margin:0 0 6px;font-size:20px}
+.plan .pr{font-size:38px;font-weight:600;margin:14px 0 4px;font-variant-numeric:tabular-nums}
+.plan small{color:var(--mute)}
+.plan ul{list-style:none;padding:0;margin:22px 0 28px;display:grid;gap:10px;font-size:14px;color:var(--mute)}
+.plan .btn{width:100%;text-align:center}
+details{border-bottom:1px solid #0f2566;padding:20px 0}
+summary{cursor:pointer;font-weight:600;font-size:17px;list-style:none;display:flex;justify-content:space-between;gap:20px}
+summary::after{content:"+";color:var(--sky);font-size:24px;line-height:1;transition:transform .25s}
+details[open] summary::after{transform:rotate(45deg)}
+details p{color:var(--mute);margin:12px 0 0;max-width:46em}
+.end{text-align:center;border:1px solid var(--line);border-radius:20px;padding:72px 28px;background:radial-gradient(circle at 50% 0,rgba(10,108,255,.3),transparent 65%),var(--bg2)}
+.end .row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:28px}
+.end input{font:500 15px 'Montserrat',sans-serif;padding:14px 18px;border-radius:8px;border:1px solid var(--line);background:#030a2a;color:#fff;min-width:min(320px,100%)}
+#msg{margin-top:16px;min-height:1.5em;color:var(--sky);font-weight:500}
+footer{border-top:1px solid #0c1d55;padding:26px 0;color:var(--mute);font-size:13px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.plans.one{grid-template-columns:minmax(0,640px);justify-content:center}
+.plans.one .plan{padding:44px 40px;text-align:center}
+.plans.one .plan small{display:block}
+.plans.one .pr{font-size:60px;line-height:1.1;margin:18px 0 6px}
+.plans.one #pn{min-height:1.6em}
+.plans.one .terms{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin:26px 0 8px}
+.plans.one .tm{padding:10px 4px;font-size:12.5px;white-space:nowrap}
+.plans.one ul{grid-template-columns:1fr 1fr;gap:12px 24px;text-align:left;margin:28px 0 30px;padding-top:26px;border-top:1px solid #0f2566}
+.plans.one li::before{content:"✓";color:var(--sky);font-weight:700;margin-right:10px}
+@media(max-width:600px){.plans.one .plan{padding:32px 20px}.plans.one .terms{grid-template-columns:repeat(4,1fr)}.plans.one ul{grid-template-columns:1fr}}
+.terms{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 6px}
+.tm{font:500 13px 'Montserrat',sans-serif;color:var(--mute);background:none;border:1px solid #0f2566;border-radius:10px;padding:8px 14px;cursor:pointer;display:grid;text-align:center;transition:all .2s}
+.tm small{color:var(--sky);font-size:11px;font-weight:600}
+.tm:hover{color:#fff;border-color:var(--sky)}
+.tm[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+.tm[aria-pressed=true] small{color:#fff}
+.bk{display:flex;height:12px;border-radius:99px;overflow:hidden;margin:22px 0 12px;background:#0f2566}
+.bk i{display:block;height:100%;transition:width .3s}
+.lgd{display:flex;justify-content:center;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--mute)}
+.lgd span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--c)}
+.cg{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:22px}
+.cg div{background:rgba(255,255,255,.05);border-radius:10px;padding:12px 6px}
+.cg span{display:block;font-size:12px}
+.cg b{font-size:17px}
+.pos{display:grid;grid-template-columns:1.3fr 1fr;gap:24px}
+.pg{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;align-content:start}
+.pt{font:inherit;color:#fff;text-align:left;background:var(--bg2);border:1px solid #0f2566;border-radius:12px;padding:18px;cursor:pointer;display:grid;gap:4px;transition:transform .15s,border-color .15s}
+.pt:hover:not(:disabled){transform:translateY(-3px);border-color:var(--sky)}
+.pt:disabled{opacity:.4;cursor:not-allowed}
+.pt b{font-weight:600}.pt span{color:var(--sky);font-weight:600}.pt small{color:var(--mute)}
+.till{border:1px solid var(--line);border-radius:16px;padding:24px;background:linear-gradient(160deg,var(--bg2),#050e33)}
+.till h3{margin:0 0 10px;font-size:18px}
+.ci{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #0f2566;font-size:14px;cursor:pointer}
+.tot{display:flex;justify-content:space-between;font-size:22px;font-weight:600;margin:14px 0}
+.lg{margin-top:16px;display:grid;gap:8px;font-size:12.5px;color:var(--mute);min-height:130px;align-content:start}
+.lg div{background:rgba(255,255,255,.05);border-radius:8px;padding:9px 12px;animation:fi .5s ease both}
+@media(max-width:900px){.hg,.tp,.calc,.pos{grid-template-columns:1fr}.pg{grid-template-columns:1fr 1fr}.hg{padding-top:40px}nav{display:none}.stats{grid-template-columns:1fr 1fr}.plans{grid-template-columns:1fr}.tp{padding:28px}section{padding:68px 0}}
+@media(max-width:480px){.kpi b{font-size:17px}.wrap{padding:0 20px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+:root{--bg:#f8f8ff;--bg2:#fff;--line:#c4d6f2;--text:#0a1640;--mute:#52638c;--sky:#0a78e0;color-scheme:light}
+body{background:var(--bg);color:var(--text)}
+section{padding:80px 0!important}
+#modules,#roi,#faq{background:#f0f8ff}
+.hero{background:linear-gradient(180deg,#f0f8ff,#f8f8ff)}
+.top{background:rgba(248,248,255,.84)}
+.top.s{border-color:#d6e4fa}
+.top .logo{height:50px;width:auto;display:block}
+nav a:hover{color:var(--text)}
+.btn{color:var(--text)}.btn.pri{color:#fff}
+.panel,.tp,.till,.plan,.pt{background:#fff}
+.panel{border-color:#d6e4fa;box-shadow:0 30px 60px -30px rgba(10,60,160,.3)}
+.kpi,.chart,.feed div,.cg div,.lg div{background:#f0f8ff;border-color:#d6e4fa}
+.stats,.ci,details,footer,.plans.one ul{border-color:#d6e4fa}
+.tab,.tm,.pt,.plan{border-color:#d6e4fa}
+.tab:hover,.tm:hover{color:var(--text)}
+.tab[aria-selected=true],.tm[aria-pressed=true]{color:#fff}
+.pt{color:var(--text)}
+.bk{background:#dbe7f9}
+.res{background:radial-gradient(circle at 50% 0,rgba(10,108,255,.12),transparent 70%),#fff}
+.end{background:radial-gradient(circle at 50% 0,rgba(10,108,255,.14),transparent 65%),#fff}
+.end input{background:#f8f8ff;color:var(--text)}
+@media(max-width:900px){section{padding:56px 0!important}}
+.fl .logo{height:40px;width:auto;display:block}
+.el .logo{height:64px;width:auto;display:block;margin:0 auto 24px}
+</style>
+</head>
+<body>
+<header class="top" id="tb"><div class="wrap">
+<a href="#top" aria-label="Daraven ERP home"><svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1572 374" role="img" aria-label="Daraven ERP"><path d="M35,107c.5,.4,1.1,.7,1.6,1.1c29.7,19.5,61.8,29.5,95.9,38.2c12.9,3.4,25.8,7.1,38.6,10.9c2.6,.7,5.2,1.5,7.8,2.2c2.8,.8,5.6,1.7,8.4,2.5c2.2,.7,4.5,1.3,6.8,1.9c24.6,7,52.9,18.4,66.9,41.2c3.1,6.1,5.6,12.1,6,19c.1,.8,.3,1.6,.4,2.4c1.2,10.3-4.5,17.8-9.8,26.1c-1.6,2.4-3.1,4.9-4.6,7.4c-11.9,19.2-24.9,37.5-39.7,54.6c-1.2,1.4-2.4,2.8-3.6,4.2c-20.3,23.4-48.6,36.6-77.7,45.3c-1.2,.4-2.4,.7-3.6,1.1c-9.7,2.6-19.5,3.2-29.4,2.9c1.3-2.6,2.6-5,4.4-7.3c.4-.7,.9-1.3,1.4-1.9c.5-.7,1-1.4,1.5-2c.5-.8,1.1-1.5,1.6-2.2c4.3-5.6,8.7-11.1,13.2-16.6c4.3-5.2,8.4-10.6,12.4-16.1c4-5.2,8-10.4,12.1-15.5c4.9-6,9.7-12.2,14.4-18.4c5.5-7.2,11-14.3,16.6-21.4c3.3-4.1,6.5-8.3,9.7-12.4c5.1-6.6,10.2-13.1,15.4-19.4c8.3-10.1,16.5-20.3,24.3-30.8c-.7-.1-1.3-.2-2-.2c-22.8-2.9-22.8-2.9-32.4-4.3c-2.9-.4-5.9-.8-8.8-1.2c-1-.1-1.9-.3-2.9-.4c-1.8-.3-3.6-.5-5.4-.8c-4.6-.6-9.1-1.4-13.6-2.6c-3.3-.8-6.7-1.3-10.1-1.7C122,188.4,90.7,183,67,165c-.7-.5-1.3-1-2-1.5C49.8,151.2,38.8,130,35,111c0-1.3,0-2.6,0-4Z" fill="#04132B"/><path d="M337,55c10.2-.1,20.3-.1,30.5-.2c4.7,0,9.4,0,14.2,0c75-.6,75-.6,100.2,22.8c2.6,3,4.8,6.3,7.1,9.7c3.3,4.9,6,8,11.8,9.9c4.2,1.5,7.6,4.2,11.2,6.8c.5,.4,.5,.4,3.1,2.1c6.4,5.6,10.7,14.6,11.9,22.9c.1,3.7,.1,7.3,0,11c-.9-.5-1.7-1.1-2.6-1.6c-16.4-9.8-34.7-14.6-53.9-10.9c-16.8,4.2-30.3,13.6-43.5,24.5c-1.3,1.1-2.6,2.1-3.9,3.2c-2.1,1.7-4.1,3.3-6.1,5c-4.9,3.9-9.8,7.8-14.7,11.6c-4.5,3.5-8.9,7.1-13.3,10.7c-5.5,4.5-11.1,8.9-16.7,13.3c-4.5,3.5-8.9,7.1-13.3,10.7c-11.5,9.4-23.2,18.5-35,27.5c-.8,.6-1.6,1.2-2.4,1.8c-10.5,8-21,16-31.7,23.8c-2.1,1.6-4.3,3.2-6.5,4.8c-1.6,1.1-3.2,2.3-4.8,3.4c-.3,.3-.3,.3-2.2,1.6c-5,3.7-10.2,7.2-15.4,10.6c1.6-6.2,4.9-11.2,8.2-16.6c36.3-61.4,36.3-61.4,38.5-81.6c1.1-6.7,6.4-11.4,10.9-16.2c2-2.3,4-4.7,5.9-7.2c18.7-22.9,40.6-41.5,66.7-55.5c.7-.4,1.4-.8,2.2-1.2c5.2-2.7,5.2-2.7,8.6-2.7c-15-21-40.4-35.9-65-43c0-.3,0-.7,0-1Z" fill="#04142B"/><path d="M429,170c3,1,3,1,4.9,4.1c7.5,16.4,10.8,34.5,4.4,52c-.3,.5-.3,.5-1.3,2.9c-.2,.5-.2,.5-1.3,3.1c-9,19.7-26,32.7-45.8,40.3c-1.9,.6-1.9,.6-3.9,.6c5.1,6.1,10.6,11.7,16.3,17.4c.8,.8,1.7,1.7,2.6,2.6c2.7,2.7,5.5,5.5,8.2,8.2c1.9,1.8,3.7,3.7,5.6,5.5c3.4,3.4,6.8,6.8,10.2,10.2c.7,.7,1.4,1.4,2.2,2.2c1.5,1.5,3.1,3.1,4.6,4.6c2.2,2.2,4.2,4.4,6.3,6.6c4.9,5.5,10,10.8,15.3,16c.6,.6,1.2,1.2,1.8,1.9c2.6,2.4,5.1,4.9,7.6,7.4c1.9,1.8,3.7,3.7,5.6,5.5c.6,.6,1.1,1.2,1.7,1.7c1.4,1.4,2.7,2.8,4,4.2c0,.7,0,1.3,0,2c-7.6,0-15.2,.1-22.7,.1c-3.6,0-7.1,0-10.6,.1c-4.1,0-8.1,0-12.2,0c-1.2,0-2.5,0-3.8,0c-24,0-45.8-7.1-63.3-23.9c-2-1.9-4.1-3.7-6.2-5.6c-4.3-3.7-8.3-7.6-12.3-11.6c-.6-.7-1.3-1.4-2-2.1c-3.9-3.9-7.6-7.9-11.2-12.1c-2.8-3.1-5.8-6.1-8.8-9c-4.2-4.1-8.2-8.3-11.9-12.9c-5.6,1.6-10.4,4.3-15.5,7.1c-8.5,4.7-17,9.3-25.5,13.8c-10.8,5.7-21.5,11.6-32.1,17.6c-6.3,3.6-12.6,7-18.9,10.3c-5.6,2.9-11,6.2-16.4,9.5c-1.5,1-3,1.9-4.6,2.7c-.7-.3-1.3-.7-2-1c.8-.7,1.6-1.3,2.4-2c.2-.2,.2-.2,1.6-1.4c1.1-.9,2.3-1.9,3.5-2.9c2.9-2.5,5.8-5,8.8-7.5c6.1-5.2,12.4-10.3,18.8-15.3c3.2-2.5,6.3-5.1,9.4-7.9c5.3-4.8,11-9.2,16.7-13.6c2.3-1.8,4.6-3.6,6.9-5.4c2.9-2.3,5.9-4.7,8.9-7c.7-.5,1.4-1.1,2-1.6c9.6-7.5,19.2-14.8,28.9-22.1c5.7-4.2,11.3-8.5,16.9-12.9c3.6-2.7,7.3-5.5,11-8.2c11.3-8.5,22.6-17.2,33.8-26c4.9-3.8,9.8-7.6,14.7-11.4c5.3-4.2,10.7-8.3,16-12.6c4.6-3.7,9.3-7.4,14.1-11c3.3-2.6,6.6-5.2,9.9-7.9c.9-.7,1.7-1.5,2.6-2.2c.4-.4,.4-.4,2.3-1.9c.6-.4,1.2-.8,1.8-1.2Z" fill="#04142B"/><path d="M7,7c5.1,3.6,9.6,7.4,14.1,11.7C27.9,25.1,35.3,30.7,43,36c.3,.2,.3,.2,1.8,1.2c8,5.5,16.2,9.9,25.1,13.8c2.3,1.1,4.5,2.2,6.7,3.3c12.5,6.1,25.2,11.3,38.1,16.3c4.6,1.7,9,3.6,13.5,5.6c2.2,1,4.4,1.6,6.7,2.2c3.6,1.1,7,2.4,10.4,4c5.1,2.4,10.3,4.1,15.7,5.6c3.3,1.1,6.3,2.4,9.4,3.9c4.2,1.8,8.5,3.2,12.9,4.6c5.6,1.9,10.9,4.4,16.2,6.9c3.5,1.6,7,3.1,10.4,4.6c30.7,13.4,61.4,28.4,75.1,61c5.4,15.9,2.7,30-4,45c-2-3-2.9-5.5-4.1-8.9c-8.7-23-28.4-35.8-50-45.6c-11-4.8-22.5-8.6-33.9-12.5c-1.9-.6-3.7-1.3-5.6-1.9c-9.8-3.4-19.7-6.4-29.7-9.1c-9.6-2.7-19.1-5.4-28.6-8.3c-1.8-.5-3.5-1-5.2-1.5C92.6,116.9,62.6,105.3,39,82c-.4-.4-.4-.4-2.2-2.2C20.8,63,7.4,32.7,6.9,9.6C7,8.7,7,7.9,7,7Z" fill="#0480FA"/><path d="M149,64c17.3,0,34.6-.1,51.9-.1c8.1,0,16.1,0,24.1-.1c7.1,0,14.1,0,21.1,0c3.7,0,7.4,0,11.1,0C298,63.6,332.7,70.2,366,95c-1.2,3.7-2.2,4-5.6,5.9c-13.1,8-24.6,18.8-35.8,29.3c-.6,.5-1.2,1.1-1.8,1.6c-1.1,1.1-2.3,2.2-3.4,3.3c-2.5,2.3-4.2,3.8-7.4,4.9c-2.4-1.2-2.4-1.2-5.3-3.2c-42.6-27.2-91.8-45.3-138.5-63.9c-3.9-1.6-7.6-3.2-11.4-4.8c-2.6-1-5.1-1.6-7.8-2.1c0-.7,0-1.3,0-2Z" fill="#06162D"/><path d="M1543,120c8,0,16,0,24,0c0,36.7,0,73.3,0,110c-24,0-24,0-33-7.6c-3.6-4.2-3.6-4.2-5-6.1c-1.7-2-3.5-3.6-5.4-5.3c-6-5.1-11.4-10.7-17-16.3c-1-1-2.1-2.1-3.1-3.1c-3.8-3.9-7.7-7.7-11.5-11.5c-8.7-8.7-17.3-17.4-26-26.1c-.3,25.3-.7,50.7-1,76c-8,0-16,0-24,0c0-36.3,0-72.7,0-109c8,0,16,0,24,0c2.3,2.7,4.7,5.3,7,8c1.5,1.4,3,2.8,4.6,4.1c6.8,6,13.1,12.5,19.5,18.9c1.3,1.3,2.7,2.7,4,4c3.5,3.5,6.9,7,10.4,10.4c4.2,4.2,8.4,8.4,12.5,12.6c6.4,6.3,12.7,12.7,19,19c.3-26,.7-52,1-78Z" fill="#08172D"/><path d="M35,107c.5,.4,1.1,.7,1.6,1.1c29.7,19.5,61.8,29.5,95.9,38.2c12.9,3.4,25.8,7.1,38.6,10.9c2.6,.7,5.2,1.5,7.8,2.2c2.8,.8,5.6,1.7,8.4,2.5c2.2,.7,4.5,1.3,6.8,1.9c16.7,4.8,33.2,11.9,47.9,21.2c-.4,.5-.4,.5-2.4,2.8c-2,2.3-4,4.7-5.9,7.1c-.4,.5-.4,.5-2.3,3c-.8,.9-1.5,1.9-2.3,2.8c-2.3,2.5-2.9,2.8-6.1,3.3c-2.2-.1-4.4-.4-6.6-.7c-1.3-.1-2.6-.3-4-.5c-1.4-.2-2.8-.4-4.1-.5c-1.5-.2-2.9-.4-4.3-.6c-8.4-1.1-16.7-2.4-25-4.1c-3.3-.7-6.6-1-9.9-1.3c-2.7-.4-5.3-1.1-8-1.8c-3.4-.8-6.9-1.3-10.3-1.7C122,188.4,90.7,183,67,165c-.7-.5-1.3-1-2-1.5C49.8,151.2,38.8,130,35,111c0-1.3,0-2.6,0-4Z" fill="#0374F4"/><path d="M557,123c11.5-.1,23-.2,34.5-.3c5.4,0,10.7,0,16.1-.1c5.1,0,10.3-.1,15.5-.1c1.9,0,3.9,0,5.9,0c15.6-.2,28.9,1.5,41,12.5c12.6,14.2,16.1,29.9,15.2,48.4c-1.2,14.2-8.4,27.4-19.2,36.6c-8.5,6.6-18,9.2-28.6,9.1c-.9,0-1.8,0-2.7,0c-2.8,0-5.7,0-8.6,0c-1.9,0-3.9,0-5.9,0c-5.3,0-10.5,0-15.7,0c-6.3,0-12.6,0-18.9-.1c-9.5,0-19.1,0-28.6,0c0-21.7,0-43.3,0-65c15.9,0,15.9,0,20,4c3,3.1,3.3,5.5,3.3,9.8c0,.7,0,1.5,0,2.2c0,.8,0,1.6,0,2.4c0,2.4-.1,4.9-.1,7.4c0,1.6,0,3.3-.1,5c0,4,0,8.1-.1,12.2c7.5-.1,15.1-.1,22.6-.2c3.5-.1,7-.1,10.5-.1c4-.1,8.1-.1,12.1-.2c1.3,0,2.5,0,3.8,0c11.1-.2,19.3-2.2,27.6-9.9c5.2-6.6,7.3-16.4,6.4-24.6c-1.3-7.6-3.2-13-8-19c0-.7,0-1.3,0-2c-.6-.3-1.2-.6-1.8-.9c-1.3-.7-2.7-1.4-4-2.2c-7-3.8-14.3-3.4-22-3.4c-2.5,0-5,0-7.5,0c-5.3,0-10.6,0-15.9,0c-6.1,0-12.3,0-18.4,0c-2.5,0-4.9,0-7.4,0c-1.5,0-3,0-4.5,0c-.6,0-.6,0-4,0c-5.1-.7-8.1-2.8-11.4-6.9c-1.3-3.1-1.4-5.5-1.3-8.9c0-1.1,.1-2.1,.1-3.3c0-.8,.1-1.6,.1-2.4Z" fill="#07162C"/><path d="M854,122c10.2-.1,20.4-.1,30.7-.2c4.7,0,9.5,0,14.2,0c4.6-.1,9.2-.1,13.8-.1c1.7,0,3.5,0,5.2,0c14.8-.2,27.7,.6,39.1,11.1c4.6,4.8,6.9,9.9,9,16.2c.2,.5,.2,.5,1,3c.5,8.4,.9,16.3-3,24c-.3,.7-.7,1.5-1,2.2c-4.6,9.3-12,14.3-21,18.8c.3,.3,.3,.3,1.9,2c5.1,5.7,10.1,11.4,14.9,17.3c2.8,3.5,5.8,6.7,8.8,10C969,228,969,228,969,229c-4.1,.2-8.2,.4-12.3,.5c-1.4,.1-2.8,.2-4.2,.3c-11.5,.7-11.5,.7-16.3-2.9c-2.3-2.5-4.3-5.1-6.2-7.9c-.8-1-1.7-2-2.6-3.1c-.6-.8-1.3-1.6-2-2.5c-1.4-1.8-2.9-3.6-4.4-5.4c-.5-.8-.9-1.5-1.4-2.3c-2.3-3.3-4.4-6.1-8.5-7.2c-5.5-.8-11-.7-16.6-.6c-1.7,0-3.4,0-5.1,0c-4.1,0-8.3,0-12.4,.1c0,10.3,0,20.7,0,31c-7.7,0-15.3,0-23,0c0-18,0-36,0-54c5.7,0,11.4-.1,17.1-.1c3.5,0,7.1-.1,10.7-.1c5.7-.1,11.3-.1,17-.1c4.6-.1,9.1-.1,13.7-.2c1.8,0,3.5,0,5.2,0c2.5,0,4.9,0,7.4-.1c.7,0,1.4,0,2.1,0c4.7,0,7.9-1,11.8-3.4c4.2-4.6,5.2-7,4.9-13.2c-.4-5.6-1.4-8.7-5.3-12.6c-3.5-2.6-7.1-2.3-11.3-2.3c-.3,0-.3,0-2-.1c-1.5,0-2.9,0-4.4,0c-2.3,0-4.6,0-6.9,0c-6.6-.1-13.2-.1-19.8-.1c-4,0-8.1-.1-12.1-.1c-1.5,0-3.1,0-4.6,0c-2.1,0-4.3,0-6.4-.1c-1.3,0-2.5,0-3.7,0c-5-.7-9.3-3.5-12.4-7.5c-.9-3-1.1-5.6-1.1-8.7c0-.8,.1-1.6,.1-2.5c0-.6,0-1.2,0-1.8Z" fill="#07162D"/><path d="M1055.1,121.5c.4,.1,.4,.1,2.3,.1c.9,0,1.7,0,2.6,0c.9,.1,1.8,.1,2.7,.2c.4,0,.4,0,2.7,0c2.2,.1,4.4,.1,6.6,.2c.4,.8,.9,1.6,1.4,2.4c4,7.1,8,14.1,12.1,21.2c.2,.4,.2,.4,1.4,2.4c3.4,5.9,7,11.6,10.6,17.3c1.5,2.7,2.1,4.8,2.5,7.7c.7,0,1.3,0,2,0c.5,.9,1,1.8,1.5,2.7c4.7,8.5,9.6,17,14.6,25.4c1.2,2.1,2.4,4.1,3.6,6.2c3.2,5.5,3.2,5.5,4.7,8.1c1.2,2,2.3,4,3.5,6c.6,1,1.2,2.1,1.8,3.2c1.3,2.4,1.3,2.4,1.3,4.4c-23.9,2.1-23.9,2.1-30.1-2.1c-1.7-2.8-2.9-5.6-4-8.6c-1.9-4.7-4.6-9-7.1-13.3c-1.2-2-2.3-4-3.4-6c-3.2-5.6-6.4-11.2-9.6-16.8c-3.9-6.8-7.7-13.6-11.5-20.4c-.5-.7-.9-1.5-1.4-2.3c-2.9-5.3-2.9-5.3-2.9-7.5c-.7,0-1.3,0-2,0c-.2,.8-.5,1.6-.7,2.5c-1.5,4.1-3.5,7.8-5.7,11.6c-.4,.7-.9,1.5-1.3,2.3c-1.4,2.6-2.9,5.1-4.3,7.6c-.5,.8-1,1.7-1.4,2.5c-3.6,6.2-7.1,12.4-10.6,18.5c-2.1,3.7-4.3,7.4-6.4,11.1c-.5,.9-.9,1.7-1.4,2.5c-3.5,6.1-6.8,12.3-10.2,18.4c-9.3,0-18.7,0-28,0c1.5-3.6,2.8-6.6,4.8-9.9c.5-.9,1.1-1.9,1.6-2.9c.6-1,1.2-2,1.9-3c1.2-2.2,2.5-4.4,3.8-6.5c.6-1.1,1.3-2.3,2-3.4c2.9-5.1,5.9-10.1,8.8-15.2c.6-1,1.2-1.9,1.8-3c4.3-7.3,8.5-14.7,12.8-22.1c5.1-8.8,10.1-17.6,15.3-26.4c.5-1,1.1-2,1.7-3c.6-1,1.1-1.9,1.7-2.9c.2-.4,.2-.4,1.4-2.5c.5-.7,.9-1.4,1.4-2.2c.2-.4,.2-.4,1.4-2.3c1.6-1.7,1.6-1.7,3.7-2.2Z" fill="#0675F7"/><path d="M1132,122c20.9-2.4,20.9-2.4,27.1,2.4c1.9,3.3,3.3,6.5,4.8,10c2.3,5.3,5.4,10.1,8.4,15.1c1.3,2.3,2.5,4.5,3.8,6.8c.7,1.1,1.3,2.2,2,3.4c3.5,6.1,7,12.3,10.5,18.5c3.8,6.7,7.5,13.3,11.4,19.8c2.9-2.6,4.5-5.4,6.3-8.8c.4-.6,.7-1.2,1-1.8c.7-1.2,1.3-2.5,2-3.7c1.4-2.6,2.9-5.3,4.3-7.9c.8-1.3,1.5-2.7,2.2-4c24.9-45.5,24.9-45.5,29.2-49.8c1.9-.1,3.7-.1,5.6-.1c1.1,0,2.2,0,3.4,0c1.2,0,2.3,0,3.6,0c1.2,0,2.3,0,3.6,.1c2.9,0,5.9,0,8.8,0c-10.8,22.1-22.8,43.6-35,65c-.7,1.2-1.3,2.3-2,3.5c-4,7-8,14.1-12,21.1c-3.4,5.8-6.7,11.6-10,17.4c-7,0-14,0-21,0c-5.9-10.7-11.9-21.3-17.7-32c-.4-.6-.7-1.2-1.1-1.9c-4.8-8.8-9.6-17.6-14.4-26.5c-5.5-10.3-11.2-20.5-17-30.6c-.4-.8-.9-1.7-1.4-2.5c-1-1.7-1.9-3.4-2.9-5.1c-.4-.8-.9-1.6-1.4-2.4c-.2-.4-.2-.4-1.2-2.2c-.9-1.8-.9-1.8-.9-3.8Z" fill="#06152C"/><path d="M756,122c6.1-1.5,12.1-2.6,18,0c5.7,5.6,8.8,13.5,12.3,20.5c2.8,5.6,6,11,9.1,16.4c1.3,2.2,2.6,4.3,3.8,6.5c3.2,5.5,6.3,10.9,9.4,16.4c1.3,2.1,2.5,4.3,3.7,6.4c3,5.1,5.9,10.2,8.8,15.2c1.4,2.4,2.8,4.8,4.2,7.2c1,1.7,2,3.4,3,5c.5,1.1,1.1,2.1,1.8,3.1c.5,.9,1,1.8,1.5,2.8c1.4,2.4,2.4,4.9,3.4,7.5c-8.3,1.5-16.9,2.7-25,0c-6.2-5.1-9.1-13.2-12.3-20.4c-2.6-5.5-5.6-10.6-8.6-15.8c-1-1.7-2-3.5-3-5.2c-6.8-12-14-23.8-21.1-35.6c-.3,.6-.6,1.1-1,1.7c-8.2,14.7-16.6,29.3-25,43.9c-3.1,5.4-6.3,10.8-9.4,16.2c-1,1.7-1.9,3.4-2.9,5.1c-.6,1-1.2,2.1-1.8,3.1c-.6,.9-1.1,1.9-1.6,2.8c-.8,1.4-1.6,2.8-2.3,4.2c-8.3,0-16.7,0-25,0c1.4-4.1,2.3-6.9,4.4-10.4c.2-.5,.2-.5,1.4-2.5c.5-.9,1.1-1.8,1.6-2.7c1.1-1.9,2.2-3.7,3.3-5.6c.2-.5,.2-.5,1.7-3c2.5-4.3,4.9-8.6,7.4-13c6.4-11.1,12.8-22.3,19.2-33.4c2.8-4.7,5.5-9.4,8.2-14.1c1.3-2.3,2.6-4.5,3.9-6.8c3-5.1,5.9-10.3,8.9-15.5Z" fill="#07162D"/><path d="M1009,264c6.3-.1,12.6-.2,18.9-.2c.9-.1,.9-.1,5.9-.2c18.7-.2,18.7-.2,26.7,6.5c.5,.6,1,1.3,1.6,2c.2,.4,.2,.4,1.6,2.1c3.8,5.4,2.9,12.5,2.3,18.8c-1.7,4.6-4.6,8.6-9,11c-1,0-2,0-3,0c3.1,6,7.1,11.1,11.2,16.4c1.8,2.6,1.8,2.6,1.8,4.6c-12.3,1.9-12.3,1.9-18,0c-3.2-2.9-5-6.5-7.1-10.2c-3.2-5.5-3.2-5.5-7.5-7.1c-3.6-.2-3.6-.2-9.4,.3c0,5.7,0,11.3,0,17c-5.3,0-10.7,0-16,0c0-20.3,0-40.7,0-61Z" fill="#0884FB"/><path d="M85,195c5.9,1,11.6,2.5,17.3,4.3c14.1,4.5,28.2,7.7,42.9,9.5c10.1,1.2,20.2,2.8,30.2,4.4c.9,.1,1.8,.3,2.7,.4c4.9,.8,9.9,1.6,14.9,2.4c-1.6,3.4-3.5,6-5.9,8.9c-.8,1-1.6,2-2.4,2.9c-3.4,4-6.7,7.9-10.1,11.9c-2,2.4-3.9,4.7-5.6,7.3c-1.9,.4-1.9,.4-4.1,.4c-.5,0-.5,0-2.6,0c-.9,0-1.8,0-2.7,0c-.4,0-.4,0-2.7-.1c-23.4-.5-42.2-13.7-58-30.1c-3.8-4.1-7-8.4-9.9-13.2c-.4-.7-.9-1.4-1.3-2.1C85,197.4,85,197.4,85,195Z" fill="#0570F7"/><path d="M1114,264c3.2,0,3.2,0,19.1-.2c.9,0,.9,0,5.9-.1c1.6,0,3.2,0,4.8,0c.8,0,1.6,0,2.4,0c8.2,0,14.7,2.8,20.8,8.3c4.6,5.5,4.4,10.5,4.4,17.6c-.8,6.3-3.5,10.2-8.4,14c-10.2,7-21.1,5.8-33,5.4c0,5.3,0,10.7,0,16c-5.3,0-10.7,0-16,0c0-20.3,0-40.7,0-61Z" fill="#0884FB"/><path d="M909,264c17,0,34,0,51,0c0,4,0,8,0,12c-11.7,0-23.3,0-35,0c0,4,0,8,0,12c10.3,0,20.7,0,31,0c0,4,0,8,0,12c-10.3,0-20.7,0-31,0c0,4.3,0,8.7,0,13c12,0,24,0,36,0c0,4,0,8,0,12c-17.3,0-34.7,0-52,0c0-20.3,0-40.7,0-61Z" fill="#0887FC"/><path d="M1296,209c36.3,0,72.7,0,109,0c0,6.7,0,13.3,0,20c-36.3,0-72.7,0-109,0c0-6.7,0-13.3,0-20Z" fill="#07162D"/><path d="M1296,165c36,0,72,0,108,0c0,6.7,0,13.3,0,20c-36,0-72,0-108,0c0-6.7,0-13.3,0-20Z" fill="#04132A"/><path d="M1296,122c36,0,72,0,108,0c0,6.7,0,13.3,0,20c-12.8,.1-25.6,.2-38.4,.2c-6,0-11.9,.1-17.8,.1c-5.8,0-11.5,.1-17.3,.1c-2.2,0-4.3,0-6.5,0c-3.1,.1-6.2,.1-9.2,.1c-.9,0-1.8,0-2.8,0c-5.5,0-8.7-.8-13-4.5c-4-5.6-3-8.3-3-16Z" fill="#08162D"/><path d="M1212,290c22.3,0,44.6,0,66.9,.2c2.5,0,5,0,7.5,0c7.9,.1,15.8,.1,23.7,.2c8.1,0,16.1,.1,24.2,.1c69.5,.4,69.5,.4,101.3,1.1c13.7,.4,27.3,.6,41,.7c1,0,2,0,3.1,0c9.1,.1,18.3,.2,27.4,.3c5.1,0,10.2,0,15.4,.1c2.8,0,5.6,0,8.4,.1c11,.1,22.1,.5,33.1,1.2c0,.3,0,.7,0,1c-49.3,.7-98.7,1.4-148,2c-.3,0-.3,0-2.1,0c-67.3,.9-134.6,1.1-201.9,1c0-2.6,0-5.3,0-8Z" fill="#1180FA"/><path d="M867,290c0,2.6,0,5.3,0,8c-17.9,.1-35.9,.2-53.8,.2c-.4,0-.4,0-2.1,0c-57.3,.1-114.5-.7-171.7-1.7c-1,0-2.1,0-3.1-.1c-26.1-.4-52.2-.9-78.3-1.4c0-.3,0-.7,0-1c5.1-1,9.9-1.2,15-1.2c.9,0,1.8,0,2.7,0c2,0,3.9,0,5.8-.1c3.1,0,6.3,0,9.4,0c5.5-.1,11.1-.1,16.7-.2c9.8,0,19.6-.1,29.4-.2c.5,0,.5,0,3.3,0c15.1-.2,30.3-.4,45.5-.8c27.1-.6,54.3-.8,81.4-1c4.9-.1,9.7-.1,14.6-.1c.6,0,1.3,0,2,0c.7,0,1.4-.1,2.1-.1c54.6-.4,54.6-.4,81.1-.3Z" fill="#1784FA"/><path d="M1025,276c2.8-.1,5.7-.2,8.6-.2c.9-.1,1.8-.1,2.7-.2c5.4,0,8.5,.7,12.7,4.4c1.2,3.6,1.4,6.2,1,10c-2.2,2.6-3.9,4.5-7,6c-1.4,.1-2.8,.1-4.1,.1c-.8,0-1.5,0-2.2,0c-1,0-1.9,0-2.8,0c-3-.1-5.9-.1-8.9-.1c0-6.7,0-13.3,0-20Z" fill="#EFF7FD"/><path d="M1130,276c18.3-.8,18.3-.8,22.6,2.5c2.1,2.4,2.9,4.4,3.2,7.6c-.3,3.4-.9,4-3.2,6.8c-.9,.7-1.7,1.4-2.6,2.1c-.3,.3-.7,.7-1,1c-1.4,.1-2.8,.1-4.3,.1c-.7,0-1.5,0-2.3,0c-1,0-1.9,0-3,0c-1.5,0-1.5,0-9.4-.1c0-6.7,0-13.3,0-20Z" fill="#F2F8FD"/><path d="M434,77c12.2-.9,23.5,2.1,33,10c4,4.3,4,4.3,4,7c-20,2.5-20,2.5-26.4-1.6c-4.4-4.1-7.9-9.1-10.6-14.4c0-.3,0-.7,0-1Z" fill="#EDEEF0"/><path d="M224,330c.7,.3,1.3,.7,2,1c-5.1,6.6-5.1,6.6-9,8c1.3,0,2.6,0,4,0c0,.7,0,1.3,0,2c-2.9,1.6-5.8,3.3-8.7,4.9c-.8,.4-1.6,.9-2.5,1.4c-3.8,2.1-7.6,4.2-11.8,5.7c4-4.1,8.1-7.8,12.4-11.5c.4-.3,.4-.3,2-1.7c3.8-3.3,7.7-6.6,11.6-9.8Z" fill="#192034"/><path d="M347,134c1,.3,2,.7,3,1c-2.2,2.3-4.5,4.6-6.7,6.9c-.4,.4-.4,.4-2,2c-.3,.3-.3,.3-1.8,1.9c-.3,.3-.3,.3-1.8,1.8c-1.9,1.5-3.3,2-5.7,2.4c4.7-5.7,9.7-10.9,15-16Z" fill="#1E2639"/><path d="M210,342c1.3,1,2.6,2,4,3c-2.3,1.4-4.6,2.7-6.9,4.1c-.3,.2-.3,.2-1.9,1.1c-1.7,1-3.5,1.9-5.2,2.8c-.7-.3-1.3-.7-2-1c2-1.7,2-1.7,12-10Z" fill="#30374E"/></svg></a>
+<nav><a href="#modules">Modules</a><a href="#roi">Costing</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></nav>
+<a class="btn pri" href="#demo">Book a demo</a>
+</div></header>
+<main id="top">
+<div class="hero"><canvas id="net" aria-hidden="true"></canvas>
+<div class="wrap hg">
+<div>
+<h1 class="in">Source, sell and ship through <span>one connected network.</span></h1>
+<p class="lead in">Daraven connects verified suppliers, dropshipping sellers and logistics partners in one ecosystem, with built-in POS, inventory management and accounting that keep stock, orders and money in sync.</p>
+<div class="cta in"><a class="btn pri" href="#demo">Book a demo</a><a class="btn" href="#roi">Price a product</a></div>
+</div>
+<div class="panel in" aria-label="Live preview of the Daraven ERP dashboard">
+<div class="live"><i></i>Live network feed</div>
+<div class="kpis">
+<div class="kpi"><small>Sales today</small><b id="k1">$0</b></div>
+<div class="kpi"><small>Parcels in transit</small><b id="k2">0</b></div>
+<div class="kpi"><small>On-time delivery</small><b id="k3">0%</b></div>
+</div>
+<div class="chart"><small>Orders routed, last 24 hours</small>
+<svg viewBox="0 0 400 130" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#12a8ff" stop-opacity=".45"/><stop offset="1" stop-color="#12a8ff" stop-opacity="0"/></linearGradient></defs><path id="ca" fill="url(#g)"/><path id="cl" fill="none" stroke="#0a6cff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg></div>
+<div class="feed" id="feed"></div>
+</div>
+</div></div>
+
+<div class="wrap"><div class="stats">
+<div><b data-n="850" data-s="+">0</b><span>Verified suppliers</span></div>
+<div><b data-n="12000" data-s="+">0</b><span>Sellers and merchants</span></div>
+<div><b data-n="98.6" data-s="%" data-d="1">0</b><span>Orders delivered on time</span></div>
+<div><b data-n="35" data-s="">0</b><span>Countries reached</span></div>
+</div></div>
+
+<section id="modules"><div class="wrap">
+<h2>Everything between supplier and doorstep</h2>
+<p class="sub">Pick a part of the network to see how it works. It all runs on one ERP core, so nothing is typed twice.</p>
+<div class="tabs" role="tablist" id="tabs"></div>
+<div class="tp" id="tp" role="tabpanel" aria-live="polite"></div>
+</div></section>
+
+<section id="suite" style="padding-top:0"><div class="wrap">
+<h2>POS, inventory and accounting, built in</h2>
+<p class="sub">Every sale updates your stock and your books at the same moment. Try the till: tap products, then charge.</p>
+<div class="pos">
+<div class="pg" id="pg"></div>
+<div class="till"><h3>Current sale</h3><div id="ci"></div><div class="tot"><span>Total</span><span id="tt"></span></div><button class="btn pri" id="chg" style="width:100%">Charge</button><div id="pm" role="status" style="color:#d93025;font-size:13px;min-height:1.3em;margin-top:8px"></div><div class="tot" style="font-size:15px;color:var(--mute);margin:10px 0 0"><span>Sales today</span><span id="dy"></span></div><div class="lg" id="lg" aria-live="polite"></div></div>
+</div>
+</div></section>
+
+<section id="roi" style="padding-top:0"><div class="wrap">
+<h2>Work out your product costing</h2>
+<p class="sub">Set the supplier cost, shipping, fees and your target margin. Daraven works out the selling price and your profit.</p>
+<div class="calc">
+<div>
+<div class="fld"><label for="r1">Supplier cost per unit <output id="o1"></output></label><input id="r1" type="range" min="1" max="200" step="1" value="18"></div>
+<div class="fld"><label for="r2">Shipping per order <output id="o2"></output></label><input id="r2" type="range" min="0" max="30" step="0.5" value="4"></div>
+<div class="fld"><label for="r3">Payment and platform fees <output id="o3"></output></label><input id="r3" type="range" min="0" max="10" step="0.5" value="3"></div>
+<div class="fld"><label for="r4">Target profit margin <output id="o4"></output></label><input id="r4" type="range" min="5" max="70" step="1" value="35"></div>
+<div class="fld"><label for="r5">Orders per month <output id="o5"></output></label><input id="r5" type="range" min="50" max="10000" step="50" value="500"></div>
+</div>
+<div class="res"><span>Recommended selling price</span><b id="sv">$0</b><span id="hr"></span><div class="bk" id="bk" aria-hidden="true"></div><div class="lgd"><span style="--c:#2a4fb8">Supplier</span><span style="--c:#3d73e6">Shipping</span><span style="--c:#7aa5ff">Fees</span><span style="--c:#12a8ff">Profit</span></div><div class="cg" id="cg"></div></div>
+</div>
+</div></section>
+
+<section id="pricing" style="padding-top:0"><div class="wrap">
+<h2>One price. Everything included.</h2>
+<p class="sub">$20 a month for all access. Commit for longer and pay less.</p>
+
+<div class="plans one">
+<div class="plan f"><h3>Daraven All Access</h3><small>POS, inventory, accounting, supplier network and dropshipping</small><div class="pr" id="pp"></div><small id="pn" aria-live="polite"></small><div class="terms" id="terms" role="group" aria-label="Billing term"></div><ul><li>Full POS, inventory management and accounting</li><li>Supplier network and automatic order routing</li><li>Logistics, tracking and returns</li><li>Unlimited users and stores</li></ul><a class="btn pri" href="#demo">Get all access</a></div>
+
+
+</div>
+</div></section>
+
+<section id="faq" style="padding-top:0"><div class="wrap" style="max-width:820px">
+<h2>Questions, answered</h2>
+<details><summary>Which stores and marketplaces can I connect?</summary><p>Daraven connects to the major store builders and marketplaces, and orders sync both ways. Most sellers are connected and selling within a day.</p></details>
+<details><summary>Who handles returns and customer support?</summary><p>Returns flow back through the network to the right supplier, and your customers see branded tracking and updates under your name.</p></details>
+<details><summary>How do suppliers join the network?</summary><p>Suppliers apply, pass a verification check, then upload their catalogue and connect stock and shipping. Verified suppliers are rated by sellers over time.</p></details>
+<details><summary>Do I need separate POS or accounting software?</summary><p>No. The POS, inventory management and accounting are part of Daraven and share one database, so a sale in store or online updates stock and your books together.</p></details>
+<details><summary>Is our data secure?</summary><p>Data is encrypted in transit and at rest, access is role-based, and every change is recorded in an audit trail.</p></details>
+</div></section>
+
+<section id="demo" style="padding-top:0"><div class="wrap"><div class="end">
+<div class="el"></div><h2>Ready to plug into the network?</h2>
+<p class="sub" style="margin:0 auto">Leave your work email and we will set up a 30-minute walkthrough built around your business.</p>
+<div class="row"><input id="em" type="email" placeholder="you@company.com" aria-label="Work email"><button class="btn pri" id="go">Book my demo</button></div>
+<div id="msg" role="status"></div>
+</div></div></section>
+</main>
+<div class="wrap"><footer><span class="fl"></span><span>© 2026 Daraven ERP. From supplier to doorstep, in one system.</span></footer></div>
+
+<script>
+const $=s=>document.querySelector(s),RM=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const fmt=n=>'$'+Math.round(n).toLocaleString('en-US');
+addEventListener('scroll',()=>$('#tb').classList.toggle('s',scrollY>10),{passive:true});
+
+/* network background */
+(()=>{const c=$('#net'),x=c.getContext('2d');let W,H,P=[],m={x:-999,y:-999};
+function sz(){const d=devicePixelRatio||1;W=c.clientWidth;H=c.clientHeight;c.width=W*d;c.height=H*d;x.setTransform(d,0,0,d,0,0);
+P=Array.from({length:Math.min(70,W/16|0)},()=>({x:Math.random()*W,y:Math.random()*H,vx:(Math.random()-.5)*.35,vy:(Math.random()-.5)*.35}))}
+function draw(){x.clearRect(0,0,W,H);
+for(const p of P){p.x+=p.vx;p.y+=p.vy;if(p.x<0||p.x>W)p.vx*=-1;if(p.y<0||p.y>H)p.vy*=-1;
+const dx=m.x-p.x,dy=m.y-p.y,d=Math.hypot(dx,dy);if(d<140){p.x+=dx*.012;p.y+=dy*.012}
+x.fillStyle='rgba(18,168,255,.7)';x.beginPath();x.arc(p.x,p.y,1.8,0,7);x.fill()}
+for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){const d=Math.hypot(P[i].x-P[j].x,P[i].y-P[j].y);
+if(d<120){x.strokeStyle='rgba(10,108,255,'+(.35*(1-d/120))+')';x.beginPath();x.moveTo(P[i].x,P[i].y);x.lineTo(P[j].x,P[j].y);x.stroke()}}
+if(!RM)requestAnimationFrame(draw)}
+addEventListener('resize',sz);c.parentNode.addEventListener('mousemove',e=>{const r=c.getBoundingClientRect();m.x=e.clientX-r.left;m.y=e.clientY-r.top});
+sz();draw()})();
+
+/* live dashboard */
+(()=>{let v=Array.from({length:24},(_,i)=>40+i*1.6+Math.random()*14),rev=48200,ord=4820,st=96;
+const ev=[['Order #8841 routed to Shenzhen supplier','Dropship'],['1,240 SKUs synced with supplier','Supplier'],['Parcel delivered in Cebu','Logistics'],['New seller connected a store','Network'],['Supplier payout of $2,400 settled','Finance'],['Carrier switched to avoid a delay','Logistics'],['Order #8842 routed to Manila warehouse','Dropship'],['Low stock: reorder sent','Supplier']];
+let ei=0;const feed=$('#feed');
+function path(){const p=v.map((y,i)=>(i*400/23).toFixed(1)+' '+(125-y*1.2).toFixed(1));$('#cl').setAttribute('d','M'+p.join(' L'));$('#ca').setAttribute('d','M'+p.join(' L')+' L400 130 L0 130Z')}
+function kp(){$('#k1').textContent=fmt(rev);$('#k2').textContent=ord.toLocaleString('en-US');$('#k3').textContent=st+'%'}
+function add(){const [a,b]=ev[ei++%ev.length],d=document.createElement('div');d.innerHTML='<span>'+a+'</span><span>'+b+'</span>';feed.prepend(d);while(feed.children.length>3)feed.lastChild.remove()}
+function tick(){v.shift();v.push(Math.max(30,Math.min(95,v[v.length-1]+(Math.random()-.4)*14)));rev+=Math.round(Math.random()*900);ord+=Math.random()<.6?1:-1;st=Math.max(92,Math.min(99,st+(Math.random()<.5?1:-1)));path();kp();add()}
+path();kp();add();add();add();if(!RM)setInterval(tick,2200)})();
+
+/* count up */
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting)return;io.unobserve(e.target);const el=e.target,n=+el.dataset.n,d=+el.dataset.d||0,t0=performance.now();
+(function f(t){const k=RM?1:Math.min(1,(t-t0)/1400),q=1-Math.pow(1-k,3);el.textContent=(n*q).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d})+el.dataset.s;if(k<1)requestAnimationFrame(f)})(t0)}),{threshold:.6});
+document.querySelectorAll('[data-n]').forEach(e=>io.observe(e));
+
+/* module tabs */
+const M={Suppliers:['A verified supplier network, ready to sell','Tap into vetted suppliers with live stock, clear lead times and agreed pricing.',['Verified supplier profiles and ratings','Live stock and price sync','Bulk catalogue import in minutes'],'850+','verified suppliers'],
+Dropshipping:['Orders that route themselves','Each sale goes to the best supplier automatically, and tracking flows back to your customer.',['Routing by stock, cost and speed','Branded tracking and returns','One-click store connections'],'5 min','from checkout to supplier'],
+Logistics:['Track every parcel, end to end','Compare carriers, watch shipments in real time and catch delays before customers do.',['Multi-carrier rates and labels','Live shipment tracking','Delay alerts and rerouting'],'98.6%','delivered on time'],
+POS:['A point of sale that never goes out of sync','Ring up sales in store, at pop-ups or on the road. Every sale updates stock and your books instantly.',['Works on phone, tablet or counter','Offline mode that syncs later','Cash, card and e-wallet payments'],'1 tap','from sale to ledger entry'],
+Inventory:['Stock you can trust, in every location','One view of warehouses, shops and supplier stock, with alerts before you run out.',['Multi-location stock and transfers','Barcode scanning and batch tracking','Automatic reorder points'],'96%','average stock accuracy'],
+Accounting:['Books that keep themselves','Sales, supplier payouts and expenses post to the ledger automatically, so closing the month is a review, not a rebuild.',['Automatic bank reconciliation','Invoices, bills and tax-ready reports','Margin and cash flow dashboards'],'38%','faster month-end close']};
+const tabs=$('#tabs'),tp=$('#tp');
+function show(k){const [h,p,l,b,s]=M[k];tp.innerHTML='<div><h3>'+h+'</h3><p>'+p+'</p><ul>'+l.map(i=>'<li>'+i+'</li>').join('')+'</ul></div><div class="big"><b>'+b+'</b><span>'+s+'</span></div>';
+tabs.querySelectorAll('button').forEach(t=>t.setAttribute('aria-selected',t.textContent===k))}
+Object.keys(M).forEach(k=>{const b=document.createElement('button');b.className='tab';b.role='tab';b.textContent=k;b.onclick=()=>show(k);tabs.append(b)});show('Suppliers');
+
+/* POS demo */
+(()=>{const P=[['Phone case',6,24],['USB-C cable',4,40],['Power bank',22,9],['Earbuds',34,6],['Desk lamp',18,12],['Webcam',45,4]],S=P.map(p=>p[2]);let C={},n=1042,day=0;
+const g=$('#pg'),ci=$('#ci'),lg=$('#lg');
+const tot=()=>Object.entries(C).reduce((a,[i,q])=>a+P[i][1]*q,0);
+function draw(){g.innerHTML=P.map((p,i)=>'<button class="pt" data-i="'+i+'"'+(S[i]-(C[i]||0)<1?' disabled':'')+'><b>'+p[0]+'</b><span>'+fmt(p[1])+'</span><small>'+(S[i]-(C[i]||0))+' in stock</small></button>').join('');
+const e=Object.entries(C);ci.innerHTML=e.length?e.map(([i,q])=>'<div class="ci" data-r="'+i+'"><span>'+q+' × '+P[i][0]+'</span><span>'+fmt(P[i][1]*q)+'</span></div>').join(''):'<div style="color:var(--mute);font-size:14px;padding:8px 0">Tap a product to start a sale. Tap a line to remove one.</div>';
+$('#tt').textContent=fmt(tot());$('#dy').textContent=fmt(day)}
+function log(h){const d=document.createElement('div');d.textContent=h;lg.prepend(d);while(lg.children.length>4)lg.lastChild.remove()}
+g.onclick=e=>{const b=e.target.closest('.pt');if(!b||b.disabled)return;C[b.dataset.i]=(C[b.dataset.i]||0)+1;draw()};
+ci.onclick=e=>{const r=e.target.closest('[data-r]');if(!r)return;const i=r.dataset.r;if(--C[i]<1)delete C[i];draw()};
+$('#chg').onclick=()=>{const t=tot();if(!t){$('#pm').textContent='Add an item before charging.';return}$('#pm').textContent='';
+Object.entries(C).forEach(([i,q])=>{S[i]-=q;if(S[i]<=5)log('Low stock: '+P[i][0]+' ('+S[i]+' left). Reorder sent to supplier.')});
+day+=t;log('Sale #'+(n++)+' paid. Ledger: Dr Cash '+fmt(t)+', Cr Sales '+fmt(t)+'. Stock updated.');C={};draw()};
+draw();log('Ready. Every charge updates stock and the ledger.')})();
+
+/* ROI */
+const r=[1,2,3,4,5].map(i=>$('#r'+i));
+const d2=n=>'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+function roi(){const[c,s,f,g,q]=r.map(e=>+e.value);$('#o1').textContent=d2(c);$('#o2').textContent=d2(s);$('#o3').textContent=f+'%';$('#o4').textContent=g+'%';$('#o5').textContent=q.toLocaleString('en-US');
+const base=c+s,p=base/(1-(f+g)/100),fee=p*f/100,pr=p*g/100;$('#sv').textContent=d2(p);$('#hr').textContent='per unit, with '+g+'% margin after fees';
+$('#bk').innerHTML=[[c,'#2a4fb8'],[s,'#3d73e6'],[fee,'#7aa5ff'],[pr,'#12a8ff']].map(a=>'<i style="width:'+(a[0]/p*100)+'%;background:'+a[1]+'"></i>').join('');
+$('#cg').innerHTML=[['Landed cost',d2(base)],['Profit per order',d2(pr)],['Profit per month',d2(pr*q)]].map(a=>'<div><span>'+a[0]+'</span><b>'+a[1]+'</b></div>').join('')}
+r.forEach(e=>e.oninput=roi);roi();
+
+/* pricing toggle */
+(()=>{const T=[['1 mo',1,0,'month'],['3 mo',3,5,'3 months'],['6 mo',6,5,'6 months'],['1 yr',12,10,'year'],['2 yrs',24,10,'2 years'],['3 yrs',36,15,'3 years'],['5 yrs',60,20,'5 years']],B=20,el=$('#terms');let k=0;
+const usd=n=>'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+function r(){const[,m,d,l]=T[k],per=B*(1-d/100),tot=per*m;
+el.innerHTML=T.map((t,i)=>'<button class="tm" aria-pressed="'+(i==k)+'" data-i="'+i+'">'+t[0]+(t[2]?'<small>-'+t[2]+'%</small>':'')+'</button>').join('');
+$('#pp').innerHTML=usd(per)+'<span style="font-size:16px;color:var(--mute);font-weight:500"> / month</span>';
+$('#pn').textContent=d?'Billed '+usd(tot)+' every '+l+'. You save '+usd(B*m-tot)+' ('+d+'% off).':'Billed monthly. Choose a longer term to save up to 20%.'}
+el.onclick=e=>{const b=e.target.closest('.tm');if(!b)return;k=+b.dataset.i;r()};r()})();
+
+
+document.querySelectorAll('.fl,.el').forEach(e=>e.append($('.top .logo').cloneNode(true)));
+/* demo form */
+$('#go').onclick=()=>{const v=$('#em').value.trim(),m=$('#msg');
+if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)){m.style.color='#d93025';m.textContent='Enter a valid work email, like you@company.com.';return}
+m.style.color='';m.textContent='Thanks. We will reach out within one business day to schedule your demo.';$('#em').value=''};
+</script>
+</body>
+</html>

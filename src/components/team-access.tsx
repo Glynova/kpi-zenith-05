@@ -125,25 +125,9 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
 
   if (!supabaseConfigured) {
     return (
-      <div className="space-y-4">
-        <div className="rounded-lg border border-border bg-muted/40 p-4 text-xs text-muted-foreground">
-          Team invitations and multi-user access controls require a connected Supabase project. You
-          are currently signed in as the local preview owner.
-        </div>
-        <div className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
-          <h3 className="mb-1 font-medium text-foreground">Available workspace roles</h3>
-          <ul className="space-y-0.5">
-            {ROLE_OPTIONS.map((r) => (
-              <li key={r.value}>
-                <span className="font-medium text-foreground">{r.label}:</span> {r.description}
-              </li>
-            ))}
-            <li>
-              <span className="font-medium text-foreground">Owner:</span> everything, and the only
-              role that can approve purchase orders.
-            </li>
-          </ul>
-        </div>
+      <div className="rounded-lg border border-border bg-muted/40 p-4 text-xs text-muted-foreground">
+        Team invitations and multi-user access controls require a connected Supabase project. You
+        are currently signed in as the local preview owner.
       </div>
     );
   }
@@ -192,9 +176,6 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
       {lastLink && (
         <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs">
           <h3 className="font-medium text-foreground">Send join link to {lastLink.email}</h3>
-          <span className="mt-1 block text-muted-foreground">
-            Single-use link · Expires in 7 days · Recipient sets their own password
-          </span>
           <div className="mt-2 flex min-w-0 items-center gap-2">
             <code className="min-w-0 flex-1 truncate rounded bg-background px-2 py-1">
               {lastLink.link}
@@ -254,10 +235,6 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
         </span>
       )}
 
-      <span className="block text-xs text-muted-foreground">
-        {ROLE_OPTIONS.find((r) => r.value === role)?.description}
-      </span>
-
       {teamQuery.isLoading ? (
         <div className="space-y-2">
           {Array.from({ length: 3 }).map((_, i) => (
@@ -316,21 +293,6 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
           )}
         </div>
       )}
-
-      <div className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
-        <h3 className="mb-1 font-medium text-foreground">What each role can open</h3>
-        <ul className="space-y-0.5">
-          {ROLE_OPTIONS.map((r) => (
-            <li key={r.value}>
-              <span className="font-medium text-foreground">{r.label}:</span> {r.description}
-            </li>
-          ))}
-          <li>
-            <span className="font-medium text-foreground">Owner:</span> everything, and the only
-            role that can approve purchase orders.
-          </li>
-        </ul>
-      </div>
     </div>
   );
 }

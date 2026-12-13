@@ -96,9 +96,6 @@ export function PartnerPortalView({
             <h2 className="font-display text-lg font-bold text-foreground">
               Partner account {partner.status}
             </h2>
-            <span className="block text-sm text-muted-foreground">
-              Partner profile {partner.status}. Contact support if you need help.
-            </span>
           </GroupCard>
         </PageStage>
       );
@@ -117,9 +114,6 @@ export function PartnerPortalView({
               <h2 className="mt-3 font-display text-xl font-bold text-foreground">
                 We received your application
               </h2>
-              <span className="mt-1 block text-sm text-muted-foreground">
-                Your referral link, earnings ledger, and payouts unlock once approved.
-              </span>
             </div>
           </GroupCard>
         </PageStage>
@@ -156,11 +150,7 @@ export function PartnerPortalView({
 
     return (
       <PageStage size="narrow">
-        <BackHeader
-          title="Partner program"
-          subtitle="Apply to share Daraven with shop owners and earn recurring commissions."
-          backTo="/more"
-        />
+        <BackHeader title="Partner program" backTo="/more" />
         <form onSubmit={handleApply} className="space-y-4">
           <GroupCard className="space-y-3.5 p-5">
             <div>

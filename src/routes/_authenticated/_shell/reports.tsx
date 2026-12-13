@@ -79,11 +79,7 @@ function ReportsPage() {
 
   return (
     <PageStage size="balanced">
-      <BackHeader
-        title="Reports"
-        subtitle="Revenue, recorded expenses, and net balance for the selected window."
-        backTo="/more"
-      />
+      <BackHeader title="Reports" backTo="/more" />
 
       <FlatNavLinks
         links={[
@@ -170,9 +166,6 @@ function ReportsPage() {
               );
             })}
           </div>
-          <span className="mt-3 block text-xs text-muted-foreground">
-            Today highlighted in cobalt; prior 6 days in neutral slate.
-          </span>
         </LedgerSurface>
 
         <div className="space-y-2.5">
@@ -180,9 +173,6 @@ function ReportsPage() {
           {bestSellers.length === 0 ? (
             <LedgerSurface className="p-8 text-center">
               <h3 className="text-sm font-semibold text-foreground">No sales in this period yet</h3>
-              <span className="mt-1 block text-xs text-muted-foreground">
-                Complete register sales to see top-selling items.
-              </span>
             </LedgerSurface>
           ) : (
             <LedgerSurface divided>

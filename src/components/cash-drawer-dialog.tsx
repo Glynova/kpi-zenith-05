@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -40,9 +39,6 @@ export function OpenRegisterDialog({
           <DialogTitle className="font-display">
             {state.cashDrawerOpen ? "Update opening float" : "Open cash register"}
           </DialogTitle>
-          <DialogDescription>
-            Enter how much cash is in the drawer at the start of the shift.
-          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-1">
@@ -151,9 +147,6 @@ export function CashInOutDialog({
       <DialogContent className="max-w-md rounded-2xl border border-border">
         <DialogHeader>
           <DialogTitle className="font-display">Cash in / Cash out</DialogTitle>
-          <DialogDescription>
-            Record petty cash added to or taken out of your till without a sale.
-          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-1">

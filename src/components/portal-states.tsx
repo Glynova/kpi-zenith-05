@@ -46,7 +46,7 @@ export function PortalGuidanceCard({
 }: {
   icon: LucideIcon;
   title: string;
-  description: string;
+  description?: string;
   actionLabel?: string;
   onAction?: () => void;
 }) {
@@ -57,9 +57,11 @@ export function PortalGuidanceCard({
       </div>
       <div className="mx-auto max-w-sm">
         <h2 className="font-display text-lg font-bold text-foreground">{title}</h2>
-        <span className="mt-1 block text-sm leading-relaxed text-muted-foreground">
-          {description}
-        </span>
+        {description && (
+          <span className="mt-1 block text-sm leading-relaxed text-muted-foreground">
+            {description}
+          </span>
+        )}
       </div>
       {actionLabel && onAction && (
         <div className="flex justify-center">

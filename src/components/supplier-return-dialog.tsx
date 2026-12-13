@@ -27,7 +27,6 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -264,9 +263,6 @@ export function SupplierReturnDialog({
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Return goods to supplier — {order?.po_number ?? ""}</DialogTitle>
-          <DialogDescription>
-            Select items to return. Stock and supplier credit update on post.
-          </DialogDescription>
         </DialogHeader>
 
         {loading ? (

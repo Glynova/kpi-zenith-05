@@ -84,16 +84,11 @@ function AdminActivityPage() {
 
   return (
     <PageStage size="balanced">
-      <BackHeader
-        title="Platform activity"
-        subtitle="Subscription events and system audit trail."
-        backTo="/admin"
-      />
+      <BackHeader title="Platform activity" backTo="/admin" />
       {combined.length === 0 ? (
         <PortalGuidanceCard
           icon={ScrollText}
           title="No platform activity yet"
-          description="Subscription lifecycle updates and business audit events will appear here automatically."
           actionLabel="Back to admin overview"
           onAction={() => navigate({ to: "/admin" })}
         />

@@ -41,7 +41,6 @@ import {
   formatMoney,
   formatPHP,
   formatUSD,
-  getCheckoutMethodHelperCopy,
   isAllAccessSlug,
   resolvePlanUsdAmount,
   termSpecForSlug,
@@ -310,9 +309,6 @@ export function PlanAndBillingPage() {
                 <h3 className="font-display text-base font-semibold text-foreground">
                   No billing history yet
                 </h3>
-                <span className="mt-1 block text-sm text-muted-foreground">
-                  Payments, invoices, and plan updates appear here.
-                </span>
               </div>
             ) : (
               <>
@@ -397,24 +393,24 @@ export function PlanAndBillingPage() {
     hasBusiness && sub.hasActiveAccess && !sub.isTrialing && sub.plan?.slug === selectedTerm;
 
   let statusHeadline = "14-day All-Access trial";
-  let statusCopy = "All 24 tools unlocked · $20/mo base USD after trial";
+  let statusCopy = "$20/mo base USD after trial";
   if (hasBusiness) {
     if (sub.trialExpired || state.trialEnded) {
       statusHeadline = "Trial ended";
-      statusCopy = "Activate a term to restore tools · Shop data stays saved";
+      statusCopy = "Activate a term to restore access";
     } else if (sub.isTrialing || state.planSlug === "all_access_trial") {
       statusHeadline = "All-Access trial";
-      statusCopy = `${trialDaysLeft} day${trialDaysLeft === 1 ? "" : "s"} left · Full access enabled`;
+      statusCopy = `${trialDaysLeft} day${trialDaysLeft === 1 ? "" : "s"} left`;
     } else if (sub.hasActiveAccess) {
       statusHeadline = sub.plan?.name ?? "All-Access active";
       statusCopy = sub.subscription?.cancel_at_period_end
         ? `Cancels on ${formatDate(sub.subscription?.current_period_end)}`
         : sub.subscription?.current_period_end
           ? `Active through ${formatDate(sub.subscription.current_period_end)}`
-          : "Active All-Access subscription";
+          : "Active";
     } else {
       statusHeadline = STATUS_LABEL[sub.status] ?? "Inactive";
-      statusCopy = "Choose a term to unlock all 24 tools · Data saved";
+      statusCopy = "Choose a term to unlock";
     }
   }
 
@@ -424,7 +420,6 @@ export function PlanAndBillingPage() {
     <PageStage size="wide">
       <BackHeader
         title="All-Access Plan & Billing"
-        subtitle="$20/mo per business · All 24 modules · Cancel anytime"
         backTo={workspaceLocked ? undefined : state.signedIn ? "/more" : "/website"}
         right={
           hasBusiness ? (
@@ -445,16 +440,11 @@ export function PlanAndBillingPage() {
           className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/40 bg-amber-50/70 px-4 py-3 text-amber-950 dark:bg-amber-500/10 dark:text-amber-200"
         >
           <Lock className="size-4 shrink-0 text-amber-700 dark:text-amber-400" />
-          <div className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold">
-              {sub.trialExpired || state.trialEnded
-                ? "14-day trial ended — complete payment to unlock"
-                : "Activate a plan to unlock your workspace"}
-            </span>
-            <span className="block text-xs opacity-90">
-              Products, sales, and tax records remain saved. Instant unlock after payment.
-            </span>
-          </div>
+          <span className="min-w-0 flex-1 text-sm font-semibold">
+            {sub.trialExpired || state.trialEnded
+              ? "14-day trial ended — complete payment to unlock"
+              : "Activate a plan to unlock your workspace"}
+          </span>
         </div>
       )}
 
@@ -752,12 +742,7 @@ export function PlanAndBillingPage() {
                         >
                           <div className="flex items-center gap-3">
                             <OfficialPaymentLogo method="paypal" />
-                            <div className="flex min-w-0 flex-col text-left">
-                              <span className="font-semibold text-foreground">PayPal</span>
-                              <span className="text-[11px] font-normal text-muted-foreground">
-                                Secure USD checkout via PayPal balance, bank, or card
-                              </span>
-                            </div>
+                            <span className="font-semibold text-foreground">PayPal</span>
                           </div>
                         </SelectItem>
                         <SelectItem
@@ -766,12 +751,7 @@ export function PlanAndBillingPage() {
                         >
                           <div className="flex items-center gap-3">
                             <OfficialPaymentLogo method="qrph" />
-                            <div className="flex min-w-0 flex-col text-left">
-                              <span className="font-semibold text-foreground">QR Ph</span>
-                              <span className="text-[11px] font-normal text-muted-foreground">
-                                Universal QR code (Any PH banking app or e-wallet)
-                              </span>
-                            </div>
+                            <span className="font-semibold text-foreground">QR Ph</span>
                           </div>
                         </SelectItem>
                       </SelectContent>
@@ -787,20 +767,18 @@ export function PlanAndBillingPage() {
                         setPaypalOpen(true);
                       }
                     }}
-                    className="h-12 w-full rounded-xl"
+                    className="h-12 w-full rounded-xl whitespace-nowrap font-semibold"
                   >
                     <Check className="size-4 shrink-0" />
-                    <span className="whitespace-nowrap font-semibold">
-                      {submitting
-                        ? "Starting checkout..."
-                        : isPaidCurrentTerm
-                          ? `Current plan (${selectedSpec.label})`
-                          : paymentMethod === "paypal"
-                            ? `Pay ${formatUSD(finalUsd)} via PayPal`
-                            : appliedPromo
-                              ? `Pay ${formatPHP(finalPhp)} via QR Ph`
-                              : `Pay ${formatUSD(totalUsd)} (${formatPHP(estimatedPhp)}) via QR Ph`}
-                    </span>
+                    {submitting
+                      ? "Starting checkout..."
+                      : isPaidCurrentTerm
+                        ? `Current plan (${selectedSpec.label})`
+                        : paymentMethod === "paypal"
+                          ? `Pay ${formatUSD(finalUsd)} via PayPal`
+                          : appliedPromo
+                            ? `Pay ${formatPHP(finalPhp)} via QR Ph`
+                            : `Pay ${formatUSD(totalUsd)} (${formatPHP(estimatedPhp)}) via QR Ph`}
                   </PrimaryButton>
                 </>
               ) : (
@@ -809,15 +787,10 @@ export function PlanAndBillingPage() {
                   className="h-12 w-full rounded-xl"
                 >
                   <Check className="size-4 shrink-0" />
-                  <span>Start 14-day free trial</span>
+                  Start 14-day free trial
                 </PrimaryButton>
               )}
             </div>
-            <span className="block text-xs text-muted-foreground">
-              {hasBusiness
-                ? getCheckoutMethodHelperCopy(paymentMethod)
-                : "14-day free trial · Full access · No card required"}
-            </span>
           </div>
 
           {/* Collapsible 24/24 Capabilities + Unlimited Quotas */}
@@ -828,16 +801,11 @@ export function PlanAndBillingPage() {
               onClick={() => setFeaturesOpen((open) => !open)}
               className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary sm:px-6"
             >
-              <div className="min-w-0">
-                <span className="block font-display text-sm font-semibold text-foreground">
-                  Includes all 24 tools &amp; unlimited quotas
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  POS · Inventory · Tax · Staff · Multi-branch
-                </span>
-              </div>
+              <span className="min-w-0 font-display text-sm font-semibold text-foreground">
+                Includes all 24 tools &amp; unlimited quotas
+              </span>
               <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-primary">
-                <span>{featuresOpen ? "Hide" : "See all 24"}</span>
+                {featuresOpen ? "Hide" : "See all 24"}
                 <ChevronDown
                   className={`size-4 transition-transform duration-150 ${featuresOpen ? "rotate-180" : ""}`}
                 />

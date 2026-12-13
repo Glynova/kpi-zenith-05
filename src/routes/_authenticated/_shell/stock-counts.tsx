@@ -46,11 +46,7 @@ function CountStockPage() {
 
   return (
     <PageStage size="balanced">
-      <BackHeader
-        title="Count stock"
-        subtitle="Count what is on the shelf. We will show what is different."
-        backTo="/stock"
-      />
+      <BackHeader title="Count stock" backTo="/stock" />
 
       <GroupCard>
         {state.items.length === 0 ? (
@@ -58,9 +54,6 @@ function CountStockPage() {
             <h3 className="font-display text-base font-bold text-foreground">
               No items to count yet
             </h3>
-            <span className="mt-1 block text-sm text-muted-foreground">
-              Add items under Stock before running a shelf count.
-            </span>
           </div>
         ) : (
           state.items.map((item) => {

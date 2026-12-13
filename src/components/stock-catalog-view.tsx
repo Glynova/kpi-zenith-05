@@ -44,13 +44,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ImageThumb } from "@/components/image-upload";
 import { StockBulkImportDialog } from "@/components/stock-bulk-import-dialog";
 import { TablePagination } from "@/components/table-pagination";
@@ -77,7 +71,6 @@ type StockToolDef = {
   to: string;
   search?: { filter: "low" };
   label: string;
-  description: string;
   icon: LucideIcon;
 };
 
@@ -86,7 +79,6 @@ const STOCK_TOOL_CATALOG: StockToolDef[] = [
     id: "stock-counts",
     to: "/stock-counts",
     label: "Count stock",
-    description: "Verify shelf quantities and adjust variances",
     icon: ClipboardCheck,
   },
   {
@@ -94,77 +86,66 @@ const STOCK_TOOL_CATALOG: StockToolDef[] = [
     to: "/stock",
     search: { filter: "low" },
     label: "Running low",
-    description: "Items at or below your alert threshold",
     icon: AlertTriangle,
   },
   {
     id: "bulk-edit",
     to: "/bulk-edit",
     label: "Bulk edit",
-    description: "Update prices, alerts, and categories fast",
     icon: CheckSquare,
   },
   {
     id: "print-labels",
     to: "/print-labels",
     label: "Print labels",
-    description: "Generate barcode and shelf price tags",
     icon: Printer,
   },
   {
     id: "wastage",
     to: "/wastage",
     label: "Lost or spoiled",
-    description: "Log damaged, expired, or wasted stock",
     icon: Trash2,
   },
   {
     id: "purchase-orders",
     to: "/purchase-orders",
     label: "Orders to suppliers",
-    description: "Create and receive purchase orders",
     icon: ClipboardList,
   },
   {
     id: "batches",
     to: "/batches",
     label: "Expiring soon",
-    description: "Track batches nearing expiry dates",
     icon: Clock,
   },
   {
     id: "transfers",
     to: "/transfers",
     label: "Move stock",
-    description: "Transfer inventory between branches",
     icon: ArrowLeftRight,
   },
   {
     id: "categories",
     to: "/categories",
     label: "Item groups",
-    description: "Organize products into shop categories",
     icon: Tags,
   },
   {
     id: "units",
     to: "/units",
     label: "Ways to sell",
-    description: "Configure packs, boxes, and unit conversions",
     icon: Ruler,
   },
   {
     id: "suppliers",
     to: "/suppliers",
     label: "Suppliers",
-    description: "Manage vendor contacts and terms",
     icon: Truck,
   },
   {
     id: "inventory",
     to: "/inventory",
     label: "Stock history",
-    description: "Audit movements and stock adjustments",
     icon: Boxes,
   },
 ];
@@ -176,28 +157,24 @@ const STOCK_TOOL_BY_ID: Record<StockToolId, StockToolDef> = Object.fromEntries(
 const STOCK_TOOL_GROUPS: {
   id: string;
   label: string;
-  description: string;
   icon: LucideIcon;
   toolIds: StockToolId[];
 }[] = [
   {
     id: "daily-stock",
     label: "Daily Stock",
-    description: "Shelf counts, wastage, expiry & transfers",
     icon: Layers,
     toolIds: ["stock-counts", "restock", "wastage", "batches", "transfers", "inventory"],
   },
   {
     id: "purchasing",
     label: "Purchasing",
-    description: "Supplier orders, vendors & restocking",
     icon: Truck,
     toolIds: ["purchase-orders", "suppliers", "restock"],
   },
   {
     id: "catalog-setup",
     label: "Catalog Setup",
-    description: "Bulk changes, labels, categories & units",
     icon: SlidersHorizontal,
     toolIds: ["bulk-edit", "print-labels", "categories", "units"],
   },
@@ -333,14 +310,14 @@ export function StockCatalogView() {
             className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs transition hover:bg-muted/60 sm:h-11 sm:gap-1.5 sm:px-4 sm:text-sm"
           >
             <Upload className="size-3.5 text-primary sm:size-4" />
-            <span>Bulk import</span>
+            Bulk import
           </button>
           <Link
             to="/stock/add"
             className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-[0_10px_24px_-8px_rgba(52,70,212,0.42)] transition hover:opacity-95 sm:h-11 sm:gap-1.5 sm:px-4 sm:text-sm"
           >
             <Plus className="size-3.5 stroke-[2.4] sm:size-4" />
-            <span>Add item</span>
+            Add item
           </Link>
         </div>
       </div>
@@ -456,11 +433,8 @@ export function StockCatalogView() {
                   collisionPadding={12}
                   className="w-72 rounded-2xl border-border/90 p-1.5 shadow-lg"
                 >
-                  <DropdownMenuLabel className="px-2.5 py-1.5">
-                    <span className="block text-xs font-bold text-foreground">{group.label}</span>
-                    <span className="block text-[11px] font-medium text-muted-foreground">
-                      {group.description}
-                    </span>
+                  <DropdownMenuLabel className="px-2.5 py-1.5 text-xs font-bold text-foreground">
+                    {group.label}
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator className="my-1" />
                   {group.toolIds.map((toolId) => {
@@ -476,19 +450,12 @@ export function StockCatalogView() {
                           }
                           navigate({ to: tool.to });
                         }}
-                        className="cursor-pointer items-start gap-2.5 rounded-xl px-2.5 py-2 focus:bg-secondary/80"
+                        className="cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13px] font-semibold text-foreground focus:bg-secondary/80"
                       >
-                        <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-secondary/80 text-primary">
+                        <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-secondary/80 text-primary">
                           <ToolIcon className="size-4" />
                         </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-[13px] font-semibold leading-tight text-foreground">
-                            {tool.label}
-                          </span>
-                          <span className="mt-0.5 block text-[11px] font-medium leading-snug text-muted-foreground">
-                            {tool.description}
-                          </span>
-                        </span>
+                        {tool.label}
                       </DropdownMenuItem>
                     );
                   })}
@@ -563,9 +530,6 @@ export function StockCatalogView() {
             <Package className="size-8" />
           </div>
           <h2 className="mt-5 font-display text-2xl font-bold text-foreground">No items yet</h2>
-          <span className="mt-2 block text-sm text-muted-foreground">
-            Add products manually or import CSV/Excel.
-          </span>
           <div className="mt-6 space-y-2.5">
             <PrimaryButton onClick={() => navigate({ to: "/stock/add" })}>
               Add my first item
@@ -576,7 +540,7 @@ export function StockCatalogView() {
               className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-border bg-card px-5 font-display text-[15px] font-semibold text-foreground transition hover:bg-muted/60"
             >
               <FileSpreadsheet className="size-4.5 text-emerald-600 dark:text-emerald-400" />
-              <span>Bulk import product list</span>
+              Bulk import product list
             </button>
           </div>
         </div>
@@ -653,7 +617,7 @@ export function StockCatalogView() {
                 className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-secondary px-3 text-xs font-semibold text-primary transition hover:bg-accent dark:text-blue-300"
               >
                 <ClipboardList className="size-3.5" />
-                <span>Order from suppliers</span>
+                Order from suppliers
               </Link>
             )}
           </div>
@@ -665,9 +629,6 @@ export function StockCatalogView() {
                   <Check className="size-6" />
                 </div>
                 <h2 className="font-display text-lg font-bold text-foreground">All stocked up</h2>
-                <span className="block text-sm text-muted-foreground">
-                  No items below low-stock threshold.
-                </span>
                 <div className="pt-1">
                   <PrimaryButton inline onClick={() => handleStockFilterChange("all")}>
                     Show all items
@@ -849,9 +810,6 @@ export function StockCatalogView() {
                 <SheetTitle className="font-display text-lg font-bold text-foreground">
                   {activeMobileGroup.label}
                 </SheetTitle>
-                <SheetDescription className="text-xs text-muted-foreground">
-                  {activeMobileGroup.description}
-                </SheetDescription>
               </SheetHeader>
 
               <div className="flex items-center gap-1.5 rounded-xl bg-muted/60 p-1">
@@ -891,18 +849,13 @@ export function StockCatalogView() {
                         }
                         navigate({ to: tool.to });
                       }}
-                      className="flex min-h-[56px] w-full cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition hover:bg-muted/50 active:bg-muted/70"
+                      className="flex min-h-[52px] w-full cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition hover:bg-muted/50 active:bg-muted/70"
                     >
-                      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-secondary/80 text-primary">
+                      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary/80 text-primary">
                         <ToolIcon className="size-4.5" />
                       </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-semibold leading-tight text-foreground">
-                          {tool.label}
-                        </span>
-                        <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">
-                          {tool.description}
-                        </span>
+                      <span className="min-w-0 flex-1 text-sm font-semibold leading-tight text-foreground">
+                        {tool.label}
                       </span>
                       <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
                     </button>

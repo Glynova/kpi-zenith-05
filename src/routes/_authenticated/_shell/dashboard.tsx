@@ -467,7 +467,7 @@ function HomeDashboardPage() {
           <GroupCard className="relative z-30 max-h-[65vh] overflow-y-auto border border-border/80 shadow-xl">
             {!trimmedQuery ? (
               <div className="space-y-3 p-4">
-                {recentSearches.length > 0 && (
+                {recentSearches.length > 0 ? (
                   <div className="space-y-2">
                     <span className="block text-[11px] font-extrabold uppercase tracking-wide text-muted-foreground">
                       Recent searches
@@ -486,19 +486,13 @@ function HomeDashboardPage() {
                       ))}
                     </div>
                   </div>
-                )}
-                <span className="block text-xs font-medium text-muted-foreground">
-                  Search items, barcodes, customers, receipts, suppliers, or pages.
-                </span>
+                ) : null}
               </div>
             ) : inlineResultCount === 0 ? (
               <div className="flex flex-col items-center space-y-2.5 p-5 text-center">
                 <h3 className="font-display text-sm font-extrabold text-foreground">
                   No matches for &ldquo;{searchQuery.trim()}&rdquo;
                 </h3>
-                <span className="text-xs text-muted-foreground">
-                  Try another search or add as a new stock item.
-                </span>
                 <div className="flex flex-wrap justify-center gap-2 pt-1">
                   <button
                     type="button"
@@ -678,11 +672,11 @@ function HomeDashboardPage() {
                 <dd className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums text-white">
                   {formatPhp(todaysSales)}
                 </dd>
-                <dd className="mt-1 text-xs text-white/70">
-                  {todaysCompletedSales.length === 0
-                    ? "Your sales for today will appear here"
-                    : `${todaysCompletedSales.length} sale${todaysCompletedSales.length > 1 ? "s" : ""} today`}
-                </dd>
+                {todaysCompletedSales.length > 0 && (
+                  <dd className="mt-1 text-xs text-white/70">
+                    {`${todaysCompletedSales.length} sale${todaysCompletedSales.length > 1 ? "s" : ""} today`}
+                  </dd>
+                )}
               </dl>
               {todaysCompletedSales.length > 0 && (
                 <span className="shrink-0 whitespace-nowrap rounded-full bg-[#ECFDF5]/15 px-3 py-1 text-xs font-semibold text-[#6EE7B7]">
@@ -797,7 +791,7 @@ function HomeDashboardPage() {
                       </span>
                     }
                     title={step.label}
-                    subtitle={step.done ? "Done" : "Tap to do this now"}
+                    subtitle={step.done ? "Done" : undefined}
                     showChevron={!step.done}
                   />
                 ))}
@@ -822,11 +816,7 @@ function HomeDashboardPage() {
                 }
                 title={`${lowItems.length} item${lowItems.length === 1 ? "" : "s"} running low`}
                 subtitle={
-                  lowItems[0]
-                    ? `${lowItems[0].name} has only ${lowItems[0].stock} left`
-                    : state.items.length === 0
-                      ? "No items added yet"
-                      : "All shelf counts look healthy"
+                  lowItems[0] ? `${lowItems[0].name} has only ${lowItems[0].stock} left` : undefined
                 }
                 trailing={<StatusPill tone="amber">Check</StatusPill>}
                 showChevron
@@ -862,9 +852,6 @@ function HomeDashboardPage() {
               {state.sales.length === 0 ? (
                 <div className="flex flex-col items-center p-6 text-center">
                   <h3 className="font-display text-base font-bold text-foreground">No sales yet</h3>
-                  <span className="mt-1 text-sm text-muted-foreground">
-                    Tap Sell to ring up your first order.
-                  </span>
                 </div>
               ) : (
                 state.sales.slice(0, 4).map((sale) => (

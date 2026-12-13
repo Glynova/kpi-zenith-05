@@ -252,7 +252,6 @@ function BulkEditPage() {
     <PageStage size="balanced">
       <BackHeader
         title="Pick items to change"
-        subtitle="Select items to edit prices, groups, or low-stock alerts together."
         backTo="/stock"
         right={
           <button

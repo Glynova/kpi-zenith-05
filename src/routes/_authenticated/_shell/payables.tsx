@@ -436,7 +436,6 @@ function BillsToPayPage() {
     <PageStage size="balanced">
       <BackHeader
         title="Bills to pay"
-        subtitle="Rent, utilities, internet, and supplier bills."
         backTo="/money"
         right={
           <div className="flex items-center gap-3">
@@ -470,18 +469,11 @@ function BillsToPayPage() {
           <div className="mx-auto grid size-10 place-items-center text-muted-foreground">
             <Receipt className="size-6" />
           </div>
-          <div>
-            <h3 className="font-display text-base font-semibold text-foreground">
-              {state.bills.length === 0
-                ? "No bills recorded yet"
-                : `No ${filter.toLowerCase()} bills`}
-            </h3>
-            <span className="mt-1 block text-sm text-muted-foreground">
-              {state.bills.length === 0
-                ? "Add recurring rent, electricity, internet, or supplier bills."
-                : "Try another status filter or record a new bill."}
-            </span>
-          </div>
+          <h3 className="font-display text-base font-semibold text-foreground">
+            {state.bills.length === 0
+              ? "No bills recorded yet"
+              : `No ${filter.toLowerCase()} bills`}
+          </h3>
           <div className="flex justify-center">
             <PrimaryButton inline onClick={() => setOpenAdd(true)}>
               Add your first bill

@@ -59,7 +59,6 @@ function SerialNumbersPage() {
     <PageStage size="balanced">
       <BackHeader
         title="Serial numbers"
-        subtitle="Track single high-value items or machines by serial."
         backTo="/stock"
         right={<InlineAddButton label="Add serial" onClick={() => setOpenAdd(true)} />}
       />
@@ -80,9 +79,6 @@ function SerialNumbersPage() {
             <h2 className="font-display text-base font-bold text-foreground">
               No serial numbers yet
             </h2>
-            <span className="mt-1 block text-sm text-muted-foreground">
-              Add serial numbers to track serialized units.
-            </span>
           </div>
         ) : (
           filtered.map((s) => (

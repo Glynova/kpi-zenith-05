@@ -190,20 +190,11 @@ function LoyaltyPage() {
   if (view === "setup") {
     return (
       <PageStage size="narrow">
-        <BackHeader
-          title="Customer rewards"
-          subtitle="Give regular customers points they can use next time."
-          onBack={() => setView("overview")}
-        />
+        <BackHeader title="Customer rewards" onBack={() => setView("overview")} />
 
         <GroupCard className="space-y-4 p-5">
           <div className="flex items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-extrabold text-foreground">Rewards program</h2>
-              <span className="block text-xs text-muted-foreground">
-                Customers earn points automatically on sales
-              </span>
-            </div>
+            <h2 className="text-sm font-extrabold text-foreground">Rewards program</h2>
             <button
               type="button"
               onClick={() => setDraftConfig({ ...config, enabled: !config.enabled })}
@@ -371,9 +362,6 @@ function LoyaltyPage() {
               <h3 className="font-display text-base font-extrabold text-foreground">
                 No customers yet
               </h3>
-              <span className="mt-1 text-sm text-muted-foreground">
-                Add customers first to collect and redeem points.
-              </span>
             </div>
           ) : (
             state.customers.map((cust) => {

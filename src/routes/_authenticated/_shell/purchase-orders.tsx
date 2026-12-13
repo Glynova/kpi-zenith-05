@@ -144,7 +144,6 @@ function OrdersToSuppliersPage() {
     <PageStage size="balanced">
       <BackHeader
         title="Orders to suppliers"
-        subtitle="Track restock orders and check deliveries."
         backTo="/stock"
         right={<InlineAddButton label="New order" onClick={() => setOpenNew(true)} />}
       />
@@ -162,9 +161,6 @@ function OrdersToSuppliersPage() {
       {filtered.length === 0 ? (
         <GroupCard className="p-8 text-center">
           <h2 className="font-display text-lg font-bold text-foreground">No supplier orders yet</h2>
-          <span className="mt-1 block text-sm text-muted-foreground">
-            Create a purchase order to restock from a supplier.
-          </span>
           <div className="mt-5 flex justify-center">
             <PrimaryButton inline onClick={() => setOpenNew(true)}>
               New order

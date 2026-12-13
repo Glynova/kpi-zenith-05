@@ -180,7 +180,6 @@ function InvoicesPage() {
     <PageStage size="balanced">
       <BackHeader
         title="Invoices"
-        subtitle="Send bills to customers and see who still owes you."
         backTo="/money"
         right={
           <InlineAddButton
@@ -223,11 +222,9 @@ function InvoicesPage() {
                 const parts = [...addrLines, ...taxIds];
                 if (parts.length > 0) return parts.join(" · ");
               }
-              return (
-                [state.address, state.tin ? `TIN ${state.tin}` : null]
-                  .filter(Boolean)
-                  .join(" · ") || "Issued customer invoices & payment tracking"
-              );
+              return [state.address, state.tin ? `TIN ${state.tin}` : null]
+                .filter(Boolean)
+                .join(" · ");
             })()}
           </span>
         </div>
@@ -253,22 +250,13 @@ function InvoicesPage() {
               <FileText className="size-6" />
             )}
           </div>
-          <div className="space-y-1">
-            <h2 className="font-display text-base font-semibold text-foreground">
-              {state.invoices.length === 0
-                ? state.customers.length === 0
-                  ? "Add a customer first"
-                  : "No invoices sent yet"
-                : `No ${filter.toLowerCase()} invoices`}
-            </h2>
-            <span className="block text-sm text-muted-foreground">
-              {state.invoices.length === 0
-                ? state.customers.length === 0
-                  ? "Add a customer first to send itemized invoices."
-                  : "Create an invoice to track unpaid and collected bills."
-                : "Switch filters or create a new invoice."}
-            </span>
-          </div>
+          <h2 className="font-display text-base font-semibold text-foreground">
+            {state.invoices.length === 0
+              ? state.customers.length === 0
+                ? "Add a customer first"
+                : "No invoices sent yet"
+              : `No ${filter.toLowerCase()} invoices`}
+          </h2>
           <div className="flex justify-center gap-2">
             {state.customers.length === 0 ? (
               <PrimaryButton inline onClick={() => navigate({ to: "/customers" })}>
@@ -450,9 +438,6 @@ function InvoicesPage() {
             </div>
             {state.customers.length === 0 ? (
               <div className="space-y-4 py-4 text-center">
-                <span className="block text-sm text-muted-foreground">
-                  Add a customer first so their balance stays linked.
-                </span>
                 <PrimaryButton
                   onClick={() => {
                     setOpenNew(false);

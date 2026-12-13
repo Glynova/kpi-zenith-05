@@ -281,7 +281,6 @@ function ExpensesPage() {
     <PageStage size="balanced">
       <BackHeader
         title="Expenses"
-        subtitle="Money spent to keep your shop running."
         backTo="/money"
         right={
           <InlineAddButton
@@ -299,9 +298,6 @@ function ExpensesPage() {
           <h3 className="font-display text-base font-semibold text-foreground">
             No expenses logged yet
           </h3>
-          <span className="mt-1 block text-sm text-muted-foreground">
-            Record daily shop costs like supplies, delivery, or utilities.
-          </span>
           <div className="mt-5 flex justify-center">
             <PrimaryButton inline onClick={() => setOpenAdd(true)}>
               Add expense

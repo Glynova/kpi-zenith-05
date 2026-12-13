@@ -22,7 +22,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -381,7 +380,6 @@ function SalesChannelsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Sales Channels"
-        description="Connect marketplace catalogs to Daraven SKUs and control which warehouse stock each listing can use."
         actions={
           <Button
             variant="outline"
@@ -440,12 +438,7 @@ function SalesChannelsPage() {
 
         <TabsContent value="channels" className="space-y-4">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <h2 className="text-lg font-semibold">Marketplace stores</h2>
-              <span className="block text-sm text-muted-foreground">
-                Authorization is not enabled yet; no credentials are stored.
-              </span>
-            </div>
+            <h2 className="text-lg font-semibold">Marketplace stores</h2>
             {!isAdmin && <Badge variant="secondary">View only</Badge>}
           </div>
           <div className="grid gap-4 md:grid-cols-2">
@@ -521,20 +514,11 @@ function SalesChannelsPage() {
               );
             })}
           </div>
-          <span className="flex items-center gap-2 text-xs text-muted-foreground">
-            <CheckCircle2 className="size-3.5 shrink-0 text-primary" />
-            Daraven remains the inventory source of truth.
-          </span>
         </TabsContent>
 
         <TabsContent value="mappings" className="space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <h2 className="text-lg font-semibold">External listings</h2>
-              <span className="block text-sm text-muted-foreground">
-                Map each channel variant to a Daraven product or variant.
-              </span>
-            </div>
+            <h2 className="text-lg font-semibold">External listings</h2>
             <div className="flex flex-col gap-2 sm:flex-row">
               <Input
                 value={search}
@@ -563,9 +547,6 @@ function SalesChannelsPage() {
               <div className="p-8 text-center">
                 <Package className="mx-auto size-8 text-muted-foreground" />
                 <h3 className="mt-3 font-medium">No external listings to map</h3>
-                <span className="mt-1 block text-sm text-muted-foreground">
-                  Listings appear after a marketplace catalog sync.
-                </span>
               </div>
             ) : (
               <Table>
@@ -683,12 +664,7 @@ function SalesChannelsPage() {
         </TabsContent>
 
         <TabsContent value="allocations" className="space-y-4">
-          <div>
-            <h2 className="text-lg font-semibold">Warehouse stock allocation</h2>
-            <span className="block text-sm text-muted-foreground">
-              Preview safety buffers and channel caps (no marketplace stock is updated).
-            </span>
-          </div>
+          <h2 className="text-lg font-semibold">Warehouse stock allocation</h2>
           <div className="surface-card overflow-hidden">
             {(() => {
               const mapped = (data?.listings ?? []).filter(
@@ -707,9 +683,6 @@ function SalesChannelsPage() {
                   <div className="p-8 text-center">
                     <Package className="mx-auto size-8 text-muted-foreground" />
                     <h3 className="mt-3 font-medium">Map a listing before setting a warehouse</h3>
-                    <span className="mt-1 block text-sm text-muted-foreground">
-                      Only mapped product variants can receive stock allocations.
-                    </span>
                   </div>
                 );
               }
@@ -824,9 +797,6 @@ function SalesChannelsPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Map channel listing</DialogTitle>
-            <DialogDescription>
-              Choose the exact Daraven item identity represented by this external variant.
-            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
@@ -871,9 +841,6 @@ function SalesChannelsPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <span className="block text-xs text-muted-foreground">
-                  Variant products require an exact variant match.
-                </span>
               </div>
             )}
           </div>
@@ -901,10 +868,6 @@ function SalesChannelsPage() {
             <DialogTitle>
               {allocationId ? "Edit stock allocation" : "Set stock allocation"}
             </DialogTitle>
-            <DialogDescription>
-              Allocation rules affect only this channel listing and warehouse. They do not move or
-              reserve stock.
-            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">

@@ -149,11 +149,7 @@ function SearchEverythingPage() {
 
   return (
     <PageStage size="balanced">
-      <BackHeader
-        title="Search everything"
-        subtitle="Find items, customers, receipts, invoices, or suppliers."
-        backTo="/dashboard"
-      />
+      <BackHeader title="Search everything" backTo="/dashboard" />
 
       <SearchField
         value={query}

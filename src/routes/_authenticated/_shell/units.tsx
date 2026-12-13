@@ -55,7 +55,6 @@ function WaysToSellPage() {
     <PageStage size="balanced">
       <BackHeader
         title="Ways to sell"
-        subtitle="Sell items by piece, cup, box, pack, or weight."
         backTo="/stock"
         right={<InlineAddButton label="Add way" onClick={() => setOpenAdd(true)} />}
       />
@@ -66,9 +65,6 @@ function WaysToSellPage() {
             <h2 className="font-display text-base font-bold text-foreground">
               No custom units yet
             </h2>
-            <span className="mt-1 block text-sm text-muted-foreground">
-              Add the units used to sell or count items.
-            </span>
           </div>
         ) : (
           state.units.map((u) => (

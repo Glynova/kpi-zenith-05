@@ -111,10 +111,7 @@ function StorefrontPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Online Storefront"
-        description="Preview the active catalog and check what is still needed before an online store can be published."
-      />
+      <PageHeader title="Online Storefront" />
 
       <section
         className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
@@ -148,16 +145,11 @@ function StorefrontPage() {
               <Globe2 className="size-6 text-muted-foreground" />
             </div>
           )}
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="break-words font-display text-xl font-semibold">
-                {String(business?.name ?? "Your business")}
-              </h2>
-              <Badge variant="outline">Preview only</Badge>
-            </div>
-            <span className="mt-1 block text-sm text-muted-foreground">
-              Preview only — does not publish products, reserve stock, or accept payments.
-            </span>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h2 className="break-words font-display text-xl font-semibold">
+              {String(business?.name ?? "Your business")}
+            </h2>
+            <Badge variant="outline">Preview only</Badge>
           </div>
         </div>
         <Button variant="outline" asChild className="shrink-0">
@@ -170,14 +162,9 @@ function StorefrontPage() {
 
       <section className="space-y-4" aria-labelledby="storefront-catalog-heading">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h2 id="storefront-catalog-heading" className="font-display text-xl font-semibold">
-              Catalog preview
-            </h2>
-            <span className="mt-1 block text-sm text-muted-foreground">
-              Active sellable products; variant items show active variant SKU and price.
-            </span>
-          </div>
+          <h2 id="storefront-catalog-heading" className="font-display text-xl font-semibold">
+            Catalog preview
+          </h2>
           <div className="relative w-full sm:max-w-xs">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -238,17 +225,11 @@ function StorefrontPage() {
           <div className="surface-card p-8 text-center">
             <Search className="mx-auto size-6 text-muted-foreground" />
             <h3 className="mt-3 font-medium">No matching catalog items</h3>
-            <span className="mt-1 block text-sm text-muted-foreground">
-              Try a different product name or SKU.
-            </span>
           </div>
         ) : (
           <div className="surface-card p-8 text-center">
             <ShoppingBag className="mx-auto size-6 text-muted-foreground" />
             <h3 className="mt-3 font-medium">No active catalog items to preview</h3>
-            <span className="mt-1 block text-sm text-muted-foreground">
-              Add or activate sellable products in Stock.
-            </span>
             <Button asChild variant="outline" className="mt-4">
               <Link to="/stock">Go to stock</Link>
             </Button>

@@ -121,7 +121,7 @@ function HelpCenterPage() {
         </GroupCard>
 
         <PrimaryButton onClick={() => navigate({ to: activeTopic.to as never })}>
-          <span>{activeTopic.actionLabel}</span>
+          {activeTopic.actionLabel}
           <ArrowRight className="size-4" />
         </PrimaryButton>
       </PageStage>
@@ -139,11 +139,7 @@ function HelpCenterPage() {
 
   return (
     <PageStage size="balanced">
-      <BackHeader
-        title="Help and support"
-        subtitle="Plain-language guides for selling, stock counts, cash drawers, and tax."
-        backTo="/more"
-      />
+      <BackHeader title="Help and support" backTo="/more" />
 
       <SearchField value={search} onChange={setSearch} placeholder="Search help topics" />
 
@@ -172,11 +168,8 @@ function HelpCenterPage() {
 
       <GroupCard className="space-y-3 p-5">
         <h3 className="font-display text-base font-extrabold text-foreground">
-          Need to adjust settings or export records?
+          Settings &amp; backup
         </h3>
-        <span className="block text-sm text-muted-foreground">
-          Adjust text size, enable Simple mode, or export a backup.
-        </span>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <PrimaryButton variant="white" onClick={() => navigate({ to: "/text-size" as never })}>
             Text size &amp; Simple mode

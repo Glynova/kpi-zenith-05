@@ -92,11 +92,7 @@ function BackupExportPage() {
 
   return (
     <PageStage size="balanced">
-      <BackHeader
-        title="Back up and export"
-        subtitle="Download a complete copy of your items, customers, sales, and cash records."
-        backTo="/settings"
-      />
+      <BackHeader title="Back up and export" backTo="/settings" />
 
       <div className="shop-navy-card flex flex-wrap items-center justify-between gap-3 p-5 sm:p-6">
         <div className="flex items-center gap-3">
@@ -123,7 +119,6 @@ function BackupExportPage() {
             </IconTile>
           }
           title="Complete shop snapshot (.json)"
-          subtitle="Items, categories, customers, suppliers, sales, invoices & expenses"
           trailing={<StatusPill tone="blue">Download</StatusPill>}
         />
         <ListRow
@@ -134,7 +129,6 @@ function BackupExportPage() {
             </IconTile>
           }
           title="Full Excel / CSV backup (.csv)"
-          subtitle="Items, stock counts & completed sales"
           trailing={<StatusPill tone="green">Download</StatusPill>}
         />
         <ListRow
@@ -145,7 +139,6 @@ function BackupExportPage() {
             </IconTile>
           }
           title="Items & stock list (.csv)"
-          subtitle="Open in Excel or Google Sheets"
           trailing={<StatusPill tone="slate">Download</StatusPill>}
         />
         <ListRow
@@ -156,14 +149,8 @@ function BackupExportPage() {
             </IconTile>
           }
           title="Sales & receipts (.csv)"
-          subtitle="Receipts, payment methods & totals"
           trailing={<StatusPill tone="slate">Download</StatusPill>}
         />
-      </GroupCard>
-
-      <GroupCard className="p-4 text-xs leading-relaxed text-muted-foreground">
-        Cloud backup recovery buckets (`backups` &amp; `product-images`) sync through your Supabase
-        project connection. Local exports above include your currently loaded workspace records.
       </GroupCard>
     </PageStage>
   );

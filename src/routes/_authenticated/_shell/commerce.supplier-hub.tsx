@@ -159,7 +159,6 @@ function SupplierHubPage() {
     <div className="space-y-6">
       <PageHeader
         title="Supplier Hub"
-        description="Review your current supplier-to-item references and move into purchasing. External sourcing connections are not active yet."
         actions={
           <Button asChild>
             <Link to="/purchase-orders">
@@ -171,24 +170,9 @@ function SupplierHubPage() {
       />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <StatCard
-          label="Suppliers"
-          value={String(suppliers.length)}
-          sub="Available in this business"
-          icon={Truck}
-        />
-        <StatCard
-          label="Active catalog links"
-          value={String(entries.length)}
-          sub="Existing supplier product records"
-          icon={PackageCheck}
-        />
-        <StatCard
-          label="Preferred offers"
-          value={String(preferredCount)}
-          sub="Marked preferred in the supplier catalog"
-          icon={CircleAlert}
-        />
+        <StatCard label="Suppliers" value={String(suppliers.length)} icon={Truck} />
+        <StatCard label="Active catalog links" value={String(entries.length)} icon={PackageCheck} />
+        <StatCard label="Preferred offers" value={String(preferredCount)} icon={CircleAlert} />
       </div>
 
       <section className="space-y-4" aria-label="Supplier catalog">
@@ -307,14 +291,10 @@ function SupplierHubPage() {
             })}
           </div>
         ) : catalogQuery.isError ? null : entries.length ? (
-          <EmptyState
-            title="No matching supplier items"
-            description="Try another search or supplier filter."
-          />
+          <EmptyState title="No matching supplier items" />
         ) : (
           <EmptyState
             title="No supplier catalog links yet"
-            description="Supplier product links you already maintain for purchasing will appear here. This screen does not create supplier or catalog records."
             action={
               <Button asChild variant="outline">
                 <Link to="/purchase-orders">Open purchase orders</Link>

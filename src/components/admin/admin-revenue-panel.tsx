@@ -69,7 +69,7 @@ export function AdminDateRangeBar({
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="inline-flex items-center gap-1.5 text-muted-foreground">
           <Calendar className="size-3.5 shrink-0" />
-          <span>Range</span>
+          Range
         </span>
         <input
           type="date"
@@ -179,7 +179,7 @@ export function AdminPromoSummaryBadge({
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums">
       <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-bold tracking-wide text-emerald-700 dark:text-emerald-300">
         <Tag className="size-3 shrink-0" />
-        <span>{code}</span>
+        {code}
       </span>
       <span className="font-medium text-foreground">
         {discountVal > 0 ? `-${formatAdminExactMoney(discountVal, currency)}` : ""}
@@ -218,13 +218,13 @@ export function AdminPaidPaymentsList({
           <CreditCard className="size-5" />
         </div>
         <h3 className="mt-3 text-sm font-bold text-foreground">
-          No completed live subscription payments for {rangeLabel}
+          No paid collections · {rangeLabel}
         </h3>
-        <span className="mx-auto mt-1 block max-w-md text-xs text-muted-foreground">
-          {allTimePaidCount > 0
-            ? `${allTimePaidCount} live paid transaction${allTimePaidCount === 1 ? " is" : "s are"} recorded earlier.`
-            : "Completed PayPal and QR Ph subscription payments appear here."}
-        </span>
+        {allTimePaidCount > 0 && (
+          <span className="mx-auto mt-1 block text-xs tabular-nums text-muted-foreground">
+            {allTimePaidCount} earlier payment{allTimePaidCount === 1 ? "" : "s"}
+          </span>
+        )}
         {onExpandRange && allTimePaidCount > 0 && (
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <button

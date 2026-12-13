@@ -284,7 +284,7 @@ function SalesHistoryPage() {
 
   return (
     <PageStage size="balanced">
-      <BackHeader title="Sales history" subtitle="Every receipt you rang up." backTo="/dashboard" />
+      <BackHeader title="Sales history" backTo="/dashboard" />
 
       <div className="flex flex-wrap items-center gap-2">
         <Link
@@ -354,11 +354,6 @@ function SalesHistoryPage() {
         {filtered.length === 0 ? (
           <div className="flex flex-col items-center p-7 text-center">
             <h2 className="font-display text-base font-bold text-foreground">No sales recorded</h2>
-            <span className="mt-1 text-sm text-muted-foreground">
-              {state.sales.length === 0
-                ? "Completed POS sales appear here."
-                : "No sales match this filter."}
-            </span>
           </div>
         ) : (
           filtered.map((sale) => (

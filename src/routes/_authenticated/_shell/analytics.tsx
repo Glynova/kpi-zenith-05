@@ -102,11 +102,7 @@ function InsightsPage() {
 
   return (
     <PageStage size="balanced">
-      <BackHeader
-        title="Insights"
-        subtitle="Patterns from your live sales, busy hours, and top-moving items."
-        backTo="/more"
-      />
+      <BackHeader title="Insights" backTo="/more" />
 
       <div className="grid gap-5 md:grid-cols-2 md:items-start">
         <div className="space-y-5">

@@ -34,6 +34,12 @@ function MoneyLoadingSkeleton() {
     <PageStage size="wide">
       <div className="space-y-5">
         <Skeleton className="h-9 w-28 rounded-lg" />
+        <div className="flex flex-nowrap items-center gap-2 overflow-hidden">
+          <Skeleton className="h-9 w-28 shrink-0 rounded-full" />
+          <Skeleton className="h-9 w-22 shrink-0 rounded-full" />
+          <Skeleton className="h-9 w-32 shrink-0 rounded-full" />
+          <Skeleton className="h-9 w-22 shrink-0 rounded-full" />
+        </div>
         <div className="grid grid-cols-1 gap-5 md:grid-cols-12 md:gap-6">
           <div className="space-y-4 md:col-span-7">
             <div className="grid grid-cols-2 gap-3.5 sm:gap-4">
@@ -139,20 +145,14 @@ function MoneyPage() {
 
   const currencySymbol = state.currency || "₱";
   const owedSubtitle =
-    metrics.owingCustomerCount === 0
-      ? "All customer balances settled"
-      : `${metrics.owingCustomerCount} ${
-          metrics.owingCustomerCount === 1 ? "customer has" : "customers have"
-        } not paid yet`;
+    metrics.owingCustomerCount === 0 ? "All settled" : `${metrics.owingCustomerCount} unpaid`;
 
   const billsSubtitle =
     metrics.unpaidBillCount === 0
-      ? "No supplier bills waiting"
+      ? "None due"
       : metrics.dueSoonOrLateBillCount > 0
-        ? `${metrics.dueSoonOrLateBillCount} ${
-            metrics.dueSoonOrLateBillCount === 1 ? "bill" : "bills"
-          } due soon`
-        : `${metrics.unpaidBillCount} ${metrics.unpaidBillCount === 1 ? "bill" : "bills"} waiting`;
+        ? `${metrics.dueSoonOrLateBillCount} due soon`
+        : `${metrics.unpaidBillCount} unpaid`;
 
   return (
     <PageStage size="wide">
@@ -160,6 +160,37 @@ function MoneyPage() {
         <h1 className="font-display text-[30px] font-extrabold leading-tight tracking-tight text-foreground sm:text-[32px]">
           Money
         </h1>
+
+        <nav
+          aria-label="Money tools"
+          className="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto pb-0.5"
+        >
+          <Link
+            to="/daily-close"
+            search={{ tab: "cash" }}
+            className="inline-flex min-h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-bold text-foreground shadow-[var(--shadow-card)] transition duration-150 hover:border-primary/40 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.98]"
+          >
+            Cash drawer
+          </Link>
+          <Link
+            to="/invoices"
+            className="inline-flex min-h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-bold text-foreground shadow-[var(--shadow-card)] transition duration-150 hover:border-primary/40 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.98]"
+          >
+            Invoices
+          </Link>
+          <Link
+            to="/tax"
+            className="inline-flex min-h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-bold text-foreground shadow-[var(--shadow-card)] transition duration-150 hover:border-primary/40 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.98]"
+          >
+            Receipts &amp; tax
+          </Link>
+          <Link
+            to="/reports"
+            className="inline-flex min-h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-bold text-foreground shadow-[var(--shadow-card)] transition duration-150 hover:border-primary/40 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.98]"
+          >
+            Reports
+          </Link>
+        </nav>
 
         <div className="grid grid-cols-1 gap-5 md:grid-cols-12 md:items-start md:gap-6">
           {/* Left column: Daily cash KPIs, open balances, primary actions */}
@@ -273,9 +304,6 @@ function MoneyPage() {
               {movements.length === 0 ? (
                 <div className="flex flex-col items-center p-6 text-center">
                   <span className="text-sm font-bold text-foreground">No money activity yet</span>
-                  <span className="mt-1 text-xs text-muted-foreground">
-                    Sales, expenses, and supplier payments appear here.
-                  </span>
                 </div>
               ) : (
                 movements.map((item) => (
@@ -306,28 +334,6 @@ function MoneyPage() {
                 ))
               )}
             </div>
-
-            <nav
-              aria-label="Money tools"
-              className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1 pt-1 text-xs font-semibold text-muted-foreground"
-            >
-              <Link
-                to="/daily-close"
-                search={{ tab: "cash" }}
-                className="hover:text-foreground hover:underline"
-              >
-                Cash drawer
-              </Link>
-              <Link to="/invoices" className="hover:text-foreground hover:underline">
-                Invoices
-              </Link>
-              <Link to="/tax" className="hover:text-foreground hover:underline">
-                Receipts &amp; tax
-              </Link>
-              <Link to="/reports" className="hover:text-foreground hover:underline">
-                Reports
-              </Link>
-            </nav>
           </div>
         </div>
       </div>
@@ -342,7 +348,6 @@ function MoneyPage() {
           <div className="space-y-5">
             <SheetHeader className="text-left">
               <SheetTitle className="font-display text-xl font-bold">Cash flow</SheetTitle>
-              <SheetDescription>Money coming in and going out across your shop.</SheetDescription>
             </SheetHeader>
 
             <div className="grid grid-cols-3 gap-2.5">
@@ -399,9 +404,6 @@ function MoneyPage() {
               {fullLedgerMovements.length === 0 ? (
                 <div className="flex flex-col items-center p-8 text-center">
                   <span className="text-sm font-bold text-foreground">No cash movements yet</span>
-                  <span className="mt-1 text-xs text-muted-foreground">
-                    Sales, expenses, and paid supplier bills appear here.
-                  </span>
                 </div>
               ) : (
                 fullLedgerMovements.map((item) => (

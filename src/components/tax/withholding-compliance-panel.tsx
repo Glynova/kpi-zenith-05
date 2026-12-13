@@ -325,7 +325,7 @@ export function WithholdingCompliancePanel() {
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {tab === "ewt" && (
             <label className="inline-flex items-center gap-1.5 font-medium text-muted-foreground">
-              <span>0619-E Month</span>
+              0619-E Month
               <input
                 type="month"
                 value={selectedMonth}
@@ -397,14 +397,9 @@ export function WithholdingCompliancePanel() {
           {/* Form 0619-E Monthly Table */}
           <LedgerSurface>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-              <div>
-                <h3 className="text-sm font-semibold text-foreground">
-                  BIR Form 0619-E — Monthly Remittance Summary ({selectedMonth})
-                </h3>
-                <span className="block text-xs text-muted-foreground">
-                  Expanded Withholding Tax payable grouped by ATC on Net-of-VAT tax bases
-                </span>
-              </div>
+              <h3 className="text-sm font-semibold text-foreground">
+                BIR Form 0619-E — Monthly Remittance Summary ({selectedMonth})
+              </h3>
               <button
                 type="button"
                 onClick={() => {
@@ -473,15 +468,10 @@ export function WithholdingCompliancePanel() {
           {/* Form 1601-EQ / QAP Quarterly Schedule */}
           <LedgerSurface>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-              <div>
-                <h3 className="text-sm font-semibold text-foreground">
-                  BIR Form 1601-EQ / QAP — Quarterly Alphalist of Payees (Q{selectedQuarter}{" "}
-                  {selectedYear})
-                </h3>
-                <span className="block text-xs text-muted-foreground">
-                  Payee TIN, ATC, Net-of-VAT Income Payment, and Tax Withheld for quarterly eFiling
-                </span>
-              </div>
+              <h3 className="text-sm font-semibold text-foreground">
+                BIR Form 1601-EQ / QAP — Quarterly Alphalist of Payees (Q{selectedQuarter}{" "}
+                {selectedYear})
+              </h3>
               <button
                 type="button"
                 onClick={() => {
@@ -552,9 +542,6 @@ export function WithholdingCompliancePanel() {
               <h3 className="text-sm font-semibold text-foreground">
                 AP Bills &amp; Expenses Subject to EWT — BIR Form 2307 Issuance
               </h3>
-              <span className="block text-xs text-muted-foreground">
-                Issue or reprint Certificate of Creditable Tax Withheld at Source (Form 2307)
-              </span>
             </div>
             <div className="divide-y divide-border">
               {payableDocs.length === 0 ? (
@@ -644,16 +631,10 @@ export function WithholdingCompliancePanel() {
 
           <LedgerSurface>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-              <div>
-                <h3 className="text-sm font-semibold text-foreground">
-                  BIR SAWT — Summary Alphalist of Withholding Taxes (Q{selectedQuarter}{" "}
-                  {selectedYear})
-                </h3>
-                <span className="block text-xs text-muted-foreground">
-                  Creditable Withholding Taxes (CWT) withheld by customers on Sales Invoices &amp;
-                  AR
-                </span>
-              </div>
+              <h3 className="text-sm font-semibold text-foreground">
+                BIR SAWT — Summary Alphalist of Withholding Taxes (Q{selectedQuarter} {selectedYear}
+                )
+              </h3>
               <button
                 type="button"
                 onClick={() => {
@@ -774,15 +755,9 @@ export function WithholdingCompliancePanel() {
         <LedgerSurface>
           <div className="flex items-center gap-2 border-b border-border px-4 py-3">
             <History className="size-4 text-muted-foreground" />
-            <div>
-              <h3 className="text-sm font-semibold text-foreground">
-                Withholding Tax CAS Audit Trail
-              </h3>
-              <span className="block text-xs text-muted-foreground">
-                Append-only log of ATC edits, TWA changes, GL postings &amp; Form 2307 events
-                (Asia/Manila)
-              </span>
-            </div>
+            <h3 className="text-sm font-semibold text-foreground">
+              Withholding Tax CAS Audit Trail
+            </h3>
           </div>
           <div className="divide-y divide-border">
             {withholdingAuditLogs.length === 0 ? (

@@ -119,7 +119,6 @@ function AdminAffiliatesPage() {
         <PortalGuidanceCard
           icon={Handshake}
           title="No partners or applications yet"
-          description="When creators, accountants, or community leads apply via the partner program, review and approve them here."
           actionLabel="Manage promo codes"
           onAction={() => navigate({ to: "/admin/promo-codes" })}
         />

@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -238,13 +237,8 @@ export function AdminBusinessSetupDialog({
       <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle>
-            {existingBusiness ? `Set up ${existingBusiness.name}` : "Set up business for user"}
+            {existingBusiness ? `Set up ${existingBusiness.name}` : "Set up business"}
           </DialogTitle>
-          <DialogDescription>
-            {starterResult
-              ? "The starter business and owner trial are ready. Send this link so the owner finishes onboarding."
-              : "Choose Full setup to configure the shop immediately, or Starter shell to let the owner finish onboarding on next login."}
-          </DialogDescription>
         </DialogHeader>
 
         {starterResult ? (
@@ -268,7 +262,7 @@ export function AdminBusinessSetupDialog({
                   ) : (
                     <Copy className="size-4" />
                   )}
-                  <span>{copied ? "Copied" : "Copy link"}</span>
+                  {copied ? "Copied" : "Copy link"}
                 </button>
               </div>
             </div>

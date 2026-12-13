@@ -116,27 +116,19 @@ function AdminPayoutsPage() {
 
   return (
     <PageStage size="balanced">
-      <BackHeader
-        title="Partner payouts"
-        subtitle="Create commission batches and mark completed transfers."
-        backTo="/admin"
-      />
+      <BackHeader title="Partner payouts" backTo="/admin" />
 
       {!canManagePayouts && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-xs text-muted-foreground">
-          <Lock className="mt-0.5 size-4 shrink-0 text-primary" />
-          <span>
-            Creating payout batches and settling partner transfers require{" "}
-            <strong className="font-semibold text-foreground">Superadmin</strong> access.
-          </span>
+        <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-xs font-medium text-muted-foreground">
+          <Lock className="size-4 shrink-0 text-primary" />
+          Superadmin required for payouts
         </div>
       )}
 
       {isEmpty ? (
         <PortalGuidanceCard
           icon={Banknote}
-          title="No partner payouts due yet"
-          description="When referred businesses pay for subscriptions, partner commissions become eligible for payout batches here."
+          title="No payouts due"
           actionLabel="View partners"
           onAction={() => navigate({ to: "/admin/affiliates" })}
         />

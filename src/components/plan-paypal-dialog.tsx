@@ -4,13 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { OfficialPaymentLogo } from "@/components/payment-logos";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { createPayPalOrder, capturePayPalOrder } from "@/lib/paypal.functions";
 import { formatUSD, type AllAccessSlug } from "@/lib/billing";
 import { toast } from "sonner";
@@ -36,7 +30,6 @@ export function PlanPayPalDialog({
   businessId,
   planSlug,
   planName,
-  termLabel,
   usdTotal = 20,
   originalUsdTotal,
   promoCode,
@@ -137,12 +130,8 @@ export function PlanPayPalDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2.5">
             <OfficialPaymentLogo method="paypal" size="sm" />
-            <span>Pay {planName} with PayPal</span>
+            Pay {planName} with PayPal
           </DialogTitle>
-          <DialogDescription>
-            {termLabel ? `${termLabel} term` : "All-Access"} ({formatUSD(displayUsd)} USD)
-            {promoCode ? ` · Promo ${promoCode}` : ""}. Secure live checkout via PayPal.
-          </DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-col items-center gap-5 py-4">
@@ -184,14 +173,12 @@ export function PlanPayPalDialog({
                 {loading ? (
                   <>
                     <Loader2 className="size-5 animate-spin text-[#003087]" />
-                    <span>
-                      {capturedTokenRef.current ? "Activating plan..." : "Redirecting to PayPal..."}
-                    </span>
+                    {capturedTokenRef.current ? "Activating plan..." : "Redirecting to PayPal..."}
                   </>
                 ) : (
                   <>
                     <OfficialPaymentLogo method="paypal" size="sm" />
-                    <span>Checkout</span>
+                    Checkout
                   </>
                 )}
               </button>

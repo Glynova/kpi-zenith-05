@@ -51,7 +51,6 @@ import { ReceiptPaperPreview } from "@/components/receipt/receipt-paper-preview"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -62,13 +61,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useImageSrc } from "@/components/image-upload";
 import {
   HardwareScannerSetupDialog,
@@ -723,11 +716,7 @@ function SellPosPage() {
   if (view === "held") {
     return (
       <PageStage size="narrow">
-        <BackHeader
-          title="Held orders"
-          subtitle="Tap an order to bring it back to Sell."
-          onBack={() => setView("sell")}
-        />
+        <BackHeader title="Held orders" onBack={() => setView("sell")} />
 
         {state.cart.length > 0 && (
           <PrimaryButton
@@ -770,9 +759,6 @@ function SellPosPage() {
           {state.heldOrders.length === 0 ? (
             <div className="flex flex-col items-center p-7 text-center">
               <h2 className="font-display text-base font-bold text-foreground">No held orders</h2>
-              <span className="mt-1 text-sm text-muted-foreground">
-                Park an order when a customer steps aside.
-              </span>
             </div>
           ) : (
             state.heldOrders.map((hold) => {
@@ -906,10 +892,7 @@ function SellPosPage() {
 
         {discountTab === "promos" && (
           <div className="space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <span className="text-xs font-medium text-muted-foreground">
-                Apply deals to this order or create a promo.
-              </span>
+            <div className="flex items-center justify-end">
               <button
                 type="button"
                 onClick={() => setPromoCreatorOpen((open) => !open)}
@@ -918,12 +901,12 @@ function SellPosPage() {
                 {promoCreatorOpen ? (
                   <>
                     <X className="size-3.5" />
-                    <span>Close</span>
+                    Close
                   </>
                 ) : (
                   <>
                     <Plus className="size-3.5" />
-                    <span>New promo</span>
+                    New promo
                   </>
                 )}
               </button>
@@ -1133,14 +1116,9 @@ function SellPosPage() {
                 <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-secondary text-primary">
                   <Sparkles className="size-5" />
                 </div>
-                <div className="space-y-1">
-                  <h3 className="font-display text-base font-bold text-foreground">
-                    No business promo deals yet
-                  </h3>
-                  <span className="block text-sm text-muted-foreground">
-                    Create happy hours, category discounts, or buy-2-get-1 offers.
-                  </span>
-                </div>
+                <h3 className="font-display text-base font-bold text-foreground">
+                  No business promo deals yet
+                </h3>
                 {!promoCreatorOpen && (
                   <div className="pt-1">
                     <PrimaryButton inline onClick={() => setPromoCreatorOpen(true)}>
@@ -1587,9 +1565,6 @@ function SellPosPage() {
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <StatusPill tone="green">Live PayMongo QR Ph ({qrResult.mode})</StatusPill>
               </div>
-              <span className="block text-xs text-muted-foreground">
-                Waiting for customer scan confirmation.
-              </span>
               <button
                 type="button"
                 disabled={checkingQr || busy}
@@ -1629,19 +1604,19 @@ function SellPosPage() {
                 </h3>
                 <StatusPill tone="amber">Setup needed</StatusPill>
               </div>
-              <span className="block text-xs leading-relaxed text-muted-foreground">
-                {qrState.error
-                  ? qrState.error
-                  : "Enter the customer's GCash reference number below, or add PayMongo keys for live QR Ph."}
-              </span>
               {qrState.error && (
-                <button
-                  type="button"
-                  onClick={() => void startPosQrPh()}
-                  className="text-xs font-semibold text-primary hover:underline dark:text-blue-300"
-                >
-                  Retry PayMongo check
-                </button>
+                <>
+                  <span className="block text-xs leading-relaxed text-muted-foreground">
+                    {qrState.error}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void startPosQrPh()}
+                    className="text-xs font-semibold text-primary hover:underline dark:text-blue-300"
+                  >
+                    Retry PayMongo check
+                  </button>
+                </>
               )}
             </div>
           )}
@@ -1947,7 +1922,7 @@ function SellPosPage() {
             </label>
             {state.customers.length === 0 ? (
               <div className="rounded-2xl bg-muted/60 p-4 text-sm text-muted-foreground">
-                No saved customers yet. Add one under Customers to allow pay-later tabs.
+                No saved customers yet
               </div>
             ) : (
               <select
@@ -2185,11 +2160,11 @@ function SellPosPage() {
             onClick={() => void handlePrintSaleReceipt(lastSale)}
           >
             <Printer className="size-4 shrink-0" />
-            <span>{printingReceipt ? "Printing..." : "Print"}</span>
+            {printingReceipt ? "Printing..." : "Print"}
           </PrimaryButton>
           <PrimaryButton inline variant="white" onClick={() => setSendReceiptOpen(true)}>
             <Share2 className="size-4 shrink-0" />
-            <span>Send</span>
+            Send
           </PrimaryButton>
           <PrimaryButton inline onClick={() => setView("sell")}>
             Back to Sell
@@ -2528,7 +2503,7 @@ function SellPosPage() {
         className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60 md:gap-1 md:px-2.5 xl:gap-1.5 xl:px-3"
       >
         <ScanLine className="size-4 shrink-0 text-primary md:size-3.5 xl:size-4" />
-        <span>Scan</span>
+        Scan
       </button>
       <button
         type="button"
@@ -2536,7 +2511,7 @@ function SellPosPage() {
         className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60 md:gap-1 md:px-2.5 xl:gap-1.5 xl:px-3"
       >
         <ScanBarcode className="size-4 shrink-0 text-primary md:size-3.5 xl:size-4" />
-        <span>Scanner</span>
+        Scanner
         <span className="text-[11px] font-medium text-muted-foreground">
           {scannerConfig.enabled ? "On" : "Off"}
         </span>
@@ -2574,10 +2549,7 @@ function SellPosPage() {
           className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60"
         >
           <BadgePercent className="size-4 text-primary" />
-          <span>
-            Promos
-            {activePromoCount > 0 ? ` · ${activePromoCount}` : ""}
-          </span>
+          Promos{activePromoCount > 0 ? ` · ${activePromoCount}` : ""}
         </button>
       )}
       <DropdownMenu modal={false}>
@@ -2587,7 +2559,7 @@ function SellPosPage() {
             className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60 md:px-2.5 xl:px-3"
           >
             <Wallet className="size-3.5 shrink-0 text-primary" />
-            <span>Cash drawer</span>
+            Cash drawer
             <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
           </button>
         </DropdownMenuTrigger>
@@ -2597,14 +2569,14 @@ function SellPosPage() {
             className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-sm font-medium"
           >
             <Wallet className="size-4 text-primary" />
-            <span>{state.cashDrawerOpen ? "Update opening float" : "Open register"}</span>
+            {state.cashDrawerOpen ? "Update opening float" : "Open register"}
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() => setCashInOutModalOpen(true)}
             className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-sm font-medium"
           >
             <Coins className="size-4 text-primary" />
-            <span>Cash in / Cash out</span>
+            Cash in / Cash out
           </DropdownMenuItem>
           <DropdownMenuItem
             asChild
@@ -2612,7 +2584,7 @@ function SellPosPage() {
           >
             <Link to="/daily-close">
               <Clock className="size-4 text-muted-foreground" />
-              <span>Daily close &amp; Z-Reading</span>
+              Daily close &amp; Z-Reading
             </Link>
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -2704,16 +2676,11 @@ function SellPosPage() {
 
       {!state.cashDrawerOpen && !registerBannerDismissed && (
         <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-[var(--shadow-card)] sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 items-start gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-500/12 text-amber-700 dark:text-amber-400">
               <Wallet className="size-5" />
             </span>
-            <div className="min-w-0">
-              <h2 className="text-sm font-bold text-foreground">Register drawer is closed</h2>
-              <span className="block text-xs text-muted-foreground">
-                Enter starting float or skip for now.
-              </span>
-            </div>
+            <h2 className="min-w-0 text-sm font-bold text-foreground">Register drawer is closed</h2>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-1">
@@ -2776,7 +2743,7 @@ function SellPosPage() {
               }}
               className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-muted-foreground hover:bg-muted/60 hover:text-foreground"
             >
-              <span>Skip</span>
+              Skip
               <X className="size-3.5" />
             </button>
           </div>
@@ -2803,11 +2770,6 @@ function SellPosPage() {
               <h2 className="font-display text-base font-bold text-foreground">
                 {state.items.length === 0 ? "No items to sell yet" : "No matching items"}
               </h2>
-              <span className="text-sm text-muted-foreground">
-                {state.items.length === 0
-                  ? "Add your first stock item to start ringing up sales."
-                  : "Try another category or search."}
-              </span>
               {state.items.length === 0 && (
                 <div>
                   <Link
@@ -3165,23 +3127,16 @@ function SellPosPage() {
                     Continue
                   </PrimaryButton>
                   {orderType === "dine_in" && (
-                    <>
-                      <PrimaryButton
-                        variant="navy"
-                        disabled={busy || !activeTable}
-                        onClick={() => void handleSendOrderToProduction()}
-                      >
-                        <ChefHat className="size-4" />
-                        {activeTable
-                          ? `Send to production · ${activeTable.number}`
-                          : "Send to production"}
-                      </PrimaryButton>
-                      {!activeTable && (
-                        <span className="block text-center text-[11px] font-medium text-muted-foreground">
-                          Select a table above to send to production.
-                        </span>
-                      )}
-                    </>
+                    <PrimaryButton
+                      variant="navy"
+                      disabled={busy || !activeTable}
+                      onClick={() => void handleSendOrderToProduction()}
+                    >
+                      <ChefHat className="size-4" />
+                      {activeTable
+                        ? `Send to production · ${activeTable.number}`
+                        : "Send to production"}
+                    </PrimaryButton>
                   )}
                   <button
                     type="button"
@@ -3271,9 +3226,6 @@ function SellPosPage() {
             <SheetTitle className="font-display text-lg font-bold text-foreground">
               Order details
             </SheetTitle>
-            <SheetDescription className="text-xs text-muted-foreground">
-              Choose customer, order type, and table or delivery note before charging.
-            </SheetDescription>
           </SheetHeader>
 
           <div className="mt-4 space-y-4">
@@ -3387,9 +3339,6 @@ function SellPosPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="font-display text-lg font-bold">Add customer</DialogTitle>
-            <DialogDescription>
-              Save a customer and automatically attach them to this order.
-            </DialogDescription>
           </DialogHeader>
           <form onSubmit={(e) => void handleQuickAddCustomerSubmit(e)} className="space-y-3">
             <div className="space-y-1">

@@ -96,7 +96,7 @@ function ReceiptsAndTaxPage() {
     const meta = variant.hub.subViews.books;
     return (
       <PageStage size="wide">
-        <BackHeader title={meta.title} subtitle={meta.subtitle} onBack={() => setView("hub")} />
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
         <BooksOfAccountsPanel />
       </PageStage>
     );
@@ -106,7 +106,7 @@ function ReceiptsAndTaxPage() {
     const meta = variant.hub.subViews.returns;
     return (
       <PageStage size="wide">
-        <BackHeader title={meta.title} subtitle={meta.subtitle} onBack={() => setView("hub")} />
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
         <ReturnsAndPeriodsPanel />
       </PageStage>
     );
@@ -116,7 +116,7 @@ function ReceiptsAndTaxPage() {
     const meta = variant.hub.subViews.relief;
     return (
       <PageStage size="balanced">
-        <BackHeader title={meta.title} subtitle={meta.subtitle} onBack={() => setView("hub")} />
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
         <ReliefSlspPanel />
       </PageStage>
     );
@@ -126,7 +126,7 @@ function ReceiptsAndTaxPage() {
     const meta = variant.hub.subViews.eis;
     return (
       <PageStage size="balanced">
-        <BackHeader title={meta.title} subtitle={meta.subtitle} onBack={() => setView("hub")} />
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
         <EisQueuePanel />
       </PageStage>
     );
@@ -136,7 +136,7 @@ function ReceiptsAndTaxPage() {
     const meta = variant.hub.subViews.cas;
     return (
       <PageStage size="balanced">
-        <BackHeader title={meta.title} subtitle={meta.subtitle} onBack={() => setView("hub")} />
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
         <CasControlsAndDocsPanel />
       </PageStage>
     );
@@ -146,7 +146,7 @@ function ReceiptsAndTaxPage() {
     const meta = variant.hub.subViews.iaf;
     return (
       <PageStage size="balanced">
-        <BackHeader title={meta.title} subtitle={meta.subtitle} onBack={() => setView("hub")} />
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
         <IafExportPanel />
       </PageStage>
     );
@@ -156,7 +156,7 @@ function ReceiptsAndTaxPage() {
     const meta = variant.hub.subViews.exemptions;
     return (
       <PageStage size="balanced">
-        <BackHeader title={meta.title} subtitle={meta.subtitle} onBack={() => setView("hub")} />
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
         <ExemptionCertificatesPanel />
       </PageStage>
     );
@@ -166,7 +166,7 @@ function ReceiptsAndTaxPage() {
     const meta = variant.hub.subViews.vendors_1099;
     return (
       <PageStage size="balanced">
-        <BackHeader title={meta.title} subtitle={meta.subtitle} onBack={() => setView("hub")} />
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
         <Vendors1099Panel />
       </PageStage>
     );
@@ -176,7 +176,7 @@ function ReceiptsAndTaxPage() {
     const meta = variant.hub.subViews.withholding;
     return (
       <PageStage size="wide">
-        <BackHeader title={meta.title} subtitle={meta.subtitle} onBack={() => setView("hub")} />
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
         <WithholdingCompliancePanel />
       </PageStage>
     );
@@ -196,7 +196,7 @@ function ReceiptsAndTaxPage() {
           onBack={() => setView("hub")}
           right={
             <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground">
-              <span>Month</span>
+              Month
               <input
                 type="month"
                 aria-label="Tax summary month"
@@ -262,19 +262,12 @@ function ReceiptsAndTaxPage() {
   if (view === "senior" && variant.hub.showSeniorPwdLog) {
     return (
       <PageStage size="balanced">
-        <BackHeader
-          title="Senior and PWD log"
-          subtitle="Keep ID numbers ready for BIR checks."
-          onBack={() => setView("hub")}
-        />
+        <BackHeader title="Senior and PWD log" onBack={() => setView("hub")} />
         {seniorSales.length === 0 ? (
           <LedgerSurface className="p-8 text-center">
             <h2 className="font-display text-base font-semibold text-foreground">
               No Senior or PWD discounts yet
             </h2>
-            <span className="mt-1 block text-sm text-muted-foreground">
-              Senior Citizen and PWD discounted receipts appear here automatically.
-            </span>
           </LedgerSurface>
         ) : (
           <LedgerSurface divided>
@@ -305,11 +298,8 @@ function ReceiptsAndTaxPage() {
     const meta = variant.hub.subViews.accountant;
     return (
       <PageStage size="narrow">
-        <BackHeader title={meta.title} subtitle={meta.subtitle} onBack={() => setView("hub")} />
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
         <LedgerSurface className="space-y-4 p-5">
-          <span className="block text-xs text-muted-foreground">
-            {variant.hub.accountantSummaryDescription}
-          </span>
           <div>
             <label className="text-xs font-medium text-muted-foreground">Accountant email</label>
             <input
@@ -364,7 +354,6 @@ function ReceiptsAndTaxPage() {
     <PageStage size="balanced">
       <BackHeader
         title="Receipts and tax"
-        subtitle={variant.hub.subtitleTemplate}
         backTo="/more"
         right={
           <button
@@ -391,7 +380,6 @@ function ReceiptsAndTaxPage() {
                 onClick={() => navigate({ to: "/daily-close" })}
                 leading={<CalendarCheck className="size-4" />}
                 title="Close the day"
-                subtitle="Count drawer cash & save today's totals"
                 trailing={<InlineStatus tone="warning">Ready</InlineStatus>}
                 showChevron
               />
@@ -406,7 +394,6 @@ function ReceiptsAndTaxPage() {
                 onClick={() => setView("summary")}
                 leading={<FileSpreadsheet className="size-4" />}
                 title="Tax summary"
-                subtitle={variant.hub.taxSummaryTileSubtitle}
                 showChevron
               />
               {variant.hub.showSeniorPwdLog && (
@@ -422,7 +409,7 @@ function ReceiptsAndTaxPage() {
                 onClick={() => setView("accountant")}
                 leading={<MailCheck className="size-4" />}
                 title="Send to my accountant"
-                subtitle={state.accountantEmail || "Add accountant email"}
+                subtitle={state.accountantEmail || undefined}
                 showChevron
               />
             </LedgerSurface>
@@ -439,7 +426,6 @@ function ReceiptsAndTaxPage() {
                   onClick={() => setView(tile.targetView)}
                   leading={renderTileIcon(tile.iconKey)}
                   title={tile.title}
-                  subtitle={tile.subtitle}
                   showChevron
                 />
               ))}

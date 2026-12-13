@@ -22,7 +22,6 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -185,7 +184,7 @@ function AdminBusinessesPage() {
               className="inline-flex h-10 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
             >
               <Plus className="size-4" />
-              <span>Set up shop</span>
+              Set up shop
             </button>
           ) : undefined
         }
@@ -230,17 +229,10 @@ function AdminBusinessesPage() {
           icon={Store}
           title={
             rows.length === 0
-              ? "No shops created yet"
+              ? "No shops yet"
               : filter === "deactivated" && deactivatedCount === 0
                 ? "No deactivated shops"
                 : "No matching shops"
-          }
-          description={
-            rows.length === 0
-              ? "Set up a shop on behalf of any registered user or wait for merchants to complete onboarding."
-              : filter === "deactivated" && deactivatedCount === 0
-                ? "Soft-deactivated shops will appear here with an option to restore them."
-                : "Try switching status tabs or clearing your search filter."
           }
           actionLabel={
             rows.length === 0 ? "Set up shop" : search ? "Clear search" : "Show all shops"
@@ -315,7 +307,7 @@ function AdminBusinessesPage() {
                           className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted/60"
                         >
                           <Settings2 className="size-3.5" />
-                          <span>{s.onboarding_completed ? "Configure" : "Finish setup"}</span>
+                          {s.onboarding_completed ? "Configure" : "Finish setup"}
                         </button>
                       )}
                       {capabilities.canTransferShopOwnership && (
@@ -325,7 +317,7 @@ function AdminBusinessesPage() {
                           className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted/60"
                         >
                           <ArrowLeftRight className="size-3.5" />
-                          <span>Transfer owner</span>
+                          Transfer owner
                         </button>
                       )}
                       {capabilities.canManageShopLifecycle && (
@@ -338,7 +330,7 @@ function AdminBusinessesPage() {
                           className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-200 bg-card px-3 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
                         >
                           <Trash2 className="size-3.5" />
-                          <span>Deactivate</span>
+                          Deactivate
                         </button>
                       )}
                     </>
@@ -350,7 +342,7 @@ function AdminBusinessesPage() {
                       className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-300 bg-card px-3 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-50 disabled:opacity-60 dark:border-emerald-800 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
                     >
                       <RotateCcw className="size-3.5" />
-                      <span>{mutatingBizId === s.id ? "Restoring..." : "Restore"}</span>
+                      {mutatingBizId === s.id ? "Restoring..." : "Restore"}
                     </button>
                   ) : null}
                 </div>
@@ -401,12 +393,11 @@ function AdminBusinessesPage() {
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Deactivate business</DialogTitle>
-            <DialogDescription>
+            <DialogTitle>
               {deactivateTargetBiz
-                ? `Soft-deactivate ${deactivateTargetBiz.name}. All sales, inventory, and tax records stay preserved, while team members immediately lose workspace access until restored.`
-                : "Soft-deactivate this business while preserving its records."}
-            </DialogDescription>
+                ? `Deactivate ${deactivateTargetBiz.name}`
+                : "Deactivate business"}
+            </DialogTitle>
           </DialogHeader>
 
           <label className="block space-y-1.5">

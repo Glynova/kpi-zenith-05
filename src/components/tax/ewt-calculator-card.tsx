@@ -123,14 +123,9 @@ export function PhEwtCalculatorCard({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Scale className="size-4 text-muted-foreground" />
-          <div>
-            <span className="block text-xs font-semibold text-foreground">
-              Subject to Withholding Tax (EWT)
-            </span>
-            <span className="block text-[11px] text-muted-foreground">
-              BIR Form 2307 · Net-of-VAT base calculation
-            </span>
-          </div>
+          <span className="text-xs font-semibold text-foreground">
+            Subject to Withholding Tax (EWT)
+          </span>
         </div>
         <button
           type="button"

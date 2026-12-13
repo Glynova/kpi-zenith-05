@@ -43,11 +43,7 @@ export function OwedToYouPage() {
 
   return (
     <PageStage size="balanced">
-      <BackHeader
-        title="Owed to you"
-        subtitle="Tap a customer when they pay back their balance."
-        backTo="/money"
-      />
+      <BackHeader title="Owed to you" backTo="/money" />
 
       <KpiStrip
         columns={3}
@@ -87,9 +83,6 @@ export function OwedToYouPage() {
         {filtered.length === 0 ? (
           <div className="p-8 text-center">
             <h2 className="text-base font-semibold text-foreground">Nobody owes anything</h2>
-            <span className="mt-1 block text-sm text-muted-foreground">
-              All customer tabs are paid up.
-            </span>
           </div>
         ) : (
           filtered.map((cust) => (

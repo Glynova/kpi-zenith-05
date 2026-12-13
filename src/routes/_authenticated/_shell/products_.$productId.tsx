@@ -205,12 +205,7 @@ function ItemDetailPage() {
 
         <div className="space-y-4">
           <GroupCard className="space-y-3 p-5">
-            <div>
-              <h2 className="font-display text-lg font-bold text-foreground">Sizes and options</h2>
-              <span className="block text-xs text-muted-foreground">
-                Quick size and add-on choices for cashiers.
-              </span>
-            </div>
+            <h2 className="font-display text-lg font-bold text-foreground">Sizes and options</h2>
 
             {item.optionGroups?.map((grp) => (
               <div key={grp.id} className="space-y-2 rounded-2xl bg-muted/60 p-3.5">

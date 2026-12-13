@@ -31,7 +31,6 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -528,7 +527,6 @@ function AdminTeamPage() {
     <PageStage size="wide">
       <BackHeader
         title="Admin Team"
-        subtitle="Manage who oversees the Admin Portal, their role tiers, and pending invitations."
         backTo="/admin"
         right={
           isSuperadmin ? (
@@ -538,28 +536,21 @@ function AdminTeamPage() {
               className="inline-flex h-10 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
             >
               <UserPlus className="size-4" />
-              <span>Add teammate</span>
+              Add teammate
             </button>
           ) : (
             <StatusPill tone="slate">
               <Lock className="size-3" />
-              Superadmin manages team
+              Superadmin required
             </StatusPill>
           )
         }
       />
 
       {!isSuperadmin && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-xs text-muted-foreground">
-          <Lock className="mt-0.5 size-4 shrink-0 text-primary" />
-          <span>
-            You have{" "}
-            <strong className="font-semibold text-foreground">
-              {PLATFORM_ADMIN_ROLE_META[capabilities.role].label}
-            </strong>{" "}
-            access. Only a Superadmin can invite teammates, change admin tiers, suspend accounts, or
-            revoke access.
-          </span>
+        <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-xs font-medium text-muted-foreground">
+          <Lock className="size-4 shrink-0 text-primary" />
+          {PLATFORM_ADMIN_ROLE_META[capabilities.role].label} · Read-only team view
         </div>
       )}
 
@@ -598,24 +589,6 @@ function AdminTeamPage() {
           </dd>
         </div>
       </dl>
-
-      {/* Tier guide strip */}
-      <div className="grid gap-3 md:grid-cols-3">
-        {PLATFORM_ADMIN_ROLES.map((tier) => {
-          const meta = PLATFORM_ADMIN_ROLE_META[tier];
-          return (
-            <div key={tier} className="rounded-xl border border-border bg-card px-4 py-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-foreground">{meta.label}</span>
-                <StatusPill tone={meta.tone}>{meta.shortLabel}</StatusPill>
-              </div>
-              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                {meta.description}
-              </p>
-            </div>
-          );
-        })}
-      </div>
 
       {/* Filters & search */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -663,11 +636,6 @@ function AdminTeamPage() {
           <PortalGuidanceCard
             icon={ShieldCheck}
             title={members.length === 0 ? "No admin members yet" : "No matching admin members"}
-            description={
-              statusFilter === "suspended" && suspendedCount === 0
-                ? "Suspended admin teammates will appear here."
-                : "Try clearing your search or switching status filters."
-            }
             actionLabel={search ? "Clear search" : isSuperadmin ? "Add teammate" : "Show all"}
             onAction={() => {
               if (search) setSearch("");
@@ -737,7 +705,7 @@ function AdminTeamPage() {
                           className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted/60 disabled:opacity-50"
                         >
                           <KeyRound className="size-3.5" />
-                          <span>Set password</span>
+                          Set password
                         </button>
 
                         {!m.isSelf && (
@@ -751,12 +719,12 @@ function AdminTeamPage() {
                               {m.status === "active" ? (
                                 <>
                                   <UserX className="size-3.5" />
-                                  <span>Suspend</span>
+                                  Suspend
                                 </>
                               ) : (
                                 <>
                                   <UserCheck className="size-3.5" />
-                                  <span>Restore</span>
+                                  Restore
                                 </>
                               )}
                             </button>
@@ -768,7 +736,7 @@ function AdminTeamPage() {
                               className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-200 bg-card px-3 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
                             >
                               <XCircle className="size-3.5" />
-                              <span>Revoke</span>
+                              Revoke
                             </button>
                           </>
                         )}
@@ -844,7 +812,7 @@ function AdminTeamPage() {
                         className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted/60 disabled:opacity-50"
                       >
                         <RefreshCw className="size-3.5" />
-                        <span>New link</span>
+                        New link
                       </button>
                       <button
                         type="button"
@@ -853,7 +821,7 @@ function AdminTeamPage() {
                         className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-200 bg-card px-3 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
                       >
                         <XCircle className="size-3.5" />
-                        <span>Revoke</span>
+                        Revoke
                       </button>
                     </div>
                   )}
@@ -874,10 +842,6 @@ function AdminTeamPage() {
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Add Admin Portal teammate</DialogTitle>
-            <DialogDescription>
-              Invite someone by email (with an optional password for instant login) or grant Admin
-              Portal access to an existing registered account.
-            </DialogDescription>
           </DialogHeader>
 
           {/* Mode tabs */}
@@ -917,18 +881,12 @@ function AdminTeamPage() {
           {addMode === "invite" ? (
             addResult?.kind === "activated" ? (
               <div className="space-y-4 py-1">
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
-                  <span className="font-semibold">{addResult.email}</span> is now active as{" "}
-                  <span className="font-semibold">
-                    {PLATFORM_ADMIN_ROLE_META[addResult.role].label}
-                  </span>
-                  . Share their Daraven Admin Portal sign-in link and password securely:
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs font-medium text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
+                  {addResult.email} · {PLATFORM_ADMIN_ROLE_META[addResult.role].label}
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold text-muted-foreground">
-                    Daraven Admin Login
-                  </label>
+                  <label className="text-xs font-semibold text-muted-foreground">Admin Login</label>
                   <div className="flex items-center gap-2">
                     <input
                       type="text"
@@ -945,7 +903,7 @@ function AdminTeamPage() {
                       className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3.5 text-xs font-semibold text-foreground hover:bg-muted/60"
                     >
                       <Copy className="size-3.5" />
-                      <span>Copy URL</span>
+                      Copy URL
                     </button>
                   </div>
 
@@ -964,7 +922,7 @@ function AdminTeamPage() {
                       className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted/60"
                     >
                       <Copy className="size-3.5" />
-                      <span>Copy login details (URL, email &amp; password)</span>
+                      Copy login details
                     </button>
                   )}
                 </div>
@@ -992,9 +950,8 @@ function AdminTeamPage() {
               </div>
             ) : addResult?.kind === "invite" ? (
               <div className="space-y-4 py-1">
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
-                  Admin invite ready for <span className="font-semibold">{addResult.email}</span> (
-                  {PLATFORM_ADMIN_ROLE_META[addResult.role].label}). Share this single-use link:
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs font-medium text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
+                  {addResult.email} · {PLATFORM_ADMIN_ROLE_META[addResult.role].label}
                 </div>
 
                 <div className="space-y-1.5">
@@ -1017,45 +974,8 @@ function AdminTeamPage() {
                       className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3.5 text-xs font-semibold text-foreground hover:bg-muted/60"
                     >
                       <Copy className="size-3.5" />
-                      <span>Copy</span>
+                      Copy
                     </button>
-                  </div>
-                  <div className="rounded-lg border border-border bg-muted/30 p-3 text-[11px] leading-relaxed text-muted-foreground">
-                    <span>
-                      Opens directly on Daraven. If this invite link is not published to{" "}
-                      <span className="font-medium text-foreground">daraven.com</span> yet or your
-                      teammate already has an account, grant access via{" "}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAddMode("promote");
-                        clearSensitiveModalState();
-                      }}
-                      className="font-semibold text-primary hover:underline"
-                    >
-                      Promote existing user
-                    </button>
-                    <span> and share direct sign-in:</span>
-                    <div className="mt-2 flex items-center gap-2">
-                      <input
-                        type="text"
-                        readOnly
-                        value={directLoginUrl}
-                        className="h-8 w-full rounded-md border border-border bg-background px-2.5 font-mono text-[11px] text-foreground"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void navigator.clipboard.writeText(directLoginUrl);
-                          toast.success("Admin sign-in link copied.");
-                        }}
-                        className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[11px] font-semibold text-foreground hover:bg-muted/60"
-                      >
-                        <Copy className="size-3" />
-                        <span>Copy</span>
-                      </button>
-                    </div>
                   </div>
                 </div>
 
@@ -1121,15 +1041,12 @@ function AdminTeamPage() {
                         </option>
                       ))}
                     </select>
-                    <span className="block pt-1 text-[11px] leading-relaxed text-muted-foreground">
-                      {PLATFORM_ADMIN_ROLE_META[inviteRole].description}
-                    </span>
                   </label>
 
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-foreground">
-                        Password (optional — activate immediately)
+                        Password (optional)
                       </span>
                       <button
                         type="button"
@@ -1140,7 +1057,7 @@ function AdminTeamPage() {
                         className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
                       >
                         <Wand2 className="size-3" />
-                        <span>Generate</span>
+                        Generate
                       </button>
                     </div>
                     <div className="relative">
@@ -1165,11 +1082,6 @@ function AdminTeamPage() {
                         )}
                       </button>
                     </div>
-                    <span className="block text-[11px] leading-relaxed text-muted-foreground">
-                      Set a password (8+ chars) so this teammate can sign in immediately at{" "}
-                      <span className="font-medium text-foreground">daraven.com/admin/login</span>,
-                      or leave blank to generate an invite link.
-                    </span>
                   </div>
                 </div>
 
@@ -1256,9 +1168,6 @@ function AdminTeamPage() {
                         </option>
                       ))}
                     </select>
-                    <span className="block pt-1 text-[11px] leading-relaxed text-muted-foreground">
-                      {PLATFORM_ADMIN_ROLE_META[promoteRole].description}
-                    </span>
                   </label>
 
                   <div className="space-y-1">
@@ -1275,7 +1184,7 @@ function AdminTeamPage() {
                         className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
                       >
                         <Wand2 className="size-3" />
-                        <span>Generate</span>
+                        Generate
                       </button>
                     </div>
                     <div className="relative">
@@ -1298,29 +1207,6 @@ function AdminTeamPage() {
                         ) : (
                           <Eye className="size-4" />
                         )}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="rounded-lg border border-border bg-muted/30 p-3 text-[11px] leading-relaxed text-muted-foreground">
-                    <span>After granting access, your teammate signs in directly at:</span>
-                    <div className="mt-2 flex items-center gap-2">
-                      <input
-                        type="text"
-                        readOnly
-                        value={directLoginUrl}
-                        className="h-8 w-full rounded-md border border-border bg-background px-2.5 font-mono text-[11px] text-foreground"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void navigator.clipboard.writeText(directLoginUrl);
-                          toast.success("Admin sign-in link copied.");
-                        }}
-                        className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[11px] font-semibold text-foreground hover:bg-muted/60"
-                      >
-                        <Copy className="size-3" />
-                        <span>Copy</span>
                       </button>
                     </div>
                   </div>
@@ -1360,12 +1246,11 @@ function AdminTeamPage() {
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Set teammate password</DialogTitle>
-            <DialogDescription>
+            <DialogTitle>
               {passwordTarget
-                ? `Set or reset the Daraven Admin Portal password for ${passwordTarget.fullName || passwordTarget.email || "this teammate"}.`
-                : "Set or reset the teammate password."}
-            </DialogDescription>
+                ? `Password · ${passwordTarget.fullName || passwordTarget.email || "teammate"}`
+                : "Set teammate password"}
+            </DialogTitle>
           </DialogHeader>
 
           <form onSubmit={handleSaveMemberPassword} className="space-y-4">
@@ -1381,7 +1266,7 @@ function AdminTeamPage() {
                   className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
                 >
                   <Wand2 className="size-3" />
-                  <span>Generate strong password</span>
+                  Generate
                 </button>
               </div>
               <div className="relative">
@@ -1405,10 +1290,6 @@ function AdminTeamPage() {
                   {showMemberPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                 </button>
               </div>
-              <span className="block text-[11px] text-muted-foreground">
-                Teammates sign in with their email and this password at{" "}
-                <span className="font-mono text-foreground">{directLoginUrl}</span>.
-              </span>
             </div>
 
             {memberPassword.length >= 8 && passwordTarget?.email && (
@@ -1426,7 +1307,7 @@ function AdminTeamPage() {
                 className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted/60"
               >
                 <Copy className="size-3.5" />
-                <span>Copy login details before saving</span>
+                Copy login details
               </button>
             )}
 
@@ -1460,12 +1341,11 @@ function AdminTeamPage() {
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Revoke Admin Portal access</DialogTitle>
-            <DialogDescription>
+            <DialogTitle>
               {revokeTarget
-                ? `Remove ${revokeTarget.fullName || revokeTarget.email || "this teammate"} from the Admin Team and platform allowlist. Their standard user account will remain intact.`
-                : "Remove Admin Portal access."}
-            </DialogDescription>
+                ? `Revoke ${revokeTarget.fullName || revokeTarget.email || "teammate"}`
+                : "Revoke Admin Portal access"}
+            </DialogTitle>
           </DialogHeader>
           <DialogFooter>
             <button

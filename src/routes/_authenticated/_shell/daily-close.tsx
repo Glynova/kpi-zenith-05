@@ -27,7 +27,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -510,11 +509,7 @@ function DailyClosePage() {
   return (
     <PageStage size="wide">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <BackHeader
-          title="Daily close & audit"
-          subtitle="Shift X-Readings, non-resettable Z-Readings, accumulating grand total, and E-Journal."
-          backTo="/more"
-        />
+        <BackHeader title="Daily close & audit" backTo="/more" />
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <Button
@@ -800,14 +795,9 @@ function DailyClosePage() {
             {/* Drawer Count & Lock Action */}
             <LedgerSurface divided className="p-5 lg:col-span-5">
               <div className="flex items-start justify-between gap-2 pb-4">
-                <div>
-                  <h3 className="font-display text-base font-semibold text-foreground">
-                    End-of-day drawer &amp; lock
-                  </h3>
-                  <span className="mt-0.5 block text-xs text-muted-foreground">
-                    One non-resettable Z-Reading per register and business day.
-                  </span>
-                </div>
+                <h3 className="font-display text-base font-semibold text-foreground">
+                  End-of-day drawer &amp; lock
+                </h3>
                 {isTodayZLocked && (
                   <Lock className="size-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
                 )}
@@ -846,8 +836,7 @@ function DailyClosePage() {
                     Z-{String(todayLockedZ.zNumber).padStart(4, "0")} locked for {todayStr}
                   </InlineStatus>
                   <span className="block text-muted-foreground">
-                    Closed by {todayLockedZ.generatedByName || state.userName || "Manager"} · Totals
-                    permanently preserved.
+                    Closed by {todayLockedZ.generatedByName || state.userName || "Manager"}
                   </span>
                   <div className="flex flex-wrap gap-2 pt-1">
                     <Button
@@ -933,14 +922,9 @@ function DailyClosePage() {
           {/* Z-Reading History */}
           <LedgerSurface className="overflow-hidden">
             <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-              <div>
-                <h3 className="font-display text-base font-semibold text-foreground">
-                  Z-Reading History
-                </h3>
-                <span className="block text-xs text-muted-foreground">
-                  Locked closures · Non-resettable counter &amp; grand total continuity
-                </span>
-              </div>
+              <h3 className="font-display text-base font-semibold text-foreground">
+                Z-Reading History
+              </h3>
               <span className="text-xs font-medium text-muted-foreground tabular-nums">
                 {scopedZReadings.length} records
               </span>
@@ -1132,9 +1116,6 @@ function DailyClosePage() {
                 <h3 className="font-display text-base font-semibold text-foreground">
                   Save immutable X-Reading
                 </h3>
-                <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-                  Permanent mid-shift snapshot · Preserves today&apos;s totals and grand total
-                </span>
               </div>
 
               <div className="space-y-1.5 py-4 text-xs">
@@ -1188,14 +1169,9 @@ function DailyClosePage() {
 
           <LedgerSurface className="overflow-hidden">
             <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-              <div>
-                <h3 className="font-display text-base font-semibold text-foreground">
-                  X-Reading History
-                </h3>
-                <span className="block text-xs text-muted-foreground">
-                  Immutable interim shift readings saved across registers
-                </span>
-              </div>
+              <h3 className="font-display text-base font-semibold text-foreground">
+                X-Reading History
+              </h3>
               <span className="text-xs font-medium text-muted-foreground tabular-nums">
                 {scopedXReadings.length} records
               </span>
@@ -1381,14 +1357,9 @@ function DailyClosePage() {
 
           <LedgerSurface className="overflow-hidden">
             <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-              <div>
-                <h3 className="font-display text-base font-semibold text-foreground">
-                  Electronic Journal (E-Journal)
-                </h3>
-                <span className="block text-xs text-muted-foreground">
-                  Audit log of sales, refunds, X-Readings, and Z-Readings
-                </span>
-              </div>
+              <h3 className="font-display text-base font-semibold text-foreground">
+                Electronic Journal (E-Journal)
+              </h3>
               <span className="text-xs font-medium text-muted-foreground tabular-nums">
                 {filteredEJournal.length} entries
               </span>
@@ -1486,14 +1457,7 @@ function DailyClosePage() {
       {tab === "cash" && (
         <div className="grid gap-5 md:grid-cols-2 md:items-start">
           <LedgerSurface className="space-y-4 p-5">
-            <div>
-              <h3 className="font-display text-base font-semibold text-foreground">
-                Start a shift
-              </h3>
-              <span className="mt-0.5 block text-xs text-muted-foreground">
-                Set starting drawer float · Grand totals stay unchanged
-              </span>
-            </div>
+            <h3 className="font-display text-base font-semibold text-foreground">Start a shift</h3>
             <div>
               <label className="text-xs font-semibold text-muted-foreground">
                 Opening cash in drawer
@@ -1543,14 +1507,7 @@ function DailyClosePage() {
           </LedgerSurface>
 
           <LedgerSurface className="space-y-4 p-5">
-            <div>
-              <h3 className="font-display text-base font-semibold text-foreground">
-                Cash in / out
-              </h3>
-              <span className="mt-0.5 block text-xs text-muted-foreground">
-                Log petty cash additions or drawer drops
-              </span>
-            </div>
+            <h3 className="font-display text-base font-semibold text-foreground">Cash in / out</h3>
 
             <div className="grid grid-cols-2 gap-3">
               <button
@@ -1653,13 +1610,6 @@ function DailyClosePage() {
                     ? `E-Journal ${inspectedTape.entry.referenceNo}`
                     : "Audit tape"}
             </DialogTitle>
-            <DialogDescription>
-              {inspectedTape?.kind === "z"
-                ? "Immutable end-of-day Z-Reading with accumulating grand total continuity."
-                : inspectedTape?.kind === "x"
-                  ? "Immutable interim shift reading (non-resetting)."
-                  : "Electronic journal record formatted for thermal paper."}
-            </DialogDescription>
           </DialogHeader>
 
           <div className="max-h-[55vh] overflow-y-auto rounded-lg border border-border bg-white p-4 font-mono text-xs leading-relaxed text-slate-900">

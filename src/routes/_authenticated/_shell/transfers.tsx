@@ -60,22 +60,13 @@ function MoveStockPage() {
 
   return (
     <PageStage size="narrow">
-      <BackHeader
-        title="Move stock"
-        subtitle="Send items from this business to another business."
-        backTo="/stock"
-      />
+      <BackHeader title="Move stock" backTo="/stock" />
 
       {otherBusinesses.length === 0 || state.items.length === 0 ? (
         <GroupCard className="space-y-3 p-7 text-center">
           <h2 className="font-display text-base font-bold text-foreground">
             {otherBusinesses.length === 0 ? "Add another business first" : "No items to move yet"}
           </h2>
-          <span className="block text-sm text-muted-foreground">
-            {otherBusinesses.length === 0
-              ? "Transfers move stock between two businesses."
-              : "Add items in Stock before transferring."}
-          </span>
           <div>
             <PrimaryButton
               inline

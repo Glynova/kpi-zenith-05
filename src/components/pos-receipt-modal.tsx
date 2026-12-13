@@ -236,7 +236,7 @@ export function SendReceiptModal({
                     className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-bold text-primary-foreground shadow-sm hover:opacity-95"
                   >
                     <Mail className="size-4 shrink-0" />
-                    <span>Open email app</span>
+                    Open email app
                   </a>
                 )}
                 <button
@@ -245,7 +245,7 @@ export function SendReceiptModal({
                   className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-card px-4 text-sm font-bold text-foreground ring-1 ring-border hover:bg-muted"
                 >
                   <Copy className="size-4 shrink-0" />
-                  <span>Copy receipt</span>
+                  Copy receipt
                 </button>
               </div>
             </div>
@@ -253,11 +253,11 @@ export function SendReceiptModal({
             <div className="flex items-center gap-2.5">
               <PrimaryButton type="submit" disabled={sending || !emailValid}>
                 {sending ? (
-                  <span>Sending...</span>
+                  "Sending..."
                 ) : (
                   <>
                     <Send className="size-4 shrink-0" />
-                    <span>Send receipt</span>
+                    Send receipt
                   </>
                 )}
               </PrimaryButton>
@@ -276,7 +276,7 @@ export function SendReceiptModal({
                 className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline dark:text-blue-300"
               >
                 <Mail className="size-3.5" />
-                <span>Use device email app instead</span>
+                Use device email app instead
               </a>
               <button
                 type="button"
@@ -285,7 +285,7 @@ export function SendReceiptModal({
               >
                 <Check className="size-3.5 opacity-0" />
                 <Copy className="size-3.5" />
-                <span>Copy text</span>
+                Copy text
               </button>
             </div>
           )}

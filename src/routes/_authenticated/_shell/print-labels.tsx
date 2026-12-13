@@ -103,15 +103,16 @@ function PrintLabelsPage() {
 
       const ok = await printHtmlDocument(`<!doctype html><html><head><meta charset="utf-8" />
         <title>Price labels</title>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400..800;1,400..800&display=swap" />
         <style>
           *{box-sizing:border-box}
-          body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;margin:16px;color:#0F172A}
+          body{font-family:'Montserrat',system-ui,sans-serif;margin:16px;color:#0F172A}
           .grid{display:flex;flex-wrap:wrap;gap:10px}
           .lbl{width:${dims.w};border:1.5px solid #E2E8F0;border-radius:10px;padding:${dims.p};page-break-inside:avoid}
           .shop{font-size:10px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.04em}
           .name{font-size:${dims.title};font-weight:700;margin-top:3px;line-height:1.25}
           .price{font-size:${dims.price};font-weight:800;margin-top:4px;font-variant-numeric:tabular-nums}
-          .code{font-size:10px;font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#475569;margin-top:4px}
+          .code{font-size:10px;font-family:'Montserrat',system-ui,sans-serif;color:#475569;margin-top:4px}
         </style></head><body><div class="grid">${labelsHtml}</div></body></html>`);
       if (ok) {
         toast.success(`Prepared ${totalLabels} labels for printing`);
@@ -127,7 +128,6 @@ function PrintLabelsPage() {
     <PageStage size="balanced">
       <BackHeader
         title="Print price labels"
-        subtitle="Stickers for shelves or items."
         backTo="/stock"
         right={
           <StatusPill tone={totalLabels > 0 ? "blue" : "slate"}>

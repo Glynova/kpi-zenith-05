@@ -5,13 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { OfficialPaymentLogo } from "@/components/payment-logos";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { getPlanQrPhStatus, startPlanQrPh } from "@/lib/billing.functions";
 import { formatUSD, type AllAccessSlug } from "@/lib/billing";
 
@@ -46,7 +40,6 @@ export function PlanQrPhDialog({
   businessId,
   planSlug,
   planName,
-  termLabel,
   usdTotal,
   promoCode,
   open,
@@ -144,15 +137,8 @@ export function PlanQrPhDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2.5">
             <OfficialPaymentLogo method="qrph" size="sm" />
-            <span>Pay {planName} with QR Ph</span>
+            Pay {planName} with QR Ph
           </DialogTitle>
-          <DialogDescription>
-            {termLabel ? `${termLabel} term` : "All-Access"}
-            {typeof resolvedUsd === "number" && resolvedUsd > 0
-              ? ` (${formatUSD(resolvedUsd)} USD converted to PHP)`
-              : ""}
-            . Scan with GCash, Maya, or any bank app that supports QR Ph.
-          </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col items-center gap-4 py-2">
           {loading && <Loader2 className="size-8 animate-spin text-muted-foreground" />}
@@ -190,7 +176,7 @@ export function PlanQrPhDialog({
                 </span>
               )}
               <span className="text-sm text-muted-foreground tabular-nums">
-                Expires in {mm}:{ss} · Waiting for payment…
+                Expires in {mm}:{ss}
               </span>
             </>
           )}

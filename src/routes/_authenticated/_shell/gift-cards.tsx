@@ -172,10 +172,6 @@ function GiftCardsPage() {
               ))}
             </div>
           </div>
-
-          <span className="block rounded-[14px] bg-secondary px-4 py-3 text-sm font-semibold text-secondary-foreground">
-            Generates a unique card number redeemable on any future Sell order.
-          </span>
         </GroupCard>
 
         <ActionBar>
@@ -248,9 +244,6 @@ function GiftCardsPage() {
             <h3 className="font-display text-base font-extrabold text-foreground">
               No gift cards yet
             </h3>
-            <span className="mt-1 block text-sm text-muted-foreground">
-              Issue prepaid cards for customers to redeem at checkout.
-            </span>
           </div>
         ) : (
           visible.map((card) => (
