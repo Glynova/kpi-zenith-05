@@ -12,8 +12,10 @@ import { AdminTransferOwnershipDialog } from "@/components/admin/admin-transfer-
 import { PortalErrorState, PortalGuidanceCard } from "@/components/portal-states";
 import {
   BackHeader,
+  FabPill,
   GroupCard,
   IconTile,
+  InlineAddButton,
   PageStage,
   SearchField,
   ShopLoadingState,
@@ -31,6 +33,7 @@ import {
   adminInspectUserDeletion,
   adminSetBusinessLifecycle,
   adminUsers,
+  adminInviteMember,
 } from "@/lib/platform-admin.functions";
 import type { UserDeletionInspection } from "@/lib/platform-admin.server";
 import { extractErrorMessage } from "@/lib/setup-helpers";
@@ -56,6 +59,15 @@ function AdminUsersPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [setupUserId, setSetupUserId] = useState<string | null>(null);
+
+  const [addMemberOpen, setAddMemberOpen] = useState(false);
+  const [memberEmail, setMemberEmail] = useState("");
+  const [memberFullName, setMemberFullName] = useState("");
+  const [memberRole, setMemberRole] = useState<"administrator" | "support" | "user">("user");
+  const [inviting, setInviting] = useState(false);
+  const [inviteResult, setInviteResult] = useState<{ email: string; inviteLink: string } | null>(
+    null,
+  );
 
   const [deleteDialogUser, setDeleteDialogUser] = useState<AdminUserRow | null>(null);
   const [inspection, setInspection] = useState<UserDeletionInspection | null>(null);
@@ -136,6 +148,32 @@ function AdminUsersPage() {
     }
   }
 
+  async function handleInviteMember(e: React.FormEvent) {
+    e.preventDefault();
+    const email = memberEmail.trim().toLowerCase();
+    if (!email || !email.includes("@")) {
+      toast.error("Enter a valid email address.");
+      return;
+    }
+    setInviting(true);
+    try {
+      const res = await adminInviteMember({
+        data: {
+          email,
+          fullName: memberFullName.trim() || undefined,
+          role: memberRole,
+        },
+      });
+      await queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      setInviteResult({ email: res.email, inviteLink: res.inviteLink });
+      toast.success(`Invite link generated for ${email}.`);
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Could not invite member."));
+    } finally {
+      setInviting(false);
+    }
+  }
+
   if (query.isLoading) {
     return (
       <PageStage size="balanced">
@@ -173,6 +211,18 @@ function AdminUsersPage() {
         title="Users"
         subtitle={`${users.length} registered account${users.length === 1 ? "" : "s"}`}
         backTo="/admin"
+        right={
+          <InlineAddButton
+            label="Add member"
+            onClick={() => {
+              setMemberEmail("");
+              setMemberFullName("");
+              setMemberRole("user");
+              setInviteResult(null);
+              setAddMemberOpen(true);
+            }}
+          />
+        }
       />
       <SearchField
         value={search}
@@ -189,8 +239,18 @@ function AdminUsersPage() {
               ? "Registered shop owners and invited staff members appear here once created."
               : "Try clearing your search filter."
           }
-          actionLabel={users.length === 0 ? "Back to admin overview" : "Clear search"}
-          onAction={() => (users.length === 0 ? navigate({ to: "/admin" }) : setSearch(""))}
+          actionLabel={users.length === 0 ? "Add member" : "Clear search"}
+          onAction={() =>
+            users.length === 0
+              ? (() => {
+                  setMemberEmail("");
+                  setMemberFullName("");
+                  setMemberRole("user");
+                  setInviteResult(null);
+                  setAddMemberOpen(true);
+                })()
+              : setSearch("")
+          }
         />
       ) : (
         <GroupCard>
@@ -257,6 +317,17 @@ function AdminUsersPage() {
         </GroupCard>
       )}
 
+      <FabPill
+        label="Add member"
+        onClick={() => {
+          setMemberEmail("");
+          setMemberFullName("");
+          setMemberRole("user");
+          setInviteResult(null);
+          setAddMemberOpen(true);
+        }}
+      />
+
       <AdminBusinessSetupDialog
         open={Boolean(setupUserId)}
         onOpenChange={(open) => {
@@ -265,6 +336,136 @@ function AdminUsersPage() {
         users={users}
         initialTargetUserId={setupUserId}
       />
+
+      <Dialog
+        open={addMemberOpen}
+        onOpenChange={(open) => {
+          if (!open && !inviting) setAddMemberOpen(false);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Add platform member</DialogTitle>
+            <DialogDescription>
+              Create an account or issue an invite link for administrators, support staff, or
+              platform users.
+            </DialogDescription>
+          </DialogHeader>
+
+          {inviteResult ? (
+            <div className="space-y-4 py-2">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
+                Member account initialized for{" "}
+                <span className="font-semibold">{inviteResult.email}</span>. Share the secure
+                sign-in / invite link below:
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground">Invite link</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={inviteResult.inviteLink}
+                    className="h-10 w-full rounded-lg border border-border bg-muted/50 px-3 text-xs font-mono text-foreground"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(inviteResult.inviteLink);
+                      toast.success("Invite link copied to clipboard.");
+                    }}
+                    className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-border bg-card px-4 text-xs font-semibold text-foreground hover:bg-muted/60"
+                  >
+                    Copy
+                  </button>
+                </div>
+              </div>
+
+              <DialogFooter className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInviteResult(null);
+                    setMemberEmail("");
+                    setMemberFullName("");
+                  }}
+                  className="inline-flex h-10 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-muted/60"
+                >
+                  Add another
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAddMemberOpen(false)}
+                  className="inline-flex h-10 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+                >
+                  Done
+                </button>
+              </DialogFooter>
+            </div>
+          ) : (
+            <form onSubmit={handleInviteMember} className="space-y-4">
+              <div className="space-y-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-foreground">Email address</span>
+                  <input
+                    type="email"
+                    required
+                    value={memberEmail}
+                    onChange={(e) => setMemberEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-foreground">Full name (optional)</span>
+                  <input
+                    type="text"
+                    value={memberFullName}
+                    onChange={(e) => setMemberFullName(e.target.value)}
+                    placeholder="Jane Doe"
+                    className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-foreground">Role</span>
+                  <select
+                    value={memberRole}
+                    onChange={(e) =>
+                      setMemberRole(e.target.value as "administrator" | "support" | "user")
+                    }
+                    className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm font-medium text-foreground"
+                  >
+                    <option value="user">User (Standard account)</option>
+                    <option value="support">Support (Support staff)</option>
+                    <option value="administrator">Administrator (Platform admin)</option>
+                  </select>
+                </label>
+              </div>
+
+              <DialogFooter>
+                <button
+                  type="button"
+                  onClick={() => setAddMemberOpen(false)}
+                  disabled={inviting}
+                  className="inline-flex h-10 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-muted/60"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={inviting || !memberEmail.trim()}
+                  className="inline-flex h-10 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                >
+                  {inviting ? "Generating..." : "Generate invite link"}
+                </button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={Boolean(deleteDialogUser)}

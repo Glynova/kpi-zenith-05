@@ -1684,3 +1684,70 @@ export async function deleteUserAccountByAdmin(
 
   return { ok: true, deletedUserId: targetUserId };
 }
+
+export async function inviteMemberByAdmin(
+  admin: AdminClient,
+  adminUserId: string,
+  input: { email: string; fullName?: string; role: "administrator" | "support" | "user" },
+) {
+  const email = input.email.trim().toLowerCase();
+  if (!email || !email.includes("@")) throw new Error("Enter a valid email address.");
+
+  const { data: profile } = await admin
+    .from("profiles")
+    .select("id, email")
+    .eq("email", email)
+    .maybeSingle();
+
+  let targetUserId = profile?.id;
+
+  if (!targetUserId) {
+    const inviteUserByEmail = admin.auth?.admin?.inviteUserByEmail;
+    if (typeof inviteUserByEmail === "function") {
+      const { data: inviteRes, error: invErr } = await inviteUserByEmail.call(
+        admin.auth.admin,
+        email,
+        {
+          data: { full_name: input.fullName ?? null },
+        },
+      );
+      if (!invErr && inviteRes?.user?.id) {
+        targetUserId = inviteRes.user.id;
+      }
+    }
+
+    if (!targetUserId) {
+      const { data: newProf, error: pErr } = await admin
+        .from("profiles")
+        .insert({
+          email,
+          full_name: input.fullName?.trim() || null,
+        })
+        .select("id")
+        .single();
+      if (pErr) throw new Error(extractErrorMessage(pErr, "Could not create user profile."));
+      targetUserId = newProf.id;
+    }
+  }
+
+  if (input.role === "administrator") {
+    await admin.from("platform_admins").upsert(
+      {
+        user_id: targetUserId,
+        status: "active",
+      },
+      { onConflict: "user_id" },
+    );
+  }
+
+  await safeAuditLog(admin, {
+    user_id: adminUserId,
+    action: "admin_invite_member",
+    entity_type: "profiles",
+    entity_id: targetUserId,
+    metadata: { email, role: input.role },
+  });
+
+  const inviteLink = `${getCanonicalAppUrl()}/auth?email=${encodeURIComponent(email)}`;
+  return { ok: true, userId: targetUserId, email, inviteLink };
+}

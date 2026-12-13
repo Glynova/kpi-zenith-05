@@ -102,8 +102,11 @@ export function LegalPage({
 
       <footer className="border-t border-white/8 px-5 py-10 sm:px-6">
         <div className="mx-auto max-w-4xl">
-          <p className="text-xs text-white/40">
-            © {year} Daraven ERP. Smarter Decisions. Better Performance.
+          <p className="text-xs text-white/40 space-y-1">
+            <span className="block">
+              DARAVEN ERP is a software product developed and operated by Glynova.
+            </span>
+            <span className="block">© {year} Glynova. All rights reserved.</span>
           </p>
         </div>
       </footer>

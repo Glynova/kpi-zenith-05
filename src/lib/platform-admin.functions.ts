@@ -559,3 +559,20 @@ export const adminSetUpUserBusiness = createServerFn({ method: "POST" })
     const { setUpUserBusinessByAdmin } = await import("@/lib/platform-admin.server");
     return setUpUserBusinessByAdmin(admin, context.userId, data);
   });
+
+export const adminInviteMember = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        email: z.string().email("Enter a valid email address."),
+        fullName: z.string().max(120).optional(),
+        role: z.enum(["administrator", "support", "user"]),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const admin = await requirePlatformAdmin(context);
+    const { inviteMemberByAdmin } = await import("@/lib/platform-admin.server");
+    return inviteMemberByAdmin(admin, context.userId, data);
+  });
