@@ -3,7 +3,9 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Eye, EyeOff, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 
+import { GoogleSignInButton } from "@/components/google-sign-in-button";
 import { BackHeader, PrimaryButton } from "@/components/shop-ui";
+import { startGoogleSignIn } from "@/lib/google-auth";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 import { postAuthDestination } from "@/lib/post-auth";
 import { supabase } from "@/integrations/supabase/client";
@@ -20,7 +22,21 @@ function AuthPage() {
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [loadingGoogle, setLoadingGoogle] = useState(false);
   const configured = isSupabaseConfigured();
+
+  async function handleGoogle() {
+    setLoadingGoogle(true);
+    let redirecting = false;
+    try {
+      const outcome = await startGoogleSignIn(navigate);
+      redirecting = outcome.status === "redirected";
+    } finally {
+      if (!redirecting) {
+        setLoadingGoogle(false);
+      }
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -175,13 +191,25 @@ function AuthPage() {
             </div>
           </div>
 
-          <PrimaryButton type="submit" disabled={submitting}>
+          <PrimaryButton type="submit" disabled={submitting || loadingGoogle}>
             {submitting
               ? "Please wait..."
               : mode === "signin"
                 ? "Sign in to my shop"
                 : "Create account"}
           </PrimaryButton>
+
+          <div className="flex items-center gap-3 py-0.5">
+            <div className="h-px flex-1 bg-border" />
+            <span className="text-xs font-medium text-muted-foreground">or</span>
+            <div className="h-px flex-1 bg-border" />
+          </div>
+
+          <GoogleSignInButton
+            loading={loadingGoogle}
+            disabled={submitting}
+            onClick={handleGoogle}
+          />
 
           <span className="block text-center text-xs text-muted-foreground">
             By continuing, you agree to our{" "}

@@ -1,14 +1,13 @@
 import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ShoppingBag, Boxes, Wallet, ShieldCheck, Mail, Moon, Sun } from "lucide-react";
-import { toast } from "sonner";
 
 import { BrandIdentity } from "@/components/brand-logo";
-import { GoogleLogoSvg } from "@/components/google-logo-svg";
+import { GoogleSignInButton } from "@/components/google-sign-in-button";
 import { PrimaryButton } from "@/components/shop-ui";
+import { startGoogleSignIn } from "@/lib/google-auth";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 import { useTheme } from "@/lib/theme";
-import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/")({
   component: WelcomePage,
@@ -21,18 +20,15 @@ function WelcomePage() {
   const configured = isSupabaseConfigured();
 
   async function handleGoogle() {
-    if (!configured) {
-      toast.error("Supabase connection is not configured for this environment yet.");
-      return;
-    }
     setLoadingGoogle(true);
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
-    });
-    if (error) {
-      toast.error(error.message);
-      setLoadingGoogle(false);
+    let redirecting = false;
+    try {
+      const outcome = await startGoogleSignIn(navigate);
+      redirecting = outcome.status === "redirected";
+    } finally {
+      if (!redirecting) {
+        setLoadingGoogle(false);
+      }
     }
   }
 
@@ -170,10 +166,7 @@ function WelcomePage() {
               Continue with email
             </PrimaryButton>
 
-            <PrimaryButton variant="white" disabled={loadingGoogle} onClick={handleGoogle}>
-              <GoogleLogoSvg className="size-5 shrink-0" />
-              {loadingGoogle ? "Opening shop..." : "Continue with Google"}
-            </PrimaryButton>
+            <GoogleSignInButton loading={loadingGoogle} onClick={handleGoogle} />
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs font-medium text-muted-foreground">
               <Link
