@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   APP_URL,
   buildAdminInviteUrl,
+  buildAdminLoginUrl,
   buildInviteAuthRedirectUrl,
   buildInviteUrl,
   invitationError,
   isInviteToken,
-  isPreviewAdminInviteUrl,
-  resolveAdminInviteOrigin,
+  resolveDaravenAdminOrigin,
 } from "./invite-links";
 
 const token = "a".repeat(64);
@@ -32,38 +32,36 @@ describe("production invitation URLs", () => {
   });
 });
 
-describe("preview-aware Admin Team invitation URLs", () => {
-  it("accepts Daraven, Lovable, AI Studio Cloud Run, and localhost origins", () => {
-    const lovable = "https://id-preview--c5cdce3b-6d7c-40eb-9e3a-30c3cb8fa501.lovable.app";
-    const aistudio = "https://ais-dev-b7mvzxtudi5dzzyypvib4k-262704072505.asia-east1.run.app";
-    expect(buildAdminInviteUrl(token, `${lovable}/admin/team?foo=1`)).toBe(
-      `${lovable}/admin/invite/${token}`,
+describe("Daraven-only Admin Team invitation and login URLs", () => {
+  it("allows daraven.com and subdomains while building direct /admin/login URLs", () => {
+    expect(buildAdminInviteUrl(token, "https://daraven.com/admin/team")).toBe(
+      `https://daraven.com/admin/invite/${token}`,
     );
-    expect(buildAdminInviteUrl(token, aistudio)).toBe(`${aistudio}/admin/invite/${token}`);
     expect(buildAdminInviteUrl(token, "https://app.daraven.com")).toBe(
       `https://app.daraven.com/admin/invite/${token}`,
     );
-    expect(buildAdminInviteUrl(token, "http://localhost:3000")).toBe(
-      `http://localhost:3000/admin/invite/${token}`,
-    );
-    expect(isPreviewAdminInviteUrl(`${lovable}/admin/invite/${token}`)).toBe(true);
-    expect(isPreviewAdminInviteUrl(`https://daraven.com/admin/invite/${token}`)).toBe(false);
+    expect(buildAdminLoginUrl("https://daraven.com")).toBe("https://daraven.com/admin/login");
   });
 
-  it("rejects untrusted, insecure external http, credentialed, or suffix-spoofed origins", () => {
-    const untrusted = [
+  it("ignores Lovable, AI Studio preview, localhost, and untrusted origins", () => {
+    const nonProductionOrigins = [
+      "https://id-preview--c5cdce3b-6d7c-40eb-9e3a-30c3cb8fa501.lovable.app",
+      "https://sandbox.lovableproject.com",
+      "https://ais-dev-b7mvzxtudi5dzzyypvib4k-262704072505.asia-east1.run.app",
+      "http://localhost:3000",
       "https://evil.example",
       "https://evil-daraven.com",
       "https://daraven.com.evil.com",
-      "http://id-preview--abc.lovable.app",
+      "http://daraven.com",
       "https://user:pass@daraven.com",
       "javascript:alert(1)",
     ];
-    for (const candidate of untrusted) {
-      expect(resolveAdminInviteOrigin([candidate], "https://daraven.com")).toBe(
-        "https://daraven.com",
+    for (const candidate of nonProductionOrigins) {
+      expect(resolveDaravenAdminOrigin(candidate)).toBe("https://daraven.com");
+      expect(buildAdminInviteUrl(token, candidate)).toBe(
+        `https://daraven.com/admin/invite/${token}`,
       );
-      expect(buildAdminInviteUrl(token, candidate)).toBe(`${APP_URL}/admin/invite/${token}`);
+      expect(buildAdminLoginUrl(candidate)).toBe("https://daraven.com/admin/login");
     }
   });
 });

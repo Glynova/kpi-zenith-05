@@ -7,7 +7,7 @@ import {
   type PlatformAdminStatus,
 } from "@/lib/admin-roles";
 import { readServerEnv } from "@/lib/env";
-import { APP_URL, buildAdminInviteUrl, resolveAdminInviteOrigin } from "@/lib/invite-links";
+import { APP_URL, buildAdminInviteUrl, resolveDaravenAdminOrigin } from "@/lib/invite-links";
 import { hashInviteToken, isInviteToken, validateInvite } from "@/lib/invite-validation";
 import type { Database, Json } from "@/integrations/supabase/types";
 
@@ -83,12 +83,9 @@ function isRoleCheckConstraintError(error: any): boolean {
 }
 
 function getCanonicalAppUrl(): string {
-  return (
-    readServerEnv("APP_URL") ||
-    readServerEnv("VITE_PUBLIC_APP_URL") ||
-    APP_URL ||
-    "https://daraven.com"
-  ).replace(/\/$/, "");
+  return resolveDaravenAdminOrigin(
+    readServerEnv("APP_URL") || readServerEnv("VITE_PUBLIC_APP_URL") || APP_URL,
+  );
 }
 
 function generateRawToken(): string {
@@ -731,7 +728,6 @@ export async function createAdminTeamInvite(
     fullName?: string;
     role: PlatformAdminRole;
     appUrl?: string;
-    requestOrigin?: string;
   },
 ) {
   await assertPlatformAdminPermission(admin, callerUserId, "superadmin");
@@ -763,10 +759,7 @@ export async function createAdminTeamInvite(
   const tokenHash = await hashInviteToken(token);
   const expiresAt = new Date(Date.now() + 7 * 864e5).toISOString();
   const fullName = input.fullName?.trim() || null;
-  const resolvedBaseUrl = resolveAdminInviteOrigin(
-    [input.appUrl, input.requestOrigin],
-    getCanonicalAppUrl(),
-  );
+  const resolvedBaseUrl = resolveDaravenAdminOrigin(input.appUrl || getCanonicalAppUrl());
   const inviteLink = buildAdminInviteUrl(token, resolvedBaseUrl);
 
   const { data: pending, error: pendingErr } = await admin
@@ -873,14 +866,13 @@ export async function rotateAdminTeamInvite(
   callerUserId: string,
   inviteId: string,
   appUrl?: string,
-  requestOrigin?: string,
 ) {
   await assertPlatformAdminPermission(admin, callerUserId, "superadmin");
 
   const token = generateRawToken();
   const tokenHash = await hashInviteToken(token);
   const expiresAt = new Date(Date.now() + 7 * 864e5).toISOString();
-  const resolvedBaseUrl = resolveAdminInviteOrigin([appUrl, requestOrigin], getCanonicalAppUrl());
+  const resolvedBaseUrl = resolveDaravenAdminOrigin(appUrl || getCanonicalAppUrl());
   const inviteLink = buildAdminInviteUrl(token, resolvedBaseUrl);
 
   const { data: existing, error } = await admin

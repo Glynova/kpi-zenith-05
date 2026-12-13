@@ -435,12 +435,7 @@ describe("admin email invite lifecycle & verification", () => {
     });
     expect(created.hasAccount).toBe(true);
     const token1 = created.inviteLink.split("/admin/invite/")[1];
-    const expectedBase = (
-      process.env.APP_URL ||
-      process.env.VITE_PUBLIC_APP_URL ||
-      "https://daraven.com"
-    ).replace(/\/$/, "");
-    expect(created.inviteLink).toBe(buildAdminInviteUrl(token1, expectedBase));
+    expect(created.inviteLink).toBe(buildAdminInviteUrl(token1, "https://daraven.com"));
 
     const lookup1 = await lookupAdminTeamInvite(admin, token1);
     expect(lookup1.valid).toBe(true);
@@ -500,7 +495,7 @@ describe("admin email invite lifecycle & verification", () => {
     expect(badSignup.ok).toBe(false);
   });
 
-  it("matches trusted Lovable and AI Studio preview origins and falls back for untrusted origins", async () => {
+  it("always points Admin Team invite links to https://daraven.com even from preview environments", async () => {
     const admin = createMockAdminDb({
       profiles: [{ id: "sa-1", email: "founder@daraven.com", full_name: "Founder" }],
       platform_admin_allowlist: [{ email: "founder@daraven.com" }],
@@ -514,7 +509,7 @@ describe("admin email invite lifecycle & verification", () => {
       appUrl: lovableOrigin,
     });
     expect(createdPreview.inviteLink).toMatch(
-      /^https:\/\/id-preview--c5cdce3b-6d7c-40eb-9e3a-30c3cb8fa501\.lovable\.app\/admin\/invite\/[a-f0-9]{64}$/,
+      /^https:\/\/daraven\.com\/admin\/invite\/[a-f0-9]{64}$/,
     );
 
     const aistudioOrigin = "https://ais-pre-b7mvzxtudi5dzzyypvib4k-262704072505.asia-east1.run.app";
@@ -525,16 +520,14 @@ describe("admin email invite lifecycle & verification", () => {
       aistudioOrigin,
     );
     expect(rotatedPreview.inviteLink).toMatch(
-      /^https:\/\/ais-pre-b7mvzxtudi5dzzyypvib4k-262704072505\.asia-east1\.run\.app\/admin\/invite\/[a-f0-9]{64}$/,
+      /^https:\/\/daraven\.com\/admin\/invite\/[a-f0-9]{64}$/,
     );
 
-    // Spoofed caller origin falls back to requestOrigin / canonical server origin
     const spoofed = await rotateAdminTeamInvite(
       admin,
       "sa-1",
       createdPreview.inviteId,
       "https://phishing-site.example",
-      "https://daraven.com",
     );
     expect(spoofed.inviteLink).toMatch(/^https:\/\/daraven\.com\/admin\/invite\/[a-f0-9]{64}$/);
   });

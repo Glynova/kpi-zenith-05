@@ -51,7 +51,7 @@ import type {
   AdminTeamInviteRow,
   AdminTeamMemberRow,
 } from "@/lib/admin-team.server";
-import { isPreviewAdminInviteUrl } from "@/lib/invite-links";
+import { buildAdminLoginUrl } from "@/lib/invite-links";
 import { extractErrorMessage } from "@/lib/setup-helpers";
 import { useAdminSession } from "@/lib/use-admin-session";
 import { cn } from "@/lib/utils";
@@ -75,6 +75,7 @@ function AdminTeamPage() {
   const queryClient = useQueryClient();
   const { capabilities } = useAdminSession();
   const isSuperadmin = capabilities.canManageAdminTeam;
+  const directLoginUrl = buildAdminLoginUrl();
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"active" | "suspended" | "all">("active");
@@ -202,7 +203,6 @@ function AdminTeamPage() {
           email,
           fullName: inviteFullName.trim() || undefined,
           role: inviteRole,
-          origin: typeof window !== "undefined" ? window.location.origin : undefined,
         },
       });
       await refreshTeamQueries();
@@ -237,7 +237,9 @@ function AdminTeamPage() {
         },
       });
       await refreshTeamQueries();
-      toast.success(`${res.email} added as ${PLATFORM_ADMIN_ROLE_META[res.role].label}.`);
+      toast.success(
+        `${res.email} added as ${PLATFORM_ADMIN_ROLE_META[res.role].label}. They can sign in directly at ${directLoginUrl}.`,
+      );
       setAddOpen(false);
     } catch (err) {
       toast.error(extractErrorMessage(err, "Could not grant admin access."));
@@ -302,12 +304,7 @@ function AdminTeamPage() {
   async function handleRotateInvite(inv: AdminTeamInviteRow) {
     setBusyInviteId(inv.id);
     try {
-      const res = await adminTeamRotateInvite({
-        data: {
-          inviteId: inv.id,
-          origin: typeof window !== "undefined" ? window.location.origin : undefined,
-        },
-      });
+      const res = await adminTeamRotateInvite({ data: { inviteId: inv.id } });
       await refreshTeamQueries();
       setGeneratedLink({
         email: res.email,
@@ -768,11 +765,43 @@ function AdminTeamPage() {
                       <span>Copy</span>
                     </button>
                   </div>
-                  <span className="block text-[11px] text-muted-foreground">
-                    {isPreviewAdminInviteUrl(generatedLink.inviteLink)
-                      ? "Preview link — matches this preview environment so teammates can open it before publishing."
-                      : "Production link — opens on the live Daraven portal."}
-                  </span>
+                  <div className="rounded-lg border border-border bg-muted/30 p-3 text-[11px] leading-relaxed text-muted-foreground">
+                    <span>
+                      Opens directly on Daraven. If this invite link is not published to{" "}
+                      <span className="font-medium text-foreground">daraven.com</span> yet or your
+                      teammate already has an account, grant access via{" "}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddMode("promote");
+                        setGeneratedLink(null);
+                      }}
+                      className="font-semibold text-primary hover:underline"
+                    >
+                      Promote existing user
+                    </button>
+                    <span> and share direct sign-in:</span>
+                    <div className="mt-2 flex items-center gap-2">
+                      <input
+                        type="text"
+                        readOnly
+                        value={directLoginUrl}
+                        className="h-8 w-full rounded-md border border-border bg-background px-2.5 font-mono text-[11px] text-foreground"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(directLoginUrl);
+                          toast.success("Admin sign-in link copied.");
+                        }}
+                        className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[11px] font-semibold text-foreground hover:bg-muted/60"
+                      >
+                        <Copy className="size-3" />
+                        <span>Copy</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
                 <DialogFooter className="pt-2">
@@ -921,6 +950,28 @@ function AdminTeamPage() {
                       {PLATFORM_ADMIN_ROLE_META[promoteRole].description}
                     </span>
                   </label>
+                  <div className="rounded-lg border border-border bg-muted/30 p-3 text-[11px] leading-relaxed text-muted-foreground">
+                    <span>After granting access, your teammate signs in directly at:</span>
+                    <div className="mt-2 flex items-center gap-2">
+                      <input
+                        type="text"
+                        readOnly
+                        value={directLoginUrl}
+                        className="h-8 w-full rounded-md border border-border bg-background px-2.5 font-mono text-[11px] text-foreground"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(directLoginUrl);
+                          toast.success("Admin sign-in link copied.");
+                        }}
+                        className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-border bg-card px-2.5 text-[11px] font-semibold text-foreground hover:bg-muted/60"
+                      >
+                        <Copy className="size-3" />
+                        <span>Copy</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
 
