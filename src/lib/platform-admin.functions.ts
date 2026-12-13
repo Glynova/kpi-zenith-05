@@ -11,7 +11,10 @@ import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
-async function requirePlatformAdmin(context: any) {
+async function requirePlatformAdmin(
+  context: any,
+  required: "readonly" | "operations" | "superadmin" = "readonly",
+) {
   const { data, error } = await context.supabase
     .from("platform_admins")
     .select("user_id")
@@ -23,6 +26,8 @@ async function requirePlatformAdmin(context: any) {
   const { assertSupabaseAdminReady } = await import("@/lib/supabase-recovery.server");
   assertSupabaseAdminReady();
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { assertPlatformAdminPermission } = await import("@/lib/admin-team.server");
+  await assertPlatformAdminPermission(supabaseAdmin as any, context.userId, required);
   return supabaseAdmin as any;
 }
 
@@ -178,7 +183,7 @@ export const reviewAffiliateApplication = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "operations");
     const { data: application } = await admin
       .from("affiliate_applications")
       .select("*")
@@ -243,7 +248,7 @@ export const updateAffiliatePartner = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "operations");
     const patch: Record<string, any> = {};
     if (data.status) patch["status"] = data.status;
     if (data.commissionRate != null) patch["commission_rate"] = data.commissionRate;
@@ -265,7 +270,7 @@ export const updateAffiliateDefaults = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "superadmin");
     const { error } = await admin.from("platform_settings").upsert(
       {
         key: "affiliate",
@@ -289,7 +294,7 @@ export const setCommissionStatus = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "operations");
     const { error } = await admin
       .from("affiliate_commissions")
       .update({ status: data.status })
@@ -306,7 +311,7 @@ export const createAffiliatePayout = createServerFn({ method: "POST" })
     z.object({ partnerId: z.string().uuid(), notes: z.string().max(500).optional() }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "superadmin");
     const { data: rows } = await admin
       .from("affiliate_commissions")
       .select("id, commission_amount, currency")
@@ -355,7 +360,7 @@ export const updateAffiliatePayout = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "superadmin");
     const paid = data.status === "paid";
     const { error } = await admin
       .from("affiliate_payouts")
@@ -415,7 +420,7 @@ export const upsertPromoCode = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => promoInput.extend({ id: z.string().uuid().optional() }).parse(d))
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "operations");
     if (data.discountType === "percentage" && data.discountValue > 100) {
       throw new Error("A percentage discount cannot exceed 100%");
     }
@@ -457,7 +462,7 @@ export const setPromoCodeActive = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), active: z.boolean() }).parse(d))
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "operations");
     const { error } = await admin
       .from("promo_codes")
       .update({ active: data.active })
@@ -472,7 +477,7 @@ export const adminInspectUserDeletion = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ targetUserId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "superadmin");
     const { inspectUserDeletion } = await import("@/lib/platform-admin.server");
     return inspectUserDeletion(admin, context.userId, data.targetUserId);
   });
@@ -481,7 +486,7 @@ export const adminDeleteUser = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ targetUserId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "superadmin");
     const { deleteUserAccountByAdmin } = await import("@/lib/platform-admin.server");
     return deleteUserAccountByAdmin(admin, context.userId, data.targetUserId);
   });
@@ -499,7 +504,7 @@ export const adminTransferOwnership = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "superadmin");
     const { transferBusinessOwnership } = await import("@/lib/platform-admin.server");
     return transferBusinessOwnership(admin, context.userId, data);
   });
@@ -516,7 +521,7 @@ export const adminSetBusinessLifecycle = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "superadmin");
     const { setBusinessLifecycle } = await import("@/lib/platform-admin.server");
     return setBusinessLifecycle(admin, context.userId, data);
   });
@@ -555,7 +560,7 @@ export const adminSetUpUserBusiness = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "operations");
     const { setUpUserBusinessByAdmin } = await import("@/lib/platform-admin.server");
     return setUpUserBusinessByAdmin(admin, context.userId, data);
   });
@@ -572,7 +577,8 @@ export const adminInviteMember = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const required = data.role === "administrator" ? "superadmin" : "operations";
+    const admin = await requirePlatformAdmin(context, required);
     const { inviteMemberByAdmin } = await import("@/lib/platform-admin.server");
     return inviteMemberByAdmin(admin, context.userId, data);
   });

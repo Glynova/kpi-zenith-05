@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote } from "lucide-react";
+import { Banknote, Lock } from "lucide-react";
 import { toast } from "sonner";
 import {
   BackHeader,
@@ -18,6 +18,7 @@ import {
   createAffiliatePayout,
   updateAffiliatePayout,
 } from "@/lib/platform-admin.functions";
+import { useAdminSession } from "@/lib/use-admin-session";
 
 export const Route = createFileRoute("/_authenticated/admin/payouts")({
   component: AdminPayoutsPage,
@@ -26,6 +27,8 @@ export const Route = createFileRoute("/_authenticated/admin/payouts")({
 function AdminPayoutsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { capabilities } = useAdminSession();
+  const canManagePayouts = capabilities.canManagePayouts;
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const query = useQuery({
@@ -119,6 +122,16 @@ function AdminPayoutsPage() {
         backTo="/admin"
       />
 
+      {!canManagePayouts && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-xs text-muted-foreground">
+          <Lock className="mt-0.5 size-4 shrink-0 text-primary" />
+          <span>
+            Creating payout batches and settling partner transfers require{" "}
+            <strong className="font-semibold text-foreground">Superadmin</strong> access.
+          </span>
+        </div>
+      )}
+
       {isEmpty ? (
         <PortalGuidanceCard
           icon={Banknote}
@@ -138,9 +151,13 @@ function AdminPayoutsPage() {
                 {unpaidPartners.map((p) => (
                   <ListRow
                     key={p.id}
-                    onClick={() => {
-                      if (!busyId) void handleCreateBatch(p.id, p.display_name);
-                    }}
+                    onClick={
+                      canManagePayouts
+                        ? () => {
+                            if (!busyId) void handleCreateBatch(p.id, p.display_name);
+                          }
+                        : undefined
+                    }
                     leading={
                       <IconTile tone="amber">
                         <Banknote className="size-5" />
@@ -149,10 +166,12 @@ function AdminPayoutsPage() {
                     title={p.display_name}
                     subtitle={p.payout_method || "Payout method not set"}
                     trailing={
-                      <StatusPill tone="amber">
+                      <StatusPill tone={canManagePayouts ? "amber" : "slate"}>
                         {busyId === p.id
                           ? "Creating..."
-                          : `Create batch · ₱${Math.round(p.payout_balance).toLocaleString("en-PH")}`}
+                          : canManagePayouts
+                            ? `Create batch · ₱${Math.round(p.payout_balance).toLocaleString("en-PH")}`
+                            : `Due · ₱${Math.round(p.payout_balance).toLocaleString("en-PH")}`}
                       </StatusPill>
                     }
                   />
@@ -174,16 +193,20 @@ function AdminPayoutsPage() {
                   return (
                     <ListRow
                       key={p.id}
-                      onClick={() => {
-                        if (!isPaid && !busyId) {
-                          void handleMarkPaid(
-                            p.id,
-                            partnerName,
-                            Number(p.amount),
-                            partner?.payout_method,
-                          );
-                        }
-                      }}
+                      onClick={
+                        canManagePayouts && !isPaid
+                          ? () => {
+                              if (!busyId) {
+                                void handleMarkPaid(
+                                  p.id,
+                                  partnerName,
+                                  Number(p.amount),
+                                  partner?.payout_method,
+                                );
+                              }
+                            }
+                          : undefined
+                      }
                       leading={
                         <IconTile tone={isPaid ? "green" : "amber"}>
                           <Banknote className="size-5" />
@@ -194,7 +217,11 @@ function AdminPayoutsPage() {
                       trailing={
                         <StatusPill tone={isPaid ? "green" : "amber"}>
                           ₱{Math.round(Number(p.amount)).toLocaleString("en-PH")} ·{" "}
-                          {isPaid ? "Paid" : "Tap to mark paid"}
+                          {isPaid
+                            ? "Paid"
+                            : canManagePayouts
+                              ? "Tap to mark paid"
+                              : "Pending Superadmin"}
                         </StatusPill>
                       }
                     />

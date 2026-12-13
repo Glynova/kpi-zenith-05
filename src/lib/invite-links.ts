@@ -10,6 +10,11 @@ export function buildInviteUrl(token: string, appUrl = APP_URL): string {
   return `${appUrl.replace(/\/$/, "")}/invite/${token}`;
 }
 
+export function buildAdminInviteUrl(token: string, appUrl = APP_URL): string {
+  if (!isInviteToken(token)) throw new Error("This invitation link is not valid");
+  return `${appUrl.replace(/\/$/, "")}/admin/invite/${token}`;
+}
+
 export function buildInviteAuthRedirectUrl(token: string): string {
   if (!isInviteToken(token)) throw new Error("This invitation link is not valid");
   return `${APP_URL}/auth/callback?invite=${encodeURIComponent(token)}`;

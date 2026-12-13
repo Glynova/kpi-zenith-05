@@ -22,6 +22,7 @@ import {
 } from "@/lib/platform-admin.functions";
 import { ALL_ACCESS_SLUGS, ALL_ACCESS_TERMS, type AllAccessSlug } from "@/lib/billing";
 import { PROMO_DURATIONS, type PromoDuration } from "@/lib/affiliate";
+import { useAdminSession } from "@/lib/use-admin-session";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/admin/promo-codes")({
@@ -85,6 +86,8 @@ function summarizeTermScope(plans: string[] | null | undefined): string {
 
 function AdminPromoCodesPage() {
   const queryClient = useQueryClient();
+  const { capabilities } = useAdminSession();
+  const canManagePromos = capabilities.canManagePromos;
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -292,7 +295,11 @@ function AdminPromoCodesPage() {
         title="Promo codes"
         subtitle={`${codes.length} configured code${codes.length === 1 ? "" : "s"}`}
         backTo="/admin"
-        right={<InlineAddButton label="New promo" onClick={openCreateModal} />}
+        right={
+          canManagePromos ? (
+            <InlineAddButton label="New promo" onClick={openCreateModal} />
+          ) : undefined
+        }
       />
 
       {codes.length === 0 ? (
@@ -300,8 +307,8 @@ function AdminPromoCodesPage() {
           icon={Ticket}
           title="No promo codes created yet"
           description="Create percentage or fixed PHP subscription discounts with redemption caps, schedule windows, term restrictions, and partner attribution."
-          actionLabel="Create first promo"
-          onAction={openCreateModal}
+          actionLabel={canManagePromos ? "Create first promo" : undefined}
+          onAction={canManagePromos ? openCreateModal : undefined}
         />
       ) : (
         <GroupCard>
@@ -363,25 +370,33 @@ function AdminPromoCodesPage() {
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={togglingId === c.id}
-                    onClick={() => handleToggleActive(c)}
-                    className="shrink-0 whitespace-nowrap rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
-                    title={c.active ? "Pause promo code" : "Activate promo code"}
-                  >
+                  {canManagePromos ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={togglingId === c.id}
+                        onClick={() => handleToggleActive(c)}
+                        className="shrink-0 whitespace-nowrap rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                        title={c.active ? "Pause promo code" : "Activate promo code"}
+                      >
+                        <StatusPill tone={c.active ? "green" : "slate"}>
+                          {c.active ? "Active" : "Paused"}
+                        </StatusPill>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(c)}
+                        className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
+                      >
+                        <Pencil className="size-3.5" />
+                        <span>Edit</span>
+                      </button>
+                    </>
+                  ) : (
                     <StatusPill tone={c.active ? "green" : "slate"}>
                       {c.active ? "Active" : "Paused"}
                     </StatusPill>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(c)}
-                    className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
-                  >
-                    <Pencil className="size-3.5" />
-                    <span>Edit</span>
-                  </button>
+                  )}
                 </div>
               </div>
             );
@@ -389,7 +404,7 @@ function AdminPromoCodesPage() {
         </GroupCard>
       )}
 
-      <FabPill label="New promo" onClick={openCreateModal} />
+      {canManagePromos && <FabPill label="New promo" onClick={openCreateModal} />}
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 backdrop-blur-xs sm:items-center">

@@ -4168,6 +4168,52 @@ export type Database = {
         };
         Relationships: [];
       };
+      platform_admin_invites: {
+        Row: {
+          accepted_at: string | null;
+          accepted_by: string | null;
+          created_at: string;
+          email: string;
+          expires_at: string;
+          full_name: string | null;
+          id: string;
+          invited_by: string | null;
+          role: string;
+          status: string;
+          token_hash: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          accepted_at?: string | null;
+          accepted_by?: string | null;
+          created_at?: string;
+          email: string;
+          expires_at: string;
+          full_name?: string | null;
+          id?: string;
+          invited_by?: string | null;
+          role: string;
+          status?: string;
+          token_hash: string;
+          updated_at?: string;
+        };
+        Update: {
+          accepted_at?: string | null;
+          accepted_by?: string | null;
+          created_at?: string;
+          email?: string;
+          expires_at?: string;
+          full_name?: string | null;
+          id?: string;
+          invited_by?: string | null;
+          role?: string;
+          status?: string;
+          token_hash?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       platform_admins: {
         Row: {
           created_at: string;
@@ -8462,6 +8508,7 @@ export type Database = {
         Returns: undefined;
       };
       payment_terms_days: { Args: { _terms: string }; Returns: number };
+      platform_admin_role: { Args: Record<PropertyKey, never>; Returns: string };
       post_purchase_return: { Args: { _return_id: string }; Returns: undefined };
       post_sales_return: { Args: { _return_id: string }; Returns: undefined };
       produce_from_bom: {

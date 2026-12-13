@@ -22,6 +22,7 @@ import {
   adminSaveHostedEisFlag,
 } from "@/lib/tax/admin.functions";
 import type { TaxCategory } from "@/lib/tax/types";
+import { useAdminSession } from "@/lib/use-admin-session";
 
 export const Route = createFileRoute("/_authenticated/admin/country-packs")({
   component: AdminCountryPacksPage,
@@ -29,6 +30,8 @@ export const Route = createFileRoute("/_authenticated/admin/country-packs")({
 
 function AdminCountryPacksPage() {
   const qc = useQueryClient();
+  const { capabilities } = useAdminSession();
+  const canManageCountryPacks = capabilities.canManageCountryPacks;
   const query = useQuery({
     queryKey: ["admin", "country-packs"],
     queryFn: () => adminGetCountryPacks(),
@@ -154,6 +157,16 @@ function AdminCountryPacksPage() {
         backTo="/admin"
       />
 
+      {!canManageCountryPacks && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-xs text-muted-foreground">
+          <Lock className="mt-0.5 size-4 shrink-0 text-primary" />
+          <span>
+            Publishing new statutory tax rule versions or changing RMC 110-2026 hosted EIS flags
+            requires <strong className="font-semibold text-foreground">Superadmin</strong> access.
+          </span>
+        </div>
+      )}
+
       {/* Country selector pills */}
       <div className="flex flex-wrap gap-2">
         {packs.map((p) => {
@@ -225,70 +238,72 @@ function AdminCountryPacksPage() {
       </GroupCard>
 
       {/* Publish New Rule Version */}
-      <GroupCard className="space-y-3 p-5">
-        <h3 className="text-sm font-bold text-foreground">
-          Publish new rule version ({selectedCountry})
-        </h3>
-        <span className="block text-xs text-muted-foreground">
-          Increments the rule version and archives the previous active row; historical invoices stay
-          bound to their snapped rule version.
-        </span>
-        <div className="grid gap-3 sm:grid-cols-3">
+      {canManageCountryPacks && (
+        <GroupCard className="space-y-3 p-5">
+          <h3 className="text-sm font-bold text-foreground">
+            Publish new rule version ({selectedCountry})
+          </h3>
+          <span className="block text-xs text-muted-foreground">
+            Increments the rule version and archives the previous active row; historical invoices
+            stay bound to their snapped rule version.
+          </span>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <input
+              value={ruleGroupKey}
+              onChange={(e) => setRuleGroupKey(e.target.value)}
+              placeholder="Rule group key (e.g. ph_vat_12)"
+              className="h-10 rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+            />
+            <input
+              value={ruleCode}
+              onChange={(e) => setRuleCode(e.target.value)}
+              placeholder="Code (e.g. VAT12)"
+              className="h-10 rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+            />
+            <input
+              value={ruleName}
+              onChange={(e) => setRuleName(e.target.value)}
+              placeholder="Rule name"
+              className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+            />
+            <input
+              type="number"
+              step="0.01"
+              value={ruleRate}
+              onChange={(e) => setRuleRate(e.target.value)}
+              placeholder="Rate %"
+              className="h-10 rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+            />
+            <select
+              value={ruleCategory}
+              onChange={(e) => setRuleCategory(e.target.value as TaxCategory)}
+              className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+            >
+              <option value="output_tax">Output tax</option>
+              <option value="input_tax">Input tax</option>
+              <option value="statutory_discount">Statutory discount</option>
+              <option value="exempt">Exempt</option>
+              <option value="zero_rated">Zero-rated</option>
+            </select>
+            <input
+              type="date"
+              value={ruleValidFrom}
+              onChange={(e) => setRuleValidFrom(e.target.value)}
+              className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+            />
+          </div>
           <input
-            value={ruleGroupKey}
-            onChange={(e) => setRuleGroupKey(e.target.value)}
-            placeholder="Rule group key (e.g. ph_vat_12)"
-            className="h-10 rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+            value={ruleNote}
+            onChange={(e) => setRuleNote(e.target.value)}
+            placeholder="Issuance reference note"
+            className="h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
           />
-          <input
-            value={ruleCode}
-            onChange={(e) => setRuleCode(e.target.value)}
-            placeholder="Code (e.g. VAT12)"
-            className="h-10 rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
-          />
-          <input
-            value={ruleName}
-            onChange={(e) => setRuleName(e.target.value)}
-            placeholder="Rule name"
-            className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
-          />
-          <input
-            type="number"
-            step="0.01"
-            value={ruleRate}
-            onChange={(e) => setRuleRate(e.target.value)}
-            placeholder="Rate %"
-            className="h-10 rounded-xl border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
-          />
-          <select
-            value={ruleCategory}
-            onChange={(e) => setRuleCategory(e.target.value as TaxCategory)}
-            className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
-          >
-            <option value="output_tax">Output tax</option>
-            <option value="input_tax">Input tax</option>
-            <option value="statutory_discount">Statutory discount</option>
-            <option value="exempt">Exempt</option>
-            <option value="zero_rated">Zero-rated</option>
-          </select>
-          <input
-            type="date"
-            value={ruleValidFrom}
-            onChange={(e) => setRuleValidFrom(e.target.value)}
-            className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
-          />
-        </div>
-        <input
-          value={ruleNote}
-          onChange={(e) => setRuleNote(e.target.value)}
-          placeholder="Issuance reference note"
-          className="h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
-        />
-        <PrimaryButton inline disabled={busy} onClick={() => void handlePublishVersion()}>
-          <Plus className="size-4" />
-          Publish new version
-        </PrimaryButton>
-      </GroupCard>
+          <PrimaryButton inline disabled={busy} onClick={() => void handlePublishVersion()}>
+            <Plus className="size-4" />
+            Publish new version
+          </PrimaryButton>
+        </GroupCard>
+      )}
 
       {/* RMC 110-2026 Hosted E-Invoicing Provider Accreditation Flag */}
       <GroupCard className="space-y-3 p-5 border-amber-500/30">
@@ -308,6 +323,7 @@ function AdminCountryPacksPage() {
           <label className="flex items-center gap-2 text-xs font-semibold">
             <input
               type="checkbox"
+              disabled={!canManageCountryPacks}
               checked={hostedEnabled}
               onChange={(e) => setHostedEnabled(e.target.checked)}
               className="accent-primary"
@@ -315,13 +331,14 @@ function AdminCountryPacksPage() {
             Hosted EIS relay mode enabled
           </label>
           <select
+            disabled={!canManageCountryPacks}
             value={accreditationStatus}
             onChange={(e) =>
               setAccreditationStatus(
                 e.target.value as "not_accredited" | "application_pending" | "accredited",
               )
             }
-            className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground"
+            className="h-10 rounded-xl border border-border bg-input-bg px-3 text-xs text-foreground disabled:opacity-60"
           >
             <option value="not_accredited">Not accredited (Default — Advisory only)</option>
             <option value="application_pending">BIR Accreditation application pending</option>
@@ -330,14 +347,17 @@ function AdminCountryPacksPage() {
         </div>
         <textarea
           rows={2}
+          disabled={!canManageCountryPacks}
           value={complianceNote}
           onChange={(e) => setComplianceNote(e.target.value)}
-          className="w-full rounded-xl border border-border bg-input-bg p-3 text-xs text-foreground"
+          className="w-full rounded-xl border border-border bg-input-bg p-3 text-xs text-foreground disabled:opacity-60"
         />
-        <PrimaryButton inline disabled={busy} onClick={() => void handleSaveHostedEis()}>
-          <ShieldCheck className="size-4" />
-          Save hosted EIS compliance flag
-        </PrimaryButton>
+        {canManageCountryPacks && (
+          <PrimaryButton inline disabled={busy} onClick={() => void handleSaveHostedEis()}>
+            <ShieldCheck className="size-4" />
+            Save hosted EIS compliance flag
+          </PrimaryButton>
+        )}
       </GroupCard>
     </PageStage>
   );

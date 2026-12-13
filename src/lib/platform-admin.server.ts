@@ -964,7 +964,7 @@ export async function resolveAdminUsersList(admin: AdminClient) {
     admin.from("user_businesses").select("user_id, business_id, role, status"),
     admin.from("businesses").select("*"),
     admin.from("business_settings").select("business_id, extra"),
-    admin.from("platform_admins").select("user_id, status").eq("status", "active"),
+    admin.from("platform_admins").select("user_id, role, status").eq("status", "active"),
   ]);
 
   const extraMap = new Map<string, any>(
@@ -979,8 +979,8 @@ export async function resolveAdminUsersList(admin: AdminClient) {
       },
     ]),
   );
-  const activePlatformAdminIds = new Set<string>(
-    (platformAdmins ?? []).map((pa: any) => String(pa.user_id)),
+  const activePlatformAdminRoles = new Map<string, string>(
+    (platformAdmins ?? []).map((pa: any) => [String(pa.user_id), String(pa.role ?? "operations")]),
   );
 
   // Merge Auth users if any signed-up account lacks a synced profile row.
@@ -1007,7 +1007,8 @@ export async function resolveAdminUsersList(admin: AdminClient) {
   return {
     users: Array.from(mergedProfiles.values()).map((p: any) => ({
       ...p,
-      is_platform_admin: activePlatformAdminIds.has(String(p.id)),
+      is_platform_admin: activePlatformAdminRoles.has(String(p.id)),
+      platform_admin_role: activePlatformAdminRoles.get(String(p.id)) ?? null,
       memberships: (memberships ?? [])
         .filter((m: any) => m.user_id === p.id)
         .map((m: any) => {
@@ -1731,13 +1732,11 @@ export async function inviteMemberByAdmin(
   }
 
   if (input.role === "administrator") {
-    await admin.from("platform_admins").upsert(
-      {
-        user_id: targetUserId,
-        status: "active",
-      },
-      { onConflict: "user_id" },
-    );
+    const { promoteUserToPlatformAdmin } = await import("@/lib/admin-team.server");
+    await promoteUserToPlatformAdmin(admin, adminUserId, {
+      targetUserId,
+      role: "operations",
+    });
   }
 
   await safeAuditLog(admin, {

@@ -51,19 +51,44 @@ export function toAdminCountryPackSummary(value: unknown): AdminCountryPackSumma
   };
 }
 
-async function verifyPlatformAdminMembership(context: any) {
+async function verifyPlatformAdminMembership(
+  context: any,
+  required: "readonly" | "operations" | "superadmin" = "readonly",
+) {
   const { data, error } = await context.supabase
     .from("platform_admins")
-    .select("user_id")
+    .select("user_id, role")
     .eq("user_id", context.userId)
     .eq("status", "active")
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) throw new Error("Forbidden");
+
+  const hasAdminCreds = Boolean(
+    readServerEnv("SUPABASE_URL") && readServerEnv("SUPABASE_SERVICE_ROLE_KEY"),
+  );
+  if (hasAdminCreds) {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { assertPlatformAdminPermission } = await import("@/lib/admin-team.server");
+    await assertPlatformAdminPermission(supabaseAdmin as any, context.userId, required);
+    return;
+  }
+
+  const { normalizePlatformAdminRole } = await import("@/lib/admin-roles");
+  const role = normalizePlatformAdminRole(data.role, { hasAnySuperadmin: false });
+  if (required === "superadmin" && role !== "superadmin") {
+    throw new Error("Forbidden: Superadmin access is required for this action.");
+  }
+  if (required === "operations" && role === "readonly") {
+    throw new Error("Forbidden: Read-only admin members cannot modify platform data.");
+  }
 }
 
-async function requirePlatformAdmin(context: any) {
-  await verifyPlatformAdminMembership(context);
+async function requirePlatformAdmin(
+  context: any,
+  required: "readonly" | "operations" | "superadmin" = "superadmin",
+) {
+  await verifyPlatformAdminMembership(context, required);
   const { assertSupabaseAdminReady } = await import("@/lib/supabase-recovery.server");
   assertSupabaseAdminReady();
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");

@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, CreditCard, Handshake, Store, Users } from "lucide-react";
+import { ArrowUpRight, CreditCard, Handshake, ShieldCheck, Store, Users } from "lucide-react";
 
 import { PortalErrorState } from "@/components/portal-states";
 import {
@@ -12,9 +12,11 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { PLATFORM_ADMIN_ROLE_META } from "@/lib/admin-roles";
 import { formatPHP, formatUSD } from "@/lib/billing";
 import { formatPhpRounded } from "@/lib/format";
 import { adminOverview } from "@/lib/platform-admin.functions";
+import { useAdminSession } from "@/lib/use-admin-session";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
   component: AdminOverviewPage,
@@ -22,6 +24,7 @@ export const Route = createFileRoute("/_authenticated/admin/")({
 
 function AdminOverviewPage() {
   const navigate = useNavigate();
+  const { role } = useAdminSession();
 
   const overview = useQuery({
     queryKey: ["admin", "overview"],
@@ -49,6 +52,7 @@ function AdminOverviewPage() {
   const data = overview.data;
   const revenueSummary = data?.revenueSummary;
   const paidSubscribersCount = data?.paidSubscribersCount ?? data?.activeSubscriptions ?? 0;
+  const roleMeta = role ? PLATFORM_ADMIN_ROLE_META[role] : null;
 
   return (
     <PageStage size="wide">
@@ -56,7 +60,9 @@ function AdminOverviewPage() {
         title="Admin (staff only)"
         subtitle="Live platform shops, verified paid subscriptions, and today's revenue."
         backTo="/more"
-        right={<StatusPill tone="navy">Staff</StatusPill>}
+        right={
+          <StatusPill tone={roleMeta?.tone ?? "navy"}>{roleMeta?.shortLabel ?? "Staff"}</StatusPill>
+        }
       />
 
       <dl className="shop-navy-card grid grid-cols-2 gap-4 p-5 sm:grid-cols-4 sm:p-6">
@@ -143,6 +149,22 @@ function AdminOverviewPage() {
               : `${data?.partners ?? 0} partners · ${formatPhpRounded(data?.pendingCommissions ?? 0)} unpaid`
           }
           trailing={<ArrowUpRight className="size-4 text-muted-foreground" />}
+        />
+        <ListRow
+          onClick={() => navigate({ to: "/admin/team" })}
+          leading={
+            <IconTile tone="slate">
+              <ShieldCheck className="size-5" />
+            </IconTile>
+          }
+          title="Admin Team"
+          subtitle="Manage Superadmins, Operations staff, Read-only reviewers, and invites"
+          trailing={
+            roleMeta ? (
+              <StatusPill tone={roleMeta.tone}>{roleMeta.shortLabel}</StatusPill>
+            ) : undefined
+          }
+          showChevron
         />
       </GroupCard>
     </PageStage>

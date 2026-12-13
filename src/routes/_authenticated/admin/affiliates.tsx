@@ -18,6 +18,7 @@ import {
   reviewAffiliateApplication,
   updateAffiliatePartner,
 } from "@/lib/platform-admin.functions";
+import { useAdminSession } from "@/lib/use-admin-session";
 
 export const Route = createFileRoute("/_authenticated/admin/affiliates")({
   component: AdminAffiliatesPage,
@@ -26,6 +27,8 @@ export const Route = createFileRoute("/_authenticated/admin/affiliates")({
 function AdminAffiliatesPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { capabilities } = useAdminSession();
+  const canManageAffiliates = capabilities.canManageAffiliates;
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const query = useQuery({
@@ -139,24 +142,28 @@ function AdminAffiliatesPage() {
                     title={app.full_name}
                     subtitle={app.company ? `${app.email} · ${app.company}` : app.email}
                     trailing={
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={busyId === app.id}
-                          onClick={() => void handleReview(app.id, app.full_name, "approved")}
-                          className="rounded-full bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
-                        >
-                          Approve
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyId === app.id}
-                          onClick={() => void handleReview(app.id, app.full_name, "rejected")}
-                          className="rounded-full bg-muted px-3 py-1 text-xs font-semibold text-foreground hover:bg-destructive/15 hover:text-destructive"
-                        >
-                          Decline
-                        </button>
-                      </div>
+                      canManageAffiliates ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busyId === app.id}
+                            onClick={() => void handleReview(app.id, app.full_name, "approved")}
+                            className="rounded-full bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === app.id}
+                            onClick={() => void handleReview(app.id, app.full_name, "rejected")}
+                            className="rounded-full bg-muted px-3 py-1 text-xs font-semibold text-foreground hover:bg-destructive/15 hover:text-destructive"
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      ) : (
+                        <StatusPill tone="amber">Pending</StatusPill>
+                      )
                     }
                   />
                 ))}
@@ -173,9 +180,13 @@ function AdminAffiliatesPage() {
                 {partners.map((p) => (
                   <ListRow
                     key={p.id}
-                    onClick={() => {
-                      if (busyId === null) void togglePartnerStatus(p);
-                    }}
+                    onClick={
+                      canManageAffiliates
+                        ? () => {
+                            if (busyId === null) void togglePartnerStatus(p);
+                          }
+                        : undefined
+                    }
                     leading={
                       <IconTile tone={p.status === "active" ? "violet" : "slate"} rounded="full">
                         {p.display_name.slice(0, 2).toUpperCase()}

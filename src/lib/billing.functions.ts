@@ -634,11 +634,36 @@ export const amIPlatformAdmin = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const { data } = await context.supabase
       .from("platform_admins")
-      .select("user_id")
+      .select("user_id, role")
       .eq("user_id", context.userId)
       .eq("status", "active")
       .maybeSingle();
-    return { isPlatformAdmin: !!data };
+    if (!data) {
+      return { isPlatformAdmin: false, role: null, capabilities: null };
+    }
+    const { readServerEnv } = await import("@/lib/env");
+    const hasAdminCreds = Boolean(
+      readServerEnv("SUPABASE_URL") && readServerEnv("SUPABASE_SERVICE_ROLE_KEY"),
+    );
+    if (hasAdminCreds) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { resolvePlatformAdminAccess } = await import("@/lib/admin-team.server");
+      const resolved = await resolvePlatformAdminAccess(supabaseAdmin as any, context.userId);
+      if (resolved) {
+        return {
+          isPlatformAdmin: true,
+          role: resolved.role,
+          capabilities: resolved.capabilities,
+        };
+      }
+    }
+    const { getAdminCapabilities, normalizePlatformAdminRole } = await import("@/lib/admin-roles");
+    const role = normalizePlatformAdminRole(data.role, { hasAnySuperadmin: false });
+    return {
+      isPlatformAdmin: true,
+      role,
+      capabilities: getAdminCapabilities(role),
+    };
   });
 
 /** Start a one-time QR Ph payment for an All-Access term (USD converted to PHP on the server). */

@@ -28,6 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { PLATFORM_ADMIN_ROLE_META, normalizePlatformAdminRole } from "@/lib/admin-roles";
 import {
   adminDeleteUser,
   adminInspectUserDeletion,
@@ -37,6 +38,7 @@ import {
 } from "@/lib/platform-admin.functions";
 import type { UserDeletionInspection } from "@/lib/platform-admin.server";
 import { extractErrorMessage } from "@/lib/setup-helpers";
+import { useAdminSession } from "@/lib/use-admin-session";
 
 export const Route = createFileRoute("/_authenticated/admin/users")({
   component: AdminUsersPage,
@@ -44,6 +46,7 @@ export const Route = createFileRoute("/_authenticated/admin/users")({
 
 type AdminUserRow = AdminUserOption & {
   is_platform_admin?: boolean;
+  platform_admin_role?: string | null;
   created_at?: string;
   memberships?: Array<{
     business_id?: string;
@@ -57,6 +60,7 @@ type AdminUserRow = AdminUserOption & {
 function AdminUsersPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { capabilities } = useAdminSession();
   const [search, setSearch] = useState("");
   const [setupUserId, setSetupUserId] = useState<string | null>(null);
 
@@ -212,16 +216,18 @@ function AdminUsersPage() {
         subtitle={`${users.length} registered account${users.length === 1 ? "" : "s"}`}
         backTo="/admin"
         right={
-          <InlineAddButton
-            label="Add member"
-            onClick={() => {
-              setMemberEmail("");
-              setMemberFullName("");
-              setMemberRole("user");
-              setInviteResult(null);
-              setAddMemberOpen(true);
-            }}
-          />
+          capabilities.canInviteStandardUsers ? (
+            <InlineAddButton
+              label="Add member"
+              onClick={() => {
+                setMemberEmail("");
+                setMemberFullName("");
+                setMemberRole("user");
+                setInviteResult(null);
+                setAddMemberOpen(true);
+              }}
+            />
+          ) : undefined
         }
       />
       <SearchField
@@ -272,7 +278,12 @@ function AdminUsersPage() {
                 : "No active shop";
 
             const metaParts = [u.email || "No email", membershipSummary];
-            if (u.is_platform_admin) metaParts.push("Platform admin");
+            if (u.is_platform_admin) {
+              const tier = normalizePlatformAdminRole(u.platform_admin_role, {
+                hasAnySuperadmin: true,
+              });
+              metaParts.push(`Admin: ${PLATFORM_ADMIN_ROLE_META[tier].label}`);
+            }
 
             return (
               <div
@@ -293,40 +304,48 @@ function AdminUsersPage() {
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2 pl-14 sm:pl-0">
-                  <button
-                    type="button"
-                    onClick={() => setSetupUserId(u.id)}
-                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted/60"
-                  >
-                    <Building2 className="size-3.5" />
-                    <span>Set up shop</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openDeleteDialog(u)}
-                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-200 bg-card px-3 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
-                  >
-                    <Trash2 className="size-3.5" />
-                    <span>Delete</span>
-                  </button>
-                </div>
+                {(capabilities.canSetupShops || capabilities.canDeleteUsers) && (
+                  <div className="flex shrink-0 items-center gap-2 pl-14 sm:pl-0">
+                    {capabilities.canSetupShops && (
+                      <button
+                        type="button"
+                        onClick={() => setSetupUserId(u.id)}
+                        className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted/60"
+                      >
+                        <Building2 className="size-3.5" />
+                        <span>Set up shop</span>
+                      </button>
+                    )}
+                    {capabilities.canDeleteUsers && (
+                      <button
+                        type="button"
+                        onClick={() => openDeleteDialog(u)}
+                        className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-200 bg-card px-3 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
+                      >
+                        <Trash2 className="size-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
         </GroupCard>
       )}
 
-      <FabPill
-        label="Add member"
-        onClick={() => {
-          setMemberEmail("");
-          setMemberFullName("");
-          setMemberRole("user");
-          setInviteResult(null);
-          setAddMemberOpen(true);
-        }}
-      />
+      {capabilities.canInviteStandardUsers && (
+        <FabPill
+          label="Add member"
+          onClick={() => {
+            setMemberEmail("");
+            setMemberFullName("");
+            setMemberRole("user");
+            setInviteResult(null);
+            setAddMemberOpen(true);
+          }}
+        />
+      )}
 
       <AdminBusinessSetupDialog
         open={Boolean(setupUserId)}
@@ -440,8 +459,26 @@ function AdminUsersPage() {
                   >
                     <option value="user">User (Standard account)</option>
                     <option value="support">Support (Support staff)</option>
-                    <option value="administrator">Administrator (Platform admin)</option>
+                    {capabilities.isSuperadmin && (
+                      <option value="administrator">Administrator (Operations admin)</option>
+                    )}
                   </select>
+                  {capabilities.isSuperadmin && (
+                    <span className="block pt-1 text-[11px] text-muted-foreground">
+                      For Superadmin, Operations, or Read-only oversight invites, use{" "}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddMemberOpen(false);
+                          void navigate({ to: "/admin/team" });
+                        }}
+                        className="font-semibold text-primary hover:underline"
+                      >
+                        Admin Team
+                      </button>
+                      .
+                    </span>
+                  )}
                 </label>
               </div>
 

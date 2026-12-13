@@ -33,6 +33,7 @@ import {
   adminUsers,
 } from "@/lib/platform-admin.functions";
 import { extractErrorMessage } from "@/lib/setup-helpers";
+import { useAdminSession } from "@/lib/use-admin-session";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/admin/businesses")({
@@ -63,6 +64,7 @@ function formatLifecycleLabel(row: AdminBusinessRow): string {
 function AdminBusinessesPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { capabilities } = useAdminSession();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"active" | "deactivated" | "all">("active");
 
@@ -173,17 +175,19 @@ function AdminBusinessesPage() {
         subtitle={`${activeCount} active · ${deactivatedCount} deactivated`}
         backTo="/admin"
         right={
-          <button
-            type="button"
-            onClick={() => {
-              setSetupTargetBiz(null);
-              setSetupOpen(true);
-            }}
-            className="inline-flex h-10 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-          >
-            <Plus className="size-4" />
-            <span>Set up shop</span>
-          </button>
+          capabilities.canSetupShops ? (
+            <button
+              type="button"
+              onClick={() => {
+                setSetupTargetBiz(null);
+                setSetupOpen(true);
+              }}
+              className="inline-flex h-10 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+            >
+              <Plus className="size-4" />
+              <span>Set up shop</span>
+            </button>
+          ) : undefined
         }
       />
 
@@ -301,38 +305,44 @@ function AdminBusinessesPage() {
                 <div className="flex shrink-0 flex-wrap items-center gap-2 pl-14 sm:pl-0">
                   {!isDeactivated ? (
                     <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSetupTargetBiz(s);
-                          setSetupOpen(true);
-                        }}
-                        className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted/60"
-                      >
-                        <Settings2 className="size-3.5" />
-                        <span>{s.onboarding_completed ? "Configure" : "Finish setup"}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTransferTargetBiz(s)}
-                        className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted/60"
-                      >
-                        <ArrowLeftRight className="size-3.5" />
-                        <span>Transfer owner</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDeactivateReason("");
-                          setDeactivateTargetBiz(s);
-                        }}
-                        className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-200 bg-card px-3 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
-                      >
-                        <Trash2 className="size-3.5" />
-                        <span>Deactivate</span>
-                      </button>
+                      {capabilities.canSetupShops && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSetupTargetBiz(s);
+                            setSetupOpen(true);
+                          }}
+                          className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted/60"
+                        >
+                          <Settings2 className="size-3.5" />
+                          <span>{s.onboarding_completed ? "Configure" : "Finish setup"}</span>
+                        </button>
+                      )}
+                      {capabilities.canTransferShopOwnership && (
+                        <button
+                          type="button"
+                          onClick={() => setTransferTargetBiz(s)}
+                          className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted/60"
+                        >
+                          <ArrowLeftRight className="size-3.5" />
+                          <span>Transfer owner</span>
+                        </button>
+                      )}
+                      {capabilities.canManageShopLifecycle && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeactivateReason("");
+                            setDeactivateTargetBiz(s);
+                          }}
+                          className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-200 bg-card px-3 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
+                        >
+                          <Trash2 className="size-3.5" />
+                          <span>Deactivate</span>
+                        </button>
+                      )}
                     </>
-                  ) : (
+                  ) : capabilities.canManageShopLifecycle ? (
                     <button
                       type="button"
                       disabled={mutatingBizId === s.id}
@@ -342,7 +352,7 @@ function AdminBusinessesPage() {
                       <RotateCcw className="size-3.5" />
                       <span>{mutatingBizId === s.id ? "Restoring..." : "Restore"}</span>
                     </button>
-                  )}
+                  ) : null}
                 </div>
               </div>
             );
