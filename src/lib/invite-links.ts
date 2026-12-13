@@ -39,7 +39,7 @@ export function resolveDaravenAdminOrigin(candidate?: string | null): string {
 
 export function buildAdminInviteUrl(token: string, appUrl = APP_URL): string {
   if (!isInviteToken(token)) throw new Error("This invitation link is not valid");
-  return `${resolveDaravenAdminOrigin(appUrl)}/admin/invite/${token}`;
+  return `${resolveDaravenAdminOrigin(appUrl)}/admin/login?invite=${token}`;
 }
 
 export function buildAdminLoginUrl(appUrl = APP_URL): string {

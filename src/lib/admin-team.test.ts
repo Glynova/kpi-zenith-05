@@ -408,7 +408,9 @@ describe("admin team promotion, permissions & lockout guards", () => {
       role: "operations",
       appUrl: "https://daraven.com",
     });
-    expect(inviteRes.inviteLink).toMatch(/^https:\/\/daraven\.com\/admin\/invite\/[a-f0-9]{64}$/);
+    expect(inviteRes.inviteLink).toMatch(
+      /^https:\/\/daraven\.com\/admin\/login\?invite=[a-f0-9]{64}$/,
+    );
 
     const listed = await listAdminTeamData(admin, "sa-1");
     expect(listed.migrationPending).toBe(true);
@@ -434,7 +436,7 @@ describe("admin email invite lifecycle & verification", () => {
       role: "readonly",
     });
     expect(created.hasAccount).toBe(true);
-    const token1 = created.inviteLink.split("/admin/invite/")[1];
+    const token1 = created.inviteLink.split("?invite=")[1];
     expect(created.inviteLink).toBe(buildAdminInviteUrl(token1, "https://daraven.com"));
 
     const lookup1 = await lookupAdminTeamInvite(admin, token1);
@@ -447,7 +449,7 @@ describe("admin email invite lifecycle & verification", () => {
 
     // Rotate invalidates the previous token
     const rotated = await rotateAdminTeamInvite(admin, "sa-1", created.inviteId);
-    const token2 = rotated.inviteLink.split("/admin/invite/")[1];
+    const token2 = rotated.inviteLink.split("?invite=")[1];
     expect(token2).not.toBe(token1);
     expect((await lookupAdminTeamInvite(admin, token1)).valid).toBe(false);
     expect((await lookupAdminTeamInvite(admin, token2)).valid).toBe(true);
@@ -480,7 +482,7 @@ describe("admin email invite lifecycle & verification", () => {
       role: "operations",
     });
     await revokeAdminTeamInvite(admin, "sa-1", created2.inviteId);
-    const revokedToken = created2.inviteLink.split("/admin/invite/")[1];
+    const revokedToken = created2.inviteLink.split("?invite=")[1];
     const revokedLookup = await lookupAdminTeamInvite(admin, revokedToken);
     expect(revokedLookup.valid).toBe(false);
     expect(revokedLookup.status).toBe("revoked");
@@ -509,7 +511,7 @@ describe("admin email invite lifecycle & verification", () => {
       appUrl: lovableOrigin,
     });
     expect(createdPreview.inviteLink).toMatch(
-      /^https:\/\/daraven\.com\/admin\/invite\/[a-f0-9]{64}$/,
+      /^https:\/\/daraven\.com\/admin\/login\?invite=[a-f0-9]{64}$/,
     );
 
     const aistudioOrigin = "https://ais-pre-b7mvzxtudi5dzzyypvib4k-262704072505.asia-east1.run.app";
@@ -520,7 +522,7 @@ describe("admin email invite lifecycle & verification", () => {
       aistudioOrigin,
     );
     expect(rotatedPreview.inviteLink).toMatch(
-      /^https:\/\/daraven\.com\/admin\/invite\/[a-f0-9]{64}$/,
+      /^https:\/\/daraven\.com\/admin\/login\?invite=[a-f0-9]{64}$/,
     );
 
     const spoofed = await rotateAdminTeamInvite(
@@ -529,6 +531,8 @@ describe("admin email invite lifecycle & verification", () => {
       createdPreview.inviteId,
       "https://phishing-site.example",
     );
-    expect(spoofed.inviteLink).toMatch(/^https:\/\/daraven\.com\/admin\/invite\/[a-f0-9]{64}$/);
+    expect(spoofed.inviteLink).toMatch(
+      /^https:\/\/daraven\.com\/admin\/login\?invite=[a-f0-9]{64}$/,
+    );
   });
 });

@@ -35,10 +35,10 @@ describe("production invitation URLs", () => {
 describe("Daraven-only Admin Team invitation and login URLs", () => {
   it("allows daraven.com and subdomains while building direct /admin/login URLs", () => {
     expect(buildAdminInviteUrl(token, "https://daraven.com/admin/team")).toBe(
-      `https://daraven.com/admin/invite/${token}`,
+      `https://daraven.com/admin/login?invite=${token}`,
     );
     expect(buildAdminInviteUrl(token, "https://app.daraven.com")).toBe(
-      `https://app.daraven.com/admin/invite/${token}`,
+      `https://app.daraven.com/admin/login?invite=${token}`,
     );
     expect(buildAdminLoginUrl("https://daraven.com")).toBe("https://daraven.com/admin/login");
   });
@@ -59,7 +59,7 @@ describe("Daraven-only Admin Team invitation and login URLs", () => {
     for (const candidate of nonProductionOrigins) {
       expect(resolveDaravenAdminOrigin(candidate)).toBe("https://daraven.com");
       expect(buildAdminInviteUrl(token, candidate)).toBe(
-        `https://daraven.com/admin/invite/${token}`,
+        `https://daraven.com/admin/login?invite=${token}`,
       );
       expect(buildAdminLoginUrl(candidate)).toBe("https://daraven.com/admin/login");
     }
