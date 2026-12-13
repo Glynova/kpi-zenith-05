@@ -499,4 +499,43 @@ describe("admin email invite lifecycle & verification", () => {
     });
     expect(badSignup.ok).toBe(false);
   });
+
+  it("matches trusted Lovable and AI Studio preview origins and falls back for untrusted origins", async () => {
+    const admin = createMockAdminDb({
+      profiles: [{ id: "sa-1", email: "founder@daraven.com", full_name: "Founder" }],
+      platform_admin_allowlist: [{ email: "founder@daraven.com" }],
+      platform_admins: [{ user_id: "sa-1", role: "superadmin", status: "active" }],
+    });
+
+    const lovableOrigin = "https://id-preview--c5cdce3b-6d7c-40eb-9e3a-30c3cb8fa501.lovable.app";
+    const createdPreview = await createAdminTeamInvite(admin, "sa-1", {
+      email: "preview-ops@daraven.com",
+      role: "operations",
+      appUrl: lovableOrigin,
+    });
+    expect(createdPreview.inviteLink).toMatch(
+      /^https:\/\/id-preview--c5cdce3b-6d7c-40eb-9e3a-30c3cb8fa501\.lovable\.app\/admin\/invite\/[a-f0-9]{64}$/,
+    );
+
+    const aistudioOrigin = "https://ais-pre-b7mvzxtudi5dzzyypvib4k-262704072505.asia-east1.run.app";
+    const rotatedPreview = await rotateAdminTeamInvite(
+      admin,
+      "sa-1",
+      createdPreview.inviteId,
+      aistudioOrigin,
+    );
+    expect(rotatedPreview.inviteLink).toMatch(
+      /^https:\/\/ais-pre-b7mvzxtudi5dzzyypvib4k-262704072505\.asia-east1\.run\.app\/admin\/invite\/[a-f0-9]{64}$/,
+    );
+
+    // Spoofed caller origin falls back to requestOrigin / canonical server origin
+    const spoofed = await rotateAdminTeamInvite(
+      admin,
+      "sa-1",
+      createdPreview.inviteId,
+      "https://phishing-site.example",
+      "https://daraven.com",
+    );
+    expect(spoofed.inviteLink).toMatch(/^https:\/\/daraven\.com\/admin\/invite\/[a-f0-9]{64}$/);
+  });
 });

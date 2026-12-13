@@ -1,9 +1,38 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createServerFn } from "@tanstack/react-start";
+import { getRequest, getRequestHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { PLATFORM_ADMIN_ROLES } from "@/lib/admin-roles";
+
+function readServerRequestOrigin(): string | undefined {
+  try {
+    const originHeader = getRequestHeader("origin")?.trim();
+    if (originHeader) return originHeader;
+
+    const forwardedHost = getRequestHeader("x-forwarded-host")?.split(",")[0]?.trim();
+    if (forwardedHost) {
+      const forwardedProto =
+        getRequestHeader("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
+      return `${forwardedProto}://${forwardedHost}`;
+    }
+
+    const hostHeader = getRequestHeader("host")?.split(",")[0]?.trim();
+    if (hostHeader) {
+      const isLocal = hostHeader.startsWith("localhost") || hostHeader.startsWith("127.0.0.1");
+      return `${isLocal ? "http" : "https"}://${hostHeader}`;
+    }
+
+    const req = getRequest();
+    if (req?.url) {
+      return new URL(req.url).origin;
+    }
+  } catch {
+    // Ignore when executed outside an active HTTP request
+  }
+  return undefined;
+}
 
 async function loadServiceAdmin() {
   const { assertSupabaseAdminReady } = await import("@/lib/supabase-recovery.server");
@@ -82,22 +111,42 @@ export const adminTeamCreateInvite = createServerFn({ method: "POST" })
         email: z.string().email("Enter a valid email address."),
         fullName: z.string().max(120).optional(),
         role: z.enum(PLATFORM_ADMIN_ROLES),
+        origin: z.string().max(300).optional(),
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
     const admin = await verifyCallerAdmin(context);
     const { createAdminTeamInvite } = await import("@/lib/admin-team.server");
-    return createAdminTeamInvite(admin, context.userId, data);
+    return createAdminTeamInvite(admin, context.userId, {
+      email: data.email,
+      fullName: data.fullName,
+      role: data.role,
+      appUrl: data.origin,
+      requestOrigin: readServerRequestOrigin(),
+    });
   });
 
 export const adminTeamRotateInvite = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ inviteId: z.string().uuid() }).parse(d))
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        inviteId: z.string().uuid(),
+        origin: z.string().max(300).optional(),
+      })
+      .parse(d),
+  )
   .handler(async ({ data, context }) => {
     const admin = await verifyCallerAdmin(context);
     const { rotateAdminTeamInvite } = await import("@/lib/admin-team.server");
-    return rotateAdminTeamInvite(admin, context.userId, data.inviteId);
+    return rotateAdminTeamInvite(
+      admin,
+      context.userId,
+      data.inviteId,
+      data.origin,
+      readServerRequestOrigin(),
+    );
   });
 
 export const adminTeamRevokeInvite = createServerFn({ method: "POST" })

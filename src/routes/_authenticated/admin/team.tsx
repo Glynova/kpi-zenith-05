@@ -51,6 +51,7 @@ import type {
   AdminTeamInviteRow,
   AdminTeamMemberRow,
 } from "@/lib/admin-team.server";
+import { isPreviewAdminInviteUrl } from "@/lib/invite-links";
 import { extractErrorMessage } from "@/lib/setup-helpers";
 import { useAdminSession } from "@/lib/use-admin-session";
 import { cn } from "@/lib/utils";
@@ -201,6 +202,7 @@ function AdminTeamPage() {
           email,
           fullName: inviteFullName.trim() || undefined,
           role: inviteRole,
+          origin: typeof window !== "undefined" ? window.location.origin : undefined,
         },
       });
       await refreshTeamQueries();
@@ -300,7 +302,12 @@ function AdminTeamPage() {
   async function handleRotateInvite(inv: AdminTeamInviteRow) {
     setBusyInviteId(inv.id);
     try {
-      const res = await adminTeamRotateInvite({ data: { inviteId: inv.id } });
+      const res = await adminTeamRotateInvite({
+        data: {
+          inviteId: inv.id,
+          origin: typeof window !== "undefined" ? window.location.origin : undefined,
+        },
+      });
       await refreshTeamQueries();
       setGeneratedLink({
         email: res.email,
@@ -761,6 +768,11 @@ function AdminTeamPage() {
                       <span>Copy</span>
                     </button>
                   </div>
+                  <span className="block text-[11px] text-muted-foreground">
+                    {isPreviewAdminInviteUrl(generatedLink.inviteLink)
+                      ? "Preview link — matches this preview environment so teammates can open it before publishing."
+                      : "Production link — opens on the live Daraven portal."}
+                  </span>
                 </div>
 
                 <DialogFooter className="pt-2">

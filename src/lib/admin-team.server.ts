@@ -7,7 +7,7 @@ import {
   type PlatformAdminStatus,
 } from "@/lib/admin-roles";
 import { readServerEnv } from "@/lib/env";
-import { APP_URL, buildAdminInviteUrl } from "@/lib/invite-links";
+import { APP_URL, buildAdminInviteUrl, resolveAdminInviteOrigin } from "@/lib/invite-links";
 import { hashInviteToken, isInviteToken, validateInvite } from "@/lib/invite-validation";
 import type { Database, Json } from "@/integrations/supabase/types";
 
@@ -726,7 +726,13 @@ export async function revokeAdminTeamMember(
 export async function createAdminTeamInvite(
   admin: AdminClient,
   callerUserId: string,
-  input: { email: string; fullName?: string; role: PlatformAdminRole; appUrl?: string },
+  input: {
+    email: string;
+    fullName?: string;
+    role: PlatformAdminRole;
+    appUrl?: string;
+    requestOrigin?: string;
+  },
 ) {
   await assertPlatformAdminPermission(admin, callerUserId, "superadmin");
 
@@ -757,7 +763,11 @@ export async function createAdminTeamInvite(
   const tokenHash = await hashInviteToken(token);
   const expiresAt = new Date(Date.now() + 7 * 864e5).toISOString();
   const fullName = input.fullName?.trim() || null;
-  const inviteLink = buildAdminInviteUrl(token, input.appUrl || getCanonicalAppUrl());
+  const resolvedBaseUrl = resolveAdminInviteOrigin(
+    [input.appUrl, input.requestOrigin],
+    getCanonicalAppUrl(),
+  );
+  const inviteLink = buildAdminInviteUrl(token, resolvedBaseUrl);
 
   const { data: pending, error: pendingErr } = await admin
     .from("platform_admin_invites")
@@ -863,13 +873,15 @@ export async function rotateAdminTeamInvite(
   callerUserId: string,
   inviteId: string,
   appUrl?: string,
+  requestOrigin?: string,
 ) {
   await assertPlatformAdminPermission(admin, callerUserId, "superadmin");
 
   const token = generateRawToken();
   const tokenHash = await hashInviteToken(token);
   const expiresAt = new Date(Date.now() + 7 * 864e5).toISOString();
-  const inviteLink = buildAdminInviteUrl(token, appUrl || getCanonicalAppUrl());
+  const resolvedBaseUrl = resolveAdminInviteOrigin([appUrl, requestOrigin], getCanonicalAppUrl());
+  const inviteLink = buildAdminInviteUrl(token, resolvedBaseUrl);
 
   const { data: existing, error } = await admin
     .from("platform_admin_invites")
