@@ -20,6 +20,7 @@ import {
   Scale,
   ExternalLink,
   AlertTriangle,
+  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -27,6 +28,7 @@ import { csvTextCell } from "@/lib/csv-escape";
 import { ImageUpload } from "@/components/image-upload";
 import { ReceiptPaperPreview } from "@/components/receipt/receipt-paper-preview";
 import { TaxSettingsPanel } from "@/components/tax/tax-settings-panel";
+import { TeamAccess } from "@/components/team-access";
 import {
   buildSampleSaleReceiptPayload,
   clampReceiptFooter,
@@ -59,7 +61,9 @@ import {
   StatusPill,
 } from "@/components/shop-ui";
 import { supabase } from "@/integrations/supabase/client";
+import { useBusiness } from "@/lib/business-context";
 import { db } from "@/lib/db";
+import { ROLE_LABEL } from "@/lib/permissions";
 import { useShopStore, type ShopLanguage } from "@/lib/shop-store";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -72,11 +76,12 @@ export const Route = createFileRoute("/_authenticated/_shell/settings")({
 });
 
 type SettingsSubView =
-  "menu" | "shop" | "tax" | "printer" | "account" | "password" | "language" | "backup";
+  "menu" | "shop" | "tax" | "team" | "printer" | "account" | "password" | "language" | "backup";
 
 function SettingsPage() {
   const navigate = useNavigate();
   const { tab } = Route.useSearch();
+  const { businessId: ctxBusinessId, role: ctxRole } = useBusiness();
   const {
     state,
     loading,
@@ -87,7 +92,9 @@ function SettingsPage() {
     refresh,
   } = useShopStore();
   const { theme, toggle: toggleTheme } = useTheme();
-  const [sub, setSub] = useState<SettingsSubView>(tab === "tax" ? "tax" : "menu");
+  const [sub, setSub] = useState<SettingsSubView>(
+    tab === "tax" ? "tax" : tab === "team" ? "team" : "menu",
+  );
   const [savedBanner, setSavedBanner] = useState(false);
   const [btPrompt, setBtPrompt] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -120,6 +127,7 @@ function SettingsPage() {
 
   useEffect(() => {
     if (tab === "tax") setSub("tax");
+    else if (tab === "team") setSub("team");
   }, [tab]);
 
   useEffect(() => {
@@ -193,7 +201,9 @@ function SettingsPage() {
   );
   const effectiveLogoUrl = logoUrlDraft === undefined ? state.businessLogoUrl : logoUrlDraft;
   const effectiveShowTaxBreakdown = showTaxBreakdownDraft ?? state.showVatOnReceipt;
-  const canManageBrand = state.businessRole === "owner" || state.businessRole === "admin";
+  const activeRole = ctxRole ?? state.businessRole;
+  const effectiveBusinessId = ctxBusinessId ?? state.businessId ?? "";
+  const canManageBrand = activeRole === "owner" || activeRole === "admin";
   const effectiveUserName = userName ?? state.userName;
   const effectiveUserPhone = userPhone ?? state.userPhone;
 
@@ -643,6 +653,27 @@ function SettingsPage() {
           }}
         />
         <TaxSettingsPanel />
+      </PageStage>
+    );
+  }
+
+  /* Team & access management */
+  if (sub === "team") {
+    return (
+      <PageStage size="wide">
+        <BackHeader
+          title="Team & access"
+          subtitle="Invite staff by email, assign workspace roles, and manage pending join links."
+          onBack={() => {
+            setSub("menu");
+            if (tab === "team") {
+              void navigate({ to: "/settings", search: { tab: undefined } });
+            }
+          }}
+        />
+        <GroupCard className="p-5">
+          <TeamAccess businessId={effectiveBusinessId} canManage={canManageBrand} />
+        </GroupCard>
       </PageStage>
     );
   }
@@ -1221,6 +1252,24 @@ function SettingsPage() {
             Account &amp; records
           </h2>
           <GroupCard>
+            <ListRow
+              onClick={() => setSub("team")}
+              leading={
+                <IconTile tone="blue">
+                  <Users className="size-5" />
+                </IconTile>
+              }
+              title="Team & access"
+              subtitle="Invite staff, assign roles & manage join links"
+              trailing={
+                activeRole ? (
+                  <StatusPill tone={canManageBrand ? "blue" : "slate"}>
+                    {ROLE_LABEL[activeRole] ?? activeRole}
+                  </StatusPill>
+                ) : undefined
+              }
+              showChevron
+            />
             <ListRow
               onClick={() => setSub("account")}
               leading={

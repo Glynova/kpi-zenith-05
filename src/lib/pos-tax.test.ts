@@ -123,10 +123,9 @@ describe("evaluatePosOrderTax", () => {
       us: {
         ein: "12-3456789",
         homeState: "TX",
-        nexusStates: ["TX"],
-        stateRate: 6.25,
-        localRate: 2,
-        trackExemptions: false,
+        permits: [{ id: "p-tx", state: "TX", permitNumber: "TX-001", effectiveDate: "2024-01-01" }],
+        calculateTaxByShipTo: true,
+        track1099Vendors: false,
       },
     });
     const usEval = evaluatePosOrderTax({

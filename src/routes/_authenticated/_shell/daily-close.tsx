@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { InlineStatus, KpiStrip, LedgerSurface, SegmentedBar } from "@/components/financial-ui";
+import { InlineStatus, LedgerSurface, SegmentedBar } from "@/components/financial-ui";
 import {
   ActionBar,
   BackHeader,
@@ -39,6 +39,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { validateCustomDateRange } from "@/lib/date-range";
+import { formatDateTime } from "@/lib/format";
 import { usePagination } from "@/lib/pagination";
 import {
   buildEJournalCsvExport,
@@ -82,23 +84,6 @@ type TapeInspectTarget =
   | { kind: "x"; reading: XReadingRecord }
   | { kind: "z"; reading: ZReadingSummary }
   | { kind: "ejournal"; entry: EJournalEntry };
-
-function formatDisplayDateTime(iso: string, timeZone?: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  try {
-    return d.toLocaleString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-      ...(timeZone ? { timeZone } : {}),
-    });
-  } catch {
-    return d.toLocaleString();
-  }
-}
 
 function DailyClosePage() {
   const { tab: routeTab } = Route.useSearch();
@@ -390,16 +375,23 @@ function DailyClosePage() {
     [state.sales, state.xReadings, state.zReadings, registerNamesById, readingHeader],
   );
 
+  const ejRangeIssue = useMemo(
+    () => (ejFromDate && ejToDate ? validateCustomDateRange(ejFromDate, ejToDate, todayStr) : null),
+    [ejFromDate, ejToDate, todayStr],
+  );
+
   const filteredEJournal = useMemo(
     () =>
-      filterEJournalEntries(allEJournalEntries, {
-        fromDate: ejFromDate || undefined,
-        toDate: ejToDate || undefined,
-        type: ejType,
-        registerId: effectiveRegisterId ?? "all",
-        query: ejQuery,
-      }),
-    [allEJournalEntries, ejFromDate, ejToDate, ejType, effectiveRegisterId, ejQuery],
+      ejRangeIssue
+        ? []
+        : filterEJournalEntries(allEJournalEntries, {
+            fromDate: ejFromDate || undefined,
+            toDate: ejToDate || undefined,
+            type: ejType,
+            registerId: effectiveRegisterId ?? "all",
+            query: ejQuery,
+          }),
+    [allEJournalEntries, ejFromDate, ejToDate, ejRangeIssue, ejType, effectiveRegisterId, ejQuery],
   );
 
   const inspectedTapeText = useMemo(() => {
@@ -563,41 +555,65 @@ function DailyClosePage() {
         </div>
       </div>
 
-      {/* Accumulating Grand Total Strip */}
-      <KpiStrip
-        columns={4}
-        items={[
-          {
-            id: "grand-total",
-            label: "Accumulating Grand Total",
-            value: formatPhp(grandTotalSummary.currentGrandTotal),
-            meta: `Non-resettable · Reset counter ${grandTotalSummary.resetCounter}`,
-          },
-          {
-            id: "opening-grand",
-            label: `Opening Grand Total (${todayStr})`,
-            value: formatPhp(grandTotalSummary.dayOpeningGrandTotal),
-            meta: `Carried forward · ${activeRegisterLabel}`,
-          },
-          {
-            id: "day-movement",
-            label: "Today's Gross Movement",
-            value: formatPhp(grandTotalSummary.dayMovement),
-            meta: `${todaysSalesList.filter((s) => s.status !== "Refunded").length} completed · ${todaysSalesList.filter((s) => s.status === "Refunded").length} refunds`,
-          },
-          {
-            id: "z-status",
-            label: "Z-Reading Status",
-            value: todayLockedZ
-              ? `Z-${String(todayLockedZ.zNumber).padStart(4, "0")}`
-              : `Next Z-${String(nextZNumber).padStart(4, "0")}`,
-            meta: `${isTodayZLocked ? "Locked today" : "Open"} · ${
-              state.cashDrawerOpen ? `Drawer ${formatPhp(expectedCash)} expected` : "Drawer closed"
-            }`,
-            tone: isTodayZLocked ? "nominal" : "warning",
-          },
-        ]}
-      />
+      {/* Accumulating Grand Total Cards */}
+      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="shop-navy-card flex min-w-0 flex-col justify-between p-4 sm:p-5">
+          <div>
+            <dt className="text-xs font-medium text-white/75">Accumulating Grand Total</dt>
+            <dd className="mt-1.5 font-display text-xl font-extrabold tracking-tight tabular-nums text-white sm:text-2xl">
+              {formatPhp(grandTotalSummary.currentGrandTotal)}
+            </dd>
+          </div>
+          <dd className="mt-1.5 text-xs text-white/70 tabular-nums">
+            Non-resettable · Reset counter {grandTotalSummary.resetCounter}
+          </dd>
+        </div>
+
+        <div className="shop-navy-card flex min-w-0 flex-col justify-between p-4 sm:p-5">
+          <div>
+            <dt className="text-xs font-medium text-white/75">Opening Grand Total ({todayStr})</dt>
+            <dd className="mt-1.5 font-display text-xl font-extrabold tracking-tight tabular-nums text-white sm:text-2xl">
+              {formatPhp(grandTotalSummary.dayOpeningGrandTotal)}
+            </dd>
+          </div>
+          <dd className="mt-1.5 text-xs text-white/70 tabular-nums">
+            Carried forward · {activeRegisterLabel}
+          </dd>
+        </div>
+
+        <div className="shop-navy-card flex min-w-0 flex-col justify-between p-4 sm:p-5">
+          <div>
+            <dt className="text-xs font-medium text-white/75">Today&apos;s Gross Movement</dt>
+            <dd className="mt-1.5 font-display text-xl font-extrabold tracking-tight tabular-nums text-white sm:text-2xl">
+              {formatPhp(grandTotalSummary.dayMovement)}
+            </dd>
+          </div>
+          <dd className="mt-1.5 text-xs text-white/70 tabular-nums">
+            {todaysSalesList.filter((s) => s.status !== "Refunded").length} completed ·{" "}
+            {todaysSalesList.filter((s) => s.status === "Refunded").length} refunds
+          </dd>
+        </div>
+
+        <div className="shop-navy-card flex min-w-0 flex-col justify-between p-4 sm:p-5">
+          <div>
+            <dt className="text-xs font-medium text-white/75">Z-Reading Status</dt>
+            <dd
+              className={cn(
+                "mt-1.5 font-display text-xl font-extrabold tracking-tight tabular-nums sm:text-2xl",
+                isTodayZLocked ? "text-[#6EE7B7]" : "text-gold",
+              )}
+            >
+              {todayLockedZ
+                ? `Z-${String(todayLockedZ.zNumber).padStart(4, "0")}`
+                : `Next Z-${String(nextZNumber).padStart(4, "0")}`}
+            </dd>
+          </div>
+          <dd className="mt-1.5 text-xs text-white/70 tabular-nums">
+            {isTodayZLocked ? "Locked today" : "Open"} ·{" "}
+            {state.cashDrawerOpen ? `Drawer ${formatPhp(expectedCash)} expected` : "Drawer closed"}
+          </dd>
+        </div>
+      </dl>
 
       {/* Segmented Workspace Tabs */}
       <SegmentedBar
@@ -1021,7 +1037,7 @@ function DailyClosePage() {
                 <div>
                   <span className="block text-xs text-muted-foreground">
                     Live Shift / Interim Preview · Since{" "}
-                    {formatDisplayDateTime(liveXPreview.periodStart, state.timezone)}
+                    {formatDateTime(liveXPreview.periodStart, state.timezone || undefined)}
                   </span>
                   <h2 className="mt-0.5 font-display text-lg font-semibold text-foreground tabular-nums">
                     Next X-{String(liveXPreview.counter).padStart(4, "0")} · {activeRegisterLabel}
@@ -1212,7 +1228,7 @@ function DailyClosePage() {
                             X-{String(x.xNumber).padStart(4, "0")}
                           </td>
                           <td className="px-4 py-2.5 tabular-nums">
-                            {formatDisplayDateTime(x.createdAt, state.timezone)}
+                            {formatDateTime(x.createdAt, state.timezone || undefined)}
                           </td>
                           <td className="px-4 py-2.5 text-muted-foreground">{x.generatedByName}</td>
                           <td className="px-4 py-2.5 tabular-nums">{x.transactionCount}</td>
@@ -1320,6 +1336,7 @@ function DailyClosePage() {
               <input
                 type="date"
                 aria-label="From date"
+                max={todayStr}
                 value={ejFromDate}
                 onChange={(e) => {
                   setEjFromDate(e.target.value);
@@ -1331,6 +1348,7 @@ function DailyClosePage() {
                 <input
                   type="date"
                   aria-label="To date"
+                  max={todayStr}
                   value={ejToDate}
                   onChange={(e) => {
                     setEjToDate(e.target.value);
@@ -1356,6 +1374,9 @@ function DailyClosePage() {
                 )}
               </div>
             </div>
+            {ejRangeIssue && (
+              <span className="block text-xs font-medium text-destructive">{ejRangeIssue}</span>
+            )}
           </LedgerSurface>
 
           <LedgerSurface className="overflow-hidden">
@@ -1400,7 +1421,7 @@ function DailyClosePage() {
                           className="cursor-pointer hover:bg-muted/30"
                         >
                           <td className="px-4 py-2.5 text-xs tabular-nums whitespace-nowrap">
-                            {formatDisplayDateTime(entry.timestamp, state.timezone)}
+                            {formatDateTime(entry.timestamp, state.timezone || undefined)}
                           </td>
                           <td className="px-4 py-2.5 text-xs font-semibold whitespace-nowrap">
                             {entry.entryType === "sale"

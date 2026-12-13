@@ -6,7 +6,6 @@ import {
   Boxes,
   Check,
   CheckSquare,
-  ChefHat,
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
@@ -64,7 +63,6 @@ type StockToolId =
   | "restock"
   | "bulk-edit"
   | "print-labels"
-  | "recipes"
   | "wastage"
   | "purchase-orders"
   | "batches"
@@ -112,13 +110,6 @@ const STOCK_TOOL_CATALOG: StockToolDef[] = [
     label: "Print labels",
     description: "Generate barcode and shelf price tags",
     icon: Printer,
-  },
-  {
-    id: "recipes",
-    to: "/recipes",
-    label: "Recipes",
-    description: "Set ingredient rules for made-from items",
-    icon: ChefHat,
   },
   {
     id: "wastage",
@@ -206,9 +197,9 @@ const STOCK_TOOL_GROUPS: {
   {
     id: "catalog-setup",
     label: "Catalog Setup",
-    description: "Bulk changes, labels, recipes & units",
+    description: "Bulk changes, labels, categories & units",
     icon: SlidersHorizontal,
-    toolIds: ["bulk-edit", "print-labels", "recipes", "categories", "units"],
+    toolIds: ["bulk-edit", "print-labels", "categories", "units"],
   },
 ];
 

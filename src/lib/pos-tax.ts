@@ -12,6 +12,7 @@ import {
 } from "@/lib/tax/packs";
 import { getTaxProviderForCountry } from "@/lib/tax/provider";
 import { buildPackReceiptTaxBreakdown } from "@/lib/tax/receipt-template";
+import type { TaxWorkspaceData } from "@/lib/tax/service";
 import type {
   BusinessTaxCode,
   BusinessTaxProfile,
@@ -24,7 +25,6 @@ import type {
   TaxRegime,
   TaxRule,
   TaxStatus,
-  TaxWorkspaceData,
   WithholdingCategory,
 } from "@/lib/tax/types";
 import type { ThermalReceiptTaxBreakdownLine } from "@/lib/thermal-printer";
@@ -241,7 +241,7 @@ export function formatPosTaxSummaryLabel(
     const rate =
       calculation?.lines.find((l) => l.rate > 0)?.rate ??
       profile.other?.rateTable?.standard ??
-      pack.statutoryConfig.defaultStandardRate ??
+      pack.statutoryConfig.standardRate ??
       0;
     return `Tax (${rate}% VAT/GST ${inclusiveTag})`;
   }

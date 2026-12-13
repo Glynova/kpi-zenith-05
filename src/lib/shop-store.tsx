@@ -3070,20 +3070,24 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         orderDiscountType: "amount",
       });
       const paymentAmount = computedDbTotals.total;
-      const frozenReceiptSnapshot = buildReceiptPresentationSnapshot({
-        profile: taxEval.profile,
-        displayName: state.shopName || taxEval.profile.legalEntityName || "My Shop",
-        logoUrl: state.businessLogoUrl,
-        useRegisteredAddress: state.useRegisteredAddress,
-        storeAddress: state.customAddress,
-        footerMessage: state.receiptFooter || state.receiptSettings.footer || "",
-        currencyCode:
-          state.currencyCode || getCountryPack(taxEval.profile.countryCode).currencyCode || "PHP",
-        calculation: taxEval.calculation,
-        showVat: state.showVatOnReceipt,
-        buyerTaxId: taxEval.buyerTaxId,
-        statutoryBuyerId: taxEval.statutoryBuyerId,
-      });
+      const frozenReceiptSnapshot = taxEval.calculation
+        ? buildReceiptPresentationSnapshot({
+            profile: taxEval.profile,
+            displayName: state.shopName || taxEval.profile.legalEntityName || "My Shop",
+            logoUrl: state.businessLogoUrl,
+            useRegisteredAddress: state.useRegisteredAddress,
+            storeAddress: state.customAddress,
+            footerMessage: state.receiptFooter || state.receiptSettings.footer || "",
+            currencyCode:
+              state.currencyCode ||
+              getCountryPack(taxEval.profile.countryCode).currencyCode ||
+              "PHP",
+            calculation: taxEval.calculation,
+            showVat: state.showVatOnReceipt,
+            buyerTaxId: taxEval.buyerTaxId,
+            statutoryBuyerId: taxEval.statutoryBuyerId,
+          })
+        : null;
 
       const dbMethod = toDbPaymentMethod(input.method);
       const payments =
@@ -3267,7 +3271,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         method: input.method,
         items: lines.map((line, idx) => {
           const code =
-            frozenReceiptSnapshot.itemTaxCodes?.[idx]?.trim() ||
+            frozenReceiptSnapshot?.itemTaxCodes?.[idx]?.trim() ||
             taxEval.itemTaxCodes[idx] ||
             undefined;
           return code ? { ...line, taxCode: code } : line;

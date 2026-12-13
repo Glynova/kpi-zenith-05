@@ -13,15 +13,12 @@ import {
   StatusPill,
 } from "@/components/shop-ui";
 import { formatPHP, formatUSD } from "@/lib/billing";
+import { formatPhpRounded } from "@/lib/format";
 import { adminOverview } from "@/lib/platform-admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
   component: AdminOverviewPage,
 });
-
-function formatPhpRounded(n: number) {
-  return `₱${Math.round(n).toLocaleString("en-PH")}`;
-}
 
 function AdminOverviewPage() {
   const navigate = useNavigate();

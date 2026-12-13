@@ -9,6 +9,12 @@ import {
   SegmentedBar,
 } from "@/components/financial-ui";
 import { BackHeader, PageStage, ShopLoadingState } from "@/components/shop-ui";
+import {
+  addCalendarDays,
+  dateInTimeZone,
+  DEFAULT_BUSINESS_TIMEZONE,
+  isoDateKey,
+} from "@/lib/date-range";
 import { useShopStore } from "@/lib/shop-store";
 import { cn } from "@/lib/utils";
 
@@ -21,19 +27,17 @@ function ReportsPage() {
   const [period, setPeriod] = useState<"today" | "week" | "month">("week");
 
   const { salesTotal, spentTotal, orderCount, bestSellers } = useMemo(() => {
-    const now = new Date();
-    const todayKey = now.toISOString().slice(0, 10);
-    const monthKey = now.toISOString().slice(0, 7);
-    const weekStart = new Date(now);
-    weekStart.setDate(weekStart.getDate() - 6);
-    const weekStartKey = weekStart.toISOString().slice(0, 10);
+    const tz = state.timezone || DEFAULT_BUSINESS_TIMEZONE;
+    const todayKey = dateInTimeZone(new Date(), tz);
+    const monthKey = todayKey.slice(0, 7);
+    const weekStartKey = addCalendarDays(todayKey, -6);
 
     const inPeriod = (iso?: string) => {
-      if (!iso) return false;
-      const d = iso.slice(0, 10);
+      const d = isoDateKey(iso, tz);
+      if (!d) return false;
       if (period === "today") return d === todayKey;
       if (period === "week") return d >= weekStartKey;
-      return iso.slice(0, 7) === monthKey;
+      return d.slice(0, 7) === monthKey;
     };
 
     const filteredSales = state.sales.filter(
@@ -59,7 +63,7 @@ function ReportsPage() {
         .sort((a, b) => b.total - a.total)
         .slice(0, 6),
     };
-  }, [state.sales, state.expenses, period]);
+  }, [state.sales, state.expenses, state.timezone, period]);
 
   if (loading) {
     return (

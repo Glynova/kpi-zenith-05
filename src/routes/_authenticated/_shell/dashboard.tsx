@@ -165,14 +165,11 @@ function greetingForHour() {
 function HomeDashboardPage() {
   const navigate = useNavigate();
   const { state, loading, t, formatPhp } = useShopStore();
-  const [isOnline, setIsOnline] = useState(() =>
-    typeof navigator === "undefined" ? true : navigator.onLine,
-  );
+  const [isOnline, setIsOnline] = useState(true);
+  const [greeting, setGreeting] = useState("Hello");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [recentSearches, setRecentSearches] = useState<string[]>(() =>
-    readRecentHomeSearches(state.businessId),
-  );
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -183,6 +180,8 @@ function HomeDashboardPage() {
   }, [state.businessId]);
 
   useEffect(() => {
+    setGreeting(greetingForHour());
+    setIsOnline(typeof navigator === "undefined" ? true : navigator.onLine);
     const goOnline = () => setIsOnline(true);
     const goOffline = () => setIsOnline(false);
     window.addEventListener("online", goOnline);
@@ -661,7 +660,7 @@ function HomeDashboardPage() {
       {/* Home Greeting & Shop Name Header */}
       <div className="min-w-0">
         <span className="block text-sm font-medium text-muted-foreground">
-          {greetingForHour()}, {firstName}
+          {greeting}, {firstName}
         </span>
         <h1 className="shop-title-fluid hidden break-words font-display font-bold text-foreground md:block">
           {state.shopName || "My Shop"}

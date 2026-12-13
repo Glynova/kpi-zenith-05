@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { BrandIdentity } from "@/components/brand-logo";
 
@@ -26,6 +26,12 @@ export function LegalPage({
   intro: ReactNode;
   sections: LegalSection[];
 }) {
+  const [year, setYear] = useState(2026);
+
+  useEffect(() => {
+    setYear(new Date().getFullYear());
+  }, []);
+
   return (
     <div className="brand-navy-scene min-h-screen overflow-x-clip">
       <header className="sticky top-0 z-50 border-b border-white/10 bg-[oklch(0.13_0.03_264)]/85 backdrop-blur-xl">
@@ -97,7 +103,7 @@ export function LegalPage({
       <footer className="border-t border-white/8 px-5 py-10 sm:px-6">
         <div className="mx-auto max-w-4xl">
           <p className="text-xs text-white/40">
-            © {new Date().getFullYear()} Daraven ERP. Smarter Decisions. Better Performance.
+            © {year} Daraven ERP. Smarter Decisions. Better Performance.
           </p>
         </div>
       </footer>

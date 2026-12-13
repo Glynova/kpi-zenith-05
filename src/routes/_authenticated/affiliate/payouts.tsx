@@ -3,14 +3,11 @@ import { Banknote } from "lucide-react";
 import { GroupCard, IconTile, ListRow, PrimaryButton, StatusPill } from "@/components/shop-ui";
 import { PartnerPortalView } from "@/components/partner-portal-guard";
 import { PortalGuidanceCard } from "@/components/portal-states";
+import { formatPhpRounded } from "@/lib/format";
 
 export const Route = createFileRoute("/_authenticated/affiliate/payouts")({
   component: PartnerPayoutsPage,
 });
-
-function formatPhp(n: number) {
-  return `₱${Math.round(n).toLocaleString("en-PH")}`;
-}
 
 function PartnerPayoutsPage() {
   const navigate = useNavigate();
@@ -31,7 +28,7 @@ function PartnerPayoutsPage() {
               <dl className="shop-navy-card p-5 sm:p-6">
                 <dt className="text-xs text-white/70">Unpaid commission balance</dt>
                 <dd className="mt-1 font-display text-3xl font-extrabold tabular-nums">
-                  {formatPhp(unpaidBalance)}
+                  {formatPhpRounded(unpaidBalance)}
                 </dd>
                 <dd className="mt-1 text-xs text-gold">{destination}</dd>
               </dl>
@@ -76,7 +73,7 @@ function PartnerPayoutsPage() {
                       })}${p.reference ? ` · Ref ${p.reference}` : ""}`}
                       trailing={
                         <StatusPill tone={isPaid ? "green" : "amber"}>
-                          {formatPhp(Number(p.amount ?? 0))} · {p.status}
+                          {formatPhpRounded(Number(p.amount ?? 0))} · {p.status}
                         </StatusPill>
                       }
                     />

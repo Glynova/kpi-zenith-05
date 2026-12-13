@@ -3,14 +3,11 @@ import { Copy, Link2, Users, Banknote } from "lucide-react";
 import { toast } from "sonner";
 import { GroupCard, IconTile, ListRow, StatusPill } from "@/components/shop-ui";
 import { PartnerPortalView } from "@/components/partner-portal-guard";
+import { formatPhpRounded } from "@/lib/format";
 
 export const Route = createFileRoute("/_authenticated/affiliate/")({
   component: PartnerHomePage,
 });
-
-function formatPhp(n: number) {
-  return `₱${Math.round(n).toLocaleString("en-PH")}`;
-}
 
 function PartnerHomePage() {
   const navigate = useNavigate();
@@ -35,7 +32,7 @@ function PartnerHomePage() {
                 <dl>
                   <dt className="text-xs text-white/70">Earned this month</dt>
                   <dd className="mt-1 font-display text-3xl font-extrabold tabular-nums">
-                    {formatPhp(data.totals.thisMonth)}
+                    {formatPhpRounded(data.totals.thisMonth)}
                   </dd>
                 </dl>
                 <StatusPill tone="amber">
@@ -94,7 +91,7 @@ function PartnerHomePage() {
                 title="Payouts"
                 subtitle={
                   payoutBalance > 0
-                    ? `${formatPhp(payoutBalance)} accrued commission balance`
+                    ? `${formatPhpRounded(payoutBalance)} accrued commission balance`
                     : "No unpaid commission balance yet"
                 }
                 showChevron

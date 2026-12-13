@@ -1,4 +1,5 @@
 import { csvTextCell } from "@/lib/csv-escape";
+import { formatPhpAmount as formatPhp } from "@/lib/format";
 import { SEEDED_WITHHOLDING_CATEGORIES } from "./packs";
 import type {
   BusinessWithholdingAtc,
@@ -413,13 +414,6 @@ function escapeHtml(text: unknown): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
-}
-
-function formatPhp(n: number): string {
-  return Number(n || 0).toLocaleString("en-PH", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
 }
 
 function renderTinBoxesHtml(tin: string): string {

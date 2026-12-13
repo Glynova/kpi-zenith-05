@@ -198,7 +198,7 @@ export function WithholdingCompliancePanel() {
   }
 
   async function handleIssue2307FromHub(doc: WithholdingPayableDocument) {
-    if (!state.businessId) return;
+    if (!state.businessId || !activeProfile) return;
     const certNumber =
       doc.form2307Number || `2307-${doc.date.slice(0, 4)}-${doc.id.slice(0, 6).toUpperCase()}`;
 

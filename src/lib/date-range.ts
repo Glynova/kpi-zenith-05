@@ -64,6 +64,14 @@ export function dateInTimeZone(date: Date, timeZone: string): string {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
+export function isoDateKey(value: string | null | undefined, timeZone?: string): string {
+  if (!value) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return String(value).slice(0, 10);
+  return dateInTimeZone(parsed, timeZone ?? DEFAULT_BUSINESS_TIMEZONE);
+}
+
 function parseDate(date: string): { year: number; month: number; day: number } {
   const [year, month, day] = date.split("-").map(Number);
   return { year, month, day };

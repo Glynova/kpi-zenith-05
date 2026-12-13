@@ -17,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import { ROLE_LABEL, ROLE_OPTIONS } from "@/lib/permissions";
 import { useLimit } from "@/lib/use-subscription";
 
@@ -49,9 +50,11 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<string>("employee");
 
+  const supabaseConfigured = hasConfiguredSupabaseEnv();
+
   const teamQuery = useQuery({
     queryKey: ["team", businessId],
-    enabled: !!businessId && canManage,
+    enabled: !!businessId && canManage && supabaseConfigured,
     queryFn: () => fetchTeam({ data: { businessId } }) as Promise<any[]>,
   });
 
@@ -60,7 +63,7 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
 
   const invitesQuery = useQuery({
     queryKey: ["team-invites", businessId],
-    enabled: !!businessId && canManage,
+    enabled: !!businessId && canManage && supabaseConfigured,
     queryFn: () => listInvFn({ data: { businessId } }),
   });
 
@@ -117,6 +120,31 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
       <span className="block text-xs text-muted-foreground">
         Only owners and admins can add team members or change roles.
       </span>
+    );
+  }
+
+  if (!supabaseConfigured) {
+    return (
+      <div className="space-y-4">
+        <div className="rounded-lg border border-border bg-muted/40 p-4 text-xs text-muted-foreground">
+          Team invitations and multi-user access controls require a connected Supabase project. You
+          are currently signed in as the local preview owner.
+        </div>
+        <div className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
+          <h3 className="mb-1 font-medium text-foreground">Available workspace roles</h3>
+          <ul className="space-y-0.5">
+            {ROLE_OPTIONS.map((r) => (
+              <li key={r.value}>
+                <span className="font-medium text-foreground">{r.label}:</span> {r.description}
+              </li>
+            ))}
+            <li>
+              <span className="font-medium text-foreground">Owner:</span> everything, and the only
+              role that can approve purchase orders.
+            </li>
+          </ul>
+        </div>
+      </div>
     );
   }
 
@@ -235,6 +263,12 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
           {Array.from({ length: 3 }).map((_, i) => (
             <Skeleton key={i} className="h-12 w-full" />
           ))}
+        </div>
+      ) : teamQuery.isError ? (
+        <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-xs text-destructive">
+          {teamQuery.error instanceof Error
+            ? teamQuery.error.message
+            : "Could not load team members."}
         </div>
       ) : (
         <div className="divide-y divide-border rounded-lg border border-border">

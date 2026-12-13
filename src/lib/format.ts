@@ -11,6 +11,26 @@ export function formatCurrency(value: number | null | undefined, currency = "USD
   }
 }
 
+export function formatPhp(value: number | null | undefined) {
+  return new Intl.NumberFormat("en-PH", {
+    style: "currency",
+    currency: "PHP",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(Number(value ?? 0));
+}
+
+export function formatPhpRounded(value: number | null | undefined) {
+  return `₱${Math.round(Number(value ?? 0)).toLocaleString("en-PH")}`;
+}
+
+export function formatPhpAmount(value: number | null | undefined) {
+  return Number(value || 0).toLocaleString("en-PH", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
 export function formatNumber(value: number | null | undefined, digits = 0) {
   return new Intl.NumberFormat("en-US", { maximumFractionDigits: digits }).format(
     Number(value ?? 0),
@@ -21,26 +41,44 @@ export function formatDate(value: string | null | undefined, timeZone?: string) 
   if (!value) return "—";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    ...(timeZone ? { timeZone } : {}),
-  });
+  try {
+    return d.toLocaleDateString("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      ...(timeZone ? { timeZone } : {}),
+    });
+  } catch {
+    return d.toLocaleDateString("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+  }
 }
 
 export function formatDateTime(value: string | null | undefined, timeZone?: string) {
   if (!value) return "—";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    ...(timeZone ? { timeZone } : {}),
-  });
+  try {
+    return d.toLocaleString("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      ...(timeZone ? { timeZone } : {}),
+    });
+  } catch {
+    return d.toLocaleString("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  }
 }
 
 export function formatPercent(value: number | null | undefined, digits = 1) {

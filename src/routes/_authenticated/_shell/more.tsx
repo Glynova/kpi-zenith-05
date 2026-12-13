@@ -174,11 +174,11 @@ function MoreDirectoryPage() {
           to: "/wastage",
         },
         {
-          label: "Recipes",
-          sub: `${state.recipes.length} recipes`,
+          label: "Made-from items",
+          sub: `${state.recipes.length} recipes in stock`,
           icon: ChefHat,
           tone: "amber" as const,
-          to: "/recipes",
+          to: "/stock",
         },
         {
           label: "Item groups",

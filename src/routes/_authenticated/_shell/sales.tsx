@@ -27,6 +27,7 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { DEFAULT_BUSINESS_TIMEZONE, getDateRange, isoDateKey } from "@/lib/date-range";
 import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { formatOrderFulfillmentSummary, getOrderFulfillmentLabel } from "@/lib/pos-order-details";
 import { useShopStore, type ShopSale } from "@/lib/shop-store";
@@ -43,6 +44,7 @@ function SalesHistoryPage() {
   const { state, loading, refundSale, formatPhp } = useShopStore();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "Paid" | "Pay later" | "Refunded">("all");
+  const [dateWindow, setDateWindow] = useState<"all" | "today" | "last7" | "last30">("all");
   const [selected, setSelected] = useState<ShopSale | null>(null);
   const [refundMode, setRefundMode] = useState(false);
   const [refundMethod, setRefundMethod] = useState<"Cash" | "GCash">("Cash");
@@ -60,8 +62,18 @@ function SalesHistoryPage() {
     return <ShopLoadingState label="Loading sales history..." />;
   }
 
+  const tz = state.timezone || DEFAULT_BUSINESS_TIMEZONE;
+  const activeRange =
+    dateWindow === "all" ? null : getDateRange({ preset: dateWindow }, { timezone: tz });
+
   const filtered = state.sales.filter((s) => {
     if (filter !== "all" && s.status !== filter) return false;
+    if (activeRange) {
+      const saleDate = isoDateKey(s.createdAt, tz);
+      if (!saleDate || saleDate < activeRange.fromDate || saleDate > activeRange.toDate) {
+        return false;
+      }
+    }
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -315,16 +327,28 @@ function SalesHistoryPage() {
 
       <SearchField value={search} onChange={setSearch} placeholder="Search receipt or item" />
 
-      <FilterPills
-        value={filter}
-        onChange={setFilter}
-        options={[
-          { id: "all", label: `All ${state.sales.length}` },
-          { id: "Paid", label: "Paid" },
-          { id: "Pay later", label: "Pay later" },
-          { id: "Refunded", label: "Refunded" },
-        ]}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <FilterPills
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { id: "all", label: `All ${state.sales.length}` },
+            { id: "Paid", label: "Paid" },
+            { id: "Pay later", label: "Pay later" },
+            { id: "Refunded", label: "Refunded" },
+          ]}
+        />
+        <FilterPills
+          value={dateWindow}
+          onChange={setDateWindow}
+          options={[
+            { id: "all", label: "All dates" },
+            { id: "today", label: "Today" },
+            { id: "last7", label: "7 days" },
+            { id: "last30", label: "30 days" },
+          ]}
+        />
+      </div>
 
       <GroupCard>
         {filtered.length === 0 ? (
