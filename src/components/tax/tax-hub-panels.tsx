@@ -1195,7 +1195,7 @@ export function ReturnsAndPeriodsPanel() {
     <div className="space-y-4">
       {countryCode === "PH" && summary && (
         <div className="grid gap-4 md:grid-cols-2">
-          <LedgerSurface className="shop-navy-metallic-card space-y-3 p-5">
+          <LedgerSurface className="shop-navy-card space-y-3 p-5">
             <p className="text-sm font-semibold text-white">
               {summary.taxStatus === "vat_registered"
                 ? "BIR 2550Q — VAT Return Summary Data"
@@ -1261,7 +1261,7 @@ export function ReturnsAndPeriodsPanel() {
             )}
           </LedgerSurface>
 
-          <LedgerSurface className="shop-navy-metallic-card space-y-3 p-5">
+          <LedgerSurface className="shop-navy-card space-y-3 p-5">
             <p className="text-sm font-semibold text-white">
               Expanded Withholding Tax (0619E / 1601EQ / Form 2307)
             </p>
