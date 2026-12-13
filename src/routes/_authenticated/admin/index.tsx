@@ -1,6 +1,14 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, CreditCard, Handshake, ShieldCheck, Store, Users } from "lucide-react";
+import {
+  ArrowUpRight,
+  CalendarClock,
+  CreditCard,
+  Handshake,
+  ShieldCheck,
+  Store,
+  Users,
+} from "lucide-react";
 
 import { PortalErrorState } from "@/components/portal-states";
 import {
@@ -14,8 +22,10 @@ import {
 } from "@/components/shop-ui";
 import { PLATFORM_ADMIN_ROLE_META } from "@/lib/admin-roles";
 import { formatPHP, formatUSD } from "@/lib/billing";
+import { computeDemoRequestCounts, listPreviewDemoRequests } from "@/lib/demo-requests";
 import { formatPhpRounded } from "@/lib/format";
 import { adminOverview } from "@/lib/platform-admin.functions";
+import { isSupabaseConfigured } from "@/lib/shop-store";
 import { useAdminSession } from "@/lib/use-admin-session";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
@@ -53,6 +63,11 @@ function AdminOverviewPage() {
   const revenueSummary = data?.revenueSummary;
   const paidSubscribersCount = data?.paidSubscribersCount ?? data?.activeSubscriptions ?? 0;
   const roleMeta = role ? PLATFORM_ADMIN_ROLE_META[role] : null;
+  const previewDemoCounts = !isSupabaseConfigured()
+    ? computeDemoRequestCounts(listPreviewDemoRequests())
+    : null;
+  const demoTotal = previewDemoCounts ? previewDemoCounts.total : (data?.demoRequestsTotal ?? 0);
+  const demoNew = previewDemoCounts ? previewDemoCounts.newCount : (data?.demoRequestsNew ?? 0);
 
   return (
     <PageStage size="wide">
@@ -148,6 +163,24 @@ function AdminOverviewPage() {
               : `${data?.partners ?? 0} partners · ${formatPhpRounded(data?.pendingCommissions ?? 0)} due`
           }
           trailing={<ArrowUpRight className="size-4 text-muted-foreground" />}
+        />
+        <ListRow
+          onClick={() => navigate({ to: "/admin/demo-requests" })}
+          leading={
+            <IconTile tone={demoNew > 0 ? "amber" : "blue"}>
+              <CalendarClock className="size-5" />
+            </IconTile>
+          }
+          title="Demo requests"
+          subtitle={`${demoTotal} total`}
+          trailing={
+            demoNew > 0 ? (
+              <StatusPill tone="amber">{demoNew} new</StatusPill>
+            ) : (
+              <StatusPill tone="slate">Up to date</StatusPill>
+            )
+          }
+          showChevron
         />
         <ListRow
           onClick={() => navigate({ to: "/admin/team" })}

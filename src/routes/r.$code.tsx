@@ -26,7 +26,7 @@ function ReferralLandingPage() {
   }, [code]);
 
   return (
-    <div className="min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
+    <div className="public-jakarta min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
       <div className="mx-auto w-full max-w-[460px] space-y-5">
         <BackHeader title="Partner invite" backTo="/" />
 
@@ -45,7 +45,9 @@ function ReferralLandingPage() {
           </div>
         </div>
 
-        <PrimaryButton onClick={() => navigate({ to: "/auth" })}>Continue to sign up</PrimaryButton>
+        <PrimaryButton onClick={() => navigate({ to: "/auth", search: { mode: "signup" } })}>
+          Continue to sign up
+        </PrimaryButton>
       </div>
     </div>
   );

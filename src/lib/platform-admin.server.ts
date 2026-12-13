@@ -11,6 +11,7 @@ import {
 } from "@/lib/admin-revenue";
 import { DEFAULT_USD_TO_PHP_FALLBACK, termLabelForPlan } from "@/lib/billing";
 import { DEFAULT_SETTINGS, defaultsForType } from "@/lib/business-config";
+import { getAdminDemoRequestCounts } from "@/lib/demo-requests.server";
 import { getUsdToPhpRateInfo } from "@/lib/fx.server";
 import { extractErrorMessage } from "@/lib/setup-helpers";
 import { ensureTrialSubscription, performServerShopSetup } from "@/lib/setup.server";
@@ -765,6 +766,7 @@ export async function resolveAdminOverview(
     referrals,
     { count: partners },
     { count: pendingApplications },
+    demoCounts,
   ] = await Promise.all([
     resolveAdminPaidRevenueLedger(admin, dateInput, deps),
     admin.from("profiles").select("id", { count: "exact", head: true }),
@@ -777,6 +779,7 @@ export async function resolveAdminOverview(
       .from("affiliate_applications")
       .select("id", { count: "exact", head: true })
       .eq("status", "pending"),
+    getAdminDemoRequestCounts(admin),
   ]);
 
   const paidSubscriberSubs = ledger.subs.filter((s: any) => {
@@ -816,6 +819,8 @@ export async function resolveAdminOverview(
     referredBusinesses: referredIds.size,
     partners: partners ?? 0,
     pendingApplications: pendingApplications ?? 0,
+    demoRequestsTotal: demoCounts.total,
+    demoRequestsNew: demoCounts.newCount,
     revenueSummary: ledger.revenueSummary,
     paidPayments: ledger.paymentsInRange,
     allTimePaidPaymentsCount: ledger.activeShopPayments.length,

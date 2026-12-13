@@ -41,7 +41,7 @@ function ForgotPasswordPage() {
   }
 
   return (
-    <div className="min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
+    <div className="public-jakarta min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
       <div className="mx-auto w-full max-w-[440px]">
         <BackHeader
           title="Forgot password"

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { HelpCircle, ArrowRight } from "lucide-react";
+import { ArrowRight, ExternalLink, HelpCircle, Mail } from "lucide-react";
 
+import { FacebookIcon, InstagramIcon } from "@/components/support-channels";
 import {
   BackHeader,
   GroupCard,
@@ -11,6 +12,7 @@ import {
   PrimaryButton,
   SearchField,
 } from "@/components/shop-ui";
+import { SUPPORT_EMAIL, SUPPORT_FACEBOOK_URL, SUPPORT_INSTAGRAM_URL } from "@/lib/legal";
 
 export const Route = createFileRoute("/_authenticated/_shell/help")({
   component: HelpCenterPage,
@@ -164,6 +166,65 @@ function HelpCenterPage() {
             />
           ))
         )}
+      </GroupCard>
+
+      <GroupCard>
+        <div className="border-b border-divider/80 px-5 py-3.5">
+          <h3 className="font-display text-base font-extrabold text-foreground">
+            After-sales support
+          </h3>
+        </div>
+        <a
+          href={`mailto:${SUPPORT_EMAIL}`}
+          className="flex items-center justify-between gap-3 border-b border-divider/80 px-5 py-3.5 transition hover:bg-muted/40"
+        >
+          <div className="flex min-w-0 items-center gap-3.5">
+            <IconTile tone="blue">
+              <Mail className="size-5" />
+            </IconTile>
+            <div className="min-w-0">
+              <div className="font-display text-[15px] font-bold text-foreground">
+                Email support
+              </div>
+              <div className="truncate text-xs text-muted-foreground">{SUPPORT_EMAIL}</div>
+            </div>
+          </div>
+          <ExternalLink className="size-4 shrink-0 text-muted-foreground" />
+        </a>
+        <a
+          href={SUPPORT_FACEBOOK_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-between gap-3 border-b border-divider/80 px-5 py-3.5 transition hover:bg-muted/40"
+        >
+          <div className="flex min-w-0 items-center gap-3.5">
+            <IconTile tone="blue">
+              <FacebookIcon className="size-5" />
+            </IconTile>
+            <div className="min-w-0">
+              <div className="font-display text-[15px] font-bold text-foreground">Facebook</div>
+              <div className="truncate text-xs text-muted-foreground">facebook.com/daraven.erp</div>
+            </div>
+          </div>
+          <ExternalLink className="size-4 shrink-0 text-muted-foreground" />
+        </a>
+        <a
+          href={SUPPORT_INSTAGRAM_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-between gap-3 px-5 py-3.5 transition hover:bg-muted/40"
+        >
+          <div className="flex min-w-0 items-center gap-3.5">
+            <IconTile tone="amber">
+              <InstagramIcon className="size-5" />
+            </IconTile>
+            <div className="min-w-0">
+              <div className="font-display text-[15px] font-bold text-foreground">Instagram</div>
+              <div className="truncate text-xs text-muted-foreground">@daravenerp</div>
+            </div>
+          </div>
+          <ExternalLink className="size-4 shrink-0 text-muted-foreground" />
+        </a>
       </GroupCard>
 
       <GroupCard className="space-y-3 p-5">

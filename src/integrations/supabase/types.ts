@@ -2593,6 +2593,43 @@ export type Database = {
           },
         ];
       };
+      demo_requests: {
+        Row: {
+          created_at: string;
+          email: string;
+          id: string;
+          notes: string;
+          selected_plan_slug: string | null;
+          source_page: string;
+          status: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          email: string;
+          id?: string;
+          notes?: string;
+          selected_plan_slug?: string | null;
+          source_page?: string;
+          status?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          created_at?: string;
+          email?: string;
+          id?: string;
+          notes?: string;
+          selected_plan_slug?: string | null;
+          source_page?: string;
+          status?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [];
+      };
       doc_sequences: {
         Row: {
           business_id: string;

@@ -582,3 +582,28 @@ export const adminInviteMember = createServerFn({ method: "POST" })
     const { inviteMemberByAdmin } = await import("@/lib/platform-admin.server");
     return inviteMemberByAdmin(admin, context.userId, data);
   });
+
+export const adminDemoRequests = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const admin = await requirePlatformAdmin(context, "readonly");
+    const { listDemoRequestsForAdmin } = await import("@/lib/demo-requests.server");
+    return listDemoRequestsForAdmin(admin);
+  });
+
+export const adminUpdateDemoRequest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        id: z.string().trim().min(1).max(120),
+        status: z.enum(["new", "scheduled", "completed"]),
+        notes: z.string().max(2000).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const admin = await requirePlatformAdmin(context, "operations");
+    const { updateDemoRequestByAdmin } = await import("@/lib/demo-requests.server");
+    return updateDemoRequestByAdmin(admin, context.userId, data);
+  });

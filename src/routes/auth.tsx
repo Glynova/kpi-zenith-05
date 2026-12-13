@@ -1,22 +1,35 @@
-import { useState } from "react";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { createFileRoute, Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Eye, EyeOff, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
 import { BackHeader, PrimaryButton } from "@/components/shop-ui";
 import { startGoogleSignIn } from "@/lib/google-auth";
+import { isAllAccessSlug, termSpecForSlug } from "@/lib/billing";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 import { postAuthDestination } from "@/lib/post-auth";
 import { supabase } from "@/integrations/supabase/client";
 
+type AuthSearch = {
+  mode?: "signin" | "signup";
+  plan?: string;
+};
+
 export const Route = createFileRoute("/auth")({
+  validateSearch: (search: Record<string, unknown>): AuthSearch => ({
+    mode: search.mode === "signup" ? "signup" : search.mode === "signin" ? "signin" : undefined,
+    plan: typeof search.plan === "string" && isAllAccessSlug(search.plan) ? search.plan : undefined,
+  }),
   component: AuthPage,
 });
 
 function AuthPage() {
   const navigate = useNavigate();
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const { mode: searchMode, plan: searchPlan } = useSearch({ from: "/auth" });
+  const selectedPlanSpec = termSpecForSlug(searchPlan);
+
+  const [mode, setMode] = useState<"signin" | "signup">(searchMode ?? "signin");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -24,6 +37,12 @@ function AuthPage() {
   const [submitting, setSubmitting] = useState(false);
   const [loadingGoogle, setLoadingGoogle] = useState(false);
   const configured = isSupabaseConfigured();
+
+  useEffect(() => {
+    if (searchMode === "signup" || searchMode === "signin") {
+      setMode(searchMode);
+    }
+  }, [searchMode]);
 
   async function handleGoogle() {
     setLoadingGoogle(true);
@@ -65,7 +84,10 @@ function AuthPage() {
         email: email.trim(),
         password,
         options: {
-          data: { full_name: name.trim() || undefined },
+          data: {
+            full_name: name.trim() || undefined,
+            preferred_plan_slug: selectedPlanSpec?.slug,
+          },
           emailRedirectTo: `${window.location.origin}/auth/callback`,
         },
       });
@@ -85,11 +107,15 @@ function AuthPage() {
   }
 
   return (
-    <div className="min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
+    <div className="public-jakarta min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
       <div className="mx-auto w-full max-w-[440px]">
         <BackHeader
           title={mode === "signin" ? "Sign in" : "Create account"}
-          subtitle="Load or start your shop workspace."
+          subtitle={
+            selectedPlanSpec && mode === "signup"
+              ? `14-day free trial · ${selectedPlanSpec.name}`
+              : "Load or start your shop workspace."
+          }
           backTo="/"
         />
 
@@ -196,7 +222,9 @@ function AuthPage() {
               ? "Please wait..."
               : mode === "signin"
                 ? "Sign in to my shop"
-                : "Create account"}
+                : selectedPlanSpec
+                  ? "Start 14-day free trial"
+                  : "Create account"}
           </PrimaryButton>
 
           <div className="flex items-center gap-3 py-0.5">

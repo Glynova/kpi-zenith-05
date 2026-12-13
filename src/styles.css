@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400..800;1,400..800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400..800;1,400..800&family=Plus+Jakarta+Sans:ital,wght@0,400..800;1,400..800&display=swap");
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
@@ -392,5 +392,154 @@ button:not(:disabled):active {
   }
   button:not(:disabled):active {
     transform: none;
+  }
+}
+
+/* Public & landing page typography scope: Plus Jakarta Sans only on public routes */
+.public-jakarta {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-sans);
+}
+
+.public-jakarta h1,
+.public-jakarta h2,
+.public-jakarta h3,
+.public-jakarta h4 {
+  font-family: var(--font-display);
+}
+
+/* Scoped theme tokens & motion for the Daraven supply chain & ERP landing page */
+.daraven-landing {
+  --dl-bg: #f8f8ff;
+  --dl-bg-alt: #f0f8ff;
+  --dl-surface: #ffffff;
+  --dl-line: #d6e4fa;
+  --dl-line-strong: #c4d6f2;
+  --dl-blue: #0a6cff;
+  --dl-sky: #0a78e0;
+  --dl-sky-bright: #12a8ff;
+  --dl-text: #0a1640;
+  --dl-mute: #52638c;
+  --dl-header-bg: rgba(248, 248, 255, 0.86);
+  --dl-panel-shadow: 0 30px 60px -30px rgba(10, 60, 160, 0.28);
+  --dl-track: #dbe7f9;
+  --dl-hero-grad: linear-gradient(180deg, #f0f8ff, #f8f8ff);
+  --dl-card-grad: #ffffff;
+  --dl-res-grad:
+    radial-gradient(circle at 50% 0, rgba(10, 108, 255, 0.12), transparent 70%), #ffffff;
+  --dl-end-grad:
+    radial-gradient(circle at 50% 0, rgba(10, 108, 255, 0.14), transparent 65%), #ffffff;
+  background-color: var(--dl-bg);
+  color: var(--dl-text);
+  scroll-behavior: smooth;
+}
+
+.dark .daraven-landing {
+  --dl-bg: #030a2a;
+  --dl-bg-alt: #050e33;
+  --dl-surface: #071240;
+  --dl-line: #14307a;
+  --dl-line-strong: #1c3f99;
+  --dl-blue: #0a6cff;
+  --dl-sky: #12a8ff;
+  --dl-sky-bright: #12a8ff;
+  --dl-text: #ffffff;
+  --dl-mute: #9db0d8;
+  --dl-header-bg: rgba(3, 10, 42, 0.78);
+  --dl-panel-shadow: 0 40px 80px -30px rgba(0, 0, 0, 0.8);
+  --dl-track: #0f2566;
+  --dl-hero-grad: linear-gradient(180deg, #050e33, #030a2a);
+  --dl-card-grad: linear-gradient(160deg, #071240, #050e33);
+  --dl-res-grad:
+    radial-gradient(circle at 50% 0, rgba(10, 108, 255, 0.28), transparent 70%), #071240;
+  --dl-end-grad:
+    radial-gradient(circle at 50% 0, rgba(10, 108, 255, 0.3), transparent 65%), #071240;
+}
+
+.daraven-landing section[id] {
+  scroll-margin-top: 88px;
+}
+
+.daraven-landing .dl-hero-bg {
+  background: var(--dl-hero-grad);
+}
+
+.daraven-landing .dl-card-bg {
+  background: var(--dl-card-grad);
+}
+
+.daraven-landing .dl-res-bg {
+  background: var(--dl-res-grad);
+}
+
+.daraven-landing .dl-end-bg {
+  background: var(--dl-end-grad);
+}
+
+.daraven-landing .dl-btn-pri {
+  background: linear-gradient(135deg, var(--dl-sky-bright), var(--dl-blue));
+  color: #ffffff;
+  box-shadow: 0 10px 30px -10px rgba(10, 108, 255, 0.75);
+}
+
+.daraven-landing .dl-btn-pri:hover {
+  transform: translateY(-2px);
+}
+
+.daraven-landing .dl-live-dot {
+  animation: dl-pulse 1.6s infinite;
+}
+
+.daraven-landing .dl-feed-item {
+  animation: dl-feed-in 0.45s ease both;
+}
+
+.daraven-landing details summary::-webkit-details-marker {
+  display: none;
+}
+
+.daraven-landing details summary::after {
+  content: "+";
+  color: var(--dl-sky);
+  font-size: 24px;
+  line-height: 1;
+  transition: transform 0.25s;
+}
+
+.daraven-landing details[open] summary::after {
+  transform: rotate(45deg);
+}
+
+.daraven-landing input[type="range"] {
+  accent-color: var(--dl-blue);
+}
+
+@keyframes dl-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(46, 230, 160, 0.6);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(46, 230, 160, 0);
+    opacity: 0.65;
+  }
+}
+
+@keyframes dl-feed-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .daraven-landing,
+  .daraven-landing *,
+  .daraven-landing .dl-live-dot,
+  .daraven-landing .dl-feed-item {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
   }
 }

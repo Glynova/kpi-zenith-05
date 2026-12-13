@@ -14,6 +14,7 @@ import {
   Sun,
   Globe2,
   Eye,
+  CalendarClock,
 } from "lucide-react";
 import { BrandIdentity } from "@/components/brand-logo";
 import { NotFoundView } from "@/components/not-found-view";
@@ -39,6 +40,7 @@ const ADMIN_LINKS = [
   { to: "/admin/affiliates", label: "Partners", icon: Handshake },
   { to: "/admin/payouts", label: "Payouts", icon: Banknote },
   { to: "/admin/promo-codes", label: "Promos", icon: Ticket },
+  { to: "/admin/demo-requests", label: "Demo requests", icon: CalendarClock },
   { to: "/admin/country-packs", label: "Country Packs", icon: Globe2 },
   { to: "/admin/team", label: "Admin Team", icon: ShieldCheck },
   { to: "/admin/activity", label: "Activity", icon: ScrollText },
