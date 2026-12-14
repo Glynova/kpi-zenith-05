@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Ticket, X } from "lucide-react";
+import { Megaphone, Pencil, Ticket, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   BackHeader,
@@ -18,6 +18,7 @@ import { PortalErrorState, PortalGuidanceCard } from "@/components/portal-states
 import {
   adminPromoCodes,
   setPromoCodeActive,
+  setPromoCodeBanner,
   upsertPromoCode,
 } from "@/lib/platform-admin.functions";
 import { ALL_ACCESS_SLUGS, ALL_ACCESS_TERMS, type AllAccessSlug } from "@/lib/billing";
@@ -44,6 +45,7 @@ type AdminPromoRow = {
   max_per_business?: number | null;
   redemption_count?: number | null;
   active: boolean;
+  show_in_banner?: boolean | null;
   affiliate_partner_id?: string | null;
 };
 
@@ -103,8 +105,10 @@ function AdminPromoCodesPage() {
   const [applicablePlans, setApplicablePlans] = useState<AllAccessSlug[]>([...ALL_ACCESS_SLUGS]);
   const [affiliatePartnerId, setAffiliatePartnerId] = useState("");
   const [active, setActive] = useState(true);
+  const [showInBanner, setShowInBanner] = useState(false);
   const [saving, setSaving] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [togglingBannerId, setTogglingBannerId] = useState<string | null>(null);
 
   const query = useQuery({
     queryKey: ["admin", "promo-codes"],
@@ -165,6 +169,7 @@ function AdminPromoCodesPage() {
     setApplicablePlans([...ALL_ACCESS_SLUGS]);
     setAffiliatePartnerId("");
     setActive(true);
+    setShowInBanner(false);
     setModalOpen(true);
   }
 
@@ -186,6 +191,7 @@ function AdminPromoCodesPage() {
     setApplicablePlans(existingPlans.length > 0 ? existingPlans : [...ALL_ACCESS_SLUGS]);
     setAffiliatePartnerId(promo.affiliate_partner_id ?? "");
     setActive(promo.active);
+    setShowInBanner(Boolean(promo.show_in_banner));
     setModalOpen(true);
   }
 
@@ -261,10 +267,14 @@ function AdminPromoCodesPage() {
           maxRedemptions: parsedMaxTotal,
           maxPerBusiness: parsedMaxPerBiz,
           active,
+          showInBanner,
           affiliatePartnerId: affiliatePartnerId || null,
         },
       });
-      await queryClient.invalidateQueries({ queryKey: ["admin"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin"] }),
+        queryClient.invalidateQueries({ queryKey: ["public-header-promo"] }),
+      ]);
       toast.success(editingId ? `Updated promo code ${trimmed}` : `Created promo code ${trimmed}`);
       setModalOpen(false);
     } catch (err) {
@@ -278,12 +288,36 @@ function AdminPromoCodesPage() {
     setTogglingId(promo.id);
     try {
       await setPromoCodeActive({ data: { id: promo.id, active: !promo.active } });
-      await queryClient.invalidateQueries({ queryKey: ["admin"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin"] }),
+        queryClient.invalidateQueries({ queryKey: ["public-header-promo"] }),
+      ]);
       toast.success(`${promo.code} ${promo.active ? "paused" : "activated"}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not update code.");
     } finally {
       setTogglingId(null);
+    }
+  }
+
+  async function handleToggleBanner(promo: AdminPromoRow) {
+    const nextValue = !promo.show_in_banner;
+    setTogglingBannerId(promo.id);
+    try {
+      await setPromoCodeBanner({ data: { id: promo.id, showInBanner: nextValue } });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin"] }),
+        queryClient.invalidateQueries({ queryKey: ["public-header-promo"] }),
+      ]);
+      toast.success(
+        nextValue
+          ? `${promo.code} is now shown in the header banner`
+          : `${promo.code} removed from the header banner`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update banner setting.");
+    } finally {
+      setTogglingBannerId(null);
     }
   }
 
@@ -368,9 +402,28 @@ function AdminPromoCodesPage() {
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
                   {canManagePromos ? (
                     <>
+                      <button
+                        type="button"
+                        disabled={togglingBannerId === c.id}
+                        onClick={() => handleToggleBanner(c)}
+                        className={cn(
+                          "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50",
+                          c.show_in_banner
+                            ? "border-amber-400/60 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                            : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
+                        )}
+                        title={
+                          c.show_in_banner
+                            ? "Remove from landing page header banner"
+                            : "Show in landing page header banner"
+                        }
+                      >
+                        <Megaphone className="size-3.5" />
+                        {c.show_in_banner ? "In banner" : "Show banner"}
+                      </button>
                       <button
                         type="button"
                         disabled={togglingId === c.id}
@@ -392,9 +445,12 @@ function AdminPromoCodesPage() {
                       </button>
                     </>
                   ) : (
-                    <StatusPill tone={c.active ? "green" : "slate"}>
-                      {c.active ? "Active" : "Paused"}
-                    </StatusPill>
+                    <>
+                      {c.show_in_banner && <StatusPill tone="amber">In banner</StatusPill>}
+                      <StatusPill tone={c.active ? "green" : "slate"}>
+                        {c.active ? "Active" : "Paused"}
+                      </StatusPill>
+                    </>
                   )}
                 </div>
               </div>
@@ -626,6 +682,19 @@ function AdminPromoCodesPage() {
                     type="checkbox"
                     checked={active}
                     onChange={(e) => setActive(e.target.checked)}
+                    className="size-4 accent-primary"
+                  />
+                </label>
+
+                <label className="flex cursor-pointer items-center justify-between rounded-xl border border-border/80 bg-input-bg px-3.5 py-2.5 text-sm font-semibold text-foreground">
+                  <span className="flex items-center gap-2">
+                    <Megaphone className="size-4 text-amber-600 dark:text-amber-400" />
+                    Show in header banner
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={showInBanner}
+                    onChange={(e) => setShowInBanner(e.target.checked)}
                     className="size-4 accent-primary"
                   />
                 </label>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Check, Moon, Sun } from "lucide-react";
+import { Check, Copy, Moon, Sun, Tag, X } from "lucide-react";
 
 import { BrandIdentity } from "@/components/brand-logo";
 import { LiveNetworkPanel } from "@/components/landing/live-network-panel";
@@ -22,7 +22,9 @@ import {
   resolveLandingPricingDisplay,
   type LandingModuleKey,
 } from "@/lib/landing-data";
+import { getPublicHeaderPromo } from "@/lib/platform-admin.functions";
 import { postAuthDestination } from "@/lib/post-auth";
+import { formatPromoBannerDiscount } from "@/lib/promo-banner";
 import { extractErrorMessage } from "@/lib/setup-helpers";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 import { useTheme } from "@/lib/theme";
@@ -41,6 +43,26 @@ export function DaravenLandingPage() {
   const [scrolled, setScrolled] = useState(false);
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
   const [openingWorkspace, setOpeningWorkspace] = useState(false);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [bannerCopied, setBannerCopied] = useState(false);
+
+  const headerPromoQuery = useQuery({
+    queryKey: ["public-header-promo"],
+    queryFn: () => getPublicHeaderPromo(),
+    staleTime: 60_000,
+    enabled: configured,
+  });
+  const headerPromo = headerPromoQuery.data ?? null;
+
+  async function handleCopyPromoCode(promoCode: string) {
+    try {
+      await navigator.clipboard.writeText(promoCode);
+      setBannerCopied(true);
+      window.setTimeout(() => setBannerCopied(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  }
 
   // Proof strip count-up animation
   const statsContainerRef = useRef<HTMLDivElement | null>(null);
@@ -324,6 +346,55 @@ export function DaravenLandingPage() {
             : "border-transparent bg-[var(--dl-header-bg)]"
         }`}
       >
+        {headerPromo && !bannerDismissed && (
+          <div className="border-b border-blue-500/25 bg-[#0B1B4B] text-white">
+            <div className="mx-auto flex min-h-9 max-w-[1180px] flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4 py-1.5 pr-10 text-center text-xs font-medium relative sm:px-7 sm:pr-12">
+              <span className="inline-flex items-center gap-1.5 font-bold text-[#F5C15C]">
+                <Tag className="size-3.5 shrink-0" />
+                {formatPromoBannerDiscount(headerPromo)}
+              </span>
+              {headerPromo.description && (
+                <span className="text-white/90">{headerPromo.description}</span>
+              )}
+              <button
+                type="button"
+                onClick={() => handleCopyPromoCode(headerPromo.code)}
+                className="inline-flex items-center gap-1 rounded-md border border-white/25 bg-white/10 px-2 py-0.5 font-mono text-[11px] font-bold tracking-wide text-white transition hover:bg-white/20"
+                title="Copy promo code"
+              >
+                {headerPromo.code}
+                {bannerCopied ? (
+                  <Check className="size-3 text-emerald-300" />
+                ) : (
+                  <Copy className="size-3 text-white/80" />
+                )}
+              </button>
+              {headerPromo.endsAt && (
+                <span className="hidden text-white/70 sm:inline">
+                  Ends{" "}
+                  {new Date(headerPromo.endsAt).toLocaleDateString("en-PH", {
+                    month: "short",
+                    day: "numeric",
+                  })}
+                </span>
+              )}
+              <a
+                href="#pricing"
+                className="shrink-0 font-semibold text-[#F5C15C] underline-offset-2 hover:underline"
+              >
+                See pricing
+              </a>
+              <button
+                type="button"
+                onClick={() => setBannerDismissed(true)}
+                aria-label="Dismiss promotion banner"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-white/70 transition hover:bg-white/10 hover:text-white sm:right-4"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
         <div className="mx-auto flex h-16 max-w-[1180px] items-center justify-between gap-2.5 px-4 sm:h-[74px] sm:gap-4 sm:px-7 md:gap-8">
           <a
             href="#top"

@@ -397,6 +397,7 @@ const promoInput = z.object({
   maxRedemptions: z.number().int().min(1).nullable().optional(),
   maxPerBusiness: z.number().int().min(1).nullable().optional(),
   active: z.boolean().default(true),
+  showInBanner: z.boolean().optional().default(false),
   affiliatePartnerId: z.string().uuid().nullable().optional(),
 });
 
@@ -444,8 +445,13 @@ export const upsertPromoCode = createServerFn({ method: "POST" })
       max_redemptions: data.maxRedemptions ?? null,
       max_per_business: data.maxPerBusiness === undefined ? 1 : data.maxPerBusiness,
       active: data.active,
+      show_in_banner: data.showInBanner,
       affiliate_partner_id: data.affiliatePartnerId ?? null,
     };
+
+    if (data.showInBanner) {
+      await admin.from("promo_codes").update({ show_in_banner: false }).eq("show_in_banner", true);
+    }
 
     const query = data.id
       ? admin.from("promo_codes").update(row).eq("id", data.id)
@@ -470,6 +476,49 @@ export const setPromoCodeActive = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { ok: true };
   });
+
+export const setPromoCodeBanner = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ id: z.string().uuid(), showInBanner: z.boolean() }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const admin = await requirePlatformAdmin(context, "operations");
+    if (data.showInBanner) {
+      const clearRes = await admin
+        .from("promo_codes")
+        .update({ show_in_banner: false })
+        .neq("id", data.id)
+        .eq("show_in_banner", true);
+      if (clearRes.error) throw new Error(clearRes.error.message);
+    }
+    const { error } = await admin
+      .from("promo_codes")
+      .update({ show_in_banner: data.showInBanner })
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const getPublicHeaderPromo = createServerFn({ method: "GET" }).handler(async () => {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { selectPublicHeaderPromo } = await import("@/lib/promo-banner");
+    const { data, error } = await (supabaseAdmin as any)
+      .from("promo_codes")
+      .select(
+        "code, description, discount_type, discount_value, starts_at, ends_at, active, show_in_banner, created_at",
+      )
+      .eq("active", true)
+      .eq("show_in_banner", true)
+      .order("created_at", { ascending: false })
+      .limit(5);
+    if (error || !Array.isArray(data)) return null;
+    return selectPublicHeaderPromo(data);
+  } catch {
+    return null;
+  }
+});
 
 /* ------------------------------------------- user & business lifecycle */
 
