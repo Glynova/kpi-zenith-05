@@ -94,3 +94,95 @@ export async function startGoogleSignIn(
   await navigate({ to: nextRoute, replace: true });
   return { status: "navigated", destination: nextRoute };
 }
+
+export interface ParsedOAuthCallbackError {
+  code: string;
+  description: string;
+  traceId: string | null;
+  title: string;
+  message: string;
+}
+
+function decodeParam(raw: string | null): string {
+  if (!raw) return "";
+  try {
+    return decodeURIComponent(raw.replace(/\+/g, " ")).trim();
+  } catch {
+    return raw.replace(/\+/g, " ").trim();
+  }
+}
+
+export function parseOAuthCallbackError(
+  hash: string,
+  search: string,
+): ParsedOAuthCallbackError | null {
+  const hashParams = new URLSearchParams(hash.startsWith("#") ? hash.slice(1) : hash);
+  const searchParams = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+
+  const rawError = hashParams.get("error") ?? searchParams.get("error");
+  const rawErrorCode = hashParams.get("error_code") ?? searchParams.get("error_code");
+  const rawDescription =
+    hashParams.get("error_description") ?? searchParams.get("error_description");
+  const rawTraceId = hashParams.get("trace_id") ?? searchParams.get("trace_id");
+
+  if (!rawError && !rawErrorCode && !rawDescription) {
+    return null;
+  }
+
+  const code = decodeParam(rawErrorCode || rawError || "oauth_error").toLowerCase();
+  const description = decodeParam(rawDescription);
+  const traceId = decodeParam(rawTraceId) || null;
+  const descLower = description.toLowerCase();
+
+  if (descLower.includes("failed to exchange authorization code")) {
+    return {
+      code,
+      description,
+      traceId,
+      title: "Google sign-in couldn't be completed",
+      message:
+        "The temporary sign-in code from Google could not be verified. It may have expired, already been used, or hit a temporary server issue. Please try signing in again.",
+    };
+  }
+
+  if (code === "access_denied") {
+    return {
+      code,
+      description,
+      traceId,
+      title: "Google sign-in was cancelled",
+      message: "Access was declined before sign-in finished. You can try again or use email.",
+    };
+  }
+
+  if (code === "temporarily_unavailable") {
+    return {
+      code,
+      description,
+      traceId,
+      title: "Sign-in service temporarily unavailable",
+      message: "Google sign-in is briefly unavailable. Please wait a moment and try again.",
+    };
+  }
+
+  if (code === "server_error") {
+    return {
+      code,
+      description,
+      traceId,
+      title: "Google sign-in encountered an error",
+      message:
+        description ||
+        "We couldn't finish signing you in with Google right now. Please try again or use email.",
+    };
+  }
+
+  return {
+    code,
+    description,
+    traceId,
+    title: "Could not sign in with Google",
+    message:
+      description || "Something interrupted your Google sign-in. Please try again or use email.",
+  };
+}

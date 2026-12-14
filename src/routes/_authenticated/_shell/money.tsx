@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight } from "lucide-react";
+import { toast } from "sonner";
 
 import { InlineStatus, LedgerSurface } from "@/components/financial-ui";
+import { CashProjectionPanel, RecurringBillsPanel } from "@/components/money-cash-projection";
+import { FinanceCardDialog, MetallicCardDeck } from "@/components/money-metallic-cards";
 import { PageStage } from "@/components/shop-ui";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,6 +16,19 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  buildCashProjection,
+  classifyPaymentChannel,
+  DEFAULT_FINANCE_CARDS,
+  deriveCardBalances,
+  normalizeFinanceSettings,
+  readLocalFinanceSettings,
+  writeLocalFinanceSettings,
+  type FinanceCard,
+  type FinanceTrackerSettings,
+  type RecurringCashItem,
+} from "@/lib/money-projection";
 import {
   buildLatestMoneyMovements,
   computeCashFlowTotals,
@@ -74,6 +90,115 @@ function MoneyPage() {
   const [ledgerOpen, setLedgerOpen] = useState(() => view === "ledger");
   const [returnToLedger, setReturnToLedger] = useState(false);
   const [ledgerFilter, setLedgerFilter] = useState<"all" | "in" | "out">("all");
+  const [selectedCardId, setSelectedCardId] = useState<string>("all");
+  const [horizonDays, setHorizonDays] = useState<30 | 60 | 90>(30);
+  const [cardDialogOpen, setCardDialogOpen] = useState(false);
+  const [editingCard, setEditingCard] = useState<FinanceCard | null>(null);
+  const [financeSettings, setFinanceSettings] = useState<FinanceTrackerSettings>({
+    cards: DEFAULT_FINANCE_CARDS,
+    recurring: [],
+  });
+
+  useEffect(() => {
+    if (!state.businessId) return;
+    const local = readLocalFinanceSettings(state.businessId);
+    if (local) {
+      setFinanceSettings(local);
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data } = await supabase
+          .from("business_settings")
+          .select("extra")
+          .eq("business_id", state.businessId)
+          .maybeSingle();
+        if (cancelled) return;
+        const extraObj =
+          data && "extra" in data && data.extra && typeof data.extra === "object"
+            ? (data.extra as Record<string, unknown>)
+            : null;
+        const remote = extraObj?.finance_tracker;
+        if (remote) {
+          const normalized = normalizeFinanceSettings(remote);
+          setFinanceSettings(normalized);
+          writeLocalFinanceSettings(state.businessId, normalized);
+        }
+      } catch {
+        // Keep local/default settings if remote read fails
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [state.businessId]);
+
+  function persistFinanceSettings(next: FinanceTrackerSettings) {
+    setFinanceSettings(next);
+    if (!state.businessId) return;
+    writeLocalFinanceSettings(state.businessId, next);
+    (async () => {
+      try {
+        const { data } = await supabase
+          .from("business_settings")
+          .select("extra")
+          .eq("business_id", state.businessId)
+          .maybeSingle();
+        const existingExtra =
+          data && "extra" in data && data.extra && typeof data.extra === "object"
+            ? (data.extra as Record<string, unknown>)
+            : {};
+        const mergedExtra = {
+          ...existingExtra,
+          finance_tracker: next,
+        };
+        await supabase
+          .from("business_settings")
+          .update({ extra: mergedExtra } as never)
+          .eq("business_id", state.businessId);
+      } catch {
+        // Local copy already saved
+      }
+    })();
+  }
+
+  function handleSaveCard(card: FinanceCard) {
+    const exists = financeSettings.cards.some((c) => c.id === card.id);
+    const nextCards = exists
+      ? financeSettings.cards.map((c) => (c.id === card.id ? card : c))
+      : [...financeSettings.cards, card];
+    persistFinanceSettings({ ...financeSettings, cards: nextCards });
+    toast.success(exists ? `Updated ${card.name}` : `Added ${card.name}`);
+  }
+
+  function handleDeleteCard(cardId: string) {
+    const nextCards = financeSettings.cards.filter((c) => c.id !== cardId);
+    persistFinanceSettings({ ...financeSettings, cards: nextCards });
+    if (selectedCardId === cardId) setSelectedCardId("all");
+    toast.success("Card removed");
+  }
+
+  function handleSaveRecurring(item: RecurringCashItem) {
+    const exists = financeSettings.recurring.some((r) => r.id === item.id);
+    const nextRecurring = exists
+      ? financeSettings.recurring.map((r) => (r.id === item.id ? item : r))
+      : [...financeSettings.recurring, item];
+    persistFinanceSettings({ ...financeSettings, recurring: nextRecurring });
+    toast.success(exists ? `Updated ${item.title}` : `Added ${item.title}`);
+  }
+
+  function handleToggleRecurring(id: string, active: boolean) {
+    const nextRecurring = financeSettings.recurring.map((r) =>
+      r.id === id ? { ...r, active } : r,
+    );
+    persistFinanceSettings({ ...financeSettings, recurring: nextRecurring });
+  }
+
+  function handleDeleteRecurring(id: string) {
+    const nextRecurring = financeSettings.recurring.filter((r) => r.id !== id);
+    persistFinanceSettings({ ...financeSettings, recurring: nextRecurring });
+    toast.success("Recurring item removed");
+  }
 
   useEffect(() => {
     if (view === "ledger") {
@@ -116,16 +241,67 @@ function MoneyPage() {
     [state.sales, state.expenses, state.bills],
   );
 
-  const movements = useMemo(
+  const cardSummaries = useMemo(
     () =>
-      buildLatestMoneyMovements({
+      deriveCardBalances({
+        cards: financeSettings.cards,
         sales: state.sales,
         expenses: state.expenses,
         bills: state.bills,
-        limit: 5,
       }),
-    [state.sales, state.expenses, state.bills],
+    [financeSettings.cards, state.sales, state.expenses, state.bills],
   );
+
+  const activeCard =
+    selectedCardId === "all" ? null : (cardSummaries.find((c) => c.id === selectedCardId) ?? null);
+
+  const cashProjection = useMemo(
+    () =>
+      buildCashProjection({
+        cardSummaries,
+        selectedCardId,
+        sales: state.sales,
+        expenses: state.expenses,
+        bills: state.bills,
+        customers: state.customers,
+        recurring: financeSettings.recurring,
+        horizonDays,
+      }),
+    [
+      cardSummaries,
+      selectedCardId,
+      state.sales,
+      state.expenses,
+      state.bills,
+      state.customers,
+      financeSettings.recurring,
+      horizonDays,
+    ],
+  );
+
+  const movements = useMemo(() => {
+    const base = buildLatestMoneyMovements({
+      sales: state.sales,
+      expenses: state.expenses,
+      bills: state.bills,
+      limit: activeCard ? 60 : 5,
+    });
+    if (!activeCard) return base;
+    if (!activeCard.linkedChannel) return [];
+    return base
+      .filter((m) => {
+        if (m.kind === "sale")
+          return classifyPaymentChannel(m.sale.method) === activeCard.linkedChannel;
+        if (m.kind === "expense")
+          return (
+            (classifyPaymentChannel(m.expense.paidWith) ?? "cash") === activeCard.linkedChannel
+          );
+        return (
+          (classifyPaymentChannel(m.bill.paymentMethod) ?? "cash") === activeCard.linkedChannel
+        );
+      })
+      .slice(0, 5);
+  }, [state.sales, state.expenses, state.bills, activeCard]);
 
   const fullLedgerMovements = useMemo(() => {
     const all = buildLatestMoneyMovements({
@@ -191,6 +367,43 @@ function MoneyPage() {
             Reports
           </Link>
         </nav>
+
+        <MetallicCardDeck
+          cards={cardSummaries}
+          selectedCardId={selectedCardId}
+          onSelectCard={setSelectedCardId}
+          onEditCard={(card) => {
+            setEditingCard(card);
+            setCardDialogOpen(true);
+          }}
+          onAddCard={() => {
+            setEditingCard(null);
+            setCardDialogOpen(true);
+          }}
+          formatMoney={formatPhp}
+        />
+
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+          <div className="min-w-0 lg:col-span-8">
+            <CashProjectionPanel
+              projection={cashProjection}
+              horizonDays={horizonDays}
+              onChangeHorizon={setHorizonDays}
+              scopeLabel={activeCard ? activeCard.name : "All accounts"}
+              formatMoney={formatPhp}
+            />
+          </div>
+          <div className="min-w-0 lg:col-span-4">
+            <RecurringBillsPanel
+              items={financeSettings.recurring}
+              cards={financeSettings.cards}
+              onSave={handleSaveRecurring}
+              onToggle={handleToggleRecurring}
+              onDelete={handleDeleteRecurring}
+              formatMoney={formatPhp}
+            />
+          </div>
+        </div>
 
         <div className="grid grid-cols-1 gap-5 md:grid-cols-12 md:items-start md:gap-6">
           {/* Left column: Daily cash KPIs, open balances, primary actions */}
@@ -289,7 +502,7 @@ function MoneyPage() {
           <div className="min-w-0 space-y-3 md:col-span-5">
             <div className="flex items-center justify-between gap-3 pt-1 md:pt-0">
               <h2 className="font-display text-lg font-extrabold tracking-tight text-foreground">
-                Latest
+                {activeCard ? `Latest · ${activeCard.name}` : "Latest"}
               </h2>
               <button
                 type="button"
@@ -337,6 +550,15 @@ function MoneyPage() {
           </div>
         </div>
       </div>
+
+      <FinanceCardDialog
+        open={cardDialogOpen}
+        onOpenChange={setCardDialogOpen}
+        initialCard={editingCard}
+        onSave={handleSaveCard}
+        onDelete={handleDeleteCard}
+        formatMoney={formatPhp}
+      />
 
       <Sheet
         open={ledgerOpen}

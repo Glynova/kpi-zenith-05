@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { startGoogleSignIn } from "./google-auth";
+import { parseOAuthCallbackError, startGoogleSignIn } from "./google-auth";
 
 describe("startGoogleSignIn", () => {
   it("shows setup error and aborts when Supabase is unconfigured", async () => {
@@ -107,5 +107,43 @@ describe("startGoogleSignIn", () => {
       params: { token },
       replace: true,
     });
+  });
+});
+
+describe("parseOAuthCallbackError", () => {
+  it("parses hash fragment exchange failures and preserves trace_id", () => {
+    const parsed = parseOAuthCallbackError(
+      "#error=server_error&error_description=failed+to+exchange+authorization+code&state=35a3fe2d4123f730f2688d34660ac8d4&trace_id=4ae3702d0252000c1627cb0526d156ef",
+      "",
+    );
+
+    expect(parsed).toEqual({
+      code: "server_error",
+      description: "failed to exchange authorization code",
+      traceId: "4ae3702d0252000c1627cb0526d156ef",
+      title: "Google sign-in couldn't be completed",
+      message:
+        "The temporary sign-in code from Google could not be verified. It may have expired, already been used, or hit a temporary server issue. Please try signing in again.",
+    });
+  });
+
+  it("parses query string access_denied errors", () => {
+    const parsed = parseOAuthCallbackError(
+      "",
+      "?error=access_denied&error_description=User+cancelled",
+    );
+    expect(parsed).toMatchObject({
+      code: "access_denied",
+      description: "User cancelled",
+      traceId: null,
+      title: "Google sign-in was cancelled",
+    });
+  });
+
+  it("returns null when no OAuth error parameters exist", () => {
+    expect(
+      parseOAuthCallbackError("#access_token=abc&refresh_token=def", "?invite=123"),
+    ).toBeNull();
+    expect(parseOAuthCallbackError("", "")).toBeNull();
   });
 });

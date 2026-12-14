@@ -1,10 +1,16 @@
-import { useEffect } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Loader2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { AlertCircle, Loader2, RefreshCw } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { postAuthDestination } from "@/lib/post-auth";
+import {
+  parseOAuthCallbackError,
+  startGoogleSignIn,
+  type ParsedOAuthCallbackError,
+} from "@/lib/google-auth";
 import { isInviteToken, PENDING_INVITE_KEY } from "@/lib/invite-links";
+import { postAuthDestination } from "@/lib/post-auth";
 
 export const Route = createFileRoute("/auth_/callback")({
   ssr: false,
@@ -28,8 +34,24 @@ export const Route = createFileRoute("/auth_/callback")({
 function AuthCallback() {
   const navigate = useNavigate();
   const { invite: returnedInvite } = Route.useSearch();
+  const [callbackError, setCallbackError] = useState<ParsedOAuthCallbackError | null>(null);
+  const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
+    const parsedError = parseOAuthCallbackError(window.location.hash, window.location.search);
+    if (parsedError) {
+      setCallbackError(parsedError);
+      // Clear stale error fragment from the URL while preserving query params like ?invite=...
+      if (window.location.hash) {
+        window.history.replaceState(
+          null,
+          "",
+          `${window.location.pathname}${window.location.search}`,
+        );
+      }
+      return;
+    }
+
     let done = false;
     const go = async () => {
       if (done) return;
@@ -48,13 +70,70 @@ function AuthCallback() {
       if (session) void go();
     });
     const timeout = window.setTimeout(() => {
-      if (!done) navigate({ to: "/auth", replace: true });
+      if (!done) {
+        setCallbackError({
+          code: "timeout",
+          description: "",
+          traceId: null,
+          title: "Sign-in took too long",
+          message:
+            "We couldn't confirm your session in time. Please try Google sign-in again or return to the sign-in page.",
+        });
+      }
     }, 10000);
     return () => {
       sub.subscription.unsubscribe();
       window.clearTimeout(timeout);
     };
   }, [navigate, returnedInvite]);
+
+  async function handleRetryGoogle() {
+    setRetrying(true);
+    try {
+      const outcome = await startGoogleSignIn(navigate);
+      if (outcome.status === "error" || outcome.status === "unconfigured") {
+        setRetrying(false);
+      }
+    } catch {
+      setRetrying(false);
+    }
+  }
+
+  if (callbackError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background p-4">
+        <div className="surface-card w-full max-w-md rounded-2xl p-6 text-center shadow-[var(--shadow-card)] sm:p-7">
+          <div className="mx-auto grid size-12 place-items-center rounded-xl bg-destructive/12 text-destructive">
+            <AlertCircle className="size-6" />
+          </div>
+          <h1 className="mt-4 font-display text-xl font-bold tracking-tight text-foreground">
+            {callbackError.title}
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+            {callbackError.message}
+          </p>
+          {callbackError.traceId && (
+            <p className="mt-3 font-mono text-[11px] text-muted-foreground/80 break-all">
+              Reference: {callbackError.traceId}
+            </p>
+          )}
+          <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+            <Button type="button" onClick={handleRetryGoogle} disabled={retrying} className="gap-2">
+              {retrying ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <RefreshCw className="size-4" />
+              )}
+              Try Google sign-in again
+            </Button>
+            <Button asChild variant="outline">
+              <Link to="/auth">Back to sign in</Link>
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen items-center justify-center gap-3 text-sm text-muted-foreground">
