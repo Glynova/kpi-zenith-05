@@ -241,6 +241,89 @@ export const syncPaymongoPlans = createServerFn({ method: "POST" })
   });
 
 /**
+ * Instantly activate an All-Access subscription when a validated promo code
+ * brings the total due to ₱0.00 (100% off or fixed discount >= plan price).
+ * Never trusts client-supplied totals and bypasses payment gateways completely.
+ */
+export const activateFreePromoSubscription = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    businessInput
+      .extend({
+        planSlug: z.enum(ALL_ACCESS_SLUGS),
+        promoCode: z.string().min(1).max(40),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId, data.businessId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as any;
+
+    const { resolveOrSeedAllAccessPlan, upsertBusinessSubscription } =
+      await import("@/lib/billing.server");
+    const plan = await resolveOrSeedAllAccessPlan(admin, data.planSlug);
+    if (!plan) return { ok: false as const, reason: "Selected plan was not found." };
+
+    const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
+    const { resolvePlanPhpAmount, termMonthsForPlan } = await import("@/lib/billing");
+    const fx = await getUsdToPhpRateInfo();
+    const phpAmount = resolvePlanPhpAmount(plan.price, plan.currency, fx.rate);
+
+    const { redeemPromoCode, validatePromoCode } = await import("@/lib/affiliate.server");
+    const { PROMO_ERROR_MESSAGE } = await import("@/lib/affiliate");
+    const check = await validatePromoCode(admin, {
+      code: data.promoCode,
+      businessId: data.businessId,
+      planSlug: data.planSlug,
+      amount: phpAmount,
+    });
+    if (!check.ok) {
+      return {
+        ok: false as const,
+        reason: PROMO_ERROR_MESSAGE[check.error] ?? "This promo code cannot be used.",
+      };
+    }
+    if (check.finalAmount > 0) {
+      return {
+        ok: false as const,
+        reason: "This promo code does not cover 100% of the plan total.",
+      };
+    }
+
+    const start = new Date();
+    const end = new Date(start);
+    const termMonths = termMonthsForPlan(plan);
+    end.setMonth(end.getMonth() + termMonths);
+
+    const sub = await upsertBusinessSubscription(admin, {
+      businessId: data.businessId,
+      planSlug: data.planSlug,
+      status: "active",
+      currentPeriodStart: start.toISOString(),
+      currentPeriodEnd: end.toISOString(),
+      provider: "promo_free",
+      testMode: false,
+    });
+
+    await redeemPromoCode(admin, {
+      check,
+      businessId: data.businessId,
+      subscriptionId: sub?.id ?? null,
+      planId: plan.id,
+      userId: context.userId,
+      providerApplied: true,
+    });
+
+    return {
+      ok: true as const,
+      planSlug: data.planSlug,
+      promoCode: String(check.promo.code),
+      currentPeriodEnd: end.toISOString(),
+    };
+  });
+
+/**
  * Begin a plan change. When PayMongo is configured a subscription is created
  * there and we store only its id; otherwise we return a clean unconfigured
  * result so the UI can explain what is missing instead of faking billing.

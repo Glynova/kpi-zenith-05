@@ -225,20 +225,20 @@ describe("promo discount math & 1 PHP PayMongo floor", () => {
     });
   });
 
-  it("enforces the minimum ₱1.00 PayMongo charge for 100% or full-value promos", () => {
+  it("allows ₱0.00 for 100% or full-value promos and keeps the ₱1.00 floor for partial sub-₱1 remainders", () => {
     expect(
       computeDiscount(1160, "percentage", 100, { minFinalAmount: MIN_SUBSCRIPTION_PAYABLE_PHP }),
     ).toEqual({
-      discount: 1159,
-      final: 1,
-      minimumApplied: true,
+      discount: 1160,
+      final: 0,
+      minimumApplied: false,
     });
     expect(
       computeDiscount(1160, "fixed", 2500, { minFinalAmount: MIN_SUBSCRIPTION_PAYABLE_PHP }),
     ).toEqual({
-      discount: 1159,
-      final: 1,
-      minimumApplied: true,
+      discount: 1160,
+      final: 0,
+      minimumApplied: false,
     });
     expect(
       computeDiscount(1160, "fixed", 1159.5, { minFinalAmount: MIN_SUBSCRIPTION_PAYABLE_PHP }),
@@ -636,7 +636,7 @@ describe("PayPal USD promo discount math & end-to-end checkout/capture", () => {
       minimumApplied: false,
     });
 
-    // 100% off clamps to the $0.01 PayPal floor
+    // 100% off yields $0.00 for free checkout (no gateway floor)
     expect(
       computeUsdPromoDiscount({
         usdAmount: 20,
@@ -646,9 +646,9 @@ describe("PayPal USD promo discount math & end-to-end checkout/capture", () => {
       }),
     ).toEqual({
       originalUsd: 20,
-      discountUsd: 19.99,
-      finalUsd: 0.01,
-      minimumApplied: true,
+      discountUsd: 20,
+      finalUsd: 0,
+      minimumApplied: false,
     });
   });
 

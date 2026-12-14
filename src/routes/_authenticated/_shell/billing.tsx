@@ -47,7 +47,12 @@ import {
   type AllAccessSlug,
   type CheckoutPaymentMethod,
 } from "@/lib/billing";
-import { cancelSubscription, getBillingHistory, resumeSubscription } from "@/lib/billing.functions";
+import {
+  activateFreePromoSubscription,
+  cancelSubscription,
+  getBillingHistory,
+  resumeSubscription,
+} from "@/lib/billing.functions";
 import { useShopStore } from "@/lib/shop-store";
 import { useSubscription, useUsdToPhpRate } from "@/lib/use-subscription";
 
@@ -228,6 +233,33 @@ export function PlanAndBillingPage() {
       setPromoError(err instanceof Error ? err.message : "Could not check promo code.");
     } finally {
       setPromoBusy(false);
+    }
+  }
+
+  async function handleFreePromoActivation() {
+    if (!state.businessId || !appliedPromo) return;
+    setSubmitting(true);
+    try {
+      const res = await activateFreePromoSubscription({
+        data: {
+          businessId: state.businessId,
+          planSlug: selectedTerm,
+          promoCode: appliedPromo.code,
+        },
+      });
+      if (!res.ok) {
+        toast.error(res.reason || "Could not activate free plan.");
+        return;
+      }
+      toast.success(`All-Access (${selectedSpec.label}) activated for free with ${res.promoCode}!`);
+      setAppliedPromo(null);
+      setPromoInput("");
+      sub.refetch();
+      refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not activate free plan.");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -696,23 +728,28 @@ export function PlanAndBillingPage() {
                   <div className="space-y-0.5 text-xs tabular-nums">
                     <span className="block font-semibold text-emerald-700 dark:text-emerald-400">
                       Code {appliedPromo.code} applied —{" "}
-                      {paymentMethod === "paypal"
-                        ? formatUSD(appliedPromo.usdDiscountAmount)
-                        : formatPHP(appliedPromo.discountAmount)}{" "}
-                      off
+                      {appliedPromo.finalAmount <= 0 || appliedPromo.usdFinalAmount <= 0
+                        ? "100% off (Free — no payment required)"
+                        : `${
+                            paymentMethod === "paypal"
+                              ? formatUSD(appliedPromo.usdDiscountAmount)
+                              : formatPHP(appliedPromo.discountAmount)
+                          } off`}
                     </span>
-                    {paymentMethod === "paypal"
-                      ? appliedPromo.usdMinimumApplied && (
-                          <span className="block text-muted-foreground">
-                            Minimum PayPal charge{" "}
-                            {formatUSD(MIN_SUBSCRIPTION_PAYABLE_USD, { decimals: true })} applies.
-                          </span>
-                        )
-                      : appliedPromo.minimumApplied && (
-                          <span className="block text-muted-foreground">
-                            Minimum QR Ph charge ₱1.00 applies.
-                          </span>
-                        )}
+                    {appliedPromo.finalAmount > 0 &&
+                      appliedPromo.usdFinalAmount > 0 &&
+                      (paymentMethod === "paypal"
+                        ? appliedPromo.usdMinimumApplied && (
+                            <span className="block text-muted-foreground">
+                              Minimum PayPal charge{" "}
+                              {formatUSD(MIN_SUBSCRIPTION_PAYABLE_USD, { decimals: true })} applies.
+                            </span>
+                          )
+                        : appliedPromo.minimumApplied && (
+                            <span className="block text-muted-foreground">
+                              Minimum QR Ph charge ₱1.00 applies.
+                            </span>
+                          ))}
                   </div>
                 )}
                 {promoError && (
@@ -723,64 +760,80 @@ export function PlanAndBillingPage() {
 
             <div className="space-y-3">
               {hasBusiness ? (
-                <>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                      Payment Method
-                    </label>
-                    <Select
-                      value={paymentMethod}
-                      onValueChange={(val) => setPaymentMethod(val as CheckoutPaymentMethod)}
-                    >
-                      <SelectTrigger className="h-auto min-h-12 w-full rounded-lg border-border bg-input-bg px-3.5 py-2 text-sm font-semibold whitespace-normal [&>span]:line-clamp-none [&>span]:flex [&>span]:min-w-0 [&>span]:flex-1">
-                        <SelectValue placeholder="Select payment method" />
-                      </SelectTrigger>
-                      <SelectContent className="rounded-lg border-border bg-popover p-1">
-                        <SelectItem
-                          value="paypal"
-                          className="cursor-pointer rounded-md py-2 font-medium"
-                        >
-                          <div className="flex items-center gap-3">
-                            <OfficialPaymentLogo method="paypal" />
-                            <span className="font-semibold text-foreground">PayPal</span>
-                          </div>
-                        </SelectItem>
-                        <SelectItem
-                          value="qrph"
-                          className="cursor-pointer rounded-md py-2 font-medium"
-                        >
-                          <div className="flex items-center gap-3">
-                            <OfficialPaymentLogo method="qrph" />
-                            <span className="font-semibold text-foreground">QR Ph</span>
-                          </div>
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
+                appliedPromo &&
+                (appliedPromo.finalAmount <= 0 || appliedPromo.usdFinalAmount <= 0) ? (
                   <PrimaryButton
                     disabled={submitting || isPaidCurrentTerm}
-                    onClick={() => {
-                      if (paymentMethod === "qrph") {
-                        setQrOpen(true);
-                      } else {
-                        setPaypalOpen(true);
-                      }
-                    }}
+                    onClick={handleFreePromoActivation}
                     className="h-12 w-full rounded-xl whitespace-nowrap font-semibold"
                   >
                     <Check className="size-4 shrink-0" />
                     {submitting
-                      ? "Starting checkout..."
+                      ? "Activating..."
                       : isPaidCurrentTerm
                         ? `Current plan (${selectedSpec.label})`
-                        : paymentMethod === "paypal"
-                          ? `Pay ${formatUSD(finalUsd)} via PayPal`
-                          : appliedPromo
-                            ? `Pay ${formatPHP(finalPhp)} via QR Ph`
-                            : `Pay ${formatUSD(totalUsd)} (${formatPHP(estimatedPhp)}) via QR Ph`}
+                        : `Activate ${selectedSpec.label} for free`}
                   </PrimaryButton>
-                </>
+                ) : (
+                  <>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                        Payment Method
+                      </label>
+                      <Select
+                        value={paymentMethod}
+                        onValueChange={(val) => setPaymentMethod(val as CheckoutPaymentMethod)}
+                      >
+                        <SelectTrigger className="h-auto min-h-12 w-full rounded-lg border-border bg-input-bg px-3.5 py-2 text-sm font-semibold whitespace-normal [&>span]:line-clamp-none [&>span]:flex [&>span]:min-w-0 [&>span]:flex-1">
+                          <SelectValue placeholder="Select payment method" />
+                        </SelectTrigger>
+                        <SelectContent className="rounded-lg border-border bg-popover p-1">
+                          <SelectItem
+                            value="paypal"
+                            className="cursor-pointer rounded-md py-2 font-medium"
+                          >
+                            <div className="flex items-center gap-3">
+                              <OfficialPaymentLogo method="paypal" />
+                              <span className="font-semibold text-foreground">PayPal</span>
+                            </div>
+                          </SelectItem>
+                          <SelectItem
+                            value="qrph"
+                            className="cursor-pointer rounded-md py-2 font-medium"
+                          >
+                            <div className="flex items-center gap-3">
+                              <OfficialPaymentLogo method="qrph" />
+                              <span className="font-semibold text-foreground">QR Ph</span>
+                            </div>
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <PrimaryButton
+                      disabled={submitting || isPaidCurrentTerm}
+                      onClick={() => {
+                        if (paymentMethod === "qrph") {
+                          setQrOpen(true);
+                        } else {
+                          setPaypalOpen(true);
+                        }
+                      }}
+                      className="h-12 w-full rounded-xl whitespace-nowrap font-semibold"
+                    >
+                      <Check className="size-4 shrink-0" />
+                      {submitting
+                        ? "Starting checkout..."
+                        : isPaidCurrentTerm
+                          ? `Current plan (${selectedSpec.label})`
+                          : paymentMethod === "paypal"
+                            ? `Pay ${formatUSD(finalUsd)} via PayPal`
+                            : appliedPromo
+                              ? `Pay ${formatPHP(finalPhp)} via QR Ph`
+                              : `Pay ${formatUSD(totalUsd)} (${formatPHP(estimatedPhp)}) via QR Ph`}
+                    </PrimaryButton>
+                  </>
+                )
               ) : (
                 <PrimaryButton
                   onClick={() => navigate({ to: "/auth" })}

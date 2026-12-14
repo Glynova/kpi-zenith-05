@@ -125,7 +125,9 @@ export function computeDiscount(
       ? (base * Math.max(0, Number(value) || 0)) / 100
       : Math.max(0, Number(value) || 0);
   const unclampedFinal = round2(Math.max(0, base - raw));
-  const minimumApplied = minFinal > 0 && unclampedFinal < minFinal;
+  // Full 100% (or >= base) promos settle at ₱0 / $0 (free instant activation);
+  // keep the gateway minimum floor only for tiny positive partial remainders.
+  const minimumApplied = minFinal > 0 && unclampedFinal > 0 && unclampedFinal < minFinal;
   const final = minimumApplied ? round2(minFinal) : unclampedFinal;
   const discount = round2(Math.max(0, base - final));
   return { discount, final, minimumApplied };
