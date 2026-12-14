@@ -1,15 +1,11 @@
 import { toast } from "sonner";
 
-import { supabase } from "@/integrations/supabase/client";
+import { lovable } from "@/integrations/lovable";
 import { isInviteToken, PENDING_INVITE_KEY } from "@/lib/invite-links";
 import { postAuthDestination } from "@/lib/post-auth";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 
-export type GoogleOAuthResult = {
-  error: { message?: string } | null;
-  redirected?: boolean;
-  tokens?: { access_token: string; refresh_token: string };
-};
+export type GoogleOAuthResult = Awaited<ReturnType<typeof lovable.auth.signInWithOAuth>>;
 
 export type GoogleSignInOutcome =
   | { status: "unconfigured" }
@@ -61,19 +57,7 @@ export async function startGoogleSignIn(
     deps.origin ?? (typeof window !== "undefined" ? window.location.origin : "https://daraven.com");
   const redirectUri = `${origin.replace(/\/$/, "")}/auth/callback`;
   const signInWithGoogle =
-    deps.signInWithGoogle ??
-    (async (opts: { redirect_uri: string }): Promise<GoogleOAuthResult> => {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: {
-          redirectTo: opts.redirect_uri,
-        },
-      });
-      if (error) {
-        return { error };
-      }
-      return { error: null, redirected: true };
-    });
+    deps.signInWithGoogle ?? ((opts) => lovable.auth.signInWithOAuth("google", opts));
 
   let result: GoogleOAuthResult;
   try {
