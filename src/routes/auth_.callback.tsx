@@ -31,6 +31,8 @@ export const Route = createFileRoute("/auth_/callback")({
   component: AuthCallback,
 });
 
+const attemptedPkceCodes = new Set<string>();
+
 function AuthCallback() {
   const navigate = useNavigate();
   const { invite: returnedInvite } = Route.useSearch();
@@ -65,7 +67,39 @@ function AuthCallback() {
       }
       navigate({ to: await postAuthDestination(), replace: true });
     };
-    void go();
+
+    const params = new URLSearchParams(window.location.search);
+    const pkceCode = params.get("code");
+    if (pkceCode && !attemptedPkceCodes.has(pkceCode)) {
+      attemptedPkceCodes.add(pkceCode);
+      void (async () => {
+        const { error } = await supabase.auth.exchangeCodeForSession(pkceCode);
+        params.delete("code");
+        const nextSearch = params.toString();
+        window.history.replaceState(
+          null,
+          "",
+          `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`,
+        );
+        if (error) {
+          if (!done) {
+            setCallbackError({
+              code: "exchange_error",
+              description: error.message,
+              traceId: null,
+              title: "Google sign-in couldn't be completed",
+              message:
+                error.message ||
+                "The temporary sign-in code from Google could not be verified. Please try signing in again.",
+            });
+          }
+          return;
+        }
+        await go();
+      })();
+    } else {
+      void go();
+    }
     const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
       if (session) void go();
     });
