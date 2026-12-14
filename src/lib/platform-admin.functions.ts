@@ -401,20 +401,61 @@ const promoInput = z.object({
   affiliatePartnerId: z.string().uuid().nullable().optional(),
 });
 
+const HEADER_PROMO_SETTING_KEY = "header_promo_banner";
+
+function isMissingBannerColumnError(error: unknown): boolean {
+  const msg = String((error as { message?: string } | null)?.message ?? error ?? "");
+  const code = String((error as { code?: string } | null)?.code ?? "");
+  return code === "PGRST204" || code === "42703" || msg.includes("show_in_banner");
+}
+
+async function readHeaderPromoId(admin: any): Promise<string | null> {
+  try {
+    const { data, error } = await admin
+      .from("platform_settings")
+      .select("value")
+      .eq("key", HEADER_PROMO_SETTING_KEY)
+      .maybeSingle();
+    if (error || !data) return null;
+    const raw = (data.value as { promo_id?: unknown } | null)?.promo_id;
+    return typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeHeaderPromoId(admin: any, promoId: string | null): Promise<void> {
+  const { error } = await admin.from("platform_settings").upsert(
+    {
+      key: HEADER_PROMO_SETTING_KEY,
+      value: { promo_id: promoId },
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "key" },
+  );
+  if (error) throw new Error(error.message);
+}
+
 export const adminPromoCodes = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const admin = await requirePlatformAdmin(context);
-    const [{ data: codes }, { data: redemptions }, { data: partners }] = await Promise.all([
-      admin.from("promo_codes").select("*").order("created_at", { ascending: false }),
-      admin
-        .from("promo_code_redemptions")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(300),
-      admin.from("affiliate_partners").select("id, display_name, referral_code, status"),
-    ]);
-    return { codes: codes ?? [], redemptions: redemptions ?? [], partners: partners ?? [] };
+    const [{ data: codes }, { data: redemptions }, { data: partners }, headerPromoId] =
+      await Promise.all([
+        admin.from("promo_codes").select("*").order("created_at", { ascending: false }),
+        admin
+          .from("promo_code_redemptions")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(300),
+        admin.from("affiliate_partners").select("id, display_name, referral_code, status"),
+        readHeaderPromoId(admin),
+      ]);
+    const normalizedCodes = (codes ?? []).map((c: any) => ({
+      ...c,
+      show_in_banner: headerPromoId ? c.id === headerPromoId : Boolean(c.show_in_banner),
+    }));
+    return { codes: normalizedCodes, redemptions: redemptions ?? [], partners: partners ?? [] };
   });
 
 export const upsertPromoCode = createServerFn({ method: "POST" })
@@ -432,7 +473,7 @@ export const upsertPromoCode = createServerFn({ method: "POST" })
     }
 
     const cleanCode = data.code.trim().toUpperCase();
-    const row = {
+    const baseRow = {
       code: cleanCode,
       description: data.description?.trim() || null,
       discount_type: data.discountType,
@@ -445,22 +486,61 @@ export const upsertPromoCode = createServerFn({ method: "POST" })
       max_redemptions: data.maxRedemptions ?? null,
       max_per_business: data.maxPerBusiness === undefined ? 1 : data.maxPerBusiness,
       active: data.active,
-      show_in_banner: data.showInBanner,
       affiliate_partner_id: data.affiliatePartnerId ?? null,
     };
 
+    const rowWithBanner = { ...baseRow, show_in_banner: data.showInBanner };
+    let savedId: string | null = data.id ?? null;
+
     if (data.showInBanner) {
-      await admin.from("promo_codes").update({ show_in_banner: false }).eq("show_in_banner", true);
+      const clearRes = await admin
+        .from("promo_codes")
+        .update({ show_in_banner: false })
+        .eq("show_in_banner", true);
+      if (clearRes.error && !isMissingBannerColumnError(clearRes.error)) {
+        throw new Error(clearRes.error.message);
+      }
     }
 
-    const query = data.id
-      ? admin.from("promo_codes").update(row).eq("id", data.id)
-      : admin.from("promo_codes").insert({ ...row, created_by: context.userId });
-    const { error } = await query;
-    if (error) {
-      if ((error as any).code === "23505") throw new Error("That code already exists");
-      throw new Error(error.message);
+    let writeRes = data.id
+      ? await admin
+          .from("promo_codes")
+          .update(rowWithBanner)
+          .eq("id", data.id)
+          .select("id")
+          .single()
+      : await admin
+          .from("promo_codes")
+          .insert({ ...rowWithBanner, created_by: context.userId })
+          .select("id")
+          .single();
+
+    if (writeRes.error && isMissingBannerColumnError(writeRes.error)) {
+      writeRes = data.id
+        ? await admin.from("promo_codes").update(baseRow).eq("id", data.id).select("id").single()
+        : await admin
+            .from("promo_codes")
+            .insert({ ...baseRow, created_by: context.userId })
+            .select("id")
+            .single();
     }
+
+    if (writeRes.error) {
+      if ((writeRes.error as any).code === "23505") throw new Error("That code already exists");
+      throw new Error(writeRes.error.message);
+    }
+
+    if (writeRes.data?.id) savedId = String(writeRes.data.id);
+
+    if (data.showInBanner && savedId) {
+      await writeHeaderPromoId(admin, savedId);
+    } else if (!data.showInBanner && savedId) {
+      const currentBannerId = await readHeaderPromoId(admin);
+      if (currentBannerId === savedId) {
+        await writeHeaderPromoId(admin, null);
+      }
+    }
+
     return { ok: true };
   });
 
@@ -484,19 +564,32 @@ export const setPromoCodeBanner = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const admin = await requirePlatformAdmin(context, "operations");
+    const currentBannerId = await readHeaderPromoId(admin);
+    if (data.showInBanner) {
+      await writeHeaderPromoId(admin, data.id);
+    } else if (currentBannerId === data.id) {
+      await writeHeaderPromoId(admin, null);
+    }
+
+    // Best-effort sync to promo_codes.show_in_banner when the migration has been applied
     if (data.showInBanner) {
       const clearRes = await admin
         .from("promo_codes")
         .update({ show_in_banner: false })
         .neq("id", data.id)
         .eq("show_in_banner", true);
-      if (clearRes.error) throw new Error(clearRes.error.message);
+      if (clearRes.error && !isMissingBannerColumnError(clearRes.error)) {
+        throw new Error(clearRes.error.message);
+      }
     }
-    const { error } = await admin
+    const syncRes = await admin
       .from("promo_codes")
       .update({ show_in_banner: data.showInBanner })
       .eq("id", data.id);
-    if (error) throw new Error(error.message);
+    if (syncRes.error && !isMissingBannerColumnError(syncRes.error)) {
+      throw new Error(syncRes.error.message);
+    }
+
     return { ok: true };
   });
 
@@ -504,7 +597,23 @@ export const getPublicHeaderPromo = createServerFn({ method: "GET" }).handler(as
   try {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { selectPublicHeaderPromo } = await import("@/lib/promo-banner");
-    const { data, error } = await (supabaseAdmin as any)
+    const admin = supabaseAdmin as any;
+
+    const headerPromoId = await readHeaderPromoId(admin);
+    if (headerPromoId) {
+      const { data, error } = await admin
+        .from("promo_codes")
+        .select(
+          "id, code, description, discount_type, discount_value, starts_at, ends_at, active, created_at",
+        )
+        .eq("id", headerPromoId)
+        .eq("active", true)
+        .maybeSingle();
+      if (error || !data) return null;
+      return selectPublicHeaderPromo([{ ...data, show_in_banner: true }]);
+    }
+
+    const { data, error } = await admin
       .from("promo_codes")
       .select(
         "code, description, discount_type, discount_value, starts_at, ends_at, active, show_in_banner, created_at",
