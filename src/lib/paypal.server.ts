@@ -286,6 +286,11 @@ export async function createPayPalCheckoutOrder(
     });
     finalUsd = usdPromo.finalUsd;
     discountUsd = usdPromo.discountUsd;
+    if (finalUsd <= 0) {
+      throw new Error(
+        "This promo code covers 100% of the plan total. Use free activation instead of PayPal.",
+      );
+    }
     promoCode = String(check.promo.code);
     promoSnapshot = {
       gateway: "paypal",
