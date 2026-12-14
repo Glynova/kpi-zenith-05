@@ -215,20 +215,7 @@ function RecipesBomPage() {
     const batchCount = state.recipes.filter(
       (r) => (r.consumptionMode ?? "on_sale") === "on_production",
     ).length;
-    const margins = state.recipes
-      .filter((r) => r.sellingPrice > 0)
-      .map((r) => {
-        const cost =
-          typeof r.totalCost === "number"
-            ? r.totalCost
-            : r.ingredients.reduce((s, ing) => s + (Number(ing.cost) || 0), 0);
-        return ((r.sellingPrice - cost) / r.sellingPrice) * 100;
-      });
-    const avgMargin =
-      margins.length > 0
-        ? Math.round((margins.reduce((a, b) => a + b, 0) / margins.length) * 10) / 10
-        : 0;
-    return { configured, batchCount, avgMargin };
+    return { configured, batchCount };
   }, [state.recipes]);
 
   const evaluated = useMemo(() => {
@@ -396,7 +383,7 @@ function RecipesBomPage() {
       />
 
       {/* Summary metrics */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="shop-navy-card flex min-w-0 flex-col justify-between p-4 sm:p-5">
           <dl>
             <dt className="text-xs font-medium text-white/75">Configured recipes</dt>
@@ -410,14 +397,6 @@ function RecipesBomPage() {
             <dt className="text-xs font-medium text-white/75">Batch-produced items</dt>
             <dd className="mt-1 font-display text-2xl font-extrabold tabular-nums text-white">
               {summaryStats.batchCount}
-            </dd>
-          </dl>
-        </div>
-        <div className="shop-navy-card flex min-w-0 flex-col justify-between p-4 sm:p-5">
-          <dl>
-            <dt className="text-xs font-medium text-white/75">Average margin</dt>
-            <dd className="mt-1 font-display text-2xl font-extrabold tabular-nums text-white">
-              {summaryStats.avgMargin}%
             </dd>
           </dl>
         </div>

@@ -74,36 +74,44 @@ export function LiveNetworkPanel() {
   return (
     <div
       aria-label="Live preview of the Daraven ERP dashboard"
-      className="rounded-2xl border border-[var(--dl-line)] bg-[var(--dl-surface)] p-[22px] shadow-[var(--dl-panel-shadow)]"
+      className="min-w-0 rounded-2xl border border-[var(--dl-line)] bg-[var(--dl-surface)] p-4 shadow-[var(--dl-panel-shadow)] sm:p-[22px]"
     >
-      <div className="mb-4 flex items-center gap-2 text-xs font-medium text-[var(--dl-mute)]">
+      <div className="mb-3.5 flex items-center gap-2 text-xs font-medium text-[var(--dl-mute)] sm:mb-4">
         <span className="dl-live-dot inline-block size-2 rounded-full bg-[#2ee6a0]" />
         <span>Live network feed</span>
       </div>
 
-      <div className="mb-3.5 grid grid-cols-3 gap-3">
-        <div className="rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3.5 py-3">
-          <small className="block text-xs text-[var(--dl-mute)]">Sales today</small>
-          <b className="tabular-nums text-[17px] font-semibold text-[var(--dl-text)] sm:text-[21px]">
+      <div className="mb-3.5 grid grid-cols-3 gap-2 sm:gap-3">
+        <div className="min-w-0 rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-2.5 py-2.5 sm:px-3.5 sm:py-3">
+          <small className="block text-[11px] leading-tight text-[var(--dl-mute)] sm:text-xs">
+            Sales today
+          </small>
+          <b className="tabular-nums mt-0.5 block text-[15px] font-semibold text-[var(--dl-text)] min-[400px]:text-[17px] sm:text-[21px]">
             ${revenueUsd.toLocaleString("en-US")}
           </b>
         </div>
-        <div className="rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3.5 py-3">
-          <small className="block text-xs text-[var(--dl-mute)]">Parcels in transit</small>
-          <b className="tabular-nums text-[17px] font-semibold text-[var(--dl-text)] sm:text-[21px]">
+        <div className="min-w-0 rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-2.5 py-2.5 sm:px-3.5 sm:py-3">
+          <small className="block text-[11px] leading-tight text-[var(--dl-mute)] sm:text-xs">
+            Parcels in transit
+          </small>
+          <b className="tabular-nums mt-0.5 block text-[15px] font-semibold text-[var(--dl-text)] min-[400px]:text-[17px] sm:text-[21px]">
             {parcels.toLocaleString("en-US")}
           </b>
         </div>
-        <div className="rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3.5 py-3">
-          <small className="block text-xs text-[var(--dl-mute)]">On-time delivery</small>
-          <b className="tabular-nums text-[17px] font-semibold text-[var(--dl-text)] sm:text-[21px]">
+        <div className="min-w-0 rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-2.5 py-2.5 sm:px-3.5 sm:py-3">
+          <small className="block text-[11px] leading-tight text-[var(--dl-mute)] sm:text-xs">
+            On-time delivery
+          </small>
+          <b className="tabular-nums mt-0.5 block text-[15px] font-semibold text-[var(--dl-text)] min-[400px]:text-[17px] sm:text-[21px]">
             {onTimePct}%
           </b>
         </div>
       </div>
 
-      <div className="rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3.5 py-3">
-        <small className="block text-xs text-[var(--dl-mute)]">Orders routed, last 24 hours</small>
+      <div className="rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3 py-2.5 sm:px-3.5 sm:py-3">
+        <small className="block text-[11px] text-[var(--dl-mute)] sm:text-xs">
+          Orders routed, last 24 hours
+        </small>
         <svg viewBox="0 0 400 130" aria-hidden="true" className="mt-1.5 block h-auto w-full">
           <defs>
             <linearGradient id="daraven-network-chart-fill" x1="0" y1="0" x2="0" y2="1">
@@ -123,13 +131,13 @@ export function LiveNetworkPanel() {
         </svg>
       </div>
 
-      <div className="mt-3.5 grid h-[132px] content-start gap-2 overflow-hidden text-[13px]">
+      <div className="mt-3.5 grid min-h-[132px] content-start gap-2 text-xs sm:h-[132px] sm:overflow-hidden sm:text-[13px]">
         {feed.map((item) => (
           <div
             key={item.id}
-            className="dl-feed-item flex items-center justify-between gap-2 rounded-lg border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3 py-[9px]"
+            className="dl-feed-item flex items-center justify-between gap-2 rounded-lg border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3 py-2 sm:py-[9px]"
           >
-            <span className="truncate text-[var(--dl-text)]">{item.message}</span>
+            <span className="min-w-0 truncate text-[var(--dl-text)]">{item.message}</span>
             <span className="shrink-0 font-semibold text-[var(--dl-sky)]">{item.tag}</span>
           </div>
         ))}

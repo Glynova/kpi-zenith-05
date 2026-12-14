@@ -324,11 +324,11 @@ export function DaravenLandingPage() {
             : "border-transparent bg-[var(--dl-header-bg)]"
         }`}
       >
-        <div className="mx-auto flex h-[74px] max-w-[1180px] items-center justify-between gap-4 px-5 sm:px-7 md:gap-8">
+        <div className="mx-auto flex h-16 max-w-[1180px] items-center justify-between gap-2.5 px-4 sm:h-[74px] sm:gap-4 sm:px-7 md:gap-8">
           <a
             href="#top"
             aria-label="Daraven ERP home"
-            className="shrink-0 whitespace-nowrap focus-visible:outline-none"
+            className="min-w-0 shrink-0 whitespace-nowrap focus-visible:outline-none [&_.brand-artwork]:h-7 sm:[&_.brand-artwork]:h-9"
           >
             <BrandIdentity />
           </a>
@@ -363,7 +363,7 @@ export function DaravenLandingPage() {
             </a>
           </nav>
 
-          <div className="flex shrink-0 items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
             <button
               type="button"
               onClick={toggleTheme}
@@ -378,7 +378,7 @@ export function DaravenLandingPage() {
                 type="button"
                 disabled={openingWorkspace}
                 onClick={handleOpenWorkspace}
-                className="dl-btn-pri inline-flex h-10 shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg px-5 text-sm font-semibold transition-transform disabled:opacity-60"
+                className="dl-btn-pri inline-flex h-10 shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg px-3.5 text-sm font-semibold transition-transform disabled:opacity-60 sm:px-5"
               >
                 {openingWorkspace ? "Opening..." : "Open shop"}
               </button>
@@ -386,7 +386,7 @@ export function DaravenLandingPage() {
               <Link
                 to="/auth"
                 search={{ mode: "signin" }}
-                className="dl-btn-pri inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-5 text-sm font-semibold transition-transform"
+                className="dl-btn-pri inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-4 text-sm font-semibold transition-transform sm:px-5"
               >
                 Login
               </Link>
@@ -400,29 +400,29 @@ export function DaravenLandingPage() {
         <div className="dl-hero-bg relative overflow-hidden">
           <NetworkCanvas />
 
-          <div className="relative mx-auto grid max-w-[1180px] items-center gap-10 px-5 pb-20 pt-10 sm:px-7 md:grid-cols-[1.05fr_1fr] md:gap-14 md:pb-[100px] md:pt-[80px]">
-            <div>
-              <h1 className="m-0 mb-5 text-[clamp(36px,5.1vw,62px)] font-semibold leading-[1.08] tracking-[-0.025em] text-[var(--dl-text)] [text-wrap:balance]">
+          <div className="relative mx-auto grid max-w-[1180px] items-center gap-8 px-4 pb-14 pt-7 sm:px-7 sm:pb-20 sm:pt-10 md:grid-cols-[1.05fr_1fr] md:gap-14 md:pb-[100px] md:pt-[80px]">
+            <div className="min-w-0">
+              <h1 className="m-0 mb-4 text-[clamp(30px,7vw,62px)] font-semibold leading-[1.08] tracking-[-0.025em] text-[var(--dl-text)] [text-wrap:balance] sm:mb-5 sm:text-[clamp(36px,5.1vw,62px)]">
                 Source, sell and ship through{" "}
                 <span className="bg-gradient-to-r from-[var(--dl-sky-bright)] to-[var(--dl-blue)] bg-clip-text text-transparent">
                   one connected network.
                 </span>
               </h1>
-              <p className="mb-8 max-w-[30em] text-base leading-relaxed text-[var(--dl-mute)] sm:text-lg">
+              <p className="mb-6 max-w-[30em] text-[15px] leading-relaxed text-[var(--dl-mute)] sm:mb-8 sm:text-lg">
                 Daraven connects verified suppliers, dropshipping sellers and logistics partners in
                 one ecosystem, with built-in POS, inventory management and accounting that keep
                 stock, orders and money in sync.
               </p>
-              <div className="flex flex-wrap gap-3.5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:gap-3.5">
                 <a
                   href="#demo"
-                  className="dl-btn-pri inline-flex items-center justify-center whitespace-nowrap rounded-lg px-6 py-3.5 text-[15px] font-semibold transition-transform"
+                  className="dl-btn-pri inline-flex min-h-[44px] w-full items-center justify-center whitespace-nowrap rounded-lg px-6 py-3 text-[15px] font-semibold transition-transform sm:w-auto sm:py-3.5"
                 >
                   Book a demo
                 </a>
                 <a
                   href="#roi"
-                  className="inline-flex items-center justify-center whitespace-nowrap rounded-lg border border-[var(--dl-line-strong)] bg-[var(--dl-surface)] px-6 py-3.5 text-[15px] font-semibold text-[var(--dl-text)] transition-colors hover:border-[var(--dl-sky)]"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center whitespace-nowrap rounded-lg border border-[var(--dl-line-strong)] bg-[var(--dl-surface)] px-6 py-3 text-[15px] font-semibold text-[var(--dl-text)] transition-colors hover:border-[var(--dl-sky)] sm:w-auto sm:py-3.5"
                 >
                   Price a product
                 </a>
@@ -434,38 +434,44 @@ export function DaravenLandingPage() {
         </div>
 
         {/* 4 Proof Stats */}
-        <div className="mx-auto max-w-[1180px] px-5 sm:px-7">
+        <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
           <div
             ref={statsContainerRef}
-            className="grid grid-cols-2 gap-5 border-y border-[var(--dl-line)] py-9 md:grid-cols-4"
+            className="grid grid-cols-2 gap-4 border-y border-[var(--dl-line)] py-7 sm:gap-5 sm:py-9 md:grid-cols-4"
           >
             {LANDING_STATS.map((stat, index) => (
-              <div key={stat.label}>
-                <b className="tabular-nums block text-[32px] font-semibold text-[var(--dl-sky)] sm:text-[38px]">
+              <div key={stat.label} className="min-w-0">
+                <b className="tabular-nums block text-[26px] font-semibold leading-tight text-[var(--dl-sky)] sm:text-[38px]">
                   {(animatedStats[index] ?? stat.value).toLocaleString("en-US", {
                     minimumFractionDigits: stat.decimals,
                     maximumFractionDigits: stat.decimals,
                   })}
                   {stat.suffix}
                 </b>
-                <span className="text-sm text-[var(--dl-mute)]">{stat.label}</span>
+                <span className="mt-1 block text-xs leading-snug text-[var(--dl-mute)] sm:text-sm">
+                  {stat.label}
+                </span>
               </div>
             ))}
           </div>
         </div>
 
         {/* #modules Tabbed Interactive Explorer */}
-        <section id="modules" className="bg-[var(--dl-bg-alt)] py-14 md:py-20">
-          <div className="mx-auto max-w-[1180px] px-5 sm:px-7">
-            <h2 className="m-0 mb-3.5 text-[clamp(28px,3.6vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)]">
+        <section id="modules" className="bg-[var(--dl-bg-alt)] py-12 sm:py-14 md:py-20">
+          <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
+            <h2 className="m-0 mb-3 text-[clamp(26px,4.5vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)] sm:mb-3.5">
               Everything between supplier and doorstep
             </h2>
-            <p className="mb-9 max-w-[36em] text-base text-[var(--dl-mute)]">
+            <p className="mb-6 max-w-[36em] text-[15px] text-[var(--dl-mute)] sm:mb-9 sm:text-base">
               Pick a part of the network to see how it works. It all runs on one ERP core, so
               nothing is typed twice.
             </p>
 
-            <div role="tablist" aria-label="Daraven modules" className="mb-6 flex flex-wrap gap-2">
+            <div
+              role="tablist"
+              aria-label="Daraven modules"
+              className="no-scrollbar -mx-4 mb-5 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:mb-6 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0"
+            >
               {LANDING_MODULES.map((mod) => {
                 const selected = mod.key === activeModule;
                 return (
@@ -475,7 +481,7 @@ export function DaravenLandingPage() {
                     role="tab"
                     aria-selected={selected}
                     onClick={() => setActiveModule(mod.key)}
-                    className={`cursor-pointer rounded-full border px-5 py-2.5 text-[15px] font-medium transition-all ${
+                    className={`min-h-[44px] shrink-0 cursor-pointer whitespace-nowrap rounded-full border px-4 py-2 text-sm font-medium transition-all sm:px-5 sm:py-2.5 sm:text-[15px] ${
                       selected
                         ? "border-[var(--dl-blue)] bg-[var(--dl-blue)] text-white"
                         : "border-[var(--dl-line)] bg-[var(--dl-surface)] text-[var(--dl-mute)] hover:border-[var(--dl-sky)] hover:text-[var(--dl-text)]"
@@ -490,10 +496,10 @@ export function DaravenLandingPage() {
             <div
               role="tabpanel"
               aria-live="polite"
-              className="dl-card-bg grid min-h-[290px] items-center gap-8 rounded-2xl border border-[var(--dl-line)] p-7 sm:p-10 md:grid-cols-[1.2fr_1fr]"
+              className="dl-card-bg grid min-h-[260px] items-center gap-6 rounded-2xl border border-[var(--dl-line)] p-5 sm:min-h-[290px] sm:p-10 md:grid-cols-[1.2fr_1fr] md:gap-8"
             >
-              <div>
-                <h3 className="m-0 mb-3 text-[24px] font-semibold text-[var(--dl-text)] sm:text-[26px]">
+              <div className="min-w-0">
+                <h3 className="m-0 mb-2.5 text-[22px] font-semibold text-[var(--dl-text)] sm:mb-3 sm:text-[26px]">
                   {currentModule.headline}
                 </h3>
                 <p className="m-0 mb-4 text-[var(--dl-mute)]">{currentModule.summary}</p>
@@ -509,7 +515,7 @@ export function DaravenLandingPage() {
                 </ul>
               </div>
               <div className="text-center">
-                <b className="tabular-nums block text-[52px] font-semibold leading-none text-[var(--dl-sky)] sm:text-[64px]">
+                <b className="tabular-nums block text-[42px] font-semibold leading-none text-[var(--dl-sky)] sm:text-[64px]">
                   {currentModule.statValue}
                 </b>
                 <span className="mt-2 block text-sm text-[var(--dl-mute)]">
@@ -521,18 +527,18 @@ export function DaravenLandingPage() {
         </section>
 
         {/* #suite Interactive POS & Accounting Till */}
-        <section id="suite" className="bg-[var(--dl-bg)] py-14 md:py-20">
-          <div className="mx-auto max-w-[1180px] px-5 sm:px-7">
-            <h2 className="m-0 mb-3.5 text-[clamp(28px,3.6vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)]">
+        <section id="suite" className="bg-[var(--dl-bg)] py-12 sm:py-14 md:py-20">
+          <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
+            <h2 className="m-0 mb-3 text-[clamp(26px,4.5vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)] sm:mb-3.5">
               POS, inventory and accounting, built in
             </h2>
-            <p className="mb-9 max-w-[36em] text-base text-[var(--dl-mute)]">
+            <p className="mb-6 max-w-[36em] text-[15px] text-[var(--dl-mute)] sm:mb-9 sm:text-base">
               Every sale updates your stock and your books at the same moment. Try the till: tap
               products, then charge.
             </p>
 
-            <div className="grid gap-6 md:grid-cols-[1.3fr_1fr]">
-              <div className="grid grid-cols-2 content-start gap-3 sm:grid-cols-3">
+            <div className="grid gap-5 md:grid-cols-[1.3fr_1fr] md:gap-6">
+              <div className="grid min-w-0 grid-cols-2 content-start gap-2.5 sm:grid-cols-3 sm:gap-3">
                 {POS_DEMO_PRODUCTS.map((product, index) => {
                   const remaining = posStock[index] - (posCart[index] ?? 0);
                   const outOfStock = remaining < 1;
@@ -542,10 +548,12 @@ export function DaravenLandingPage() {
                       type="button"
                       disabled={outOfStock}
                       onClick={() => addPosItem(index)}
-                      className="grid cursor-pointer gap-1 rounded-xl border border-[var(--dl-line)] bg-[var(--dl-surface)] p-[18px] text-left transition-all hover:-translate-y-[3px] hover:border-[var(--dl-sky)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0"
+                      className="grid min-h-[84px] cursor-pointer gap-1 rounded-xl border border-[var(--dl-line)] bg-[var(--dl-surface)] p-3.5 text-left transition-all hover:-translate-y-[3px] hover:border-[var(--dl-sky)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0 sm:p-[18px]"
                     >
-                      <b className="font-semibold text-[var(--dl-text)]">{product.name}</b>
-                      <span className="tabular-nums font-semibold text-[var(--dl-sky)]">
+                      <b className="text-sm font-semibold text-[var(--dl-text)] sm:text-base">
+                        {product.name}
+                      </b>
+                      <span className="tabular-nums text-sm font-semibold text-[var(--dl-sky)] sm:text-base">
                         {formatUsdRounded(product.priceUsd)}
                       </span>
                       <small className="tabular-nums text-xs text-[var(--dl-mute)]">
@@ -556,7 +564,7 @@ export function DaravenLandingPage() {
                 })}
               </div>
 
-              <div className="dl-card-bg rounded-2xl border border-[var(--dl-line)] p-6">
+              <div className="dl-card-bg min-w-0 rounded-2xl border border-[var(--dl-line)] p-5 sm:p-6">
                 <h3 className="m-0 mb-2.5 text-lg font-semibold text-[var(--dl-text)]">
                   Current sale
                 </h3>
@@ -632,22 +640,22 @@ export function DaravenLandingPage() {
         </section>
 
         {/* #roi Product Costing Calculator */}
-        <section id="roi" className="bg-[var(--dl-bg-alt)] py-14 md:py-20">
-          <div className="mx-auto max-w-[1180px] px-5 sm:px-7">
-            <h2 className="m-0 mb-3.5 text-[clamp(28px,3.6vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)]">
+        <section id="roi" className="bg-[var(--dl-bg-alt)] py-12 sm:py-14 md:py-20">
+          <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
+            <h2 className="m-0 mb-3 text-[clamp(26px,4.5vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)] sm:mb-3.5">
               Work out your product costing
             </h2>
-            <p className="mb-9 max-w-[36em] text-base text-[var(--dl-mute)]">
+            <p className="mb-6 max-w-[36em] text-[15px] text-[var(--dl-mute)] sm:mb-9 sm:text-base">
               Set the supplier cost, shipping, fees and your target margin. Daraven works out the
               selling price and your profit.
             </p>
 
-            <div className="grid items-center gap-10 md:grid-cols-2">
-              <div>
+            <div className="grid items-center gap-8 md:grid-cols-2 md:gap-10">
+              <div className="min-w-0">
                 <div className="mb-6">
                   <label
                     htmlFor="roi-supplier"
-                    className="mb-2.5 flex justify-between font-medium text-[var(--dl-text)]"
+                    className="mb-2.5 flex items-center justify-between gap-3 text-sm font-medium text-[var(--dl-text)] sm:text-base"
                   >
                     <span>Supplier cost per unit</span>
                     <output className="tabular-nums font-semibold text-[var(--dl-sky)]">
@@ -755,9 +763,9 @@ export function DaravenLandingPage() {
                 </div>
               </div>
 
-              <div className="dl-res-bg rounded-2xl border border-[var(--dl-line)] p-8 text-center sm:p-9">
+              <div className="dl-res-bg min-w-0 rounded-2xl border border-[var(--dl-line)] p-5 text-center sm:p-9">
                 <span className="text-sm text-[var(--dl-mute)]">Recommended selling price</span>
-                <b className="tabular-nums mt-1 block text-[clamp(36px,5vw,56px)] font-semibold text-[var(--dl-text)]">
+                <b className="tabular-nums mt-1 block text-[clamp(34px,7vw,56px)] font-semibold text-[var(--dl-text)]">
                   {formatUsdDecimals(costing.sellingPrice)}
                 </b>
                 <span className="block text-sm text-[var(--dl-mute)]">
@@ -825,20 +833,20 @@ export function DaravenLandingPage() {
                   </span>
                 </div>
 
-                <div className="mt-5 grid grid-cols-3 gap-2.5">
-                  <div className="rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-2 py-3">
+                <div className="mt-5 grid grid-cols-1 gap-2 min-[440px]:grid-cols-3 min-[440px]:gap-2.5">
+                  <div className="flex items-center justify-between rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3.5 py-2.5 min-[440px]:block min-[440px]:px-2 min-[440px]:py-3">
                     <span className="block text-xs text-[var(--dl-mute)]">Landed cost</span>
                     <b className="tabular-nums text-[15px] font-semibold text-[var(--dl-text)] sm:text-[17px]">
                       {formatUsdDecimals(costing.landedCost)}
                     </b>
                   </div>
-                  <div className="rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-2 py-3">
+                  <div className="flex items-center justify-between rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3.5 py-2.5 min-[440px]:block min-[440px]:px-2 min-[440px]:py-3">
                     <span className="block text-xs text-[var(--dl-mute)]">Profit per order</span>
                     <b className="tabular-nums text-[15px] font-semibold text-[var(--dl-text)] sm:text-[17px]">
                       {formatUsdDecimals(costing.profitPerOrder)}
                     </b>
                   </div>
-                  <div className="rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-2 py-3">
+                  <div className="flex items-center justify-between rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3.5 py-2.5 min-[440px]:block min-[440px]:px-2 min-[440px]:py-3">
                     <span className="block text-xs text-[var(--dl-mute)]">Profit per month</span>
                     <b className="tabular-nums text-[15px] font-semibold text-[var(--dl-text)] sm:text-[17px]">
                       {formatUsdDecimals(costing.profitPerMonth)}
@@ -851,18 +859,18 @@ export function DaravenLandingPage() {
         </section>
 
         {/* #pricing Single Live All-Access Card */}
-        <section id="pricing" className="bg-[var(--dl-bg)] py-14 md:py-20">
-          <div className="mx-auto max-w-[1180px] px-5 sm:px-7">
-            <h2 className="m-0 mb-3.5 text-[clamp(28px,3.6vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)]">
+        <section id="pricing" className="bg-[var(--dl-bg)] py-12 sm:py-14 md:py-20">
+          <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
+            <h2 className="m-0 mb-3 text-[clamp(26px,4.5vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)] sm:mb-3.5">
               One price. Everything included.
             </h2>
-            <p className="mb-9 max-w-[36em] text-base text-[var(--dl-mute)]">
+            <p className="mb-6 max-w-[36em] text-[15px] text-[var(--dl-mute)] sm:mb-9 sm:text-base">
               $20 a month for all access. Commit for longer and save up to 20%, starting with a
               14-day free trial.
             </p>
 
             <div className="mx-auto max-w-[640px]">
-              <div className="rounded-2xl border border-[var(--dl-blue)] bg-[var(--dl-surface)] px-5 py-8 text-center shadow-[0_0_50px_-15px_rgba(10,108,255,0.45)] sm:px-10 sm:py-11">
+              <div className="rounded-2xl border border-[var(--dl-blue)] bg-[var(--dl-surface)] px-4 py-7 text-center shadow-[0_0_50px_-15px_rgba(10,108,255,0.45)] sm:px-10 sm:py-11">
                 <h3 className="m-0 mb-1.5 text-xl font-semibold text-[var(--dl-text)]">
                   Daraven All Access
                 </h3>
@@ -870,7 +878,7 @@ export function DaravenLandingPage() {
                   POS, inventory, accounting, supplier network and dropshipping
                 </small>
 
-                <div className="tabular-nums mb-1.5 mt-4 text-[46px] font-semibold leading-[1.1] text-[var(--dl-text)] sm:text-[60px]">
+                <div className="tabular-nums mb-1.5 mt-4 text-[40px] font-semibold leading-[1.1] text-[var(--dl-text)] sm:text-[60px]">
                   {pricingDisplay.monthlyLabel}
                   <span className="text-base font-medium text-[var(--dl-mute)]"> / month</span>
                 </div>
@@ -885,7 +893,7 @@ export function DaravenLandingPage() {
                 <div
                   role="group"
                   aria-label="Billing term"
-                  className="mb-2 mt-6 grid grid-cols-4 gap-2 sm:grid-cols-7"
+                  className="mb-2 mt-6 flex flex-wrap justify-center gap-2 sm:grid sm:grid-cols-7"
                 >
                   {ALL_ACCESS_TERMS.map((term) => {
                     const active = term.slug === selectedSlug;
@@ -895,7 +903,7 @@ export function DaravenLandingPage() {
                         type="button"
                         aria-pressed={active}
                         onClick={() => setSelectedSlug(term.slug)}
-                        className={`grid cursor-pointer whitespace-nowrap rounded-[10px] border px-1 py-2.5 text-center text-[12.5px] font-medium transition-all ${
+                        className={`grid min-h-[46px] min-w-[68px] flex-1 basis-[calc(25%-0.5rem)] cursor-pointer place-content-center whitespace-nowrap rounded-[10px] border px-1.5 py-2 text-center text-xs font-medium transition-all sm:min-w-0 sm:basis-auto sm:px-1 sm:py-2.5 sm:text-[12.5px] ${
                           active
                             ? "border-[var(--dl-blue)] bg-[var(--dl-blue)] text-white"
                             : "border-[var(--dl-line)] bg-[var(--dl-surface)] text-[var(--dl-mute)] hover:border-[var(--dl-sky)] hover:text-[var(--dl-text)]"
@@ -947,18 +955,23 @@ export function DaravenLandingPage() {
         </section>
 
         {/* #faq Accordion */}
-        <section id="faq" className="bg-[var(--dl-bg-alt)] py-14 md:py-20">
-          <div className="mx-auto max-w-[820px] px-5 sm:px-7">
-            <h2 className="m-0 mb-4 text-[clamp(28px,3.6vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)]">
+        <section id="faq" className="bg-[var(--dl-bg-alt)] py-12 sm:py-14 md:py-20">
+          <div className="mx-auto max-w-[820px] px-4 sm:px-7">
+            <h2 className="m-0 mb-3 text-[clamp(26px,4.5vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)] sm:mb-4">
               Questions, answered
             </h2>
             <div>
               {LANDING_FAQS.map((item) => (
-                <details key={item.question} className="border-b border-[var(--dl-line)] py-5">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-5 text-[17px] font-semibold text-[var(--dl-text)]">
+                <details
+                  key={item.question}
+                  className="border-b border-[var(--dl-line)] py-4 sm:py-5"
+                >
+                  <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-4 text-base font-semibold text-[var(--dl-text)] sm:gap-5 sm:text-[17px]">
                     <span>{item.question}</span>
                   </summary>
-                  <p className="m-0 mt-3 max-w-[46em] text-[var(--dl-mute)]">{item.answer}</p>
+                  <p className="m-0 mt-2.5 max-w-[46em] text-[15px] leading-relaxed text-[var(--dl-mute)] sm:mt-3 sm:text-base">
+                    {item.answer}
+                  </p>
                 </details>
               ))}
             </div>
@@ -966,16 +979,16 @@ export function DaravenLandingPage() {
         </section>
 
         {/* #demo Walkthrough Lead Card */}
-        <section id="demo" className="bg-[var(--dl-bg)] py-14 md:py-20">
-          <div className="mx-auto max-w-[1180px] px-5 sm:px-7">
-            <div className="dl-end-bg rounded-[20px] border border-[var(--dl-line)] px-6 py-14 text-center sm:px-7 sm:py-[72px]">
-              <div className="mb-6 flex justify-center">
+        <section id="demo" className="bg-[var(--dl-bg)] py-12 sm:py-14 md:py-20">
+          <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
+            <div className="dl-end-bg rounded-[20px] border border-[var(--dl-line)] px-5 py-10 text-center sm:px-7 sm:py-[72px]">
+              <div className="mb-5 flex justify-center sm:mb-6">
                 <BrandIdentity />
               </div>
-              <h2 className="m-0 mb-3.5 text-[clamp(28px,3.6vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)]">
+              <h2 className="m-0 mb-3 text-[clamp(26px,4.5vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)] sm:mb-3.5">
                 Ready to plug into the network?
               </h2>
-              <p className="mx-auto max-w-[36em] text-base text-[var(--dl-mute)]">
+              <p className="mx-auto max-w-[36em] text-[15px] text-[var(--dl-mute)] sm:text-base">
                 Leave your work email and we will set up a 30-minute walkthrough built around your
                 business.
               </p>
@@ -983,7 +996,7 @@ export function DaravenLandingPage() {
               <form
                 onSubmit={handleDemoSubmit}
                 noValidate
-                className="mt-7 flex flex-wrap justify-center gap-3"
+                className="mx-auto mt-6 flex max-w-lg flex-col items-stretch justify-center gap-3 sm:mt-7 sm:max-w-none sm:flex-row sm:items-center"
               >
                 <input
                   type="email"
@@ -991,12 +1004,12 @@ export function DaravenLandingPage() {
                   onChange={(e) => setDemoEmail(e.target.value)}
                   placeholder="you@company.com"
                   aria-label="Work email"
-                  className="min-w-[min(320px,100%)] rounded-lg border border-[var(--dl-line-strong)] bg-[var(--dl-bg)] px-[18px] py-3.5 text-[15px] font-medium text-[var(--dl-text)] placeholder:text-[var(--dl-mute)]/75 focus:border-[var(--dl-sky)] focus:outline-none"
+                  className="min-h-[46px] w-full rounded-lg border border-[var(--dl-line-strong)] bg-[var(--dl-bg)] px-4 py-3 text-[15px] font-medium text-[var(--dl-text)] placeholder:text-[var(--dl-mute)]/75 focus:border-[var(--dl-sky)] focus:outline-none sm:w-[320px] sm:px-[18px] sm:py-3.5"
                 />
                 <button
                   type="submit"
                   disabled={submittingDemo}
-                  className="dl-btn-pri cursor-pointer whitespace-nowrap rounded-lg px-6 py-3.5 text-[15px] font-semibold transition-transform disabled:cursor-not-allowed disabled:opacity-65"
+                  className="dl-btn-pri min-h-[46px] w-full cursor-pointer whitespace-nowrap rounded-lg px-6 py-3 text-[15px] font-semibold transition-transform disabled:cursor-not-allowed disabled:opacity-65 sm:w-auto sm:py-3.5"
                 >
                   {submittingDemo ? "Booking..." : "Book my demo"}
                 </button>
@@ -1004,7 +1017,7 @@ export function DaravenLandingPage() {
 
               <div
                 role="status"
-                className={`mt-4 min-h-[1.5em] font-medium ${
+                className={`mt-4 min-h-[1.5em] text-sm font-medium sm:text-base ${
                   demoFeedback?.tone === "error" ? "text-[#d93025]" : "text-[var(--dl-sky)]"
                 }`}
               >
@@ -1026,24 +1039,24 @@ export function DaravenLandingPage() {
         </section>
       </main>
 
-      <div className="mx-auto max-w-[1180px] px-5 sm:px-7">
+      <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
         <footer className="flex flex-col gap-5 border-t border-[var(--dl-line)] py-7 text-[13px] text-[var(--dl-mute)]">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-4">
+          <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <div className="flex flex-col items-start gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
               <BrandIdentity />
               <span>© 2026 Daraven ERP. From supplier to doorstep, in one system.</span>
             </div>
-            <div className="flex flex-wrap items-center gap-5 font-medium">
-              <Link to="/pricing" className="hover:text-[var(--dl-text)] hover:underline">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 font-medium">
+              <Link to="/pricing" className="py-1 hover:text-[var(--dl-text)] hover:underline">
                 Pricing
               </Link>
-              <Link to="/auth" className="hover:text-[var(--dl-text)] hover:underline">
+              <Link to="/auth" className="py-1 hover:text-[var(--dl-text)] hover:underline">
                 Sign in
               </Link>
-              <Link to="/terms" className="hover:text-[var(--dl-text)] hover:underline">
+              <Link to="/terms" className="py-1 hover:text-[var(--dl-text)] hover:underline">
                 Terms
               </Link>
-              <Link to="/privacy" className="hover:text-[var(--dl-text)] hover:underline">
+              <Link to="/privacy" className="py-1 hover:text-[var(--dl-text)] hover:underline">
                 Privacy
               </Link>
             </div>
