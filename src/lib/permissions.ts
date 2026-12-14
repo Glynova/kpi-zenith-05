@@ -134,7 +134,7 @@ export function canAccessRoute(role: AppRole | null, url: string): boolean {
 }
 
 export function canApprovePurchaseOrders(role: AppRole | null): boolean {
-  return role === "owner";
+  return role === "owner" || role === "admin" || role === "manager";
 }
 
 export function canManageTaxSettings(role: AppRole | null): boolean {
@@ -143,9 +143,11 @@ export function canManageTaxSettings(role: AppRole | null): boolean {
 
 export const APPROVAL_STATUSES = [
   "approved",
+  "sent",
   "ordered",
   "partially_received",
   "received",
+  "closed",
   "completed",
 ];
 

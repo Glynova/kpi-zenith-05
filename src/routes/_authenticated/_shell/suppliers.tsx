@@ -79,6 +79,7 @@ function SuppliersPage() {
   const [name, setName] = useState("");
   const [contact, setContact] = useState("");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [tin, setTin] = useState("");
   const [address, setAddress] = useState("");
   const [vatRegistered, setVatRegistered] = useState(true);
@@ -122,6 +123,7 @@ function SuppliersPage() {
         sup.name.toLowerCase().includes(q) ||
         sup.contact.toLowerCase().includes(q) ||
         sup.phone.toLowerCase().includes(q) ||
+        (sup.email ?? "").toLowerCase().includes(q) ||
         (sup.tin ?? "").toLowerCase().includes(q)
       );
     });
@@ -143,6 +145,7 @@ function SuppliersPage() {
         name: name.trim(),
         contact: contact.trim() || undefined,
         phone: phone.trim() || undefined,
+        email: email.trim() || undefined,
         ...(isPhilippines
           ? {
               tin: formatPhTin(tin) || tin.trim() || undefined,
@@ -157,6 +160,7 @@ function SuppliersPage() {
       setName("");
       setContact("");
       setPhone("");
+      setEmail("");
       setTin("");
       setAddress("");
       setVatRegistered(true);
@@ -276,6 +280,19 @@ function SuppliersPage() {
                 )}
               >
                 {phoneTrimmed || "Not added"}
+              </span>
+            }
+          />
+          <ListRow
+            title="Email address"
+            trailing={
+              <span
+                className={cn(
+                  "text-sm font-bold",
+                  live.email?.trim() ? "text-foreground" : "text-muted-foreground",
+                )}
+              >
+                {live.email?.trim() || "Not added"}
               </span>
             }
           />
@@ -642,6 +659,18 @@ function SuppliersPage() {
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="Mobile or phone number"
+                    className="mt-1 h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm text-foreground"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-muted-foreground">
+                    Email address
+                  </label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="orders@supplier.com"
                     className="mt-1 h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm text-foreground"
                   />
                 </div>

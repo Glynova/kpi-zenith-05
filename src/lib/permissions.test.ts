@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { routeFeature } from "./billing";
-import { canAccessRoute } from "./permissions";
+import { canAccessRoute, canApprovePurchaseOrders } from "./permissions";
 
 describe("route RBAC permissions", () => {
   it("denies unknown routes by default (fail-closed)", () => {
@@ -48,5 +48,16 @@ describe("route RBAC permissions", () => {
     expect(canAccessRoute("manager", "/commerce/storefront")).toBe(true);
     expect(canAccessRoute("cashier", "/commerce/sales-channels")).toBe(false);
     expect(canAccessRoute("accountant", "/commerce/supplier-hub")).toBe(false);
+  });
+
+  it("allows owner, admin, and manager roles to approve purchase orders", () => {
+    expect(canApprovePurchaseOrders("owner")).toBe(true);
+    expect(canApprovePurchaseOrders("admin")).toBe(true);
+    expect(canApprovePurchaseOrders("manager")).toBe(true);
+
+    expect(canApprovePurchaseOrders("inventory_staff")).toBe(false);
+    expect(canApprovePurchaseOrders("warehouse_staff")).toBe(false);
+    expect(canApprovePurchaseOrders("cashier")).toBe(false);
+    expect(canApprovePurchaseOrders(null)).toBe(false);
   });
 });

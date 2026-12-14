@@ -1017,6 +1017,7 @@ export type LocalPreviewShop = {
     name: string;
     contact: string;
     phone: string;
+    email?: string;
     balanceOwed: number;
     lastOrder: string;
     tin?: string;
@@ -1024,6 +1025,44 @@ export type LocalPreviewShop = {
     vatRegistered?: boolean;
     taxpayerClassification?: "individual" | "corporate";
     defaultEwtAtc?: string | null;
+  }>;
+  purchaseOrders?: Array<{
+    id: string;
+    poNumber: string;
+    supplierId: string;
+    supplierName: string;
+    date: string;
+    rawDate?: string;
+    expectedDate?: string | null;
+    notes?: string | null;
+    total: number;
+    rawStatus:
+      | "draft"
+      | "pending_approval"
+      | "approved"
+      | "sent"
+      | "partially_received"
+      | "received"
+      | "closed"
+      | "cancelled";
+    approvedAt?: string | null;
+    approvedBy?: string | null;
+    sentAt?: string | null;
+    closedAt?: string | null;
+    cancelReason?: string | null;
+    items: Array<{
+      poItemId: string;
+      itemId: string;
+      name: string;
+      unit: string;
+      stockUnit: string;
+      ordered: number;
+      stockOrdered: number;
+      received: number;
+      damaged: number;
+      rejected: number;
+      unitCost: number;
+    }>;
   }>;
   bills?: Array<{
     id: string;
@@ -1055,7 +1094,7 @@ export type LocalPreviewShop = {
     title: string;
     category: string;
     amount: number;
-    paidWith: "Cash" | "GCash" | "Bank";
+    paidWith: "Cash" | "GCash" | "Bank" | "Credit card";
     date: string;
     createdAt?: string;
     note?: string;
@@ -1096,6 +1135,23 @@ export type LocalPreviewShop = {
     items: { name: string; qty: number; price: number }[];
   }>;
   sales: LocalPreviewSale[];
+  stockMovements?: Array<{
+    id: string;
+    itemId: string;
+    itemName: string;
+    unit: string;
+    rawType: string;
+    typeLabel: string;
+    direction: "in" | "out" | "adjustment";
+    quantity: number;
+    signedQuantity: number;
+    reason: string;
+    reference: string;
+    date: string;
+    createdAt: string;
+    createdById?: string | null;
+    initiatedBy?: string;
+  }>;
   lastGrandTotal?: number;
   xReadings?: XReadingRecord[];
   zReadings?: ZReadingRecord[];

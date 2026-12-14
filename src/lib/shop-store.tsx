@@ -53,7 +53,23 @@ import {
   isServerSetupUnavailableError,
 } from "@/lib/setup-helpers";
 import { movementSign } from "@/lib/inventory";
-import type { AppRole } from "@/lib/permissions";
+import {
+  buildAccountNameLookup,
+  resolveAccountDisplayName,
+  resolveMovementInitiatedBy,
+} from "@/lib/stock-history";
+import { listBusinessAccountDirectory } from "@/lib/team.functions";
+import { canApprovePurchaseOrders, type AppRole } from "@/lib/permissions";
+import {
+  computeReceivingLineInspection,
+  computeReceivingSummary,
+  isPoOutreachUnlocked,
+  isPoReceivable,
+  normalizePoStatus,
+  resolveUnitConversionFactor,
+  type PoLifecycleStatus,
+  type ReceivingInspectionLineComputed,
+} from "@/lib/po-workflow";
 import {
   DEFAULT_RECEIPT_SETTINGS,
   normalizeReceiptSettings,
@@ -233,6 +249,7 @@ export type ShopSupplier = {
   name: string;
   contact: string;
   phone: string;
+  email?: string;
   balanceOwed: number;
   lastOrder: string;
   tin?: string;
@@ -242,15 +259,42 @@ export type ShopSupplier = {
   defaultEwtAtc?: string | null;
 };
 
+export type ShopPurchaseOrderItem = {
+  poItemId?: string;
+  itemId: string;
+  name: string;
+  unit: string;
+  stockUnit: string;
+  ordered: number;
+  stockOrdered: number;
+  received: number;
+  damaged: number;
+  rejected: number;
+  unitCost: number;
+};
+
 export type ShopPurchaseOrder = {
   id: string;
   poNumber: string;
   supplierId: string;
   supplierName: string;
+  supplierPhone?: string;
+  supplierEmail?: string;
+  supplierContact?: string;
+  supplierAddress?: string;
   date: string;
+  rawDate?: string;
+  expectedDate?: string | null;
+  notes?: string | null;
   total: number;
   status: "On the way" | "Received";
-  items: { itemId: string; name: string; ordered: number; received: number; unitCost: number }[];
+  rawStatus: PoLifecycleStatus;
+  approvedAt?: string | null;
+  approvedBy?: string | null;
+  sentAt?: string | null;
+  closedAt?: string | null;
+  cancelReason?: string | null;
+  items: ShopPurchaseOrderItem[];
 };
 
 export type ShopBill = {
@@ -408,7 +452,7 @@ export type ExpenseEntry = {
   title: string;
   category: string;
   amount: number;
-  paidWith: "Cash" | "GCash" | "Bank";
+  paidWith: "Cash" | "GCash" | "Bank" | "Credit card";
   date: string;
   createdAt?: string;
   note?: string;
@@ -470,6 +514,8 @@ export type StockMovementEntry = {
   reference: string;
   date: string;
   createdAt: string;
+  createdById?: string | null;
+  initiatedBy: string;
 };
 
 export type UnitWay = {
@@ -986,6 +1032,7 @@ type ShopStoreCtx = {
     name: string;
     contact?: string;
     phone?: string;
+    email?: string;
     tin?: string;
     address?: string;
     vatRegistered?: boolean;
@@ -998,6 +1045,7 @@ type ShopStoreCtx = {
       name?: string;
       contact?: string;
       phone?: string;
+      email?: string;
       tin?: string;
       address?: string;
       vatRegistered?: boolean;
@@ -1005,13 +1053,31 @@ type ShopStoreCtx = {
       defaultEwtAtc?: string | null;
     },
   ) => Promise<void>;
-  createPurchaseOrder: (input: {
-    supplierId: string;
-    itemId: string;
-    qty: number;
-    unitCost: number;
-  }) => Promise<void>;
-  receivePurchaseOrder: (poId: string) => Promise<void>;
+  createPurchaseOrder: (
+    input:
+      | {
+          supplierId: string;
+          items: Array<{ itemId: string; qty: number; unit?: string; unitCost: number }>;
+          expectedDate?: string | null;
+          notes?: string | null;
+        }
+      | { supplierId: string; itemId: string; qty: number; unitCost: number },
+  ) => Promise<string | null>;
+  approvePurchaseOrder: (poId: string) => Promise<void>;
+  confirmPurchaseOrderWithSupplier: (
+    poId: string,
+    input?: { expectedDate?: string | null; notes?: string | null },
+  ) => Promise<void>;
+  cancelPurchaseOrder: (poId: string, reason?: string) => Promise<void>;
+  receivePurchaseOrder: (
+    poId: string,
+    inspectedLines?: ReceivingInspectionLineComputed[],
+    options?: {
+      closeShort?: boolean;
+      receiptNotes?: string;
+      invoiceRef?: string;
+    },
+  ) => Promise<void>;
   createInvoice: (input: {
     customerId: string;
     title: string;
@@ -1028,7 +1094,7 @@ type ShopStoreCtx = {
     title: string;
     category: string;
     amount: number;
-    paidWith: "Cash" | "GCash" | "Bank";
+    paidWith: "Cash" | "GCash" | "Bank" | "Credit card";
     note?: string;
     supplierId?: string | null;
     supplierName?: string | null;
@@ -1347,6 +1413,20 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           unitConversions: shop.unitConversions ?? [],
           customers: shop.customers,
           suppliers: shop.suppliers,
+          purchaseOrders: (shop.purchaseOrders ?? []).map((po) => {
+            const sup = shop.suppliers.find((s) => s.id === po.supplierId);
+            const rawStatus = normalizePoStatus(po.rawStatus);
+            return {
+              ...po,
+              rawStatus,
+              status:
+                rawStatus === "received" || rawStatus === "closed" ? "Received" : "On the way",
+              supplierPhone: sup?.phone || undefined,
+              supplierEmail: sup?.email || undefined,
+              supplierContact: sup?.contact || undefined,
+              supplierAddress: sup?.address || undefined,
+            };
+          }),
           bills: shop.bills ?? [],
           expenses: shop.expenses ?? [],
           invoices: shop.invoices ?? [],
@@ -1375,6 +1455,21 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             ...s,
             receiptSnapshot: parseReceiptPresentationSnapshot(s.receiptSnapshot),
           })),
+          stockMovements: (() => {
+            const previewLookup = buildAccountNameLookup({
+              currentUser: {
+                userId: PREVIEW_AUTH_USER.id,
+                fullName: PREVIEW_AUTH_USER.name,
+                email: PREVIEW_AUTH_USER.email,
+              },
+            });
+            return (shop.stockMovements ?? []).map((m) => ({
+              ...m,
+              createdById: m.createdById ?? null,
+              initiatedBy:
+                m.initiatedBy?.trim() || resolveMovementInitiatedBy(m.createdById, previewLookup),
+            }));
+          })(),
           branches: [
             {
               id: "preview-wh-1",
@@ -1488,6 +1583,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         taxSnapshotsRes,
         variantsRes,
         unitConversionsRes,
+        accountDirectoryRes,
       ] = await Promise.all([
         db.from("business_compliance").select("*").eq("business_id", businessId).maybeSingle(),
         Promise.resolve(
@@ -1651,6 +1747,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .neq("status", "archived")
           .order("name"),
         db.from("unit_conversions").select("*").eq("business_id", businessId),
+        Promise.resolve(listBusinessAccountDirectory({ data: { businessId } })).catch(() => []),
       ]);
 
       const compliance = (complianceRes.data ?? null) as Row | null;
@@ -1948,6 +2045,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           name: String(s.name),
           contact: String(s.contact_person ?? ""),
           phone: String(s.phone ?? ""),
+          email: s.email ? String(s.email) : undefined,
           balanceOwed: Number(s.balance ?? 0),
           lastOrder: latestPo ? formatShortDate(String(latestPo.order_date)) : "No orders yet",
           tin: s.tax_number ? String(s.tax_number) : undefined,
@@ -1963,21 +2061,54 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         const pid = String(po.id);
         const lines = poItemRows.filter((i) => String(i.purchase_order_id) === pid);
         const sup = supById.get(String(po.supplier_id ?? ""));
+        const rawStatus = normalizePoStatus(po.status ? String(po.status) : "pending_approval");
         return {
           id: pid,
           poNumber: String(po.po_number),
           supplierId: String(po.supplier_id ?? ""),
           supplierName: String(sup?.name ?? "Supplier"),
+          supplierPhone: sup?.phone ? String(sup.phone) : undefined,
+          supplierEmail: sup?.email ? String(sup.email) : undefined,
+          supplierContact: sup?.contact_person ? String(sup.contact_person) : undefined,
+          supplierAddress: sup?.address ? String(sup.address) : undefined,
           date: formatShortDate(String(po.order_date)),
+          rawDate: String(po.order_date ?? ""),
+          expectedDate: po.expected_date ? String(po.expected_date) : null,
+          notes: po.notes ? String(po.notes) : null,
           total: Number(po.total ?? 0),
-          status: po.status === "received" || po.status === "closed" ? "Received" : "On the way",
-          items: lines.map((l) => ({
-            itemId: String(l.product_id ?? ""),
-            name: String(productById.get(String(l.product_id ?? ""))?.name ?? "Item"),
-            ordered: Number(l.quantity ?? 0),
-            received: Number(l.received_quantity ?? 0),
-            unitCost: Number(l.unit_cost ?? 0),
-          })),
+          status: rawStatus === "received" || rawStatus === "closed" ? "Received" : "On the way",
+          rawStatus,
+          approvedAt: po.approved_at ? String(po.approved_at) : null,
+          approvedBy: po.approved_by ? String(po.approved_by) : null,
+          sentAt: po.sent_at ? String(po.sent_at) : null,
+          closedAt: po.closed_at ? String(po.closed_at) : null,
+          cancelReason: po.cancel_reason ? String(po.cancel_reason) : null,
+          items: lines.map((l) => {
+            const productId = String(l.product_id ?? "");
+            const prod = productById.get(productId);
+            const stockUnit = String(prod?.unit ?? l.unit ?? "pcs");
+            const orderedUnit = String(l.entered_unit ?? l.unit ?? stockUnit);
+            const orderedQty = Number(l.entered_quantity ?? l.quantity ?? 0);
+            const stockOrdered = Number(l.quantity ?? orderedQty);
+            const lineTotal = Number(l.total ?? 0);
+            const expectedUnitCost =
+              orderedUnit !== stockUnit && orderedQty > 0 && lineTotal > 0
+                ? roundMoney2(lineTotal / orderedQty)
+                : Number(l.unit_cost ?? 0);
+            return {
+              poItemId: String(l.id),
+              itemId: productId,
+              name: String(prod?.name ?? "Item"),
+              unit: orderedUnit,
+              stockUnit,
+              ordered: orderedQty,
+              stockOrdered,
+              received: Number(l.received_quantity ?? 0),
+              damaged: Number(l.damaged_quantity ?? 0),
+              rejected: Number(l.rejected_quantity ?? 0),
+              unitCost: expectedUnitCost,
+            };
+          }),
         };
       });
 
@@ -2077,6 +2208,19 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const staffByUserId = new Map<string, string>(
         staffRows.filter((e) => e.user_id).map((e) => [String(e.user_id), String(e.full_name)]),
       );
+      const accountByUserId = buildAccountNameLookup({
+        directory: accountDirectoryRes,
+        employees: staffRows.map((e) => ({
+          user_id: e.user_id ? String(e.user_id) : null,
+          full_name: e.full_name ? String(e.full_name) : null,
+          email: e.email ? String(e.email) : null,
+        })),
+        currentUser: {
+          userId: uid,
+          fullName: profile?.full_name ? String(profile.full_name) : (authUser?.name ?? null),
+          email: profile?.email ? String(profile.email) : (authUser?.email ?? null),
+        },
+      });
       const ownerName = String(profile?.full_name ?? authUser?.name ?? "Owner");
 
       const receiptSnapshotByDocId = new Map<string, ReceiptPresentationSnapshot>();
@@ -2301,9 +2445,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         const paidWith: ExpenseEntry["paidWith"] =
           pm.includes("gcash") || pm.includes("wallet")
             ? "GCash"
-            : pm.includes("bank") || pm.includes("card")
-              ? "Bank"
-              : "Cash";
+            : pm.includes("credit") || pm.includes("card")
+              ? "Credit card"
+              : pm.includes("bank")
+                ? "Bank"
+                : "Cash";
         const sup = exp.supplier_id ? supById.get(String(exp.supplier_id)) : undefined;
         return {
           id: String(exp.id),
@@ -2452,6 +2598,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           const reason = String(m.reason || m.notes || "").trim();
           const reference = String(m.reference || "").trim();
           const createdAt = String(m.created_at || m.movement_date || new Date().toISOString());
+          const createdById = m.created_by ? String(m.created_by) : null;
           return {
             id: String(m.id),
             itemId: String(m.product_id ?? ""),
@@ -2466,6 +2613,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             reference,
             date: formatShortDate(String(m.movement_date || createdAt)),
             createdAt,
+            createdById,
+            initiatedBy: resolveMovementInitiatedBy(createdById, accountByUserId),
           };
         });
 
@@ -3436,6 +3585,31 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
         const safeMethod: "Cash" | "GCash" | "Card" | "Pay later" =
           input.method === "Split" ? "Cash" : input.method;
+        const previewActor =
+          resolveAccountDisplayName({
+            fullName: state.userName || PREVIEW_AUTH_USER.name,
+            email: state.userEmail || PREVIEW_AUTH_USER.email,
+          }) ?? "System";
+        const previewSaleMovements = completedSale.items.map((line) => {
+          const matchedItem = state.items.find((it) => it.id === line.itemId);
+          return {
+            id: `preview-move-${crypto.randomUUID().slice(0, 8)}`,
+            itemId: line.itemId,
+            itemName: line.name,
+            unit: matchedItem?.sellBy || "pc",
+            rawType: "sale",
+            typeLabel: "Sold",
+            direction: "out" as const,
+            quantity: Math.abs(line.qty),
+            signedQuantity: -Math.abs(line.qty),
+            reason: "",
+            reference: completedSale.receiptNo,
+            date: formatShortDate(completedSale.createdAt),
+            createdAt: completedSale.createdAt,
+            createdById: state.userId ?? PREVIEW_AUTH_USER.id,
+            initiatedBy: previewActor,
+          };
+        });
         updateLocalPreviewShop({
           lastGrandTotal: nextGrand,
           sales: [
@@ -3447,6 +3621,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             },
             ...curShop.sales,
           ],
+          stockMovements: [...previewSaleMovements, ...(curShop.stockMovements ?? [])],
         });
         void queryClient.invalidateQueries({ queryKey: ["tax-workspace"] });
       }
@@ -3943,7 +4118,38 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             : itemDefaultTaxType,
           tone: "blue" as const,
         };
-        updateLocalPreviewShop({ items: [...curShop.items, nextItem] });
+        const nowIso = new Date().toISOString();
+        const previewActor =
+          resolveAccountDisplayName({
+            fullName: state.userName || PREVIEW_AUTH_USER.name,
+            email: state.userEmail || PREVIEW_AUTH_USER.email,
+          }) ?? "System";
+        const openingMove =
+          input.stock > 0
+            ? [
+                {
+                  id: `preview-move-${crypto.randomUUID().slice(0, 8)}`,
+                  itemId: nextItem.id,
+                  itemName: nextItem.name,
+                  unit: nextItem.sellBy,
+                  rawType: "opening_balance",
+                  typeLabel: "Opening stock",
+                  direction: "in" as const,
+                  quantity: Math.abs(input.stock),
+                  signedQuantity: Math.abs(input.stock),
+                  reason: "Initial stock",
+                  reference: "Opening stock",
+                  date: formatShortDate(nowIso),
+                  createdAt: nowIso,
+                  createdById: state.userId ?? PREVIEW_AUTH_USER.id,
+                  initiatedBy: previewActor,
+                },
+              ]
+            : [];
+        updateLocalPreviewShop({
+          items: [...curShop.items, nextItem],
+          stockMovements: [...openingMove, ...(curShop.stockMovements ?? [])],
+        });
         refresh();
         return;
       }
@@ -4001,6 +4207,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       state.businessId,
       state.activeWarehouseId,
       state.userId,
+      state.userName,
+      state.userEmail,
       state.categories,
       state.country,
       state.vatRegistered,
@@ -4100,7 +4308,35 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           };
         });
 
-        updateLocalPreviewShop({ items: [...curShop.items, ...appended] });
+        const nowIso = new Date().toISOString();
+        const previewActor =
+          resolveAccountDisplayName({
+            fullName: state.userName || PREVIEW_AUTH_USER.name,
+            email: state.userEmail || PREVIEW_AUTH_USER.email,
+          }) ?? "System";
+        const openingMoves = appended
+          .filter((item) => item.stock > 0)
+          .map((item) => ({
+            id: `preview-move-${crypto.randomUUID().slice(0, 8)}`,
+            itemId: item.id,
+            itemName: item.name,
+            unit: item.sellBy,
+            rawType: "opening_balance",
+            typeLabel: "Opening stock",
+            direction: "in" as const,
+            quantity: Math.abs(item.stock),
+            signedQuantity: Math.abs(item.stock),
+            reason: "Bulk import",
+            reference: "Opening stock",
+            date: formatShortDate(nowIso),
+            createdAt: nowIso,
+            createdById: state.userId ?? PREVIEW_AUTH_USER.id,
+            initiatedBy: previewActor,
+          }));
+        updateLocalPreviewShop({
+          items: [...curShop.items, ...appended],
+          stockMovements: [...openingMoves, ...(curShop.stockMovements ?? [])],
+        });
         onProgress?.({ processed: total, total });
         refresh();
         return {
@@ -4342,6 +4578,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       state.businessId,
       state.activeWarehouseId,
       state.userId,
+      state.userName,
+      state.userEmail,
       state.country,
       state.vatRegistered,
       queryClient,
@@ -4711,6 +4949,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       name: string;
       contact?: string;
       phone?: string;
+      email?: string;
       tin?: string;
       address?: string;
       vatRegistered?: boolean;
@@ -4721,6 +4960,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const cleanName = input.name.trim();
       const cleanTin = input.tin?.trim() || "";
       const cleanAddress = input.address?.trim() || "";
+      const cleanEmail = input.email?.trim() || "";
       if (!hasConfiguredSupabaseEnv()) {
         const curShop = loadLocalPreviewShop();
         updateLocalPreviewShop({
@@ -4731,6 +4971,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               name: cleanName,
               contact: input.contact?.trim() || "",
               phone: input.phone?.trim() || "",
+              email: cleanEmail || undefined,
               balanceOwed: 0,
               lastOrder: "No orders yet",
               tin: cleanTin || undefined,
@@ -4749,6 +4990,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         name: cleanName,
         contact_person: input.contact?.trim() || null,
         phone: input.phone?.trim() || null,
+        email: cleanEmail || null,
         status: "active",
       };
       const extendedInsert = {
@@ -4781,6 +5023,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         name?: string;
         contact?: string;
         phone?: string;
+        email?: string;
         tin?: string;
         address?: string;
         vatRegistered?: boolean;
@@ -4799,6 +5042,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                   ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
                   ...(patch.contact !== undefined ? { contact: patch.contact.trim() } : {}),
                   ...(patch.phone !== undefined ? { phone: patch.phone.trim() } : {}),
+                  ...(patch.email !== undefined ? { email: patch.email.trim() || undefined } : {}),
                   ...(patch.tin !== undefined ? { tin: patch.tin.trim() || undefined } : {}),
                   ...(patch.address !== undefined
                     ? { address: patch.address.trim() || undefined }
@@ -4823,6 +5067,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (patch.name !== undefined) updatePayload.name = patch.name.trim();
       if (patch.contact !== undefined) updatePayload.contact_person = patch.contact.trim() || null;
       if (patch.phone !== undefined) updatePayload.phone = patch.phone.trim() || null;
+      if (patch.email !== undefined) updatePayload.email = patch.email.trim() || null;
       if (patch.tin !== undefined) updatePayload.tax_number = patch.tin.trim() || null;
       if (patch.address !== undefined) updatePayload.address = patch.address.trim() || null;
       if (patch.vatRegistered !== undefined) updatePayload.vat_registered = patch.vatRegistered;
@@ -4857,9 +5102,100 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const createPurchaseOrder = useCallback(
-    async (input: { supplierId: string; itemId: string; qty: number; unitCost: number }) => {
-      if (!state.businessId) return;
-      const total = input.qty * input.unitCost;
+    async (
+      input:
+        | {
+            supplierId: string;
+            items: Array<{ itemId: string; qty: number; unit?: string; unitCost: number }>;
+            expectedDate?: string | null;
+            notes?: string | null;
+          }
+        | { supplierId: string; itemId: string; qty: number; unitCost: number },
+    ): Promise<string | null> => {
+      if (!state.businessId) return null;
+      const rawLines =
+        "items" in input
+          ? input.items
+          : [{ itemId: input.itemId, qty: input.qty, unitCost: input.unitCost }];
+      const validLines = rawLines.filter((l) => l.itemId && Number(l.qty) > 0);
+      if (validLines.length === 0) {
+        throw new Error("Add at least one item with a positive quantity.");
+      }
+
+      const itemLookup = new Map(state.items.map((it) => [it.id, it]));
+      const preparedLines = validLines.map((line) => {
+        const prod = itemLookup.get(line.itemId);
+        const stockUnit = prod?.sellBy || "pcs";
+        const orderedUnit = line.unit?.trim() || stockUnit;
+        const factor =
+          resolveUnitConversionFactor(orderedUnit, stockUnit, state.unitConversions, line.itemId) ??
+          1;
+        const qty = roundQty4(Math.max(0.0001, Number(line.qty)));
+        const unitCost = Math.max(0, Number(line.unitCost) || 0);
+        const stockOrdered = roundQty4(qty * factor);
+        const stockUnitCost = factor > 0 ? Number((unitCost / factor).toFixed(4)) : unitCost;
+        const lineTotal = roundMoney2(qty * unitCost);
+        return {
+          itemId: line.itemId,
+          name: prod?.name ?? "Item",
+          unit: orderedUnit,
+          stockUnit,
+          qty,
+          stockOrdered,
+          unitCost: roundMoney2(unitCost),
+          stockUnitCost,
+          lineTotal,
+        };
+      });
+
+      const total = roundMoney2(preparedLines.reduce((sum, l) => sum + l.lineTotal, 0));
+      const expectedDate = "expectedDate" in input ? input.expectedDate || null : null;
+      const notes = "notes" in input ? input.notes?.trim() || null : null;
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const existingPos = curShop.purchaseOrders ?? [];
+        const poId = `preview-po-${crypto.randomUUID().slice(0, 8)}`;
+        const poNumber = `PO-${String(existingPos.length + 1).padStart(4, "0")}`;
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const sup = curShop.suppliers.find((s) => s.id === input.supplierId);
+        const newOrder = {
+          id: poId,
+          poNumber,
+          supplierId: input.supplierId,
+          supplierName: sup?.name ?? "Supplier",
+          date: formatShortDate(todayIso),
+          rawDate: todayIso,
+          expectedDate,
+          notes,
+          total,
+          rawStatus: "pending_approval" as const,
+          approvedAt: null,
+          approvedBy: null,
+          sentAt: null,
+          closedAt: null,
+          cancelReason: null,
+          items: preparedLines.map((l, idx) => ({
+            poItemId: `${poId}-item-${idx + 1}`,
+            itemId: l.itemId,
+            name: l.name,
+            unit: l.unit,
+            stockUnit: l.stockUnit,
+            ordered: l.qty,
+            stockOrdered: l.stockOrdered,
+            received: 0,
+            damaged: 0,
+            rejected: 0,
+            unitCost: l.unitCost,
+          })),
+        };
+        updateLocalPreviewShop({
+          purchaseOrders: [newOrder, ...existingPos],
+        });
+        refresh();
+        return poId;
+      }
+
       const { data: poNumber } = await callRpc("next_doc_number", {
         _business_id: state.businessId,
         _prefix: "PO",
@@ -4872,7 +5208,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           warehouse_id: state.activeWarehouseId,
           po_number:
             typeof poNumber === "string" ? poNumber : `PO-${Date.now().toString().slice(-5)}`,
-          status: "ordered",
+          status: "pending_approval",
+          expected_date: expectedDate,
+          notes,
           subtotal: total,
           total,
           created_by: state.userId,
@@ -4880,58 +5218,488 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         .select("id")
         .single();
       if (error) throw error;
-      await db.from("purchase_order_items").insert({
-        business_id: state.businessId,
-        purchase_order_id: po.id,
-        product_id: input.itemId,
-        quantity: input.qty,
-        unit_cost: input.unitCost,
-        total,
-      });
+
+      const { error: lineErr } = await db.from("purchase_order_items").insert(
+        preparedLines.map((l) => ({
+          business_id: state.businessId!,
+          purchase_order_id: po.id,
+          product_id: l.itemId,
+          quantity: l.stockOrdered,
+          entered_quantity: l.qty,
+          entered_unit: l.unit,
+          unit: l.stockUnit,
+          unit_cost: l.stockUnitCost,
+          total: l.lineTotal,
+        })),
+      );
+      if (lineErr) throw lineErr;
+      refresh();
+      return String(po.id);
+    },
+    [
+      state.businessId,
+      state.activeWarehouseId,
+      state.userId,
+      state.items,
+      state.unitConversions,
+      refresh,
+    ],
+  );
+
+  const approvePurchaseOrder = useCallback(
+    async (poId: string) => {
+      if (!state.businessId) return;
+      if (!canApprovePurchaseOrders(state.businessRole)) {
+        throw new Error("Only an owner, admin, or manager can approve purchase orders.");
+      }
+      const po = state.purchaseOrders.find((p) => p.id === poId);
+      if (!po) throw new Error("Purchase order not found.");
+      if (po.rawStatus !== "pending_approval" && po.rawStatus !== "draft") {
+        throw new Error("This purchase order has already been reviewed.");
+      }
+      const nowIso = new Date().toISOString();
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          purchaseOrders: (curShop.purchaseOrders ?? []).map((p) =>
+            p.id === poId
+              ? { ...p, rawStatus: "approved", approvedAt: nowIso, approvedBy: state.userId }
+              : p,
+          ),
+        });
+        refresh();
+        return;
+      }
+      const { error } = await db
+        .from("purchase_orders")
+        .update({
+          status: "approved",
+          approved_at: nowIso,
+          approved_by: state.userId,
+        })
+        .eq("id", poId)
+        .eq("business_id", state.businessId);
+      if (error) throw error;
       refresh();
     },
-    [state.businessId, state.activeWarehouseId, state.userId, refresh],
+    [state.businessId, state.businessRole, state.purchaseOrders, state.userId, refresh],
+  );
+
+  const confirmPurchaseOrderWithSupplier = useCallback(
+    async (poId: string, input?: { expectedDate?: string | null; notes?: string | null }) => {
+      if (!state.businessId) return;
+      const po = state.purchaseOrders.find((p) => p.id === poId);
+      if (!po) throw new Error("Purchase order not found.");
+      if (!isPoOutreachUnlocked(po.rawStatus)) {
+        throw new Error(
+          "Approve this purchase order before confirming availability with the supplier.",
+        );
+      }
+      const nowIso = new Date().toISOString();
+      const nextStatus = po.rawStatus === "approved" ? "sent" : po.rawStatus;
+      const nextSentAt = po.sentAt ?? nowIso;
+      const nextExpected =
+        input?.expectedDate !== undefined ? input.expectedDate || null : (po.expectedDate ?? null);
+      const nextNotes =
+        input?.notes !== undefined ? input.notes?.trim() || null : (po.notes ?? null);
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          purchaseOrders: (curShop.purchaseOrders ?? []).map((p) =>
+            p.id === poId
+              ? {
+                  ...p,
+                  rawStatus: nextStatus,
+                  sentAt: nextSentAt,
+                  expectedDate: nextExpected,
+                  notes: nextNotes,
+                }
+              : p,
+          ),
+        });
+        refresh();
+        return;
+      }
+
+      const { error } = await db
+        .from("purchase_orders")
+        .update({
+          status: nextStatus,
+          sent_at: nextSentAt,
+          expected_date: nextExpected,
+          notes: nextNotes,
+        })
+        .eq("id", poId)
+        .eq("business_id", state.businessId);
+      if (error) throw error;
+      refresh();
+    },
+    [state.businessId, state.purchaseOrders, refresh],
+  );
+
+  const cancelPurchaseOrder = useCallback(
+    async (poId: string, reason?: string) => {
+      if (!state.businessId) return;
+      const po = state.purchaseOrders.find((p) => p.id === poId);
+      if (!po) throw new Error("Purchase order not found.");
+      if (
+        po.rawStatus === "received" ||
+        po.rawStatus === "closed" ||
+        po.rawStatus === "cancelled"
+      ) {
+        throw new Error("Finalized purchase orders cannot be cancelled.");
+      }
+      const nowIso = new Date().toISOString();
+      const cleanReason = reason?.trim() || null;
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          purchaseOrders: (curShop.purchaseOrders ?? []).map((p) =>
+            p.id === poId ? { ...p, rawStatus: "cancelled", cancelReason: cleanReason } : p,
+          ),
+        });
+        refresh();
+        return;
+      }
+
+      const { error } = await db
+        .from("purchase_orders")
+        .update({
+          status: "cancelled",
+          cancelled_at: nowIso,
+          cancelled_by: state.userId,
+          cancel_reason: cleanReason,
+        })
+        .eq("id", poId)
+        .eq("business_id", state.businessId);
+      if (error) throw error;
+      refresh();
+    },
+    [state.businessId, state.purchaseOrders, state.userId, refresh],
   );
 
   const receivePurchaseOrder = useCallback(
-    async (poId: string) => {
+    async (
+      poId: string,
+      inspectedLines?: ReceivingInspectionLineComputed[],
+      options?: {
+        closeShort?: boolean;
+        receiptNotes?: string;
+        invoiceRef?: string;
+      },
+    ) => {
       if (!state.businessId) return;
       const po = state.purchaseOrders.find((p) => p.id === poId);
-      if (!po) return;
-      const { data: recNum } = await callRpc("next_doc_number", {
-        _business_id: state.businessId,
-        _prefix: "GR",
-      });
-      const { data: gr, error } = await db
-        .from("goods_receipts")
-        .insert({
-          business_id: state.businessId,
-          purchase_order_id: poId,
-          supplier_id: po.supplierId || null,
-          warehouse_id: state.activeWarehouseId,
-          receipt_number:
-            typeof recNum === "string" ? recNum : `GR-${Date.now().toString().slice(-5)}`,
-          received_by: state.userId,
-          received_by_name: state.userName,
-          status: "draft",
-        })
-        .select("id")
-        .single();
-      if (error) throw error;
-      if (po.items.length > 0) {
-        await db.from("goods_receipt_items").insert(
-          po.items.map((l) => ({
+      if (!po) throw new Error("Purchase order not found.");
+      if (!isPoReceivable(po.rawStatus)) {
+        throw new Error("Approve this purchase order before receiving delivery.");
+      }
+
+      const lines: ReceivingInspectionLineComputed[] =
+        inspectedLines && inspectedLines.length > 0
+          ? inspectedLines
+          : po.items.map((l) => {
+              const expectedFactor =
+                resolveUnitConversionFactor(l.unit, l.stockUnit, state.unitConversions, l.itemId) ??
+                1;
+              const remainingStock = Math.max(
+                0,
+                roundQty4(l.stockOrdered - l.received - l.damaged - l.rejected),
+              );
+              const remainingOrdered =
+                expectedFactor > 0 ? roundQty4(remainingStock / expectedFactor) : remainingStock;
+              return computeReceivingLineInspection(
+                {
+                  poItemId: l.poItemId,
+                  itemId: l.itemId,
+                  name: l.name,
+                  stockUnit: l.stockUnit,
+                  orderedQty: l.ordered,
+                  previouslyProcessedQty:
+                    expectedFactor > 0
+                      ? roundQty4((l.received + l.damaged + l.rejected) / expectedFactor)
+                      : roundQty4(l.received + l.damaged + l.rejected),
+                  remainingExpectedQty: remainingOrdered,
+                  expectedUnit: l.unit,
+                  expectedUnitCost: l.unitCost,
+                  actualDeliveredQty: remainingOrdered,
+                  actualRejectedQty: 0,
+                  actualUnit: l.unit,
+                  actualUnitCost: l.unitCost,
+                  qualityStatus: "passed",
+                  qualityNotes: "",
+                },
+                state.unitConversions,
+              );
+            });
+
+      const summary = computeReceivingSummary(lines);
+      if (summary.hasErrors) {
+        throw new Error(summary.firstError || "Fix receiving inspection errors before posting.");
+      }
+      if (summary.totalDeliveredUnits <= 0 && !options?.closeShort) {
+        throw new Error("Enter delivered quantities or choose Close Short to finalize this order.");
+      }
+
+      const activeLines = lines.filter(
+        (l) => Number(l.actualDeliveredQty) > 0 || Number(l.actualRejectedQty) > 0,
+      );
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const nowIso = new Date().toISOString();
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const lineByPoItemId = new Map(lines.map((l) => [l.poItemId || l.itemId, l]));
+
+        const nextItems = curShop.items.map((item) => {
+          const matchedLines = lines.filter((l) => l.itemId === item.id && l.acceptedStockQty > 0);
+          if (matchedLines.length === 0) return item;
+          const addedStock = roundQty4(
+            matchedLines.reduce((sum, l) => sum + l.acceptedStockQty, 0),
+          );
+          const latestCost = roundMoney2(matchedLines[matchedLines.length - 1].stockUnitCost);
+          return {
+            ...item,
+            stock: roundQty4(Number(item.stock ?? 0) + addedStock),
+            cost: latestCost,
+          };
+        });
+
+        const previewMoves = activeLines
+          .filter((l) => l.acceptedStockQty > 0)
+          .map((l) => ({
+            id: `preview-mv-${crypto.randomUUID().slice(0, 8)}`,
+            itemId: l.itemId,
+            itemName: l.name,
+            unit: l.stockUnit,
+            rawType: "purchase",
+            typeLabel: "Restocked",
+            direction: "in" as const,
+            quantity: l.acceptedStockQty,
+            signedQuantity: l.acceptedStockQty,
+            reason: `PO ${po.poNumber}${l.qualityNotes ? ` (${l.qualityNotes})` : ""}`,
+            reference: options?.invoiceRef?.trim() || po.poNumber,
+            date: formatShortDate(todayIso),
+            createdAt: nowIso,
+            createdById: state.userId,
+            initiatedBy: resolveAccountDisplayName({
+              userId: state.userId,
+              fullName: state.userName,
+              email: state.userEmail,
+            }),
+          }));
+
+        let allDone = true;
+        let nextSettledTotal = 0;
+        const nextPoList = (curShop.purchaseOrders ?? []).map((order) => {
+          if (order.id !== poId) return order;
+          const updatedLines = order.items.map((oi) => {
+            const inspected = lineByPoItemId.get(oi.poItemId || oi.itemId);
+            if (!inspected) {
+              const rem = Math.max(0, oi.stockOrdered - oi.received - oi.damaged - oi.rejected);
+              if (rem > 0.0001) allDone = false;
+              nextSettledTotal = roundMoney2(nextSettledTotal + oi.received * oi.unitCost);
+              return oi;
+            }
+            const factor = inspected.conversionFactor ?? 1;
+            const addedRejectedStock = roundQty4(Number(inspected.actualRejectedQty || 0) * factor);
+            const nextReceived = roundQty4(oi.received + inspected.acceptedStockQty);
+            const nextRejected = roundQty4(oi.rejected + addedRejectedStock);
+            const rem = Math.max(0, oi.stockOrdered - nextReceived - oi.damaged - nextRejected);
+            if (rem > 0.0001) allDone = false;
+            const effectiveUnitCost =
+              inspected.acceptedStockQty > 0 ? roundMoney2(inspected.actualUnitCost) : oi.unitCost;
+            nextSettledTotal = roundMoney2(
+              nextSettledTotal +
+                (oi.received > 0
+                  ? (oi.received / (inspected.expectedUnitFactor || 1)) * oi.unitCost
+                  : 0) +
+                inspected.actualLineTotal,
+            );
+            return {
+              ...oi,
+              received: nextReceived,
+              rejected: nextRejected,
+              unitCost: effectiveUnitCost,
+            };
+          });
+          const nextRawStatus: PoLifecycleStatus = options?.closeShort
+            ? "closed"
+            : allDone
+              ? "received"
+              : "partially_received";
+          const finalized = nextRawStatus === "closed" || nextRawStatus === "received";
+          return {
+            ...order,
+            rawStatus: nextRawStatus,
+            closedAt: options?.closeShort ? nowIso : (order.closedAt ?? null),
+            total: finalized ? roundMoney2(nextSettledTotal) : order.total,
+            items: updatedLines,
+          };
+        });
+
+        const sup = curShop.suppliers.find((s) => s.id === po.supplierId);
+        const nextBills =
+          summary.actualTotal > 0
+            ? [
+                {
+                  id: `preview-bill-${crypto.randomUUID().slice(0, 8)}`,
+                  supplierId: po.supplierId,
+                  supplierName: po.supplierName,
+                  supplierTin: sup?.tin,
+                  supplierAddress: sup?.address,
+                  category: `Inventory · ${po.poNumber}`,
+                  dueDate: `Due ${formatShortDate(todayIso)}`,
+                  rawDueDate: todayIso,
+                  amount: summary.actualTotal,
+                  status: "Due soon" as const,
+                },
+                ...(curShop.bills ?? []),
+              ]
+            : (curShop.bills ?? []);
+
+        const nextSuppliers = curShop.suppliers.map((s) =>
+          s.id === po.supplierId
+            ? {
+                ...s,
+                lastOrder: formatShortDate(todayIso),
+                balanceOwed: roundMoney2(Number(s.balanceOwed ?? 0) + summary.actualTotal),
+              }
+            : s,
+        );
+
+        updateLocalPreviewShop({
+          items: nextItems,
+          purchaseOrders: nextPoList,
+          bills: nextBills,
+          suppliers: nextSuppliers,
+          stockMovements: [...previewMoves, ...(curShop.stockMovements ?? [])],
+        });
+        refresh();
+        return;
+      }
+
+      if (activeLines.length > 0) {
+        const { data: recNum } = await callRpc("next_doc_number", {
+          _business_id: state.businessId,
+          _prefix: "GR",
+        });
+        const { data: gr, error } = await db
+          .from("goods_receipts")
+          .insert({
+            business_id: state.businessId,
+            purchase_order_id: poId,
+            supplier_id: po.supplierId || null,
+            warehouse_id: state.activeWarehouseId,
+            receipt_number:
+              typeof recNum === "string" ? recNum : `GR-${Date.now().toString().slice(-5)}`,
+            received_by: state.userId,
+            received_by_name: state.userName,
+            reference: options?.invoiceRef?.trim() || null,
+            notes: options?.receiptNotes?.trim() || null,
+            status: "draft",
+          })
+          .select("id")
+          .single();
+        if (error) throw error;
+
+        const grItemRows = activeLines.map((l) => {
+          const factor = l.conversionFactor ?? 1;
+          const deliveredStock = roundQty4(Number(l.actualDeliveredQty || 0) * factor);
+          const rejectedStock = roundQty4(Number(l.actualRejectedQty || 0) * factor);
+          const stockUnitCostExact =
+            l.acceptedStockQty > 0
+              ? Number((l.actualLineTotal / l.acceptedStockQty).toFixed(4))
+              : Number(l.stockUnitCost.toFixed(4));
+          const noteSummary = [
+            `Delivered ${l.actualDeliveredQty} ${l.actualUnit} @ ${l.actualUnitCost}`,
+            l.actualRejectedQty > 0 ? `Rejected ${l.actualRejectedQty} ${l.actualUnit}` : "",
+            l.qualityNotes.trim(),
+          ]
+            .filter(Boolean)
+            .join(" · ");
+
+          return {
             business_id: state.businessId!,
             receipt_id: gr.id,
+            purchase_order_item_id: l.poItemId || null,
             product_id: l.itemId,
-            ordered_quantity: l.ordered,
-            received_quantity: l.ordered,
-            accepted_quantity: l.ordered,
-            unit_cost: l.unitCost,
-          })),
+            ordered_quantity: roundQty4(l.remainingExpectedInActualUnit * factor),
+            entered_unit: l.stockUnit,
+            entered_received_quantity: deliveredStock,
+            entered_damaged_quantity: 0,
+            entered_rejected_quantity: rejectedStock,
+            received_quantity: deliveredStock,
+            damaged_quantity: 0,
+            rejected_quantity: rejectedStock,
+            accepted_quantity: l.acceptedStockQty,
+            unit: l.stockUnit,
+            unit_cost: stockUnitCostExact,
+            condition: l.qualityStatus,
+            notes: noteSummary || null,
+          };
+        });
+
+        const { error: itemInsertErr } = await db.from("goods_receipt_items").insert(grItemRows);
+        if (itemInsertErr) throw itemInsertErr;
+
+        await callRpc("confirm_goods_receipt", { _receipt_id: gr.id });
+
+        // Ensure item catalog cost reflects accepted actuals immediately even before DB migration runs
+        const costUpdates = activeLines.filter((l) => l.acceptedStockQty > 0);
+        await Promise.all(
+          costUpdates.map((l) =>
+            db
+              .from("products")
+              .update({ cost_price: roundMoney2(l.stockUnitCost) })
+              .eq("id", l.itemId)
+              .eq("business_id", state.businessId!),
+          ),
         );
       }
-      await callRpc("confirm_goods_receipt", { _receipt_id: gr.id });
+
+      // Recompute actual settled value and close short if requested
+      const priorReceivedTotal = po.items.reduce((sum, oi) => {
+        const expectedFactor =
+          resolveUnitConversionFactor(oi.unit, oi.stockUnit, state.unitConversions, oi.itemId) ?? 1;
+        const unitQtyAlready = expectedFactor > 0 ? oi.received / expectedFactor : oi.received;
+        return roundMoney2(sum + unitQtyAlready * oi.unitCost);
+      }, 0);
+      const settledTotal = roundMoney2(priorReceivedTotal + summary.actualTotal);
+      const isNowComplete =
+        Boolean(options?.closeShort) ||
+        lines.every(
+          (l) => !l.isShortLine && l.remainingExpectedInActualUnit <= l.actualDeliveredQty,
+        );
+
+      if (options?.closeShort) {
+        const closePatch: Record<string, any> = {
+          status: "closed",
+          closed_at: nowIso,
+          total: settledTotal,
+          subtotal: settledTotal,
+        };
+        if (options.receiptNotes?.trim()) {
+          closePatch.notes = po.notes
+            ? `${po.notes}\n[Closed Short]: ${options.receiptNotes.trim()}`
+            : `[Closed Short]: ${options.receiptNotes.trim()}`;
+        }
+        const { error: closeErr } = await db
+          .from("purchase_orders")
+          .update(closePatch)
+          .eq("id", poId)
+          .eq("business_id", state.businessId);
+        if (closeErr) throw closeErr;
+      } else if (isNowComplete && Math.abs(settledTotal - po.total) > 0.01) {
+        await db
+          .from("purchase_orders")
+          .update({ total: settledTotal, subtotal: settledTotal })
+          .eq("id", poId)
+          .eq("business_id", state.businessId);
+      }
+
       refresh();
     },
     [
@@ -4939,7 +5707,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       state.activeWarehouseId,
       state.userId,
       state.userName,
+      state.userEmail,
       state.purchaseOrders,
+      state.unitConversions,
       refresh,
     ],
   );
@@ -5060,7 +5830,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       title: string;
       category: string;
       amount: number;
-      paidWith: "Cash" | "GCash" | "Bank";
+      paidWith: "Cash" | "GCash" | "Bank" | "Credit card";
       note?: string;
       supplierId?: string | null;
       supplierName?: string | null;
@@ -5123,9 +5893,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         payment_method:
           input.paidWith === "GCash"
             ? "digital_wallet"
-            : input.paidWith === "Bank"
-              ? "bank_transfer"
-              : "cash",
+            : input.paidWith === "Credit card"
+              ? "card"
+              : input.paidWith === "Bank"
+                ? "bank_transfer"
+                : "cash",
         expense_date: todayIso,
         created_by: state.userId,
         status: "recorded",
@@ -6028,7 +6800,57 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           return { ...it, stock: nextStock, variants: nextVariants };
         });
 
-        updateLocalPreviewShop({ items: nextItems });
+        const nowIso = new Date().toISOString();
+        const previewActor =
+          resolveAccountDisplayName({
+            fullName: PREVIEW_AUTH_USER.name,
+            email: PREVIEW_AUTH_USER.email,
+          }) ?? "System";
+        const producedItem = curShop.items.find((it) => it.id === productId);
+        const productionMoves = [
+          ...(producedItem
+            ? [
+                {
+                  id: `preview-move-${crypto.randomUUID().slice(0, 8)}`,
+                  itemId: producedItem.id,
+                  itemName: producedItem.name,
+                  unit: producedItem.sellBy || "pc",
+                  rawType: "production_in",
+                  typeLabel: "Produced",
+                  direction: "in" as const,
+                  quantity: Math.abs(batchQty),
+                  signedQuantity: Math.abs(batchQty),
+                  reason: "Batch production",
+                  reference: "",
+                  date: formatShortDate(nowIso),
+                  createdAt: nowIso,
+                  createdById: PREVIEW_AUTH_USER.id,
+                  initiatedBy: previewActor,
+                },
+              ]
+            : []),
+          ...preview.rows.map((row) => ({
+            id: `preview-move-${crypto.randomUUID().slice(0, 8)}`,
+            itemId: row.componentProductId,
+            itemName: row.componentName,
+            unit: row.stockUnit || "pc",
+            rawType: "production_out",
+            typeLabel: "Used in recipe",
+            direction: "out" as const,
+            quantity: Math.abs(row.requiredQty),
+            signedQuantity: -Math.abs(row.requiredQty),
+            reason: producedItem ? `For ${producedItem.name}` : "Batch production",
+            reference: "",
+            date: formatShortDate(nowIso),
+            createdAt: nowIso,
+            createdById: PREVIEW_AUTH_USER.id,
+            initiatedBy: previewActor,
+          })),
+        ];
+        updateLocalPreviewShop({
+          items: nextItems,
+          stockMovements: [...productionMoves, ...(curShop.stockMovements ?? [])],
+        });
         refresh();
         return;
       }
@@ -6616,6 +7438,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         createSupplier,
         updateSupplier,
         createPurchaseOrder,
+        approvePurchaseOrder,
+        confirmPurchaseOrderWithSupplier,
+        cancelPurchaseOrder,
         receivePurchaseOrder,
         createInvoice,
         markInvoicePaid,

@@ -44,7 +44,7 @@ function ExpensesPage() {
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("Supplies");
   const [amount, setAmount] = useState("");
-  const [paidWith, setPaidWith] = useState<"Cash" | "GCash" | "Bank">("Cash");
+  const [paidWith, setPaidWith] = useState<ExpenseEntry["paidWith"]>("Cash");
   const [supplierId, setSupplierId] = useState("");
   const [supplierName, setSupplierName] = useState("");
   const [supplierTin, setSupplierTin] = useState("");
@@ -340,11 +340,14 @@ function ExpensesPage() {
                     <InlineStatus
                       tone={hasEwt ? (exp.form2307Number ? "nominal" : "warning") : "muted"}
                     >
-                      {hasEwt
-                        ? exp.form2307Number
-                          ? `${exp.paidWith} · 2307`
-                          : `${exp.paidWith} · Issue 2307`
-                        : exp.paidWith}
+                      {(() => {
+                        const paidLabel = exp.paidWith === "GCash" ? "E-wallet" : exp.paidWith;
+                        return hasEwt
+                          ? exp.form2307Number
+                            ? `${paidLabel} · 2307`
+                            : `${paidLabel} · Issue 2307`
+                          : paidLabel;
+                      })()}
                     </InlineStatus>
                   </div>
                 }
@@ -474,20 +477,27 @@ function ExpensesPage() {
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-muted-foreground">Paid with</label>
-                  <div className="mt-1.5 grid grid-cols-3 gap-2">
-                    {(["Cash", "GCash", "Bank"] as const).map((m) => (
+                  <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {(
+                      [
+                        { id: "Cash" as const, label: "Cash" },
+                        { id: "GCash" as const, label: "E-wallet" },
+                        { id: "Bank" as const, label: "Bank" },
+                        { id: "Credit card" as const, label: "Credit card" },
+                      ] as const
+                    ).map((m) => (
                       <button
-                        key={m}
+                        key={m.id}
                         type="button"
-                        onClick={() => setPaidWith(m)}
+                        onClick={() => setPaidWith(m.id)}
                         className={cn(
-                          "h-10 rounded-lg border text-xs font-semibold transition-colors",
-                          paidWith === m
+                          "h-10 rounded-lg border px-2 text-xs font-semibold transition-colors whitespace-nowrap",
+                          paidWith === m.id
                             ? "border-primary bg-primary text-primary-foreground"
                             : "border-border bg-background text-muted-foreground hover:text-foreground",
                         )}
                       >
-                        {m}
+                        {m.label}
                       </button>
                     ))}
                   </div>

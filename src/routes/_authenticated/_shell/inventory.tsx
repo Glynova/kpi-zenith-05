@@ -9,10 +9,13 @@ import {
   IconTile,
   ListRow,
   PageStage,
+  SearchField,
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { Button } from "@/components/ui/button";
 import { useShopStore, type StockMovementDirection } from "@/lib/shop-store";
+import { filterStockMovements, SYSTEM_MOVEMENT_ACTOR } from "@/lib/stock-history";
 
 export const Route = createFileRoute("/_authenticated/_shell/inventory")({
   component: StockHistoryPage,
@@ -30,6 +33,7 @@ function StockHistoryPage() {
   const navigate = useNavigate();
   const { state, loading } = useShopStore();
   const [filter, setFilter] = useState<MovementFilter>("all");
+  const [query, setQuery] = useState("");
 
   const counts = useMemo(() => {
     let inCount = 0;
@@ -48,10 +52,10 @@ function StockHistoryPage() {
     };
   }, [state.stockMovements]);
 
-  const filtered = useMemo(() => {
-    if (filter === "all") return state.stockMovements;
-    return state.stockMovements.filter((m) => m.direction === filter);
-  }, [filter, state.stockMovements]);
+  const filtered = useMemo(
+    () => filterStockMovements(state.stockMovements, { direction: filter, query }),
+    [filter, query, state.stockMovements],
+  );
 
   if (loading) {
     return (
@@ -62,30 +66,53 @@ function StockHistoryPage() {
     );
   }
 
+  const trimmedQuery = query.trim();
+
   return (
     <PageStage size="balanced">
       <BackHeader title="Stock history" backTo="/stock" />
 
-      <FilterPills<MovementFilter>
-        singleRow
-        value={filter}
-        onChange={setFilter}
-        options={[
-          { id: "all", label: `All (${counts.all})` },
-          { id: "in", label: `In (${counts.in})` },
-          { id: "out", label: `Out (${counts.out})` },
-          { id: "adjustment", label: `Adjustments (${counts.adjustment})` },
-        ]}
-      />
+      <div className="space-y-3">
+        <SearchField
+          value={query}
+          onChange={setQuery}
+          placeholder="Search item, reference, reason, or account"
+        />
+
+        <FilterPills<MovementFilter>
+          singleRow
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { id: "all", label: `All (${counts.all})` },
+            { id: "in", label: `In (${counts.in})` },
+            { id: "out", label: `Out (${counts.out})` },
+            { id: "adjustment", label: `Adjustments (${counts.adjustment})` },
+          ]}
+        />
+      </div>
 
       <GroupCard>
         {filtered.length === 0 ? (
-          <div className="p-7 text-center">
+          <div className="space-y-3 p-7 text-center">
             <h2 className="font-display text-base font-bold text-foreground">
-              {filter === "all"
-                ? "No stock movements yet"
-                : `No ${filter === "adjustment" ? "adjustment" : filter} movements yet`}
+              {trimmedQuery
+                ? `No stock movements match "${trimmedQuery}"`
+                : filter === "all"
+                  ? "No stock movements yet"
+                  : `No ${filter === "adjustment" ? "adjustment" : filter} movements yet`}
             </h2>
+            {trimmedQuery ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-xl font-semibold"
+                onClick={() => setQuery("")}
+              >
+                Clear search
+              </Button>
+            ) : null}
           </div>
         ) : (
           filtered.map((entry) => {
@@ -96,6 +123,7 @@ function StockHistoryPage() {
             const detailParts = [
               entry.typeLabel,
               entry.reason || entry.reference,
+              entry.initiatedBy || SYSTEM_MOVEMENT_ACTOR,
               entry.date,
             ].filter(Boolean);
 

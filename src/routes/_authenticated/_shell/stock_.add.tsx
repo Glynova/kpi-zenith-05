@@ -238,6 +238,7 @@ function AddItemPage() {
           reference_type: "opening",
           reason: "Opening stock",
           movement_date: new Date().toISOString().slice(0, 10),
+          created_by: state.userId ?? null,
         });
         if (moveError) throw moveError;
       }

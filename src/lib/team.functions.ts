@@ -261,6 +261,61 @@ export const listTeam = createServerFn({ method: "GET" })
     });
   });
 
+export type BusinessAccountDirectoryItem = {
+  userId: string;
+  fullName: string | null;
+  email: string | null;
+};
+
+export const listBusinessAccountDirectory = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }): Promise<BusinessAccountDirectoryItem[]> => {
+    const { data: membership, error: memberError } = await (context.supabase as any)
+      .from("user_businesses")
+      .select("id")
+      .eq("business_id", data.businessId)
+      .eq("user_id", context.userId)
+      .eq("status", "active")
+      .maybeSingle();
+    if (memberError) throw new Error(memberError.message);
+    if (!membership) {
+      throw new Error("You do not have access to this business.");
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: rows, error } = await (supabaseAdmin as any)
+      .from("user_businesses")
+      .select("user_id")
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+
+    const uniqueIds = Array.from(
+      new Set(
+        (rows ?? [])
+          .map((r: any) => (typeof r.user_id === "string" ? r.user_id.trim() : ""))
+          .filter(Boolean),
+      ),
+    ) as string[];
+    if (uniqueIds.length === 0) return [];
+
+    const { data: profs, error: profError } = await (supabaseAdmin as any)
+      .from("profiles")
+      .select("id, full_name, email")
+      .in("id", uniqueIds);
+    if (profError) throw new Error(profError.message);
+
+    const byId = new Map<string, any>((profs ?? []).map((p: any) => [String(p.id), p]));
+    return uniqueIds.map((userId) => {
+      const profile = byId.get(userId);
+      return {
+        userId,
+        fullName: profile?.full_name ? String(profile.full_name) : null,
+        email: profile?.email ? String(profile.email) : null,
+      };
+    });
+  });
+
 function newToken() {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
