@@ -389,6 +389,7 @@ export function ListRow({
   subtitle,
   trailing,
   onClick,
+  disabled = false,
   showChevron = false,
   className,
 }: {
@@ -397,17 +398,22 @@ export function ListRow({
   subtitle?: string;
   trailing?: ReactNode;
   onClick?: () => void;
+  disabled?: boolean;
   showChevron?: boolean;
   className?: string;
 }) {
-  const Wrapper = onClick ? "button" : "div";
+  const isInteractive = Boolean(onClick) && !disabled;
+  const Wrapper = onClick || disabled ? "button" : "div";
   return (
     <Wrapper
-      type={onClick ? "button" : undefined}
-      onClick={onClick}
+      type={Wrapper === "button" ? "button" : undefined}
+      disabled={Wrapper === "button" ? disabled : undefined}
+      aria-disabled={disabled || undefined}
+      onClick={isInteractive ? onClick : undefined}
       className={cn(
         "flex w-full min-w-0 max-w-full items-center justify-between gap-3 border-b border-divider px-4 py-3.5 text-left last:border-b-0 sm:px-5",
-        onClick && "hover:bg-muted/50 active:bg-muted",
+        isInteractive && "cursor-pointer hover:bg-muted/50 active:bg-muted",
+        disabled && "cursor-default opacity-80",
         className,
       )}
     >
@@ -426,7 +432,9 @@ export function ListRow({
       </div>
       <div className="flex max-w-[46%] shrink-0 items-center justify-end gap-2 text-right">
         {trailing}
-        {showChevron && <ChevronRight className="size-4.5 shrink-0 text-muted-foreground" />}
+        {showChevron && !disabled && (
+          <ChevronRight className="size-4.5 shrink-0 text-muted-foreground" />
+        )}
       </div>
     </Wrapper>
   );

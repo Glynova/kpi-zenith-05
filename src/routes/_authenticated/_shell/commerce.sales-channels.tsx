@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { OnlineSellingComingSoon } from "@/components/online-selling-coming-soon";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,27 +46,37 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useBusiness } from "@/lib/business-context";
+import { ONLINE_SELLING_ENABLED } from "@/lib/commerce/availability";
 import { db, type Row } from "@/lib/db";
 import { listingTargetIsValid, publishableQty } from "@/lib/commerce/core";
 
 export const Route = createFileRoute("/_authenticated/_shell/commerce/sales-channels")({
   head: () => ({
-    meta: [
-      { title: "Sales Channels & Product Mapping | Daraven ERP" },
-      {
-        name: "description",
-        content:
-          "Manage marketplace stores, match external variants to Daraven SKUs, and set warehouse stock buffers.",
-      },
-      { property: "og:title", content: "Sales Channels & Product Mapping | Daraven ERP" },
-      {
-        property: "og:description",
-        content:
-          "Manage marketplace stores, match external variants to Daraven SKUs, and set warehouse stock buffers.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
+    meta: ONLINE_SELLING_ENABLED
+      ? [
+          { title: "Sales Channels & Product Mapping | Daraven ERP" },
+          {
+            name: "description",
+            content:
+              "Manage marketplace stores, match external variants to Daraven SKUs, and set warehouse stock buffers.",
+          },
+          { property: "og:title", content: "Sales Channels & Product Mapping | Daraven ERP" },
+          {
+            property: "og:description",
+            content:
+              "Manage marketplace stores, match external variants to Daraven SKUs, and set warehouse stock buffers.",
+          },
+          { property: "og:type", content: "website" },
+          { name: "twitter:card", content: "summary" },
+        ]
+      : [
+          { title: "Online Selling — Coming Soon | Daraven ERP" },
+          {
+            name: "description",
+            content:
+              "Online selling and marketplace channel connections are temporarily paused while preparing launch.",
+          },
+        ],
   }),
   component: SalesChannelsPage,
 });
@@ -111,6 +122,13 @@ function statusLabel(status: unknown) {
 }
 
 function SalesChannelsPage() {
+  if (!ONLINE_SELLING_ENABLED) {
+    return <OnlineSellingComingSoon />;
+  }
+  return <SalesChannelsWorkspace />;
+}
+
+function SalesChannelsWorkspace() {
   const { businessId, isAdmin } = useBusiness();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState("channels");

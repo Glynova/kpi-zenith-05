@@ -29,6 +29,7 @@ import {
   ShopLogoBadge,
   StatusPill,
 } from "@/components/shop-ui";
+import { getOnlineSellingItemMeta } from "@/lib/commerce/availability";
 import { packMoreGroupColumns, type MoreGroupId } from "@/lib/more-layout";
 import { useShopStore } from "@/lib/shop-store";
 import { useAdminSession } from "@/lib/use-admin-session";
@@ -76,9 +77,12 @@ function MoreDirectoryPage() {
       icon: typeof Users;
       tone: "blue" | "amber" | "green" | "pink" | "violet" | "red" | "slate";
       to: string;
+      disabled?: boolean;
+      statusLabel?: string;
     }[];
-  }[] = useMemo(
-    () => [
+  }[] = useMemo(() => {
+    const onlineSellingMeta = getOnlineSellingItemMeta();
+    return [
       {
         id: "customers",
         heading: "Customers & channels",
@@ -106,7 +110,9 @@ function MoreDirectoryPage() {
             label: "Online selling",
             icon: Globe2,
             tone: "violet",
-            to: "/commerce/sales-channels",
+            to: onlineSellingMeta.to,
+            disabled: onlineSellingMeta.disabled,
+            statusLabel: onlineSellingMeta.statusLabel,
           },
           {
             label: "Cashier home",
@@ -211,9 +217,8 @@ function MoreDirectoryPage() {
             : []),
         ],
       },
-    ],
-    [state.customers.length, state.staff.length, isPlatformAdmin],
-  );
+    ];
+  }, [state.customers.length, state.staff.length, isPlatformAdmin]);
 
   const normalizedQuery = query.trim().toLowerCase();
   const visibleGroups = useMemo(() => {
@@ -225,6 +230,7 @@ function MoreDirectoryPage() {
           (item) =>
             item.label.toLowerCase().includes(normalizedQuery) ||
             (item.sub ?? "").toLowerCase().includes(normalizedQuery) ||
+            (item.statusLabel ?? "").toLowerCase().includes(normalizedQuery) ||
             grp.heading.toLowerCase().includes(normalizedQuery),
         ),
       }))
@@ -306,10 +312,14 @@ function MoreDirectoryPage() {
                       return (
                         <ListRow
                           key={item.label}
-                          onClick={() =>
-                            navigate({
-                              to: item.to as never,
-                            })
+                          disabled={item.disabled}
+                          onClick={
+                            item.disabled
+                              ? undefined
+                              : () =>
+                                  navigate({
+                                    to: item.to as never,
+                                  })
                           }
                           leading={
                             <IconTile tone={item.tone}>
@@ -318,7 +328,14 @@ function MoreDirectoryPage() {
                           }
                           title={item.label}
                           subtitle={item.sub}
-                          showChevron
+                          trailing={
+                            item.statusLabel ? (
+                              <span className="whitespace-nowrap text-xs font-semibold text-warning">
+                                {item.statusLabel}
+                              </span>
+                            ) : undefined
+                          }
+                          showChevron={!item.disabled}
                           className={cn(columnCount >= 2 && "md:px-4 md:py-3")}
                         />
                       );
