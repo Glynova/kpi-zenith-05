@@ -177,6 +177,7 @@ export type ShopItem = {
   imageUrl?: string | null;
   expiryDate?: string;
   trackSerials?: boolean;
+  trackStock?: boolean;
   isIngredientOnly?: boolean;
   sellOnline?: boolean;
   taxRate?: number | null;
@@ -1793,6 +1794,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             ? formatShortDate(String(p.expiration_date))
             : batchExpiryMap.get(pid),
           trackSerials: !!p.track_serial,
+          trackStock: p.track_stock !== false,
           isIngredientOnly: p.inventory_model === "raw_material" || p.is_sellable === false,
           sellOnline: p.is_sellable !== false,
           consumptionMode: p.consumption_mode === "on_production" ? "on_production" : "on_sale",

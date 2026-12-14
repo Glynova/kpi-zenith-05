@@ -79,6 +79,7 @@ import {
   type HardwareScannerConfig,
 } from "@/lib/barcode-scanner";
 import type { Row } from "@/lib/db";
+import { buildPosAvailabilityMap } from "@/lib/pos-availability";
 import {
   checkPosQrPhPayment,
   createPosQrPhPayment,
@@ -290,6 +291,11 @@ function SellPosPage() {
     setScannerConfig(saveScannerConfig(next));
   }, []);
 
+  const availabilityByItemId = useMemo(
+    () => buildPosAvailabilityMap(state.items, state.recipes, state.cart),
+    [state.items, state.recipes, state.cart],
+  );
+
   const handleBarcodeMatch = useCallback(
     (rawCode: string): ScanLookupOutcome => {
       const q = rawCode.trim().toLowerCase();
@@ -302,15 +308,20 @@ function SellPosPage() {
       if (!match) {
         return { found: false };
       }
-      if (match.stock === 0) {
-        toast.error(`${match.name} is out of stock.`);
+      const avail = availabilityByItemId.get(match.id);
+      if (avail ? avail.cannotAddMore : match.trackStock !== false && match.stock <= 0) {
+        toast.error(
+          avail && !avail.outOfStock
+            ? `No more ${match.name} available based on current cart ingredients.`
+            : `${match.name} is out of stock.`,
+        );
         return { found: false };
       }
       addToCart(match);
       toast.success(`Added ${match.name}`);
       return { found: true, label: match.name };
     },
-    [state.items, addToCart],
+    [state.items, availabilityByItemId, addToCart],
   );
 
   // Background Desktop/Tablet USB/Bluetooth HID keyboard-wedge barcode listener on Sell
@@ -668,6 +679,15 @@ function SellPosPage() {
   });
 
   function handleTapItem(item: ShopItem) {
+    const avail = availabilityByItemId.get(item.id);
+    if (avail?.cannotAddMore) {
+      toast.error(
+        avail.outOfStock
+          ? `${item.name} is out of stock.`
+          : `No more ${item.name} available based on current cart ingredients.`,
+      );
+      return;
+    }
     if (item.optionGroups && item.optionGroups.length > 0) {
       setOptionPickerItem(item);
       setSelectedChoice(item.optionGroups[0].choices[0]?.label ?? "Regular");
@@ -2787,7 +2807,14 @@ function SellPosPage() {
                 const inCart = state.cart
                   .filter((c) => c.itemId === item.id)
                   .reduce((s, c) => s + c.qty, 0);
-                const out = item.stock <= 0;
+                const avail = availabilityByItemId.get(item.id);
+                const out = avail ? avail.outOfStock : item.trackStock !== false && item.stock <= 0;
+                const cannotAddMore = avail ? avail.cannotAddMore : out;
+                const badgeText = avail
+                  ? avail.badgeLabel
+                  : out
+                    ? "Out of stock"
+                    : `${item.stock} Stock`;
                 const hasMultipleVariants = Boolean(
                   item.optionGroups && item.optionGroups.length > 0,
                 );
@@ -2814,7 +2841,7 @@ function SellPosPage() {
                               : "bg-secondary text-secondary-foreground",
                           )}
                         >
-                          {out ? "Out of stock" : `${item.stock} Stock`}
+                          {badgeText}
                         </span>
                         <PosProductVisual
                           imageUrl={item.imageUrl}
@@ -2857,10 +2884,10 @@ function SellPosPage() {
                         </span>
                         <button
                           type="button"
-                          disabled={out}
+                          disabled={cannotAddMore}
                           onClick={() => handleTapItem(item)}
                           aria-label={`Add ${item.name}`}
-                          className="grid size-8 cursor-pointer place-items-center rounded-lg transition hover:bg-white/15 disabled:opacity-40"
+                          className="grid size-8 cursor-pointer place-items-center rounded-lg transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           <Plus className="size-3.5 stroke-[2.4]" />
                         </button>
