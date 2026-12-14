@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate, useParams } from "@tanstack/react-router";
-import { ChefHat, Plus, Trash2 } from "lucide-react";
+import { ChefHat, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -21,7 +21,16 @@ export const Route = createFileRoute("/_authenticated/_shell/products_/$productI
 function ItemDetailPage() {
   const { productId } = useParams({ from: "/_authenticated/_shell/products_/$productId" });
   const navigate = useNavigate();
-  const { state, loading, updateItem, deleteItem, addOptionToItem, formatPhp } = useShopStore();
+  const {
+    state,
+    loading,
+    updateItem,
+    deleteItem,
+    addOptionToItem,
+    removeOptionChoice,
+    removeOptionGroupFromItem,
+    formatPhp,
+  } = useShopStore();
   const item = state.items.find((i) => i.id === productId);
 
   const [name, setName] = useState("");
@@ -30,9 +39,34 @@ function ItemDetailPage() {
   const [stock, setStock] = useState("0");
   const [lowAlert, setLowAlert] = useState("5");
   const [barcode, setBarcode] = useState("");
+  const [unitSelection, setUnitSelection] = useState("pc");
+  const [customUnit, setCustomUnit] = useState("");
   const [newOptionName, setNewOptionName] = useState("");
   const [newOptionDelta, setNewOptionDelta] = useState("0");
   const [saving, setSaving] = useState(false);
+
+  const unitOptions = useMemo(() => {
+    const source =
+      state.units.length > 0
+        ? state.units.map((u) => ({ code: u.short, label: `${u.name} (${u.short})` }))
+        : [
+            { code: "pc", label: "Piece (pc)" },
+            { code: "serving", label: "Serving (serving)" },
+            { code: "kg", label: "Kilogram (kg)" },
+            { code: "g", label: "Gram (g)" },
+            { code: "L", label: "Liter (L)" },
+            { code: "mL", label: "Milliliter (mL)" },
+            { code: "pack", label: "Pack (pack)" },
+            { code: "box", label: "Box (box)" },
+          ];
+    const seen = new Set<string>();
+    return source.filter((u) => {
+      const key = u.code.trim().toLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [state.units]);
 
   useEffect(() => {
     if (!item) return;
@@ -42,7 +76,16 @@ function ItemDetailPage() {
     setStock(String(item.stock));
     setLowAlert(String(item.lowStockAlert));
     setBarcode(item.barcode ?? "");
-  }, [item]);
+    const existingUnit = (item.sellBy || "pc").trim();
+    const matched = unitOptions.find((u) => u.code.toLowerCase() === existingUnit.toLowerCase());
+    if (matched) {
+      setUnitSelection(matched.code);
+      setCustomUnit("");
+    } else {
+      setUnitSelection("__custom__");
+      setCustomUnit(existingUnit);
+    }
+  }, [item, unitOptions]);
 
   if (loading) {
     return <ShopLoadingState label="Loading item..." />;
@@ -71,6 +114,11 @@ function ItemDetailPage() {
     : 0;
   const recipeMode = recipe?.consumptionMode ?? item.consumptionMode ?? "on_sale";
 
+  const resolvedUnit =
+    (unitSelection === "__custom__" ? customUnit.trim() : unitSelection.trim()) ||
+    item.sellBy ||
+    "pc";
+
   async function saveItem() {
     if (!item) return;
     setSaving(true);
@@ -82,6 +130,7 @@ function ItemDetailPage() {
         stock: Math.max(0, Number(stock) || 0),
         lowStockAlert: Math.max(0, Number(lowAlert) || 0),
         barcode: barcode.trim(),
+        sellBy: resolvedUnit,
       });
       toast.success("Item saved!");
       navigate({ to: "/stock" });
@@ -102,6 +151,26 @@ function ItemDetailPage() {
       toast.success("Option added");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not add option.");
+    }
+  }
+
+  async function deleteChoice(groupId: string, choiceId: string, label: string) {
+    if (!item) return;
+    try {
+      await removeOptionChoice(item.id, groupId, choiceId);
+      toast.success(`Removed "${label}"`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not remove option.");
+    }
+  }
+
+  async function deleteGroup(groupId: string, groupName: string) {
+    if (!item) return;
+    try {
+      await removeOptionGroupFromItem(item.id, groupId);
+      toast.success(`Removed "${groupName}"`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not remove option group.");
     }
   }
 
@@ -173,7 +242,7 @@ function ItemDetailPage() {
           </div>
 
           <div className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-            You earn about {formatPhp(margin)} on each {item.sellBy}
+            You earn about {formatPhp(margin)} on each {resolvedUnit}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -197,16 +266,58 @@ function ItemDetailPage() {
             </div>
           </div>
 
-          <div>
-            <label className="text-xs font-semibold text-muted-foreground">Barcode / SKU</label>
-            <input
-              type="text"
-              value={barcode}
-              onChange={(e) => setBarcode(e.target.value)}
-              placeholder="Scan or enter barcode"
-              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 font-mono text-sm text-foreground focus:border-primary focus:outline-none"
-            />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="item-unit-select"
+                className="text-xs font-semibold text-muted-foreground"
+              >
+                Unit
+              </label>
+              <select
+                id="item-unit-select"
+                value={unitSelection}
+                onChange={(e) => setUnitSelection(e.target.value)}
+                className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-3.5 text-sm font-semibold text-foreground focus:border-primary focus:outline-none"
+              >
+                {unitOptions.map((u) => (
+                  <option key={u.code} value={u.code}>
+                    {u.label}
+                  </option>
+                ))}
+                <option value="__custom__">Custom unit...</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-muted-foreground">Barcode / SKU</label>
+              <input
+                type="text"
+                value={barcode}
+                onChange={(e) => setBarcode(e.target.value)}
+                placeholder="Scan or enter barcode"
+                className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 font-mono text-sm text-foreground focus:border-primary focus:outline-none"
+              />
+            </div>
           </div>
+
+          {unitSelection === "__custom__" && (
+            <div>
+              <label
+                htmlFor="item-custom-unit"
+                className="text-xs font-semibold text-muted-foreground"
+              >
+                Custom unit
+              </label>
+              <input
+                id="item-custom-unit"
+                type="text"
+                value={customUnit}
+                onChange={(e) => setCustomUnit(e.target.value)}
+                placeholder="e.g. tray, bottle, sack"
+                className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground focus:border-primary focus:outline-none"
+              />
+            </div>
+          )}
         </GroupCard>
 
         <div className="space-y-4">
@@ -216,16 +327,26 @@ function ItemDetailPage() {
             {item.optionGroups?.map((grp) => (
               <div key={grp.id} className="space-y-2 rounded-2xl bg-muted/60 p-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-foreground">{grp.name}</h3>
-                  <StatusPill tone={grp.required ? "blue" : "slate"}>
-                    {grp.required ? "Pick 1" : "Optional"}
-                  </StatusPill>
+                  <h3 className="min-w-0 truncate text-sm font-bold text-foreground">{grp.name}</h3>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <StatusPill tone={grp.required ? "blue" : "slate"}>
+                      {grp.required ? "Pick 1" : "Optional"}
+                    </StatusPill>
+                    <button
+                      type="button"
+                      onClick={() => deleteGroup(grp.id, grp.name)}
+                      aria-label={`Delete ${grp.name}`}
+                      className="grid size-7 cursor-pointer place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/12 hover:text-destructive"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {grp.choices.map((ch) => (
                     <span
                       key={ch.id}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-card px-3 py-1 text-xs font-semibold text-foreground ring-1 ring-border"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-card py-1 pl-3 pr-1.5 text-xs font-semibold text-foreground ring-1 ring-border"
                     >
                       {ch.label}
                       {ch.priceDelta > 0 && (
@@ -233,6 +354,14 @@ function ItemDetailPage() {
                           +{formatPhp(ch.priceDelta)}
                         </span>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => deleteChoice(grp.id, ch.id, ch.label)}
+                        aria-label={`Remove ${ch.label}`}
+                        className="grid size-5 cursor-pointer place-items-center rounded-full text-muted-foreground transition hover:bg-destructive/12 hover:text-destructive"
+                      >
+                        <X className="size-3" />
+                      </button>
                     </span>
                   ))}
                 </div>

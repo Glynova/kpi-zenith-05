@@ -37,6 +37,7 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { buildPosAvailabilityMap } from "@/lib/pos-availability";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -231,17 +232,33 @@ export function StockCatalogView() {
   );
 
   const items = state.items;
+  const availabilityByItemId = useMemo(
+    () => buildPosAvailabilityMap(items, state.recipes, []),
+    [items, state.recipes],
+  );
+
   const lowStockCount = useMemo(
-    () => items.filter((i) => i.stock <= i.lowStockAlert).length,
-    [items],
+    () =>
+      items.filter((i) => {
+        const avail = availabilityByItemId.get(i.id);
+        if (avail?.untracked) return false;
+        const effectiveQty = avail ? avail.totalAvailable : i.stock;
+        return effectiveQty <= i.lowStockAlert;
+      }).length,
+    [items, availabilityByItemId],
   );
 
   const statusScoped = useMemo(() => {
     if (stockFilter === "low") {
-      return items.filter((i) => i.stock <= i.lowStockAlert);
+      return items.filter((i) => {
+        const avail = availabilityByItemId.get(i.id);
+        if (avail?.untracked) return false;
+        const effectiveQty = avail ? avail.totalAvailable : i.stock;
+        return effectiveQty <= i.lowStockAlert;
+      });
     }
     return items;
-  }, [items, stockFilter]);
+  }, [items, stockFilter, availabilityByItemId]);
 
   const categoryScoped = useMemo(() => {
     if (categoryFilter === "all") return statusScoped;
@@ -286,15 +303,35 @@ export function StockCatalogView() {
     [selectedItem, state.recipes],
   );
 
+  const selectedAvail = selectedItem ? (availabilityByItemId.get(selectedItem.id) ?? null) : null;
+  const usingRecipeCost = Boolean(
+    selectedRecipe &&
+    selectedItem &&
+    selectedItem.consumptionMode !== "on_production" &&
+    selectedRecipe.consumptionMode !== "on_production" &&
+    selectedRecipe.ingredients.length > 0,
+  );
+  const effectiveSelectedCost =
+    usingRecipeCost && selectedRecipe ? selectedRecipe.totalCost : (selectedItem?.cost ?? 0);
+
   if (loading) {
     return <ShopLoadingState label="Loading stock..." />;
   }
 
   function renderStatusPill(item: ShopItem) {
-    if (item.stock === 0) return <StatusPill tone="red">Out</StatusPill>;
-    if (item.stock <= item.lowStockAlert)
-      return <StatusPill tone="amber">{item.stock} left</StatusPill>;
-    return <StatusPill tone="green">{item.stock} left</StatusPill>;
+    const avail = availabilityByItemId.get(item.id);
+    if (avail?.untracked) {
+      return <StatusPill tone="green">Available</StatusPill>;
+    }
+    const effectiveQty = avail ? avail.totalAvailable : item.stock;
+    if (effectiveQty <= 0) return <StatusPill tone="red">Out</StatusPill>;
+    const label = avail?.isMadeToOrder
+      ? `${effectiveQty} ${effectiveQty === 1 ? "serving" : "servings"}`
+      : `${effectiveQty} left`;
+    if (effectiveQty <= item.lowStockAlert) {
+      return <StatusPill tone="amber">{label}</StatusPill>;
+    }
+    return <StatusPill tone="green">{label}</StatusPill>;
   }
 
   function renderLeading(item: ShopItem) {
@@ -741,13 +778,25 @@ export function StockCatalogView() {
                     <dl>
                       <dt className="text-xs font-semibold text-muted-foreground">In stock</dt>
                       <dd className="mt-1 font-display text-3xl font-extrabold tracking-tight tabular-nums text-foreground">
-                        {selectedItem.stock === 0
-                          ? "Out of stock"
-                          : `${selectedItem.stock} ${selectedItem.sellBy}`}
+                        {selectedAvail?.untracked
+                          ? "Available"
+                          : selectedAvail?.isMadeToOrder
+                            ? selectedAvail.outOfStock
+                              ? "Out of stock"
+                              : `${selectedAvail.totalAvailable} ${selectedAvail.totalAvailable === 1 ? "serving" : "servings"}`
+                            : selectedItem.stock === 0
+                              ? "Out of stock"
+                              : `${selectedItem.stock} ${selectedItem.sellBy}`}
                       </dd>
-                      {selectedItem.lowStockAlert > 0 && (
+                      {selectedAvail?.isMadeToOrder && selectedAvail.finishedStock > 0 && (
                         <dd className="mt-1 text-xs text-muted-foreground">
-                          Low alert at {selectedItem.lowStockAlert} {selectedItem.sellBy}
+                          Includes {selectedAvail.finishedStock} pre-made {selectedItem.sellBy}
+                        </dd>
+                      )}
+                      {!selectedAvail?.untracked && selectedItem.lowStockAlert > 0 && (
+                        <dd className="mt-1 text-xs text-muted-foreground">
+                          Low alert at {selectedItem.lowStockAlert}{" "}
+                          {selectedAvail?.isMadeToOrder ? "servings" : selectedItem.sellBy}
                         </dd>
                       )}
                     </dl>
@@ -762,17 +811,24 @@ export function StockCatalogView() {
                         </dd>
                       </dl>
                       <dl className="rounded-2xl bg-muted/50 p-3 ring-1 ring-border/70">
-                        <dt className="text-xs font-semibold text-muted-foreground">Cost price</dt>
+                        <dt className="text-xs font-semibold text-muted-foreground">
+                          Cost price
+                          {usingRecipeCost && (
+                            <span className="ml-1 font-normal text-muted-foreground/80">
+                              · from recipe
+                            </span>
+                          )}
+                        </dt>
                         <dd className="mt-1 font-display text-base font-bold tabular-nums text-foreground">
-                          {formatPhp(selectedItem.cost)}
+                          {formatPhp(effectiveSelectedCost)}
                         </dd>
                       </dl>
                     </div>
 
                     <div className="rounded-2xl bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                      Profit per {selectedItem.sellBy}:{" "}
+                      Profit per {selectedAvail?.isMadeToOrder ? "serving" : selectedItem.sellBy}:{" "}
                       <span className="tabular-nums">
-                        {formatPhp(Math.max(0, selectedItem.price - selectedItem.cost))}
+                        {formatPhp(Math.max(0, selectedItem.price - effectiveSelectedCost))}
                       </span>
                     </div>
 

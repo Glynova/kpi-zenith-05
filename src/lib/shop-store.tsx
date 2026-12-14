@@ -954,6 +954,8 @@ type ShopStoreCtx = {
     choiceLabel: string,
     extraPrice: number,
   ) => Promise<void>;
+  removeOptionChoice: (itemId: string, groupId: string, choiceId: string) => Promise<void>;
+  removeOptionGroupFromItem: (itemId: string, groupId: string) => Promise<void>;
   createCategory: (name: string) => Promise<void>;
   createUnit: (name: string, short: string) => Promise<void>;
   createCustomer: (input: {
@@ -4435,6 +4437,51 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [state.businessId, refresh],
   );
 
+  const removeOptionChoice = useCallback(
+    async (itemId: string, groupId: string, choiceId: string) => {
+      if (!state.businessId) return;
+      const { error } = await db
+        .from("addon_options")
+        .delete()
+        .eq("business_id", state.businessId)
+        .eq("group_id", groupId)
+        .eq("id", choiceId);
+      if (error) throw error;
+      // If no options remain in the group, unlink it from this product so no empty box lingers
+      const { data: remaining } = await db
+        .from("addon_options")
+        .select("id")
+        .eq("business_id", state.businessId)
+        .eq("group_id", groupId)
+        .limit(1);
+      if (!remaining || remaining.length === 0) {
+        await db
+          .from("product_addon_groups")
+          .delete()
+          .eq("business_id", state.businessId)
+          .eq("product_id", itemId)
+          .eq("group_id", groupId);
+      }
+      refresh();
+    },
+    [state.businessId, refresh],
+  );
+
+  const removeOptionGroupFromItem = useCallback(
+    async (itemId: string, groupId: string) => {
+      if (!state.businessId) return;
+      const { error } = await db
+        .from("product_addon_groups")
+        .delete()
+        .eq("business_id", state.businessId)
+        .eq("product_id", itemId)
+        .eq("group_id", groupId);
+      if (error) throw error;
+      refresh();
+    },
+    [state.businessId, refresh],
+  );
+
   const createCategory = useCallback(
     async (name: string) => {
       if (!state.businessId) return;
@@ -6559,6 +6606,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         updateItem,
         deleteItem,
         addOptionToItem,
+        removeOptionChoice,
+        removeOptionGroupFromItem,
         createCategory,
         createUnit,
         createCustomer,
