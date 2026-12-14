@@ -960,6 +960,43 @@ export type LocalPreviewShop = {
     barcode: string;
     sku: string;
     tone: "blue" | "amber" | "green" | "pink" | "violet";
+    consumptionMode?: "on_sale" | "on_production";
+    hasVariants?: boolean;
+    variants?: Array<{
+      id: string;
+      name: string;
+      sku?: string;
+      cost: number;
+      stock: number;
+    }>;
+  }>;
+  recipes?: Array<{
+    id: string;
+    productId: string;
+    name: string;
+    sellingPrice: number;
+    consumptionMode: "on_sale" | "on_production";
+    totalCost: number;
+    ingredients: Array<{
+      id: string;
+      componentProductId: string;
+      variantId?: string | null;
+      variantName?: string | null;
+      name: string;
+      qty: string;
+      numericQty: number;
+      unit: string;
+      stockQty: number;
+      unitCost: number;
+      cost: number;
+    }>;
+  }>;
+  unitConversions?: Array<{
+    product_id: string | null;
+    variant_id?: string | null;
+    from_unit: string;
+    to_unit: string;
+    factor: number;
   }>;
   customers: Array<{
     id: string;

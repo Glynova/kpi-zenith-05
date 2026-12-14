@@ -132,7 +132,17 @@ import {
   type TaxWorkspaceData,
 } from "@/lib/tax/service";
 import { fetchAllQueryRows } from "@/lib/pagination";
+import {
+  buildBatchProductionRequirements,
+  evaluateBomDraft,
+  roundMoney2,
+  roundQty4,
+  type BomCatalogItem,
+  type BomConsumptionMode,
+  type BomItemVariant,
+} from "@/lib/recipes-bom";
 import type { BulkImportItemInput } from "@/lib/stock-bulk-import";
+import type { UnitConversionRule } from "@/lib/units";
 
 export type ShopLanguage = "en" | "tl" | "ceb";
 
@@ -172,16 +182,23 @@ export type ShopItem = {
   taxRate?: number | null;
   defaultTaxType?: string | null;
   tone: "blue" | "amber" | "green" | "pink" | "violet";
+  consumptionMode?: BomConsumptionMode;
+  hasVariants?: boolean;
+  variants?: BomItemVariant[];
   optionGroups?: ShopItemOptionGroup[];
 };
 
 export type RecipeIngredient = {
   id: string;
   componentProductId?: string;
+  variantId?: string | null;
+  variantName?: string | null;
   name: string;
   qty: string;
   numericQty?: number;
   unit?: string;
+  stockQty?: number;
+  unitCost?: number;
   cost: number;
 };
 
@@ -190,6 +207,8 @@ export type ShopRecipe = {
   productId: string;
   name: string;
   sellingPrice: number;
+  consumptionMode?: BomConsumptionMode;
+  totalCost?: number;
   ingredients: RecipeIngredient[];
 };
 
@@ -547,6 +566,7 @@ export type ShopState = {
   };
   categories: { id: string; name: string; color: string; count: number }[];
   units: UnitWay[];
+  unitConversions: UnitConversionRule[];
   items: ShopItem[];
   recipes: ShopRecipe[];
   serials: SerialEntry[];
@@ -717,6 +737,7 @@ export const EMPTY_STATE: ShopState = {
   },
   categories: [],
   units: [],
+  unitConversions: [],
   items: [],
   recipes: [],
   serials: [],
@@ -1064,8 +1085,15 @@ type ShopStoreCtx = {
   }) => Promise<void>;
   saveRecipe: (
     productId: string,
-    ingredients: { componentProductId: string; qty: number; unit: string }[],
+    ingredients: {
+      componentProductId: string;
+      variantId?: string | null;
+      qty: number;
+      unit: string;
+    }[],
+    options?: { consumptionMode?: BomConsumptionMode },
   ) => Promise<void>;
+  produceBatch: (productId: string, batchQty: number) => Promise<void>;
   addSerialNumber: (productId: string, serialNumber: string) => Promise<void>;
   toggleOnlineChannel: (provider: string, handle: string, connected: boolean) => Promise<void>;
   saveShopSettings: (patch: Partial<ShopState>) => Promise<void>;
@@ -1296,14 +1324,24 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               count: c.count,
             }));
           })(),
-          items:
-            taxWs.profile.countryCode === "PH" && taxWs.profile.taxStatus !== "vat_registered"
-              ? shop.items.map((it) => ({
-                  ...it,
-                  taxRate: 0,
-                  defaultTaxType: taxWs.profile.taxStatus === "exempt" ? "VAT_EXEMPT" : "NON_VAT",
-                }))
-              : shop.items,
+          items: (taxWs.profile.countryCode === "PH" && taxWs.profile.taxStatus !== "vat_registered"
+            ? shop.items.map((it) => ({
+                ...it,
+                taxRate: 0,
+                defaultTaxType: taxWs.profile.taxStatus === "exempt" ? "VAT_EXEMPT" : "NON_VAT",
+              }))
+            : shop.items
+          ).map((it) => ({
+            ...it,
+            consumptionMode: it.consumptionMode ?? "on_sale",
+            hasVariants: Boolean(it.hasVariants || (it.variants && it.variants.length > 0)),
+            variants: it.variants ?? [],
+          })),
+          recipes: (shop.recipes ?? []).map((rec) => ({
+            ...rec,
+            consumptionMode: rec.consumptionMode ?? "on_sale",
+          })),
+          unitConversions: shop.unitConversions ?? [],
           customers: shop.customers,
           suppliers: shop.suppliers,
           bills: shop.bills ?? [],
@@ -1445,6 +1483,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         addonLinks,
         offlineQueue,
         taxSnapshotsRes,
+        variantsRes,
+        unitConversionsRes,
       ] = await Promise.all([
         db.from("business_compliance").select("*").eq("business_id", businessId).maybeSingle(),
         Promise.resolve(
@@ -1601,6 +1641,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             .order("computed_at", { ascending: false })
             .limit(500),
         ).catch(() => ({ data: [] })),
+        db
+          .from("product_variants")
+          .select("*")
+          .eq("business_id", businessId)
+          .neq("status", "archived")
+          .order("name"),
+        db.from("unit_conversions").select("*").eq("business_id", businessId),
       ]);
 
       const compliance = (complianceRes.data ?? null) as Row | null;
@@ -1647,12 +1694,18 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         null;
       const activeWhId = (currentWarehouse?.id as string | undefined) ?? null;
 
-      // Balances per product
+      // Balances per product & variant
       const stockMap = new Map<string, number>();
+      const variantStockMap = new Map<string, number>();
       for (const b of (balancesRes.data ?? []) as Row[]) {
         if (activeWhId && b.warehouse_id && b.warehouse_id !== activeWhId) continue;
         const pid = String(b.product_id);
-        stockMap.set(pid, (stockMap.get(pid) ?? 0) + Number(b.quantity ?? 0));
+        const qty = Number(b.quantity ?? 0);
+        stockMap.set(pid, (stockMap.get(pid) ?? 0) + qty);
+        if (b.variant_id) {
+          const vid = String(b.variant_id);
+          variantStockMap.set(vid, (variantStockMap.get(vid) ?? 0) + qty);
+        }
       }
 
       // Batches earliest expiry per product
@@ -1665,6 +1718,34 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           }
         }
       }
+
+      const variantRows = (variantsRes?.data ?? []) as Row[];
+      const variantsById = new Map<string, Row>();
+      const variantsByProduct = new Map<string, BomItemVariant[]>();
+      for (const v of variantRows) {
+        const vid = String(v.id);
+        const pid = String(v.product_id);
+        variantsById.set(vid, v);
+        const list = variantsByProduct.get(pid) ?? [];
+        list.push({
+          id: vid,
+          name: String(v.name),
+          sku: v.sku ? String(v.sku) : undefined,
+          cost: Number(v.cost_price ?? 0),
+          stock: variantStockMap.has(vid) ? variantStockMap.get(vid)! : Number(v.stock ?? 0),
+        });
+        variantsByProduct.set(pid, list);
+      }
+
+      const unitConversions: UnitConversionRule[] = ((unitConversionsRes?.data ?? []) as Row[]).map(
+        (u) => ({
+          product_id: u.product_id ? String(u.product_id) : null,
+          variant_id: u.variant_id ? String(u.variant_id) : null,
+          from_unit: String(u.from_unit),
+          to_unit: String(u.to_unit),
+          factor: Number(u.factor ?? 1),
+        }),
+      );
 
       const categoryRows = (categoriesRes.data ?? []) as Row[];
       const catById = new Map<string, string>(
@@ -1693,6 +1774,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               priceDelta: Number(o.extra_price ?? 0),
             })),
           }));
+        const itemVariants = variantsByProduct.get(pid) ?? [];
 
         return {
           id: pid,
@@ -1713,6 +1795,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           trackSerials: !!p.track_serial,
           isIngredientOnly: p.inventory_model === "raw_material" || p.is_sellable === false,
           sellOnline: p.is_sellable !== false,
+          consumptionMode: p.consumption_mode === "on_production" ? "on_production" : "on_sale",
+          hasVariants: Boolean(p.has_variants || itemVariants.length > 0),
+          variants: itemVariants,
           taxRate: forceNonVatItems ? 0 : p.tax_rate != null ? Number(p.tax_rate) : null,
           defaultTaxType: forceNonVatItems
             ? resolvedTaxStatus === "exempt"
@@ -1756,27 +1841,43 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const recipes: ShopRecipe[] = Array.from(bundlesByProduct.entries()).map(
         ([bundlePid, rows]) => {
           const parent = productById.get(bundlePid);
+          const ingredients: RecipeIngredient[] = rows.map((r) => {
+            const comp = productById.get(String(r.component_product_id));
+            const variantId = r.variant_id ? String(r.variant_id) : null;
+            const variant = variantId ? variantsById.get(variantId) : undefined;
+            const qtyVal = Number(r.entered_quantity ?? r.quantity ?? 0);
+            const unitStr = String(r.entered_unit ?? comp?.unit ?? "");
+            const stockQtyVal = Number(r.quantity ?? 0);
+            const unitCostVal = Number(
+              r.unit_cost ??
+                (variant && Number(variant.cost_price ?? 0) > 0 ? variant.cost_price : undefined) ??
+                comp?.average_cost ??
+                comp?.cost_price ??
+                0,
+            );
+            return {
+              id: String(r.id),
+              componentProductId: String(r.component_product_id),
+              variantId,
+              variantName: variant ? String(variant.name) : null,
+              name: String(comp?.name ?? "Ingredient"),
+              qty: `${qtyVal}${unitStr ? ` ${unitStr}` : ""}`,
+              numericQty: qtyVal,
+              unit: unitStr,
+              stockQty: stockQtyVal,
+              unitCost: unitCostVal,
+              cost: roundMoney2(unitCostVal * stockQtyVal),
+            };
+          });
           return {
             id: `rec-${bundlePid}`,
             productId: bundlePid,
             name: String(parent?.name ?? "Recipe"),
             sellingPrice: Number(parent?.selling_price ?? 0),
-            ingredients: rows.map((r) => {
-              const comp = productById.get(String(r.component_product_id));
-              const qtyVal = Number(r.entered_quantity ?? r.quantity ?? 0);
-              const unitStr = String(r.entered_unit ?? comp?.unit ?? "");
-              return {
-                id: String(r.id),
-                componentProductId: String(r.component_product_id),
-                name: String(comp?.name ?? "Ingredient"),
-                qty: `${qtyVal}${unitStr ? ` ${unitStr}` : ""}`,
-                numericQty: qtyVal,
-                unit: unitStr,
-                cost:
-                  Number(r.unit_cost ?? comp?.average_cost ?? comp?.cost_price ?? 0) *
-                  Number(r.quantity ?? 1),
-              };
-            }),
+            consumptionMode:
+              parent?.consumption_mode === "on_production" ? "on_production" : "on_sale",
+            totalCost: roundMoney2(ingredients.reduce((sum, ing) => sum + ing.cost, 0)),
+            ingredients,
           };
         },
       );
@@ -2595,6 +2696,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         },
         categories,
         units,
+        unitConversions,
         items,
         recipes,
         serials,
@@ -5658,28 +5760,236 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   const saveRecipe = useCallback(
     async (
       productId: string,
-      ingredients: { componentProductId: string; qty: number; unit: string }[],
+      ingredients: {
+        componentProductId: string;
+        variantId?: string | null;
+        qty: number;
+        unit: string;
+      }[],
+      options?: { consumptionMode?: BomConsumptionMode },
     ) => {
+      const parentItem = state.items.find((it) => it.id === productId);
+      if (!parentItem) {
+        throw new Error("Product not found.");
+      }
+
+      const itemsById = new Map<string, BomCatalogItem>(
+        state.items.map((it) => [
+          it.id,
+          {
+            id: it.id,
+            name: it.name,
+            sellBy: it.sellBy,
+            price: it.price,
+            cost: it.cost,
+            stock: it.stock,
+            sku: it.sku,
+            hasVariants: it.hasVariants,
+            variants: it.variants,
+            consumptionMode: it.consumptionMode,
+          },
+        ]),
+      );
+
+      const evaluated = evaluateBomDraft(
+        productId,
+        parentItem.price,
+        ingredients.map((ing, idx) => ({
+          id: `line-${idx}`,
+          componentProductId: ing.componentProductId,
+          variantId: ing.variantId ?? null,
+          qty: ing.qty,
+          unit: ing.unit,
+        })),
+        itemsById,
+        state.unitConversions,
+      );
+
+      if (evaluated.hasErrors) {
+        throw new Error(evaluated.firstError ?? "Invalid recipe ingredient.");
+      }
+
+      const mode: BomConsumptionMode =
+        options?.consumptionMode ?? parentItem.consumptionMode ?? "on_sale";
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const nextRecipes = (curShop.recipes ?? []).filter((r) => r.productId !== productId);
+        if (evaluated.lines.length > 0) {
+          nextRecipes.push({
+            id: `rec-${productId}`,
+            productId,
+            name: parentItem.name,
+            sellingPrice: parentItem.price,
+            consumptionMode: mode,
+            totalCost: evaluated.totalCost,
+            ingredients: evaluated.lines.map((l, idx) => ({
+              id: `preview-bom-${productId}-${idx}`,
+              componentProductId: l.componentProductId,
+              variantId: l.variantId,
+              variantName: l.variantName,
+              name: l.componentName,
+              qty: `${l.enteredQty} ${l.enteredUnit}`,
+              numericQty: l.enteredQty,
+              unit: l.enteredUnit,
+              stockQty: l.convertedStockQty ?? l.effectiveStockQty,
+              unitCost: l.unitCost,
+              cost: l.lineCost,
+            })),
+          });
+        }
+        const nextItems = curShop.items.map((it) =>
+          it.id === productId
+            ? {
+                ...it,
+                consumptionMode: mode,
+                cost: evaluated.lines.length > 0 ? evaluated.totalCost : it.cost,
+              }
+            : it,
+        );
+        updateLocalPreviewShop({ recipes: nextRecipes, items: nextItems });
+        refresh();
+        return;
+      }
+
       if (!state.businessId) return;
+
       await db
         .from("bundle_components")
         .delete()
         .eq("bundle_product_id", productId)
         .eq("business_id", state.businessId);
-      if (ingredients.length > 0) {
+
+      if (evaluated.lines.length > 0) {
         const { error } = await db.from("bundle_components").insert(
-          ingredients.map((ing) => ({
+          evaluated.lines.map((line) => ({
             business_id: state.businessId!,
             bundle_product_id: productId,
-            component_product_id: ing.componentProductId,
-            quantity: ing.qty,
-            entered_quantity: ing.qty,
-            entered_unit: ing.unit,
+            component_product_id: line.componentProductId,
+            variant_id: line.variantId,
+            quantity: line.convertedStockQty ?? line.effectiveStockQty,
+            entered_quantity: line.enteredQty,
+            entered_unit: line.enteredUnit,
+            unit_cost: line.unitCost,
+            waste_percent: 0,
           })),
         );
         if (error) throw error;
       }
-      await callRpc("recalc_made_from_cost", { _product_id: productId });
+
+      const { error: prodErr } = await db
+        .from("products")
+        .update({
+          has_bom: evaluated.lines.length > 0,
+          consumption_mode: mode,
+        })
+        .eq("id", productId)
+        .eq("business_id", state.businessId);
+      if (prodErr) throw prodErr;
+
+      if (evaluated.lines.length > 0) {
+        await callRpc("recalc_made_from_cost", { _product_id: productId });
+      }
+      refresh();
+    },
+    [state.businessId, state.items, state.unitConversions, refresh],
+  );
+
+  const produceBatch = useCallback(
+    async (productId: string, batchQty: number) => {
+      if (!Number.isFinite(batchQty) || batchQty <= 0) {
+        throw new Error("Enter a batch quantity greater than zero.");
+      }
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const recipe = (curShop.recipes ?? []).find((r) => r.productId === productId);
+        if (!recipe || recipe.ingredients.length === 0) {
+          throw new Error("Save recipe ingredients before producing a batch.");
+        }
+        const itemsById = new Map<string, BomCatalogItem>(
+          curShop.items.map((it) => [
+            it.id,
+            {
+              id: it.id,
+              name: it.name,
+              sellBy: it.sellBy,
+              price: it.price,
+              cost: it.cost,
+              stock: it.stock,
+              variants: it.variants,
+            },
+          ]),
+        );
+        const evalLines = recipe.ingredients.map((ing) => {
+          const stockQty = ing.stockQty ?? ing.numericQty ?? 0;
+          const unitCost = ing.unitCost ?? 0;
+          return {
+            id: ing.id,
+            componentProductId: ing.componentProductId,
+            componentName: ing.name,
+            variantId: ing.variantId ?? null,
+            variantName: ing.variantName ?? null,
+            stockUnit: ing.unit,
+            enteredUnit: ing.unit,
+            enteredQty: ing.numericQty,
+            convertedStockQty: stockQty,
+            effectiveStockQty: roundQty4(stockQty),
+            unitCost,
+            lineCost: ing.cost,
+            error: null,
+          };
+        });
+        const preview = buildBatchProductionRequirements(evalLines, batchQty, itemsById);
+        const shortage = preview.rows.find((r) => r.shortageQty > 0);
+        if (shortage) {
+          throw new Error(
+            `Not enough ${shortage.componentName}: need ${shortage.requiredQty} ${shortage.stockUnit}, have ${shortage.availableQty}.`,
+          );
+        }
+
+        const deductionByItem = new Map<string, number>();
+        const deductionByVariant = new Map<string, number>();
+        for (const row of preview.rows) {
+          deductionByItem.set(
+            row.componentProductId,
+            (deductionByItem.get(row.componentProductId) ?? 0) + row.requiredQty,
+          );
+          if (row.variantId) {
+            deductionByVariant.set(
+              row.variantId,
+              (deductionByVariant.get(row.variantId) ?? 0) + row.requiredQty,
+            );
+          }
+        }
+
+        const nextItems = curShop.items.map((it) => {
+          let nextStock = it.stock;
+          if (it.id === productId) {
+            nextStock = roundQty4(nextStock + batchQty);
+          }
+          const deducted = deductionByItem.get(it.id) ?? 0;
+          if (deducted > 0) {
+            nextStock = Math.max(0, roundQty4(nextStock - deducted));
+          }
+          const nextVariants = it.variants?.map((v) => {
+            const vDeducted = deductionByVariant.get(v.id) ?? 0;
+            return vDeducted > 0 ? { ...v, stock: Math.max(0, roundQty4(v.stock - vDeducted)) } : v;
+          });
+          return { ...it, stock: nextStock, variants: nextVariants };
+        });
+
+        updateLocalPreviewShop({ items: nextItems });
+        refresh();
+        return;
+      }
+
+      if (!state.businessId) return;
+      const { error } = await callRpc("produce_made_from", {
+        _product_id: productId,
+        _quantity: batchQty,
+      });
+      if (error) throw error;
       refresh();
     },
     [state.businessId, refresh],
@@ -6270,6 +6580,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         closeDay,
         logReadingAudit,
         saveRecipe,
+        produceBatch,
         addSerialNumber,
         toggleOnlineChannel,
         saveShopSettings,

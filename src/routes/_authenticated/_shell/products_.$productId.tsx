@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { createFileRoute, useNavigate, useParams } from "@tanstack/react-router";
-import { Plus, Trash2 } from "lucide-react";
+import { createFileRoute, Link, useNavigate, useParams } from "@tanstack/react-router";
+import { ChefHat, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -64,6 +64,12 @@ function ItemDetailPage() {
   const numPrice = Number(price) || 0;
   const numCost = Number(cost) || 0;
   const margin = Math.max(0, numPrice - numCost);
+  const recipe = state.recipes.find((r) => r.productId === item.id) ?? null;
+  const recipeCost = recipe
+    ? (recipe.totalCost ??
+      recipe.ingredients.reduce((sum, ing) => sum + (Number(ing.cost) || 0), 0))
+    : 0;
+  const recipeMode = recipe?.consumptionMode ?? item.consumptionMode ?? "on_sale";
 
   async function saveItem() {
     if (!item) return;
@@ -257,6 +263,62 @@ function ItemDetailPage() {
                 <Plus className="size-5" />
               </button>
             </div>
+          </GroupCard>
+
+          <GroupCard className="space-y-3 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ChefHat className="size-4 text-primary" />
+                <h2 className="font-display text-lg font-bold text-foreground">Recipe / BOM</h2>
+              </div>
+              {recipe && recipe.ingredients.length > 0 ? (
+                <StatusPill tone={recipeMode === "on_production" ? "amber" : "blue"}>
+                  {recipeMode === "on_production" ? "Batch production" : "On sale"}
+                </StatusPill>
+              ) : (
+                <StatusPill tone="slate">Not set</StatusPill>
+              )}
+            </div>
+
+            {recipe && recipe.ingredients.length > 0 ? (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between rounded-xl bg-muted/60 px-3.5 py-2.5 text-xs font-semibold tabular-nums">
+                  <span className="text-muted-foreground">
+                    {recipe.ingredients.length}{" "}
+                    {recipe.ingredients.length === 1 ? "ingredient" : "ingredients"}
+                  </span>
+                  <span className="text-foreground">BOM cost: {formatPhp(recipeCost)}</span>
+                </div>
+                <div className="divide-y divide-divider rounded-xl border border-border">
+                  {recipe.ingredients.map((ing) => (
+                    <div
+                      key={ing.id}
+                      className="flex items-center justify-between gap-3 px-3 py-2 text-xs"
+                    >
+                      <span className="min-w-0 truncate font-semibold text-foreground">
+                        {ing.name}
+                        {ing.variantName ? ` (${ing.variantName})` : ""}
+                      </span>
+                      <span className="shrink-0 tabular-nums text-muted-foreground">
+                        {ing.qty} · {formatPhp(ing.cost)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <span className="block text-sm text-muted-foreground">
+                No ingredients configured yet. Add a BOM to track ingredient deductions and costing.
+              </span>
+            )}
+
+            <Link
+              to="/recipes"
+              search={{ productId: item.id }}
+              className="inline-flex h-11 w-full items-center justify-center rounded-full bg-secondary px-4 text-sm font-semibold text-primary hover:bg-accent dark:text-blue-300"
+            >
+              {recipe && recipe.ingredients.length > 0 ? "Edit BOM" : "Add recipe"}
+            </Link>
           </GroupCard>
 
           <ActionBar>

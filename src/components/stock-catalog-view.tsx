@@ -6,6 +6,7 @@ import {
   Boxes,
   Check,
   CheckSquare,
+  ChefHat,
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
@@ -63,6 +64,7 @@ type StockToolId =
   | "transfers"
   | "categories"
   | "units"
+  | "recipes"
   | "suppliers"
   | "inventory";
 
@@ -137,6 +139,12 @@ const STOCK_TOOL_CATALOG: StockToolDef[] = [
     icon: Ruler,
   },
   {
+    id: "recipes",
+    to: "/recipes",
+    label: "Recipes & BOM",
+    icon: ChefHat,
+  },
+  {
     id: "suppliers",
     to: "/suppliers",
     label: "Suppliers",
@@ -176,7 +184,7 @@ const STOCK_TOOL_GROUPS: {
     id: "catalog-setup",
     label: "Catalog Setup",
     icon: SlidersHorizontal,
-    toolIds: ["bulk-edit", "print-labels", "categories", "units"],
+    toolIds: ["bulk-edit", "print-labels", "categories", "units", "recipes"],
   },
 ];
 
@@ -269,6 +277,14 @@ export function StockCatalogView() {
 
   const selectedItem: ShopItem | null =
     filtered.find((i) => i.id === selectedId) ?? pagination.items[0] ?? filtered[0] ?? null;
+
+  const selectedRecipe = useMemo(
+    () =>
+      selectedItem
+        ? (state.recipes.find((rec) => rec.productId === selectedItem.id) ?? null)
+        : null,
+    [selectedItem, state.recipes],
+  );
 
   if (loading) {
     return <ShopLoadingState label="Loading stock..." />;
@@ -758,6 +774,88 @@ export function StockCatalogView() {
                       <span className="tabular-nums">
                         {formatPhp(Math.max(0, selectedItem.price - selectedItem.cost))}
                       </span>
+                    </div>
+
+                    <div className="space-y-2.5 rounded-2xl border border-border/80 bg-muted/30 p-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground">
+                          <ChefHat className="size-3.5 text-primary" />
+                          Recipe / BOM
+                        </span>
+                        {selectedRecipe ? (
+                          <StatusPill
+                            tone={
+                              (selectedRecipe.consumptionMode ?? selectedItem.consumptionMode) ===
+                              "on_production"
+                                ? "amber"
+                                : "blue"
+                            }
+                          >
+                            {(selectedRecipe.consumptionMode ?? selectedItem.consumptionMode) ===
+                            "on_production"
+                              ? "Batch"
+                              : "On sale"}
+                          </StatusPill>
+                        ) : (
+                          <StatusPill tone="slate">Not set</StatusPill>
+                        )}
+                      </div>
+
+                      {selectedRecipe && selectedRecipe.ingredients.length > 0 ? (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
+                            <span>
+                              {selectedRecipe.ingredients.length}{" "}
+                              {selectedRecipe.ingredients.length === 1
+                                ? "ingredient"
+                                : "ingredients"}
+                            </span>
+                            <span className="font-semibold text-foreground">
+                              BOM{" "}
+                              {formatPhp(
+                                selectedRecipe.totalCost ??
+                                  selectedRecipe.ingredients.reduce(
+                                    (sum, ing) => sum + (Number(ing.cost) || 0),
+                                    0,
+                                  ),
+                              )}
+                            </span>
+                          </div>
+                          <ul className="space-y-1 text-xs text-muted-foreground">
+                            {selectedRecipe.ingredients.slice(0, 3).map((ing) => (
+                              <li
+                                key={ing.id}
+                                className="flex items-center justify-between gap-2 truncate"
+                              >
+                                <span className="truncate">
+                                  {ing.name}
+                                  {ing.variantName ? ` (${ing.variantName})` : ""}
+                                </span>
+                                <span className="shrink-0 tabular-nums">{ing.qty}</span>
+                              </li>
+                            ))}
+                            {selectedRecipe.ingredients.length > 3 && (
+                              <li className="text-[11px] font-medium text-muted-foreground">
+                                +{selectedRecipe.ingredients.length - 3} more
+                              </li>
+                            )}
+                          </ul>
+                        </div>
+                      ) : (
+                        <span className="block text-xs text-muted-foreground">
+                          No ingredients configured yet.
+                        </span>
+                      )}
+
+                      <Link
+                        to="/recipes"
+                        search={{ productId: selectedItem.id }}
+                        className="inline-flex h-9 w-full items-center justify-center rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted/60"
+                      >
+                        {selectedRecipe && selectedRecipe.ingredients.length > 0
+                          ? "Edit BOM"
+                          : "Add recipe"}
+                      </Link>
                     </div>
 
                     <div className="space-y-2 pt-1">
