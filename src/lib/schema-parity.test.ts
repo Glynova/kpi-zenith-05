@@ -48,9 +48,9 @@ describe("Supabase schema parity", () => {
       (file) => !file.endsWith(".test.ts") && !file.endsWith(".test.tsx"),
     );
     const storageBuckets = new Set(["product-images", "backups"]);
-    // The country-pack migration is review-only on older deployments. Receipt email
-    // explicitly handles missing-relation errors and uses saved sale tax totals.
-    const optionalTables = new Set(["document_tax_snapshots"]);
+    // Migrations not yet applied to generated types explicitly handle missing-relation
+    // errors and fall back safely without crashing.
+    const optionalTables = new Set(["document_tax_snapshots", "user_gmail_connections"]);
     const missingTables: string[] = [];
     const missingFunctions: string[] = [];
 

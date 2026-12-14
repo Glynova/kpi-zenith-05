@@ -4,6 +4,7 @@ import { AlertCircle, Loader2, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
+import { consumePendingGmailConnect, syncSessionGmailGrantToServer } from "@/lib/gmail-broker";
 import {
   parseOAuthCallbackError,
   startGoogleSignIn,
@@ -12,11 +13,21 @@ import {
 import { isInviteToken, PENDING_INVITE_KEY } from "@/lib/invite-links";
 import { postAuthDestination } from "@/lib/post-auth";
 
+export type AuthCallbackSearch = {
+  invite?: string;
+  gmail_connect?: "1";
+  po?: string;
+};
+
 export const Route = createFileRoute("/auth_/callback")({
   ssr: false,
-  validateSearch: (search: Record<string, unknown>) => ({
-    invite: isInviteToken(search.invite) ? search.invite : undefined,
-  }),
+  validateSearch: (search: Record<string, unknown>): AuthCallbackSearch => {
+    const out: AuthCallbackSearch = {};
+    if (isInviteToken(search.invite)) out.invite = search.invite;
+    if (search.gmail_connect === "1" || search.gmail_connect === true) out.gmail_connect = "1";
+    if (typeof search.po === "string" && search.po.trim()) out.po = search.po.trim();
+    return out;
+  },
   head: () => ({
     meta: [
       { title: "Signing you in — Daraven ERP" },
@@ -35,7 +46,11 @@ const attemptedPkceCodes = new Set<string>();
 
 function AuthCallback() {
   const navigate = useNavigate();
-  const { invite: returnedInvite } = Route.useSearch();
+  const {
+    invite: returnedInvite,
+    gmail_connect: returnedGmailConnect,
+    po: returnedPoId,
+  } = Route.useSearch();
   const [callbackError, setCallbackError] = useState<ParsedOAuthCallbackError | null>(null);
   const [retrying, setRetrying] = useState(false);
 
@@ -60,6 +75,28 @@ function AuthCallback() {
       const { data } = await supabase.auth.getSession();
       if (!data.session) return;
       done = true;
+
+      const pendingGmail = consumePendingGmailConnect();
+      if (returnedGmailConnect === "1" || pendingGmail) {
+        const outcome = await syncSessionGmailGrantToServer(
+          data.session as {
+            provider_token?: string | null;
+            provider_refresh_token?: string | null;
+            user?: { email?: string | null } | null;
+          },
+        );
+        const targetPo = returnedPoId ?? pendingGmail?.poId ?? undefined;
+        navigate({
+          to: "/purchase-orders",
+          search: {
+            ...(targetPo ? { po: targetPo } : {}),
+            gmail_ready: outcome.status === "connected" ? "1" : "pending",
+          },
+          replace: true,
+        });
+        return;
+      }
+
       const invite = returnedInvite ?? sessionStorage.getItem(PENDING_INVITE_KEY);
       if (isInviteToken(invite)) {
         navigate({ to: "/invite/$token", params: { token: invite }, replace: true });
@@ -119,7 +156,7 @@ function AuthCallback() {
       sub.subscription.unsubscribe();
       window.clearTimeout(timeout);
     };
-  }, [navigate, returnedInvite]);
+  }, [navigate, returnedInvite, returnedGmailConnect, returnedPoId]);
 
   async function handleRetryGoogle() {
     setRetrying(true);

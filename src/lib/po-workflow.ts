@@ -361,18 +361,128 @@ export function formatPurchaseOrderSummaryText(
   return lines.join("\n");
 }
 
+export function isValidSupplierEmail(email: string | null | undefined): boolean {
+  const clean = String(email ?? "").trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean) && !/[\r\n]/.test(clean);
+}
+
+export function sanitizeEmailHeaderValue(value: unknown): string {
+  return Array.from(String(value ?? ""))
+    .map((ch) => {
+      const code = ch.charCodeAt(0);
+      return code < 32 || code === 127 ? " " : ch;
+    })
+    .join("")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function buildPurchaseOrderEmailPayload(
+  po: PurchaseOrderPrintable,
+  businessName: string,
+  currencyCode: string,
+): {
+  to: string;
+  subject: string;
+  bodyText: string;
+} {
+  const rawEmail = String(po.supplierEmail ?? "").trim();
+  const to = isValidSupplierEmail(rawEmail) ? rawEmail : "";
+  const subject = sanitizeEmailHeaderValue(
+    `Purchase Order ${po.poNumber} — ${businessName || "Order Request"}`,
+  );
+  const bodyText = formatPurchaseOrderSummaryText(po, businessName, currencyCode);
+  return { to, subject, bodyText };
+}
+
 export function buildPurchaseOrderMailtoUrl(
   po: PurchaseOrderPrintable,
   businessName: string,
   currencyCode: string,
 ): string {
-  const rawEmail = String(po.supplierEmail ?? "").trim();
-  const recipient = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : "";
-  const subject = encodeURIComponent(
-    `Purchase Order ${po.poNumber} — ${businessName || "Order Request"}`,
-  );
-  const body = encodeURIComponent(formatPurchaseOrderSummaryText(po, businessName, currencyCode));
-  return `mailto:${recipient}?subject=${subject}&body=${body}`;
+  const { to, subject, bodyText } = buildPurchaseOrderEmailPayload(po, businessName, currencyCode);
+  return `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyText)}`;
+}
+
+export function buildGmailWebComposeUrl(
+  po: PurchaseOrderPrintable,
+  businessName: string,
+  currencyCode: string,
+): string {
+  const { to, subject, bodyText } = buildPurchaseOrderEmailPayload(po, businessName, currencyCode);
+  const maxBodyLength = 1800;
+  const safeBody =
+    bodyText.length > maxBodyLength
+      ? `${bodyText.slice(0, maxBodyLength).trimEnd()}\n\n... (List truncated for browser link — use Copy PO summary or Print/PDF PO if needed.)`
+      : bodyText;
+
+  const params = new URLSearchParams({
+    view: "cm",
+    fs: "1",
+    su: subject,
+    body: safeBody,
+  });
+  if (to) {
+    params.set("to", to);
+  }
+  return `https://mail.google.com/mail/?${params.toString()}`;
+}
+
+export function buildGmailDraftOpenUrl(draftOrMessageId?: string | null): string {
+  const cleanId = String(draftOrMessageId ?? "").trim();
+  if (!cleanId || !/^[A-Za-z0-9_-]{4,128}$/.test(cleanId)) {
+    return "https://mail.google.com/mail/u/0/#drafts";
+  }
+  return `https://mail.google.com/mail/u/0/#drafts?compose=${encodeURIComponent(cleanId)}`;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(bytes).toString("base64");
+  }
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+export function encodeBase64UrlUtf8(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  return bytesToBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function encodeRfc2047Subject(subject: string): string {
+  const clean = sanitizeEmailHeaderValue(subject);
+  // Encode non-ASCII subjects cleanly using RFC 2047 UTF-8 Base64 words.
+  if (/^[\x20-\x7E]*$/.test(clean)) return clean;
+  const bytes = new TextEncoder().encode(clean);
+  return `=?UTF-8?B?${bytesToBase64(bytes)}?=`;
+}
+
+export function buildRfc2822MimeMessage(input: {
+  to: string;
+  subject: string;
+  bodyText: string;
+  from?: string | null;
+}): string {
+  const to = sanitizeEmailHeaderValue(input.to);
+  if (!isValidSupplierEmail(to)) {
+    throw new Error("A valid recipient email address is required.");
+  }
+  const subject = encodeRfc2047Subject(input.subject);
+  const fromClean = sanitizeEmailHeaderValue(input.from);
+  const headers = [
+    ...(fromClean ? [`From: ${fromClean}`] : []),
+    `To: ${to}`,
+    `Subject: ${subject}`,
+    "MIME-Version: 1.0",
+    'Content-Type: text/plain; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+  ];
+  const bodyB64 = bytesToBase64(new TextEncoder().encode(input.bodyText.replace(/\r?\n/g, "\r\n")));
+  const wrappedBody = bodyB64.replace(/.{1,76}/g, "$&\r\n").trimEnd();
+  return `${headers.join("\r\n")}\r\n\r\n${wrappedBody}\r\n`;
 }
 
 function escapeHtml(value: unknown): string {

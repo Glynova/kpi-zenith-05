@@ -1,17 +1,24 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildGmailDraftOpenUrl,
+  buildGmailWebComposeUrl,
+  buildPurchaseOrderEmailPayload,
   buildPurchaseOrderMailtoUrl,
   buildPurchaseOrderPrintHtml,
+  buildRfc2822MimeMessage,
   buildSupplierTelHref,
   computeReceivingLineInspection,
   computeReceivingSummary,
+  encodeBase64UrlUtf8,
   formatPurchaseOrderSummaryText,
   isPoOutreachUnlocked,
   isPoReceivable,
+  isValidSupplierEmail,
   normalizePoStatus,
   poFilterMatches,
   poStatusLabel,
+  sanitizeEmailHeaderValue,
   type PurchaseOrderPrintable,
 } from "./po-workflow";
 import type { UnitConversionRule } from "./units";
@@ -169,5 +176,61 @@ describe("purchase order lifecycle helpers", () => {
     expect(html).not.toContain("<script>alert");
     expect(html).toContain("&lt;script&gt;alert");
     expect(html).not.toContain("javascript:alert");
+  });
+
+  it("builds safe Gmail compose URLs, draft URLs, and sanitized RFC 2822 MIME payloads", () => {
+    expect(isValidSupplierEmail("vendor@example.com")).toBe(true);
+    expect(isValidSupplierEmail("bad\r\n@example.com")).toBe(false);
+    expect(isValidSupplierEmail("missing-domain")).toBe(false);
+
+    expect(sanitizeEmailHeaderValue("PO-1\r\nBcc: evil@attacker.test")).toBe(
+      "PO-1 Bcc: evil@attacker.test",
+    );
+
+    const po: PurchaseOrderPrintable = {
+      poNumber: "PO-0108",
+      status: "approved",
+      date: "2026-12-14",
+      supplierName: "Manila Coffee Roasters",
+      supplierEmail: "sales@manilacoffee.ph",
+      total: 4250,
+      items: [
+        { name: "House Blend", ordered: 5, unit: "kg", unitCost: 650 },
+        { name: "Oat Milk", ordered: 10, unit: "L", unitCost: 100 },
+      ],
+    };
+
+    const payload = buildPurchaseOrderEmailPayload(po, "Daraven Café", "PHP");
+    expect(payload.to).toBe("sales@manilacoffee.ph");
+    expect(payload.subject).toContain("PO-0108");
+    expect(payload.bodyText).toContain("House Blend — 5 kg");
+    expect(payload.bodyText).toContain("Oat Milk — 10 L");
+
+    const webUrl = buildGmailWebComposeUrl(po, "Daraven Café", "PHP");
+    const parsedUrl = new URL(webUrl);
+    expect(parsedUrl.origin).toBe("https://mail.google.com");
+    expect(parsedUrl.searchParams.get("view")).toBe("cm");
+    expect(parsedUrl.searchParams.get("to")).toBe("sales@manilacoffee.ph");
+    expect(parsedUrl.searchParams.get("su")).toContain("PO-0108");
+    expect(parsedUrl.searchParams.get("body")).toContain("House Blend");
+
+    expect(buildGmailDraftOpenUrl("r123456789")).toBe(
+      "https://mail.google.com/mail/u/0/#drafts?compose=r123456789",
+    );
+    expect(buildGmailDraftOpenUrl("bad id!@#")).toBe("https://mail.google.com/mail/u/0/#drafts");
+
+    const mime = buildRfc2822MimeMessage({
+      to: "sales@manilacoffee.ph",
+      from: "buyer@daraven.ph",
+      subject: "Purchase Order PO-0108 — Daraven Café",
+      bodyText: payload.bodyText,
+    });
+    expect(mime).toContain("To: sales@manilacoffee.ph\r\n");
+    expect(mime).toContain("From: buyer@daraven.ph\r\n");
+    expect(mime).toContain("Subject: =?UTF-8?B?");
+    expect(mime).toContain('Content-Type: text/plain; charset="UTF-8"');
+
+    const encoded = encodeBase64UrlUtf8(mime);
+    expect(encoded).not.toMatch(/[+/=]/);
   });
 });
