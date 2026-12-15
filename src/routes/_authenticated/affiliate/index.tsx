@@ -15,7 +15,6 @@ function PartnerHomePage() {
   return (
     <PartnerPortalView
       title="Partner program"
-      subtitle="Share Daraven with shop owners and earn recurring commissions."
       backTo="/more"
       headerRight={(data) => (
         <StatusPill tone="green">{Number(data.partner.commission_rate ?? 20)}% Active</StatusPill>
@@ -85,8 +84,8 @@ function PartnerHomePage() {
                 title="Shops who signed up"
                 subtitle={
                   data.referrals.length === 0
-                    ? "No signups yet — share your link to begin"
-                    : `${data.referrals.length} signup${data.referrals.length === 1 ? "" : "s"} · ${payingCount} on paid plans`
+                    ? "0 signups"
+                    : `${data.referrals.length} signup${data.referrals.length === 1 ? "" : "s"} · ${payingCount} paid`
                 }
                 showChevron
               />
@@ -100,8 +99,8 @@ function PartnerHomePage() {
                 title="Commission ledger"
                 subtitle={
                   breakdown.lifetime.phpEquivalent > 0
-                    ? `${lifetimeFormatted.primary}${lifetimeFormatted.detail ? ` (${lifetimeFormatted.detail})` : ""} lifetime · ${Number(data.partner.commission_rate ?? 20)}% split`
-                    : `${Number(data.partner.commission_rate ?? 20)}% recurring commission split`
+                    ? `${lifetimeFormatted.primary}${lifetimeFormatted.detail ? ` (${lifetimeFormatted.detail})` : ""} · ${Number(data.partner.commission_rate ?? 20)}%`
+                    : `${Number(data.partner.commission_rate ?? 20)}% split`
                 }
                 showChevron
               />
@@ -117,8 +116,8 @@ function PartnerHomePage() {
                   breakdown.unpaid.phpEquivalent > 0
                     ? `${unpaidFormatted.primary}${unpaidFormatted.detail ? ` (${unpaidFormatted.detail})` : ""} unpaid · Next ${nextPayout}`
                     : data.bankComplete
-                      ? `Next scheduled payout ${nextPayout}`
-                      : "Add bank / e-wallet details to receive payouts"
+                      ? `Next ${nextPayout}`
+                      : "Bank setup needed"
                 }
                 showChevron
               />

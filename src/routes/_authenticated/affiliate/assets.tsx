@@ -10,10 +10,7 @@ export const Route = createFileRoute("/_authenticated/affiliate/assets")({
 
 function PartnerShareKitPage() {
   return (
-    <PartnerPortalView
-      title="Share kit"
-      subtitle="Tap any message to copy with your live referral link."
-    >
+    <PartnerPortalView title="Share kit">
       {(_, refUrl) => {
         const captions = [
           {

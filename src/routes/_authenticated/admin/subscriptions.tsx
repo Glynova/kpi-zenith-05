@@ -344,7 +344,7 @@ function AdminSubscriptionsPage() {
     <PageStage size="wide">
       <BackHeader
         title="Plans & subscriptions"
-        subtitle={`${paidSubscribersCount} verified paid subscriber${paidSubscribersCount === 1 ? "" : "s"} · ${trialCount} trialing · ${pastDueCount} past due`}
+        subtitle={`${paidSubscribersCount} paid · ${trialCount} trial · ${pastDueCount} due`}
         backTo="/admin"
       />
 
@@ -818,9 +818,7 @@ function AdminSubscriptionsPage() {
                     className="max-h-[55vh] w-auto rounded-lg object-contain"
                   />
                 ) : (
-                  <span className="text-xs text-muted-foreground">
-                    Receipt preview image is unavailable.
-                  </span>
+                  <span className="text-xs text-muted-foreground">No receipt image</span>
                 )}
               </div>
 
@@ -892,7 +890,7 @@ function AdminSubscriptionsPage() {
                   htmlFor="manual-gcash-reject-reason"
                   className="text-xs font-semibold text-foreground"
                 >
-                  Reason shown to the shop owner
+                  Reason
                 </label>
                 <textarea
                   id="manual-gcash-reject-reason"
@@ -902,7 +900,7 @@ function AdminSubscriptionsPage() {
                   maxLength={500}
                   value={rejectionReason}
                   onChange={(e) => setRejectionReason(e.target.value)}
-                  placeholder="e.g. Reference number did not match our GCash statement, or receipt image was cropped."
+                  placeholder="Rejection reason"
                   className="w-full rounded-xl border border-input bg-card px-3 py-2 text-sm text-foreground outline-none transition placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 />
               </div>

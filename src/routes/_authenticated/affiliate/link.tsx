@@ -79,10 +79,8 @@ function PartnerLinkContent({ data, refUrl }: { data: PartnerDashboardData; refU
         <span className="mt-4 block break-all font-mono text-xs font-semibold text-primary dark:text-blue-400">
           {refUrl}
         </span>
-        <span className="mt-1.5 block text-xs text-muted-foreground">
-          Backup code <span className="font-mono font-semibold">{data.partner.referral_code}</span>{" "}
-          · Previously shared <span className="font-mono">/r/{data.partner.referral_code}</span>{" "}
-          links keep working automatically.
+        <span className="mt-1.5 block font-mono text-xs text-muted-foreground">
+          /r/{data.partner.referral_code}
         </span>
       </GroupCard>
 
@@ -100,12 +98,7 @@ function PartnerLinkContent({ data, refUrl }: { data: PartnerDashboardData; refU
 
       <form onSubmit={handleSaveUsername}>
         <GroupCard className="space-y-3 p-5 sm:p-6">
-          <div>
-            <h2 className="text-sm font-bold text-foreground">Customize referral username</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Choose the handle people see after <span className="font-mono">daraven.com/</span>.
-            </p>
-          </div>
+          <h2 className="text-sm font-bold text-foreground">Referral username</h2>
 
           <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
             <div className="flex min-w-0 flex-1 items-center overflow-hidden rounded-xl border border-border bg-input-bg focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
@@ -148,11 +141,7 @@ function PartnerLinkContent({ data, refUrl }: { data: PartnerDashboardData; refU
               <p className="font-medium text-destructive">{serverError}</p>
             ) : !validation.ok ? (
               <p className="font-medium text-destructive">{validation.error}</p>
-            ) : (
-              <p className="text-muted-foreground">
-                3–30 characters using lowercase letters, numbers, and single hyphens.
-              </p>
-            )}
+            ) : null}
           </div>
         </GroupCard>
       </form>

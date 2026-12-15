@@ -16,22 +16,22 @@ const SLIDES = [
   {
     icon: ShoppingCart,
     tone: "bg-secondary text-primary dark:text-blue-300",
-    title: "Sell in three taps",
-    body: "Pick an item, tap Charge, and accept cash, QR Ph, card, or pay later—even offline.",
+    title: "Fast checkout",
+    body: "Cash, QR Ph, card, or pay later — online or offline.",
     cta: "Next",
   },
   {
     icon: Package,
     tone: "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
-    title: "Know what is left",
-    body: "Every sale updates stock automatically and alerts you before best sellers run out.",
+    title: "Live stock tracking",
+    body: "Auto stock updates and low-stock alerts.",
     cta: "Next",
   },
   {
     icon: Receipt,
     tone: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
-    title: "Always ready for tax",
-    body: "Close the day in one tap, log Senior & PWD discounts, and export monthly tax totals.",
+    title: "Tax & BIR ready",
+    body: "Daily close, Senior/PWD discounts, and tax exports.",
     cta: "Go to my shop",
   },
 ];

@@ -351,9 +351,9 @@ export function SetupWizardPage() {
               <span className="mt-1 block text-xs text-muted-foreground">
                 {activePack && selectedCountry
                   ? selectedCountry.packCountryCode === "XX"
-                    ? `Default status for ${selectedCountry.name}`
-                    : `Default ${activePack.countryName} tax status`
-                  : "Select your country above to view tax rules."}
+                    ? `${selectedCountry.name} tax rules`
+                    : `${activePack.countryName} tax rules`
+                  : "Select country first"}
               </span>
 
               {activePack && (

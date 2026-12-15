@@ -438,9 +438,7 @@ export function AdminBusinessSetupDialog({
                       onChange={(e) => setMultiShop(e.target.checked)}
                       className="size-4 rounded border-border"
                     />
-                    <span className="text-xs text-muted-foreground">
-                      Enable multi-location inventory tracking from day one
-                    </span>
+                    <span className="text-xs text-muted-foreground">Multi-location inventory</span>
                   </label>
                 </>
               )}

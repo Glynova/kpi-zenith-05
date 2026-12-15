@@ -118,12 +118,7 @@ function PartnerSettingsForm({ data }: { data: PartnerDashboardData }) {
         <div className="flex items-start justify-between gap-3 border-b border-border/70 pb-3">
           <div className="flex items-center gap-2.5">
             <Building2 className="size-4 text-primary" />
-            <div>
-              <h2 className="text-sm font-bold text-foreground">Bank &amp; payout destination</h2>
-              <p className="text-xs text-muted-foreground">
-                Visible to Daraven finance admins for scheduled commission payouts.
-              </p>
-            </div>
+            <h2 className="text-sm font-bold text-foreground">Bank &amp; payout destination</h2>
           </div>
           {complete && (
             <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">

@@ -583,7 +583,7 @@ export function QrCodeSvg({ value, size = 180 }: { value: string; size?: number 
 /** L2 Manager approval PIN keypad sheet */
 export function ManagerPinModal({
   open,
-  reason = "Enter your manager approval PIN to continue.",
+  reason = "Manager PIN",
   onClose,
   onApproved,
   onVerifyPin,
@@ -630,7 +630,9 @@ export function ManagerPinModal({
       <div className="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-[14px] border border-border bg-card p-6 text-card-foreground shadow-2xl">
         <div className="text-center">
           <h2 className="font-display text-xl font-extrabold text-foreground">Manager approval</h2>
-          <span className="mt-1 block text-sm text-muted-foreground">{reason}</span>
+          {reason && (
+            <span className="mt-1 block text-xs font-medium text-muted-foreground">{reason}</span>
+          )}
           <div className="mt-5 flex justify-center gap-3">
             {[0, 1, 2, 3].map((idx) => (
               <span
@@ -644,11 +646,9 @@ export function ManagerPinModal({
           </div>
           {error ? (
             <span className="mt-2 block text-xs font-semibold text-destructive">{error}</span>
-          ) : (
-            <span className="mt-2 block text-xs text-muted-foreground">
-              {checking ? "Verifying PIN..." : "Enter 4-digit manager PIN"}
-            </span>
-          )}
+          ) : checking ? (
+            <span className="mt-2 block text-xs text-muted-foreground">Verifying PIN...</span>
+          ) : null}
         </div>
 
         <div className="mt-5 grid grid-cols-3 gap-2.5">
@@ -737,9 +737,6 @@ export function PermissionPromptModal({
           <Icon className="size-8" />
         </div>
         <h2 className="mt-5 font-display text-2xl font-extrabold text-foreground">{copy.title}</h2>
-        <span className="mt-2 block text-sm leading-relaxed text-muted-foreground">
-          {copy.body}
-        </span>
         <div className="mt-6 space-y-2.5">
           <PrimaryButton onClick={onAllow}>{copy.cta}</PrimaryButton>
           <PrimaryButton variant="white" onClick={onClose}>
@@ -804,9 +801,7 @@ export function ShopEmptySearchState({
         <Search className="size-6" />
       </div>
       <h2 className="mt-4 font-display text-lg font-extrabold text-foreground">Nothing found</h2>
-      <span className="mt-1 block text-sm text-muted-foreground">
-        {query ? `No match for "${query}".` : "Try a different search word."}
-      </span>
+      {query && <span className="mt-1 block text-sm text-muted-foreground">"{query}"</span>}
       {onAction && (
         <div className="mt-5">
           <PrimaryButton

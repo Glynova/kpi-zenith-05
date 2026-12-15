@@ -15,7 +15,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -63,9 +62,7 @@ export function CashProjectionPanel({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="font-display text-[17px] font-bold text-foreground">Cash projection</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {scopeLabel} · Sales run-rate, expenses, unpaid bills &amp; recurring items
-          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{scopeLabel}</p>
         </div>
 
         <div
@@ -196,9 +193,9 @@ export function CashProjectionPanel({
         </ResponsiveContainer>
       </div>
 
-      <p className="mt-2 text-[11px] text-muted-foreground">
-        Based on 30-day average: +{formatMoney(projection.dailySalesRunRate)}/day sales · -
-        {formatMoney(projection.dailyExpenseRunRate)}/day expenses
+      <p className="mt-2 text-[11px] text-muted-foreground tabular-nums">
+        30d avg: +{formatMoney(projection.dailySalesRunRate)}/d · -
+        {formatMoney(projection.dailyExpenseRunRate)}/d
       </p>
     </section>
   );
@@ -242,9 +239,6 @@ export function RecurringBillsPanel({
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="font-display text-[17px] font-bold text-foreground">Recurring bills</h2>
-          <p className="text-xs text-muted-foreground">
-            Scheduled inflows &amp; outflows included in your forecast.
-          </p>
         </div>
         <Button
           type="button"
@@ -263,9 +257,6 @@ export function RecurringBillsPanel({
       {items.length === 0 ? (
         <div className="mt-4 rounded-xl border border-dashed border-border/80 bg-muted/25 px-4 py-6 text-center">
           <p className="text-sm font-medium text-foreground">No recurring items yet</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Add rent, payroll, internet, or retainers to tighten your 30 / 60 / 90-day forecast.
-          </p>
         </div>
       ) : (
         <ul className="mt-3 divide-y divide-border/70">
@@ -399,9 +390,6 @@ function RecurringItemDialog({
           <DialogTitle className="font-display">
             {initialItem ? "Edit recurring item" : "Add recurring item"}
           </DialogTitle>
-          <DialogDescription>
-            Include predictable rent, payroll, utilities, or retainer income in your cash forecast.
-          </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">

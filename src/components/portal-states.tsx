@@ -40,7 +40,6 @@ export function PortalErrorState({
 export function PortalGuidanceCard({
   icon: Icon,
   title,
-  description,
   actionLabel,
   onAction,
 }: {
@@ -57,11 +56,6 @@ export function PortalGuidanceCard({
       </div>
       <div className="mx-auto max-w-sm">
         <h2 className="font-display text-lg font-bold text-foreground">{title}</h2>
-        {description && (
-          <span className="mt-1 block text-sm leading-relaxed text-muted-foreground">
-            {description}
-          </span>
-        )}
       </div>
       {actionLabel && onAction && (
         <div className="flex justify-center">

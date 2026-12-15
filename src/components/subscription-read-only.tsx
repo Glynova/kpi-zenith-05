@@ -9,23 +9,20 @@ import { cn } from "@/lib/utils";
  * whenever the active business subscription or trial has expired.
  */
 export function ExpiredSubscriptionBanner({ className }: { className?: string }) {
-  const { isReadOnly, headline, detail } = useWorkspaceWriteAccess();
+  const { isReadOnly, headline } = useWorkspaceWriteAccess();
   if (!isReadOnly) return null;
 
   return (
     <div
       role="status"
       className={cn(
-        "flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-50/85 px-4 py-3 text-amber-950 dark:border-amber-400/35 dark:bg-amber-500/12 dark:text-amber-100",
+        "flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-50/85 px-4 py-2.5 text-amber-950 dark:border-amber-400/35 dark:bg-amber-500/12 dark:text-amber-100",
         className,
       )}
     >
-      <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center">
-        <Lock className="mt-0.5 size-4 shrink-0 text-amber-700 sm:mt-0 dark:text-amber-400" />
-        <div className="min-w-0">
-          <span className="block text-sm font-bold leading-snug">{headline}</span>
-          <span className="block text-xs font-medium leading-snug opacity-90">{detail}</span>
-        </div>
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <Lock className="size-4 shrink-0 text-amber-700 dark:text-amber-400" />
+        <span className="truncate text-sm font-bold leading-snug">{headline}</span>
       </div>
       <Link
         to="/billing"
@@ -43,7 +40,7 @@ export function ExpiredSubscriptionBanner({ className }: { className?: string })
  * the subscription is expired.
  */
 export function ReadOnlyUpgradeNotice({
-  actionLabel = "make changes or record transactions",
+  actionLabel: _actionLabel,
   className,
 }: {
   actionLabel?: string;
@@ -55,13 +52,13 @@ export function ReadOnlyUpgradeNotice({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-amber-500/35 bg-amber-50/75 px-3.5 py-2.5 text-xs text-amber-950 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-100",
+        "flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-amber-500/35 bg-amber-50/75 px-3.5 py-2 text-xs text-amber-950 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-100",
         className,
       )}
     >
       <span className="flex min-w-0 items-center gap-2 font-semibold">
         <Lock className="size-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
-        <span>View-only mode — renew your subscription to {actionLabel}.</span>
+        <span>View-only mode</span>
       </span>
       <Link
         to="/billing"

@@ -20,7 +20,6 @@ function PartnerReferralsPage() {
             <PortalGuidanceCard
               icon={Users}
               title="No referred shops yet"
-              description="Share your referral link or QR code with business owners. Every shop that signs up from your link appears here."
               actionLabel="Get my share link"
               onAction={() => navigate({ to: "/affiliate/link" })}
             />

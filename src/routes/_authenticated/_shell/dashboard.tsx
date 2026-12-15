@@ -324,9 +324,6 @@ function HomeDashboardPage() {
         <h1 className="shop-title-fluid font-display font-bold text-foreground">
           Set up your shop
         </h1>
-        <p className="shop-body-fluid text-muted-foreground">
-          Finish creating your shop profile to start tracking stock, sales, and cash.
-        </p>
         <PrimaryButton onClick={() => navigate({ to: "/setup" })}>Create my shop</PrimaryButton>
       </GroupCard>
     );

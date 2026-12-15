@@ -483,7 +483,7 @@ function AdminAffiliatesPage() {
     <PageStage size="wide">
       <BackHeader
         title="Partners & payouts"
-        subtitle={`${partners.length} partner${partners.length === 1 ? "" : "s"} · Default ${defaultsConfig.defaultCommissionRate}% recurring · FX ₱${fxRate.toFixed(2)}/USD`}
+        subtitle={`${partners.length} partner${partners.length === 1 ? "" : "s"} · ${defaultsConfig.defaultCommissionRate}% · ₱${fxRate.toFixed(2)}/USD`}
         backTo="/admin"
         right={
           canManageDefaults ? (
@@ -1096,15 +1096,15 @@ function AdminAffiliatesPage() {
                     </div>
 
                     <div className="rounded-xl bg-muted/40 px-3 py-2 text-xs text-muted-foreground tabular-nums">
-                      Split preview: Partner earns{" "}
+                      Split:{" "}
                       <strong className="text-foreground">
                         {Math.min(100, Math.max(0, Number(editRate) || 0))}%
                       </strong>{" "}
-                      of collected net sales · Daraven retains{" "}
+                      partner ·{" "}
                       <strong className="text-foreground">
                         {Math.max(0, 100 - Math.min(100, Math.max(0, Number(editRate) || 0)))}%
-                      </strong>
-                      .
+                      </strong>{" "}
+                      Daraven
                     </div>
 
                     <div className="space-y-1">
@@ -1145,9 +1145,8 @@ function AdminAffiliatesPage() {
                   </div>
 
                   {!selectedPartner.bankComplete && (
-                    <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
-                      This partner has incomplete bank details. Verify payout destination before
-                      sending funds.
+                    <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-800 dark:text-amber-300">
+                      Incomplete bank details
                     </div>
                   )}
 
@@ -1155,11 +1154,11 @@ function AdminAffiliatesPage() {
                     defaultsConfig.payoutSchedule.minPayoutPhp && (
                     <label className="flex cursor-pointer items-center justify-between rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
                       <span>
-                        Below minimum threshold (₱
+                        Override min (₱
                         {Math.round(defaultsConfig.payoutSchedule.minPayoutPhp).toLocaleString(
                           "en-PH",
                         )}
-                        ) — override to issue early
+                        )
                       </span>
                       <input
                         type="checkbox"
@@ -1387,7 +1386,7 @@ function AdminAffiliatesPage() {
                 </div>
 
                 <div className="rounded-xl bg-muted/40 px-3 py-2 text-xs text-muted-foreground tabular-nums">
-                  Next payout date preview:{" "}
+                  Next payout:{" "}
                   <strong className="text-foreground">
                     {formatScheduleDateLabel(previewNextScheduleDate)}
                   </strong>

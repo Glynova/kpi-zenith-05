@@ -151,19 +151,12 @@ export function PlanManualGcashDialog({
             </h3>
             <div className="space-y-1 text-xs text-muted-foreground tabular-nums">
               <span className="block">
-                Reference No.{" "}
+                Ref{" "}
                 <strong className="font-mono font-semibold text-foreground">
                   {submittedRecord.referenceNumber}
-                </strong>
-              </span>
-              <span className="block">
-                Amount:{" "}
-                <strong className="text-foreground">{formatPHP(MANUAL_GCASH_PRICE_PHP)}</strong> ·
-                Philippines Early Adopter (1 Year All-Access)
-              </span>
-              <span className="block pt-1">
-                Our team verifies manual GCash transfers and activates your 1-year subscription
-                promptly.
+                </strong>{" "}
+                · <strong className="text-foreground">{formatPHP(MANUAL_GCASH_PRICE_PHP)}</strong> ·
+                Pending verification
               </span>
             </div>
             <Button type="button" className="mt-2" onClick={() => onOpenChange(false)}>
@@ -235,15 +228,12 @@ export function PlanManualGcashDialog({
             {/* Right: Proof Submission Inputs */}
             <div className="flex flex-col justify-between gap-4">
               <div className="space-y-4">
-                <div className="space-y-1.5 rounded-lg border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
-                  <span className="block font-semibold text-foreground">
-                    How manual verification works
-                  </span>
-                  <ol className="list-inside list-decimal space-y-1 leading-relaxed">
-                    <li>Send exactly ₱1,000.00 via GCash using the InstaPay QR code.</li>
-                    <li>Enter your GCash reference number below.</li>
-                    <li>Upload a clear screenshot of your GCash confirmation receipt.</li>
-                  </ol>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs font-medium text-muted-foreground tabular-nums">
+                  <span>1. Pay ₱1,000 via QR</span>
+                  <span aria-hidden="true">·</span>
+                  <span>2. Enter Ref #</span>
+                  <span aria-hidden="true">·</span>
+                  <span>3. Upload receipt</span>
                 </div>
 
                 <div className="space-y-1.5">
@@ -281,8 +271,8 @@ export function PlanManualGcashDialog({
                         setReceiptPath(next);
                         if (error) setError(null);
                       }}
-                      hint="Upload GCash receipt screenshot"
-                      subHint="PNG, JPG, or WEBP showing ₱1,000.00 & Reference No."
+                      hint="Upload receipt"
+                      subHint="PNG, JPG, WEBP"
                       disabled={submitting}
                     />
                   ) : (
@@ -324,10 +314,10 @@ export function PlanManualGcashDialog({
                         >
                           <UploadCloud className="size-5 text-muted-foreground" />
                           <span className="text-xs font-semibold text-foreground">
-                            Upload GCash receipt screenshot
+                            Upload receipt
                           </span>
                           <span className="text-[11px] text-muted-foreground">
-                            PNG, JPG, WEBP up to 2MB
+                            PNG, JPG, WEBP · Max 2MB
                           </span>
                         </button>
                       )}

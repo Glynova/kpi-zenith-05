@@ -29,7 +29,6 @@ function PartnerCustomersPage() {
             <PortalGuidanceCard
               icon={Store}
               title="No paying referred shops yet"
-              description="Commissions start accruing automatically as soon as one of your referred shops activates a paid All-Access plan."
               actionLabel="View share kit"
               onAction={() => navigate({ to: "/affiliate/assets" })}
             />
@@ -61,7 +60,7 @@ function PartnerCustomersPage() {
                     </IconTile>
                   }
                   title={biz?.name ?? "Shop"}
-                  subtitle={`${plan?.name ?? "All-Access"} ${formatCommissionMoney(price, currency)} · Split ${rate}% partner / ${split.platformRate}% Daraven${equivText}`}
+                  subtitle={`${plan?.name ?? "All-Access"} ${formatCommissionMoney(price, currency)} · ${rate}%/${split.platformRate}%${equivText}`}
                   trailing={
                     <StatusPill tone="green">
                       {formatCommissionMoney(split.partnerShare, currency)} ({rate}%)

@@ -28,7 +28,6 @@ function PartnerCommissionsPage() {
             <PortalGuidanceCard
               icon={BadgeDollarSign}
               title="No commission entries yet"
-              description="Every collected subscription payment from a shop you referred creates an auditable commission entry here."
               actionLabel="Copy referral link"
               onAction={() => navigate({ to: "/affiliate/link" })}
             />
@@ -111,7 +110,7 @@ function PartnerCommissionsPage() {
                       </IconTile>
                     }
                     title={`${biz?.name ?? "Subscription payment"} · ${new Date(c.created_at).toLocaleDateString("en-PH", { month: "short", day: "numeric" })}`}
-                    subtitle={`${c.entry_type ?? "earning"} · Net ${formatCommissionMoney(netAmt, currency)} · Split ${rate}% you (${formatCommissionMoney(amt, currency)}${equivHint}) / ${split.platformRate}% Daraven (${formatCommissionMoney(split.platformShare, currency)})`}
+                    subtitle={`${c.entry_type ?? "earning"} · Net ${formatCommissionMoney(netAmt, currency)} · ${rate}%/${split.platformRate}%${equivHint}`}
                     trailing={
                       <StatusPill tone={tone}>
                         {formatCommissionMoney(amt, currency)} · {label}

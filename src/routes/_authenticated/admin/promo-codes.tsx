@@ -490,13 +490,11 @@ function AdminPromoCodesPage() {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-muted-foreground">
-                    Description (optional)
-                  </label>
+                  <label className="text-xs font-semibold text-muted-foreground">Description</label>
                   <input
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Shown internally and in checkout metadata"
+                    placeholder="Optional note"
                     className="h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm text-foreground"
                   />
                 </div>
@@ -597,9 +595,7 @@ function AdminPromoCodesPage() {
 
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-muted-foreground">
-                      Starts at (optional)
-                    </label>
+                    <label className="text-xs font-semibold text-muted-foreground">Starts at</label>
                     <input
                       type="datetime-local"
                       value={startsAt}
@@ -608,9 +604,7 @@ function AdminPromoCodesPage() {
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-muted-foreground">
-                      Ends at (optional)
-                    </label>
+                    <label className="text-xs font-semibold text-muted-foreground">Ends at</label>
                     <input
                       type="datetime-local"
                       value={endsAt}
@@ -659,7 +653,7 @@ function AdminPromoCodesPage() {
 
                 <div className="space-y-1 pt-1">
                   <label className="text-xs font-semibold text-muted-foreground">
-                    Affiliate partner attribution (optional)
+                    Affiliate partner
                   </label>
                   <select
                     value={affiliatePartnerId}

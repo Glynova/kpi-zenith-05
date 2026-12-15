@@ -338,15 +338,10 @@ export function PlanAndBillingPage() {
     return (
       <PageStage size="narrow">
         <BackHeader title="Cancel subscription" onBack={() => setView("plans")} />
-        <div className="space-y-3 rounded-2xl bg-card p-6 shadow-[var(--shadow-card)] ring-1 ring-border/70">
+        <div className="rounded-2xl bg-card p-6 shadow-[var(--shadow-card)] ring-1 ring-border/70">
           <h2 className="font-display text-lg font-semibold text-foreground text-balance">
             Pause All-Access auto-renewal?
           </h2>
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            Your items, sales, customers, and tax records remain safely preserved. All-Access
-            capabilities stay active until the end of your paid billing period, after which you can
-            reactivate anytime.
-          </p>
         </div>
         <ActionBar>
           <PrimaryButton inline variant="danger" disabled={submitting} onClick={handleCancel}>
@@ -522,8 +517,8 @@ export function PlanAndBillingPage() {
           <Lock className="size-4 shrink-0 text-amber-700 dark:text-amber-400" />
           <span className="min-w-0 flex-1 text-sm font-semibold">
             {sub.trialExpired || state.trialEnded
-              ? "14-day trial ended — your workspace is in view-only mode until you renew"
-              : "Subscription expired — your workspace is in view-only mode until you renew"}
+              ? "Trial ended — view-only mode"
+              : "Subscription expired — view-only mode"}
           </span>
         </div>
       )}
@@ -560,7 +555,7 @@ export function PlanAndBillingPage() {
               Manual GCash proof declined (Ref {latestManualRequest.referenceNumber})
             </span>
             <span className="block text-muted-foreground">
-              {latestManualRequest.rejectionReason || "Please submit a clearer receipt screenshot."}
+              {latestManualRequest.rejectionReason || "Clearer receipt screenshot required."}
             </span>
           </div>
           {isPhEligible && (
@@ -680,14 +675,9 @@ export function PlanAndBillingPage() {
           <div className="space-y-1.5 p-5 sm:px-6">
             {isManualGcashSelected ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5">
-                <div className="min-w-0 space-y-0.5">
-                  <span className="block text-xs font-semibold text-foreground">
-                    Locked to 1 Year Full All-Access
-                  </span>
-                  <span className="block text-xs text-muted-foreground">
-                    Manual GCash applies strictly to the ₱1,000.00 Philippines Early Adopter promo.
-                  </span>
-                </div>
+                <span className="min-w-0 text-xs font-semibold text-foreground">
+                  1 Year Full All-Access · ₱1,000.00 PH Early Adopter
+                </span>
                 <button
                   type="button"
                   onClick={() => setPaymentMethod(DEFAULT_CHECKOUT_PAYMENT_METHOD)}
@@ -726,7 +716,7 @@ export function PlanAndBillingPage() {
                     aria-label="Other billing plans"
                     className="h-10 rounded-xl border-border bg-input-bg px-3 text-xs font-medium tabular-nums sm:text-sm"
                   >
-                    <SelectValue placeholder="Choose another plan — 3 mos to 5 yrs (save up to 20%)" />
+                    <SelectValue placeholder="Other plans (3 mos – 5 yrs · up to 20% off)" />
                   </SelectTrigger>
                   <SelectContent className="rounded-xl">
                     {ALL_ACCESS_OTHER_TERMS.map((term) => (

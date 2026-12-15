@@ -20,7 +20,6 @@ function PartnerPromosPage() {
             <PortalGuidanceCard
               icon={Ticket}
               title="No custom promo codes assigned yet"
-              description="Your referral link already tracks every shop you introduce. When an administrator assigns dedicated promo codes to your partner account, they appear here."
               actionLabel="Copy my share link"
               onAction={() => navigate({ to: "/affiliate/link" })}
             />

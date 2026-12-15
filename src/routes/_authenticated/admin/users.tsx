@@ -212,7 +212,7 @@ function AdminUsersPage() {
     <PageStage size="balanced">
       <BackHeader
         title="Users"
-        subtitle={`${users.length} registered account${users.length === 1 ? "" : "s"}`}
+        subtitle={`${users.length} account${users.length === 1 ? "" : "s"}`}
         backTo="/admin"
         right={
           capabilities.canInviteStandardUsers ? (
@@ -229,11 +229,7 @@ function AdminUsersPage() {
           ) : undefined
         }
       />
-      <SearchField
-        value={search}
-        onChange={setSearch}
-        placeholder="Search users by name, email, or shop"
-      />
+      <SearchField value={search} onChange={setSearch} placeholder="Search users" />
 
       {filtered.length === 0 ? (
         <PortalGuidanceCard

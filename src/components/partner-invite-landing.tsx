@@ -45,9 +45,7 @@ export function PartnerInviteLandingCard({
               ? `Start your shop with ${cleanPartner}`
               : "Start your shop with a friend\u2019s link"}
           </h2>
-          <span className="shop-body-fluid mt-2 block text-white/75">
-            14-day free trial · Sales, stock, cash &amp; receipts from your phone
-          </span>
+          <span className="shop-body-fluid mt-2 block text-white/75">14-day free trial</span>
           <p className="mt-4 font-mono text-xs font-semibold tracking-wide text-amber-300">
             {referralSlug ? `@${referralSlug}` : `Code: ${referralCode.toUpperCase()}`}
           </p>

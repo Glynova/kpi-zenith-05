@@ -1143,10 +1143,10 @@ function OrdersToSuppliersPage() {
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Save supplier email first</DialogTitle>
+              <DialogTitle>Save supplier email</DialogTitle>
               <DialogDescription>
                 {supplierEmailModalPo
-                  ? `Enter the ordering email address for ${supplierEmailModalPo.supplierName} so ${supplierEmailModalPo.poNumber} can be drafted in Gmail.`
+                  ? `${supplierEmailModalPo.supplierName} · ${supplierEmailModalPo.poNumber}`
                   : ""}
               </DialogDescription>
             </DialogHeader>
@@ -1206,10 +1206,10 @@ function OrdersToSuppliersPage() {
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Connect your Gmail via Lovable</DialogTitle>
+              <DialogTitle>Connect Gmail</DialogTitle>
               <DialogDescription>
                 {gmailConnectModalPo
-                  ? `Link your personal Google account through the Lovable broker to create a Gmail draft for ${gmailConnectModalPo.poNumber} (${gmailConnectModalPo.supplierEmail ?? "supplier"}) with all requested items.`
+                  ? `${gmailConnectModalPo.poNumber} · ${gmailConnectModalPo.supplierEmail ?? "Supplier"}`
                   : ""}
               </DialogDescription>
             </DialogHeader>
@@ -1219,15 +1219,6 @@ function OrdersToSuppliersPage() {
                 {gmailConnectNotice}
               </div>
             )}
-
-            <div className="space-y-2 rounded-[10px] border border-border bg-muted/30 p-3.5 text-xs text-muted-foreground">
-              <div className="font-semibold text-foreground">What gets drafted in Gmail</div>
-              <div>
-                Recipient: {gmailConnectModalPo?.supplierEmail || "Supplier email"} · Subject:
-                Purchase Order {gmailConnectModalPo?.poNumber} · Itemized requested quantities,
-                units, expected costs, and order total.
-              </div>
-            </div>
 
             <DialogFooter className="sm:justify-between">
               <a

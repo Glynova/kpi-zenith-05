@@ -178,35 +178,33 @@ export function PoReceivingInspector({
     <PageStage size="balanced">
       <BackHeader
         title="Inspect & receive delivery"
-        subtitle={`${po.poNumber} · ${po.supplierName} — actual delivered units, cost, and quality are the source of truth`}
+        subtitle={`${po.poNumber} · ${po.supplierName}`}
         onBack={onBack}
         right={
           <StatusPill tone={poStatusTone(po.rawStatus)}>{poStatusLabel(po.rawStatus)}</StatusPill>
         }
       />
 
-      <ReadOnlyUpgradeNotice actionLabel="post goods receipts" />
+      <ReadOnlyUpgradeNotice />
 
       <GroupCard className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
         <div>
           <label className="text-xs font-semibold text-muted-foreground">
-            Supplier Delivery Receipt / Invoice #
+            Delivery Receipt / Invoice #
           </label>
           <input
             value={invoiceRef}
             onChange={(e) => setInvoiceRef(e.target.value)}
-            placeholder="Optional DR or supplier invoice ref"
+            placeholder="DR / Invoice #"
             className="mt-1 h-11 w-full rounded-[10px] border border-border bg-input-bg px-3 text-sm font-semibold text-foreground"
           />
         </div>
         <div>
-          <label className="text-xs font-semibold text-muted-foreground">
-            Inspection / Variance Notes
-          </label>
+          <label className="text-xs font-semibold text-muted-foreground">Notes</label>
           <input
             value={receiptNotes}
             onChange={(e) => setReceiptNotes(e.target.value)}
-            placeholder="Overall delivery condition or variance explanation"
+            placeholder="Optional notes"
             className="mt-1 h-11 w-full rounded-[10px] border border-border bg-input-bg px-3 text-sm font-semibold text-foreground"
           />
         </div>
@@ -360,7 +358,7 @@ export function PoReceivingInspector({
                   <input
                     value={line.qualityNotes}
                     onChange={(e) => updateLine(idx, { qualityNotes: e.target.value })}
-                    placeholder="Reason for short delivery, cost change, or damaged units"
+                    placeholder="Variance or damage note"
                     className="mt-1 h-10 w-full rounded-[10px] border border-border bg-input-bg px-3 text-sm text-foreground"
                   />
                 </div>
@@ -473,41 +471,33 @@ export function PoReceivingInspector({
           <div className="space-y-2.5 border-t border-border pt-3">
             <div className="flex items-center gap-2 text-xs font-bold text-amber-700 dark:text-amber-400">
               <AlertTriangle className="size-4 shrink-0" />
-              <span>Delivered quantity is less than ordered — choose how to close this PO</span>
+              <span>Short delivery</span>
             </div>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => setCloseShort(false)}
                 className={cn(
-                  "flex flex-col items-start rounded-[12px] border p-3.5 text-left transition",
+                  "flex items-center rounded-[12px] border px-3.5 py-3 text-left transition",
                   !closeShort
                     ? "border-primary bg-primary/8 ring-1 ring-primary"
                     : "border-border bg-card hover:bg-muted/50",
                 )}
               >
-                <span className="text-sm font-bold text-foreground">
-                  Keep open for backorder (Partial)
-                </span>
-                <span className="mt-0.5 text-xs text-muted-foreground">
-                  Post accepted stock & bill now; receive remaining units on a later delivery.
-                </span>
+                <span className="text-sm font-bold text-foreground">Keep open (Partial)</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setCloseShort(true)}
                 className={cn(
-                  "flex flex-col items-start rounded-[12px] border p-3.5 text-left transition",
+                  "flex items-center rounded-[12px] border px-3.5 py-3 text-left transition",
                   closeShort
                     ? "border-primary bg-primary/8 ring-1 ring-primary"
                     : "border-border bg-card hover:bg-muted/50",
                 )}
               >
-                <span className="text-sm font-bold text-foreground">Close Short (Finalize PO)</span>
-                <span className="mt-0.5 text-xs text-muted-foreground">
-                  Post accepted stock & bill now and close the order at actual delivered amounts.
-                </span>
+                <span className="text-sm font-bold text-foreground">Close Short</span>
               </button>
             </div>
           </div>

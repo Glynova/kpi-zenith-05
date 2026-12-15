@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -201,9 +200,6 @@ export function MetallicCardDeck({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="font-display text-[17px] font-bold text-foreground">Account deck</h2>
-          <p className="text-xs text-muted-foreground">
-            Slide across your business wallets and bank cards to filter the forecast.
-          </p>
         </div>
         <div className="flex items-center gap-1.5">
           <Button
@@ -285,9 +281,6 @@ export function MetallicCardDeck({
             <Plus className="size-5" />
           </span>
           <span className="text-sm font-semibold text-foreground">Add bank card</span>
-          <span className="text-xs text-muted-foreground">
-            Pick a metallic finish and optional last 4 digits
-          </span>
         </button>
       </div>
     </section>
@@ -371,9 +364,6 @@ export function FinanceCardDialog({
           <DialogTitle className="font-display">
             {initialCard ? "Edit card & finish" : "Add bank card"}
           </DialogTitle>
-          <DialogDescription>
-            Customize how this account appears in your deck and set an optional opening balance.
-          </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">

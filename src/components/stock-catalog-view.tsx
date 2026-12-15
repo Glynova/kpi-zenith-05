@@ -181,7 +181,7 @@ const STOCK_TOOL_GROUPS: {
     id: "purchasing",
     label: "Purchasing",
     icon: Truck,
-    toolIds: ["purchase-orders", "suppliers", "restock"],
+    toolIds: ["purchase-orders", "suppliers"],
   },
   {
     id: "catalog-setup",
@@ -634,72 +634,29 @@ export function StockCatalogView() {
             />
           </div>
 
-          {/* All items vs Running low segmented bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div
-              role="tablist"
-              aria-label="Stock status filter"
-              className="inline-flex items-center gap-1 rounded-xl border border-border/80 bg-muted/50 p-1"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={stockFilter === "all"}
-                onClick={() => handleStockFilterChange("all")}
-                className={cn(
-                  "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-semibold tabular-nums transition",
-                  stockFilter === "all"
-                    ? "bg-card text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <span>All items</span>
-                <span className="text-[11px] opacity-75">{items.length}</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={stockFilter === "low"}
-                onClick={() => handleStockFilterChange("low")}
-                className={cn(
-                  "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-semibold tabular-nums transition",
-                  stockFilter === "low"
-                    ? "bg-card text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <AlertTriangle
-                  className={cn(
-                    "size-3.5",
-                    lowStockCount > 0
-                      ? "text-amber-600 dark:text-amber-400"
-                      : "text-muted-foreground",
-                  )}
-                />
-                <span>Running low</span>
-                <span
-                  className={cn(
-                    "text-[11px]",
-                    lowStockCount > 0 && stockFilter !== "low"
-                      ? "font-bold text-amber-700 dark:text-amber-400"
-                      : "opacity-75",
-                  )}
+          {stockFilter === "low" && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="inline-flex items-center gap-2">
+                <StatusPill tone="amber">Running low ({lowStockCount})</StatusPill>
+                <button
+                  type="button"
+                  onClick={() => handleStockFilterChange("all")}
+                  className="text-xs font-semibold text-primary hover:underline"
                 >
-                  {lowStockCount}
-                </span>
-              </button>
+                  Show all items
+                </button>
+              </div>
+              {lowStockCount > 0 && (
+                <Link
+                  to="/purchase-orders"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-secondary px-3 text-xs font-semibold text-primary transition hover:bg-accent dark:text-blue-300"
+                >
+                  <ClipboardList className="size-3.5" />
+                  Order from suppliers
+                </Link>
+              )}
             </div>
-
-            {stockFilter === "low" && lowStockCount > 0 && (
-              <Link
-                to="/purchase-orders"
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-secondary px-3 text-xs font-semibold text-primary transition hover:bg-accent dark:text-blue-300"
-              >
-                <ClipboardList className="size-3.5" />
-                Order from suppliers
-              </Link>
-            )}
-          </div>
+          )}
 
           {filtered.length === 0 ? (
             stockFilter === "low" && !search.trim() && categoryFilter === "all" ? (

@@ -30,12 +30,6 @@ export function OnlineSellingComingSoon() {
           Online selling is coming soon
         </h2>
 
-        <p className="mt-2.5 max-w-prose text-sm leading-relaxed text-muted-foreground">
-          Marketplace channel connections and online SKU syncing are temporarily paused while we
-          prepare this experience. Your in-store POS, stock tracking, and daily accounting tools
-          remain ready to use.
-        </p>
-
         <div className="mt-6 flex flex-wrap items-center gap-3">
           <Link
             to="/more"
