@@ -25,10 +25,15 @@ type RowMap = Record<string, any[]>;
 
 function createMockManualAdmin(
   seed: RowMap = {},
-  options: { missingManualTable?: boolean; signedUrl?: string | null } = {},
+  options: {
+    missingManualTable?: boolean;
+    missingBusinessStatusColumn?: boolean;
+    signedUrl?: string | null;
+  } = {},
 ) {
   const tables: RowMap = {
     businesses: [...(seed.businesses ?? [])],
+    business_settings: [...(seed.business_settings ?? [])],
     business_tax_profiles: [...(seed.business_tax_profiles ?? [])],
     business_compliance: [...(seed.business_compliance ?? [])],
     profiles: [...(seed.profiles ?? [])],
@@ -63,9 +68,11 @@ function createMockManualAdmin(
     let onConflictCol = "id";
     let selectCountHead = false;
     let limitCount: number | null = null;
+    let selectedCols: string | undefined;
 
     const builder: any = {
-      select(_cols?: string, opts?: { count?: string; head?: boolean }) {
+      select(cols?: string, opts?: { count?: string; head?: boolean }) {
+        selectedCols = cols;
         selectCountHead = Boolean(opts?.head);
         return builder;
       },
@@ -129,6 +136,25 @@ function createMockManualAdmin(
           error: {
             code: "42P01",
             message: 'relation "public.manual_payment_requests" does not exist',
+          },
+        };
+      }
+
+      if (
+        table === "businesses" &&
+        options.missingBusinessStatusColumn &&
+        selectedCols &&
+        selectedCols !== "*" &&
+        selectedCols
+          .split(",")
+          .map((s) => s.trim())
+          .includes("status")
+      ) {
+        return {
+          data: null,
+          error: {
+            code: "42703",
+            message: 'column "status" of relation "businesses" does not exist',
           },
         };
       }
@@ -510,5 +536,43 @@ describe("manual GCash server submission & admin verification", () => {
       receiptPath: `${bizPh}/manual-billing-good.jpg`,
     });
     expect(retry.status).toBe("pending");
+  });
+
+  it("succeeds when businesses.status column is not yet migrated and still blocks settings-deactivated shops", async () => {
+    const bizDeactivated = "44444444-4444-4444-8444-444444444444";
+    const admin = createMockManualAdmin(
+      {
+        businesses: [
+          { id: bizPh, name: "Manila Brew", country: "PH" },
+          { id: bizDeactivated, name: "Closed Shop", country: "PH" },
+        ],
+        business_settings: [
+          {
+            business_id: bizDeactivated,
+            extra: { deactivation_snapshot: { deactivatedAt: "2026-12-10T00:00:00Z" } },
+          },
+        ],
+        profiles: [{ id: userId, full_name: "Maria Santos", email: "maria@manilabrew.ph" }],
+      },
+      { missingBusinessStatusColumn: true },
+    );
+
+    const submitted = await submitManualGcashPaymentRequest(admin, {
+      businessId: bizPh,
+      userId,
+      referenceNumber: "888877776666",
+      receiptPath: `${bizPh}/manual-billing-legacy.jpg`,
+    });
+    expect(submitted.status).toBe("pending");
+    expect(submitted.amountPhp).toBe(1000);
+
+    await expect(
+      submitManualGcashPaymentRequest(admin, {
+        businessId: bizDeactivated,
+        userId,
+        referenceNumber: "888877775555",
+        receiptPath: `${bizDeactivated}/manual-billing-deact.jpg`,
+      }),
+    ).rejects.toThrow(/deactivated/i);
   });
 });

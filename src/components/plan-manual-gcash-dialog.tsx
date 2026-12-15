@@ -20,6 +20,7 @@ import {
   submitPreviewManualPayment,
   type ManualPaymentRequestRecord,
 } from "@/lib/manual-payments";
+import { extractErrorMessage } from "@/lib/setup-helpers";
 
 type Props = {
   businessId: string;
@@ -124,7 +125,7 @@ export function PlanManualGcashDialog({
       toast.success("Manual GCash proof submitted for verification.");
       onSubmitted(record);
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Could not submit payment proof.";
+      const message = extractErrorMessage(err, "Could not submit payment proof.");
       setError(message);
       toast.error(message);
     } finally {

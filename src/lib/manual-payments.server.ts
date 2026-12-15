@@ -209,34 +209,41 @@ async function createSignedReceiptUrl(
 }
 
 async function resolveShopCountryAndName(admin: AdminClient, businessId: string) {
-  const [{ data: biz, error: bizErr }, { data: taxProfile }, { data: compliance }] =
-    await Promise.all([
+  const [
+    { data: biz, error: bizErr },
+    { data: taxProfile },
+    { data: compliance },
+    { data: settingsRow },
+  ] = await Promise.all([
+    admin.from("businesses").select("*").eq("id", businessId).maybeSingle(),
+    Promise.resolve(
       admin
-        .from("businesses")
-        .select("id, name, country, status")
-        .eq("id", businessId)
+        .from("business_tax_profiles")
+        .select("country_code")
+        .eq("business_id", businessId)
         .maybeSingle(),
-      Promise.resolve(
-        admin
-          .from("business_tax_profiles")
-          .select("country_code")
-          .eq("business_id", businessId)
-          .maybeSingle(),
-      ).catch(() => ({ data: null })),
-      Promise.resolve(
-        admin
-          .from("business_compliance")
-          .select("jurisdiction")
-          .eq("business_id", businessId)
-          .maybeSingle(),
-      ).catch(() => ({ data: null })),
-    ]);
+    ).catch(() => ({ data: null })),
+    Promise.resolve(
+      admin
+        .from("business_compliance")
+        .select("jurisdiction")
+        .eq("business_id", businessId)
+        .maybeSingle(),
+    ).catch(() => ({ data: null })),
+    Promise.resolve(
+      admin.from("business_settings").select("extra").eq("business_id", businessId).maybeSingle(),
+    ).catch(() => ({ data: null })),
+  ]);
 
   if (bizErr) throw new Error(bizErr.message);
   if (!biz?.id) {
     throw new Error("Shop not found.");
   }
-  if (biz.status === "deactivated") {
+  const extra =
+    settingsRow?.extra && typeof settingsRow.extra === "object"
+      ? (settingsRow.extra as Record<string, any>)
+      : null;
+  if (biz.status === "deactivated" || Boolean(extra?.deactivation_snapshot)) {
     throw new Error("This shop is deactivated.");
   }
 
