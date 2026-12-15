@@ -20,7 +20,9 @@ import {
   type BulkImportItemInput,
   type ParsedSpreadsheetFile,
 } from "@/lib/stock-bulk-import";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { useShopStore } from "@/lib/shop-store";
+import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { normalizeUnit } from "@/lib/units";
 import { Button } from "@/components/ui/button";
 import {
@@ -77,6 +79,8 @@ function makeFallbackSku(used: Set<string>): string {
 
 export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogProps) {
   const { state, bulkCreateItems } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
+  const readOnlyTitle = isReadOnly ? "Renew in Billing to import products" : undefined;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const nextRowKeyRef = useRef(1);
 
@@ -170,7 +174,7 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
   }
 
   async function handleFileSelected(file?: File | null) {
-    if (!file) return;
+    if (!file || isReadOnly) return;
     setParseError(null);
     setParsing(true);
     try {
@@ -234,6 +238,10 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
   }
 
   async function handleStartImport() {
+    if (isReadOnly) {
+      toast.error("Subscription expired. Renew in Billing to import products.");
+      return;
+    }
     const usedSkus = new Set(existingSkus.map((s) => s.trim().toLowerCase()).filter(Boolean));
     let autoSkuAdded = 0;
 
@@ -317,13 +325,17 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
           onChange={(e) => handleFileSelected(e.target.files?.[0])}
         />
 
+        <ReadOnlyUpgradeNotice actionLabel="import products" />
+
         {phase === "pick" && (
           <div className="space-y-4">
             <button
               type="button"
-              disabled={parsing}
+              disabled={parsing || isReadOnly}
+              title={readOnlyTitle}
               onClick={() => fileInputRef.current?.click()}
               onDragOver={(e) => {
+                if (isReadOnly) return;
                 e.preventDefault();
                 setDragging(true);
               }}
@@ -331,10 +343,11 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
               onDrop={(e) => {
                 e.preventDefault();
                 setDragging(false);
+                if (isReadOnly) return;
                 void handleFileSelected(e.dataTransfer.files?.[0]);
               }}
               className={cn(
-                "flex w-full cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors",
+                "flex w-full cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-55",
                 dragging
                   ? "border-primary bg-primary/10"
                   : "border-border bg-muted/30 hover:border-primary/50 hover:bg-muted/50",
@@ -439,6 +452,8 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
                   type="button"
                   variant="outline"
                   size="sm"
+                  disabled={isReadOnly}
+                  title={readOnlyTitle}
                   onClick={addBlankRow}
                   className="h-8 shrink-0 gap-1 px-2.5 text-xs"
                 >
@@ -615,7 +630,8 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
               </Button>
               <Button
                 type="button"
-                disabled={validRowsCount === 0}
+                disabled={isReadOnly || validRowsCount === 0}
+                title={readOnlyTitle}
                 onClick={handleStartImport}
                 className="whitespace-nowrap"
               >

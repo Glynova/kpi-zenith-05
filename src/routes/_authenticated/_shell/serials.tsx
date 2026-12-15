@@ -15,7 +15,9 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
 export const Route = createFileRoute("/_authenticated/_shell/serials")({
   component: SerialNumbersPage,
@@ -23,6 +25,7 @@ export const Route = createFileRoute("/_authenticated/_shell/serials")({
 
 function SerialNumbersPage() {
   const { state, loading, addSerialNumber } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [filter, setFilter] = useState<"all" | "In stock" | "Sold">("all");
   const [openAdd, setOpenAdd] = useState(false);
   const [serialNumber, setSerialNumber] = useState("");
@@ -37,6 +40,10 @@ function SerialNumbersPage() {
 
   async function addSerial(e: React.FormEvent) {
     e.preventDefault();
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     const targetPid = productId || state.items[0]?.id;
     if (!targetPid || !serialNumber.trim()) {
       toast.error("Select an item and enter a serial number.");
@@ -60,8 +67,17 @@ function SerialNumbersPage() {
       <BackHeader
         title="Serial numbers"
         backTo="/stock"
-        right={<InlineAddButton label="Add serial" onClick={() => setOpenAdd(true)} />}
+        right={
+          <InlineAddButton
+            label="Add serial"
+            disabled={isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+            onClick={() => setOpenAdd(true)}
+          />
+        }
       />
+
+      <ReadOnlyUpgradeNotice actionLabel="add serial numbers" />
 
       <FilterPills
         value={filter}
@@ -142,7 +158,11 @@ function SerialNumbersPage() {
                   />
                 </div>
               </GroupCard>
-              <PrimaryButton type="submit" disabled={saving || state.items.length === 0}>
+              <PrimaryButton
+                type="submit"
+                disabled={isReadOnly || saving || state.items.length === 0}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+              >
                 {saving ? "Saving..." : "Save serial"}
               </PrimaryButton>
             </form>

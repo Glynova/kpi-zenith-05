@@ -11,7 +11,9 @@ import {
   PrimaryButton,
   ShopLoadingState,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
 export const Route = createFileRoute("/_authenticated/_shell/transfers")({
   component: MoveStockPage,
@@ -20,6 +22,7 @@ export const Route = createFileRoute("/_authenticated/_shell/transfers")({
 function MoveStockPage() {
   const navigate = useNavigate();
   const { state, loading, moveStock } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const otherBusinesses = state.businesses.filter((b) => b.id !== state.businessId);
 
   const [itemId, setItemId] = useState("");
@@ -40,6 +43,10 @@ function MoveStockPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     const targetItem = itemId || state.items[0]?.id;
     const destId = toBusinessId || targetBusiness?.id;
     if (!targetItem || !destId) {
@@ -61,6 +68,8 @@ function MoveStockPage() {
   return (
     <PageStage size="narrow">
       <BackHeader title="Move stock" backTo="/stock" />
+
+      <ReadOnlyUpgradeNotice actionLabel="move stock between businesses" />
 
       {otherBusinesses.length === 0 || state.items.length === 0 ? (
         <GroupCard className="space-y-3 p-7 text-center">
@@ -139,7 +148,12 @@ function MoveStockPage() {
           </GroupCard>
 
           <ActionBar>
-            <PrimaryButton inline type="submit" disabled={saving}>
+            <PrimaryButton
+              inline
+              type="submit"
+              disabled={isReadOnly || saving}
+              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+            >
               {saving ? "Moving..." : "Move stock"}
             </PrimaryButton>
           </ActionBar>

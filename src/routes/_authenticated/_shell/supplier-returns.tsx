@@ -16,8 +16,10 @@ import {
   StatusPill,
 } from "@/components/shop-ui";
 import { SupplierReturnDialog } from "@/components/supplier-return-dialog";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { db, type Row } from "@/lib/db";
 import { useShopStore } from "@/lib/shop-store";
+import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
 export const Route = createFileRoute("/_authenticated/_shell/supplier-returns")({
   component: SupplierReturnsPage,
@@ -27,6 +29,7 @@ function SupplierReturnsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { state, loading, formatPhp, refresh } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [tab, setTab] = useState<"orders" | "history">("orders");
   const [activeOrderRow, setActiveOrderRow] = useState<Row | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
@@ -88,6 +91,8 @@ function SupplierReturnsPage() {
     <PageStage size="balanced">
       <BackHeader title="Supplier returns" backTo="/suppliers" />
 
+      <ReadOnlyUpgradeNotice actionLabel="post supplier returns" />
+
       <FilterPills
         value={tab}
         onChange={setTab}
@@ -117,7 +122,7 @@ function SupplierReturnsPage() {
             {receivedOrders.map((po) => (
               <ListRow
                 key={po.id}
-                onClick={() => void openReturnForPo(po.id)}
+                onClick={isReadOnly ? undefined : () => void openReturnForPo(po.id)}
                 leading={
                   <IconTile tone="amber">
                     <RotateCcw className="size-5" />
@@ -126,11 +131,15 @@ function SupplierReturnsPage() {
                 title={`${po.supplierName} · ${po.poNumber}`}
                 subtitle={`${po.date} · ${po.items.length} item line${po.items.length === 1 ? "" : "s"}`}
                 trailing={
-                  <StatusPill tone="blue">
-                    {openingId === po.id ? "Opening..." : `Return · ${formatPhp(po.total)}`}
+                  <StatusPill tone={isReadOnly ? "slate" : "blue"}>
+                    {isReadOnly
+                      ? `View-only · ${formatPhp(po.total)}`
+                      : openingId === po.id
+                        ? "Opening..."
+                        : `Return · ${formatPhp(po.total)}`}
                   </StatusPill>
                 }
-                showChevron
+                showChevron={!isReadOnly}
               />
             ))}
           </GroupCard>

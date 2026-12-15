@@ -52,6 +52,18 @@ export const completeShopSetup = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { performServerShopSetup } = await import("@/lib/setup.server");
 
+    if (!data.createNew && data.businessId) {
+      const { data: onboarding } = await (supabaseAdmin as any)
+        .from("business_onboarding")
+        .select("completed")
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (onboarding?.completed) {
+        const { assertServerActiveSubscription } = await import("@/lib/subscription-guard.server");
+        await assertServerActiveSubscription(supabaseAdmin as any, data.businessId);
+      }
+    }
+
     let userEmail: string | null =
       typeof context.claims?.email === "string" ? context.claims.email : null;
     if (!userEmail) {

@@ -1123,6 +1123,14 @@ export function planBackupMerge(
         .replace(/[^A-Z]/g, "")
         .slice(0, 6);
       const suffix = uid.replace(/-/g, "").slice(0, 6).toUpperCase();
+      const baseSlug = String(app.full_name ?? "partner")
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 22);
+      const slug = `${baseSlug || "partner"}-${suffix.toLowerCase()}`.slice(0, 30);
       affiliatePartnersToInsert.push({
         user_id: uid,
         application_id: app.id ?? null,
@@ -1131,6 +1139,7 @@ export function planBackupMerge(
         company: app.company ?? null,
         website: app.website ?? null,
         referral_code: `${prefix || "PARTNER"}${suffix}`,
+        referral_slug: slug,
         status: "active",
       });
     }

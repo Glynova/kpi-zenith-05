@@ -3,9 +3,11 @@ import { Check, Copy, Mail, Send, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { GroupCard, PrimaryButton } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { buildReceiptMailtoUrl } from "@/lib/receipt-email";
 import { sendReceiptEmail } from "@/lib/receipt-email.functions";
 import type { ShopCustomer, ShopSale } from "@/lib/shop-store";
+import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { buildReceiptPlainText, type ThermalReceiptPayload } from "@/lib/thermal-printer";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -31,6 +33,7 @@ export function SendReceiptModal({
   onSentSuccess: (email: string) => void;
   onClose: () => void;
 }) {
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const matchedInitialCustomerId = useMemo(() => {
     if (sale.customerId && customers.some((c) => c.id === sale.customerId)) {
       return sale.customerId;
@@ -86,12 +89,16 @@ export function SendReceiptModal({
   }
 
   async function persistCustomerEmailIfWanted() {
-    if (!shouldOfferSave || !saveToCustomer || !selectedCustomer) return;
+    if (isReadOnly || !shouldOfferSave || !saveToCustomer || !selectedCustomer) return;
     await onSaveCustomerEmail(selectedCustomer.id, trimmedEmail).catch(() => {});
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (isReadOnly) {
+      toast.error("Renew in Billing to send receipt emails from Daraven.");
+      return;
+    }
     if (!emailValid) {
       toast.error("Please enter a valid customer email address.");
       return;
@@ -169,6 +176,11 @@ export function SendReceiptModal({
           </button>
         </div>
 
+        <ReadOnlyUpgradeNotice
+          actionLabel="send receipt emails or save customer profiles"
+          className="mb-3"
+        />
+
         <form onSubmit={handleSubmit} className="space-y-4">
           <GroupCard className="space-y-3 p-4">
             {customers.length > 0 && (
@@ -211,9 +223,10 @@ export function SendReceiptModal({
               <label className="flex cursor-pointer items-center gap-2.5 pt-1 text-xs font-medium text-foreground">
                 <input
                   type="checkbox"
-                  checked={saveToCustomer}
+                  disabled={isReadOnly}
+                  checked={isReadOnly ? false : saveToCustomer}
                   onChange={(e) => setSaveToCustomer(e.target.checked)}
-                  className="size-4 rounded border-border accent-primary"
+                  className="size-4 rounded border-border accent-primary disabled:cursor-not-allowed disabled:opacity-50"
                 />
                 <span>Save email to {selectedCustomer.name}&apos;s profile</span>
               </label>
@@ -251,7 +264,11 @@ export function SendReceiptModal({
             </div>
           ) : (
             <div className="flex items-center gap-2.5">
-              <PrimaryButton type="submit" disabled={sending || !emailValid}>
+              <PrimaryButton
+                type="submit"
+                disabled={sending || !emailValid || isReadOnly}
+                title={isReadOnly ? "Renew in Billing to send email receipts" : undefined}
+              >
                 {sending ? (
                   "Sending..."
                 ) : (

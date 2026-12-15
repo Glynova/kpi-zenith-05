@@ -33,6 +33,7 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import {
   Dialog,
   DialogContent,
@@ -68,6 +69,7 @@ import {
 import { printHtmlDocument } from "@/lib/print-frame";
 import { roundMoney2 } from "@/lib/recipes-bom";
 import { useShopStore, type ShopPurchaseOrder } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { unitsFor } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
@@ -200,6 +202,7 @@ function OrdersToSuppliersPage() {
     receivePurchaseOrder,
     formatPhp,
   } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
 
   const [filter, setFilter] = useState<PoFilterBucket>("all");
   const [search, setSearch] = useState("");
@@ -412,6 +415,10 @@ function OrdersToSuppliersPage() {
 
   async function handleCreateOrder(e: React.FormEvent) {
     e.preventDefault();
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     const sup = state.suppliers.find((s) => s.id === activeSupplierId);
     if (!sup) {
       toast.error("Add a supplier first.");
@@ -452,6 +459,10 @@ function OrdersToSuppliersPage() {
   }
 
   async function handleApprovePo(po: ShopPurchaseOrder) {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     setBusy(true);
     try {
       await approvePurchaseOrder(po.id);
@@ -464,6 +475,10 @@ function OrdersToSuppliersPage() {
   }
 
   async function handleConfirmSupplier(po: ShopPurchaseOrder) {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     setBusy(true);
     try {
       await confirmPurchaseOrderWithSupplier(po.id, {
@@ -483,6 +498,10 @@ function OrdersToSuppliersPage() {
   }
 
   async function handleCancelPo(po: ShopPurchaseOrder) {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     setBusy(true);
     try {
       await cancelPurchaseOrder(po.id, cancelReason);
@@ -581,6 +600,10 @@ function OrdersToSuppliersPage() {
   }
 
   async function handleComposeEmailClick(po: ShopPurchaseOrder) {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     if (!isValidSupplierEmail(po.supplierEmail)) {
       setSupplierEmailInput(po.supplierEmail ?? "");
       setSupplierEmailError(null);
@@ -737,6 +760,8 @@ function OrdersToSuppliersPage() {
           }
         />
 
+        <ReadOnlyUpgradeNotice actionLabel="approve, confirm, cancel, or receive purchase orders" />
+
         <PoStageStepper po={selectedPo} />
 
         {/* Manager Approval Gate */}
@@ -761,15 +786,21 @@ function OrdersToSuppliersPage() {
 
             {canApprove ? (
               <ActionBar align="start">
-                <PrimaryButton inline disabled={busy} onClick={() => handleApprovePo(selectedPo)}>
+                <PrimaryButton
+                  inline
+                  disabled={isReadOnly || busy}
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                  onClick={() => handleApprovePo(selectedPo)}
+                >
                   <ShieldCheck className="size-4 shrink-0" />
                   {busy ? "Approving..." : "Approve purchase order"}
                 </PrimaryButton>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={isReadOnly || busy}
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                   onClick={() => setConfirmingCancel((v) => !v)}
-                  className="inline-flex h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] border border-border bg-card px-4 text-sm font-bold text-destructive hover:bg-muted"
+                  className="inline-flex h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] border border-border bg-card px-4 text-sm font-bold text-destructive hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Cancel PO
                 </button>
@@ -809,18 +840,20 @@ function OrdersToSuppliersPage() {
                       <span aria-hidden="true">·</span>
                       <button
                         type="button"
-                        disabled={connectingGmail || gmailBusy}
+                        disabled={isReadOnly || connectingGmail || gmailBusy}
+                        title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                         onClick={() => handleConnectGmailWithLovable(selectedPo)}
-                        className="font-semibold text-primary hover:underline disabled:opacity-50"
+                        className="font-semibold text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         Switch account
                       </button>
                       <span aria-hidden="true">·</span>
                       <button
                         type="button"
-                        disabled={gmailBusy}
+                        disabled={isReadOnly || gmailBusy}
+                        title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                         onClick={handleDisconnectGmail}
-                        className="font-semibold text-muted-foreground hover:text-destructive disabled:opacity-50"
+                        className="font-semibold text-muted-foreground hover:text-destructive disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         Disconnect
                       </button>
@@ -831,12 +864,13 @@ function OrdersToSuppliersPage() {
                       <span aria-hidden="true">·</span>
                       <button
                         type="button"
-                        disabled={connectingGmail}
+                        disabled={isReadOnly || connectingGmail}
+                        title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                         onClick={() => {
                           setGmailConnectNotice(gmailStatus.reason ?? null);
                           setGmailConnectModalPo(selectedPo);
                         }}
-                        className="font-semibold text-primary hover:underline disabled:opacity-50"
+                        className="font-semibold text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         Connect Gmail
                       </button>
@@ -858,9 +892,10 @@ function OrdersToSuppliersPage() {
 
               <button
                 type="button"
-                disabled={gmailBusy || connectingGmail}
+                disabled={isReadOnly || gmailBusy || connectingGmail}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                 onClick={() => handleComposeEmailClick(selectedPo)}
-                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] border border-border bg-card px-3.5 text-sm font-bold text-foreground hover:bg-muted disabled:opacity-50"
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] border border-border bg-card px-3.5 text-sm font-bold text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {gmailBusy ? (
                   <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
@@ -973,9 +1008,10 @@ function OrdersToSuppliersPage() {
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={isReadOnly || busy}
+                    title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                     onClick={() => handleConfirmSupplier(selectedPo)}
-                    className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-primary px-4 text-sm font-bold text-primary-foreground hover:opacity-95 disabled:opacity-50"
+                    className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-primary px-4 text-sm font-bold text-primary-foreground hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <CheckCircle2 className="size-4 shrink-0" />
                     {selectedPo.rawStatus === "approved"
@@ -1074,14 +1110,21 @@ function OrdersToSuppliersPage() {
           {canCancel && selectedPo.rawStatus !== "pending_approval" && !confirmingCancel && (
             <button
               type="button"
+              disabled={isReadOnly}
+              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
               onClick={() => setConfirmingCancel(true)}
-              className="inline-flex h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] border border-border bg-card px-4 text-sm font-bold text-destructive hover:bg-muted"
+              className="inline-flex h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] border border-border bg-card px-4 text-sm font-bold text-destructive hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
             >
               Cancel PO
             </button>
           )}
           {receivable && (
-            <PrimaryButton inline onClick={() => setMode("receive")}>
+            <PrimaryButton
+              inline
+              disabled={isReadOnly}
+              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+              onClick={() => setMode("receive")}
+            >
               <ClipboardCheck className="size-4 shrink-0" />
               Inspect & receive delivery
             </PrimaryButton>
@@ -1232,8 +1275,17 @@ function OrdersToSuppliersPage() {
       <BackHeader
         title="Orders to suppliers"
         backTo="/stock"
-        right={<InlineAddButton label="New order" onClick={openNewOrderModal} />}
+        right={
+          <InlineAddButton
+            label="New order"
+            disabled={isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+            onClick={openNewOrderModal}
+          />
+        }
       />
+
+      <ReadOnlyUpgradeNotice actionLabel="create or receive supplier orders" />
 
       <SearchField
         value={search}
@@ -1264,7 +1316,12 @@ function OrdersToSuppliersPage() {
           </h2>
           <div className="mt-5 flex justify-center">
             {state.purchaseOrders.length === 0 ? (
-              <PrimaryButton inline onClick={openNewOrderModal}>
+              <PrimaryButton
+                inline
+                disabled={isReadOnly}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                onClick={openNewOrderModal}
+              >
                 New order
               </PrimaryButton>
             ) : (
@@ -1530,7 +1587,11 @@ function OrdersToSuppliersPage() {
                   </div>
                 </GroupCard>
 
-                <PrimaryButton type="submit" disabled={busy}>
+                <PrimaryButton
+                  type="submit"
+                  disabled={isReadOnly || busy}
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                >
                   {busy ? "Submitting..." : "Submit for manager approval"}
                 </PrimaryButton>
               </form>

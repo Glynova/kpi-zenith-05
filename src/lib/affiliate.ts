@@ -206,7 +206,9 @@ export function isCycleEligible(duration: CommissionDuration, periodIndex: numbe
   return cycles === null || periodIndex <= cycles;
 }
 
-/** Referral URL for a code, e.g. https://app.example.com/r/AB12CD34 */
+export { buildPartnerReferralUrlFromParts as partnerReferralUrl } from "@/lib/affiliate-slug";
+
+/** Legacy code-based referral URL, e.g. https://daraven.com/r/AB12CD34 */
 export function referralUrl(origin: string, code: string) {
   return `${origin.replace(/\/$/, "")}/r/${code}`;
 }

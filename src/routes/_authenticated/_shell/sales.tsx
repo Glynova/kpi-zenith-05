@@ -27,10 +27,12 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { DEFAULT_BUSINESS_TIMEZONE, getDateRange, isoDateKey } from "@/lib/date-range";
 import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { formatOrderFulfillmentSummary, getOrderFulfillmentLabel } from "@/lib/pos-order-details";
 import { useShopStore, type ShopSale } from "@/lib/shop-store";
+import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { buildThermalReceiptPayloadFromSaleAndSnapshots } from "@/lib/tax/receipt-template";
 import { loadBusinessTaxWorkspace } from "@/lib/tax/service";
 import { printThermalReceipt } from "@/lib/thermal-printer";
@@ -42,6 +44,8 @@ export const Route = createFileRoute("/_authenticated/_shell/sales")({
 
 function SalesHistoryPage() {
   const { state, loading, refundSale, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
+  const readOnlyTitle = isReadOnly ? "Renew in Billing to refund sales" : undefined;
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "Paid" | "Pay later" | "Refunded">("all");
   const [dateWindow, setDateWindow] = useState<"all" | "today" | "last7" | "last30">("all");
@@ -95,6 +99,8 @@ function SalesHistoryPage() {
           onBack={() => setRefundMode(false)}
         />
 
+        <ReadOnlyUpgradeNotice actionLabel="process refunds" />
+
         <GroupCard className="space-y-4 p-5">
           <div>
             <span className="block text-xs font-semibold text-muted-foreground">
@@ -133,8 +139,10 @@ function SalesHistoryPage() {
           <PrimaryButton
             inline
             variant="danger"
-            disabled={refunding}
+            disabled={refunding || isReadOnly}
+            title={readOnlyTitle}
             onClick={async () => {
+              if (isReadOnly) return;
               setRefunding(true);
               try {
                 await refundSale(selected.id, `${refundMethod}: ${refundReason}`);
@@ -245,7 +253,13 @@ function SalesHistoryPage() {
                 {printingReceipt ? "Printing..." : "Print receipt"}
               </PrimaryButton>
               {selected.status !== "Refunded" && !selected.queuedOffline && (
-                <PrimaryButton inline variant="white" onClick={() => setRefundMode(true)}>
+                <PrimaryButton
+                  inline
+                  variant="white"
+                  disabled={isReadOnly}
+                  title={readOnlyTitle}
+                  onClick={() => setRefundMode(true)}
+                >
                   <RotateCcw className="size-4 text-destructive" />
                   Refund this sale
                 </PrimaryButton>

@@ -16,8 +16,10 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { usePhTaxConfig } from "@/components/tax/ewt-calculator-card";
 import { useShopStore, type ShopCustomer } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { formatPhTin } from "@/lib/tax/withholding";
 
 export const Route = createFileRoute("/_authenticated/_shell/customers")({
@@ -30,6 +32,7 @@ function CustomersPage() {
   const navigate = useNavigate();
   const { state, loading, createCustomer, updateCustomer, collectCustomerBalance, formatPhp } =
     useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const { isPhilippines, selectableApAtcs } = usePhTaxConfig(state.businessId, state.country);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "owes">("all");
@@ -71,6 +74,10 @@ function CustomersPage() {
 
   async function addCustomer(e: React.FormEvent) {
     e.preventDefault();
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     if (!name.trim()) {
       toast.error("Please enter customer name.");
       return;
@@ -116,6 +123,10 @@ function CustomersPage() {
 
   async function handleSaveCustomerTax(e: React.FormEvent) {
     e.preventDefault();
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     if (!selected) return;
     setSaving(true);
     try {
@@ -150,6 +161,8 @@ function CustomersPage() {
             )
           }
         />
+
+        <ReadOnlyUpgradeNotice actionLabel="edit customers or collect balances" />
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <a
@@ -203,8 +216,10 @@ function CustomersPage() {
               </div>
               <button
                 type="button"
+                disabled={isReadOnly}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                 onClick={() => openEditTaxModal(live)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-bold text-foreground hover:bg-muted"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-bold text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Pencil className="size-3.5" />
                 Edit tax info
@@ -243,14 +258,20 @@ function CustomersPage() {
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 type="number"
+                disabled={isReadOnly}
                 value={payAmount || String(live.balanceOwed)}
                 onChange={(e) => setPayAmount(e.target.value)}
-                className="h-12 flex-1 rounded-2xl border border-border bg-input-bg px-4 font-display text-lg font-bold tabular-nums text-foreground"
+                className="h-12 flex-1 rounded-2xl border border-border bg-input-bg px-4 font-display text-lg font-bold tabular-nums text-foreground disabled:opacity-60"
               />
               <button
                 type="button"
-                disabled={saving}
+                disabled={isReadOnly || saving}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                 onClick={async () => {
+                  if (isReadOnly) {
+                    toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+                    return;
+                  }
                   const amt = Number(payAmount) || live.balanceOwed;
                   setSaving(true);
                   try {
@@ -263,7 +284,7 @@ function CustomersPage() {
                     setSaving(false);
                   }
                 }}
-                className="inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+                className="inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <ArrowDownLeft className="size-4" />
                 {saving ? "Saving..." : "Mark paid"}
@@ -350,7 +371,11 @@ function CustomersPage() {
                     </select>
                   </div>
                 </GroupCard>
-                <PrimaryButton type="submit" disabled={saving}>
+                <PrimaryButton
+                  type="submit"
+                  disabled={isReadOnly || saving}
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                >
                   {saving ? "Saving..." : "Save tax profile"}
                 </PrimaryButton>
               </form>
@@ -366,8 +391,17 @@ function CustomersPage() {
       <BackHeader
         title="Customers"
         backTo="/more"
-        right={<InlineAddButton label="Add customer" onClick={() => setOpenAdd(true)} />}
+        right={
+          <InlineAddButton
+            label="Add customer"
+            disabled={isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+            onClick={() => setOpenAdd(true)}
+          />
+        }
       />
+
+      <ReadOnlyUpgradeNotice actionLabel="add or edit customers" />
 
       <SearchField
         value={search}
@@ -528,7 +562,11 @@ function CustomersPage() {
                   </div>
                 )}
               </GroupCard>
-              <PrimaryButton type="submit" disabled={saving}>
+              <PrimaryButton
+                type="submit"
+                disabled={isReadOnly || saving}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+              >
                 {saving ? "Saving..." : "Save customer"}
               </PrimaryButton>
             </form>

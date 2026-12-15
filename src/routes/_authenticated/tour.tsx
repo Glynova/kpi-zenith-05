@@ -5,6 +5,7 @@ import { ShoppingCart, Package, Receipt } from "lucide-react";
 import { BrandIdentity } from "@/components/brand-logo";
 import { PrimaryButton } from "@/components/shop-ui";
 import { useShopStore } from "@/lib/shop-store";
+import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/tour")({
@@ -38,6 +39,7 @@ const SLIDES = [
 function TourPage() {
   const navigate = useNavigate();
   const { saveShopSettings } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [idx, setIdx] = useState(0);
   const [saving, setSaving] = useState(false);
   const slide = SLIDES[idx];
@@ -46,7 +48,9 @@ function TourPage() {
   async function finishTour() {
     setSaving(true);
     try {
-      await saveShopSettings({ tourCompleted: true });
+      if (!isReadOnly) {
+        await saveShopSettings({ tourCompleted: true }).catch(() => {});
+      }
     } finally {
       setSaving(false);
       navigate({ to: "/dashboard" });

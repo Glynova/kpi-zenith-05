@@ -61,6 +61,8 @@ import {
 } from "@/lib/pos-readings";
 import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { useShopStore, type ZReadingSummary } from "@/lib/shop-store";
+import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { getCountryPack } from "@/lib/tax/packs";
 import { buildPhPosComplianceFooterLines } from "@/lib/tax/receipt-template";
 import { loadBusinessTaxWorkspace } from "@/lib/tax/service";
@@ -96,6 +98,10 @@ function DailyClosePage() {
     logReadingAudit,
     formatPhp,
   } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
+  const readOnlyTitle = isReadOnly
+    ? "Renew in Billing to close day, save X-Readings, or move cash"
+    : undefined;
 
   const [tab, setTab] = useState<DailyCloseTab>(routeTab ?? "z");
   const [cashModalOpen, setCashModalOpen] = useState(false);
@@ -516,6 +522,8 @@ function DailyClosePage() {
             type="button"
             size="sm"
             variant="outline"
+            disabled={isReadOnly}
+            title={readOnlyTitle}
             className="h-9 rounded-lg"
             onClick={() => setCashModalOpen(true)}
           >
@@ -549,6 +557,8 @@ function DailyClosePage() {
           )}
         </div>
       </div>
+
+      <ReadOnlyUpgradeNotice actionLabel="close the day, save X-Readings, or record cash movements" />
 
       {/* Accumulating Grand Total Cards */}
       <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -891,8 +901,10 @@ function DailyClosePage() {
                   <ActionBar>
                     <PrimaryButton
                       inline
-                      disabled={busy}
+                      disabled={busy || isReadOnly}
+                      title={readOnlyTitle}
                       onClick={async () => {
+                        if (isReadOnly) return;
                         setBusy(true);
                         try {
                           const created = await closeDay(counted, "End of day Z-Reading close", {
@@ -1139,8 +1151,10 @@ function DailyClosePage() {
                 <ActionBar>
                   <PrimaryButton
                     inline
-                    disabled={busy}
+                    disabled={busy || isReadOnly}
+                    title={readOnlyTitle}
                     onClick={async () => {
+                      if (isReadOnly) return;
                       setBusy(true);
                       try {
                         const created = await generateXReading({
@@ -1487,8 +1501,10 @@ function DailyClosePage() {
             <ActionBar>
               <PrimaryButton
                 inline
-                disabled={busy}
+                disabled={busy || isReadOnly}
+                title={readOnlyTitle}
                 onClick={async () => {
+                  if (isReadOnly) return;
                   setBusy(true);
                   try {
                     await openRegister(Math.max(0, Number(openingCashInput) || 0));
@@ -1562,8 +1578,10 @@ function DailyClosePage() {
             <ActionBar>
               <PrimaryButton
                 inline
-                disabled={busy}
+                disabled={busy || isReadOnly}
+                title={readOnlyTitle}
                 onClick={async () => {
+                  if (isReadOnly) return;
                   const amt = Number(cashMoveAmt);
                   if (!Number.isFinite(amt) || amt <= 0) {
                     toast.error("Enter an amount greater than 0.");

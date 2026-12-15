@@ -14,7 +14,9 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/notifications")({
@@ -29,6 +31,7 @@ function readBrowserNotifPermission(): "granted" | "denied" | "default" | "unsup
 function NotificationsPage() {
   const navigate = useNavigate();
   const { state, loading, saveShopSettings, markAllNotificationsRead } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [settingsMode, setSettingsMode] = useState(false);
   const [askNotifPerm, setAskNotifPerm] = useState(false);
@@ -109,6 +112,8 @@ function NotificationsPage() {
           }
         />
 
+        <ReadOnlyUpgradeNotice actionLabel="change shop notification settings" />
+
         <GroupCard>
           {rows.map((r) => {
             const on = prefs[r.key];
@@ -119,7 +124,13 @@ function NotificationsPage() {
                 trailing={
                   <button
                     type="button"
+                    disabled={isReadOnly}
+                    title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                     onClick={async () => {
+                      if (isReadOnly) {
+                        toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+                        return;
+                      }
                       try {
                         await saveShopSettings({
                           notificationPrefs: { ...prefs, [r.key]: !on },
@@ -129,7 +140,7 @@ function NotificationsPage() {
                       }
                     }}
                     className={cn(
-                      "h-7 w-12 rounded-full p-1 transition",
+                      "h-7 w-12 rounded-full p-1 transition disabled:cursor-not-allowed disabled:opacity-50",
                       on ? "bg-primary" : "bg-muted-foreground/35 dark:bg-muted",
                     )}
                   >
@@ -189,8 +200,10 @@ function NotificationsPage() {
         {unreadCount > 0 && (
           <button
             type="button"
-            onClick={() => markAllNotificationsRead()}
-            className="text-xs font-semibold text-primary hover:underline dark:text-blue-400"
+            disabled={isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+            onClick={() => void markAllNotificationsRead()}
+            className="text-xs font-semibold text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-blue-400"
           >
             Mark all read
           </button>

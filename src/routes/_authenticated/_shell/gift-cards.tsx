@@ -17,6 +17,7 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import {
   RETAIL_TABLES,
   fetchRetailModules,
@@ -24,6 +25,7 @@ import {
   type GiftCardRecord,
 } from "@/lib/retail-modules";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/gift-cards")({
@@ -35,6 +37,7 @@ const AMOUNTS = [200, 500, 1000] as const;
 function GiftCardsPage() {
   const queryClient = useQueryClient();
   const { state, loading, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [view, setView] = useState<"list" | "new">("list");
   const [filter, setFilter] = useState<"all" | "active" | "used">("all");
   const [amountMode, setAmountMode] = useState<number | "other">(500);
@@ -177,8 +180,13 @@ function GiftCardsPage() {
         <ActionBar>
           <PrimaryButton
             inline
-            disabled={saving || finalAmount <= 0}
+            disabled={saving || finalAmount <= 0 || isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
             onClick={async () => {
+              if (isReadOnly) {
+                toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+                return;
+              }
               if (!state.businessId) return;
               setSaving(true);
               try {
@@ -214,8 +222,17 @@ function GiftCardsPage() {
         title="Gift cards"
         subtitle={`${activeCount} active · ${formatPhp(activeBalance)} open balance`}
         backTo="/more"
-        right={<InlineAddButton label="Sell card" onClick={() => setView("new")} />}
+        right={
+          <InlineAddButton
+            label="Sell card"
+            disabled={isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+            onClick={() => setView("new")}
+          />
+        }
       />
+
+      <ReadOnlyUpgradeNotice actionLabel="sell gift cards" />
 
       {needsMigration && (
         <GroupCard className="p-4">

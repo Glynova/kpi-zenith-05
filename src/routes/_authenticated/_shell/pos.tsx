@@ -109,6 +109,8 @@ import { canApplyLargeDiscount } from "@/lib/discount-limit";
 import { getTableProductionStatus, isTableInProduction } from "@/lib/production-bom";
 import { ManagerApprovalRequiredError } from "@/lib/sales";
 import { useShopStore, type DiningTable, type ShopItem, type ShopSale } from "@/lib/shop-store";
+import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { buildThermalReceiptPayloadFromSaleAndSnapshots } from "@/lib/tax/receipt-template";
 import { loadBusinessTaxWorkspace } from "@/lib/tax/service";
 import { printThermalReceipt, type ThermalReceiptPayload } from "@/lib/thermal-printer";
@@ -153,6 +155,8 @@ function SellPosPage() {
     updateCustomerEmail,
     formatPhp,
   } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
+  const readOnlyTitle = isReadOnly ? "Renew in Billing to ring up sales or edit orders" : undefined;
 
   const [view, setView] = useState<PosView>("sell");
   const [search, setSearch] = useState("");
@@ -326,7 +330,13 @@ function SellPosPage() {
 
   // Background Desktop/Tablet USB/Bluetooth HID keyboard-wedge barcode listener on Sell
   useHardwareBarcodeScanner({
-    enabled: !loading && view === "sell" && !cameraScannerOpen && !hwSetupOpen && !optionPickerItem,
+    enabled:
+      !loading &&
+      !isReadOnly &&
+      view === "sell" &&
+      !cameraScannerOpen &&
+      !hwSetupOpen &&
+      !optionPickerItem,
     config: scannerConfig,
     onScan: (result) => {
       const outcome = handleBarcodeMatch(result.code);
@@ -481,6 +491,10 @@ function SellPosPage() {
       method: ShopSale["method"],
       extra?: { cashGiven?: number; gcashRef?: string; pin?: string },
     ) => {
+      if (isReadOnly) {
+        toast.error("Subscription expired. Renew in Billing to complete sales.");
+        return;
+      }
       const selectedCustId =
         method === "Pay later"
           ? payLaterCustomerId || checkoutCustomerId || state.customers[0]?.id
@@ -601,11 +615,12 @@ function SellPosPage() {
       orderType,
       fulfillmentNote,
       chargeSource,
+      isReadOnly,
     ],
   );
 
   const startPosQrPh = useCallback(async () => {
-    if (!state.businessId || totalDue <= 0) return;
+    if (isReadOnly || !state.businessId || totalDue <= 0) return;
     setQrState({ loading: true, error: null, result: null });
     try {
       const res = await createPosQrPhPayment({
@@ -623,10 +638,10 @@ function SellPosPage() {
         result: null,
       });
     }
-  }, [state.businessId, state.shopName, totalDue]);
+  }, [isReadOnly, state.businessId, state.shopName, totalDue]);
 
   useEffect(() => {
-    if (view !== "gcash" || !state.businessId) return;
+    if (isReadOnly || view !== "gcash" || !state.businessId) return;
     if (!qrState.result || !qrState.result.configured) return;
     const intentId = qrState.result.payment_intent_id;
     let active = true;
@@ -650,7 +665,7 @@ function SellPosPage() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [view, qrState.result, state.businessId, busy, finalizePayment]);
+  }, [isReadOnly, view, qrState.result, state.businessId, busy, finalizePayment]);
 
   if (loading) {
     return <ShopLoadingState label="Loading register..." />;
@@ -679,6 +694,10 @@ function SellPosPage() {
   });
 
   function handleTapItem(item: ShopItem) {
+    if (isReadOnly) {
+      toast.error("View-only mode — renew in Billing to ring up items.");
+      return;
+    }
     const avail = availabilityByItemId.get(item.id);
     if (avail?.cannotAddMore) {
       toast.error(
@@ -738,11 +757,15 @@ function SellPosPage() {
       <PageStage size="narrow">
         <BackHeader title="Held orders" onBack={() => setView("sell")} />
 
+        <ReadOnlyUpgradeNotice actionLabel="hold or resume orders" />
+
         {state.cart.length > 0 && (
           <PrimaryButton
             variant="soft"
-            disabled={busy}
+            disabled={busy || isReadOnly}
+            title={readOnlyTitle}
             onClick={async () => {
+              if (isReadOnly) return;
               setBusy(true);
               try {
                 const orderLabel = getOrderFulfillmentLabel(orderType) ?? "Order";
@@ -794,7 +817,9 @@ function SellPosPage() {
               return (
                 <ListRow
                   key={hold.id}
+                  disabled={isReadOnly}
                   onClick={async () => {
+                    if (isReadOnly) return;
                     try {
                       const resumed = await resumeHeldOrder(hold.id);
                       const restoredType = resumed?.orderType ?? "dine_in";
@@ -881,19 +906,23 @@ function SellPosPage() {
             state.activeDiscount ? (
               <button
                 type="button"
+                disabled={isReadOnly}
+                title={readOnlyTitle}
                 onClick={() => {
                   setPendingPointsRedeem(null);
                   setPendingGiftCardRedeem(null);
                   updateState((prev) => ({ ...prev, activeDiscount: null }));
                   toast.success("Removed active discount");
                 }}
-                className="inline-flex h-10 cursor-pointer items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-destructive hover:bg-destructive/10"
+                className="inline-flex h-10 cursor-pointer items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Clear applied
               </button>
             ) : undefined
           }
         />
+
+        <ReadOnlyUpgradeNotice actionLabel="create promos or apply discounts and rewards" />
 
         <FilterPills
           singleRow
@@ -915,8 +944,10 @@ function SellPosPage() {
             <div className="flex items-center justify-end">
               <button
                 type="button"
+                disabled={isReadOnly}
+                title={readOnlyTitle}
                 onClick={() => setPromoCreatorOpen((open) => !open)}
-                className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-xs hover:opacity-95"
+                className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-xs hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {promoCreatorOpen ? (
                   <>
@@ -1092,9 +1123,10 @@ function SellPosPage() {
                 </div>
 
                 <PrimaryButton
-                  disabled={savingPromo}
+                  disabled={savingPromo || isReadOnly}
+                  title={readOnlyTitle}
                   onClick={async () => {
-                    if (!state.businessId) return;
+                    if (isReadOnly || !state.businessId) return;
                     if (!newPromoName.trim()) {
                       toast.error("Enter a promo name.");
                       return;
@@ -1141,7 +1173,12 @@ function SellPosPage() {
                 </h3>
                 {!promoCreatorOpen && (
                   <div className="pt-1">
-                    <PrimaryButton inline onClick={() => setPromoCreatorOpen(true)}>
+                    <PrimaryButton
+                      inline
+                      disabled={isReadOnly}
+                      title={readOnlyTitle}
+                      onClick={() => setPromoCreatorOpen(true)}
+                    >
                       Create first promo
                     </PrimaryButton>
                   </div>
@@ -1196,9 +1233,10 @@ function SellPosPage() {
                       <div className="flex shrink-0 items-center gap-2">
                         <button
                           type="button"
-                          disabled={togglingPromoId === promo.id}
+                          disabled={isReadOnly || togglingPromoId === promo.id}
+                          title={readOnlyTitle}
                           onClick={async () => {
-                            if (!state.businessId) return;
+                            if (isReadOnly || !state.businessId) return;
                             setTogglingPromoId(promo.id);
                             try {
                               await toggleShopPromotion(state.businessId, promo.id, !promo.active);
@@ -1228,7 +1266,8 @@ function SellPosPage() {
 
                         <button
                           type="button"
-                          disabled={!evalRes.eligible || isApplied}
+                          disabled={isReadOnly || !evalRes.eligible || isApplied}
+                          title={readOnlyTitle}
                           onClick={() => {
                             setPendingPointsRedeem(null);
                             setPendingGiftCardRedeem(null);
@@ -1276,6 +1315,8 @@ function SellPosPage() {
                 </div>
                 <button
                   type="button"
+                  disabled={isReadOnly}
+                  title={readOnlyTitle}
                   onClick={() => {
                     setPendingPointsRedeem(null);
                     setPendingGiftCardRedeem(null);
@@ -1291,7 +1332,7 @@ function SellPosPage() {
                       },
                     );
                   }}
-                  className="h-10 cursor-pointer rounded-full bg-primary px-4 text-xs font-bold text-primary-foreground"
+                  className="h-10 cursor-pointer rounded-full bg-primary px-4 text-xs font-bold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Apply promo
                 </button>
@@ -1321,6 +1362,8 @@ function SellPosPage() {
                   <button
                     key={d.label}
                     type="button"
+                    disabled={isReadOnly}
+                    title={readOnlyTitle}
                     onClick={() => {
                       setPendingPointsRedeem(null);
                       setPendingGiftCardRedeem(null);
@@ -1331,7 +1374,7 @@ function SellPosPage() {
                       }
                       applyDiscount(d.pct, d.label, scPwdId);
                     }}
-                    className="flex h-14 cursor-pointer flex-col items-start justify-center rounded-2xl bg-muted/60 px-4 text-left hover:bg-secondary"
+                    className="flex h-14 cursor-pointer flex-col items-start justify-center rounded-2xl bg-muted/60 px-4 text-left hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <span className="font-display text-sm font-bold text-foreground">
                       {d.label}
@@ -1354,12 +1397,14 @@ function SellPosPage() {
                 />
                 <button
                   type="button"
+                  disabled={isReadOnly}
+                  title={readOnlyTitle}
                   onClick={() => {
                     setPendingPointsRedeem(null);
                     setPendingGiftCardRedeem(null);
                     applyDiscount(Number(customPct) || 0, `Custom ${customPct}%`);
                   }}
-                  className="cursor-pointer rounded-2xl bg-primary px-5 font-display text-sm font-semibold text-primary-foreground"
+                  className="cursor-pointer rounded-2xl bg-primary px-5 font-display text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Apply
                 </button>
@@ -1447,7 +1492,10 @@ function SellPosPage() {
                       : ptsChosen;
                   return (
                     <PrimaryButton
-                      disabled={effectivePoints <= 0 || usablePeso <= 0 || subtotal <= 0}
+                      disabled={
+                        isReadOnly || effectivePoints <= 0 || usablePeso <= 0 || subtotal <= 0
+                      }
+                      title={readOnlyTitle}
                       onClick={() => {
                         if (!activeRewardCust || effectivePoints <= 0 || subtotal <= 0) return;
                         const pct = Math.min(
@@ -1516,7 +1564,8 @@ function SellPosPage() {
             ) : null}
 
             <PrimaryButton
-              disabled={!matchedGift || subtotal <= 0}
+              disabled={isReadOnly || !matchedGift || subtotal <= 0}
+              title={readOnlyTitle}
               onClick={() => {
                 if (!matchedGift || subtotal <= 0) return;
                 const usable = Math.min(
@@ -1559,6 +1608,8 @@ function SellPosPage() {
       <PageStage size="narrow">
         <BackHeader title="Pay with GCash" onBack={() => setView("charge")} />
 
+        <ReadOnlyUpgradeNotice actionLabel="complete GCash or QR Ph payments" />
+
         <GroupCard className="space-y-4 p-6 text-center">
           <dl>
             <dt className="text-sm font-medium text-muted-foreground">
@@ -1587,9 +1638,10 @@ function SellPosPage() {
               </div>
               <button
                 type="button"
-                disabled={checkingQr || busy}
+                disabled={isReadOnly || checkingQr || busy}
+                title={readOnlyTitle}
                 onClick={async () => {
-                  if (!state.businessId) return;
+                  if (isReadOnly || !state.businessId) return;
                   setCheckingQr(true);
                   try {
                     const res = await checkPosQrPhPayment({
@@ -1654,7 +1706,8 @@ function SellPosPage() {
             className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 font-mono text-sm text-foreground focus:border-primary focus:outline-none"
           />
           <PrimaryButton
-            disabled={busy || !manualGcashRef.trim()}
+            disabled={isReadOnly || busy || !manualGcashRef.trim()}
+            title={readOnlyTitle}
             onClick={() =>
               void finalizePayment("GCash", {
                 gcashRef: manualGcashRef.trim(),
@@ -1697,6 +1750,8 @@ function SellPosPage() {
           onBack={() => setView("charge")}
         />
 
+        <ReadOnlyUpgradeNotice actionLabel="complete split payments" />
+
         <GroupCard className="space-y-4 p-5">
           <div>
             <label className="text-xs font-semibold text-muted-foreground">
@@ -1718,7 +1773,8 @@ function SellPosPage() {
         </GroupCard>
 
         <PrimaryButton
-          disabled={busy}
+          disabled={isReadOnly || busy}
+          title={readOnlyTitle}
           onClick={() => void finalizePayment("Split", { cashGiven: cashPart })}
         >
           {busy ? "Saving..." : "Complete split sale"}
@@ -1771,6 +1827,8 @@ function SellPosPage() {
           }
         />
 
+        <ReadOnlyUpgradeNotice actionLabel="complete sales or collect payments" />
+
         <dl className="shop-navy-card p-6 text-center">
           <dt className="text-sm text-white/75">
             {[
@@ -1813,6 +1871,8 @@ function SellPosPage() {
             </div>
             <button
               type="button"
+              disabled={isReadOnly}
+              title={readOnlyTitle}
               onClick={() => {
                 setPendingPointsRedeem(null);
                 setPendingGiftCardRedeem(null);
@@ -1828,7 +1888,7 @@ function SellPosPage() {
                   },
                 );
               }}
-              className="shrink-0 cursor-pointer rounded-full bg-secondary px-3 py-1 text-xs font-extrabold text-primary"
+              className="shrink-0 cursor-pointer rounded-full bg-secondary px-3 py-1 text-xs font-extrabold text-primary disabled:cursor-not-allowed disabled:opacity-50"
             >
               Apply
             </button>
@@ -1963,7 +2023,8 @@ function SellPosPage() {
         <ActionBar>
           <PrimaryButton
             inline
-            disabled={busy}
+            disabled={isReadOnly || busy}
+            title={readOnlyTitle}
             onClick={() =>
               void finalizePayment(payMethod, {
                 cashGiven: payMethod === "Cash" ? numericCash : undefined,
@@ -2366,9 +2427,11 @@ function SellPosPage() {
             </select>
             <button
               type="button"
+              disabled={isReadOnly}
+              title={readOnlyTitle}
               onClick={() => setQuickCustOpen(true)}
               className={cn(
-                "inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-[10px] border border-border bg-card px-3 font-semibold text-foreground transition hover:bg-muted",
+                "inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-[10px] border border-border bg-card px-3 font-semibold text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50",
                 inputHeight,
               )}
             >
@@ -2423,8 +2486,10 @@ function SellPosPage() {
               {state.tables.length === 0 ? (
                 <button
                   type="button"
+                  disabled={isReadOnly}
+                  title={readOnlyTitle}
                   onClick={() => void handleQuickAddTableFromOrderDetails()}
-                  className="cursor-pointer whitespace-nowrap text-xs font-semibold text-primary hover:underline"
+                  className="cursor-pointer whitespace-nowrap text-xs font-semibold text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   + Add table
                 </button>
@@ -2519,8 +2584,10 @@ function SellPosPage() {
     <>
       <button
         type="button"
+        disabled={isReadOnly}
+        title={readOnlyTitle}
         onClick={() => setCameraScannerOpen(true)}
-        className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60 md:gap-1 md:px-2.5 xl:gap-1.5 xl:px-3"
+        className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50 md:gap-1 md:px-2.5 xl:gap-1.5 xl:px-3"
       >
         <ScanLine className="size-4 shrink-0 text-primary md:size-3.5 xl:size-4" />
         Scan
@@ -2585,14 +2652,20 @@ function SellPosPage() {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56 rounded-2xl p-1.5 shadow-lg">
           <DropdownMenuItem
-            onSelect={() => setOpenRegisterModalOpen(true)}
+            disabled={isReadOnly}
+            onSelect={() => {
+              if (!isReadOnly) setOpenRegisterModalOpen(true);
+            }}
             className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-sm font-medium"
           >
             <Wallet className="size-4 text-primary" />
             {state.cashDrawerOpen ? "Update opening float" : "Open register"}
           </DropdownMenuItem>
           <DropdownMenuItem
-            onSelect={() => setCashInOutModalOpen(true)}
+            disabled={isReadOnly}
+            onSelect={() => {
+              if (!isReadOnly) setCashInOutModalOpen(true);
+            }}
             className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-sm font-medium"
           >
             <Coins className="size-4 text-primary" />
@@ -2694,6 +2767,8 @@ function SellPosPage() {
         </div>
       </div>
 
+      <ReadOnlyUpgradeNotice actionLabel="ring up sales, edit orders, or open the register" />
+
       {!state.cashDrawerOpen && !registerBannerDismissed && (
         <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-[var(--shadow-card)] sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-3">
@@ -2731,8 +2806,10 @@ function SellPosPage() {
             />
             <button
               type="button"
-              disabled={openingRegisterBusy}
+              disabled={openingRegisterBusy || isReadOnly}
+              title={readOnlyTitle}
               onClick={async () => {
+                if (isReadOnly) return;
                 if (!state.businessId) {
                   toast.error("Set up your shop first.");
                   return;
@@ -2790,7 +2867,7 @@ function SellPosPage() {
               <h2 className="font-display text-base font-bold text-foreground">
                 {state.items.length === 0 ? "No items to sell yet" : "No matching items"}
               </h2>
-              {state.items.length === 0 && (
+              {state.items.length === 0 && !isReadOnly && (
                 <div>
                   <Link
                     to="/stock/add"
@@ -2828,7 +2905,8 @@ function SellPosPage() {
                   >
                     <button
                       type="button"
-                      disabled={out}
+                      disabled={out || isReadOnly}
+                      title={readOnlyTitle}
                       onClick={() => handleTapItem(item)}
                       className="block w-full cursor-pointer text-left disabled:cursor-not-allowed"
                     >
@@ -2873,9 +2951,11 @@ function SellPosPage() {
                       <div className="flex min-h-11 w-full items-center justify-between rounded-xl bg-primary px-1.5 text-primary-foreground shadow-[0_6px_16px_-6px_rgba(52,70,212,0.45)] md:min-h-10">
                         <button
                           type="button"
+                          disabled={isReadOnly}
+                          title={readOnlyTitle}
                           onClick={() => setCartQty(item.id, -1)}
                           aria-label={`Remove ${item.name}`}
-                          className="grid size-8 cursor-pointer place-items-center rounded-lg transition hover:bg-white/15"
+                          className="grid size-8 cursor-pointer place-items-center rounded-lg transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           <Minus className="size-3.5 stroke-[2.4]" />
                         </button>
@@ -2884,7 +2964,8 @@ function SellPosPage() {
                         </span>
                         <button
                           type="button"
-                          disabled={cannotAddMore}
+                          disabled={cannotAddMore || isReadOnly}
+                          title={readOnlyTitle}
                           onClick={() => handleTapItem(item)}
                           aria-label={`Add ${item.name}`}
                           className="grid size-8 cursor-pointer place-items-center rounded-lg transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-40"
@@ -2895,9 +2976,10 @@ function SellPosPage() {
                     ) : (
                       <button
                         type="button"
-                        disabled={out}
+                        disabled={out || isReadOnly}
+                        title={readOnlyTitle}
                         onClick={() => handleTapItem(item)}
-                        className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-primary/80 bg-transparent px-3 text-[13px] font-semibold text-primary transition hover:bg-primary/6 disabled:cursor-not-allowed disabled:border-border disabled:text-muted-foreground md:min-h-10"
+                        className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-primary/80 bg-transparent px-3 text-[13px] font-semibold text-primary transition hover:bg-primary/6 disabled:cursor-not-allowed disabled:border-border disabled:text-muted-foreground disabled:opacity-55 md:min-h-10"
                       >
                         <Plus className="size-3.5 shrink-0" />
                         <span className="truncate">
@@ -2926,10 +3008,11 @@ function SellPosPage() {
               {state.cart.length > 0 && (
                 <button
                   type="button"
+                  disabled={isReadOnly}
+                  title={readOnlyTitle ?? "Clear order"}
                   onClick={clearCart}
                   aria-label="Clear order"
-                  title="Clear order"
-                  className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                  className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <X className="size-4.5" />
                 </button>
@@ -2984,9 +3067,11 @@ function SellPosPage() {
                             <div className="inline-flex h-8 items-center gap-1 rounded-full border border-border bg-muted/40 px-1">
                               <button
                                 type="button"
+                                disabled={isReadOnly}
+                                title={readOnlyTitle}
                                 onClick={() => setCartQty(line.itemId, -1, noteKey)}
                                 aria-label={`Decrease ${line.name}`}
-                                className="grid size-6 cursor-pointer place-items-center rounded-full text-foreground/80 hover:bg-card"
+                                className="grid size-6 cursor-pointer place-items-center rounded-full text-foreground/80 hover:bg-card disabled:cursor-not-allowed disabled:opacity-45"
                               >
                                 <Minus className="size-3" />
                               </button>
@@ -2995,9 +3080,11 @@ function SellPosPage() {
                               </span>
                               <button
                                 type="button"
+                                disabled={isReadOnly}
+                                title={readOnlyTitle}
                                 onClick={() => setCartQty(line.itemId, 1, noteKey)}
                                 aria-label={`Increase ${line.name}`}
-                                className="grid size-6 cursor-pointer place-items-center rounded-full text-foreground/80 hover:bg-card"
+                                className="grid size-6 cursor-pointer place-items-center rounded-full text-foreground/80 hover:bg-card disabled:cursor-not-allowed disabled:opacity-45"
                               >
                                 <Plus className="size-3" />
                               </button>
@@ -3005,10 +3092,11 @@ function SellPosPage() {
 
                             <button
                               type="button"
+                              disabled={isReadOnly}
+                              title={readOnlyTitle ?? "Remove item"}
                               onClick={() => removeCartLine(line.itemId, noteKey)}
                               aria-label={`Delete ${line.name}`}
-                              title="Remove item"
-                              className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
+                              className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-45"
                             >
                               <Trash2 className="size-4" />
                             </button>
@@ -3066,6 +3154,8 @@ function SellPosPage() {
                       {promoMatch && !state.activeDiscount && (
                         <button
                           type="button"
+                          disabled={isReadOnly}
+                          title={readOnlyTitle}
                           onClick={() => {
                             setPendingPointsRedeem(null);
                             setPendingGiftCardRedeem(null);
@@ -3081,7 +3171,7 @@ function SellPosPage() {
                               },
                             );
                           }}
-                          className="cursor-pointer rounded-[8px] bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground transition hover:opacity-95"
+                          className="cursor-pointer rounded-[8px] bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           Apply
                         </button>
@@ -3146,6 +3236,8 @@ function SellPosPage() {
 
                 <div className="mt-4 space-y-2">
                   <PrimaryButton
+                    disabled={isReadOnly}
+                    title={readOnlyTitle}
                     onClick={() => {
                       setChargeSource("cart");
                       setView("charge");
@@ -3156,7 +3248,8 @@ function SellPosPage() {
                   {orderType === "dine_in" && (
                     <PrimaryButton
                       variant="navy"
-                      disabled={busy || !activeTable}
+                      disabled={isReadOnly || busy || !activeTable}
+                      title={readOnlyTitle}
                       onClick={() => void handleSendOrderToProduction()}
                     >
                       <ChefHat className="size-4" />
@@ -3167,8 +3260,10 @@ function SellPosPage() {
                   )}
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={isReadOnly || busy}
+                    title={readOnlyTitle}
                     onClick={async () => {
+                      if (isReadOnly) return;
                       setBusy(true);
                       try {
                         const orderLabel = getOrderFulfillmentLabel(orderType) ?? "Order";
@@ -3196,7 +3291,7 @@ function SellPosPage() {
                         setBusy(false);
                       }
                     }}
-                    className="flex h-10 w-full cursor-pointer items-center justify-center rounded-xl text-xs font-semibold text-muted-foreground transition hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
+                    className="flex h-10 w-full cursor-pointer items-center justify-center rounded-xl text-xs font-semibold text-muted-foreground transition hover:bg-muted/60 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Hold order for later
                   </button>
@@ -3231,11 +3326,13 @@ function SellPosPage() {
             </button>
             <button
               type="button"
+              disabled={isReadOnly}
+              title={readOnlyTitle}
               onClick={() => {
                 setChargeSource("cart");
                 setView("charge");
               }}
-              className="inline-flex h-10 shrink-0 cursor-pointer items-center rounded-xl bg-primary px-4 font-display text-sm font-semibold text-primary-foreground"
+              className="inline-flex h-10 shrink-0 cursor-pointer items-center rounded-xl bg-primary px-4 font-display text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
             >
               Continue &rarr;
             </button>
@@ -3337,7 +3434,8 @@ function SellPosPage() {
               {orderType === "dine_in" && (
                 <PrimaryButton
                   variant="navy"
-                  disabled={busy || !activeTable || state.cart.length === 0}
+                  disabled={isReadOnly || busy || !activeTable || state.cart.length === 0}
+                  title={readOnlyTitle}
                   onClick={() => void handleSendOrderToProduction()}
                 >
                   <ChefHat className="size-4" />
@@ -3347,7 +3445,8 @@ function SellPosPage() {
                 </PrimaryButton>
               )}
               <PrimaryButton
-                disabled={state.cart.length === 0}
+                disabled={isReadOnly || state.cart.length === 0}
+                title={readOnlyTitle}
                 onClick={() => {
                   setMobileOrderOpen(false);
                   setChargeSource("cart");
@@ -3522,7 +3621,10 @@ function SellPosPage() {
             </GroupCard>
             <div className="mt-4">
               <PrimaryButton
+                disabled={isReadOnly}
+                title={readOnlyTitle}
                 onClick={() => {
+                  if (isReadOnly) return;
                   addToCart(optionPickerItem, selectedChoice, selectedChoiceDelta);
                   setOptionPickerItem(null);
                 }}

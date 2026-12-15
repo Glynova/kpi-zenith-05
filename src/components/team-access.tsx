@@ -19,6 +19,8 @@ import {
 } from "@/components/ui/select";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import { ROLE_LABEL, ROLE_OPTIONS } from "@/lib/permissions";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { useLimit } from "@/lib/use-subscription";
 
 import {
@@ -39,6 +41,7 @@ function copyLink(link: string) {
 
 export function TeamAccess({ businessId, canManage }: { businessId: string; canManage: boolean }) {
   const queryClient = useQueryClient();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const fetchTeam = useServerFn(listTeam);
   const addFn = useServerFn(addTeamMember);
   const updateFn = useServerFn(updateTeamMember);
@@ -73,8 +76,10 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
   };
 
   const invite = useMutation({
-    mutationFn: (v: { email: string; role: string }) =>
-      addFn({ data: { businessId, email: v.email, role: v.role as any } }),
+    mutationFn: (v: { email: string; role: string }) => {
+      if (isReadOnly) return Promise.reject(new Error(SUBSCRIPTION_READ_ONLY_ERROR));
+      return addFn({ data: { businessId, email: v.email, role: v.role as any } });
+    },
     onSuccess: (r) => {
       toast.success(r.reissued ? "New join link created" : "Invitation created");
       setLastLink({ email: r.email, link: r.link });
@@ -87,7 +92,10 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
   const add = { mutate: () => invite.mutate({ email, role }), isPending: invite.isPending };
 
   const revoke = useMutation({
-    mutationFn: (invitationId: string) => revokeFn({ data: { businessId, invitationId } }),
+    mutationFn: (invitationId: string) => {
+      if (isReadOnly) return Promise.reject(new Error(SUBSCRIPTION_READ_ONLY_ERROR));
+      return revokeFn({ data: { businessId, invitationId } });
+    },
     onSuccess: () => {
       toast.success("Invitation cancelled");
       setLastLink(null);
@@ -97,8 +105,10 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
   });
 
   const changeRole = useMutation({
-    mutationFn: (v: { memberId: string; role: string }) =>
-      updateFn({ data: { businessId, memberId: v.memberId, role: v.role as any } }),
+    mutationFn: (v: { memberId: string; role: string }) => {
+      if (isReadOnly) return Promise.reject(new Error(SUBSCRIPTION_READ_ONLY_ERROR));
+      return updateFn({ data: { businessId, memberId: v.memberId, role: v.role as any } });
+    },
     onSuccess: () => {
       toast.success("Role updated");
       invalidate();
@@ -107,7 +117,10 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
   });
 
   const remove = useMutation({
-    mutationFn: (memberId: string) => removeFn({ data: { businessId, memberId } }),
+    mutationFn: (memberId: string) => {
+      if (isReadOnly) return Promise.reject(new Error(SUBSCRIPTION_READ_ONLY_ERROR));
+      return removeFn({ data: { businessId, memberId } });
+    },
     onSuccess: () => {
       toast.success("Team member removed");
       invalidate();
@@ -134,6 +147,8 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
 
   return (
     <div className="space-y-5">
+      <ReadOnlyUpgradeNotice actionLabel="invite or manage team members" />
+
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_auto] sm:items-end">
         <div className="min-w-0">
           <Label htmlFor="member-email" className="text-xs">
@@ -142,6 +157,7 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
           <Input
             id="member-email"
             type="email"
+            disabled={isReadOnly}
             className="mt-1.5"
             placeholder="teammate@company.com"
             value={email}
@@ -150,7 +166,7 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
         </div>
         <div className="min-w-0">
           <Label className="text-xs">New invitation role</Label>
-          <Select value={role} onValueChange={setRole}>
+          <Select value={role} onValueChange={setRole} disabled={isReadOnly}>
             <SelectTrigger className="mt-1.5">
               <SelectValue />
             </SelectTrigger>
@@ -163,7 +179,11 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
             </SelectContent>
           </Select>
         </div>
-        <Button onClick={() => add.mutate()} disabled={!email || add.isPending || seats.reached}>
+        <Button
+          onClick={() => add.mutate()}
+          disabled={!email || add.isPending || seats.reached || isReadOnly}
+          title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+        >
           {add.isPending ? (
             <Loader2 className="size-4 animate-spin" />
           ) : (
@@ -208,7 +228,8 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={invite.isPending}
+                    disabled={invite.isPending || isReadOnly}
+                    title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                     onClick={() => invite.mutate({ email: i.email, role: i.role })}
                   >
                     <RefreshCw className="size-4" /> Resend {ROLE_LABEL[i.role] ?? i.role} invite
@@ -217,6 +238,8 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
                     size="icon"
                     variant="ghost"
                     aria-label="Cancel invitation"
+                    disabled={revoke.isPending || isReadOnly}
+                    title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                     onClick={() => revoke.mutate(i.id)}
                   >
                     <X className="size-4 text-destructive" />
@@ -263,6 +286,7 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
                 <>
                   <Select
                     value={m.role}
+                    disabled={isReadOnly || changeRole.isPending}
                     onValueChange={(v) => changeRole.mutate({ memberId: m.id, role: v })}
                   >
                     <SelectTrigger className="w-52">
@@ -280,6 +304,8 @@ export function TeamAccess({ businessId, canManage }: { businessId: string; canM
                     variant="ghost"
                     size="icon"
                     aria-label="Remove member"
+                    disabled={remove.isPending || isReadOnly}
+                    title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                     onClick={() => remove.mutate(m.id)}
                   >
                     <Trash2 className="size-4 text-destructive" />

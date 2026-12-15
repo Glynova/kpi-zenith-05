@@ -13,7 +13,8 @@ import {
   StatusPill,
 } from "@/components/shop-ui";
 import { PortalErrorState } from "@/components/portal-states";
-import { referralUrl } from "@/lib/affiliate";
+import { partnerReferralUrl } from "@/lib/affiliate";
+import { resolveDaravenReferralOrigin } from "@/lib/affiliate-slug";
 import {
   applyAsAffiliate,
   getMyAffiliateStatus,
@@ -24,9 +25,29 @@ import { useShopStore } from "@/lib/shop-store";
 
 export type PartnerDashboardData = Awaited<ReturnType<typeof getPartnerDashboard>>;
 
-export function buildPartnerReferralUrl(code: string) {
-  const baseUrl = readConfiguredEnv(import.meta.env.VITE_PUBLIC_APP_URL) || "https://daraven.com";
-  return referralUrl(baseUrl, code);
+export function buildPartnerReferralUrl(
+  partnerOrCode:
+    | string
+    | {
+        referralSlug?: string | null;
+        referral_slug?: string | null;
+        referralCode?: string | null;
+        referral_code?: string | null;
+        displayName?: string | null;
+        display_name?: string | null;
+      },
+) {
+  const baseUrl = resolveDaravenReferralOrigin(
+    readConfiguredEnv(import.meta.env.VITE_PUBLIC_APP_URL),
+  );
+  if (typeof partnerOrCode === "string") {
+    return partnerReferralUrl(baseUrl, { referralCode: partnerOrCode });
+  }
+  return partnerReferralUrl(baseUrl, {
+    referralSlug: partnerOrCode.referralSlug ?? partnerOrCode.referral_slug ?? null,
+    referralCode: partnerOrCode.referralCode ?? partnerOrCode.referral_code ?? null,
+    displayName: partnerOrCode.displayName ?? partnerOrCode.display_name ?? null,
+  });
 }
 
 export function PartnerPortalView({
@@ -217,7 +238,11 @@ export function PartnerPortalView({
   }
 
   const data = dashboardQuery.data;
-  const refUrl = buildPartnerReferralUrl(String(data.partner.referral_code));
+  const refUrl = buildPartnerReferralUrl({
+    referral_slug: data.partner.referral_slug ?? null,
+    referral_code: String(data.partner.referral_code),
+    display_name: data.partner.display_name ? String(data.partner.display_name) : null,
+  });
 
   return (
     <PageStage size="balanced">

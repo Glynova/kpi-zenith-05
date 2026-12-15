@@ -37,6 +37,7 @@ import {
   type MoneyMovementItem,
 } from "@/lib/money-summary";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/money")({
@@ -86,6 +87,7 @@ function MoneyPage() {
   const navigate = useNavigate();
   const { view } = Route.useSearch();
   const { state, loading, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [selected, setSelected] = useState<MoneyMovementItem | null>(null);
   const [ledgerOpen, setLedgerOpen] = useState(() => view === "ledger");
   const [returnToLedger, setReturnToLedger] = useState(false);
@@ -134,6 +136,10 @@ function MoneyPage() {
   }, [state.businessId]);
 
   function persistFinanceSettings(next: FinanceTrackerSettings) {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     setFinanceSettings(next);
     if (!state.businessId) return;
     writeLocalFinanceSettings(state.businessId, next);
@@ -381,6 +387,7 @@ function MoneyPage() {
             setCardDialogOpen(true);
           }}
           formatMoney={formatPhp}
+          readOnly={isReadOnly}
         />
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
@@ -401,6 +408,7 @@ function MoneyPage() {
               onToggle={handleToggleRecurring}
               onDelete={handleDeleteRecurring}
               formatMoney={formatPhp}
+              readOnly={isReadOnly}
             />
           </div>
         </div>

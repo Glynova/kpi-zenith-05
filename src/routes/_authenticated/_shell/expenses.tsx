@@ -11,9 +11,11 @@ import {
   PrimaryButton,
   ShopLoadingState,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { PhEwtCalculatorCard, usePhTaxConfig } from "@/components/tax/ewt-calculator-card";
 import { printHtmlDocument } from "@/lib/print-frame";
 import { useShopStore, type ExpenseEntry } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { postPhWithholdingJournalEntry, recordForm2307Issuance } from "@/lib/tax/service";
 import {
   buildApEwtJournalLines,
@@ -34,6 +36,7 @@ const EXPENSE_CATS = ["Supplies", "Packaging", "Rent", "Electricity", "Internet 
 
 function ExpensesPage() {
   const { state, loading, createExpense, markExpense2307Issued, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const { isPhilippines, isTwaEnabled, atcs, profile } = usePhTaxConfig(
     state.businessId,
     state.country,
@@ -76,6 +79,10 @@ function ExpensesPage() {
 
   async function handleAddExpense(e: React.FormEvent) {
     e.preventDefault();
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     if (!title.trim()) {
       toast.error("Please enter what you paid for.");
       return;
@@ -189,6 +196,10 @@ function ExpensesPage() {
   }
 
   async function handleIssueExpense2307(exp: ExpenseEntry) {
+    if (!exp.form2307Number && isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     if (!state.businessId || !isPhilippines) return;
     const sup = exp.supplierId ? state.suppliers.find((s) => s.id === exp.supplierId) : undefined;
     const refDate = (exp.createdAt || new Date().toISOString()).slice(0, 10);
@@ -285,6 +296,8 @@ function ExpensesPage() {
         right={
           <InlineAddButton
             label="Add expense"
+            disabled={isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
             onClick={() => {
               setAtcCode(defaultUnlockedAtc);
               setOpenAdd(true);
@@ -293,13 +306,20 @@ function ExpensesPage() {
         }
       />
 
+      <ReadOnlyUpgradeNotice actionLabel="add expenses or issue new 2307 certificates" />
+
       {state.expenses.length === 0 ? (
         <LedgerSurface className="p-8 text-center">
           <h3 className="font-display text-base font-semibold text-foreground">
             No expenses logged yet
           </h3>
           <div className="mt-5 flex justify-center">
-            <PrimaryButton inline onClick={() => setOpenAdd(true)}>
+            <PrimaryButton
+              inline
+              disabled={isReadOnly}
+              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+              onClick={() => setOpenAdd(true)}
+            >
               Add expense
             </PrimaryButton>
           </div>
@@ -519,7 +539,11 @@ function ExpensesPage() {
                   />
                 )}
               </LedgerSurface>
-              <PrimaryButton type="submit" disabled={busy}>
+              <PrimaryButton
+                type="submit"
+                disabled={isReadOnly || busy}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+              >
                 {busy ? "Saving..." : "Save expense"}
               </PrimaryButton>
             </form>
@@ -602,7 +626,12 @@ function ExpensesPage() {
 
               <PrimaryButton
                 type="button"
-                disabled={issuing2307}
+                disabled={issuing2307 || (!selectedExpense.form2307Number && isReadOnly)}
+                title={
+                  !selectedExpense.form2307Number && isReadOnly
+                    ? SUBSCRIPTION_READ_ONLY_ERROR
+                    : undefined
+                }
                 onClick={() => handleIssueExpense2307(selectedExpense)}
               >
                 <Printer className="size-4" />

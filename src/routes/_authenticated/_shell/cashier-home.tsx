@@ -4,7 +4,9 @@ import { PauseCircle, Package, ShoppingCart, UtensilsCrossed, Wallet, Unlock } f
 
 import { CashInOutDialog, OpenRegisterDialog } from "@/components/cash-drawer-dialog";
 import { BackHeader, PrimaryButton, ShopLoadingState, ShopLogoBadge } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/cashier-home")({
@@ -14,6 +16,7 @@ export const Route = createFileRoute("/_authenticated/_shell/cashier-home")({
 function CashierHomePage() {
   const navigate = useNavigate();
   const { state, loading, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [openRegisterOpen, setOpenRegisterOpen] = useState(false);
   const [cashDrawerOpen, setCashDrawerOpen] = useState(false);
 
@@ -80,6 +83,8 @@ function CashierHomePage() {
         }
       />
 
+      <ReadOnlyUpgradeNotice actionLabel="open the register or record cash movements" />
+
       <div className="shop-navy-card flex flex-wrap items-center justify-between gap-3 p-5 sm:p-6">
         <dl>
           <dt className="text-xs font-semibold text-white/75">
@@ -92,8 +97,10 @@ function CashierHomePage() {
         {!state.cashDrawerOpen && (
           <button
             type="button"
+            disabled={isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
             onClick={() => setOpenRegisterOpen(true)}
-            className="inline-flex h-11 cursor-pointer items-center rounded-[10px] bg-gold px-4 font-display text-sm font-extrabold text-gold-foreground hover:opacity-95"
+            className="inline-flex h-11 cursor-pointer items-center rounded-[10px] bg-gold px-4 font-display text-sm font-extrabold text-gold-foreground hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Open day
           </button>
@@ -111,12 +118,16 @@ function CashierHomePage() {
       <div className="grid grid-cols-2 gap-3">
         {tiles.map((t) => {
           const Icon = t.icon;
+          const tileDisabled =
+            isReadOnly && (t.label === "Open drawer" || t.label === "Cash in / out");
           return (
             <button
               key={t.label}
               type="button"
+              disabled={tileDisabled}
+              title={tileDisabled ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
               onClick={t.onClick}
-              className="shop-card-interactive flex flex-col items-start gap-3 p-4 text-left sm:p-5"
+              className="shop-card-interactive flex flex-col items-start gap-3 p-4 text-left disabled:cursor-not-allowed disabled:opacity-50 sm:p-5"
             >
               <span className={cn("grid size-11 place-items-center rounded-[14px]", t.tone)}>
                 <Icon className="size-5" />

@@ -14,7 +14,9 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { useShopStore, type StaffMember } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/employees")({
@@ -25,6 +27,7 @@ const ROLES: StaffMember["role"][] = ["Cashier", "Manager", "Stock person", "Own
 
 function StaffPage() {
   const { state, loading, addStaffMember, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [openAdd, setOpenAdd] = useState(false);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -44,6 +47,10 @@ function StaffPage() {
 
   async function handleAddStaff(e: React.FormEvent) {
     e.preventDefault();
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     if (!name.trim()) {
       toast.error("Please enter staff name.");
       return;
@@ -83,16 +90,28 @@ function StaffPage() {
             >
               Time &amp; pay
             </Link>
-            <InlineAddButton label="Add staff" onClick={() => setOpenAdd(true)} />
+            <InlineAddButton
+              label="Add staff"
+              disabled={isReadOnly}
+              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+              onClick={() => setOpenAdd(true)}
+            />
           </div>
         }
       />
+
+      <ReadOnlyUpgradeNotice actionLabel="add staff members" />
 
       {state.staff.length === 0 ? (
         <GroupCard className="p-8 text-center">
           <h2 className="font-display text-lg font-bold text-foreground">No staff members yet</h2>
           <div className="mt-5 flex justify-center">
-            <PrimaryButton inline onClick={() => setOpenAdd(true)}>
+            <PrimaryButton
+              inline
+              disabled={isReadOnly}
+              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+              onClick={() => setOpenAdd(true)}
+            >
               Add staff
             </PrimaryButton>
           </div>
@@ -210,7 +229,11 @@ function StaffPage() {
                   </div>
                 </div>
               </GroupCard>
-              <PrimaryButton type="submit" disabled={busy}>
+              <PrimaryButton
+                type="submit"
+                disabled={busy || isReadOnly}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+              >
                 Save staff member
               </PrimaryButton>
             </form>

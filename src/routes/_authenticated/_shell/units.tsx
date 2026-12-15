@@ -14,7 +14,9 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
 export const Route = createFileRoute("/_authenticated/_shell/units")({
   component: WaysToSellPage,
@@ -22,6 +24,7 @@ export const Route = createFileRoute("/_authenticated/_shell/units")({
 
 function WaysToSellPage() {
   const { state, loading, createUnit } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [openAdd, setOpenAdd] = useState(false);
   const [name, setName] = useState("");
   const [short, setShort] = useState("");
@@ -33,6 +36,10 @@ function WaysToSellPage() {
 
   async function addUnit(e: React.FormEvent) {
     e.preventDefault();
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     if (!name.trim() || !short.trim()) {
       toast.error("Enter a unit name and short label.");
       return;
@@ -56,8 +63,17 @@ function WaysToSellPage() {
       <BackHeader
         title="Ways to sell"
         backTo="/stock"
-        right={<InlineAddButton label="Add way" onClick={() => setOpenAdd(true)} />}
+        right={
+          <InlineAddButton
+            label="Add way"
+            disabled={isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+            onClick={() => setOpenAdd(true)}
+          />
+        }
       />
+
+      <ReadOnlyUpgradeNotice actionLabel="add ways to sell" />
 
       <GroupCard>
         {state.units.length === 0 ? (
@@ -117,7 +133,11 @@ function WaysToSellPage() {
                   />
                 </div>
               </GroupCard>
-              <PrimaryButton type="submit" disabled={saving}>
+              <PrimaryButton
+                type="submit"
+                disabled={isReadOnly || saving}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+              >
                 {saving ? "Saving..." : "Save"}
               </PrimaryButton>
             </form>

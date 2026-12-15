@@ -343,10 +343,12 @@ export const addTeamMember = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId, data.businessId);
-    const token = newToken();
-    const link = buildInviteUrl(token, process.env["APP_URL"] || APP_URL);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const admin = supabaseAdmin as any;
+    const { assertServerActiveSubscription } = await import("@/lib/subscription-guard.server");
+    await assertServerActiveSubscription(admin, data.businessId);
+    const token = newToken();
+    const link = buildInviteUrl(token, process.env["APP_URL"] || APP_URL);
     const email = data.email.trim().toLowerCase();
 
     const { data: profile } = await admin
@@ -426,6 +428,8 @@ export const revokeInvitation = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId, data.businessId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { assertServerActiveSubscription } = await import("@/lib/subscription-guard.server");
+    await assertServerActiveSubscription(supabaseAdmin as any, data.businessId);
     const { error } = await (supabaseAdmin as any)
       .from("team_invitations")
       .update({ status: "revoked", updated_at: new Date().toISOString() })
@@ -451,6 +455,8 @@ export const updateTeamMember = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId, data.businessId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { assertServerActiveSubscription } = await import("@/lib/subscription-guard.server");
+    await assertServerActiveSubscription(supabaseAdmin as any, data.businessId);
     const { data: member } = await (supabaseAdmin as any)
       .from("user_businesses")
       .select("id, role, user_id")
@@ -481,6 +487,8 @@ export const removeTeamMember = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId, data.businessId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { assertServerActiveSubscription } = await import("@/lib/subscription-guard.server");
+    await assertServerActiveSubscription(supabaseAdmin as any, data.businessId);
     const { data: member } = await (supabaseAdmin as any)
       .from("user_businesses")
       .select("id, role, user_id")

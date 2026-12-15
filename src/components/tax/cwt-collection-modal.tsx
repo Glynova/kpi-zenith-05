@@ -4,7 +4,9 @@ import { FileUp, Paperclip, Scale, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { InlineStatus, LedgerSurface } from "@/components/financial-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { Button } from "@/components/ui/button";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import {
   postPhWithholdingJournalEntry,
   saveCwtCollectionRecord,
@@ -68,6 +70,7 @@ export function PhCwtCollectionModal({
   }) => Promise<void>;
 }) {
   const queryClient = useQueryClient();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const activeAtcs = useMemo(
     () => atcs.filter((a) => a.isActive !== false && !a.isArchived),
     [atcs],
@@ -143,6 +146,10 @@ export function PhCwtCollectionModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     if (grossSettled <= 0) {
       toast.error("Please enter a valid collection amount.");
       return;
@@ -259,6 +266,7 @@ export function PhCwtCollectionModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          <ReadOnlyUpgradeNotice actionLabel="record payment collections" />
           <LedgerSurface className="space-y-3.5 p-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
@@ -455,7 +463,8 @@ export function PhCwtCollectionModal({
 
           <Button
             type="submit"
-            disabled={saving}
+            disabled={isReadOnly || saving}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
             className="h-10 w-full rounded-lg text-sm font-semibold"
           >
             {saving

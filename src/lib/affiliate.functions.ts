@@ -33,12 +33,55 @@ async function requireActivePartner(context: any) {
 
 /* ------------------------------------------------------- public: referrals */
 
+/**
+ * Resolves a public referral landing handle (`daraven.com/<username>` or `/r/<code>`).
+ * Never exposes private partner details and rejects inactive/suspended/reserved paths.
+ */
+export const resolvePublicPartnerReferral = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        slugOrCode: z.string().min(1).max(64),
+        isRootPath: z.boolean().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const clean = data.slugOrCode.trim().replace(/^@+/, "");
+    if (!clean) return { found: false as const };
+
+    const { RESERVED_REFERRAL_SLUGS } = await import("@/lib/affiliate-slug");
+    if (data.isRootPath && RESERVED_REFERRAL_SLUGS.has(clean.toLowerCase())) {
+      return { found: false as const };
+    }
+
+    const { readServerEnv } = await import("@/lib/env");
+    if (!readServerEnv("SUPABASE_URL") || !readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+      return { found: false as const };
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { partnerByReferralKey } = await import("@/lib/affiliate.server");
+    const partner = await partnerByReferralKey(supabaseAdmin as any, clean, {
+      allowReservedRootLookup: !data.isRootPath,
+    });
+    if (!partner || partner.status !== "active") {
+      return { found: false as const };
+    }
+    return {
+      found: true as const,
+      partnerName: partner.display_name as string,
+      referralCode: partner.referral_code as string,
+      referralSlug: (partner.referral_slug ?? null) as string | null,
+    };
+  });
+
 /** Records a referral-link click. Public by design (no account required). */
 export const recordReferralClick = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z
       .object({
-        code: z.string().min(2).max(32),
+        code: z.string().min(2).max(64),
         landingPath: z.string().max(300).optional(),
         referrer: z.string().max(500).optional(),
       })
@@ -46,9 +89,9 @@ export const recordReferralClick = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { partnerByCode, referralVisitorHash } = await import("@/lib/affiliate.server");
+    const { partnerByReferralKey, referralVisitorHash } = await import("@/lib/affiliate.server");
     const admin = supabaseAdmin as any;
-    const partner = await partnerByCode(admin, data.code);
+    const partner = await partnerByReferralKey(admin, data.code);
     if (!partner || partner.status !== "active") return { valid: false as const };
     const clientIp = getRequestHeader("cf-connecting-ip");
     const clickDay = new Date().toISOString().slice(0, 10);
@@ -67,6 +110,7 @@ export const recordReferralClick = createServerFn({ method: "POST" })
     return {
       valid: true as const,
       code: partner.referral_code as string,
+      slug: (partner.referral_slug ?? null) as string | null,
     };
   });
 
@@ -77,7 +121,7 @@ export const recordReferralClick = createServerFn({ method: "POST" })
 export const attachReferralToBusiness = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ businessId: z.string().uuid(), code: z.string().min(2).max(32) }).parse(d),
+    z.object({ businessId: z.string().uuid(), code: z.string().min(2).max(64) }).parse(d),
   )
   .handler(async ({ data, context }) => {
     const { hasActiveBusinessMembership } = await import("@/lib/affiliate.server");
@@ -91,9 +135,9 @@ export const attachReferralToBusiness = createServerFn({ method: "POST" })
     if (!hasActiveBusinessMembership(membership)) throw new Error("Forbidden");
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { attachReferral, partnerByCode } = await import("@/lib/affiliate.server");
+    const { attachReferral, partnerByReferralKey } = await import("@/lib/affiliate.server");
     const admin = supabaseAdmin as any;
-    const partner = await partnerByCode(admin, data.code);
+    const partner = await partnerByReferralKey(admin, data.code);
     if (!partner || partner.status !== "active") return { attributed: false as const };
     // Partners can't refer their own workspaces.
     if (partner.user_id === context.userId) return { attributed: false as const };
@@ -249,6 +293,53 @@ export const applyAsAffiliate = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+async function ensureNormalizedPartnerSlug(partner: any, context: any) {
+  if (!partner) return null;
+  const { deriveBaseReferralSlug } = await import("@/lib/affiliate-slug");
+  const { extractPartnerReferralSlug, generateReferralSlug, savePartnerReferralSlug } =
+    await import("@/lib/affiliate.server");
+  const { readServerEnv } = await import("@/lib/env");
+
+  let slug = extractPartnerReferralSlug(partner);
+  if (!slug) {
+    if (readServerEnv("SUPABASE_URL") && readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+      try {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const generated = await generateReferralSlug(
+          supabaseAdmin as any,
+          String(partner.display_name ?? ""),
+          String(partner.referral_code ?? ""),
+          String(partner.id),
+        );
+        const saved = await savePartnerReferralSlug(supabaseAdmin as any, partner, generated);
+        slug = saved.referralSlug;
+      } catch {
+        /* fallback handled below */
+      }
+    }
+    if (!slug) {
+      const derived = deriveBaseReferralSlug(
+        String(partner.display_name ?? ""),
+        String(partner.referral_code ?? ""),
+      );
+      slug = derived;
+      try {
+        const nextDetails = {
+          ...((partner.payout_details as Record<string, unknown> | null | undefined) ?? {}),
+          referral_slug: derived,
+        };
+        await context.supabase
+          .from("affiliate_partners")
+          .update({ payout_details: nextDetails })
+          .eq("user_id", context.userId);
+      } catch {
+        /* non-fatal; returned payload still carries derived referral_slug */
+      }
+    }
+  }
+  return { ...partner, referral_slug: slug };
+}
+
 /** Partner record + latest application for the signed-in user. */
 export const getMyAffiliateStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -267,7 +358,8 @@ export const getMyAffiliateStatus = createServerFn({ method: "GET" })
         .limit(1)
         .maybeSingle(),
     ]);
-    return { partner: (partner ?? null) as any, application: (application ?? null) as any };
+    const normalizedPartner = await ensureNormalizedPartnerSlug(partner, context);
+    return { partner: normalizedPartner as any, application: (application ?? null) as any };
   });
 
 /* ---------------------------------------------------------- partner portal */
@@ -340,8 +432,10 @@ export const getPartnerDashboard = createServerFn({ method: "GET" })
       .eq("affiliate_partner_id", partnerId)
       .order("created_at", { ascending: false });
 
+    const normalizedPartner = await ensureNormalizedPartnerSlug(partner, context);
+
     return {
-      partner: partner as any,
+      partner: normalizedPartner,
       referrals: (referrals ?? []) as any[],
       commissions: rows,
       payouts: (payouts ?? []) as any[],
@@ -351,6 +445,35 @@ export const getPartnerDashboard = createServerFn({ method: "GET" })
       clicks: clicks ?? 0,
       totals: { ...totals, thisMonth: Math.round(thisMonth * 100) / 100 },
     };
+  });
+
+export const updatePartnerReferralSlug = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ slug: z.string().min(1).max(64) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const partner = await requireActivePartner(context);
+    const { validateReferralSlug } = await import("@/lib/affiliate-slug");
+    const check = validateReferralSlug(data.slug);
+    if (!check.ok) throw new Error(check.error);
+
+    const { readServerEnv } = await import("@/lib/env");
+    if (readServerEnv("SUPABASE_URL") && readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { savePartnerReferralSlug } = await import("@/lib/affiliate.server");
+      const saved = await savePartnerReferralSlug(supabaseAdmin as any, partner, check.slug);
+      return { ok: true as const, referralSlug: saved.referralSlug };
+    }
+
+    const nextDetails = {
+      ...((partner.payout_details as Record<string, unknown> | null | undefined) ?? {}),
+      referral_slug: check.slug,
+    };
+    const { error } = await context.supabase
+      .from("affiliate_partners")
+      .update({ payout_details: nextDetails })
+      .eq("user_id", context.userId);
+    if (error) throw new Error(error.message);
+    return { ok: true as const, referralSlug: check.slug };
   });
 
 export const updatePartnerProfile = createServerFn({ method: "POST" })
@@ -370,7 +493,12 @@ export const updatePartnerProfile = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     // Approved partners only; privileged columns are additionally frozen by a
     // database trigger so a profile save can never change programme terms.
-    await requireActivePartner(context);
+    const currentPartner = await requireActivePartner(context);
+    const existingDetails = (currentPartner.payout_details ?? {}) as Record<string, string>;
+    const mergedDetails = {
+      ...existingDetails,
+      ...(data.payoutDetails ?? {}),
+    };
     const { error } = await context.supabase
       .from("affiliate_partners")
       .update({
@@ -379,7 +507,7 @@ export const updatePartnerProfile = createServerFn({ method: "POST" })
         company: data.company ?? null,
         website: data.website ?? null,
         payout_method: data.payoutMethod ?? null,
-        payout_details: data.payoutDetails ?? {},
+        payout_details: mergedDetails,
       })
       .eq("user_id", context.userId);
     if (error) throw new Error(error.message);

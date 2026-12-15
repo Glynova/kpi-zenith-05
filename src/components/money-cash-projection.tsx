@@ -211,6 +211,7 @@ export function RecurringBillsPanel({
   onToggle,
   onDelete,
   formatMoney,
+  readOnly = false,
 }: {
   items: RecurringCashItem[];
   cards: FinanceCard[];
@@ -218,6 +219,7 @@ export function RecurringBillsPanel({
   onToggle: (id: string, active: boolean) => void;
   onDelete: (id: string) => void;
   formatMoney: (amount: number) => string;
+  readOnly?: boolean;
 }) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<RecurringCashItem | null>(null);
@@ -249,6 +251,8 @@ export function RecurringBillsPanel({
           variant="outline"
           size="sm"
           onClick={openNew}
+          disabled={readOnly}
+          title={readOnly ? "Renew in Billing to add recurring items" : undefined}
           className="h-9 shrink-0 gap-1.5 rounded-lg px-3 text-xs font-semibold"
         >
           <Plus className="size-3.5" />
@@ -296,14 +300,17 @@ export function RecurringBillsPanel({
                   </span>
                   <Switch
                     checked={item.active}
+                    disabled={readOnly}
                     onCheckedChange={(checked) => onToggle(item.id, checked)}
                     aria-label={`Toggle ${item.title}`}
                   />
                   <button
                     type="button"
+                    disabled={readOnly}
+                    title={readOnly ? "Renew in Billing to edit recurring items" : undefined}
                     onClick={() => openEdit(item)}
                     aria-label={`Edit ${item.title}`}
-                    className="grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                    className="grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <Pencil className="size-3.5" />
                   </button>

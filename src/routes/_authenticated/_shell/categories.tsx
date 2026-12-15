@@ -13,7 +13,9 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/categories")({
@@ -31,6 +33,7 @@ const SWATCHES = [
 
 function ItemGroupsPage() {
   const { state, loading, createCategory } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [openAdd, setOpenAdd] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [color, setColor] = useState("blue");
@@ -42,6 +45,10 @@ function ItemGroupsPage() {
 
   async function saveGroup(e: React.FormEvent) {
     e.preventDefault();
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     if (!groupName.trim()) {
       toast.error("Please enter a group name.");
       return;
@@ -64,8 +71,17 @@ function ItemGroupsPage() {
       <BackHeader
         title="Item groups"
         backTo="/stock"
-        right={<InlineAddButton label="Add group" onClick={() => setOpenAdd(true)} />}
+        right={
+          <InlineAddButton
+            label="Add group"
+            disabled={isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+            onClick={() => setOpenAdd(true)}
+          />
+        }
       />
+
+      <ReadOnlyUpgradeNotice actionLabel="add item groups" />
 
       <GroupCard>
         {state.categories.length === 0 ? (
@@ -134,7 +150,11 @@ function ItemGroupsPage() {
                   </div>
                 </div>
               </div>
-              <PrimaryButton type="submit" disabled={saving}>
+              <PrimaryButton
+                type="submit"
+                disabled={isReadOnly || saving}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+              >
                 {saving ? "Saving..." : "Save group"}
               </PrimaryButton>
             </form>

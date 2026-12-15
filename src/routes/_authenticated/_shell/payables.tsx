@@ -11,9 +11,11 @@ import {
   PrimaryButton,
   ShopLoadingState,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { PhEwtCalculatorCard, usePhTaxConfig } from "@/components/tax/ewt-calculator-card";
 import { printHtmlDocument } from "@/lib/print-frame";
 import { useShopStore, type ShopBill } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { postPhWithholdingJournalEntry, recordForm2307Issuance } from "@/lib/tax/service";
 import {
   buildApEwtJournalLines,
@@ -32,6 +34,7 @@ export const Route = createFileRoute("/_authenticated/_shell/payables")({
 
 function BillsToPayPage() {
   const { state, loading, createBill, payBill, markBill2307Issued, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const { isPhilippines, isTwaEnabled, atcs, profile } = usePhTaxConfig(
     state.businessId,
     state.country,
@@ -110,6 +113,10 @@ function BillsToPayPage() {
 
   async function handleAddBill(e: React.FormEvent) {
     e.preventDefault();
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     const payTo = supplierName.trim() || selectedAddSupplier?.name || "";
     if (!payTo) {
       toast.error("Please enter who to pay.");
@@ -221,6 +228,10 @@ function BillsToPayPage() {
 
   async function handleConfirmPayBill(e: React.FormEvent) {
     e.preventDefault();
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     if (!selectedBill || !state.businessId) return;
     const gross = selectedBill.grossAmount ?? selectedBill.amount;
     const matchedSup = selectedBill.supplierId
@@ -308,6 +319,10 @@ function BillsToPayPage() {
   }
 
   async function handleIssueForm2307(bill: ShopBill) {
+    if (!bill.form2307Number && isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     if (!state.businessId || !isPhilippines) return;
     const matchedSup = bill.supplierId
       ? state.suppliers.find((s) => s.id === bill.supplierId)
@@ -444,6 +459,8 @@ function BillsToPayPage() {
             </InlineStatus>
             <InlineAddButton
               label="Add a bill"
+              disabled={isReadOnly}
+              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
               onClick={() => {
                 setAtcCode(defaultUnlockedAtc);
                 setOpenAdd(true);
@@ -452,6 +469,8 @@ function BillsToPayPage() {
           </div>
         }
       />
+
+      <ReadOnlyUpgradeNotice actionLabel="add bills, record payments, or issue new 2307 certificates" />
 
       <SegmentedBar
         value={filter}
@@ -475,7 +494,12 @@ function BillsToPayPage() {
               : `No ${filter.toLowerCase()} bills`}
           </h3>
           <div className="flex justify-center">
-            <PrimaryButton inline onClick={() => setOpenAdd(true)}>
+            <PrimaryButton
+              inline
+              disabled={isReadOnly}
+              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+              onClick={() => setOpenAdd(true)}
+            >
               Add your first bill
             </PrimaryButton>
           </div>
@@ -649,7 +673,11 @@ function BillsToPayPage() {
                   />
                 )}
               </LedgerSurface>
-              <PrimaryButton type="submit" disabled={busy}>
+              <PrimaryButton
+                type="submit"
+                disabled={isReadOnly || busy}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+              >
                 {busy ? "Saving..." : "Save bill"}
               </PrimaryButton>
             </form>
@@ -740,7 +768,12 @@ function BillsToPayPage() {
                   Number(selectedBill.ewtAmount ?? 0) > 0 && (
                     <PrimaryButton
                       type="button"
-                      disabled={issuing2307}
+                      disabled={issuing2307 || (!selectedBill.form2307Number && isReadOnly)}
+                      title={
+                        !selectedBill.form2307Number && isReadOnly
+                          ? SUBSCRIPTION_READ_ONLY_ERROR
+                          : undefined
+                      }
                       onClick={() => handleIssueForm2307(selectedBill)}
                     >
                       <Printer className="size-4" />
@@ -754,6 +787,7 @@ function BillsToPayPage() {
               </div>
             ) : (
               <form onSubmit={handleConfirmPayBill} className="space-y-4">
+                <ReadOnlyUpgradeNotice actionLabel="record bill payments" />
                 <LedgerSurface className="space-y-3 p-4">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
@@ -814,7 +848,11 @@ function BillsToPayPage() {
                   )}
                 </LedgerSurface>
 
-                <PrimaryButton type="submit" disabled={busy}>
+                <PrimaryButton
+                  type="submit"
+                  disabled={isReadOnly || busy}
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                >
                   {busy ? "Recording..." : "Confirm payment & post"}
                 </PrimaryButton>
               </form>

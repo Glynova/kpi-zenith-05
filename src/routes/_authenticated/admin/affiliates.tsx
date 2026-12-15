@@ -68,6 +68,7 @@ function AdminAffiliatesPage() {
     id: string;
     display_name: string;
     referral_code: string;
+    referral_slug?: string | null;
     status: "active" | "suspended" | "revoked";
     referral_count: number;
     lifetime_commission: number;
@@ -192,7 +193,7 @@ function AdminAffiliatesPage() {
                       </IconTile>
                     }
                     title={p.display_name}
-                    subtitle={`Code ${p.referral_code} · ${p.referral_count} referral${p.referral_count === 1 ? "" : "s"} · ₱${Math.round(p.payout_balance).toLocaleString("en-PH")} due`}
+                    subtitle={`${p.referral_slug ? `@${p.referral_slug} · ` : ""}Code ${p.referral_code} · ${p.referral_count} referral${p.referral_count === 1 ? "" : "s"} · ₱${Math.round(p.payout_balance).toLocaleString("en-PH")} due`}
                     trailing={
                       <StatusPill
                         tone={

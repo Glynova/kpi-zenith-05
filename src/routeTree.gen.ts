@@ -94,9 +94,11 @@ import { Route as AuthenticatedAdminActivityRouteImport } from './routes/_authen
 import { Route as AuthenticatedAdminAffiliatesRouteImport } from './routes/_authenticated/admin/affiliates'
 import { Route as AuthenticatedAdminBusinessesRouteImport } from './routes/_authenticated/admin/businesses'
 import { Route as AuthenticatedAdminCountryPacksRouteImport } from './routes/_authenticated/admin/country-packs'
+import { Route as AuthenticatedAdminDemoRequestsRouteImport } from './routes/_authenticated/admin/demo-requests'
 import { Route as AuthenticatedAdminPayoutsRouteImport } from './routes/_authenticated/admin/payouts'
 import { Route as AuthenticatedAdminPromoCodesRouteImport } from './routes/_authenticated/admin/promo-codes'
 import { Route as AuthenticatedAdminSubscriptionsRouteImport } from './routes/_authenticated/admin/subscriptions'
+import { Route as AuthenticatedAdminTeamRouteImport } from './routes/_authenticated/admin/team'
 import { Route as AuthenticatedAdminUsersRouteImport } from './routes/_authenticated/admin/users'
 import { Route as AuthenticatedAffiliateIndexRouteImport } from './routes/_authenticated/affiliate/index'
 import { Route as AuthenticatedAffiliateAssetsRouteImport } from './routes/_authenticated/affiliate/assets'
@@ -107,6 +109,7 @@ import { Route as AuthenticatedAffiliatePayoutsRouteImport } from './routes/_aut
 import { Route as AuthenticatedAffiliatePromoCodesRouteImport } from './routes/_authenticated/affiliate/promo-codes'
 import { Route as AuthenticatedAffiliateReferralsRouteImport } from './routes/_authenticated/affiliate/referrals'
 import { Route as AuthenticatedAffiliateSettingsRouteImport } from './routes/_authenticated/affiliate/settings'
+import { Route as AdminInviteTokenRouteImport } from './routes/admin.invite.$token'
 import { Route as AuthenticatedShellCommerceSalesChannelsRouteImport } from './routes/_authenticated/_shell/commerce.sales-channels'
 import { Route as AuthenticatedShellCommerceStorefrontRouteImport } from './routes/_authenticated/_shell/commerce.storefront'
 import { Route as AuthenticatedShellCommerceSupplierHubRouteImport } from './routes/_authenticated/_shell/commerce.supplier-hub'
@@ -114,6 +117,7 @@ import { Route as AuthenticatedShellInventoryMasterDataRouteImport } from './rou
 import { Route as AuthenticatedShellProductsProductIdRouteImport } from './routes/_authenticated/_shell/products_.$productId'
 import { Route as AuthenticatedShellStockAddRouteImport } from './routes/_authenticated/_shell/stock_.add'
 import { Route as ApiPublicWebhooksPaymongoRouteImport } from './routes/api/public/webhooks/paymongo'
+import { Route as ApiPublicWebhooksPaypalRouteImport } from './routes/api/public/webhooks/paypal'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -592,6 +596,12 @@ const AuthenticatedAdminCountryPacksRoute =
     path: '/country-packs',
     getParentRoute: () => AuthenticatedAdminRouteRoute,
   } as any)
+const AuthenticatedAdminDemoRequestsRoute =
+  AuthenticatedAdminDemoRequestsRouteImport.update({
+    id: '/demo-requests',
+    path: '/demo-requests',
+    getParentRoute: () => AuthenticatedAdminRouteRoute,
+  } as any)
 const AuthenticatedAdminPayoutsRoute =
   AuthenticatedAdminPayoutsRouteImport.update({
     id: '/payouts',
@@ -610,6 +620,11 @@ const AuthenticatedAdminSubscriptionsRoute =
     path: '/subscriptions',
     getParentRoute: () => AuthenticatedAdminRouteRoute,
   } as any)
+const AuthenticatedAdminTeamRoute = AuthenticatedAdminTeamRouteImport.update({
+  id: '/team',
+  path: '/team',
+  getParentRoute: () => AuthenticatedAdminRouteRoute,
+} as any)
 const AuthenticatedAdminUsersRoute = AuthenticatedAdminUsersRouteImport.update({
   id: '/users',
   path: '/users',
@@ -669,6 +684,11 @@ const AuthenticatedAffiliateSettingsRoute =
     path: '/settings',
     getParentRoute: () => AuthenticatedAffiliateRouteRoute,
   } as any)
+const AdminInviteTokenRoute = AdminInviteTokenRouteImport.update({
+  id: '/admin/invite/$token',
+  path: '/admin/invite/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedShellCommerceSalesChannelsRoute =
   AuthenticatedShellCommerceSalesChannelsRouteImport.update({
     id: '/commerce/sales-channels',
@@ -711,6 +731,11 @@ const ApiPublicWebhooksPaymongoRoute =
     path: '/api/public/webhooks/paymongo',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicWebhooksPaypalRoute = ApiPublicWebhooksPaypalRouteImport.update({
+  id: '/api/public/webhooks/paypal',
+  path: '/api/public/webhooks/paypal',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -795,9 +820,11 @@ export interface FileRoutesByFullPath {
   '/admin/affiliates': typeof AuthenticatedAdminAffiliatesRoute
   '/admin/businesses': typeof AuthenticatedAdminBusinessesRoute
   '/admin/country-packs': typeof AuthenticatedAdminCountryPacksRoute
+  '/admin/demo-requests': typeof AuthenticatedAdminDemoRequestsRoute
   '/admin/payouts': typeof AuthenticatedAdminPayoutsRoute
   '/admin/promo-codes': typeof AuthenticatedAdminPromoCodesRoute
   '/admin/subscriptions': typeof AuthenticatedAdminSubscriptionsRoute
+  '/admin/team': typeof AuthenticatedAdminTeamRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/affiliate/assets': typeof AuthenticatedAffiliateAssetsRoute
   '/affiliate/commissions': typeof AuthenticatedAffiliateCommissionsRoute
@@ -807,6 +834,7 @@ export interface FileRoutesByFullPath {
   '/affiliate/promo-codes': typeof AuthenticatedAffiliatePromoCodesRoute
   '/affiliate/referrals': typeof AuthenticatedAffiliateReferralsRoute
   '/affiliate/settings': typeof AuthenticatedAffiliateSettingsRoute
+  '/admin/invite/$token': typeof AdminInviteTokenRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/affiliate/': typeof AuthenticatedAffiliateIndexRoute
   '/commerce/sales-channels': typeof AuthenticatedShellCommerceSalesChannelsRoute
@@ -816,6 +844,7 @@ export interface FileRoutesByFullPath {
   '/products/$productId': typeof AuthenticatedShellProductsProductIdRoute
   '/stock/add': typeof AuthenticatedShellStockAddRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
+  '/api/public/webhooks/paypal': typeof ApiPublicWebhooksPaypalRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -898,9 +927,11 @@ export interface FileRoutesByTo {
   '/admin/affiliates': typeof AuthenticatedAdminAffiliatesRoute
   '/admin/businesses': typeof AuthenticatedAdminBusinessesRoute
   '/admin/country-packs': typeof AuthenticatedAdminCountryPacksRoute
+  '/admin/demo-requests': typeof AuthenticatedAdminDemoRequestsRoute
   '/admin/payouts': typeof AuthenticatedAdminPayoutsRoute
   '/admin/promo-codes': typeof AuthenticatedAdminPromoCodesRoute
   '/admin/subscriptions': typeof AuthenticatedAdminSubscriptionsRoute
+  '/admin/team': typeof AuthenticatedAdminTeamRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/affiliate/assets': typeof AuthenticatedAffiliateAssetsRoute
   '/affiliate/commissions': typeof AuthenticatedAffiliateCommissionsRoute
@@ -910,6 +941,7 @@ export interface FileRoutesByTo {
   '/affiliate/promo-codes': typeof AuthenticatedAffiliatePromoCodesRoute
   '/affiliate/referrals': typeof AuthenticatedAffiliateReferralsRoute
   '/affiliate/settings': typeof AuthenticatedAffiliateSettingsRoute
+  '/admin/invite/$token': typeof AdminInviteTokenRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/affiliate': typeof AuthenticatedAffiliateIndexRoute
   '/commerce/sales-channels': typeof AuthenticatedShellCommerceSalesChannelsRoute
@@ -919,6 +951,7 @@ export interface FileRoutesByTo {
   '/products/$productId': typeof AuthenticatedShellProductsProductIdRoute
   '/stock/add': typeof AuthenticatedShellStockAddRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
+  '/api/public/webhooks/paypal': typeof ApiPublicWebhooksPaypalRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -1006,9 +1039,11 @@ export interface FileRoutesById {
   '/_authenticated/admin/affiliates': typeof AuthenticatedAdminAffiliatesRoute
   '/_authenticated/admin/businesses': typeof AuthenticatedAdminBusinessesRoute
   '/_authenticated/admin/country-packs': typeof AuthenticatedAdminCountryPacksRoute
+  '/_authenticated/admin/demo-requests': typeof AuthenticatedAdminDemoRequestsRoute
   '/_authenticated/admin/payouts': typeof AuthenticatedAdminPayoutsRoute
   '/_authenticated/admin/promo-codes': typeof AuthenticatedAdminPromoCodesRoute
   '/_authenticated/admin/subscriptions': typeof AuthenticatedAdminSubscriptionsRoute
+  '/_authenticated/admin/team': typeof AuthenticatedAdminTeamRoute
   '/_authenticated/admin/users': typeof AuthenticatedAdminUsersRoute
   '/_authenticated/affiliate/assets': typeof AuthenticatedAffiliateAssetsRoute
   '/_authenticated/affiliate/commissions': typeof AuthenticatedAffiliateCommissionsRoute
@@ -1018,6 +1053,7 @@ export interface FileRoutesById {
   '/_authenticated/affiliate/promo-codes': typeof AuthenticatedAffiliatePromoCodesRoute
   '/_authenticated/affiliate/referrals': typeof AuthenticatedAffiliateReferralsRoute
   '/_authenticated/affiliate/settings': typeof AuthenticatedAffiliateSettingsRoute
+  '/admin/invite/$token': typeof AdminInviteTokenRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/_authenticated/affiliate/': typeof AuthenticatedAffiliateIndexRoute
   '/_authenticated/_shell/commerce/sales-channels': typeof AuthenticatedShellCommerceSalesChannelsRoute
@@ -1027,6 +1063,7 @@ export interface FileRoutesById {
   '/_authenticated/_shell/products_/$productId': typeof AuthenticatedShellProductsProductIdRoute
   '/_authenticated/_shell/stock_/add': typeof AuthenticatedShellStockAddRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
+  '/api/public/webhooks/paypal': typeof ApiPublicWebhooksPaypalRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -1113,9 +1150,11 @@ export interface FileRouteTypes {
     | '/admin/affiliates'
     | '/admin/businesses'
     | '/admin/country-packs'
+    | '/admin/demo-requests'
     | '/admin/payouts'
     | '/admin/promo-codes'
     | '/admin/subscriptions'
+    | '/admin/team'
     | '/admin/users'
     | '/affiliate/assets'
     | '/affiliate/commissions'
@@ -1125,6 +1164,7 @@ export interface FileRouteTypes {
     | '/affiliate/promo-codes'
     | '/affiliate/referrals'
     | '/affiliate/settings'
+    | '/admin/invite/$token'
     | '/admin/'
     | '/affiliate/'
     | '/commerce/sales-channels'
@@ -1134,6 +1174,7 @@ export interface FileRouteTypes {
     | '/products/$productId'
     | '/stock/add'
     | '/api/public/webhooks/paymongo'
+    | '/api/public/webhooks/paypal'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -1216,9 +1257,11 @@ export interface FileRouteTypes {
     | '/admin/affiliates'
     | '/admin/businesses'
     | '/admin/country-packs'
+    | '/admin/demo-requests'
     | '/admin/payouts'
     | '/admin/promo-codes'
     | '/admin/subscriptions'
+    | '/admin/team'
     | '/admin/users'
     | '/affiliate/assets'
     | '/affiliate/commissions'
@@ -1228,6 +1271,7 @@ export interface FileRouteTypes {
     | '/affiliate/promo-codes'
     | '/affiliate/referrals'
     | '/affiliate/settings'
+    | '/admin/invite/$token'
     | '/admin'
     | '/affiliate'
     | '/commerce/sales-channels'
@@ -1237,6 +1281,7 @@ export interface FileRouteTypes {
     | '/products/$productId'
     | '/stock/add'
     | '/api/public/webhooks/paymongo'
+    | '/api/public/webhooks/paypal'
   id:
     | '__root__'
     | '/'
@@ -1323,9 +1368,11 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/affiliates'
     | '/_authenticated/admin/businesses'
     | '/_authenticated/admin/country-packs'
+    | '/_authenticated/admin/demo-requests'
     | '/_authenticated/admin/payouts'
     | '/_authenticated/admin/promo-codes'
     | '/_authenticated/admin/subscriptions'
+    | '/_authenticated/admin/team'
     | '/_authenticated/admin/users'
     | '/_authenticated/affiliate/assets'
     | '/_authenticated/affiliate/commissions'
@@ -1335,6 +1382,7 @@ export interface FileRouteTypes {
     | '/_authenticated/affiliate/promo-codes'
     | '/_authenticated/affiliate/referrals'
     | '/_authenticated/affiliate/settings'
+    | '/admin/invite/$token'
     | '/_authenticated/admin/'
     | '/_authenticated/affiliate/'
     | '/_authenticated/_shell/commerce/sales-channels'
@@ -1344,6 +1392,7 @@ export interface FileRouteTypes {
     | '/_authenticated/_shell/products_/$productId'
     | '/_authenticated/_shell/stock_/add'
     | '/api/public/webhooks/paymongo'
+    | '/api/public/webhooks/paypal'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1365,7 +1414,9 @@ export interface RootRouteChildren {
   AuthCallbackRoute: typeof AuthCallbackRoute
   InviteTokenRoute: typeof InviteTokenRoute
   RCodeRoute: typeof RCodeRoute
+  AdminInviteTokenRoute: typeof AdminInviteTokenRoute
   ApiPublicWebhooksPaymongoRoute: typeof ApiPublicWebhooksPaymongoRoute
+  ApiPublicWebhooksPaypalRoute: typeof ApiPublicWebhooksPaypalRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1965,6 +2016,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminCountryPacksRouteImport
       parentRoute: typeof AuthenticatedAdminRouteRoute
     }
+    '/_authenticated/admin/demo-requests': {
+      id: '/_authenticated/admin/demo-requests'
+      path: '/demo-requests'
+      fullPath: '/admin/demo-requests'
+      preLoaderRoute: typeof AuthenticatedAdminDemoRequestsRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
     '/_authenticated/admin/payouts': {
       id: '/_authenticated/admin/payouts'
       path: '/payouts'
@@ -1984,6 +2042,13 @@ declare module '@tanstack/react-router' {
       path: '/subscriptions'
       fullPath: '/admin/subscriptions'
       preLoaderRoute: typeof AuthenticatedAdminSubscriptionsRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
+    '/_authenticated/admin/team': {
+      id: '/_authenticated/admin/team'
+      path: '/team'
+      fullPath: '/admin/team'
+      preLoaderRoute: typeof AuthenticatedAdminTeamRouteImport
       parentRoute: typeof AuthenticatedAdminRouteRoute
     }
     '/_authenticated/admin/users': {
@@ -2056,6 +2121,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAffiliateSettingsRouteImport
       parentRoute: typeof AuthenticatedAffiliateRouteRoute
     }
+    '/admin/invite/$token': {
+      id: '/admin/invite/$token'
+      path: '/admin/invite/$token'
+      fullPath: '/admin/invite/$token'
+      preLoaderRoute: typeof AdminInviteTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/_shell/commerce/sales-channels': {
       id: '/_authenticated/_shell/commerce/sales-channels'
       path: '/commerce/sales-channels'
@@ -2103,6 +2175,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/webhooks/paymongo'
       fullPath: '/api/public/webhooks/paymongo'
       preLoaderRoute: typeof ApiPublicWebhooksPaymongoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/webhooks/paypal': {
+      id: '/api/public/webhooks/paypal'
+      path: '/api/public/webhooks/paypal'
+      fullPath: '/api/public/webhooks/paypal'
+      preLoaderRoute: typeof ApiPublicWebhooksPaypalRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -2258,9 +2337,11 @@ interface AuthenticatedAdminRouteRouteChildren {
   AuthenticatedAdminAffiliatesRoute: typeof AuthenticatedAdminAffiliatesRoute
   AuthenticatedAdminBusinessesRoute: typeof AuthenticatedAdminBusinessesRoute
   AuthenticatedAdminCountryPacksRoute: typeof AuthenticatedAdminCountryPacksRoute
+  AuthenticatedAdminDemoRequestsRoute: typeof AuthenticatedAdminDemoRequestsRoute
   AuthenticatedAdminPayoutsRoute: typeof AuthenticatedAdminPayoutsRoute
   AuthenticatedAdminPromoCodesRoute: typeof AuthenticatedAdminPromoCodesRoute
   AuthenticatedAdminSubscriptionsRoute: typeof AuthenticatedAdminSubscriptionsRoute
+  AuthenticatedAdminTeamRoute: typeof AuthenticatedAdminTeamRoute
   AuthenticatedAdminUsersRoute: typeof AuthenticatedAdminUsersRoute
   AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
 }
@@ -2271,9 +2352,11 @@ const AuthenticatedAdminRouteRouteChildren: AuthenticatedAdminRouteRouteChildren
     AuthenticatedAdminAffiliatesRoute: AuthenticatedAdminAffiliatesRoute,
     AuthenticatedAdminBusinessesRoute: AuthenticatedAdminBusinessesRoute,
     AuthenticatedAdminCountryPacksRoute: AuthenticatedAdminCountryPacksRoute,
+    AuthenticatedAdminDemoRequestsRoute: AuthenticatedAdminDemoRequestsRoute,
     AuthenticatedAdminPayoutsRoute: AuthenticatedAdminPayoutsRoute,
     AuthenticatedAdminPromoCodesRoute: AuthenticatedAdminPromoCodesRoute,
     AuthenticatedAdminSubscriptionsRoute: AuthenticatedAdminSubscriptionsRoute,
+    AuthenticatedAdminTeamRoute: AuthenticatedAdminTeamRoute,
     AuthenticatedAdminUsersRoute: AuthenticatedAdminUsersRoute,
     AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,
   }
@@ -2357,7 +2440,9 @@ const rootRouteChildren: RootRouteChildren = {
   AuthCallbackRoute: AuthCallbackRoute,
   InviteTokenRoute: InviteTokenRoute,
   RCodeRoute: RCodeRoute,
+  AdminInviteTokenRoute: AdminInviteTokenRoute,
   ApiPublicWebhooksPaymongoRoute: ApiPublicWebhooksPaymongoRoute,
+  ApiPublicWebhooksPaypalRoute: ApiPublicWebhooksPaypalRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

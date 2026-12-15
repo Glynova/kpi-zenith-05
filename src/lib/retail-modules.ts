@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { db } from "@/lib/db";
+import { assertActiveBusinessSubscription } from "@/lib/subscription-guard";
 import type { SaleItemLine, ShopItem } from "@/lib/shop-store";
 
 export const RETAIL_TABLES = {
@@ -213,6 +214,7 @@ export async function fetchRetailModules(businessId: string): Promise<RetailModu
 }
 
 export async function saveLoyaltyConfig(businessId: string, config: LoyaltyProgramConfig) {
+  await assertActiveBusinessSubscription(businessId);
   await writeExtraPatch(businessId, { loyalty_program: config });
   const dyn = db as unknown as { from: (t: string) => any };
   const { error } = await dyn.from(RETAIL_TABLES.loyaltyPrograms).upsert(
@@ -239,6 +241,7 @@ export async function appendLoyaltyEntry(
     saleId?: string | null;
   },
 ) {
+  await assertActiveBusinessSubscription(businessId);
   const newEntry: LoyaltyLedgerEntry = {
     id: `pts-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     customerId: entry.customerId,
@@ -286,6 +289,7 @@ export async function issueGiftCard(
     userId?: string | null;
   },
 ): Promise<GiftCardRecord> {
+  await assertActiveBusinessSubscription(businessId);
   const code = generateGiftCardCode();
   const card: GiftCardRecord = {
     id: `gc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -336,6 +340,7 @@ export async function redeemGiftCard(
     userId?: string | null;
   },
 ): Promise<GiftCardRecord | null> {
+  await assertActiveBusinessSubscription(businessId);
   const extra = await readExtra(businessId);
   const existing = Array.isArray(extra.gift_cards) ? (extra.gift_cards as GiftCardRecord[]) : [];
   let updatedCard: GiftCardRecord | null = null;
@@ -402,6 +407,7 @@ export async function createShopPromotion(
   businessId: string,
   input: Omit<ShopPromoRecord, "id" | "createdAt"> & { userId?: string | null },
 ): Promise<ShopPromoRecord> {
+  await assertActiveBusinessSubscription(businessId);
   const promo: ShopPromoRecord = {
     id: `promo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     name: input.name.trim(),
@@ -447,6 +453,7 @@ export async function createShopPromotion(
 }
 
 export async function toggleShopPromotion(businessId: string, promoId: string, active: boolean) {
+  await assertActiveBusinessSubscription(businessId);
   const extra = await readExtra(businessId);
   const existing = Array.isArray(extra.shop_promos) ? (extra.shop_promos as ShopPromoRecord[]) : [];
   await writeExtraPatch(businessId, {

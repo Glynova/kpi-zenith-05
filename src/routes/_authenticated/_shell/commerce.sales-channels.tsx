@@ -49,6 +49,10 @@ import { useBusiness } from "@/lib/business-context";
 import { ONLINE_SELLING_ENABLED } from "@/lib/commerce/availability";
 import { db, type Row } from "@/lib/db";
 import { listingTargetIsValid, publishableQty } from "@/lib/commerce/core";
+import {
+  assertActiveBusinessSubscription,
+  useWorkspaceWriteAccess,
+} from "@/lib/subscription-guard";
 
 export const Route = createFileRoute("/_authenticated/_shell/commerce/sales-channels")({
   head: () => ({
@@ -130,6 +134,8 @@ function SalesChannelsPage() {
 
 function SalesChannelsWorkspace() {
   const { businessId, isAdmin } = useBusiness();
+  const { isReadOnly } = useWorkspaceWriteAccess();
+  const canEditChannels = isAdmin && !isReadOnly;
   const queryClient = useQueryClient();
   const [tab, setTab] = useState("channels");
   const [filter, setFilter] = useState("all");
@@ -223,6 +229,7 @@ function SalesChannelsWorkspace() {
     mutationFn: async () => {
       if (!businessId || !mappingListingId || !targetProductId)
         throw new Error("Choose a Daraven product.");
+      await assertActiveBusinessSubscription(businessId);
       const targetVariants = (query.data?.variants ?? []).filter(
         (variant) =>
           variant.product_id === targetProductId && String(variant.status) !== "archived",
@@ -259,6 +266,7 @@ function SalesChannelsWorkspace() {
       status: "paused" | "unmapped";
     }) => {
       if (!businessId) throw new Error("Choose a business first.");
+      await assertActiveBusinessSubscription(businessId);
       const values =
         status === "unmapped" ? { status, product_id: null, variant_id: null } : { status };
       const { error } = await db
@@ -281,6 +289,7 @@ function SalesChannelsWorkspace() {
       if (!businessId || !allocationListingId || !allocationWarehouseId) {
         throw new Error("Choose a listing and warehouse.");
       }
+      await assertActiveBusinessSubscription(businessId);
       const buffer = Number(bufferQty);
       const cap = Number(maxPublishQty);
       if (!Number.isFinite(buffer) || buffer < 0)
@@ -618,7 +627,8 @@ function SalesChannelsWorkspace() {
                                 size="sm"
                                 variant="outline"
                                 onClick={() => openMapping(listing)}
-                                disabled={!data || !isAdmin}
+                                disabled={!data || !canEditChannels}
+                                title={isReadOnly ? "Renew in Billing to edit mappings" : undefined}
                               >
                                 <Settings2 className="size-4" />
                                 Map SKU
@@ -628,6 +638,7 @@ function SalesChannelsWorkspace() {
                               <Button
                                 size="icon"
                                 variant="ghost"
+                                disabled={!canEditChannels}
                                 onClick={() =>
                                   updateListingStatus.mutate({
                                     listingId: String(listing.id),
@@ -635,7 +646,9 @@ function SalesChannelsWorkspace() {
                                   })
                                 }
                                 aria-label="Pause mapping"
-                                title="Pause mapping"
+                                title={
+                                  isReadOnly ? "Renew in Billing to pause mapping" : "Pause mapping"
+                                }
                               >
                                 <CircleDashed className="size-4" />
                               </Button>
@@ -644,6 +657,8 @@ function SalesChannelsWorkspace() {
                               <Button
                                 size="sm"
                                 variant="outline"
+                                disabled={!canEditChannels}
+                                title={isReadOnly ? "Renew in Billing to edit mapping" : undefined}
                                 onClick={() => openMapping(listing)}
                               >
                                 Edit mapping
@@ -653,6 +668,7 @@ function SalesChannelsWorkspace() {
                               <Button
                                 size="icon"
                                 variant="ghost"
+                                disabled={!canEditChannels}
                                 onClick={() =>
                                   updateListingStatus.mutate({
                                     listingId: String(listing.id),
@@ -660,7 +676,11 @@ function SalesChannelsWorkspace() {
                                   })
                                 }
                                 aria-label="Remove product mapping"
-                                title="Remove product mapping"
+                                title={
+                                  isReadOnly
+                                    ? "Renew in Billing to remove mapping"
+                                    : "Remove product mapping"
+                                }
                               >
                                 <Unlink className="size-4" />
                               </Button>
@@ -788,6 +808,10 @@ function SalesChannelsWorkspace() {
                               <Button
                                 size="sm"
                                 variant="outline"
+                                disabled={!canEditChannels}
+                                title={
+                                  isReadOnly ? "Renew in Billing to edit allocations" : undefined
+                                }
                                 onClick={() => openAllocation(listing, allocation ?? undefined)}
                               >
                                 <Settings2 className="size-4" />

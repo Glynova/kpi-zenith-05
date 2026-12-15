@@ -149,8 +149,13 @@ export const adminAffiliates = createServerFn({ method: "GET" })
           .filter((c: any) => c.status === "pending" || c.status === "approved")
           .reduce((s: number, c: any) => s + Number(c.commission_amount ?? 0), 0);
         const refs = (referrals ?? []).filter((r: any) => r.partner_id === p.id);
+        const fallbackSlug =
+          typeof p.payout_details?.referral_slug === "string"
+            ? p.payout_details.referral_slug
+            : null;
         return {
           ...p,
+          referral_slug: p.referral_slug ?? fallbackSlug ?? null,
           referral_count: refs.length,
           active_count: refs.filter((r: any) => r.status === "active").length,
           attributed_revenue:
@@ -210,24 +215,43 @@ export const reviewAffiliateApplication = createServerFn({ method: "POST" })
       .maybeSingle();
     if (existing) return { ok: true, partnerId: existing.id as string };
 
-    const { affiliateDefaults, generateReferralCode } = await import("@/lib/affiliate.server");
+    const {
+      affiliateDefaults,
+      generateReferralCode,
+      generateReferralSlug,
+      isMissingReferralSlugColumnError,
+    } = await import("@/lib/affiliate.server");
     const defaults = await affiliateDefaults(admin);
     const code = await generateReferralCode(admin, application.full_name);
-    const { data: partner, error } = await admin
+    const slug = await generateReferralSlug(admin, application.full_name, code);
+    const basePartnerRow = {
+      user_id: application.user_id,
+      application_id: application.id,
+      display_name: application.full_name,
+      email: application.email,
+      company: application.company,
+      website: application.website,
+      referral_code: code,
+      commission_rate: data.commissionRate ?? defaults.rate,
+      commission_duration: data.commissionDuration ?? defaults.duration,
+    };
+
+    let { data: partner, error } = await admin
       .from("affiliate_partners")
-      .insert({
-        user_id: application.user_id,
-        application_id: application.id,
-        display_name: application.full_name,
-        email: application.email,
-        company: application.company,
-        website: application.website,
-        referral_code: code,
-        commission_rate: data.commissionRate ?? defaults.rate,
-        commission_duration: data.commissionDuration ?? defaults.duration,
-      })
+      .insert({ ...basePartnerRow, referral_slug: slug })
       .select("id")
       .maybeSingle();
+
+    if (error && isMissingReferralSlugColumnError(error)) {
+      const retry = await admin
+        .from("affiliate_partners")
+        .insert({ ...basePartnerRow, payout_details: { referral_slug: slug } })
+        .select("id")
+        .maybeSingle();
+      partner = retry.data;
+      error = retry.error;
+    }
+
     if (error) throw new Error(error.message);
     return { ok: true, partnerId: partner?.id as string };
   });

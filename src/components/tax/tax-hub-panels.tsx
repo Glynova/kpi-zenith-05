@@ -27,6 +27,7 @@ import { toast } from "sonner";
 import { InlineStatus, LedgerRow, LedgerSurface, SegmentedBar } from "@/components/financial-ui";
 import { ReceiptPaperPreview } from "@/components/receipt/receipt-paper-preview";
 import { ActionBar, ShopLoadingState } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { TablePagination } from "@/components/table-pagination";
 import { Button } from "@/components/ui/button";
 import { logDocumentEvent } from "@/lib/audit";
@@ -34,6 +35,7 @@ import { usePagination } from "@/lib/pagination";
 import { canManageTaxSettings } from "@/lib/permissions";
 import { printHtmlDocument } from "@/lib/print-frame";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import {
   bookReportToCsv,
   bookReportToJson,
@@ -1099,10 +1101,12 @@ export function BooksOfAccountsPanel() {
 
 export function ReturnsAndPeriodsPanel() {
   const { state, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const qc = useQueryClient();
   const { query, activeProfile, activePack, frozenInvoices, sales, purchases } =
     useTaxHubDatasets();
-  const canEdit = canManageTaxSettings(state.businessRole);
+  const hasRolePermission = canManageTaxSettings(state.businessRole);
+  const canEdit = hasRolePermission && !isReadOnly;
 
   const [periodStart, setPeriodStart] = useState(`${new Date().toISOString().slice(0, 7)}-01`);
   const [periodEnd, setPeriodEnd] = useState(new Date().toISOString().slice(0, 10));
@@ -1163,6 +1167,10 @@ export function ReturnsAndPeriodsPanel() {
 
   async function handleClosePeriod() {
     if (!state.businessId) return;
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     setBusy(true);
     try {
       await closeAccountingPeriodRecord(
@@ -1467,29 +1475,34 @@ export function ReturnsAndPeriodsPanel() {
           </h3>
           <Lock className="size-4 text-muted-foreground" />
         </div>
-        {canEdit && (
+        <ReadOnlyUpgradeNotice actionLabel="close and lock accounting periods" />
+        {hasRolePermission && (
           <div className="grid gap-2.5 sm:grid-cols-4">
             <input
               type="date"
+              disabled={busy || !canEdit}
               value={periodStart}
               onChange={(e) => setPeriodStart(e.target.value)}
-              className="h-9 rounded-lg border border-border bg-input-bg px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="h-9 rounded-lg border border-border bg-input-bg px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
             />
             <input
               type="date"
+              disabled={busy || !canEdit}
               value={periodEnd}
               onChange={(e) => setPeriodEnd(e.target.value)}
-              className="h-9 rounded-lg border border-border bg-input-bg px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="h-9 rounded-lg border border-border bg-input-bg px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
             />
             <input
+              disabled={busy || !canEdit}
               value={periodNote}
               onChange={(e) => setPeriodNote(e.target.value)}
               placeholder="Close notes"
-              className="h-9 rounded-lg border border-border bg-input-bg px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="h-9 rounded-lg border border-border bg-input-bg px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
             />
             <Button
               type="button"
-              disabled={busy}
+              disabled={busy || !canEdit}
+              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
               onClick={() => void handleClosePeriod()}
               className="h-9 rounded-lg px-3.5 text-xs font-semibold"
             >
@@ -1620,6 +1633,7 @@ export function ReliefSlspPanel() {
 
 export function EisQueuePanel() {
   const { state } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const qc = useQueryClient();
   const { query, activeProfile } = useTaxHubDatasets();
   const [selectedPayload, setSelectedPayload] = useState<string | null>(null);
@@ -1646,6 +1660,7 @@ export function EisQueuePanel() {
 
   return (
     <div className="space-y-4">
+      <ReadOnlyUpgradeNotice actionLabel="retry e-invoice transmissions" />
       <LedgerSurface className="space-y-3 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -1758,9 +1773,10 @@ export function EisQueuePanel() {
                   </button>
                   <button
                     type="button"
-                    disabled={busyId === tx.id}
+                    disabled={isReadOnly || busyId === tx.id}
+                    title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                     onClick={async () => {
-                      if (!state.businessId) return;
+                      if (!state.businessId || isReadOnly) return;
                       setBusyId(tx.id);
                       try {
                         await retryEisTransmissionRecord(state.businessId, tx.id);
@@ -1772,7 +1788,7 @@ export function EisQueuePanel() {
                         setBusyId(null);
                       }
                     }}
-                    className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-muted"
+                    className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <RefreshCw className="size-3" /> Retry
                   </button>

@@ -5,6 +5,7 @@ import { Bell } from "lucide-react";
 
 import { db, type Row } from "@/lib/db";
 import { useBusiness } from "@/lib/business-context";
+import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { cn } from "@/lib/utils";
 
 /**
@@ -15,6 +16,7 @@ import { cn } from "@/lib/utils";
  */
 export function AlertBell({ className }: { className?: string }) {
   const { businessId } = useBusiness();
+  const { isReadOnly, checking } = useWorkspaceWriteAccess();
   const queryClient = useQueryClient();
   const scanned = useRef<string | null>(null);
 
@@ -35,13 +37,13 @@ export function AlertBell({ className }: { className?: string }) {
   });
 
   useEffect(() => {
-    if (!businessId || scanned.current === businessId) return;
+    if (!businessId || checking || isReadOnly || scanned.current === businessId) return;
     scanned.current = businessId;
     void (async () => {
       const { error } = await db.rpc("scan_business_alerts", { _business_id: businessId });
       if (!error) queryClient.invalidateQueries({ queryKey: ["notifications", businessId] });
     })();
-  }, [businessId, queryClient]);
+  }, [businessId, checking, isReadOnly, queryClient]);
 
   const unread = data.filter((n) => !n.is_read).length;
 

@@ -3,6 +3,10 @@ import { db, type Row } from "@/lib/db";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import { getCountryEntry, resolvePackCountryCode } from "@/lib/locale-catalog";
 import { extractErrorMessage } from "@/lib/setup-helpers";
+import {
+  assertActiveBusinessSubscription,
+  isBusinessSubscriptionWriteAllowed,
+} from "@/lib/subscription-guard";
 import { buildTaxPostingArtifacts, formatManilaTimestamp } from "./engine";
 import {
   mapInvoiceToEisAdapterPayload,
@@ -1151,6 +1155,7 @@ export async function saveBusinessTaxProfile(
   actorEmail?: string | null,
   options?: { currencyCode?: string; timezone?: string },
 ) {
+  await assertActiveBusinessSubscription(rawProfile.businessId);
   if (!hasConfiguredSupabaseEnv()) {
     saveLocalTaxProfile(rawProfile, prevProfile, actorEmail, options);
     return;
@@ -1164,6 +1169,7 @@ export async function updateGenericTaxCodeRate(
   nextRate: number,
   actorEmail?: string | null,
 ) {
+  await assertActiveBusinessSubscription(businessId);
   if (!hasConfiguredSupabaseEnv()) {
     updateLocalGenericTaxCodeRate(businessId, code, nextRate, actorEmail);
     return;
@@ -1217,6 +1223,7 @@ export async function saveCustomBusinessTaxCode(
   input: Omit<BusinessTaxCode, "id" | "isLocked" | "isArchived">,
   actorEmail?: string | null,
 ) {
+  await assertActiveBusinessSubscription(input.businessId);
   if (!hasConfiguredSupabaseEnv()) {
     return saveLocalCustomTaxCode(input, actorEmail);
   }
@@ -1259,6 +1266,7 @@ export async function saveTaxOverrideRecord(
   input: Omit<TaxOverride, "id" | "isArchived">,
   actorEmail?: string | null,
 ) {
+  await assertActiveBusinessSubscription(input.businessId);
   if (!hasConfiguredSupabaseEnv()) {
     return saveLocalTaxOverride(input, actorEmail);
   }
@@ -1299,6 +1307,7 @@ export async function archiveTaxOverrideRecord(
   overrideId: string,
   actorEmail?: string | null,
 ) {
+  await assertActiveBusinessSubscription(businessId);
   if (!hasConfiguredSupabaseEnv()) {
     archiveLocalTaxOverride(businessId, overrideId, actorEmail);
     return;
@@ -1329,6 +1338,7 @@ export async function closeAccountingPeriodRecord(
   notes: string,
   actorEmail?: string | null,
 ) {
+  await assertActiveBusinessSubscription(businessId);
   if (!hasConfiguredSupabaseEnv()) {
     closeLocalAccountingPeriod(businessId, periodStart, periodEnd, notes, actorEmail);
     return;
@@ -1367,6 +1377,7 @@ export async function persistPostedTaxArtifacts(input: {
   calculation: TaxCalculationResult;
   eisInput?: EisMappingInput;
 }) {
+  await assertActiveBusinessSubscription(input.ctx.businessId);
   if (!hasConfiguredSupabaseEnv()) {
     return persistLocalPostedTaxArtifacts(input);
   }
@@ -1481,6 +1492,7 @@ export async function recordDocumentVoidLog(input: {
   documentId: string;
   reason: string;
 }) {
+  await assertActiveBusinessSubscription(input.businessId);
   if (!hasConfiguredSupabaseEnv()) {
     recordLocalDocumentVoidLog(input);
     return;
@@ -1504,6 +1516,7 @@ export async function recordDocumentVoidLog(input: {
 }
 
 export async function retryEisTransmissionRecord(businessId: string, transmissionId: string) {
+  await assertActiveBusinessSubscription(businessId);
   if (!hasConfiguredSupabaseEnv()) {
     retryLocalEisTransmission(businessId, transmissionId);
     return;
@@ -1538,6 +1551,7 @@ export async function bumpNextSalesSequence(
   numberSeriesConfig: BusinessTaxProfile["numberSeriesConfig"],
   nextSalesSequence: number,
 ) {
+  await assertActiveBusinessSubscription(businessId);
   const requestedSeq = Math.max(1, Math.floor(Number(nextSalesSequence) || 1));
   const configSeq = Math.max(1, Math.floor(Number(numberSeriesConfig?.nextSalesSequence) || 1));
   if (!hasConfiguredSupabaseEnv()) {
@@ -1583,6 +1597,10 @@ export async function ensureLegacyShopTinAndAddressMigrated(input: {
   if (!result.migrated) {
     return { migrated: false, profile: input.profile };
   }
+  const allowed = await isBusinessSubscriptionWriteAllowed(input.profile.businessId);
+  if (!allowed) {
+    return { migrated: false, profile: input.profile };
+  }
   await saveBusinessTaxProfile(result.nextProfile, input.profile, input.actorEmail ?? null);
   return { migrated: true, profile: result.nextProfile };
 }
@@ -1591,6 +1609,7 @@ export async function saveBusinessWithholdingAtcRecord(
   input: Omit<BusinessWithholdingAtc, "id" | "updatedAt" | "isArchived">,
   actorEmail?: string | null,
 ): Promise<BusinessWithholdingAtc> {
+  await assertActiveBusinessSubscription(input.businessId);
   const rateNum = Number(input.rate);
   if (!Number.isFinite(rateNum) || rateNum < 0 || rateNum > 100) {
     throw new Error("Withholding tax rate must be between 0% and 100%.");
@@ -1673,6 +1692,7 @@ export async function postPhWithholdingJournalEntry(input: {
   auditReason?: string;
 }): Promise<string | null> {
   if (!input.draft.lines.length) return null;
+  await assertActiveBusinessSubscription(input.businessId);
   const debitSum = input.draft.lines.reduce((s, l) => s + Number(l.debit || 0), 0);
   const creditSum = input.draft.lines.reduce((s, l) => s + Number(l.credit || 0), 0);
   if (Math.abs(debitSum - creditSum) > 0.02) {
@@ -1784,7 +1804,8 @@ export async function recordForm2307Issuance(input: {
   incomeDescription: string;
   reference: string;
   actorEmail?: string | null;
-}) {
+}): Promise<{ certificateNumber: string; issuedAt: string }> {
+  await assertActiveBusinessSubscription(input.businessId);
   const issuedAt = new Date().toISOString();
 
   if (!hasConfiguredSupabaseEnv()) {
@@ -1873,6 +1894,7 @@ export async function saveCwtCollectionRecord(
   input: Omit<CwtCollectionRecord, "id" | "createdAt" | "manilaCreatedAt">,
   actorEmail?: string | null,
 ): Promise<CwtCollectionRecord> {
+  await assertActiveBusinessSubscription(input.businessId);
   if (!hasConfiguredSupabaseEnv()) {
     return saveLocalCwtCollection(input, actorEmail);
   }
@@ -1950,6 +1972,7 @@ export async function attachCwtForm2307Record(input: {
   attachmentPath?: string | null;
   actorEmail?: string | null;
 }): Promise<CwtCollectionRecord | null> {
+  await assertActiveBusinessSubscription(input.businessId);
   if (!hasConfiguredSupabaseEnv()) {
     return updateLocalCwtCollection2307(input);
   }
@@ -2022,6 +2045,7 @@ export async function uploadForm2307File(
   file: File,
   refSlug = "2307",
 ): Promise<string> {
+  await assertActiveBusinessSubscription(businessId);
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
   const objectPath = `${businessId}/tax-2307/${Date.now()}-${refSlug.replace(/[^a-zA-Z0-9_-]/g, "")}-${safeName}`;
 

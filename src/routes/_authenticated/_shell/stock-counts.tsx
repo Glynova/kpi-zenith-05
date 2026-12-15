@@ -11,7 +11,9 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
 export const Route = createFileRoute("/_authenticated/_shell/stock-counts")({
   component: CountStockPage,
@@ -20,6 +22,7 @@ export const Route = createFileRoute("/_authenticated/_shell/stock-counts")({
 function CountStockPage() {
   const navigate = useNavigate();
   const { state, loading, adjustStockCount } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
 
@@ -32,6 +35,10 @@ function CountStockPage() {
   }
 
   async function saveCount() {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     setSaving(true);
     try {
       await adjustStockCount(counts);
@@ -47,6 +54,8 @@ function CountStockPage() {
   return (
     <PageStage size="balanced">
       <BackHeader title="Count stock" backTo="/stock" />
+
+      <ReadOnlyUpgradeNotice actionLabel="save stock counts" />
 
       <GroupCard>
         {state.items.length === 0 ? (
@@ -85,6 +94,7 @@ function CountStockPage() {
                   <input
                     type="number"
                     min={0}
+                    disabled={isReadOnly}
                     value={counted}
                     onChange={(e) =>
                       setCounts((prev) => ({
@@ -92,7 +102,7 @@ function CountStockPage() {
                         [item.id]: Math.max(0, Number(e.target.value) || 0),
                       }))
                     }
-                    className="h-11 w-20 rounded-xl border border-border bg-input-bg text-center font-display text-base font-bold tabular-nums text-foreground focus:border-primary focus:outline-none"
+                    className="h-11 w-20 rounded-xl border border-border bg-input-bg text-center font-display text-base font-bold tabular-nums text-foreground focus:border-primary focus:outline-none disabled:opacity-60"
                   />
                 </div>
               </div>
@@ -103,7 +113,12 @@ function CountStockPage() {
 
       {state.items.length > 0 && (
         <ActionBar>
-          <PrimaryButton inline disabled={saving} onClick={saveCount}>
+          <PrimaryButton
+            inline
+            disabled={isReadOnly || saving}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+            onClick={saveCount}
+          >
             {saving ? "Saving count..." : "Save my count"}
           </PrimaryButton>
         </ActionBar>

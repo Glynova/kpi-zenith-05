@@ -9,9 +9,11 @@ import {
   SegmentedBar,
 } from "@/components/financial-ui";
 import { BackHeader, PageStage, ShopLoadingState } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { PhCwtCollectionModal } from "@/components/tax/cwt-collection-modal";
 import { usePhTaxConfig } from "@/components/tax/ewt-calculator-card";
 import { useShopStore, type ShopCustomer } from "@/lib/shop-store";
+import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
 export const Route = createFileRoute("/_authenticated/_shell/receivables")({
   component: OwedToYouPage,
@@ -19,6 +21,7 @@ export const Route = createFileRoute("/_authenticated/_shell/receivables")({
 
 export function OwedToYouPage() {
   const { state, loading, collectCustomerBalance, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const { isPhilippines, isCompanyVatRegistered, atcs } = usePhTaxConfig(
     state.businessId,
     state.country,
@@ -44,6 +47,8 @@ export function OwedToYouPage() {
   return (
     <PageStage size="balanced">
       <BackHeader title="Owed to you" backTo="/money" />
+
+      <ReadOnlyUpgradeNotice actionLabel="collect customer balances" />
 
       <KpiStrip
         columns={3}
@@ -88,7 +93,7 @@ export function OwedToYouPage() {
           filtered.map((cust) => (
             <LedgerRow
               key={cust.id}
-              onClick={() => setCollectingFor(cust)}
+              onClick={isReadOnly ? undefined : () => setCollectingFor(cust)}
               leading={
                 <span className="inline-flex size-8 items-center justify-center rounded-md border border-border bg-muted/40 text-xs font-semibold text-foreground">
                   {cust.name
@@ -105,10 +110,11 @@ export function OwedToYouPage() {
               }`}
               trailing={
                 <InlineStatus tone={cust.daysOverdue > 30 ? "danger" : "warning"}>
-                  {formatPhp(cust.balanceOwed)} · Collect
+                  {formatPhp(cust.balanceOwed)}
+                  {isReadOnly ? "" : " · Collect"}
                 </InlineStatus>
               }
-              showChevron
+              showChevron={!isReadOnly}
             />
           ))
         )}

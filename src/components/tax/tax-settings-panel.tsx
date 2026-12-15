@@ -16,9 +16,11 @@ import { toast } from "sonner";
 
 import { InlineStatus, LedgerRow, LedgerSurface, SegmentedBar } from "@/components/financial-ui";
 import { ActionBar, ShopLoadingState } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { Button } from "@/components/ui/button";
 import { canManageTaxSettings } from "@/lib/permissions";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import {
   applyCountryPackSwitch,
   buildPackTaxCodesForProfile,
@@ -223,9 +225,11 @@ function formatAuditValue(val: unknown): string {
 
 export function TaxSettingsPanel() {
   const { state, refresh: refreshShop } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const qc = useQueryClient();
   const businessId = state.businessId;
-  const canEdit = canManageTaxSettings(state.businessRole);
+  const hasRolePermission = canManageTaxSettings(state.businessRole);
+  const canEdit = hasRolePermission && !isReadOnly;
 
   const [activeTab, setActiveTab] = useState<TaxSettingsTab>("profile");
   const [busy, setBusy] = useState(false);
@@ -424,6 +428,10 @@ export function TaxSettingsPanel() {
 
   async function executeSaveProfile(bypassConfirm = false) {
     if (!profile || !workspace || !businessId) return;
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     const check = validateTaxProfileSave(profile, workspace.profile, latestClosedPeriod);
     setFieldErrors(check.fieldErrors);
     if (!check.valid) {
@@ -1066,12 +1074,13 @@ export function TaxSettingsPanel() {
               <h4 className="text-xs font-semibold text-foreground">
                 Alphanumeric Tax Code (ATC) Master Table — Form 2307 / EWT &amp; CWT
               </h4>
-              {canEdit && (
+              {hasRolePermission && (
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={isReadOnly || busy}
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                   onClick={() => setShowAddAtc((v) => !v)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Plus className="size-3.5" />
                   {showAddAtc ? "Close" : "Add custom ATC"}
@@ -1173,7 +1182,7 @@ export function TaxSettingsPanel() {
                     <th className="px-3 py-2 text-left">Payee</th>
                     <th className="px-3 py-2 text-right">Rate</th>
                     <th className="px-3 py-2 text-center">Status</th>
-                    {canEdit && <th className="px-3 py-2 text-right">Edit</th>}
+                    {hasRolePermission && <th className="px-3 py-2 text-right">Edit</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -1239,13 +1248,13 @@ export function TaxSettingsPanel() {
                             </span>
                           </label>
                         </td>
-                        {canEdit && (
+                        {hasRolePermission && (
                           <td className="px-3 py-2 text-right whitespace-nowrap">
                             {isEditing ? (
                               <div className="inline-flex items-center gap-1.5">
                                 <button
                                   type="button"
-                                  disabled={busy}
+                                  disabled={isReadOnly || busy}
                                   onClick={() => void handleSaveEditedAtc(cat)}
                                   className="rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground"
                                 >
@@ -1263,13 +1272,14 @@ export function TaxSettingsPanel() {
                             ) : (
                               <button
                                 type="button"
-                                disabled={busy}
+                                disabled={isReadOnly || busy}
+                                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                                 onClick={() => {
                                   setEditingAtcCode(cat.atcCode);
                                   setEditingAtcName(cat.name);
                                   setEditingAtcRate(String(cat.rate));
                                 }}
-                                className="rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted/50"
+                                className="rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50"
                               >
                                 Edit rate
                               </button>
@@ -1955,6 +1965,7 @@ export function TaxSettingsPanel() {
 
   return (
     <div className="space-y-5">
+      <ReadOnlyUpgradeNotice actionLabel="edit tax settings, codes, or overrides" />
       <SegmentedBar variant="underline" value={activeTab} onChange={setActiveTab} options={tabs} />
 
       {/* TAB 1: TAX PROFILE (100% rendered from country pack config) */}
@@ -2051,9 +2062,13 @@ export function TaxSettingsPanel() {
             </LedgerSurface>
           )}
 
-          {canEdit && (
+          {hasRolePermission && (
             <ActionBar>
-              <Button disabled={busy} onClick={() => void executeSaveProfile(false)}>
+              <Button
+                disabled={isReadOnly || busy}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                onClick={() => void executeSaveProfile(false)}
+              >
                 Save tax configuration
               </Button>
             </ActionBar>
@@ -2127,42 +2142,47 @@ export function TaxSettingsPanel() {
             ))}
           </LedgerSurface>
 
-          {canEdit && countryPack.codesEditable && (
+          {hasRolePermission && countryPack.codesEditable && (
             <LedgerSurface className="space-y-3 p-5">
               <h3 className="text-sm font-semibold text-foreground">Add custom tax code</h3>
               <div className="grid gap-3 sm:grid-cols-5">
                 <input
+                  disabled={!canEdit || busy}
                   value={newCode}
                   onChange={(e) => setNewCode(e.target.value)}
                   placeholder="Code (e.g. LGU2)"
-                  className="h-10 rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground disabled:opacity-60"
                 />
                 <input
+                  disabled={!canEdit || busy}
                   value={newCodeName}
                   onChange={(e) => setNewCodeName(e.target.value)}
                   placeholder="Description"
-                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground sm:col-span-2"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground sm:col-span-2 disabled:opacity-60"
                 />
                 <input
                   type="number"
                   step="0.01"
+                  disabled={!canEdit || busy}
                   value={newCodeRate}
                   onChange={(e) => setNewCodeRate(e.target.value)}
                   placeholder="Rate %"
-                  className="h-10 rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground disabled:opacity-60"
                 />
                 <input
                   type="date"
+                  disabled={!canEdit || busy}
                   value={newCodeValidFrom}
                   onChange={(e) => setNewCodeValidFrom(e.target.value)}
-                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground disabled:opacity-60"
                 />
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <select
+                  disabled={!canEdit || busy}
                   value={newCodeCategory}
                   onChange={(e) => setNewCodeCategory(e.target.value as TaxCategory)}
-                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground disabled:opacity-60"
                 >
                   <option value="output_tax">Output tax</option>
                   <option value="input_tax">Input tax</option>
@@ -2170,15 +2190,20 @@ export function TaxSettingsPanel() {
                   <option value="zero_rated">Zero-rated</option>
                 </select>
                 <select
+                  disabled={!canEdit || busy}
                   value={newCodeScope}
                   onChange={(e) => setNewCodeScope(e.target.value as TaxScope)}
-                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground disabled:opacity-60"
                 >
                   <option value="both">Sales &amp; Purchases</option>
                   <option value="sales">Sales only</option>
                   <option value="purchases">Purchases only</option>
                 </select>
-                <Button disabled={busy} onClick={() => void handleCreateCustomCode()}>
+                <Button
+                  disabled={isReadOnly || busy}
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                  onClick={() => void handleCreateCustomCode()}
+                >
                   <Plus className="size-4" />
                   Add custom code
                 </Button>
@@ -2191,19 +2216,20 @@ export function TaxSettingsPanel() {
       {/* TAB 3: OVERRIDES & EXEMPTIONS */}
       {activeTab === "overrides" && (
         <div className="space-y-4">
-          {canEdit && (
+          {hasRolePermission && (
             <LedgerSurface className="space-y-3 p-5">
               <h3 className="text-sm font-semibold text-foreground">
                 Add item, category, or customer exemption override
               </h3>
               <div className="grid gap-3 sm:grid-cols-3">
                 <select
+                  disabled={!canEdit || busy}
                   value={ovTargetType}
                   onChange={(e) => {
                     setOvTargetType(e.target.value as "item" | "category" | "customer");
                     setOvTargetId("");
                   }}
-                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs font-medium text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs font-medium text-foreground disabled:opacity-60"
                 >
                   <option value="item">Item override</option>
                   <option value="category">Category override</option>
@@ -2211,9 +2237,10 @@ export function TaxSettingsPanel() {
                 </select>
 
                 <select
+                  disabled={!canEdit || busy}
                   value={ovTargetId}
                   onChange={(e) => setOvTargetId(e.target.value)}
-                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground disabled:opacity-60"
                 >
                   <option value="">Select {ovTargetType}...</option>
                   {ovTargetType === "item" &&
@@ -2237,9 +2264,10 @@ export function TaxSettingsPanel() {
                 </select>
 
                 <select
+                  disabled={!canEdit || busy}
                   value={ovTaxCodeId}
                   onChange={(e) => setOvTaxCodeId(e.target.value)}
-                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground disabled:opacity-60"
                 >
                   <option value="">Select tax code...</option>
                   {effectiveTaxCodes
@@ -2255,43 +2283,52 @@ export function TaxSettingsPanel() {
               {ovTargetType === "customer" && (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <input
+                    disabled={!canEdit || busy}
                     value={ovCertNo}
                     onChange={(e) => setOvCertNo(e.target.value)}
                     placeholder="Tax exemption certificate number (e.g. Resale Cert / PEZA)"
-                    className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
+                    className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground disabled:opacity-60"
                   />
                   <input
                     type="date"
+                    disabled={!canEdit || busy}
                     value={ovCertExpiry}
                     onChange={(e) => setOvCertExpiry(e.target.value)}
-                    className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
+                    className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground disabled:opacity-60"
                   />
                 </div>
               )}
 
               <div className="grid gap-3 sm:grid-cols-4">
                 <input
+                  disabled={!canEdit || busy}
                   value={ovReason}
                   onChange={(e) => setOvReason(e.target.value)}
                   placeholder="Mandatory reason (e.g. Resale certificate on file)"
-                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground sm:col-span-2"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground sm:col-span-2 disabled:opacity-60"
                 />
                 <input
                   type="date"
+                  disabled={!canEdit || busy}
                   value={ovValidFrom}
                   onChange={(e) => setOvValidFrom(e.target.value)}
-                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground disabled:opacity-60"
                 />
                 <input
                   type="date"
+                  disabled={!canEdit || busy}
                   value={ovValidTo}
                   onChange={(e) => setOvValidTo(e.target.value)}
                   placeholder="Optional end date"
-                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
+                  className="h-10 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground disabled:opacity-60"
                 />
               </div>
 
-              <Button disabled={busy} onClick={() => void handleAddOverride()}>
+              <Button
+                disabled={isReadOnly || busy}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                onClick={() => void handleAddOverride()}
+              >
                 <ShieldCheck className="size-4" />
                 Save override
               </Button>
@@ -2317,18 +2354,20 @@ export function TaxSettingsPanel() {
                       title={`${ov.targetType.toUpperCase()} override -> ${code?.code ?? "Tax Code"} (${code?.rate ?? 0}%)`}
                       subtitle={`Reason: ${ov.reason} · Valid ${ov.validFrom}${ov.validTo ? ` to ${ov.validTo}` : ""}${ov.exemptionCertificateNumber ? ` · Cert #${ov.exemptionCertificateNumber}` : ""}`}
                       trailing={
-                        canEdit ? (
+                        hasRolePermission ? (
                           <button
                             type="button"
+                            disabled={isReadOnly || busy}
+                            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                             onClick={async () => {
-                              if (!businessId) return;
+                              if (!businessId || isReadOnly) return;
                               await archiveTaxOverrideRecord(businessId, ov.id, state.userEmail);
                               await qc.invalidateQueries({
                                 queryKey: ["tax-workspace", businessId],
                               });
                               toast.success("Override archived.");
                             }}
-                            className="rounded-lg p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            className="rounded-lg p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-45"
                             aria-label="Archive override"
                           >
                             <Trash2 className="size-4" />

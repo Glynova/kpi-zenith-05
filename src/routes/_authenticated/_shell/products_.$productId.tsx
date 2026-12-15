@@ -12,7 +12,9 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { useShopStore } from "@/lib/shop-store";
+import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
 export const Route = createFileRoute("/_authenticated/_shell/products_/$productId")({
   component: ItemDetailPage,
@@ -31,6 +33,8 @@ function ItemDetailPage() {
     removeOptionGroupFromItem,
     formatPhp,
   } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
+  const readOnlyTitle = isReadOnly ? "Renew in Billing to edit or delete items" : undefined;
   const item = state.items.find((i) => i.id === productId);
 
   const [name, setName] = useState("");
@@ -120,7 +124,7 @@ function ItemDetailPage() {
     "pc";
 
   async function saveItem() {
-    if (!item) return;
+    if (!item || isReadOnly) return;
     setSaving(true);
     try {
       await updateItem(item.id, {
@@ -142,7 +146,7 @@ function ItemDetailPage() {
   }
 
   async function addChoice() {
-    if (!item || !newOptionName.trim()) return;
+    if (!item || !newOptionName.trim() || isReadOnly) return;
     const delta = Number(newOptionDelta) || 0;
     try {
       await addOptionToItem(item.id, "Sizes & options", newOptionName.trim(), delta);
@@ -155,7 +159,7 @@ function ItemDetailPage() {
   }
 
   async function deleteChoice(groupId: string, choiceId: string, label: string) {
-    if (!item) return;
+    if (!item || isReadOnly) return;
     try {
       await removeOptionChoice(item.id, groupId, choiceId);
       toast.success(`Removed "${label}"`);
@@ -165,7 +169,7 @@ function ItemDetailPage() {
   }
 
   async function deleteGroup(groupId: string, groupName: string) {
-    if (!item) return;
+    if (!item || isReadOnly) return;
     try {
       await removeOptionGroupFromItem(item.id, groupId);
       toast.success(`Removed "${groupName}"`);
@@ -175,7 +179,7 @@ function ItemDetailPage() {
   }
 
   async function removeItem() {
-    if (!item) return;
+    if (!item || isReadOnly) return;
     setSaving(true);
     try {
       await deleteItem(item.id);
@@ -203,6 +207,8 @@ function ItemDetailPage() {
           )
         }
       />
+
+      <ReadOnlyUpgradeNotice actionLabel="edit or delete this item" />
 
       <div className="grid gap-5 md:grid-cols-2 md:items-start">
         <GroupCard className="space-y-4 p-5">
@@ -334,9 +340,11 @@ function ItemDetailPage() {
                     </StatusPill>
                     <button
                       type="button"
+                      disabled={isReadOnly}
+                      title={readOnlyTitle}
                       onClick={() => deleteGroup(grp.id, grp.name)}
                       aria-label={`Delete ${grp.name}`}
-                      className="grid size-7 cursor-pointer place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/12 hover:text-destructive"
+                      className="grid size-7 cursor-pointer place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/12 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <Trash2 className="size-3.5" />
                     </button>
@@ -356,9 +364,11 @@ function ItemDetailPage() {
                       )}
                       <button
                         type="button"
+                        disabled={isReadOnly}
+                        title={readOnlyTitle}
                         onClick={() => deleteChoice(grp.id, ch.id, ch.label)}
                         aria-label={`Remove ${ch.label}`}
-                        className="grid size-5 cursor-pointer place-items-center rounded-full text-muted-foreground transition hover:bg-destructive/12 hover:text-destructive"
+                        className="grid size-5 cursor-pointer place-items-center rounded-full text-muted-foreground transition hover:bg-destructive/12 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         <X className="size-3" />
                       </button>
@@ -385,8 +395,10 @@ function ItemDetailPage() {
               />
               <button
                 type="button"
+                disabled={isReadOnly}
+                title={readOnlyTitle}
                 onClick={addChoice}
-                className="grid size-11 place-items-center rounded-xl bg-secondary text-primary dark:text-blue-300"
+                className="grid size-11 cursor-pointer place-items-center rounded-xl bg-secondary text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:text-blue-300"
                 aria-label="Add option"
               >
                 <Plus className="size-5" />
@@ -453,13 +465,19 @@ function ItemDetailPage() {
           <ActionBar>
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || isReadOnly}
+              title={readOnlyTitle}
               onClick={removeItem}
-              className="inline-flex h-12 w-full items-center justify-center gap-2 whitespace-nowrap rounded-full bg-red-50 px-5 text-sm font-semibold text-destructive hover:bg-red-100 dark:bg-red-500/15 dark:hover:bg-red-500/25 sm:w-auto"
+              className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-red-50 px-5 text-sm font-semibold text-destructive hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-red-500/15 dark:hover:bg-red-500/25 sm:w-auto"
             >
               <Trash2 className="size-4" /> Delete item
             </button>
-            <PrimaryButton inline disabled={saving} onClick={saveItem}>
+            <PrimaryButton
+              inline
+              disabled={saving || isReadOnly}
+              title={readOnlyTitle}
+              onClick={saveItem}
+            >
               {saving ? "Saving..." : "Save changes"}
             </PrimaryButton>
           </ActionBar>

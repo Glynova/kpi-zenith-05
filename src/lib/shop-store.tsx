@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { db, callRpc, type Row } from "@/lib/db";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
@@ -43,7 +44,8 @@ import {
 } from "@/lib/pos-readings";
 import { fetchAddonGroups, fetchAddonLinks } from "@/lib/addons";
 import { defaultsForType, DEFAULT_SETTINGS } from "@/lib/business-config";
-import { isAllAccessSlug, type AllAccessSlug } from "@/lib/billing";
+import { hasEntitledSubscriptionRow, isAllAccessSlug, type AllAccessSlug } from "@/lib/billing";
+import { SUBSCRIPTION_READ_ONLY_ERROR, SubscriptionReadOnlyError } from "@/lib/subscription-guard";
 import { ensureBusinessTrialSubscription } from "@/lib/billing.functions";
 import { completeShopSetup } from "@/lib/setup.functions";
 import {
@@ -590,6 +592,7 @@ export type ShopState = {
   onboardingCompleted: boolean;
   tourCompleted: boolean;
   planSlug: "all_access_trial" | AllAccessSlug | "inactive";
+  subscriptionAccessActive: boolean;
   trialDaysLeft: number;
   trialEnded: boolean;
   printerName: string | null;
@@ -763,6 +766,7 @@ export const EMPTY_STATE: ShopState = {
   onboardingCompleted: false,
   tourCompleted: false,
   planSlug: "inactive",
+  subscriptionAccessActive: true,
   trialDaysLeft: 0,
   trialEnded: false,
   printerName: null,
@@ -1360,6 +1364,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           onboardingCompleted: true,
           tourCompleted: true,
           planSlug: "all_access_trial",
+          subscriptionAccessActive: true,
           trialDaysLeft: 14,
           trialEnded: false,
           accountantEmail: shop.accountantEmail,
@@ -1536,6 +1541,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           userName: String(profile?.full_name ?? authUser?.name ?? ""),
           userEmail: String(profile?.email ?? authUser?.email ?? ""),
           businesses: businessesList,
+          subscriptionAccessActive: true,
           onboardingCompleted: false,
         };
       }
@@ -2755,7 +2761,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           ? Math.max(0, Math.ceil((trialEnds.getTime() - Date.now()) / 86400000))
           : 0;
       const trialEnded = isTrialing && !!trialEnds && trialEnds.getTime() <= Date.now();
-      const hasPaidStatus = sub?.status === "active" || sub?.status === "past_due";
+      const subscriptionAccessActive = sub ? hasEntitledSubscriptionRow(sub as any) : false;
+      const hasPaidStatus =
+        subscriptionAccessActive && (sub?.status === "active" || sub?.status === "past_due");
 
       const savedTables = Array.isArray(extra.tables) ? (extra.tables as DiningTable[]) : [];
 
@@ -2826,6 +2834,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               : hasPaidStatus
                 ? "all_access_1m"
                 : "inactive",
+        subscriptionAccessActive,
         trialDaysLeft,
         trialEnded,
         printerName: extra.printer_name ? String(extra.printer_name) : null,
@@ -2893,9 +2902,16 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [baseState, localUiOverrides, localCart, localDiscount],
   );
 
+  const isSubscriptionReadOnly =
+    Boolean(baseState.businessId) &&
+    !workspaceQuery.isLoading &&
+    !workspaceQuery.error &&
+    !baseState.subscriptionAccessActive;
+
   // Auto-sync missing or legacy Storage business logo into state & DB (owners/admins).
   useEffect(() => {
     if (!hasConfiguredSupabaseEnv()) return;
+    if (isSubscriptionReadOnly) return;
     const bizId = baseState.businessId;
     if (!authUser?.id || !baseState.signedIn || !bizId) return;
 
@@ -2940,6 +2956,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     baseState.businessId,
     baseState.businessLogoUrl,
     baseState.businessRole,
+    isSubscriptionReadOnly,
     queryClient,
   ]);
 
@@ -7197,7 +7214,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      let resolvedSetupBizId: string | null = null;
       if (serverRes.ok) {
+        resolvedSetupBizId = serverRes.businessId;
         if (
           serverRes.createdNew ||
           !state.businessId ||
@@ -7369,6 +7388,27 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         if (onbErr) {
           throw new Error(extractErrorMessage(onbErr, "Could not mark setup complete."));
         }
+        resolvedSetupBizId = bizId;
+      }
+
+      if (resolvedSetupBizId) {
+        try {
+          const [{ clearReferralCode, readReferralCode }, { attachReferralToBusiness }] =
+            await Promise.all([
+              import("@/lib/referral-storage"),
+              import("@/lib/affiliate.functions"),
+            ]);
+          const storedRef = readReferralCode();
+          if (storedRef) {
+            await attachReferralToBusiness({
+              data: { businessId: resolvedSetupBizId, code: storedRef },
+            })
+              .then(() => clearReferralCode())
+              .catch(() => {});
+          }
+        } catch {
+          /* referral attribution must never block shop setup */
+        }
       }
 
       await Promise.all([
@@ -7397,82 +7437,177 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
   const t = useMemo(() => UI_STRINGS[state.language] ?? UI_STRINGS.en, [state.language]);
 
-  return (
-    <ShopStoreContext.Provider
-      value={{
-        state,
-        loading,
-        t,
-        refresh,
-        updateState,
-        signOut,
-        addToCart,
-        setCartQty,
-        removeCartLine,
-        clearCart,
-        holdCurrentOrder,
-        resumeHeldOrder,
-        completeSale,
-        refundSale,
-        collectCustomerBalance,
-        payBill,
-        markBill2307Issued,
-        markExpense2307Issued,
-        markAllNotificationsRead,
-        syncOfflineQueue,
-        adjustStockCount,
-        recordWastage,
-        moveStock,
-        createItem,
-        bulkCreateItems,
-        updateItem,
-        deleteItem,
-        addOptionToItem,
-        removeOptionChoice,
-        removeOptionGroupFromItem,
-        createCategory,
-        createUnit,
-        createCustomer,
-        updateCustomer,
-        updateCustomerEmail,
-        createSupplier,
-        updateSupplier,
-        createPurchaseOrder,
-        approvePurchaseOrder,
-        confirmPurchaseOrderWithSupplier,
-        cancelPurchaseOrder,
-        receivePurchaseOrder,
-        createInvoice,
-        markInvoicePaid,
-        createExpense,
-        createBill,
-        createBranch,
-        switchBranch,
-        addStaffMember,
-        toggleClockIn,
-        openRegister,
-        addCashTransaction,
-        generateXReading,
-        closeDay,
-        logReadingAudit,
-        saveRecipe,
-        produceBatch,
-        addSerialNumber,
-        toggleOnlineChannel,
-        saveShopSettings,
-        dismissReceiptMigrationNotice,
-        switchBusiness,
-        syncBusinessLogo,
-        completeOnboardingSetup,
-        saveTables,
-        sendCartToTableProduction,
-        updateTableProductionStatus,
-        formatPhp,
-      }}
-    >
-      {children}
-    </ShopStoreContext.Provider>
-  );
+  const contextValue = useMemo<ShopStoreCtx>(() => {
+    const guardAsync = <Args extends unknown[], Result>(fn: (...args: Args) => Promise<Result>) => {
+      return async (...args: Args): Promise<Result> => {
+        if (isSubscriptionReadOnly) {
+          throw new SubscriptionReadOnlyError();
+        }
+        return fn(...args);
+      };
+    };
+
+    const guardSync = <Args extends unknown[]>(fn: (...args: Args) => void) => {
+      return (...args: Args): void => {
+        if (isSubscriptionReadOnly) {
+          toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+          return;
+        }
+        fn(...args);
+      };
+    };
+
+    return {
+      state,
+      loading,
+      t,
+      refresh,
+      updateState: guardSync(updateState),
+      signOut,
+      addToCart: guardSync(addToCart),
+      setCartQty: guardSync(setCartQty),
+      removeCartLine: guardSync(removeCartLine),
+      clearCart: guardSync(clearCart),
+      holdCurrentOrder: guardAsync(holdCurrentOrder),
+      resumeHeldOrder: guardAsync(resumeHeldOrder),
+      completeSale: guardAsync(completeSale),
+      refundSale: guardAsync(refundSale),
+      collectCustomerBalance: guardAsync(collectCustomerBalance),
+      payBill: guardAsync(payBill),
+      markBill2307Issued: guardAsync(markBill2307Issued),
+      markExpense2307Issued: guardAsync(markExpense2307Issued),
+      markAllNotificationsRead: guardAsync(markAllNotificationsRead),
+      syncOfflineQueue: guardAsync(syncOfflineQueue),
+      adjustStockCount: guardAsync(adjustStockCount),
+      recordWastage: guardAsync(recordWastage),
+      moveStock: guardAsync(moveStock),
+      createItem: guardAsync(createItem),
+      bulkCreateItems: guardAsync(bulkCreateItems),
+      updateItem: guardAsync(updateItem),
+      deleteItem: guardAsync(deleteItem),
+      addOptionToItem: guardAsync(addOptionToItem),
+      removeOptionChoice: guardAsync(removeOptionChoice),
+      removeOptionGroupFromItem: guardAsync(removeOptionGroupFromItem),
+      createCategory: guardAsync(createCategory),
+      createUnit: guardAsync(createUnit),
+      createCustomer: guardAsync(createCustomer),
+      updateCustomer: guardAsync(updateCustomer),
+      updateCustomerEmail: guardAsync(updateCustomerEmail),
+      createSupplier: guardAsync(createSupplier),
+      updateSupplier: guardAsync(updateSupplier),
+      createPurchaseOrder: guardAsync(createPurchaseOrder),
+      approvePurchaseOrder: guardAsync(approvePurchaseOrder),
+      confirmPurchaseOrderWithSupplier: guardAsync(confirmPurchaseOrderWithSupplier),
+      cancelPurchaseOrder: guardAsync(cancelPurchaseOrder),
+      receivePurchaseOrder: guardAsync(receivePurchaseOrder),
+      createInvoice: guardAsync(createInvoice),
+      markInvoicePaid: guardAsync(markInvoicePaid),
+      createExpense: guardAsync(createExpense),
+      createBill: guardAsync(createBill),
+      createBranch: guardAsync(createBranch),
+      switchBranch,
+      addStaffMember: guardAsync(addStaffMember),
+      toggleClockIn: guardAsync(toggleClockIn),
+      openRegister: guardAsync(openRegister),
+      addCashTransaction: guardAsync(addCashTransaction),
+      generateXReading: guardAsync(generateXReading),
+      closeDay: guardAsync(closeDay),
+      logReadingAudit: async (input) => {
+        if (isSubscriptionReadOnly) return;
+        return logReadingAudit(input);
+      },
+      saveRecipe: guardAsync(saveRecipe),
+      produceBatch: guardAsync(produceBatch),
+      addSerialNumber: guardAsync(addSerialNumber),
+      toggleOnlineChannel: guardAsync(toggleOnlineChannel),
+      saveShopSettings: guardAsync(saveShopSettings),
+      dismissReceiptMigrationNotice: guardAsync(dismissReceiptMigrationNotice),
+      switchBusiness,
+      syncBusinessLogo: guardAsync(syncBusinessLogo),
+      completeOnboardingSetup: async (input) => {
+        if (!input.createNew && state.businessId && isSubscriptionReadOnly) {
+          throw new SubscriptionReadOnlyError();
+        }
+        return completeOnboardingSetup(input);
+      },
+      saveTables: guardAsync(saveTables),
+      sendCartToTableProduction: guardAsync(sendCartToTableProduction),
+      updateTableProductionStatus: guardAsync(updateTableProductionStatus),
+      formatPhp,
+    };
+  }, [
+    isSubscriptionReadOnly,
+    state,
+    loading,
+    t,
+    refresh,
+    updateState,
+    signOut,
+    addToCart,
+    setCartQty,
+    removeCartLine,
+    clearCart,
+    holdCurrentOrder,
+    resumeHeldOrder,
+    completeSale,
+    refundSale,
+    collectCustomerBalance,
+    payBill,
+    markBill2307Issued,
+    markExpense2307Issued,
+    markAllNotificationsRead,
+    syncOfflineQueue,
+    adjustStockCount,
+    recordWastage,
+    moveStock,
+    createItem,
+    bulkCreateItems,
+    updateItem,
+    deleteItem,
+    addOptionToItem,
+    removeOptionChoice,
+    removeOptionGroupFromItem,
+    createCategory,
+    createUnit,
+    createCustomer,
+    updateCustomer,
+    updateCustomerEmail,
+    createSupplier,
+    updateSupplier,
+    createPurchaseOrder,
+    approvePurchaseOrder,
+    confirmPurchaseOrderWithSupplier,
+    cancelPurchaseOrder,
+    receivePurchaseOrder,
+    createInvoice,
+    markInvoicePaid,
+    createExpense,
+    createBill,
+    createBranch,
+    switchBranch,
+    addStaffMember,
+    toggleClockIn,
+    openRegister,
+    addCashTransaction,
+    generateXReading,
+    closeDay,
+    logReadingAudit,
+    saveRecipe,
+    produceBatch,
+    addSerialNumber,
+    toggleOnlineChannel,
+    saveShopSettings,
+    dismissReceiptMigrationNotice,
+    switchBusiness,
+    syncBusinessLogo,
+    completeOnboardingSetup,
+    saveTables,
+    sendCartToTableProduction,
+    updateTableProductionStatus,
+    formatPhp,
+  ]);
+
+  return <ShopStoreContext.Provider value={contextValue}>{children}</ShopStoreContext.Provider>;
 }
 
 export function useShopStore() {

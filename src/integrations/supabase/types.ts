@@ -579,6 +579,7 @@ export type Database = {
           payout_details: NonNullable<Json>;
           payout_method: string | null;
           referral_code: string;
+          referral_slug?: string | null;
           status: string;
           updated_at: string;
           user_id: string;
@@ -599,6 +600,7 @@ export type Database = {
           payout_details?: NonNullable<Json>;
           payout_method?: string | null;
           referral_code: string;
+          referral_slug?: string | null;
           status?: string;
           updated_at?: string;
           user_id: string;
@@ -618,6 +620,7 @@ export type Database = {
           payout_details?: NonNullable<Json>;
           payout_method?: string | null;
           referral_code?: string;
+          referral_slug?: string | null;
           status?: string;
           updated_at?: string;
           user_id?: string;

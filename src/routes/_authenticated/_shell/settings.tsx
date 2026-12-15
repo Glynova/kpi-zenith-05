@@ -60,11 +60,13 @@ import {
   ShopLogoBadge,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { supabase } from "@/integrations/supabase/client";
 import { useBusiness } from "@/lib/business-context";
 import { db } from "@/lib/db";
 import { ROLE_LABEL } from "@/lib/permissions";
 import { useShopStore, type ShopLanguage } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -91,6 +93,7 @@ function SettingsPage() {
     signOut,
     refresh,
   } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const { theme, toggle: toggleTheme } = useTheme();
   const [sub, setSub] = useState<SettingsSubView>(
     tab === "tax" ? "tax" : tab === "team" ? "team" : "menu",
@@ -141,6 +144,7 @@ function SettingsPage() {
 
   useEffect(() => {
     if (
+      isReadOnly ||
       !taxWorkspace?.profile ||
       sub !== "shop" ||
       state.receiptMigrationDone ||
@@ -173,6 +177,7 @@ function SettingsPage() {
       cancelled = true;
     };
   }, [
+    isReadOnly,
     taxWorkspace?.profile,
     sub,
     state.receiptMigrationDone,
@@ -266,6 +271,8 @@ function SettingsPage() {
       <PageStage size="wide">
         <BackHeader title="Shop and receipt" onBack={() => setSub("menu")} />
 
+        <ReadOnlyUpgradeNotice actionLabel="edit shop and receipt settings" className="mb-4" />
+
         {savedBanner && <ShopBannerToast text="Saved!" />}
 
         {showNoticeBanner && (
@@ -325,8 +332,13 @@ function SettingsPage() {
                   </div>
                   <button
                     type="button"
-                    disabled={!canManageBrand || syncingLogo || busy}
+                    disabled={!canManageBrand || syncingLogo || busy || isReadOnly}
+                    title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                     onClick={async () => {
+                      if (isReadOnly) {
+                        toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+                        return;
+                      }
                       setSyncingLogo(true);
                       try {
                         const synced = await syncBusinessLogo();
@@ -356,7 +368,7 @@ function SettingsPage() {
                   value={effectiveLogoUrl}
                   onChange={(val) => setLogoUrlDraft(val)}
                   hint="Upload shop logo"
-                  disabled={!canManageBrand || busy || syncingLogo}
+                  disabled={!canManageBrand || busy || syncingLogo || isReadOnly}
                 />
               </div>
 
@@ -369,9 +381,10 @@ function SettingsPage() {
                 </label>
                 <input
                   id="shop-display-name"
+                  disabled={isReadOnly}
                   value={effectiveShopName}
                   onChange={(e) => setShopNameDraft(e.target.value)}
-                  className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground"
+                  className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground disabled:opacity-60"
                 />
               </div>
 
@@ -382,6 +395,7 @@ function SettingsPage() {
                   </span>
                   <input
                     type="checkbox"
+                    disabled={isReadOnly}
                     checked={effectiveUseRegAddr}
                     onChange={(e) => setUseRegAddr(e.target.checked)}
                     className="size-5 shrink-0 accent-primary"
@@ -397,10 +411,11 @@ function SettingsPage() {
                     </label>
                     <input
                       id="shop-store-address"
+                      disabled={isReadOnly}
                       value={effectiveStoreAddress}
                       onChange={(e) => setStoreAddress(e.target.value)}
                       placeholder="e.g. Branch 2, Ayala Mall"
-                      className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground"
+                      className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground disabled:opacity-60"
                     />
                   </div>
                 )}
@@ -429,17 +444,19 @@ function SettingsPage() {
                   id="shop-receipt-footer"
                   rows={2}
                   maxLength={RECEIPT_FOOTER_MAX_LENGTH}
+                  disabled={isReadOnly}
                   value={effectiveFooter}
                   onChange={(e) => setFooterDraft(clampReceiptFooter(e.target.value))}
                   placeholder={DEFAULT_RECEIPT_FOOTER_SUGGESTION}
-                  className="mt-1 w-full rounded-2xl border border-border bg-input-bg p-3.5 text-sm text-foreground"
+                  className="mt-1 w-full rounded-2xl border border-border bg-input-bg p-3.5 text-sm text-foreground disabled:opacity-60"
                 />
                 {effectiveFooter !== DEFAULT_RECEIPT_FOOTER_SUGGESTION && (
                   <div className="mt-1.5 flex justify-end">
                     <button
                       type="button"
+                      disabled={isReadOnly}
                       onClick={() => setFooterDraft(DEFAULT_RECEIPT_FOOTER_SUGGESTION)}
-                      className="text-xs font-semibold text-primary hover:underline"
+                      className="text-xs font-semibold text-primary hover:underline disabled:opacity-50"
                     >
                       Use default suggestion
                     </button>
@@ -454,6 +471,7 @@ function SettingsPage() {
                   </span>
                   <input
                     type="checkbox"
+                    disabled={isReadOnly}
                     checked={effectiveShowTaxBreakdown}
                     onChange={(e) => setShowTaxBreakdownDraft(e.target.checked)}
                     className="size-5 shrink-0 accent-primary"
@@ -544,8 +562,13 @@ function SettingsPage() {
             <ActionBar align="start">
               <PrimaryButton
                 inline
-                disabled={busy || syncingLogo}
+                disabled={busy || syncingLogo || isReadOnly}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                 onClick={async () => {
+                  if (isReadOnly) {
+                    toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+                    return;
+                  }
                   setBusy(true);
                   try {
                     await saveShopSettings({
@@ -686,13 +709,17 @@ function SettingsPage() {
           right={
             <button
               type="button"
+              disabled={isReadOnly || busy}
+              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
               onClick={() => setBtPrompt(true)}
-              className="whitespace-nowrap rounded-full bg-secondary px-3.5 py-1.5 text-xs font-semibold text-primary dark:text-blue-300"
+              className="whitespace-nowrap rounded-full bg-secondary px-3.5 py-1.5 text-xs font-semibold text-primary disabled:opacity-50 dark:text-blue-300"
             >
               Scan Bluetooth
             </button>
           }
         />
+
+        <ReadOnlyUpgradeNotice actionLabel="pair or forget printers" />
 
         <GroupCard>
           {state.printerName ? (
@@ -706,12 +733,18 @@ function SettingsPage() {
               trailing={
                 <button
                   type="button"
+                  disabled={isReadOnly || busy}
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                   onClick={async () => {
+                    if (isReadOnly) {
+                      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+                      return;
+                    }
                     await disconnectThermalPrinterSession();
                     await saveShopSettings({ printerName: null });
                     toast.success("Printer disconnected");
                   }}
-                  className="rounded-full bg-muted px-3 py-1 text-xs font-semibold text-foreground hover:bg-destructive/10 hover:text-destructive"
+                  className="rounded-full bg-muted px-3 py-1 text-xs font-semibold text-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
                 >
                   Forget
                 </button>
@@ -729,7 +762,8 @@ function SettingsPage() {
           )}
 
           <ListRow
-            onClick={() => setBtPrompt(true)}
+            disabled={isReadOnly || busy}
+            onClick={isReadOnly ? undefined : () => setBtPrompt(true)}
             leading={
               <IconTile tone={hasBluetooth ? "blue" : "slate"}>
                 <Bluetooth className="size-5" />
@@ -744,7 +778,8 @@ function SettingsPage() {
             }
           />
           <ListRow
-            onClick={() => void scanUsbPrinter()}
+            disabled={isReadOnly || busy}
+            onClick={isReadOnly ? undefined : () => void scanUsbPrinter()}
             leading={
               <IconTile tone={hasUsb ? "blue" : "slate"}>
                 <Usb className="size-5" />
@@ -854,13 +889,15 @@ function SettingsPage() {
     return (
       <PageStage size="narrow">
         <BackHeader title="My account" onBack={() => setSub("menu")} />
+        <ReadOnlyUpgradeNotice actionLabel="save shop profile changes" />
         <GroupCard className="space-y-4 p-5">
           <div>
             <label className="text-xs font-semibold text-muted-foreground">Your name</label>
             <input
+              disabled={isReadOnly}
               value={effectiveUserName}
               onChange={(e) => setUserName(e.target.value)}
-              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground"
+              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground disabled:opacity-60"
             />
           </div>
           <div>
@@ -875,17 +912,23 @@ function SettingsPage() {
           <div>
             <label className="text-xs font-semibold text-muted-foreground">Phone</label>
             <input
+              disabled={isReadOnly}
               value={effectiveUserPhone}
               onChange={(e) => setUserPhone(e.target.value)}
-              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground"
+              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground disabled:opacity-60"
             />
           </div>
         </GroupCard>
         <ActionBar>
           <PrimaryButton
             inline
-            disabled={busy}
+            disabled={busy || isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
             onClick={async () => {
+              if (isReadOnly) {
+                toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+                return;
+              }
               setBusy(true);
               try {
                 if (state.userId) {
@@ -981,20 +1024,28 @@ function SettingsPage() {
     return (
       <PageStage size="balanced">
         <BackHeader title="Language" onBack={() => setSub("menu")} />
+        <ReadOnlyUpgradeNotice actionLabel="change shop language" />
         <GroupCard>
           {langs.map((l) => {
             const active = state.language === l.id;
             return (
               <ListRow
                 key={l.id}
-                onClick={async () => {
-                  try {
-                    await saveShopSettings({ language: l.id });
-                    toast.success(`Language changed to ${l.label}`);
-                  } catch (err) {
-                    toast.error(err instanceof Error ? err.message : "Could not change language.");
-                  }
-                }}
+                disabled={isReadOnly}
+                onClick={
+                  isReadOnly
+                    ? undefined
+                    : async () => {
+                        try {
+                          await saveShopSettings({ language: l.id });
+                          toast.success(`Language changed to ${l.label}`);
+                        } catch (err) {
+                          toast.error(
+                            err instanceof Error ? err.message : "Could not change language.",
+                          );
+                        }
+                      }
+                }
                 title={l.label}
                 trailing={
                   active ? (

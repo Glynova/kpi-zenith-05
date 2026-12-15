@@ -61,6 +61,7 @@ function MetallicCardFace({
   selected,
   onSelect,
   onEdit,
+  editDisabled,
   badgeText,
 }: {
   name: string;
@@ -73,6 +74,7 @@ function MetallicCardFace({
   selected: boolean;
   onSelect: () => void;
   onEdit?: () => void;
+  editDisabled?: boolean;
   badgeText?: string;
 }) {
   const theme = METALLIC_FINISHES[finish];
@@ -129,8 +131,10 @@ function MetallicCardFace({
                 e.stopPropagation();
                 onEdit();
               }}
+              disabled={editDisabled}
+              title={editDisabled ? "Renew in Billing to edit cards" : undefined}
               aria-label={`Edit ${name}`}
-              className="pointer-events-auto grid size-7 cursor-pointer place-items-center rounded-lg bg-black/15 text-current opacity-80 backdrop-blur-sm transition hover:bg-black/30 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className="pointer-events-auto grid size-7 cursor-pointer place-items-center rounded-lg bg-black/15 text-current opacity-80 backdrop-blur-sm transition hover:bg-black/30 hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             >
               <Pencil className="size-3.5" />
             </button>
@@ -173,6 +177,7 @@ export function MetallicCardDeck({
   onEditCard,
   onAddCard,
   formatMoney,
+  readOnly = false,
 }: {
   cards: CardBalanceSummary[];
   selectedCardId: string;
@@ -180,6 +185,7 @@ export function MetallicCardDeck({
   onEditCard: (card: FinanceCard) => void;
   onAddCard: () => void;
   formatMoney: (amount: number) => string;
+  readOnly?: boolean;
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const totalBalance = cards.reduce((sum, c) => sum + c.currentBalance, 0);
@@ -225,6 +231,8 @@ export function MetallicCardDeck({
             variant="outline"
             size="sm"
             onClick={onAddCard}
+            disabled={readOnly}
+            title={readOnly ? "Renew in Billing to add cards" : undefined}
             className="h-9 gap-1.5 rounded-lg px-3 text-xs font-semibold"
           >
             <Plus className="size-3.5" />
@@ -262,13 +270,16 @@ export function MetallicCardDeck({
             selected={selectedCardId === card.id}
             onSelect={() => onSelectCard(card.id)}
             onEdit={() => onEditCard(card)}
+            editDisabled={readOnly}
           />
         ))}
 
         <button
           type="button"
           onClick={onAddCard}
-          className="flex h-[176px] w-[200px] shrink-0 snap-start cursor-pointer flex-col items-center justify-center gap-2 rounded-[20px] border border-dashed border-border bg-card/60 px-4 text-center text-muted-foreground transition hover:border-primary/50 hover:bg-card hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-[188px] sm:w-[220px]"
+          disabled={readOnly}
+          title={readOnly ? "Renew in Billing to add bank cards" : undefined}
+          className="flex h-[176px] w-[200px] shrink-0 snap-start cursor-pointer flex-col items-center justify-center gap-2 rounded-[20px] border border-dashed border-border bg-card/60 px-4 text-center text-muted-foreground transition hover:border-primary/50 hover:bg-card hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-[188px] sm:w-[220px]"
         >
           <span className="grid size-10 place-items-center rounded-xl bg-muted text-foreground">
             <Plus className="size-5" />

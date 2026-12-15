@@ -500,7 +500,7 @@ export function PlanAndBillingPage() {
     <PageStage size="wide">
       <BackHeader
         title="All-Access Plan & Billing"
-        backTo={workspaceLocked ? undefined : state.signedIn ? "/more" : "/website"}
+        backTo={state.signedIn ? "/more" : "/website"}
         right={
           hasBusiness ? (
             <button
@@ -522,8 +522,8 @@ export function PlanAndBillingPage() {
           <Lock className="size-4 shrink-0 text-amber-700 dark:text-amber-400" />
           <span className="min-w-0 flex-1 text-sm font-semibold">
             {sub.trialExpired || state.trialEnded
-              ? "14-day trial ended — complete payment to unlock"
-              : "Activate a plan to unlock your workspace"}
+              ? "14-day trial ended — your workspace is in view-only mode until you renew"
+              : "Subscription expired — your workspace is in view-only mode until you renew"}
           </span>
         </div>
       )}
@@ -771,18 +771,6 @@ export function PlanAndBillingPage() {
                   </span>
                 </div>
               </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-                <span className="text-xs font-medium text-muted-foreground">
-                  Manual GCash checkout total (PHP)
-                </span>
-                <div className="flex flex-wrap items-baseline gap-2 tabular-nums">
-                  <span className="font-display text-lg font-semibold text-foreground">
-                    {formatPHP(MANUAL_GCASH_PRICE_PHP)}
-                  </span>
-                  <span className="text-xs text-muted-foreground">(1 year · Admin verified)</span>
-                </div>
-              </div>
             </div>
           ) : (
             <div className="space-y-3 bg-muted/20 p-5 sm:px-6">
@@ -817,43 +805,6 @@ export function PlanAndBillingPage() {
                     {savingsUsd > 0 ? ` · Save ${formatUSD(savingsUsd)} vs monthly` : ""}
                   </span>
                 </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-                <span className="text-xs font-medium text-muted-foreground">
-                  {paymentMethod === "paypal"
-                    ? "PayPal checkout total (USD)"
-                    : "QR Ph checkout total (PHP)"}
-                </span>
-                {paymentMethod === "paypal" ? (
-                  <div className="flex flex-wrap items-baseline gap-2 tabular-nums">
-                    {appliedPromo && appliedPromo.usdDiscountAmount > 0 && (
-                      <span className="text-xs font-medium text-muted-foreground line-through">
-                        {formatUSD(totalUsd)}
-                      </span>
-                    )}
-                    <span className="font-display text-lg font-semibold text-foreground">
-                      {formatUSD(finalUsd)}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      (≈ {formatPHP(finalPhp)} @ ₱{fxRate.toFixed(2)}/USD)
-                    </span>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap items-baseline gap-2 tabular-nums">
-                    {appliedPromo && appliedPromo.discountAmount > 0 && (
-                      <span className="text-xs font-medium text-muted-foreground line-through">
-                        {formatPHP(estimatedPhp)}
-                      </span>
-                    )}
-                    <span className="font-display text-lg font-semibold text-foreground">
-                      {formatPHP(finalPhp)}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      ({formatUSD(finalUsd)} USD @ ₱{fxRate.toFixed(2)}/USD)
-                    </span>
-                  </div>
-                )}
               </div>
             </div>
           )}

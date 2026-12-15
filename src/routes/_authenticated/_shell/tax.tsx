@@ -17,6 +17,7 @@ import { toast } from "sonner";
 
 import { InlineStatus, KpiStrip, LedgerRow, LedgerSurface } from "@/components/financial-ui";
 import { ActionBar, BackHeader, PageStage, ShopLoadingState } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { Button } from "@/components/ui/button";
 import {
   BooksOfAccountsPanel,
@@ -32,6 +33,7 @@ import {
 } from "@/components/tax/tax-hub-panels";
 import { WithholdingCompliancePanel } from "@/components/tax/withholding-compliance-panel";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { resolveCountryPackVariant } from "@/lib/tax/packs";
 import { computeMonthlyTaxSummary, formatTaxCurrency } from "@/lib/tax/reporting";
 import type { TaxHubTileDef, TaxHubTileTargetView } from "@/lib/tax/types";
@@ -55,6 +57,7 @@ function renderTileIcon(iconKey: TaxHubTileDef["iconKey"]) {
 function ReceiptsAndTaxPage() {
   const navigate = useNavigate();
   const { state, loading, saveShopSettings } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const { query, activeProfile, activePack, frozenInvoices, statusBanner } = useTaxHubDatasets();
   const [view, setView] = useState<TaxHubView>("hub");
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
@@ -299,34 +302,42 @@ function ReceiptsAndTaxPage() {
     return (
       <PageStage size="narrow">
         <BackHeader title={meta.title} onBack={() => setView("hub")} />
+        <ReadOnlyUpgradeNotice actionLabel="update accountant delivery settings" />
         <LedgerSurface className="space-y-4 p-5">
           <div>
             <label className="text-xs font-medium text-muted-foreground">Accountant email</label>
             <input
               type="email"
+              disabled={isReadOnly || busy}
               value={accEmail}
               onChange={(e) => setAccEmail(e.target.value)}
               placeholder="accountant@example.com"
-              className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
             />
           </div>
           <div>
             <label className="text-xs font-medium text-muted-foreground">Note</label>
             <textarea
               rows={3}
+              disabled={isReadOnly || busy}
               value={accNote}
               onChange={(e) => setAccNote(e.target.value)}
               placeholder="Notes for your accountant (optional)"
-              className="mt-1 w-full rounded-lg border border-border bg-input-bg p-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="mt-1 w-full rounded-lg border border-border bg-input-bg p-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
             />
           </div>
         </LedgerSurface>
         <ActionBar>
           <Button
             type="button"
-            disabled={busy || !accEmail.trim()}
+            disabled={isReadOnly || busy || !accEmail.trim()}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
             className="h-10 rounded-lg px-4 text-sm font-semibold"
             onClick={async () => {
+              if (isReadOnly) {
+                toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+                return;
+              }
               setBusy(true);
               try {
                 await saveShopSettings({ accountantEmail: accEmail.trim() });

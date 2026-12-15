@@ -10,7 +10,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { useShopStore } from "@/lib/shop-store";
+import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { cn } from "@/lib/utils";
 
 const PRESET_FLOATS = [1000, 2500, 5000] as const;
@@ -25,6 +27,7 @@ export function OpenRegisterDialog({
   onOpened?: () => void;
 }) {
   const { state, openRegister, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [amountInput, setAmountInput] = useState(() =>
     state.openingCash > 0 ? String(state.openingCash) : "2500",
   );
@@ -40,6 +43,8 @@ export function OpenRegisterDialog({
             {state.cashDrawerOpen ? "Update opening float" : "Open cash register"}
           </DialogTitle>
         </DialogHeader>
+
+        <ReadOnlyUpgradeNotice actionLabel="open or update the cash register" />
 
         <div className="space-y-4 py-1">
           <div className="flex flex-wrap gap-2">
@@ -88,8 +93,10 @@ export function OpenRegisterDialog({
           </Button>
           <Button
             type="button"
-            disabled={busy}
+            disabled={busy || isReadOnly}
+            title={isReadOnly ? "Renew in Billing to open register" : undefined}
             onClick={async () => {
+              if (isReadOnly) return;
               if (!state.businessId) {
                 toast.error("Set up your shop first.");
                 return;
@@ -124,6 +131,7 @@ export function CashInOutDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { state, addCashTransaction, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [kind, setKind] = useState<"cash_in" | "cash_out">("cash_out");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
@@ -148,6 +156,8 @@ export function CashInOutDialog({
         <DialogHeader>
           <DialogTitle className="font-display">Cash in / Cash out</DialogTitle>
         </DialogHeader>
+
+        <ReadOnlyUpgradeNotice actionLabel="record cash in or cash out" />
 
         <div className="space-y-4 py-1">
           <dl className="grid grid-cols-3 gap-2 rounded-xl border border-border bg-muted/40 p-3 text-xs">
@@ -244,8 +254,10 @@ export function CashInOutDialog({
           </Button>
           <Button
             type="button"
-            disabled={busy}
+            disabled={busy || isReadOnly}
+            title={isReadOnly ? "Renew in Billing to save cash movements" : undefined}
             onClick={async () => {
+              if (isReadOnly) return;
               const num = Number(amount);
               if (!Number.isFinite(num) || num <= 0) {
                 toast.error("Enter an amount greater than 0.");

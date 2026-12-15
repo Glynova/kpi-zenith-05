@@ -13,6 +13,7 @@ import {
   getCheckoutMethodHelperCopy,
   hasEntitledSubscriptionRow,
   isBillingRoutePath,
+  isWorkspaceReadOnly,
   resolveAccess,
   resolvePlanPhpAmount,
   resolvePlanUsdAmount,
@@ -183,9 +184,9 @@ describe("resolveAccess", () => {
     }
   });
 
-  it("treats cancelled as retained readable data with All-Access paused", () => {
+  it("treats cancelled as view-only retained readable data with All-Access paused", () => {
     const a = resolveAccess({ ...snapshot, subscription: sub({ status: "cancelled" }) }, NOW);
-    expect(a.readOnly).toBe(false);
+    expect(a.readOnly).toBe(true);
     expect(a.hasActiveAccess).toBe(false);
     expect(a.effectivePlan).toBeNull();
     expect(a.can("products")).toBe(false);
@@ -243,7 +244,7 @@ describe("signup -> setup -> trial/payment -> workspace lock", () => {
     expect(hasEntitledSubscriptionRow({ status: "active" }, NOW)).toBe(true);
   });
 
-  it("locks workspace routes to Billing until subscription is active or trialing", () => {
+  it("keeps expired workspaces browsable in read-only mode instead of locking routes to Billing", () => {
     expect(isBillingRoutePath("/billing")).toBe(true);
     expect(isBillingRoutePath("/upgrade")).toBe(true);
     expect(isBillingRoutePath("/platform-billing")).toBe(true);
@@ -256,32 +257,38 @@ describe("signup -> setup -> trial/payment -> workspace lock", () => {
         hasActiveAccess: false,
         pathname: "/dashboard",
       }),
+    ).toBe(false);
+
+    expect(
+      isWorkspaceReadOnly({
+        businessId: "biz-1",
+        loading: false,
+        hasActiveAccess: false,
+      }),
     ).toBe(true);
 
     expect(
-      shouldLockWorkspaceToBilling({
-        businessId: "biz-1",
-        loading: false,
-        hasActiveAccess: false,
-        pathname: "/billing",
-      }),
-    ).toBe(false);
-
-    expect(
-      shouldLockWorkspaceToBilling({
+      isWorkspaceReadOnly({
         businessId: "biz-1",
         loading: true,
         hasActiveAccess: false,
-        pathname: "/dashboard",
       }),
     ).toBe(false);
 
     expect(
-      shouldLockWorkspaceToBilling({
+      isWorkspaceReadOnly({
         businessId: "biz-1",
         loading: false,
         hasActiveAccess: true,
-        pathname: "/dashboard",
+      }),
+    ).toBe(false);
+
+    expect(
+      isWorkspaceReadOnly({
+        businessId: "biz-1",
+        loading: false,
+        hasActiveAccess: false,
+        error: new Error("Transient fetch error"),
       }),
     ).toBe(false);
   });

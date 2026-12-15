@@ -10,6 +10,8 @@ import {
   PrimaryButton,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import {
   computeReceivingLineInspection,
   computeReceivingSummary,
@@ -91,6 +93,7 @@ export function PoReceivingInspector({
     },
   ) => Promise<void>;
 }) {
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [rawLines, setRawLines] = useState<ReceivingInspectionLineInput[]>(() =>
     buildInitialInspectionLines(po, unitConversions),
   );
@@ -145,6 +148,10 @@ export function PoReceivingInspector({
   }
 
   async function handleSubmit() {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     if (summary.hasErrors) {
       toast.error(summary.firstError || "Fix inspection errors before posting.");
       return;
@@ -177,6 +184,8 @@ export function PoReceivingInspector({
           <StatusPill tone={poStatusTone(po.rawStatus)}>{poStatusLabel(po.rawStatus)}</StatusPill>
         }
       />
+
+      <ReadOnlyUpgradeNotice actionLabel="post goods receipts" />
 
       <GroupCard className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
         <div>
@@ -514,7 +523,12 @@ export function PoReceivingInspector({
         >
           Back to PO
         </button>
-        <PrimaryButton inline disabled={submitting || summary.hasErrors} onClick={handleSubmit}>
+        <PrimaryButton
+          inline
+          disabled={isReadOnly || submitting || summary.hasErrors}
+          title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+          onClick={handleSubmit}
+        >
           <CheckCircle2 className="size-4 shrink-0" />
           {submitting ? "Posting actuals..." : "Confirm & post actuals"}
         </PrimaryButton>

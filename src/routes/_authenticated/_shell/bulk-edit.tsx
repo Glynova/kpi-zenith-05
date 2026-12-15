@@ -14,7 +14,9 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/bulk-edit")({
@@ -23,6 +25,7 @@ export const Route = createFileRoute("/_authenticated/_shell/bulk-edit")({
 
 function BulkEditPage() {
   const { state, loading, updateItem, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [search, setSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [step, setStep] = useState<"select" | "edit">("select");
@@ -67,6 +70,8 @@ function BulkEditPage() {
           subtitle={`${selectedItems.length} item${selectedItems.length === 1 ? "" : "s"} picked`}
           onBack={() => setStep("select")}
         />
+
+        <ReadOnlyUpgradeNotice actionLabel="save bulk item updates" />
 
         <GroupCard className="space-y-4 p-5">
           <div>
@@ -210,8 +215,13 @@ function BulkEditPage() {
         <ActionBar>
           <PrimaryButton
             inline
-            disabled={saving}
+            disabled={isReadOnly || saving}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
             onClick={async () => {
+              if (isReadOnly) {
+                toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+                return;
+              }
               setSaving(true);
               try {
                 for (const item of selectedItems) {
@@ -270,6 +280,8 @@ function BulkEditPage() {
         }
       />
 
+      <ReadOnlyUpgradeNotice actionLabel="bulk edit items" />
+
       <SearchField value={search} onChange={setSearch} placeholder="Search items" />
 
       <GroupCard>
@@ -304,7 +316,12 @@ function BulkEditPage() {
       </GroupCard>
 
       <ActionBar>
-        <PrimaryButton inline disabled={selectedIds.length === 0} onClick={() => setStep("edit")}>
+        <PrimaryButton
+          inline
+          disabled={isReadOnly || selectedIds.length === 0}
+          title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+          onClick={() => setStep("edit")}
+        >
           Edit {selectedIds.length} picked item{selectedIds.length === 1 ? "" : "s"}
         </PrimaryButton>
       </ActionBar>

@@ -20,12 +20,12 @@ import {
   Moon,
   Sun,
   ChevronsUpDown,
-  Lock,
   Settings,
 } from "lucide-react";
 import { toast } from "sonner";
 import { BrandIdentity, BrandMark } from "@/components/brand-logo";
 import { useImageSrc } from "@/components/image-upload";
+import { ExpiredSubscriptionBanner } from "@/components/subscription-read-only";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,6 +34,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { isBillingRoutePath, isWorkspaceReadOnly } from "@/lib/billing";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { useShopStore } from "@/lib/shop-store";
@@ -129,18 +130,24 @@ export function StatusPill({
 export function InlineAddButton({
   label,
   onClick,
+  disabled = false,
+  title,
   className,
 }: {
   label: string;
   onClick: () => void;
+  disabled?: boolean;
+  title?: string;
   className?: string;
 }) {
   return (
     <button
       type="button"
-      onClick={onClick}
+      disabled={disabled}
+      title={title}
+      onClick={disabled ? undefined : onClick}
       className={cn(
-        "inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] bg-primary px-3.5 text-[13px] font-bold text-primary-foreground shadow-[var(--shadow-fab)] hover:opacity-95 sm:px-4 sm:text-sm",
+        "inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] bg-primary px-3.5 text-[13px] font-bold text-primary-foreground shadow-[var(--shadow-fab)] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50 sm:px-4 sm:text-sm",
         className,
       )}
     >
@@ -441,12 +448,24 @@ export function ListRow({
 }
 
 /** Mobile-only floating thumb pill; on tablet & desktop actions live cleanly inside headers/cards */
-export function FabPill({ label, onClick }: { label: string; onClick: () => void }) {
+export function FabPill({
+  label,
+  onClick,
+  disabled = false,
+  title,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  title?: string;
+}) {
   return (
     <button
       type="button"
-      onClick={onClick}
-      className="shop-fab fixed bottom-24 right-5 z-30 inline-flex h-12 items-center gap-2 whitespace-nowrap rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground hover:opacity-95 md:hidden"
+      disabled={disabled}
+      title={title}
+      onClick={disabled ? undefined : onClick}
+      className="shop-fab fixed bottom-24 right-5 z-30 inline-flex h-12 items-center gap-2 whitespace-nowrap rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50 md:hidden"
     >
       <Plus className="size-4 stroke-[2.5]" />
       {label}
@@ -459,6 +478,7 @@ export function PrimaryButton({
   onClick,
   type = "button",
   disabled,
+  title,
   variant = "primary",
   inline = false,
   className,
@@ -467,6 +487,7 @@ export function PrimaryButton({
   onClick?: () => void;
   type?: "button" | "submit";
   disabled?: boolean;
+  title?: string;
   variant?: "primary" | "navy" | "white" | "soft" | "danger";
   inline?: boolean;
   className?: string;
@@ -483,6 +504,7 @@ export function PrimaryButton({
     <button
       type={type}
       disabled={disabled}
+      title={title}
       onClick={onClick}
       className={cn(
         "inline-flex min-h-11 max-w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] px-5 py-2.5 text-center font-display text-[15px] font-semibold leading-snug disabled:cursor-not-allowed disabled:opacity-50",
@@ -766,10 +788,14 @@ export function ShopErrorState({
 export function ShopEmptySearchState({
   query,
   actionLabel = "Add it as a new item",
+  actionDisabled = false,
+  actionTitle,
   onAction,
 }: {
   query: string;
   actionLabel?: string;
+  actionDisabled?: boolean;
+  actionTitle?: string;
   onAction?: () => void;
 }) {
   return (
@@ -783,7 +809,12 @@ export function ShopEmptySearchState({
       </span>
       {onAction && (
         <div className="mt-5">
-          <PrimaryButton variant="soft" onClick={onAction}>
+          <PrimaryButton
+            variant="soft"
+            disabled={actionDisabled}
+            title={actionTitle}
+            onClick={onAction}
+          >
             {actionLabel}
           </PrimaryButton>
         </div>
@@ -926,9 +957,13 @@ export function AppNavShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { state, t, formatPhp } = useShopStore();
   const sub = useSubscription();
-  const workspaceLocked = Boolean(
-    state.businessId && !sub.loading && !sub.error && !sub.hasActiveAccess,
-  );
+  const workspaceReadOnly = isWorkspaceReadOnly({
+    businessId: state.businessId,
+    loading: sub.loading,
+    hasActiveAccess: sub.hasActiveAccess,
+    error: sub.error,
+  });
+  const onBillingRoute = isBillingRoutePath(pathname);
   const { theme, toggle: toggleTheme, simpleMode, sidebarMode, setSidebarMode } = useTheme();
   const isCompact = sidebarMode === "compact";
 
@@ -1006,12 +1041,8 @@ export function AppNavShell({ children }: { children: ReactNode }) {
         return (
           <Link
             key={item.to}
-            to={workspaceLocked ? "/billing" : item.to}
-            aria-disabled={workspaceLocked || undefined}
-            className={cn(
-              "flex flex-col items-center justify-end gap-0.5 pb-1",
-              workspaceLocked && "opacity-55",
-            )}
+            to={item.to}
+            className="flex flex-col items-center justify-end gap-0.5 pb-1"
           >
             <span
               className={cn(
@@ -1019,8 +1050,8 @@ export function AppNavShell({ children }: { children: ReactNode }) {
                 item.active && "ring-2 ring-primary/25",
               )}
             >
-              {workspaceLocked ? <Lock className="size-5" /> : <Icon className="size-6" />}
-              {!workspaceLocked && cartCount > 0 && (
+              <Icon className="size-6" />
+              {!workspaceReadOnly && cartCount > 0 && (
                 <span className="absolute -right-0.5 -top-0.5 grid min-w-5 place-items-center rounded-full bg-gold px-1 text-[11px] font-extrabold text-gold-foreground tabular-nums">
                   {cartCount}
                 </span>
@@ -1040,12 +1071,8 @@ export function AppNavShell({ children }: { children: ReactNode }) {
       return (
         <Link
           key={item.to}
-          to={workspaceLocked ? "/billing" : item.to}
-          aria-disabled={workspaceLocked || undefined}
-          className={cn(
-            "flex min-h-12 flex-col items-center justify-center gap-1 py-1 transition-colors duration-150",
-            workspaceLocked && "opacity-45",
-          )}
+          to={item.to}
+          className="flex min-h-12 flex-col items-center justify-center gap-1 py-1 transition-colors duration-150"
         >
           <span
             className={cn(
@@ -1055,7 +1082,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
                 : "text-muted-foreground",
             )}
           >
-            {workspaceLocked ? <Lock className="size-4" /> : <Icon className="size-5" />}
+            <Icon className="size-5" />
           </span>
           <span
             className={cn(
@@ -1128,18 +1155,15 @@ export function AppNavShell({ children }: { children: ReactNode }) {
               return (
                 <Link
                   key={item.to}
-                  to={workspaceLocked ? "/billing" : item.to}
-                  title={workspaceLocked ? `${item.label} (locked until subscribed)` : item.label}
+                  to={item.to}
+                  title={item.label}
                   aria-label={item.label}
-                  aria-disabled={workspaceLocked || undefined}
                   className={cn(
                     "relative flex h-[44px] items-center rounded-[10px] text-[14px] font-bold transition",
                     isCompact ? "justify-center" : "justify-between px-3.5",
-                    workspaceLocked
-                      ? "text-white/40 hover:bg-white/5 hover:text-white/60"
-                      : item.active
-                        ? "bg-primary text-primary-foreground shadow-xs"
-                        : "text-white/75 hover:bg-white/10 hover:text-white",
+                    item.active
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-white/75 hover:bg-white/10 hover:text-white",
                   )}
                 >
                   <span className="flex items-center gap-3">
@@ -1148,10 +1172,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
                       {item.label}
                     </span>
                   </span>
-                  {workspaceLocked && (
-                    <Lock className={cn("size-3.5 shrink-0 text-white/45", showExpandedInline)} />
-                  )}
-                  {!workspaceLocked && item.isCenter && cartCount > 0 && (
+                  {!workspaceReadOnly && item.isCenter && cartCount > 0 && (
                     <>
                       <span
                         className={cn(
@@ -1184,8 +1205,8 @@ export function AppNavShell({ children }: { children: ReactNode }) {
             )}
           >
             <span className="block text-[13px] font-extrabold text-gold">
-              {workspaceLocked
-                ? "Payment required"
+              {workspaceReadOnly
+                ? "Subscription expired"
                 : state.planSlug === "all_access_trial"
                   ? "All-Access trial"
                   : state.planSlug === "inactive"
@@ -1193,8 +1214,8 @@ export function AppNavShell({ children }: { children: ReactNode }) {
                     : "All-Access active"}
             </span>
             <span className="mt-0.5 block text-xs text-white/80">
-              {workspaceLocked
-                ? "Unlock workspace via Billing"
+              {workspaceReadOnly
+                ? "View-only access"
                 : state.planSlug === "all_access_trial"
                   ? `${state.trialDaysLeft} days left`
                   : state.planSlug === "inactive"
@@ -1203,13 +1224,11 @@ export function AppNavShell({ children }: { children: ReactNode }) {
             </span>
             <div className="mt-2.5 flex items-center justify-between text-xs font-extrabold">
               <Link to="/billing" className="text-white hover:underline">
-                {workspaceLocked || state.planSlug === "inactive" ? "Activate" : "Manage plan"}
+                {workspaceReadOnly || state.planSlug === "inactive" ? "Renew plan" : "Manage plan"}
               </Link>
-              {!workspaceLocked && (
-                <Link to="/reports" className="text-white/80 hover:text-white">
-                  Reports
-                </Link>
-              )}
+              <Link to="/reports" className="text-white/80 hover:text-white">
+                Reports
+              </Link>
             </div>
           </div>
         </div>
@@ -1257,6 +1276,17 @@ export function AppNavShell({ children }: { children: ReactNode }) {
 
       {/* Main Centered Content Canvas with generous outer viewport margins */}
       <div className="min-w-0 flex-1">
+        {workspaceReadOnly && !onBillingRoute && (
+          <div
+            className={cn(
+              "mx-auto w-full px-5 pt-4 sm:px-8 md:px-8 lg:px-10",
+              pathname === "/pos" || pathname === "/sell" ? "max-w-[1240px]" : "max-w-[1080px]",
+            )}
+          >
+            <ExpiredSubscriptionBanner />
+          </div>
+        )}
+
         {offlineCount > 0 && pathname !== "/offline-queue" && (
           <div className="mx-auto w-full max-w-[1040px] px-5 pt-4 sm:px-8 md:px-10">
             <Link

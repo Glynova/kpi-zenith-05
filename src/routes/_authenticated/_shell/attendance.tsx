@@ -14,7 +14,9 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
 type AttendanceTab = "shifts" | "pay";
 
@@ -28,6 +30,7 @@ function TimeAndPayPage() {
   const navigate = useNavigate();
   const { tab: routeTab } = Route.useSearch();
   const { state, loading, toggleClockIn, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [tab, setTab] = useState<AttendanceTab>(routeTab ?? "shifts");
 
   useEffect(() => {
@@ -68,6 +71,8 @@ function TimeAndPayPage() {
         right={<StatusPill tone="blue">Current period</StatusPill>}
       />
 
+      <ReadOnlyUpgradeNotice actionLabel="clock staff in or out or confirm pay" />
+
       <SegmentedBar
         variant="underline"
         value={tab}
@@ -94,7 +99,7 @@ function TimeAndPayPage() {
           <div className="space-y-4">
             <GroupCard>
               <div className="border-b border-divider px-4 py-2.5 text-xs font-semibold text-muted-foreground">
-                Today · Tap a person to clock in or out
+                {isReadOnly ? "Today · View-only mode" : "Today · Tap a person to clock in or out"}
               </div>
               {state.staff.map((st, idx) => {
                 const initials = st.name
@@ -106,18 +111,25 @@ function TimeAndPayPage() {
                 return (
                   <ListRow
                     key={st.id}
-                    onClick={async () => {
-                      try {
-                        await toggleClockIn(st.id);
-                        toast.success(
-                          st.status === "On shift"
-                            ? `Clocked out ${st.name}`
-                            : `Clocked in ${st.name}`,
-                        );
-                      } catch (err) {
-                        toast.error(err instanceof Error ? err.message : "Could not update shift.");
-                      }
-                    }}
+                    disabled={isReadOnly}
+                    onClick={
+                      isReadOnly
+                        ? undefined
+                        : async () => {
+                            try {
+                              await toggleClockIn(st.id);
+                              toast.success(
+                                st.status === "On shift"
+                                  ? `Clocked out ${st.name}`
+                                  : `Clocked in ${st.name}`,
+                              );
+                            } catch (err) {
+                              toast.error(
+                                err instanceof Error ? err.message : "Could not update shift.",
+                              );
+                            }
+                          }
+                    }
                     leading={
                       <IconTile
                         tone={idx % 3 === 0 ? "blue" : idx % 3 === 1 ? "green" : "amber"}
@@ -172,7 +184,13 @@ function TimeAndPayPage() {
             <ActionBar align="start">
               <PrimaryButton
                 inline
+                disabled={isReadOnly}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                 onClick={() => {
+                  if (isReadOnly) {
+                    toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+                    return;
+                  }
                   toast.success(
                     `Pay reviewed for ${rows.length} staff (${formatPhp(totalPayroll)}).`,
                   );

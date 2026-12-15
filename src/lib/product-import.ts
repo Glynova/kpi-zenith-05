@@ -1,5 +1,6 @@
 import { db, type Row } from "@/lib/db";
 import { resolvePackCountryCode } from "@/lib/locale-catalog";
+import { assertActiveBusinessSubscription } from "@/lib/subscription-guard";
 import { reconcileTaxStatusWithCompliance } from "@/lib/tax/packs";
 import { TAX_TABLES } from "@/lib/tax/service";
 import { normalizeUnit, toStockUnit, type UnitConversionRule } from "@/lib/units";
@@ -53,6 +54,7 @@ const STATUSES = ["active", "inactive", "discontinued"];
  * ledger entry the item form writes, so balances and cost layers stay consistent.
  */
 export async function importProducts(businessId: string, rows: string[][]): Promise<ImportResult> {
+  await assertActiveBusinessSubscription(businessId);
   const header = rows[0].map((h) => HEADERS[h.trim().toLowerCase()] ?? null);
   if (!header.includes("name")) throw new Error('The file needs a "Product Name" column');
   const res: ImportResult = { ok: 0, failed: 0, messages: [], created: [] };

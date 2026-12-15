@@ -10,7 +10,9 @@ import {
   PrimaryButton,
   ShopLoadingState,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/wastage")({
@@ -22,6 +24,7 @@ const REASONS = ["Spoiled", "Expired", "Dropped", "Spilled", "Other"];
 function LostOrSpoiledPage() {
   const navigate = useNavigate();
   const { state, loading, recordWastage } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [itemId, setItemId] = useState("");
   const [qty, setQty] = useState("1");
   const [reason, setReason] = useState("Spoiled");
@@ -40,6 +43,10 @@ function LostOrSpoiledPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     const targetId = itemId || state.items[0]?.id;
     if (!targetId) {
       toast.error("No items available to record wastage.");
@@ -61,6 +68,8 @@ function LostOrSpoiledPage() {
   return (
     <PageStage size="narrow">
       <BackHeader title="Lost or spoiled" backTo="/stock" />
+
+      <ReadOnlyUpgradeNotice actionLabel="record lost or spoiled stock" />
 
       {state.items.length === 0 ? (
         <GroupCard className="p-7 text-center">
@@ -131,7 +140,12 @@ function LostOrSpoiledPage() {
           </GroupCard>
 
           <ActionBar>
-            <PrimaryButton inline type="submit" disabled={saving}>
+            <PrimaryButton
+              inline
+              type="submit"
+              disabled={isReadOnly || saving}
+              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+            >
               {saving ? "Saving..." : "Save loss"}
             </PrimaryButton>
           </ActionBar>

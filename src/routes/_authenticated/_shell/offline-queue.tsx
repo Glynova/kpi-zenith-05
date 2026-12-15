@@ -15,7 +15,9 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { useShopStore } from "@/lib/shop-store";
+import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
 export const Route = createFileRoute("/_authenticated/_shell/offline-queue")({
   component: WaitingToSendPage,
@@ -23,6 +25,7 @@ export const Route = createFileRoute("/_authenticated/_shell/offline-queue")({
 
 function WaitingToSendPage() {
   const { state, loading, syncOfflineQueue, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [backOnline, setBackOnline] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
@@ -35,6 +38,8 @@ function WaitingToSendPage() {
   return (
     <PageStage size="narrow">
       <BackHeader title="Waiting to send" backTo="/pos" />
+
+      <ReadOnlyUpgradeNotice actionLabel="sync queued sales" />
 
       {backOnline && (
         <ShopBannerToast tone="green" text="Back online — all waiting sales sent safely!" />
@@ -66,8 +71,10 @@ function WaitingToSendPage() {
         <ActionBar>
           <PrimaryButton
             inline
-            disabled={syncing}
+            disabled={syncing || isReadOnly}
+            title={isReadOnly ? "Renew in Billing to sync queued sales" : undefined}
             onClick={async () => {
+              if (isReadOnly) return;
               setSyncing(true);
               try {
                 const count = await syncOfflineQueue();

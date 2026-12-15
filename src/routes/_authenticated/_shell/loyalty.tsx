@@ -15,6 +15,7 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import {
   DEFAULT_LOYALTY_CONFIG,
   RETAIL_TABLES,
@@ -25,6 +26,7 @@ import {
   type LoyaltyProgramConfig,
 } from "@/lib/retail-modules";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
 export const Route = createFileRoute("/_authenticated/_shell/loyalty")({
   component: LoyaltyPage,
@@ -33,6 +35,7 @@ export const Route = createFileRoute("/_authenticated/_shell/loyalty")({
 function LoyaltyPage() {
   const queryClient = useQueryClient();
   const { state, loading } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [view, setView] = useState<"overview" | "setup" | "customer">("overview");
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [adjustPoints, setAdjustPoints] = useState("10");
@@ -98,27 +101,36 @@ function LoyaltyPage() {
           </dd>
         </dl>
 
+        <ReadOnlyUpgradeNotice actionLabel="add or adjust points" />
+
         <GroupCard className="space-y-3 p-5">
           <h2 className="text-sm font-extrabold text-foreground">Add or adjust points</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             <input
               type="number"
+              disabled={isReadOnly}
               value={adjustPoints}
               onChange={(e) => setAdjustPoints(e.target.value)}
               placeholder="Points (e.g. 20 or -50)"
-              className="h-12 rounded-[14px] border border-border bg-input-bg px-4 text-sm font-bold tabular-nums text-foreground"
+              className="h-12 rounded-[14px] border border-border bg-input-bg px-4 text-sm font-bold tabular-nums text-foreground disabled:opacity-60"
             />
             <input
+              disabled={isReadOnly}
               value={adjustNote}
               onChange={(e) => setAdjustNote(e.target.value)}
               placeholder="Reason (bonus, order, redeemed)"
-              className="h-12 rounded-[14px] border border-border bg-input-bg px-4 text-sm font-semibold text-foreground"
+              className="h-12 rounded-[14px] border border-border bg-input-bg px-4 text-sm font-semibold text-foreground disabled:opacity-60"
             />
           </div>
           <PrimaryButton
             inline
-            disabled={saving}
+            disabled={saving || isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
             onClick={async () => {
+              if (isReadOnly) {
+                toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+                return;
+              }
               if (!state.businessId) return;
               const delta = Math.round(Number(adjustPoints) || 0);
               if (delta === 0) {
@@ -192,13 +204,17 @@ function LoyaltyPage() {
       <PageStage size="narrow">
         <BackHeader title="Customer rewards" onBack={() => setView("overview")} />
 
+        <ReadOnlyUpgradeNotice actionLabel="edit customer rewards rules" />
+
         <GroupCard className="space-y-4 p-5">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-sm font-extrabold text-foreground">Rewards program</h2>
             <button
               type="button"
+              disabled={isReadOnly}
+              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
               onClick={() => setDraftConfig({ ...config, enabled: !config.enabled })}
-              className={`inline-flex h-10 items-center rounded-[10px] px-4 text-xs font-extrabold transition ${
+              className={`inline-flex h-10 items-center rounded-[10px] px-4 text-xs font-extrabold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                 config.enabled ? "bg-success/12 text-success" : "bg-muted text-muted-foreground"
               }`}
             >
@@ -213,6 +229,7 @@ function LoyaltyPage() {
             <input
               type="number"
               min={1}
+              disabled={isReadOnly}
               value={config.earnPesoPerPoint}
               onChange={(e) =>
                 setDraftConfig({
@@ -220,7 +237,7 @@ function LoyaltyPage() {
                   earnPesoPerPoint: Math.max(1, Number(e.target.value) || 10),
                 })
               }
-              className="mt-1.5 h-12 w-full rounded-[14px] border border-border bg-input-bg px-4 text-sm font-bold tabular-nums text-foreground"
+              className="mt-1.5 h-12 w-full rounded-[14px] border border-border bg-input-bg px-4 text-sm font-bold tabular-nums text-foreground disabled:opacity-60"
             />
           </div>
 
@@ -232,6 +249,7 @@ function LoyaltyPage() {
               type="number"
               min={0.5}
               step="0.5"
+              disabled={isReadOnly}
               value={config.redeemPesoPerPoint}
               onChange={(e) =>
                 setDraftConfig({
@@ -239,7 +257,7 @@ function LoyaltyPage() {
                   redeemPesoPerPoint: Math.max(0.5, Number(e.target.value) || 1),
                 })
               }
-              className="mt-1.5 h-12 w-full rounded-[14px] border border-border bg-input-bg px-4 text-sm font-bold tabular-nums text-foreground"
+              className="mt-1.5 h-12 w-full rounded-[14px] border border-border bg-input-bg px-4 text-sm font-bold tabular-nums text-foreground disabled:opacity-60"
             />
           </div>
 
@@ -250,6 +268,7 @@ function LoyaltyPage() {
             <input
               type="number"
               min={10}
+              disabled={isReadOnly}
               value={config.rewardThreshold}
               onChange={(e) =>
                 setDraftConfig({
@@ -257,7 +276,7 @@ function LoyaltyPage() {
                   rewardThreshold: Math.max(10, Number(e.target.value) || 300),
                 })
               }
-              className="mt-1.5 h-12 w-full rounded-[14px] border border-border bg-input-bg px-4 text-sm font-bold tabular-nums text-foreground"
+              className="mt-1.5 h-12 w-full rounded-[14px] border border-border bg-input-bg px-4 text-sm font-bold tabular-nums text-foreground disabled:opacity-60"
             />
           </div>
 
@@ -266,9 +285,10 @@ function LoyaltyPage() {
               Reward milestone label
             </label>
             <input
+              disabled={isReadOnly}
               value={config.rewardDescription}
               onChange={(e) => setDraftConfig({ ...config, rewardDescription: e.target.value })}
-              className="mt-1.5 h-12 w-full rounded-[14px] border border-border bg-input-bg px-4 text-sm font-semibold text-foreground"
+              className="mt-1.5 h-12 w-full rounded-[14px] border border-border bg-input-bg px-4 text-sm font-semibold text-foreground disabled:opacity-60"
             />
           </div>
         </GroupCard>
@@ -276,8 +296,13 @@ function LoyaltyPage() {
         <ActionBar>
           <PrimaryButton
             inline
-            disabled={saving}
+            disabled={saving || isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
             onClick={async () => {
+              if (isReadOnly) {
+                toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+                return;
+              }
               if (!state.businessId) return;
               setSaving(true);
               try {
@@ -320,6 +345,8 @@ function LoyaltyPage() {
         }
       />
 
+      <ReadOnlyUpgradeNotice actionLabel="edit loyalty rules or adjust points" />
+
       {needsMigration && (
         <GroupCard className="p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -344,6 +371,8 @@ function LoyaltyPage() {
         <PrimaryButton
           inline
           variant="white"
+          disabled={isReadOnly}
+          title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
           onClick={() => setView("setup")}
           className="bg-white/15 text-white ring-0 hover:bg-white/25"
         >

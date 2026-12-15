@@ -57,12 +57,14 @@ export const createQrPhPayment = createServerFn({ method: "POST" })
       throw new Error("You don't have permission to collect payments");
     }
 
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as any;
+    const { assertServerActiveSubscription } = await import("@/lib/subscription-guard.server");
+    await assertServerActiveSubscription(admin, inv.business_id);
+
     const balance = Number(inv.total ?? 0) - Number(inv.paid ?? 0);
     const amount = Math.round(balance * 100);
     if (amount < 100) throw new Error("Balance must be at least ₱1.00 for QR Ph");
-
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const admin = supabaseAdmin as any;
 
     // Reuse a still-valid pending QR for the same amount.
     const { data: existing } = await admin
@@ -194,6 +196,13 @@ export const createPosQrPhPayment = createServerFn({ method: "POST" })
     if (permErr) throw new Error(permErr.message);
     if (!canCollectQrPayment(String(role ?? ""))) {
       throw new Error("You don't have permission to collect payments");
+    }
+
+    const { readServerEnv } = await import("@/lib/env");
+    if (readServerEnv("SUPABASE_URL") && readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { assertServerActiveSubscription } = await import("@/lib/subscription-guard.server");
+      await assertServerActiveSubscription(supabaseAdmin as any, data.businessId);
     }
 
     const { readConfig } = await import("@/lib/paymongo.server");

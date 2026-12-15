@@ -390,7 +390,12 @@ export function routeFeature(pathname: string): FeatureKey | undefined {
 export const ENTITLED_STATUSES: SubscriptionStatus[] = ["trialing", "active", "past_due"];
 
 /** Statuses where new operational transactions are blocked (data is never removed). */
-export const READ_ONLY_STATUSES: SubscriptionStatus[] = ["unpaid", "suspended"];
+export const READ_ONLY_STATUSES: SubscriptionStatus[] = [
+  "unpaid",
+  "suspended",
+  "cancelled",
+  "incomplete",
+];
 
 export const STATUS_LABEL: Record<SubscriptionStatus, string> = {
   trialing: "All-Access trial",
@@ -432,7 +437,8 @@ export type ResolvedAccess = {
   trialDaysLeft: number | null;
   isTrialing: boolean;
   trialExpired: boolean;
-  /** unpaid / suspended -> operational writes blocked, data still readable. */
+  periodExpired: boolean;
+  /** Expired trial, ended period, cancelled, unpaid, suspended, or missing -> view-only (writes blocked, data intact). */
   readOnly: boolean;
   pastDue: boolean;
   can: (key: FeatureKey) => boolean;
@@ -460,10 +466,10 @@ export function planBySlug(plans: Plan[], slug: string) {
 /**
  * Single source of truth for what a business may use right now.
  *
- * - trialing (within 14 days) / active / past_due -> the subscribed All-Access (or legacy) plan's entitlements.
- * - No subscription row, expired trial, cancelled, unpaid, suspended, incomplete ->
- *   no active paid entitlements (data stays intact; core workspace routes stay readable,
- *   paid tools prompt All-Access activation; unpaid/suspended additionally block writes).
+ * - trialing (within 14 days) / active / past_due (within term) -> the subscribed All-Access plan's entitlements.
+ * - No subscription row, expired trial, ended fixed term, cancelled, unpaid, suspended, incomplete ->
+ *   read-only mode: all business records, exports, printing, and Billing remain accessible while
+ *   creating, editing, deleting, and processing transactions are disabled.
  */
 export function resolveAccess(snapshot: BillingSnapshot, now: Date = new Date()): ResolvedAccess {
   const sub = snapshot.subscription;
@@ -471,11 +477,30 @@ export function resolveAccess(snapshot: BillingSnapshot, now: Date = new Date())
   const status: SubscriptionStatus = sub?.status ?? "incomplete";
 
   const trialEnds = sub?.trial_ends_at ? new Date(sub.trial_ends_at) : null;
-  const isTrialing = !!sub && status === "trialing" && !!trialEnds && trialEnds > now;
-  const trialExpired = !!sub && status === "trialing" && !!trialEnds && trialEnds <= now;
+  const isTrialing =
+    !!sub &&
+    status === "trialing" &&
+    !!trialEnds &&
+    !Number.isNaN(trialEnds.getTime()) &&
+    trialEnds > now;
+  const trialExpired =
+    !!sub &&
+    status === "trialing" &&
+    !!trialEnds &&
+    !Number.isNaN(trialEnds.getTime()) &&
+    trialEnds <= now;
   const trialDaysLeft = trialEnds && isTrialing ? Math.max(0, daysBetween(now, trialEnds)) : null;
 
-  const entitled = !!sub && ENTITLED_STATUSES.includes(status) && !trialExpired;
+  const periodEnds = sub?.current_period_end ? new Date(sub.current_period_end) : null;
+  const periodExpired =
+    !!sub &&
+    status !== "trialing" &&
+    !!periodEnds &&
+    !Number.isNaN(periodEnds.getTime()) &&
+    periodEnds <= now &&
+    (Boolean(sub.cancel_at_period_end) || !sub.paymongo_subscription_id);
+
+  const entitled = hasEntitledSubscriptionRow(sub, now);
   const effectivePlan = entitled ? plan : null;
   const effectivePlanId = entitled ? (plan?.id ?? sub?.plan_id ?? null) : null;
   const map = entitlementsFor(snapshot, effectivePlanId);
@@ -496,7 +521,8 @@ export function resolveAccess(snapshot: BillingSnapshot, now: Date = new Date())
     trialDaysLeft,
     isTrialing,
     trialExpired,
-    readOnly: !!sub && READ_ONLY_STATUSES.includes(status),
+    periodExpired,
+    readOnly: !entitled,
     pastDue: !!sub && status === "past_due",
     can,
     limit,
@@ -637,11 +663,20 @@ export function getCheckoutMethodHelperCopy(method: CheckoutPaymentMethod): stri
 }
 
 /**
- * Pure check on a raw subscription row (status + optional trial_ends_at)
- * matching `resolveAccess` semantics for post-auth routing.
+ * Pure check on a raw subscription row (status + optional trial_ends_at / period end)
+ * matching `resolveAccess` semantics for post-auth routing and write guards.
  */
 export function hasEntitledSubscriptionRow(
-  sub: { status?: string | null; trial_ends_at?: string | null } | null | undefined,
+  sub:
+    | {
+        status?: string | null;
+        trial_ends_at?: string | null;
+        current_period_end?: string | null;
+        cancel_at_period_end?: boolean | null;
+        paymongo_subscription_id?: string | null;
+      }
+    | null
+    | undefined,
   now: Date = new Date(),
 ): boolean {
   if (!sub || !sub.status) return false;
@@ -650,6 +685,14 @@ export function hasEntitledSubscriptionRow(
   if (status === "trialing" && sub.trial_ends_at) {
     const endsAt = new Date(sub.trial_ends_at);
     if (!Number.isNaN(endsAt.getTime()) && endsAt <= now) return false;
+  }
+  if (
+    status !== "trialing" &&
+    sub.current_period_end &&
+    (Boolean(sub.cancel_at_period_end) || !sub.paymongo_subscription_id)
+  ) {
+    const periodEnds = new Date(sub.current_period_end);
+    if (!Number.isNaN(periodEnds.getTime()) && periodEnds <= now) return false;
   }
   return true;
 }
@@ -664,16 +707,28 @@ export function isBillingRoutePath(pathname: string): boolean {
 }
 
 /**
- * Lock authenticated shell workspace routes to Billing whenever an active
- * business has no active trial or paid subscription.
+ * Expired workspaces remain browsable in read-only mode rather than force-redirecting
+ * users away from their data to Billing.
  */
-export function shouldLockWorkspaceToBilling(input: {
+export function shouldLockWorkspaceToBilling(_input: {
   businessId: string | null | undefined;
   loading: boolean;
   hasActiveAccess: boolean;
   pathname: string;
 }): boolean {
-  if (!input.businessId || input.loading) return false;
-  if (input.hasActiveAccess) return false;
-  return !isBillingRoutePath(input.pathname);
+  return false;
+}
+
+/**
+ * True when an active business has finished loading its subscription and holds no
+ * active trial or paid subscription — workspace enters read-only mode.
+ */
+export function isWorkspaceReadOnly(input: {
+  businessId: string | null | undefined;
+  loading: boolean;
+  hasActiveAccess: boolean;
+  error?: unknown;
+}): boolean {
+  if (!input.businessId || input.loading || input.error) return false;
+  return !input.hasActiveAccess;
 }

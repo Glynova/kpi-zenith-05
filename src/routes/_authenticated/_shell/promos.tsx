@@ -16,6 +16,7 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import {
   RETAIL_TABLES,
   createShopPromotion,
@@ -24,6 +25,7 @@ import {
   type ShopPromoRecord,
 } from "@/lib/retail-modules";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/promos")({
@@ -33,6 +35,7 @@ export const Route = createFileRoute("/_authenticated/_shell/promos")({
 function PromosPage() {
   const queryClient = useQueryClient();
   const { state, loading, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [view, setView] = useState<"list" | "new">("list");
   const [name, setName] = useState("");
   const [promoType, setPromoType] = useState<ShopPromoRecord["promoType"]>("percent");
@@ -212,8 +215,13 @@ function PromosPage() {
         <ActionBar>
           <PrimaryButton
             inline
-            disabled={saving}
+            disabled={saving || isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
             onClick={async () => {
+              if (isReadOnly) {
+                toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+                return;
+              }
               if (!state.businessId) return;
               if (!name.trim()) {
                 toast.error("Enter a promo name.");
@@ -257,8 +265,17 @@ function PromosPage() {
       <BackHeader
         title="Promos"
         backTo="/more"
-        right={<InlineAddButton label="New promo" onClick={() => setView("new")} />}
+        right={
+          <InlineAddButton
+            label="New promo"
+            disabled={isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+            onClick={() => setView("new")}
+          />
+        }
       />
+
+      <ReadOnlyUpgradeNotice actionLabel="create or toggle promos" />
 
       {needsMigration && (
         <GroupCard className="p-4">
@@ -280,14 +297,23 @@ function PromosPage() {
           promos.map((p) => (
             <ListRow
               key={p.id}
-              onClick={async () => {
-                if (!state.businessId) return;
-                await toggleShopPromotion(state.businessId, p.id, !p.active);
-                await queryClient.invalidateQueries({
-                  queryKey: ["retail-modules", state.businessId],
-                });
-                toast.success(p.active ? `Paused ${p.name}` : `Activated ${p.name}`);
-              }}
+              disabled={isReadOnly}
+              onClick={
+                isReadOnly
+                  ? undefined
+                  : async () => {
+                      if (!state.businessId) return;
+                      try {
+                        await toggleShopPromotion(state.businessId, p.id, !p.active);
+                        await queryClient.invalidateQueries({
+                          queryKey: ["retail-modules", state.businessId],
+                        });
+                        toast.success(p.active ? `Paused ${p.name}` : `Activated ${p.name}`);
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : "Could not update promo.");
+                      }
+                    }
+              }
               leading={
                 <IconTile tone={p.active ? "blue" : "slate"}>
                   <Sparkles className="size-5" />

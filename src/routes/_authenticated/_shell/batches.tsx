@@ -12,7 +12,9 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
 export const Route = createFileRoute("/_authenticated/_shell/batches")({
   component: ExpiringSoonPage,
@@ -20,6 +22,7 @@ export const Route = createFileRoute("/_authenticated/_shell/batches")({
 
 function ExpiringSoonPage() {
   const { state, loading, recordWastage } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const [busyId, setBusyId] = useState<string | null>(null);
 
   if (loading) {
@@ -31,6 +34,8 @@ function ExpiringSoonPage() {
   return (
     <PageStage size="balanced">
       <BackHeader title="Expiring soon" backTo="/stock" />
+
+      <ReadOnlyUpgradeNotice actionLabel="write off expired stock" />
 
       <GroupCard>
         {expiring.length === 0 ? (
@@ -55,8 +60,13 @@ function ExpiringSoonPage() {
                     <StatusPill tone={isTomorrow ? "red" : "amber"}>{it.expiryDate}</StatusPill>
                     <button
                       type="button"
-                      disabled={busyId === it.id}
+                      disabled={isReadOnly || busyId === it.id}
+                      title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                       onClick={async () => {
+                        if (isReadOnly) {
+                          toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+                          return;
+                        }
                         setBusyId(it.id);
                         try {
                           await recordWastage(it.id, 1, "Expired");

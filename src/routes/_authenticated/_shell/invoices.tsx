@@ -12,10 +12,12 @@ import {
   ShopLoadingState,
   ShopLogoBadge,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { PhCwtCollectionModal } from "@/components/tax/cwt-collection-modal";
 import { usePhTaxConfig } from "@/components/tax/ewt-calculator-card";
 import { printHtmlDocument } from "@/lib/print-frame";
 import { useShopStore, type ShopInvoice } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import {
   formatTaxIdEntriesForReceipt,
   resolveReceiptAddressLines,
@@ -35,6 +37,7 @@ export const Route = createFileRoute("/_authenticated/_shell/invoices")({
 function InvoicesPage() {
   const navigate = useNavigate();
   const { state, loading, createInvoice, markInvoicePaid, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const { taxWorkspace, profile, isPhilippines, isCompanyVatRegistered, atcs } = usePhTaxConfig(
     state.businessId,
     state.country,
@@ -96,6 +99,10 @@ function InvoicesPage() {
 
   async function handleCreateInvoice(e: React.FormEvent) {
     e.preventDefault();
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     const cust = state.customers.find((c) => c.id === effectiveCustomerId);
     if (!cust) {
       toast.error("Please add a customer first.");
@@ -184,6 +191,8 @@ function InvoicesPage() {
         right={
           <InlineAddButton
             label="New invoice"
+            disabled={isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
             onClick={() => {
               const firstCust = state.customers.find((c) => c.id === effectiveCustomerId);
               if (isPhilippines && firstCust?.isWithholdingAgent) {
@@ -195,6 +204,8 @@ function InvoicesPage() {
           />
         }
       />
+
+      <ReadOnlyUpgradeNotice actionLabel="create invoices or record payments" />
 
       <LedgerSurface className="flex items-center gap-3 px-4 py-3">
         <ShopLogoBadge
@@ -263,7 +274,12 @@ function InvoicesPage() {
                 Go to customers
               </PrimaryButton>
             ) : (
-              <PrimaryButton inline onClick={() => setOpenNew(true)}>
+              <PrimaryButton
+                inline
+                disabled={isReadOnly}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                onClick={() => setOpenNew(true)}
+              >
                 Create first invoice
               </PrimaryButton>
             )}
@@ -405,12 +421,14 @@ function InvoicesPage() {
                 {selectedInvoice.status !== "Paid" && (
                   <button
                     type="button"
+                    disabled={isReadOnly}
+                    title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                     onClick={() => {
                       const inv = selectedInvoice;
                       setSelectedInvoice(null);
                       setCollectingInvoice(inv);
                     }}
-                    className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+                    className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Wallet className="size-4" />
                     Record Collection
@@ -597,7 +615,11 @@ function InvoicesPage() {
                     </div>
                   )}
                 </LedgerSurface>
-                <PrimaryButton type="submit" disabled={busy}>
+                <PrimaryButton
+                  type="submit"
+                  disabled={isReadOnly || busy}
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                >
                   {busy ? "Saving..." : "Save & send invoice"}
                 </PrimaryButton>
               </form>

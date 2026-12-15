@@ -4,11 +4,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { db, type Row } from "@/lib/db";
 import { supabase } from "@/integrations/supabase/client";
 import { useBusiness } from "@/lib/business-context";
 import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { useShopStore } from "@/lib/shop-store";
+import {
+  assertActiveBusinessSubscription,
+  useWorkspaceWriteAccess,
+} from "@/lib/subscription-guard";
 import { useImageSrc } from "@/components/image-upload";
 import { ActionBar, BackHeader, GroupCard, PageStage, PrimaryButton } from "@/components/shop-ui";
 import { Button } from "@/components/ui/button";
@@ -62,7 +67,9 @@ function currencySymbolFor(code: string) {
 function AddItemPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { businessId, currency, canWrite } = useBusiness();
+  const { businessId, currency, canWrite: roleCanWrite } = useBusiness();
+  const { isReadOnly: subReadOnly } = useWorkspaceWriteAccess();
+  const canWrite = roleCanWrite && !subReadOnly;
   const { state, refresh } = useShopStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -102,6 +109,12 @@ function AddItemPage() {
 
   async function handleFilePick(file?: File | null) {
     if (!file) return;
+    if (!canWrite) {
+      toast.error(
+        subReadOnly ? "Renew in Billing to upload photos" : "Your role has view-only access",
+      );
+      return;
+    }
     if (!businessId) {
       toast.error("Select a shop first");
       return;
@@ -138,6 +151,7 @@ function AddItemPage() {
   const createCategory = useMutation({
     mutationFn: async (catName: string) => {
       if (!businessId) throw new Error("Select a shop first");
+      await assertActiveBusinessSubscription(businessId);
       const { data, error } = await db
         .from("categories")
         .insert({ business_id: businessId, name: catName })
@@ -161,7 +175,8 @@ function AddItemPage() {
   const saveItem = useMutation({
     mutationFn: async () => {
       if (!businessId) throw new Error("Select a shop first");
-      if (!canWrite) throw new Error("Your role has view-only access");
+      if (!roleCanWrite) throw new Error("Your role has view-only access");
+      await assertActiveBusinessSubscription(businessId);
 
       const trimmedName = name.trim();
       if (!trimmedName) throw new Error("Enter an item name");
@@ -275,6 +290,8 @@ function AddItemPage() {
   return (
     <PageStage size="narrow">
       <BackHeader title="Add item" backTo="/stock" />
+
+      {subReadOnly && <ReadOnlyUpgradeNotice actionLabel="add new items" className="mb-4" />}
 
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Optional photo upload card */}
@@ -473,11 +490,13 @@ function AddItemPage() {
               </SelectContent>
             </Select>
 
-            {canWrite && (
+            {(roleCanWrite || subReadOnly) && (
               <button
                 type="button"
+                disabled={!canWrite}
+                title={subReadOnly ? "Renew in Billing to add categories" : undefined}
                 onClick={() => setAddingCategory((v) => !v)}
-                className="inline-flex h-12 shrink-0 cursor-pointer items-center gap-1.5 rounded-2xl bg-secondary px-4 text-sm font-semibold whitespace-nowrap text-primary transition hover:bg-accent dark:text-blue-300"
+                className="inline-flex h-12 shrink-0 cursor-pointer items-center gap-1.5 rounded-2xl bg-secondary px-4 text-sm font-semibold whitespace-nowrap text-primary transition hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50 dark:text-blue-300"
               >
                 <Plus className="size-4" />
                 New
@@ -537,7 +556,11 @@ function AddItemPage() {
 
         {/* Save button */}
         <ActionBar>
-          <PrimaryButton type="submit" disabled={!canWrite || saveItem.isPending || uploading}>
+          <PrimaryButton
+            type="submit"
+            disabled={!canWrite || saveItem.isPending || uploading}
+            title={subReadOnly ? "Renew in Billing to save items" : undefined}
+          >
             {saveItem.isPending ? "Saving item..." : "Save item"}
           </PrimaryButton>
         </ActionBar>

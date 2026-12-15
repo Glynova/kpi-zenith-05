@@ -15,10 +15,15 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { db, type Row } from "@/lib/db";
 import { useBusiness } from "@/lib/business-context";
 import { formatCurrency, todayISO } from "@/lib/format";
 import { nextDocNumber, round2 } from "@/lib/purchasing";
+import {
+  assertActiveBusinessSubscription,
+  useWorkspaceWriteAccess,
+} from "@/lib/subscription-guard";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -73,6 +78,7 @@ export function SupplierReturnDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { businessId, currency, userId, feature } = useBusiness();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const queryClient = useQueryClient();
   const [lines, setLines] = useState<ReturnLine[]>([]);
   const [batches, setBatches] = useState<Row[]>([]);
@@ -192,6 +198,7 @@ export function SupplierReturnDialog({
   const submit = useMutation({
     mutationFn: async () => {
       if (!order) throw new Error("No purchase order selected");
+      await assertActiveBusinessSubscription(businessId ?? "");
       const picked = lines.filter((l) => Number(l.quantity) > 0);
       if (!picked.length) throw new Error("Enter a quantity for at least one item");
       for (const l of picked) {
@@ -264,6 +271,8 @@ export function SupplierReturnDialog({
         <DialogHeader>
           <DialogTitle>Return goods to supplier — {order?.po_number ?? ""}</DialogTitle>
         </DialogHeader>
+
+        <ReadOnlyUpgradeNotice actionLabel="post supplier returns" />
 
         {loading ? (
           <span className="block py-6 text-sm text-muted-foreground">Loading received items…</span>
@@ -412,7 +421,11 @@ export function SupplierReturnDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={() => submit.mutate()} disabled={submit.isPending || loading}>
+          <Button
+            onClick={() => submit.mutate()}
+            disabled={isReadOnly || submit.isPending || loading}
+            title={isReadOnly ? "Renew in Billing to post returns" : undefined}
+          >
             {submit.isPending ? "Posting…" : "Post return"}
           </Button>
         </DialogFooter>

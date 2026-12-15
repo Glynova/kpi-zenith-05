@@ -34,6 +34,8 @@ import {
   type ProductionStatus,
   type ShopItem,
 } from "@/lib/shop-store";
+import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { cn } from "@/lib/utils";
 
 type WorkspaceTab = "tables" | "production";
@@ -92,6 +94,10 @@ export function TablesProductionWorkspace({
   initialTableId?: string | null;
 }) {
   const { state, refresh, saveTables, updateTableProductionStatus, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
+  const readOnlyTitle = isReadOnly
+    ? "Renew in Billing to edit tables or send orders to production"
+    : undefined;
   const [tab, setTab] = useState<WorkspaceTab>(initialTab);
   const [tableFilter, setTableFilter] = useState<TableGridFilter>("all");
   const [prodFilter, setProdFilter] = useState<ProductionFilter>("active");
@@ -209,6 +215,7 @@ export function TablesProductionWorkspace({
   }, [productionTables, prodFilter, prodSearch, state.recipes]);
 
   async function addTable() {
+    if (isReadOnly) return;
     const nextNum = state.tables.length + 1;
     const nextTables: DiningTable[] = [
       ...state.tables,
@@ -226,11 +233,13 @@ export function TablesProductionWorkspace({
   }
 
   async function updateSingleTable(tableId: string, updater: (t: DiningTable) => DiningTable) {
+    if (isReadOnly) return;
     const nextTables = state.tables.map((t) => (t.id === tableId ? updater(t) : t));
     await saveTables(nextTables);
   }
 
   async function handleAddItemToTable(table: DiningTable, it: ShopItem) {
+    if (isReadOnly) return;
     await updateSingleTable(table.id, (tb) => {
       const existing = tb.items.find((l) => l.itemId === it.id && !(l.note ?? "").trim());
       const nextItems = existing
@@ -247,6 +256,7 @@ export function TablesProductionWorkspace({
   }
 
   async function handleSendTableToProduction(table: DiningTable, noteText: string) {
+    if (isReadOnly) return;
     if (table.items.length === 0) {
       toast.error("Add items to this table before sending to production.");
       return;
@@ -276,6 +286,7 @@ export function TablesProductionWorkspace({
   }
 
   async function handleStatusChange(tableId: string, nextStatus: ProductionStatus) {
+    if (isReadOnly) return;
     setBusyTableId(tableId);
     try {
       await updateTableProductionStatus(tableId, nextStatus);
@@ -323,6 +334,8 @@ export function TablesProductionWorkspace({
           }
         />
 
+        <ReadOnlyUpgradeNotice actionLabel="edit table orders, update production, or charge tables" />
+
         <div className="grid gap-5 md:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] md:items-start">
           <div className="min-w-0 space-y-4">
             {/* Customer Order Lines */}
@@ -348,6 +361,8 @@ export function TablesProductionWorkspace({
                         <div className="inline-flex h-8 items-center gap-0.5 rounded-full border border-border bg-muted/45 px-1">
                           <button
                             type="button"
+                            disabled={isReadOnly}
+                            title={readOnlyTitle}
                             aria-label={`Decrease ${line.name}`}
                             onClick={() =>
                               void updateSingleTable(activeTable.id, (tb) => {
@@ -364,7 +379,7 @@ export function TablesProductionWorkspace({
                                 };
                               })
                             }
-                            className="grid size-6 cursor-pointer place-items-center rounded-full text-foreground/80 hover:bg-card"
+                            className="grid size-6 cursor-pointer place-items-center rounded-full text-foreground/80 hover:bg-card disabled:cursor-not-allowed disabled:opacity-45"
                           >
                             <Minus className="size-3" />
                           </button>
@@ -373,6 +388,8 @@ export function TablesProductionWorkspace({
                           </span>
                           <button
                             type="button"
+                            disabled={isReadOnly}
+                            title={readOnlyTitle}
                             aria-label={`Increase ${line.name}`}
                             onClick={() =>
                               void updateSingleTable(activeTable.id, (tb) => ({
@@ -382,7 +399,7 @@ export function TablesProductionWorkspace({
                                 ),
                               }))
                             }
-                            className="grid size-6 cursor-pointer place-items-center rounded-full text-foreground/80 hover:bg-card"
+                            className="grid size-6 cursor-pointer place-items-center rounded-full text-foreground/80 hover:bg-card disabled:cursor-not-allowed disabled:opacity-45"
                           >
                             <Plus className="size-3" />
                           </button>
@@ -392,6 +409,8 @@ export function TablesProductionWorkspace({
                         </span>
                         <button
                           type="button"
+                          disabled={isReadOnly}
+                          title={readOnlyTitle}
                           aria-label={`Remove ${line.name}`}
                           onClick={() =>
                             void updateSingleTable(activeTable.id, (tb) => {
@@ -406,7 +425,7 @@ export function TablesProductionWorkspace({
                               };
                             })
                           }
-                          className="grid size-8 cursor-pointer place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-destructive"
+                          className="grid size-8 cursor-pointer place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-destructive disabled:cursor-not-allowed disabled:opacity-45"
                         >
                           <Trash2 className="size-4" />
                         </button>
@@ -530,10 +549,11 @@ export function TablesProductionWorkspace({
                           <button
                             key={st}
                             type="button"
-                            disabled={busyTableId === activeTable.id}
+                            disabled={isReadOnly || busyTableId === activeTable.id}
+                            title={readOnlyTitle}
                             onClick={() => void handleStatusChange(activeTable.id, st)}
                             className={cn(
-                              "flex h-10 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition",
+                              "flex h-10 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50",
                               active
                                 ? st === "Ready"
                                   ? "bg-success text-success-foreground shadow-xs"
@@ -572,7 +592,10 @@ export function TablesProductionWorkspace({
               <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-2">
                 <PrimaryButton
                   variant="white"
-                  disabled={activeTable.items.length === 0 || busyTableId === activeTable.id}
+                  disabled={
+                    isReadOnly || activeTable.items.length === 0 || busyTableId === activeTable.id
+                  }
+                  title={readOnlyTitle}
                   onClick={() => void handleSendTableToProduction(activeTable, kitchenNote)}
                 >
                   <ChefHat className="size-4" />
@@ -580,8 +603,10 @@ export function TablesProductionWorkspace({
                 </PrimaryButton>
                 <PrimaryButton
                   variant="navy"
-                  disabled={activeTable.items.length === 0}
+                  disabled={isReadOnly || activeTable.items.length === 0}
+                  title={readOnlyTitle}
                   onClick={async () => {
+                    if (isReadOnly) return;
                     await updateSingleTable(activeTable.id, (tb) => ({
                       ...tb,
                       kitchenNote,
@@ -594,8 +619,11 @@ export function TablesProductionWorkspace({
                 </PrimaryButton>
               </div>
               <PrimaryButton
-                disabled={activeTable.items.length === 0}
-                onClick={() => onChargeTable(activeTable)}
+                disabled={isReadOnly || activeTable.items.length === 0}
+                title={readOnlyTitle}
+                onClick={() => {
+                  if (!isReadOnly) onChargeTable(activeTable);
+                }}
               >
                 Charge {formatPhp(tblTotal)}
               </PrimaryButton>
@@ -620,8 +648,10 @@ export function TablesProductionWorkspace({
                     <button
                       key={it.id}
                       type="button"
+                      disabled={isReadOnly}
+                      title={readOnlyTitle}
                       onClick={() => void handleAddItemToTable(activeTable, it)}
-                      className="flex min-h-12 cursor-pointer items-center justify-between gap-2 rounded-[14px] border border-border bg-background px-3.5 py-2 text-left transition hover:border-primary/40 hover:bg-secondary/50"
+                      className="flex min-h-12 cursor-pointer items-center justify-between gap-2 rounded-[14px] border border-border bg-background px-3.5 py-2 text-left transition hover:border-primary/40 hover:bg-secondary/50 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <div className="min-w-0">
                         <span className="block truncate text-sm font-bold text-foreground">
@@ -664,10 +694,17 @@ export function TablesProductionWorkspace({
                 {backLabel}
               </button>
             )}
-            <InlineAddButton label="Add table" onClick={() => void addTable()} />
+            <InlineAddButton
+              label="Add table"
+              disabled={isReadOnly}
+              title={readOnlyTitle}
+              onClick={() => void addTable()}
+            />
           </div>
         }
       />
+
+      <ReadOnlyUpgradeNotice actionLabel="add tables, edit orders, or update production status" />
 
       {/* Top View Switcher: Tables Floor Grid <-> All-Staff Production Overview */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -750,7 +787,12 @@ export function TablesProductionWorkspace({
               </div>
               <h2 className="font-display text-lg font-extrabold text-foreground">No tables yet</h2>
               <div>
-                <PrimaryButton inline onClick={() => void addTable()}>
+                <PrimaryButton
+                  inline
+                  disabled={isReadOnly}
+                  title={readOnlyTitle}
+                  onClick={() => void addTable()}
+                >
                   Add first table
                 </PrimaryButton>
               </div>
@@ -1015,10 +1057,11 @@ export function TablesProductionWorkspace({
                             <button
                               key={st}
                               type="button"
-                              disabled={busyTableId === tbl.id}
+                              disabled={isReadOnly || busyTableId === tbl.id}
+                              title={readOnlyTitle}
                               onClick={() => void handleStatusChange(tbl.id, st)}
                               className={cn(
-                                "flex h-10 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition",
+                                "flex h-10 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50",
                                 active
                                   ? st === "Ready"
                                     ? "bg-success text-success-foreground shadow-xs"
@@ -1048,8 +1091,12 @@ export function TablesProductionWorkspace({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onChargeTable(tbl)}
-                          className="inline-flex h-10 cursor-pointer items-center justify-center rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground transition hover:opacity-95"
+                          disabled={isReadOnly}
+                          title={readOnlyTitle}
+                          onClick={() => {
+                            if (!isReadOnly) onChargeTable(tbl);
+                          }}
+                          className="inline-flex h-10 cursor-pointer items-center justify-center rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           Charge {formatPhp(moneyTotal)}
                         </button>

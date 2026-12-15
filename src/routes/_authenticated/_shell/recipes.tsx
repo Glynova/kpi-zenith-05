@@ -22,6 +22,7 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   buildBatchProductionRequirements,
@@ -32,6 +33,7 @@ import {
   type BomIngredientDraft,
 } from "@/lib/recipes-bom";
 import { useShopStore, type ShopItem, type ShopRecipe } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { normalizeUnit, unitsFor } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
@@ -94,6 +96,7 @@ function RecipesBomPage() {
   const { productId: searchProductId } = Route.useSearch();
   const navigate = useNavigate();
   const { state, loading, saveRecipe, produceBatch, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [modeFilter, setModeFilter] = useState<ModeFilter>("all");
@@ -298,6 +301,10 @@ function RecipesBomPage() {
   }
 
   async function handleSaveRecipe() {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     if (!selectedItem || !evaluated) return;
     if (evaluated.hasErrors) {
       toast.error(evaluated.firstError ?? "Fix ingredient errors before saving.");
@@ -335,6 +342,10 @@ function RecipesBomPage() {
   }
 
   async function handleClearRecipe() {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     if (!selectedItem || !savedRecipe) return;
     setSaving(true);
     try {
@@ -350,6 +361,10 @@ function RecipesBomPage() {
   }
 
   async function handleProduceBatch() {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     if (!selectedItem) return;
     if (hasUnsavedChanges) {
       toast.error("Save recipe changes before producing a batch.");
@@ -379,8 +394,17 @@ function RecipesBomPage() {
       <BackHeader
         title="Recipes & BOM"
         backTo="/stock"
-        right={<InlineAddButton label="Add recipe" onClick={() => setPickerOpen(true)} />}
+        right={
+          <InlineAddButton
+            label="Add recipe"
+            disabled={isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+            onClick={() => setPickerOpen(true)}
+          />
+        }
       />
+
+      <ReadOnlyUpgradeNotice actionLabel="edit recipes or produce batches" />
 
       {/* Summary metrics */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -433,8 +457,10 @@ function RecipesBomPage() {
             </h2>
             <button
               type="button"
+              disabled={isReadOnly}
+              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
               onClick={() => setPickerOpen(true)}
-              className="text-xs font-semibold text-primary hover:underline"
+              className="text-xs font-semibold text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
             >
               + Pick item
             </button>
@@ -465,7 +491,13 @@ function RecipesBomPage() {
                 No matching recipes
               </span>
               <div className="mt-3">
-                <PrimaryButton variant="soft" inline onClick={() => setPickerOpen(true)}>
+                <PrimaryButton
+                  variant="soft"
+                  inline
+                  disabled={isReadOnly}
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                  onClick={() => setPickerOpen(true)}
+                >
                   Add recipe
                 </PrimaryButton>
               </div>
@@ -526,7 +558,12 @@ function RecipesBomPage() {
               Select a product to manage its BOM
             </h2>
             <div className="mt-4">
-              <PrimaryButton inline onClick={() => setPickerOpen(true)}>
+              <PrimaryButton
+                inline
+                disabled={isReadOnly}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                onClick={() => setPickerOpen(true)}
+              >
                 <Plus className="size-4" /> Choose item
               </PrimaryButton>
             </div>
@@ -567,9 +604,10 @@ function RecipesBomPage() {
                 <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <button
                     type="button"
+                    disabled={isReadOnly}
                     onClick={() => setConsumptionMode("on_sale")}
                     className={cn(
-                      "cursor-pointer rounded-[10px] border p-3 text-left transition",
+                      "cursor-pointer rounded-[10px] border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-60",
                       consumptionMode === "on_sale"
                         ? "border-primary bg-secondary/70 text-foreground"
                         : "border-border bg-card text-muted-foreground hover:border-foreground/25 hover:text-foreground",
@@ -582,9 +620,10 @@ function RecipesBomPage() {
                   </button>
                   <button
                     type="button"
+                    disabled={isReadOnly}
                     onClick={() => setConsumptionMode("on_production")}
                     className={cn(
-                      "cursor-pointer rounded-[10px] border p-3 text-left transition",
+                      "cursor-pointer rounded-[10px] border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-60",
                       consumptionMode === "on_production"
                         ? "border-primary bg-secondary/70 text-foreground"
                         : "border-border bg-card text-muted-foreground hover:border-foreground/25 hover:text-foreground",
@@ -608,7 +647,8 @@ function RecipesBomPage() {
                 <button
                   type="button"
                   onClick={addDraftLine}
-                  disabled={state.items.length < 2}
+                  disabled={isReadOnly || state.items.length < 2}
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                   className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] bg-secondary px-3 text-xs font-bold text-primary hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Plus className="size-4" /> Add ingredient
@@ -695,9 +735,11 @@ function RecipesBomPage() {
                           <div className="flex items-end justify-end">
                             <button
                               type="button"
+                              disabled={isReadOnly}
+                              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                               onClick={() => removeDraftLine(row.id)}
                               aria-label="Remove ingredient"
-                              className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-[10px] border border-border bg-card text-muted-foreground hover:border-destructive/40 hover:text-destructive"
+                              className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-[10px] border border-border bg-card text-muted-foreground hover:border-destructive/40 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               <Trash2 className="size-4" />
                             </button>
@@ -812,8 +854,9 @@ function RecipesBomPage() {
                     <button
                       type="button"
                       onClick={() => setConfirmClear(true)}
-                      disabled={saving}
-                      className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-[10px] px-3 text-xs font-semibold text-destructive hover:bg-destructive/10"
+                      disabled={isReadOnly || saving}
+                      title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                      className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-[10px] px-3 text-xs font-semibold text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Trash2 className="size-3.5" /> Remove BOM
                     </button>
@@ -823,8 +866,8 @@ function RecipesBomPage() {
                       <button
                         type="button"
                         onClick={handleClearRecipe}
-                        disabled={saving}
-                        className="inline-flex h-9 cursor-pointer items-center rounded-[10px] bg-destructive px-3 text-xs font-bold text-destructive-foreground"
+                        disabled={isReadOnly || saving}
+                        className="inline-flex h-9 cursor-pointer items-center rounded-[10px] bg-destructive px-3 text-xs font-bold text-destructive-foreground disabled:opacity-50"
                       >
                         Confirm remove
                       </button>
@@ -843,8 +886,12 @@ function RecipesBomPage() {
                 <PrimaryButton
                   inline
                   disabled={
-                    saving || evaluated.hasErrors || (draftLines.length === 0 && !savedRecipe)
+                    isReadOnly ||
+                    saving ||
+                    evaluated.hasErrors ||
+                    (draftLines.length === 0 && !savedRecipe)
                   }
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                   onClick={handleSaveRecipe}
                 >
                   {saving ? "Saving..." : "Save recipe & recalculate cost"}
@@ -949,12 +996,14 @@ function RecipesBomPage() {
                     inline
                     variant="navy"
                     disabled={
+                      isReadOnly ||
                       producing ||
                       hasUnsavedChanges ||
                       evaluated.hasErrors ||
                       numericBatchQty <= 0 ||
                       batchPreview.hasShortage
                     }
+                    title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                     onClick={handleProduceBatch}
                   >
                     {producing ? "Producing..." : "Produce batch"}

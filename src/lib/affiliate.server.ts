@@ -18,6 +18,13 @@ import {
   type PromoValidationError,
 } from "@/lib/affiliate";
 
+import {
+  buildCandidateReferralSlugs,
+  deriveBaseReferralSlug,
+  RESERVED_REFERRAL_SLUGS,
+  validateReferralSlug,
+} from "@/lib/affiliate-slug";
+
 type Admin = any;
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -26,6 +33,26 @@ export function hasActiveBusinessMembership(
   membership: { status?: string | null } | null | undefined,
 ): boolean {
   return membership?.status === "active";
+}
+
+export function isMissingReferralSlugColumnError(error: any): boolean {
+  const code = String(error?.code ?? "");
+  const message = String(error?.message ?? "").toLowerCase();
+  return (
+    (code === "42703" ||
+      code === "PGRST204" ||
+      message.includes("does not exist") ||
+      message.includes("schema cache")) &&
+    message.includes("referral_slug")
+  );
+}
+
+export function extractPartnerReferralSlug(partner: any): string | null {
+  const direct = typeof partner?.referral_slug === "string" ? partner.referral_slug.trim() : "";
+  if (direct) return direct.toLowerCase();
+  const details = partner?.payout_details as Record<string, unknown> | null | undefined;
+  const fallback = typeof details?.referral_slug === "string" ? details.referral_slug.trim() : "";
+  return fallback ? fallback.toLowerCase() : null;
 }
 
 /** Daily privacy-preserving visitor key used to avoid repeat referral-click inflation. */
@@ -65,6 +92,32 @@ export async function generateReferralCode(admin: Admin, seed?: string): Promise
   return randomCode(12);
 }
 
+/** Collision-safe, reserved-path-safe username slug derived from a partner's name. */
+export async function generateReferralSlug(
+  admin: Admin,
+  displayName: string,
+  fallbackSeed?: string,
+  excludePartnerId?: string,
+): Promise<string> {
+  const candidates = buildCandidateReferralSlugs(displayName, fallbackSeed, 30);
+  for (const candidate of candidates) {
+    const { data, error } = await admin
+      .from("affiliate_partners")
+      .select("id")
+      .ilike("referral_slug", candidate)
+      .maybeSingle();
+    if (error && isMissingReferralSlugColumnError(error)) {
+      return candidate;
+    }
+    if (!data || (excludePartnerId && data.id === excludePartnerId)) {
+      return candidate;
+    }
+  }
+  const suffix = randomCode(4).toLowerCase();
+  const base = candidates[0] ?? "partner";
+  return `${base.slice(0, 30 - suffix.length - 1).replace(/-+$/g, "")}-${suffix}`;
+}
+
 export async function affiliateDefaults(admin: Admin) {
   const { data } = await admin
     .from("platform_settings")
@@ -79,13 +132,159 @@ export async function affiliateDefaults(admin: Admin) {
   };
 }
 
-export async function partnerByCode(admin: Admin, code: string) {
-  const { data } = await admin
+/**
+ * Resolves a partner by either editable `referral_slug` or immutable `referral_code`.
+ * Supports pre-migration fallback via `payout_details.referral_slug` when the
+ * `referral_slug` column has not yet been migrated.
+ */
+export async function partnerByReferralKey(
+  admin: Admin,
+  key: string,
+  opts?: { allowReservedRootLookup?: boolean },
+) {
+  const trimmed = key.trim().replace(/^@+/, "");
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+
+  // 1. Direct lookup on referral_slug column
+  const slugRes = await admin
     .from("affiliate_partners")
-    .select("id, referral_code, display_name, user_id, status")
-    .ilike("referral_code", code.trim())
+    .select("id, referral_code, referral_slug, display_name, user_id, status, payout_details")
+    .ilike("referral_slug", lower)
     .maybeSingle();
-  return data ?? null;
+
+  const missingSlugCol = Boolean(slugRes.error && isMissingReferralSlugColumnError(slugRes.error));
+
+  if (!slugRes.error && slugRes.data) {
+    return {
+      ...slugRes.data,
+      referral_slug: extractPartnerReferralSlug(slugRes.data),
+    };
+  }
+
+  // 2. Metadata fallback (`payout_details.referral_slug`) works both pre-migration and
+  // when saved via authenticated partner session without service-role key.
+  const metaCols = missingSlugCol
+    ? "id, referral_code, display_name, user_id, status, payout_details"
+    : "id, referral_code, referral_slug, display_name, user_id, status, payout_details";
+  const legacySlugRes = await admin
+    .from("affiliate_partners")
+    .select(metaCols)
+    .eq("payout_details->>referral_slug", lower)
+    .maybeSingle();
+  if (!legacySlugRes.error && legacySlugRes.data) {
+    return {
+      ...legacySlugRes.data,
+      referral_slug: extractPartnerReferralSlug(legacySlugRes.data),
+    };
+  }
+
+  if (opts?.allowReservedRootLookup === false && RESERVED_REFERRAL_SLUGS.has(lower)) {
+    return null;
+  }
+
+  // 3. Fallback lookup by immutable referral_code (preserves legacy /r/<code> links)
+  const codeRes = await admin
+    .from("affiliate_partners")
+    .select(metaCols)
+    .ilike("referral_code", trimmed)
+    .maybeSingle();
+
+  if (codeRes.data) {
+    return {
+      ...codeRes.data,
+      referral_slug: extractPartnerReferralSlug(codeRes.data),
+    };
+  }
+
+  // 4. Fallback for active partners whose row hasn't been backfilled yet:
+  // match deterministic derived name slug (`deriveBaseReferralSlug`).
+  const activeQuery = admin.from("affiliate_partners").select(metaCols).eq("status", "active");
+  const activeRes =
+    typeof activeQuery.limit === "function" ? await activeQuery.limit(500) : await activeQuery;
+  const activeRows = Array.isArray(activeRes?.data)
+    ? activeRes.data
+    : activeRes?.data
+      ? [activeRes.data]
+      : [];
+  for (const row of activeRows) {
+    if (extractPartnerReferralSlug(row)) continue;
+    const derived = deriveBaseReferralSlug(
+      String(row.display_name ?? ""),
+      String(row.referral_code ?? ""),
+    );
+    if (derived === lower) {
+      return {
+        ...row,
+        referral_slug: derived,
+      };
+    }
+  }
+
+  return null;
+}
+
+export async function partnerByCode(admin: Admin, code: string) {
+  return partnerByReferralKey(admin, code);
+}
+
+/**
+ * Validates, checks uniqueness, and saves an active partner's `referral_slug`.
+ * Runs via service-role `admin` client because database triggers freeze direct
+ * partner mutations to `referral_slug`.
+ */
+export async function savePartnerReferralSlug(
+  admin: Admin,
+  partner: { id: string; payout_details?: Record<string, unknown> | null },
+  rawSlug: string,
+): Promise<{ referralSlug: string }> {
+  const check = validateReferralSlug(rawSlug);
+  if (!check.ok) throw new Error(check.error);
+  const slug = check.slug;
+
+  const existing = await admin
+    .from("affiliate_partners")
+    .select("id")
+    .ilike("referral_slug", slug)
+    .maybeSingle();
+
+  if (existing.error && isMissingReferralSlugColumnError(existing.error)) {
+    const legacyTaken = await admin
+      .from("affiliate_partners")
+      .select("id")
+      .eq("payout_details->>referral_slug", slug)
+      .maybeSingle();
+    if (legacyTaken.data && legacyTaken.data.id !== partner.id) {
+      throw new Error("That username is already taken. Try another one.");
+    }
+    const nextDetails = {
+      ...(partner.payout_details ?? {}),
+      referral_slug: slug,
+    };
+    const { error: legacyErr } = await admin
+      .from("affiliate_partners")
+      .update({ payout_details: nextDetails })
+      .eq("id", partner.id);
+    if (legacyErr) throw new Error(legacyErr.message);
+    return { referralSlug: slug };
+  }
+
+  if (existing.error) throw new Error(existing.error.message);
+  if (existing.data && existing.data.id !== partner.id) {
+    throw new Error("That username is already taken. Try another one.");
+  }
+
+  const { error } = await admin
+    .from("affiliate_partners")
+    .update({ referral_slug: slug })
+    .eq("id", partner.id);
+  if (error) {
+    if ((error as any).code === "23505") {
+      throw new Error("That username is already taken. Try another one.");
+    }
+    throw new Error(error.message);
+  }
+  return { referralSlug: slug };
 }
 
 /* ------------------------------------------------------------------ promo */

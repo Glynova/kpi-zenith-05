@@ -16,11 +16,13 @@ import { toast } from "sonner";
 
 import { InlineStatus, KpiStrip, LedgerSurface, SegmentedBar } from "@/components/financial-ui";
 import { ShopLoadingState } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { useTaxHubDatasets } from "@/components/tax/tax-hub-panels";
 import { Button } from "@/components/ui/button";
 import { printHtmlDocument } from "@/lib/print-frame";
 import { useShopStore } from "@/lib/shop-store";
 import { resolveImageSrc } from "@/lib/storage-images";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { formatManilaTimestamp } from "@/lib/tax/engine";
 import {
   attachCwtForm2307Record,
@@ -55,6 +57,7 @@ function downloadFile(filename: string, content: string, mime: string) {
 export function WithholdingCompliancePanel() {
   const queryClient = useQueryClient();
   const { state, markBill2307Issued, markExpense2307Issued, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const { query, activeProfile } = useTaxHubDatasets();
 
   const currentQuarterInfo = getQuarterFromDate(new Date().toISOString().slice(0, 10));
@@ -199,6 +202,10 @@ export function WithholdingCompliancePanel() {
 
   async function handleIssue2307FromHub(doc: WithholdingPayableDocument) {
     if (!state.businessId || !activeProfile) return;
+    if (!doc.form2307Number && isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     const certNumber =
       doc.form2307Number || `2307-${doc.date.slice(0, 4)}-${doc.id.slice(0, 6).toUpperCase()}`;
 
@@ -260,6 +267,10 @@ export function WithholdingCompliancePanel() {
 
   async function handleSaveAttached2307(e: React.FormEvent) {
     e.preventDefault();
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     if (!attachingRow || !state.businessId) return;
     if (!attachRefNo.trim() && !attachFile) {
       toast.error("Please enter the Form 2307 Ref No. or upload the certificate file.");
@@ -311,6 +322,7 @@ export function WithholdingCompliancePanel() {
 
   return (
     <div className="space-y-4">
+      <ReadOnlyUpgradeNotice actionLabel="issue Form 2307 certificates or attach CWT files" />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <SegmentedBar
           value={tab}
@@ -580,7 +592,10 @@ export function WithholdingCompliancePanel() {
                       type="button"
                       size="sm"
                       variant={doc.form2307Number ? "outline" : "default"}
-                      disabled={issuingId === doc.id}
+                      disabled={issuingId === doc.id || (!doc.form2307Number && isReadOnly)}
+                      title={
+                        !doc.form2307Number && isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined
+                      }
                       onClick={() => handleIssue2307FromHub(doc)}
                       className="h-8 rounded-lg px-3 text-xs font-semibold"
                     >
@@ -726,12 +741,14 @@ export function WithholdingCompliancePanel() {
                             )}
                             <button
                               type="button"
+                              disabled={isReadOnly}
+                              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                               onClick={() => {
                                 setAttachingRow(row);
                                 setAttachRefNo(row.form2307Ref || "");
                                 setAttachFile(null);
                               }}
-                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-[11px] font-semibold text-primary hover:bg-muted"
+                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-[11px] font-semibold text-primary hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               <FileCheck2 className="size-3" />
                               {row.certificateStatus === "collected"
@@ -846,7 +863,8 @@ export function WithholdingCompliancePanel() {
               </LedgerSurface>
               <Button
                 type="submit"
-                disabled={savingAttach}
+                disabled={isReadOnly || savingAttach}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                 className="h-10 w-full rounded-lg text-sm font-semibold"
               >
                 {savingAttach ? "Uploading..." : "Save & mark 2307 collected"}

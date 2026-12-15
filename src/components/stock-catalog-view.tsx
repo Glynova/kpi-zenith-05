@@ -49,9 +49,11 @@ import {
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ImageThumb } from "@/components/image-upload";
 import { StockBulkImportDialog } from "@/components/stock-bulk-import-dialog";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { TablePagination } from "@/components/table-pagination";
 import { usePagination } from "@/lib/pagination";
 import { useShopStore, type ShopItem } from "@/lib/shop-store";
+import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { cn } from "@/lib/utils";
 
 type StockToolId =
@@ -195,6 +197,8 @@ export function StockCatalogView() {
   const urlStockFilter: "all" | "low" =
     (routeSearch?.filter ?? routeSearch?.tab) === "low" ? "low" : "all";
   const { state, loading, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
+  const readOnlyTitle = isReadOnly ? "Renew in Billing to add or import items" : undefined;
   const [search, setSearch] = useState("");
   const [stockFilter, setStockFilter] = useState<"all" | "low">(urlStockFilter);
   const [categoryFilter, setCategoryFilter] = useState("all");
@@ -359,21 +363,37 @@ export function StockCatalogView() {
         <div className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2">
           <button
             type="button"
+            disabled={isReadOnly}
+            title={readOnlyTitle}
             onClick={() => setBulkImportOpen(true)}
-            className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs transition hover:bg-muted/60 sm:h-11 sm:gap-1.5 sm:px-4 sm:text-sm"
+            className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs transition hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50 sm:h-11 sm:gap-1.5 sm:px-4 sm:text-sm"
           >
             <Upload className="size-3.5 text-primary sm:size-4" />
             Bulk import
           </button>
-          <Link
-            to="/stock/add"
-            className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-[0_10px_24px_-8px_rgba(52,70,212,0.42)] transition hover:opacity-95 sm:h-11 sm:gap-1.5 sm:px-4 sm:text-sm"
-          >
-            <Plus className="size-3.5 stroke-[2.4] sm:size-4" />
-            Add item
-          </Link>
+          {isReadOnly ? (
+            <button
+              type="button"
+              disabled
+              title={readOnlyTitle}
+              className="inline-flex h-9 shrink-0 cursor-not-allowed items-center gap-1 whitespace-nowrap rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground opacity-50 sm:h-11 sm:gap-1.5 sm:px-4 sm:text-sm"
+            >
+              <Plus className="size-3.5 stroke-[2.4] sm:size-4" />
+              Add item
+            </button>
+          ) : (
+            <Link
+              to="/stock/add"
+              className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-[0_10px_24px_-8px_rgba(52,70,212,0.42)] transition hover:opacity-95 sm:h-11 sm:gap-1.5 sm:px-4 sm:text-sm"
+            >
+              <Plus className="size-3.5 stroke-[2.4] sm:size-4" />
+              Add item
+            </Link>
+          )}
         </div>
       </div>
+
+      <ReadOnlyUpgradeNotice actionLabel="add, edit, or import stock items" />
 
       {/* Mobile (< md): Organized workflow shortcut groups + category dropdown */}
       <div
@@ -584,13 +604,19 @@ export function StockCatalogView() {
           </div>
           <h2 className="mt-5 font-display text-2xl font-bold text-foreground">No items yet</h2>
           <div className="mt-6 space-y-2.5">
-            <PrimaryButton onClick={() => navigate({ to: "/stock/add" })}>
+            <PrimaryButton
+              disabled={isReadOnly}
+              title={readOnlyTitle}
+              onClick={() => navigate({ to: "/stock/add" })}
+            >
               Add my first item
             </PrimaryButton>
             <button
               type="button"
+              disabled={isReadOnly}
+              title={readOnlyTitle}
               onClick={() => setBulkImportOpen(true)}
-              className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-border bg-card px-5 font-display text-[15px] font-semibold text-foreground transition hover:bg-muted/60"
+              className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-border bg-card px-5 font-display text-[15px] font-semibold text-foreground transition hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <FileSpreadsheet className="size-4.5 text-emerald-600 dark:text-emerald-400" />
               Bulk import product list
@@ -692,6 +718,8 @@ export function StockCatalogView() {
               <ShopEmptySearchState
                 query={search}
                 actionLabel="Add it as a new item"
+                actionDisabled={isReadOnly}
+                actionTitle={readOnlyTitle}
                 onAction={() => navigate({ to: "/stock/add" })}
               />
             )

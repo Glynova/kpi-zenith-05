@@ -16,8 +16,10 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { usePhTaxConfig } from "@/components/tax/ewt-calculator-card";
 import { useShopStore, type ShopSupplier } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { formatPhTin, isTwaLockedAtc } from "@/lib/tax/withholding";
 import { cn } from "@/lib/utils";
 
@@ -66,6 +68,7 @@ function formatDetailSubtitle(sup: ShopSupplier): string {
 function SuppliersPage() {
   const navigate = useNavigate();
   const { state, loading, createSupplier, updateSupplier, formatPhp } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const { isPhilippines, isTwaEnabled, selectableApAtcs } = usePhTaxConfig(
     state.businessId,
     state.country,
@@ -135,6 +138,10 @@ function SuppliersPage() {
 
   async function addSupplier(e: React.FormEvent) {
     e.preventDefault();
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     if (!name.trim()) {
       toast.error("Please enter a supplier name.");
       return;
@@ -185,6 +192,10 @@ function SuppliersPage() {
 
   async function handleSaveSupplierTaxProfile(e: React.FormEvent) {
     e.preventDefault();
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
     if (!selected) return;
     setSaving(true);
     try {
@@ -226,6 +237,8 @@ function SuppliersPage() {
           }
         />
 
+        <ReadOnlyUpgradeNotice actionLabel="edit suppliers or create orders" />
+
         <div className="grid grid-cols-2 gap-3">
           {hasPhone ? (
             <a
@@ -248,8 +261,10 @@ function SuppliersPage() {
           )}
           <button
             type="button"
+            disabled={isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
             onClick={() => navigate({ to: "/purchase-orders" })}
-            className="flex h-12 items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-primary px-4 text-sm font-bold text-primary-foreground shadow-sm transition hover:bg-primary/90"
+            className="flex h-12 items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-primary px-4 text-sm font-bold text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Truck className="size-4 shrink-0" />
             New order
@@ -330,8 +345,10 @@ function SuppliersPage() {
               </div>
               <button
                 type="button"
+                disabled={isReadOnly}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                 onClick={() => openEditTaxModal(live)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-bold text-foreground hover:bg-muted"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-bold text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Pencil className="size-3.5" />
                 Edit tax info
@@ -461,7 +478,11 @@ function SuppliersPage() {
                     </select>
                   </div>
                 </GroupCard>
-                <PrimaryButton type="submit" disabled={saving}>
+                <PrimaryButton
+                  type="submit"
+                  disabled={isReadOnly || saving}
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                >
                   {saving ? "Saving..." : "Save tax profile"}
                 </PrimaryButton>
               </form>
@@ -477,8 +498,17 @@ function SuppliersPage() {
       <BackHeader
         title="Suppliers"
         backTo="/more"
-        right={<InlineAddButton label="Add supplier" onClick={() => setOpenAdd(true)} />}
+        right={
+          <InlineAddButton
+            label="Add supplier"
+            disabled={isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+            onClick={() => setOpenAdd(true)}
+          />
+        }
       />
+
+      <ReadOnlyUpgradeNotice actionLabel="add or edit suppliers" />
 
       <div className="grid grid-cols-2 items-stretch gap-3 sm:gap-4">
         <GroupCard className="p-4 sm:p-5">
@@ -563,7 +593,12 @@ function SuppliersPage() {
           <div className="flex flex-col items-center p-8 text-center">
             <h2 className="font-display text-lg font-bold text-foreground">No suppliers yet</h2>
             <div className="mt-5 flex justify-center">
-              <PrimaryButton inline onClick={() => setOpenAdd(true)}>
+              <PrimaryButton
+                inline
+                disabled={isReadOnly}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                onClick={() => setOpenAdd(true)}
+              >
                 Add supplier
               </PrimaryButton>
             </div>
@@ -758,7 +793,11 @@ function SuppliersPage() {
                   </div>
                 )}
               </GroupCard>
-              <PrimaryButton type="submit" disabled={saving}>
+              <PrimaryButton
+                type="submit"
+                disabled={isReadOnly || saving}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+              >
                 {saving ? "Saving..." : "Save supplier"}
               </PrimaryButton>
             </form>
