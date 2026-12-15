@@ -1,9 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Copy, Link2, Users, Banknote } from "lucide-react";
+import { Copy, Link2, Users, Banknote, BadgeDollarSign } from "lucide-react";
 import { toast } from "sonner";
 import { GroupCard, IconTile, ListRow, StatusPill } from "@/components/shop-ui";
 import { PartnerPortalView } from "@/components/partner-portal-guard";
-import { formatPhpRounded } from "@/lib/format";
+import { formatCurrencyBucket, formatScheduleDateLabel } from "@/lib/affiliate";
 
 export const Route = createFileRoute("/_authenticated/affiliate/")({
   component: PartnerHomePage,
@@ -23,7 +23,11 @@ function PartnerHomePage() {
     >
       {(data, refUrl) => {
         const payingCount = data.subscriptions.filter((s) => s.status === "active").length;
-        const payoutBalance = data.totals.pending ?? 0;
+        const breakdown = data.totals.breakdown;
+        const thisMonthFormatted = formatCurrencyBucket(breakdown.thisMonth);
+        const unpaidFormatted = formatCurrencyBucket(breakdown.unpaid);
+        const lifetimeFormatted = formatCurrencyBucket(breakdown.lifetime);
+        const nextPayout = formatScheduleDateLabel(data.nextPayoutDate);
 
         return (
           <div className="grid gap-4 md:grid-cols-[0.9fr_1.1fr] md:items-start md:gap-5">
@@ -32,8 +36,13 @@ function PartnerHomePage() {
                 <dl>
                   <dt className="text-xs text-white/70">Earned this month</dt>
                   <dd className="mt-1 font-display text-3xl font-extrabold tabular-nums">
-                    {formatPhpRounded(data.totals.thisMonth)}
+                    {thisMonthFormatted.primary}
                   </dd>
+                  {thisMonthFormatted.detail && (
+                    <dd className="mt-0.5 text-xs text-white/75 tabular-nums">
+                      {thisMonthFormatted.detail}
+                    </dd>
+                  )}
                 </dl>
                 <StatusPill tone="amber">
                   {data.referrals.length} shop{data.referrals.length === 1 ? "" : "s"}
@@ -82,17 +91,34 @@ function PartnerHomePage() {
                 showChevron
               />
               <ListRow
+                onClick={() => navigate({ to: "/affiliate/commissions" })}
+                leading={
+                  <IconTile tone="violet">
+                    <BadgeDollarSign className="size-5" />
+                  </IconTile>
+                }
+                title="Commission ledger"
+                subtitle={
+                  breakdown.lifetime.phpEquivalent > 0
+                    ? `${lifetimeFormatted.primary}${lifetimeFormatted.detail ? ` (${lifetimeFormatted.detail})` : ""} lifetime · ${Number(data.partner.commission_rate ?? 20)}% split`
+                    : `${Number(data.partner.commission_rate ?? 20)}% recurring commission split`
+                }
+                showChevron
+              />
+              <ListRow
                 onClick={() => navigate({ to: "/affiliate/payouts" })}
                 leading={
                   <IconTile tone="amber">
                     <Banknote className="size-5" />
                   </IconTile>
                 }
-                title="Payouts"
+                title="Payouts & schedule"
                 subtitle={
-                  payoutBalance > 0
-                    ? `${formatPhpRounded(payoutBalance)} accrued commission balance`
-                    : "No unpaid commission balance yet"
+                  breakdown.unpaid.phpEquivalent > 0
+                    ? `${unpaidFormatted.primary}${unpaidFormatted.detail ? ` (${unpaidFormatted.detail})` : ""} unpaid · Next ${nextPayout}`
+                    : data.bankComplete
+                      ? `Next scheduled payout ${nextPayout}`
+                      : "Add bank / e-wallet details to receive payouts"
                 }
                 showChevron
               />

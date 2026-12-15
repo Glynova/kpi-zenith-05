@@ -589,11 +589,17 @@ export async function capturePayPalCheckoutOrder(
   if (updatedSub?.id) {
     try {
       const { recordCommissionForPayment } = await import("@/lib/affiliate.server");
+      const snapDiscount =
+        checkoutPromoCode && Number.isFinite(Number(promoSnap?.["discountAmount"]))
+          ? Number(promoSnap?.["discountAmount"])
+          : undefined;
       await recordCommissionForPayment(admin, {
         businessId: input.businessId,
         subscriptionId: updatedSub.id,
         collectedAmount: paidAmountUsd,
         currency: "USD",
+        discountAmount: snapDiscount,
+        fxRate: fx.rate,
         externalReference: externalInvoiceId,
         cycleKey: checkout ? `checkout:${checkout.id}` : `paypal:${safeOrderId}`,
         sourceType: "payment",

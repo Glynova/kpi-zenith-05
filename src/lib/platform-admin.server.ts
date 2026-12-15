@@ -780,7 +780,9 @@ export async function resolveAdminOverview(
     resolveAdminPaidRevenueLedger(admin, dateInput, deps),
     admin.from("profiles").select("id", { count: "exact", head: true }),
     safeAdminSelect(
-      admin.from("affiliate_commissions").select("commission_amount, status, business_id"),
+      admin
+        .from("affiliate_commissions")
+        .select("commission_amount, net_amount, currency, status, entry_type, business_id"),
     ),
     safeAdminSelect(admin.from("affiliate_referrals").select("business_id")),
     admin.from("affiliate_partners").select("id", { count: "exact", head: true }),
@@ -805,9 +807,12 @@ export async function resolveAdminOverview(
   const affiliateMrr = paidSubscriberSubs
     .filter((s: any) => referredIds.has(s.business_id))
     .reduce((sum: number, s: any) => sum + priceOf(s), 0);
-  const pendingCommissions = commissions
-    .filter((c: any) => c.status === "pending" || c.status === "approved")
-    .reduce((s: number, c: any) => s + Number(c.commission_amount ?? 0), 0);
+  const { summariseCommissionsByCurrency } = await import("@/lib/affiliate");
+  const commissionSummary = summariseCommissionsByCurrency(
+    commissions,
+    ledger.revenueSummary.usdToPhpRate,
+  );
+  const pendingCommissions = commissionSummary.unpaid.phpEquivalent;
 
   return {
     businesses: ledger.activeBusinessIds.size,
@@ -826,6 +831,7 @@ export async function resolveAdminOverview(
     mrr: round2(mrr),
     affiliateMrr: round2(affiliateMrr),
     pendingCommissions: round2(pendingCommissions),
+    pendingCommissionBreakdown: commissionSummary.unpaid,
     referredBusinesses: referredIds.size,
     partners: partners ?? 0,
     pendingApplications: pendingApplications ?? 0,

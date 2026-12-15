@@ -119,6 +119,7 @@ export const adminAffiliates = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const admin = await requirePlatformAdmin(context);
+    const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
     const [
       { data: applications },
       { data: partners },
@@ -126,6 +127,8 @@ export const adminAffiliates = createServerFn({ method: "GET" })
       { data: commissions },
       { data: payouts },
       { data: settings },
+      { data: businesses },
+      fx,
     ] = await Promise.all([
       admin.from("affiliate_applications").select("*").order("created_at", { ascending: false }),
       admin.from("affiliate_partners").select("*").order("created_at", { ascending: false }),
@@ -137,38 +140,81 @@ export const adminAffiliates = createServerFn({ method: "GET" })
         .limit(500),
       admin.from("affiliate_payouts").select("*").order("created_at", { ascending: false }),
       admin.from("platform_settings").select("value").eq("key", "affiliate").maybeSingle(),
+      admin.from("businesses").select("id, name"),
+      getUsdToPhpRateInfo(),
     ]);
 
+    const {
+      computeNextPayoutDate,
+      evaluatePayoutEligibility,
+      extractPartnerBankDetails,
+      hasCompletePartnerBankDetails,
+      parseAffiliateDefaultsConfig,
+      summariseCommissionsByCurrency,
+    } = await import("@/lib/affiliate");
+
+    const defaultsRaw = (settings?.value ?? {}) as Record<string, any>;
+    const defaultsConfig = parseAffiliateDefaultsConfig(defaultsRaw);
+    const nextPayoutDate = computeNextPayoutDate(defaultsConfig.payoutSchedule);
+    const businessNames = new Map<string, string>(
+      (businesses ?? []).map((b: any) => [b.id, b.name]),
+    );
+
     const byPartner = (id: string) => (commissions ?? []).filter((c: any) => c.partner_id === id);
+    const partnerMap = new Map<string, any>();
+    const enrichedPartners = (partners ?? []).map((p: any) => {
+      const rows = byPartner(p.id);
+      const currencyBreakdown = summariseCommissionsByCurrency(rows, fx.rate);
+      const refs = (referrals ?? []).filter((r: any) => r.partner_id === p.id);
+      const bankDetails = extractPartnerBankDetails(p);
+      const bankComplete = hasCompletePartnerBankDetails(bankDetails);
+      const payoutEligibility = evaluatePayoutEligibility({
+        unpaidPhpEquivalent: currencyBreakdown.unbatched.phpEquivalent,
+        minPayoutPhp: defaultsConfig.payoutSchedule.minPayoutPhp,
+        bankComplete,
+        partnerStatus: String(p.status ?? "active"),
+      });
+      const fallbackSlug =
+        typeof p.payout_details?.referral_slug === "string" ? p.payout_details.referral_slug : null;
+      const item = {
+        ...p,
+        referral_slug: p.referral_slug ?? fallbackSlug ?? null,
+        referral_count: refs.length,
+        active_count: refs.filter((r: any) => r.status === "active").length,
+        attributed_revenue: currencyBreakdown.attributedRevenue.phpEquivalent,
+        lifetime_commission: currencyBreakdown.lifetime.phpEquivalent,
+        payout_balance: currencyBreakdown.unpaid.phpEquivalent,
+        unbatched_balance: currencyBreakdown.unbatched.phpEquivalent,
+        currencyBreakdown,
+        bankDetails,
+        bankComplete,
+        payoutEligibility,
+      };
+      partnerMap.set(p.id, item);
+      return item;
+    });
+
     return {
       applications: applications ?? [],
-      partners: (partners ?? []).map((p: any) => {
-        const rows = byPartner(p.id);
-        const earned = rows.reduce((s: number, c: any) => s + Number(c.commission_amount ?? 0), 0);
-        const unpaid = rows
-          .filter((c: any) => c.status === "pending" || c.status === "approved")
-          .reduce((s: number, c: any) => s + Number(c.commission_amount ?? 0), 0);
-        const refs = (referrals ?? []).filter((r: any) => r.partner_id === p.id);
-        const fallbackSlug =
-          typeof p.payout_details?.referral_slug === "string"
-            ? p.payout_details.referral_slug
-            : null;
+      partners: enrichedPartners,
+      referrals: referrals ?? [],
+      commissions: (commissions ?? []).map((c: any) => ({
+        ...c,
+        business_name: c.business_id ? (businessNames.get(c.business_id) ?? "Shop") : "Shop",
+        partner_name: partnerMap.get(c.partner_id)?.display_name ?? "Partner",
+      })),
+      payouts: (payouts ?? []).map((pay: any) => {
+        const partner = partnerMap.get(pay.partner_id);
         return {
-          ...p,
-          referral_slug: p.referral_slug ?? fallbackSlug ?? null,
-          referral_count: refs.length,
-          active_count: refs.filter((r: any) => r.status === "active").length,
-          attributed_revenue:
-            Math.round(rows.reduce((s: number, c: any) => s + Number(c.net_amount ?? 0), 0) * 100) /
-            100,
-          lifetime_commission: Math.round(earned * 100) / 100,
-          payout_balance: Math.round(unpaid * 100) / 100,
+          ...pay,
+          partner_name: partner?.display_name ?? "Partner",
+          bankDetails: partner?.bankDetails ?? null,
         };
       }),
-      referrals: referrals ?? [],
-      commissions: commissions ?? [],
-      payouts: payouts ?? [],
-      defaults: (settings?.value ?? {}) as Record<string, any>,
+      defaults: defaultsRaw,
+      defaultsConfig,
+      nextPayoutDate,
+      fxRate: fx.rate,
     };
   });
 
@@ -290,21 +336,65 @@ export const updateAffiliateDefaults = createServerFn({ method: "POST" })
       .object({
         rate: z.number().min(0).max(100),
         duration: z.enum(["lifetime", "12_months", "6_months", "first_payment"]),
+        payoutCadence: z.enum(["monthly", "semi_monthly", "weekly", "manual"]).optional(),
+        payoutDay: z.number().int().min(1).max(31).optional(),
+        secondPayoutDay: z.number().int().min(1).max(31).optional(),
+        weekday: z.number().int().min(0).max(6).optional(),
+        minPayoutPhp: z.number().min(0).max(1_000_000).optional(),
+        nextPayoutOverrideDate: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .nullable()
+          .optional(),
+        scheduleNote: z.string().max(300).nullable().optional(),
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
     const admin = await requirePlatformAdmin(context, "superadmin");
+    const { parseAffiliateDefaultsConfig, serializeAffiliateDefaultsConfig } =
+      await import("@/lib/affiliate");
+    const { data: existing } = await admin
+      .from("platform_settings")
+      .select("value")
+      .eq("key", "affiliate")
+      .maybeSingle();
+    const currentRaw = ((existing?.value ?? {}) as Record<string, unknown>) || {};
+    const parsed = parseAffiliateDefaultsConfig(currentRaw);
+
+    const nextConfig = {
+      defaultCommissionRate: data.rate,
+      defaultCommissionDuration: data.duration,
+      payoutSchedule: {
+        cadence: data.payoutCadence ?? parsed.payoutSchedule.cadence,
+        payoutDay: data.payoutDay ?? parsed.payoutSchedule.payoutDay,
+        secondPayoutDay: data.secondPayoutDay ?? parsed.payoutSchedule.secondPayoutDay,
+        weekday: data.weekday ?? parsed.payoutSchedule.weekday,
+        minPayoutPhp: data.minPayoutPhp ?? parsed.payoutSchedule.minPayoutPhp,
+        nextPayoutOverrideDate:
+          data.nextPayoutOverrideDate !== undefined
+            ? data.nextPayoutOverrideDate
+            : parsed.payoutSchedule.nextPayoutOverrideDate,
+        scheduleNote:
+          data.scheduleNote !== undefined ? data.scheduleNote : parsed.payoutSchedule.scheduleNote,
+      },
+    };
+
+    const nextValue = {
+      ...currentRaw,
+      ...serializeAffiliateDefaultsConfig(nextConfig),
+    };
+
     const { error } = await admin.from("platform_settings").upsert(
       {
         key: "affiliate",
-        value: { default_commission_rate: data.rate, default_commission_duration: data.duration },
+        value: nextValue,
         updated_at: new Date().toISOString(),
       },
       { onConflict: "key" },
     );
     if (error) throw new Error(error.message);
-    return { ok: true };
+    return { ok: true, defaultsConfig: nextConfig };
   });
 
 export const setCommissionStatus = createServerFn({ method: "POST" })
@@ -328,38 +418,85 @@ export const setCommissionStatus = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-/** Creates a payout batch from a partner's approved/pending commissions. */
+/** Creates a payout batch from a partner's unbatched pending/approved commissions in PHP equivalent. */
 export const createAffiliatePayout = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ partnerId: z.string().uuid(), notes: z.string().max(500).optional() }).parse(d),
+    z
+      .object({
+        partnerId: z.string().uuid(),
+        notes: z.string().max(500).optional(),
+        overrideMinimum: z.boolean().optional(),
+      })
+      .parse(d),
   )
   .handler(async ({ data, context }) => {
     const admin = await requirePlatformAdmin(context, "superadmin");
-    const { data: rows } = await admin
-      .from("affiliate_commissions")
-      .select("id, commission_amount, currency")
-      .eq("partner_id", data.partnerId)
-      .is("payout_id", null)
-      .in("status", ["pending", "approved"]);
+    const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
+    const {
+      extractPartnerBankDetails,
+      formatCommissionMoney,
+      formatPartnerBankSummary,
+      parseAffiliateDefaultsConfig,
+      round2,
+      summariseCommissionsByCurrency,
+    } = await import("@/lib/affiliate");
+
+    const [{ data: partner }, { data: rows }, { data: settings }, fx] = await Promise.all([
+      admin
+        .from("affiliate_partners")
+        .select("id, display_name, status, payout_method, payout_details")
+        .eq("id", data.partnerId)
+        .maybeSingle(),
+      admin
+        .from("affiliate_commissions")
+        .select("id, commission_amount, net_amount, currency, status, entry_type, payout_id")
+        .eq("partner_id", data.partnerId)
+        .is("payout_id", null)
+        .in("status", ["pending", "approved"]),
+      admin.from("platform_settings").select("value").eq("key", "affiliate").maybeSingle(),
+      getUsdToPhpRateInfo(),
+    ]);
+
+    if (!partner) throw new Error("Partner not found");
     const list = (rows ?? []) as any[];
-    if (!list.length) throw new Error("No unpaid commissions for this partner");
-    const amount =
-      Math.round(list.reduce((s, r) => s + Number(r.commission_amount ?? 0), 0) * 100) / 100;
-    if (amount <= 0) throw new Error("Payout balance is zero");
+    if (!list.length) throw new Error("No unbatched commissions for this partner");
+
+    const breakdown = summariseCommissionsByCurrency(list, fx.rate);
+    const amountPhp = round2(breakdown.unbatched.phpEquivalent);
+    if (amountPhp <= 0) throw new Error("Payout balance is zero");
+
+    const defaultsConfig = parseAffiliateDefaultsConfig(
+      (settings?.value ?? {}) as Record<string, unknown>,
+    );
+    const minPhp = defaultsConfig.payoutSchedule.minPayoutPhp;
+    if (!data.overrideMinimum && amountPhp < minPhp) {
+      throw new Error(
+        `Unpaid balance (${formatCommissionMoney(amountPhp, "PHP")}) is below the minimum payout threshold of ${formatCommissionMoney(minPhp, "PHP")}.`,
+      );
+    }
+
+    const bankDetails = extractPartnerBankDetails(partner);
+    const bankSnapshot = formatPartnerBankSummary(bankDetails);
+    const fxNote =
+      breakdown.unbatched.usd > 0
+        ? `Includes ${formatCommissionMoney(breakdown.unbatched.usd, "USD", { decimals: true })} converted at ₱${fx.rate.toFixed(2)}/USD`
+        : null;
+    const noteParts = [bankSnapshot, fxNote, data.notes?.trim() || null].filter(Boolean);
 
     const { data: payout, error } = await admin
       .from("affiliate_payouts")
       .insert({
         partner_id: data.partnerId,
-        amount,
-        currency: list[0]?.currency ?? "PHP",
+        amount: amountPhp,
+        currency: "PHP",
+        method: partner.payout_method || bankDetails.method || null,
         status: "pending",
-        notes: data.notes ?? null,
+        notes: noteParts.join(" · ").slice(0, 500) || null,
       })
       .select("id")
       .maybeSingle();
-    if (error) throw new Error(error.message);
+    if (error || !payout) throw new Error(error?.message ?? "Could not create payout batch.");
 
     await admin
       .from("affiliate_commissions")
@@ -368,7 +505,13 @@ export const createAffiliatePayout = createServerFn({ method: "POST" })
         "id",
         list.map((r) => r.id),
       );
-    return { ok: true, payoutId: payout.id as string, amount };
+    return {
+      ok: true,
+      payoutId: payout.id as string,
+      amount: amountPhp,
+      currency: "PHP" as const,
+      fxRate: fx.rate,
+    };
   });
 
 export const updateAffiliatePayout = createServerFn({ method: "POST" })
@@ -380,26 +523,39 @@ export const updateAffiliatePayout = createServerFn({ method: "POST" })
         status: z.enum(["pending", "processing", "paid", "failed", "cancelled"]),
         reference: z.string().max(120).optional(),
         method: z.string().max(60).optional(),
+        notes: z.string().max(500).optional(),
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
     const admin = await requirePlatformAdmin(context, "superadmin");
     const paid = data.status === "paid";
+    const releaseCommissions = data.status === "failed" || data.status === "cancelled";
+
+    const updatePatch: Record<string, unknown> = {
+      status: data.status,
+      paid_at: paid ? new Date().toISOString() : null,
+    };
+    if (data.reference !== undefined) updatePatch["reference"] = data.reference.trim() || null;
+    if (data.method !== undefined) updatePatch["method"] = data.method.trim() || null;
+    if (data.notes !== undefined) updatePatch["notes"] = data.notes.trim() || null;
+
     const { error } = await admin
       .from("affiliate_payouts")
-      .update({
-        status: data.status,
-        reference: data.reference ?? null,
-        method: data.method ?? null,
-        paid_at: paid ? new Date().toISOString() : null,
-      })
+      .update(updatePatch)
       .eq("id", data.payoutId);
     if (error) throw new Error(error.message);
+
     if (paid) {
       await admin
         .from("affiliate_commissions")
         .update({ status: "paid" })
+        .eq("payout_id", data.payoutId)
+        .neq("status", "reversed");
+    } else if (releaseCommissions) {
+      await admin
+        .from("affiliate_commissions")
+        .update({ payout_id: null, status: "pending" })
         .eq("payout_id", data.payoutId)
         .neq("status", "reversed");
     }

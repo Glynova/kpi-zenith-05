@@ -12,11 +12,13 @@ import {
 } from "@/lib/google-auth";
 import { isInviteToken, PENDING_INVITE_KEY } from "@/lib/invite-links";
 import { postAuthDestination } from "@/lib/post-auth";
+import { sanitizeReferralHint, storeReferralCode } from "@/lib/referral-storage";
 
 export type AuthCallbackSearch = {
   invite?: string;
   gmail_connect?: "1";
   po?: string;
+  ref?: string;
 };
 
 export const Route = createFileRoute("/auth_/callback")({
@@ -26,6 +28,8 @@ export const Route = createFileRoute("/auth_/callback")({
     if (isInviteToken(search.invite)) out.invite = search.invite;
     if (search.gmail_connect === "1" || search.gmail_connect === true) out.gmail_connect = "1";
     if (typeof search.po === "string" && search.po.trim()) out.po = search.po.trim();
+    const cleanRef = sanitizeReferralHint(typeof search.ref === "string" ? search.ref : null);
+    if (cleanRef) out.ref = cleanRef;
     return out;
   },
   head: () => ({
@@ -50,6 +54,7 @@ function AuthCallback() {
     invite: returnedInvite,
     gmail_connect: returnedGmailConnect,
     po: returnedPoId,
+    ref: returnedRef,
   } = Route.useSearch();
   const [callbackError, setCallbackError] = useState<ParsedOAuthCallbackError | null>(null);
   const [retrying, setRetrying] = useState(false);
@@ -75,6 +80,16 @@ function AuthCallback() {
       const { data } = await supabase.auth.getSession();
       if (!data.session) return;
       done = true;
+
+      const metaRef = sanitizeReferralHint(
+        typeof data.session.user?.user_metadata?.referral_code === "string"
+          ? data.session.user.user_metadata.referral_code
+          : null,
+      );
+      const activeRef = sanitizeReferralHint(returnedRef) ?? metaRef;
+      if (activeRef) {
+        storeReferralCode(activeRef);
+      }
 
       const pendingGmail = consumePendingGmailConnect();
       if (returnedGmailConnect === "1" || pendingGmail) {
@@ -156,7 +171,7 @@ function AuthCallback() {
       sub.subscription.unsubscribe();
       window.clearTimeout(timeout);
     };
-  }, [navigate, returnedInvite, returnedGmailConnect, returnedPoId]);
+  }, [navigate, returnedInvite, returnedGmailConnect, returnedPoId, returnedRef]);
 
   async function handleRetryGoogle() {
     setRetrying(true);

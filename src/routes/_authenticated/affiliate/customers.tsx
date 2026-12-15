@@ -3,8 +3,12 @@ import { Store } from "lucide-react";
 import { GroupCard, IconTile, ListRow, StatusPill } from "@/components/shop-ui";
 import { PartnerPortalView } from "@/components/partner-portal-guard";
 import { PortalGuidanceCard } from "@/components/portal-states";
-import { computeCommission } from "@/lib/affiliate";
-import { formatMoney } from "@/lib/billing";
+import {
+  computeCommissionSplit,
+  formatCommissionMoney,
+  normalizeCommissionCurrency,
+  toPhpEquivalent,
+} from "@/lib/affiliate";
 
 export const Route = createFileRoute("/_authenticated/affiliate/customers")({
   component: PartnerCustomersPage,
@@ -42,8 +46,11 @@ function PartnerCustomersPage() {
                 currency?: string;
               } | null;
               const price = Number(plan?.price ?? 0);
-              const currency = plan?.currency ?? "USD";
-              const share = computeCommission(price, rate);
+              const currency = normalizeCommissionCurrency(plan?.currency ?? "USD");
+              const split = computeCommissionSplit(price, rate);
+              const sharePhp = toPhpEquivalent(split.partnerShare, currency, data.fxRate);
+              const equivText =
+                currency === "USD" ? ` · ≈ ${formatCommissionMoney(sharePhp, "PHP")}` : "";
 
               return (
                 <ListRow
@@ -54,10 +61,10 @@ function PartnerCustomersPage() {
                     </IconTile>
                   }
                   title={biz?.name ?? "Shop"}
-                  subtitle={`${plan?.name ?? "All-Access"} ${formatMoney(price, currency)}`}
+                  subtitle={`${plan?.name ?? "All-Access"} ${formatCommissionMoney(price, currency)} · Split ${rate}% partner / ${split.platformRate}% Daraven${equivText}`}
                   trailing={
                     <StatusPill tone="green">
-                      {formatMoney(share, currency)} ({rate}%)
+                      {formatCommissionMoney(split.partnerShare, currency)} ({rate}%)
                     </StatusPill>
                   }
                 />

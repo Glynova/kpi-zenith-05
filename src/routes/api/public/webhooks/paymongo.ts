@@ -243,11 +243,17 @@ export const Route = createFileRoute("/api/public/webhooks/paymongo")({
           if (s2) {
             const { recordCommissionForPayment, setReferralStatus } =
               await import("@/lib/affiliate.server");
+            const snapDiscount =
+              (co.promo_code || co.promo_snapshot?.code) &&
+              Number.isFinite(Number(co.promo_snapshot?.discountAmount))
+                ? Number(co.promo_snapshot.discountAmount)
+                : undefined;
             await recordCommissionForPayment(admin, {
               businessId: co.business_id,
               subscriptionId: s2.id,
               collectedAmount: paidCentavos / 100,
               currency: "PHP",
+              discountAmount: snapDiscount,
               externalReference: `checkout:${resource.id}`,
               cycleKey: `checkout:${co.id}`,
               sourceType: "payment",

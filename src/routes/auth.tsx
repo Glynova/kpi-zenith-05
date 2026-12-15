@@ -7,6 +7,7 @@ import { GoogleSignInButton } from "@/components/google-sign-in-button";
 import { BackHeader, PrimaryButton } from "@/components/shop-ui";
 import { startGoogleSignIn } from "@/lib/google-auth";
 import { isAllAccessSlug, termSpecForSlug } from "@/lib/billing";
+import { readReferralCode, sanitizeReferralHint, storeReferralCode } from "@/lib/referral-storage";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 import { postAuthDestination } from "@/lib/post-auth";
 import { supabase } from "@/integrations/supabase/client";
@@ -14,19 +15,21 @@ import { supabase } from "@/integrations/supabase/client";
 type AuthSearch = {
   mode?: "signin" | "signup";
   plan?: string;
+  ref?: string;
 };
 
 export const Route = createFileRoute("/auth")({
   validateSearch: (search: Record<string, unknown>): AuthSearch => ({
     mode: search.mode === "signup" ? "signup" : search.mode === "signin" ? "signin" : undefined,
     plan: typeof search.plan === "string" && isAllAccessSlug(search.plan) ? search.plan : undefined,
+    ref: sanitizeReferralHint(typeof search.ref === "string" ? search.ref : null) ?? undefined,
   }),
   component: AuthPage,
 });
 
 function AuthPage() {
   const navigate = useNavigate();
-  const { mode: searchMode, plan: searchPlan } = useSearch({ from: "/auth" });
+  const { mode: searchMode, plan: searchPlan, ref: searchRef } = useSearch({ from: "/auth" });
   const selectedPlanSpec = termSpecForSlug(searchPlan);
 
   const [mode, setMode] = useState<"signin" | "signup">(searchMode ?? "signin");
@@ -43,6 +46,12 @@ function AuthPage() {
       setMode(searchMode);
     }
   }, [searchMode]);
+
+  useEffect(() => {
+    if (searchRef) {
+      storeReferralCode(searchRef);
+    }
+  }, [searchRef]);
 
   async function handleGoogle() {
     setLoadingGoogle(true);
@@ -80,6 +89,14 @@ function AuthPage() {
       setSubmitting(false);
       navigate({ to: nextRoute });
     } else {
+      const activeRef = searchRef ?? readReferralCode() ?? undefined;
+      if (activeRef) {
+        storeReferralCode(activeRef);
+      }
+      const callbackUrl = new URL(`${window.location.origin}/auth/callback`);
+      if (activeRef) {
+        callbackUrl.searchParams.set("ref", activeRef);
+      }
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
@@ -87,8 +104,9 @@ function AuthPage() {
           data: {
             full_name: name.trim() || undefined,
             preferred_plan_slug: selectedPlanSpec?.slug,
+            referral_code: activeRef,
           },
-          emailRedirectTo: `${window.location.origin}/auth/callback`,
+          emailRedirectTo: callbackUrl.toString(),
         },
       });
       setSubmitting(false);
@@ -98,7 +116,14 @@ function AuthPage() {
       }
       if (!data.session) {
         toast.success("Account created! Check your email to confirm before signing in.");
-        navigate({ to: "/check-email", search: { email: email.trim(), purpose: "signup" } });
+        navigate({
+          to: "/check-email",
+          search: {
+            email: email.trim(),
+            purpose: "signup",
+            ...(activeRef ? { ref: activeRef } : {}),
+          },
+        });
         return;
       }
       toast.success("Account created! Let's set up your shop.");

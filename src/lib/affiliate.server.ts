@@ -9,10 +9,14 @@
 import {
   computeCommission,
   computeDiscount,
+  DEFAULT_COMMISSION_RATE,
   isCycleEligible,
   isPromoEligibleForPlan,
   MIN_SUBSCRIPTION_PAYABLE_PHP,
+  normalizeCommissionCurrency,
+  parseAffiliateDefaultsConfig,
   round2,
+  summariseCommissionsByCurrency,
   type CommissionDuration,
   type DiscountType,
   type PromoValidationError,
@@ -124,11 +128,14 @@ export async function affiliateDefaults(admin: Admin) {
     .select("value")
     .eq("key", "affiliate")
     .maybeSingle();
-  const v = (data?.value ?? {}) as Record<string, any>;
+  const raw = (data?.value ?? {}) as Record<string, any>;
+  const parsed = parseAffiliateDefaultsConfig(raw);
   return {
-    rate: Number(v["default_commission_rate"] ?? 20),
-    duration: (v["default_commission_duration"] ?? "lifetime") as CommissionDuration,
-    cookieDays: Number(v["cookie_days"] ?? 30),
+    rate: parsed.defaultCommissionRate,
+    duration: parsed.defaultCommissionDuration,
+    cookieDays: Number(raw["cookie_days"] ?? 30),
+    schedule: parsed.payoutSchedule,
+    raw,
   };
 }
 
@@ -643,6 +650,8 @@ export async function recordCommissionForPayment(
     subscriptionId: string | null;
     collectedAmount: number;
     currency?: string;
+    discountAmount?: number;
+    fxRate?: number;
     externalReference: string;
     paymentId?: string | null;
     invoiceId?: string | null;
@@ -657,6 +666,7 @@ export async function recordCommissionForPayment(
 ) {
   const collected = round2(Number(args.collectedAmount) || 0);
   if (collected <= 0) return null;
+  const currency = normalizeCommissionCurrency(args.currency);
 
   const { data: referral } = await admin
     .from("affiliate_referrals")
@@ -695,20 +705,54 @@ export async function recordCommissionForPayment(
   }
 
   // Only a discount the payment provider actually charged reduces the gross;
-  // recorded-but-unapplied promo credits must not inflate the ledger.
-  const { data: discount } = await admin
-    .from("subscription_discounts")
-    .select("discount_amount, provider_applied")
-    .eq("business_id", args.businessId)
-    .eq("active", true)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  const discountAmount = discount?.provider_applied
-    ? round2(Number(discount?.discount_amount ?? 0))
-    : 0;
+  // match discount currency safely against collected payment currency so PHP
+  // discounts never distort USD checkouts (or vice versa).
+  let discountAmount = 0;
+  if (args.discountAmount != null && Number.isFinite(Number(args.discountAmount))) {
+    discountAmount = round2(Math.max(0, Number(args.discountAmount)));
+  } else {
+    const { data: discount } = await admin
+      .from("subscription_discounts")
+      .select(
+        "discount_amount, original_amount, final_amount, discount_type, discount_value, provider_applied",
+      )
+      .eq("business_id", args.businessId)
+      .eq("active", true)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (discount?.provider_applied) {
+      const recordedDiscount = round2(Math.max(0, Number(discount.discount_amount ?? 0)));
+      const recordedFinal = Number(discount.final_amount);
+      const hasRecordedFinal = Number.isFinite(recordedFinal) && recordedFinal >= 0;
+      const matchesCurrencyScale =
+        !hasRecordedFinal || Math.abs(recordedFinal - collected) <= Math.max(1, collected * 0.1);
 
-  const rate = Number(partner.commission_rate ?? 0);
+      if (matchesCurrencyScale) {
+        discountAmount = recordedDiscount;
+      } else if (
+        discount.discount_type === "percentage" &&
+        Number(discount.discount_value) > 0 &&
+        Number(discount.discount_value) < 100
+      ) {
+        const pct = Number(discount.discount_value);
+        const derivedOriginal = round2(collected / (1 - pct / 100));
+        discountAmount = round2(Math.max(0, derivedOriginal - collected));
+      } else if (
+        currency === "USD" &&
+        args.fxRate &&
+        Number.isFinite(args.fxRate) &&
+        args.fxRate > 0
+      ) {
+        discountAmount = round2(recordedDiscount / args.fxRate);
+      }
+    }
+  }
+
+  const rawRate = Number(partner.commission_rate ?? DEFAULT_COMMISSION_RATE);
+  const rate = Number.isFinite(rawRate)
+    ? Math.min(100, Math.max(0, round2(rawRate)))
+    : DEFAULT_COMMISSION_RATE;
   const commission = computeCommission(collected, rate);
 
   const { error } = await admin.from("affiliate_commissions").insert({
@@ -727,7 +771,7 @@ export async function recordCommissionForPayment(
     net_amount: collected,
     commission_rate: rate,
     commission_amount: commission,
-    currency: args.currency ?? "PHP",
+    currency,
     period_index: periodIndex,
     status: "pending",
   });
@@ -793,23 +837,14 @@ export async function reverseCommissionFor(
   return true;
 }
 
-/** Aggregated partner balances derived from the ledger (never a stored total). */
-export function summariseLedger(rows: any[]) {
-  let lifetime = 0;
-  let pending = 0;
-  let paid = 0;
-  let reversed = 0;
-  for (const r of rows) {
-    const amt = Number(r.commission_amount ?? 0);
-    lifetime += amt;
-    if (r.status === "paid") paid += amt;
-    else if (r.status === "reversed") reversed += amt;
-    else pending += amt;
-  }
+/** Aggregated partner balances derived from the ledger (currency-aware, never a stored total). */
+export function summariseLedger(rows: any[], usdToPhpRate = 58) {
+  const breakdown = summariseCommissionsByCurrency(rows, usdToPhpRate);
   return {
-    lifetime: round2(lifetime),
-    pending: round2(pending),
-    paid: round2(paid),
-    reversed: round2(reversed),
+    lifetime: breakdown.lifetime.phpEquivalent,
+    pending: breakdown.unpaid.phpEquivalent,
+    paid: breakdown.paid.phpEquivalent,
+    reversed: breakdown.reversed.phpEquivalent,
+    breakdown,
   };
 }

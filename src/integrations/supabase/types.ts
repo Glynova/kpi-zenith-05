@@ -8349,6 +8349,13 @@ export type Database = {
           total: number;
         }[];
       };
+      attach_partner_referral_to_business: {
+        Args: { _business_id: string; _code: string };
+        Returns: {
+          attributed: boolean;
+          partner_name: string | null;
+        }[];
+      };
       business_has_costed_stock: {
         Args: { _business_id: string };
         Returns: boolean;
@@ -8456,6 +8463,25 @@ export type Database = {
           _to: string;
         };
         Returns: Json;
+      };
+      get_affiliate_payout_schedule: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      get_my_referred_businesses: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          business_created_at: string;
+          business_id: string;
+          business_name: string;
+          current_period_end: string | null;
+          plan_currency: string | null;
+          plan_id: string | null;
+          plan_name: string | null;
+          plan_price: number | null;
+          sub_status: string | null;
+          trial_ends_at: string | null;
+        }[];
       };
       get_plan_entitlements: {
         Args: Record<PropertyKey, never>;
@@ -8571,6 +8597,19 @@ export type Database = {
         Args: { _lines?: Json; _transfer_id: string };
         Returns: string;
       };
+      record_partner_referral_click: {
+        Args: {
+          _key: string;
+          _landing_path?: string;
+          _referrer?: string;
+          _visitor_hash?: string;
+        };
+        Returns: {
+          code: string | null;
+          slug: string | null;
+          valid: boolean;
+        }[];
+      };
       record_wastage: {
         Args: {
           _note?: string;
@@ -8589,6 +8628,15 @@ export type Database = {
       require_capability: {
         Args: { _business_id: string; _key: string; _label: string };
         Returns: undefined;
+      };
+      resolve_public_partner_referral: {
+        Args: { _is_root?: boolean; _key: string };
+        Returns: {
+          found: boolean;
+          partner_name: string | null;
+          referral_code: string | null;
+          referral_slug: string | null;
+        }[];
       };
       sale_line_totals: {
         Args: {
@@ -8615,6 +8663,10 @@ export type Database = {
       set_negative_stock_pin: {
         Args: { _business_id: string; _pin: string };
         Returns: undefined;
+      };
+      update_my_partner_referral_slug: {
+        Args: { _slug: string };
+        Returns: string;
       };
       validate_return_identity: {
         Args: {

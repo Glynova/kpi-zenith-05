@@ -4,7 +4,7 @@ import { Sparkles } from "lucide-react";
 
 import { BackHeader, PrimaryButton } from "@/components/shop-ui";
 import { recordReferralClick } from "@/lib/affiliate.functions";
-import { storeReferralCode } from "@/lib/referral-storage";
+import { getOrCreateReferralVisitorToken, storeReferralCode } from "@/lib/referral-storage";
 
 export function PartnerInviteLandingCard({
   partnerName,
@@ -24,6 +24,7 @@ export function PartnerInviteLandingCard({
         code: referralCode,
         landingPath: window.location.pathname,
         referrer: document.referrer || undefined,
+        visitorToken: getOrCreateReferralVisitorToken(),
       },
     }).catch(() => {});
   }, [referralCode]);
@@ -52,7 +53,9 @@ export function PartnerInviteLandingCard({
           </p>
         </div>
 
-        <PrimaryButton onClick={() => navigate({ to: "/auth", search: { mode: "signup" } })}>
+        <PrimaryButton
+          onClick={() => navigate({ to: "/auth", search: { mode: "signup", ref: referralCode } })}
+        >
           Continue to sign up
         </PrimaryButton>
       </div>

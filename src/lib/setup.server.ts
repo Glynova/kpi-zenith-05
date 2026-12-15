@@ -27,6 +27,7 @@ export interface ServerShopSetupInput {
   multiShop: boolean;
   createNew?: boolean;
   businessId?: string | null;
+  referralCode?: string | null;
 }
 
 const PACK_SEED_ROWS = [
@@ -423,6 +424,25 @@ export async function performServerShopSetup(
     { onConflict: "business_id" },
   );
   if (onbErr) throw new Error(extractErrorMessage(onbErr, "Could not mark setup complete."));
+
+  const cleanRef = input.referralCode?.trim();
+  if (cleanRef && !options?.allowAdminOverride) {
+    try {
+      const { attachReferral, partnerByReferralKey } = await import("@/lib/affiliate.server");
+      const partner = await partnerByReferralKey(admin, cleanRef);
+      if (partner && partner.status === "active" && partner.user_id !== userId) {
+        await attachReferral(admin, {
+          businessId: bizId,
+          userId,
+          partnerId: partner.id,
+          referralCode: partner.referral_code,
+          source: "referral_link",
+        });
+      }
+    } catch {
+      // Referral attribution is best-effort and must never fail onboarding completion.
+    }
+  }
 
   return { businessId: bizId, createdNew };
 }

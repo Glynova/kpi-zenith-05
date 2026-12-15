@@ -7187,6 +7187,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       }
 
       const dbType = mapLabelToBusinessType(input.businessType);
+      const { readReferralCode } = await import("@/lib/referral-storage");
+      const storedRefForSetup = readReferralCode();
       let serverRes:
         | { ok: true; useClientFallback: false; businessId: string; createdNew: boolean }
         | { ok: false; useClientFallback: true } = { ok: false, useClientFallback: true };
@@ -7206,6 +7208,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             multiShop: input.multiShop,
             createNew: input.createNew,
             businessId: !input.createNew ? state.businessId : null,
+            referralCode: storedRefForSetup ?? undefined,
           },
         });
       } catch (err) {
@@ -7393,12 +7396,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
       if (resolvedSetupBizId) {
         try {
-          const [{ clearReferralCode, readReferralCode }, { attachReferralToBusiness }] =
-            await Promise.all([
-              import("@/lib/referral-storage"),
-              import("@/lib/affiliate.functions"),
-            ]);
-          const storedRef = readReferralCode();
+          const [
+            { clearReferralCode, readReferralCode: getStoredRef },
+            { attachReferralToBusiness },
+          ] = await Promise.all([
+            import("@/lib/referral-storage"),
+            import("@/lib/affiliate.functions"),
+          ]);
+          const storedRef = getStoredRef() ?? storedRefForSetup;
           if (storedRef) {
             await attachReferralToBusiness({
               data: { businessId: resolvedSetupBizId, code: storedRef },

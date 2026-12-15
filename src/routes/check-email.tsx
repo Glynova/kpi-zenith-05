@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { BackHeader, PrimaryButton } from "@/components/shop-ui";
 import { supabase } from "@/integrations/supabase/client";
+import { readReferralCode, sanitizeReferralHint } from "@/lib/referral-storage";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 
 export const Route = createFileRoute("/check-email")({
@@ -13,15 +14,17 @@ export const Route = createFileRoute("/check-email")({
   ): {
     email: string;
     purpose?: "signup" | "reset";
+    ref?: string;
   } => ({
     email: typeof search.email === "string" ? search.email : "",
     purpose: search.purpose === "signup" ? "signup" : "reset",
+    ref: sanitizeReferralHint(typeof search.ref === "string" ? search.ref : null) ?? undefined,
   }),
   component: CheckEmailPage,
 });
 
 function CheckEmailPage() {
-  const { email, purpose } = useSearch({ from: "/check-email" });
+  const { email, purpose, ref: searchRef } = useSearch({ from: "/check-email" });
   const [resending, setResending] = useState(false);
   const isSignup = purpose === "signup";
 
@@ -37,10 +40,15 @@ function CheckEmailPage() {
     setResending(true);
     try {
       if (isSignup) {
+        const activeRef = searchRef ?? readReferralCode() ?? undefined;
+        const callbackUrl = new URL(`${window.location.origin}/auth/callback`);
+        if (activeRef) {
+          callbackUrl.searchParams.set("ref", activeRef);
+        }
         const { error } = await supabase.auth.resend({
           type: "signup",
           email: email.trim(),
-          options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+          options: { emailRedirectTo: callbackUrl.toString() },
         });
         if (error) throw error;
         toast.success(`Confirmation link sent again to ${email.trim()}`);

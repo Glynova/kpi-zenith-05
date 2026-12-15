@@ -168,11 +168,16 @@ function AdminOverviewPage() {
             </IconTile>
           }
           title="Partners"
-          subtitle={
-            (data?.pendingApplications ?? 0) > 0
-              ? `${data?.pendingApplications} pending · ${formatPhpRounded(data?.pendingCommissions ?? 0)} due`
-              : `${data?.partners ?? 0} partners · ${formatPhpRounded(data?.pendingCommissions ?? 0)} due`
-          }
+          subtitle={(() => {
+            const b = data?.pendingCommissionBreakdown;
+            const dueText =
+              b && b.usd > 0
+                ? `${formatPhpRounded(data?.pendingCommissions ?? 0)} due (${formatUSD(b.usd, { decimals: true })} + ${formatPHP(b.php)})`
+                : `${formatPhpRounded(data?.pendingCommissions ?? 0)} due`;
+            return (data?.pendingApplications ?? 0) > 0
+              ? `${data?.pendingApplications} pending · ${dueText}`
+              : `${data?.partners ?? 0} partners · ${dueText}`;
+          })()}
           trailing={<ArrowUpRight className="size-4 text-muted-foreground" />}
         />
         <ListRow

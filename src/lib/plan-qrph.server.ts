@@ -370,11 +370,17 @@ async function activateCheckout(
     try {
       const { recordCommissionForPayment, setReferralStatus } =
         await import("@/lib/affiliate.server");
+      const snapDiscount =
+        (checkout.promo_code || checkout.promo_snapshot?.["code"]) &&
+        Number.isFinite(Number(checkout.promo_snapshot?.["discountAmount"]))
+          ? Number(checkout.promo_snapshot?.["discountAmount"])
+          : undefined;
       await recordCommissionForPayment(admin, {
         businessId: checkout.business_id,
         subscriptionId: s2.id,
         collectedAmount: (checkout.amount_centavos ?? 0) / 100,
         currency: "PHP",
+        discountAmount: snapDiscount,
         externalReference: `qrph:${checkout.paymongo_payment_intent_id}`,
         cycleKey: `checkout:${checkout.id}`,
         sourceType: "payment",

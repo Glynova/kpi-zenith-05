@@ -30,6 +30,7 @@ const shopSetupSchema = z.object({
   multiShop: z.boolean().default(false),
   createNew: z.boolean().optional(),
   businessId: z.string().uuid().nullish(),
+  referralCode: z.string().trim().max(64).nullish(),
 });
 
 export type CompleteShopSetupServerResult =
@@ -66,11 +67,23 @@ export const completeShopSetup = createServerFn({ method: "POST" })
 
     let userEmail: string | null =
       typeof context.claims?.email === "string" ? context.claims.email : null;
-    if (!userEmail) {
+    let metadataReferralCode: string | null =
+      typeof (context.claims as Record<string, any> | undefined)?.user_metadata?.referral_code ===
+      "string"
+        ? (context.claims as Record<string, any>).user_metadata.referral_code
+        : null;
+
+    if (!userEmail || (!data.referralCode && !metadataReferralCode)) {
       const { data: userRes } = await context.supabase.auth
         .getUser()
         .catch(() => ({ data: { user: null } }));
-      userEmail = userRes?.user?.email ?? null;
+      userEmail = userEmail ?? userRes?.user?.email ?? null;
+      if (
+        !metadataReferralCode &&
+        typeof userRes?.user?.user_metadata?.referral_code === "string"
+      ) {
+        metadataReferralCode = userRes.user.user_metadata.referral_code;
+      }
     }
 
     const result = await performServerShopSetup(
@@ -80,6 +93,7 @@ export const completeShopSetup = createServerFn({ method: "POST" })
       {
         ...data,
         packCountryCode: data.packCountryCode,
+        referralCode: data.referralCode || metadataReferralCode || null,
       },
       context.supabase as any,
     );
