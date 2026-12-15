@@ -13,6 +13,10 @@ import { DEFAULT_USD_TO_PHP_FALLBACK, termLabelForPlan } from "@/lib/billing";
 import { DEFAULT_SETTINGS, defaultsForType } from "@/lib/business-config";
 import { getAdminDemoRequestCounts } from "@/lib/demo-requests.server";
 import { getUsdToPhpRateInfo } from "@/lib/fx.server";
+import {
+  getAdminPendingManualPaymentCount,
+  listManualPaymentsForAdmin,
+} from "@/lib/manual-payments.server";
 import { extractErrorMessage } from "@/lib/setup-helpers";
 import { ensureTrialSubscription, performServerShopSetup } from "@/lib/setup.server";
 import type { CountryCode, TaxStatus } from "@/lib/tax/types";
@@ -576,8 +580,9 @@ export async function resolveAdminPaidRevenueLedger(
     const plan = sub?.plan_id ? planMap.get(String(sub.plan_id)) : null;
     const currency = normalizeCurrency(inv.currency);
 
-    const gateway: AdminPaidPaymentRow["gateway"] =
-      extId?.startsWith("paypal:") || currency === "USD"
+    const gateway: AdminPaidPaymentRow["gateway"] = extId?.startsWith("manual_gcash:")
+      ? "Manual GCash"
+      : extId?.startsWith("paypal:") || currency === "USD"
         ? "PayPal"
         : extId?.startsWith("qrph:")
           ? "QR Ph"
@@ -626,12 +631,14 @@ export async function resolveAdminPaidRevenueLedger(
     registerAliases(row, aliases);
   }
 
-  // 3. Direct PayMongo subscription payments (any charge not already attached to an invoice/checkout)
+  // 3. Direct PayMongo / Manual subscription payments (any charge not already attached to an invoice/checkout)
   for (const pay of payments) {
+    const payExternalId = pay.paymongo_payment_id ? String(pay.paymongo_payment_id) : null;
     const aliases = [
       pay.invoice_id ? `invId:${pay.invoice_id}` : null,
       pay.payment_intent_id ? `intent:${pay.payment_intent_id}` : null,
-      pay.paymongo_payment_id ? `pay:${pay.paymongo_payment_id}` : null,
+      payExternalId ? `pay:${payExternalId}` : null,
+      payExternalId ? `ext:${payExternalId}` : null,
     ];
     const existing = findExisting(aliases);
     if (existing) {
@@ -649,6 +656,7 @@ export async function resolveAdminPaidRevenueLedger(
       subByBiz.get(bizId);
     const plan = sub?.plan_id ? planMap.get(String(sub.plan_id)) : null;
     const currency = normalizeCurrency(pay.currency);
+    const isManualGcash = Boolean(payExternalId?.startsWith("manual_gcash:"));
 
     const row: AdminPaidPaymentRow = {
       id: `payment:${pay.id}`,
@@ -660,7 +668,7 @@ export async function resolveAdminPaidRevenueLedger(
       ownerEmail: biz?.ownerEmail ?? null,
       planSlug: (plan?.slug as string | null) ?? null,
       planName: (plan?.name as string | null) ?? "All-Access Subscription",
-      gateway: currency === "USD" ? "PayPal" : "PayMongo",
+      gateway: isManualGcash ? "Manual GCash" : currency === "USD" ? "PayPal" : "PayMongo",
       paidAt: String(pay.paid_at ?? pay.created_at ?? new Date().toISOString()),
       currency,
       exactPaidAmount,
@@ -767,6 +775,7 @@ export async function resolveAdminOverview(
     { count: partners },
     { count: pendingApplications },
     demoCounts,
+    pendingManualPayments,
   ] = await Promise.all([
     resolveAdminPaidRevenueLedger(admin, dateInput, deps),
     admin.from("profiles").select("id", { count: "exact", head: true }),
@@ -780,6 +789,7 @@ export async function resolveAdminOverview(
       .select("id", { count: "exact", head: true })
       .eq("status", "pending"),
     getAdminDemoRequestCounts(admin),
+    getAdminPendingManualPaymentCount(admin),
   ]);
 
   const paidSubscriberSubs = ledger.subs.filter((s: any) => {
@@ -821,6 +831,7 @@ export async function resolveAdminOverview(
     pendingApplications: pendingApplications ?? 0,
     demoRequestsTotal: demoCounts.total,
     demoRequestsNew: demoCounts.newCount,
+    pendingManualPayments,
     revenueSummary: ledger.revenueSummary,
     paidPayments: ledger.paymentsInRange,
     allTimePaidPaymentsCount: ledger.activeShopPayments.length,
@@ -832,7 +843,13 @@ export async function resolveAdminSubscriptions(
   dateInput: AdminDateRangeInput = {},
   deps: AdminRevenueDeps = {},
 ) {
-  const ledger = await resolveAdminPaidRevenueLedger(admin, dateInput, deps);
+  const [ledger, manualPayments] = await Promise.all([
+    resolveAdminPaidRevenueLedger(admin, dateInput, deps),
+    listManualPaymentsForAdmin(admin).catch(() => ({
+      items: [],
+      counts: { total: 0, pending: 0, approved: 0, rejected: 0 },
+    })),
+  ]);
 
   const subscriptions: AdminSubscriptionRow[] = ledger.subs.map((s: any) => {
     const bizId = String(s.business_id);
@@ -890,6 +907,7 @@ export async function resolveAdminSubscriptions(
     revenueSummary: ledger.revenueSummary,
     paidPayments: ledger.paymentsInRange,
     allTimePaidPaymentsCount: ledger.activeShopPayments.length,
+    manualPayments,
   };
 }
 

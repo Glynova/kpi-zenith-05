@@ -24,6 +24,7 @@ import { PLATFORM_ADMIN_ROLE_META } from "@/lib/admin-roles";
 import { formatPHP, formatUSD } from "@/lib/billing";
 import { computeDemoRequestCounts, listPreviewDemoRequests } from "@/lib/demo-requests";
 import { formatPhpRounded } from "@/lib/format";
+import { computeManualPaymentCounts, listPreviewManualPayments } from "@/lib/manual-payments";
 import { adminOverview } from "@/lib/platform-admin.functions";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 import { useAdminSession } from "@/lib/use-admin-session";
@@ -68,6 +69,11 @@ function AdminOverviewPage() {
     : null;
   const demoTotal = previewDemoCounts ? previewDemoCounts.total : (data?.demoRequestsTotal ?? 0);
   const demoNew = previewDemoCounts ? previewDemoCounts.newCount : (data?.demoRequestsNew ?? 0);
+  const previewManualPending = !isSupabaseConfigured()
+    ? computeManualPaymentCounts(listPreviewManualPayments()).pending
+    : null;
+  const pendingManualPayments =
+    previewManualPending !== null ? previewManualPending : (data?.pendingManualPayments ?? 0);
 
   return (
     <PageStage size="wide">
@@ -147,6 +153,11 @@ function AdminOverviewPage() {
           }
           title="Plans & subscriptions"
           subtitle={`${paidSubscribersCount} paid · ${data?.trials ?? 0} trial · ${data?.pastDue ?? 0} due`}
+          trailing={
+            pendingManualPayments > 0 ? (
+              <StatusPill tone="amber">{pendingManualPayments} manual pending</StatusPill>
+            ) : undefined
+          }
           showChevron
         />
         <ListRow

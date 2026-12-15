@@ -765,3 +765,20 @@ export const adminUpdateDemoRequest = createServerFn({ method: "POST" })
     const { updateDemoRequestByAdmin } = await import("@/lib/demo-requests.server");
     return updateDemoRequestByAdmin(admin, context.userId, data);
   });
+
+export const adminReviewManualPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        requestId: z.string().trim().min(1).max(120),
+        decision: z.enum(["approved", "rejected"]),
+        rejectionReason: z.string().max(500).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const admin = await requirePlatformAdmin(context, "operations");
+    const { reviewManualGcashPaymentByAdmin } = await import("@/lib/manual-payments.server");
+    return reviewManualGcashPaymentByAdmin(admin, context.userId, data);
+  });

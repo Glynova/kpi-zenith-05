@@ -53,6 +53,8 @@ function createMockAdmin(seed: RowMap, options?: { missingLifecycleColumn?: bool
     affiliate_referrals: [...(seed.affiliate_referrals ?? [])],
     affiliate_partners: [...(seed.affiliate_partners ?? [])],
     affiliate_applications: [...(seed.affiliate_applications ?? [])],
+    manual_payment_requests: [...(seed.manual_payment_requests ?? [])],
+    platform_settings: [...(seed.platform_settings ?? [])],
   };
 
   let idSeq = 1;
@@ -695,6 +697,133 @@ describe("admin paid subscribers, Today-default date range, and promo revenue", 
     expect(subs.subscriptions[0]).toMatchObject({
       business_name: "Harbor Cafe",
       is_paid_subscriber: true,
+    });
+  });
+
+  it("includes approved Manual GCash ₱1,000 payments once in revenue ledger and surfaces pending queue counts", async () => {
+    const now = new Date("2026-12-15T06:00:00Z"); // Today = 2026-12-15 Asia/Manila
+    const admin = createMockAdmin({
+      profiles: [{ id: "owner-ph", email: "ph@shop.test", full_name: "Juan Dela Cruz" }],
+      businesses: [
+        { id: "biz-ph", name: "Manila Roasters", created_by: "owner-ph", status: "active" },
+      ],
+      user_businesses: [
+        { business_id: "biz-ph", user_id: "owner-ph", role: "owner", status: "active" },
+      ],
+      subscription_plans: [
+        {
+          id: "plan-1y",
+          slug: "all_access_1y",
+          name: "All-Access · 1 Year",
+          price: 216,
+          currency: "USD",
+        },
+      ],
+      subscriptions: [
+        {
+          id: "sub-ph",
+          business_id: "biz-ph",
+          plan_id: "plan-1y",
+          status: "active",
+          current_period_end: "2027-12-15T06:00:00Z",
+        },
+      ],
+      billing_invoices: [
+        {
+          id: "inv-mgc",
+          business_id: "biz-ph",
+          subscription_id: "sub-ph",
+          external_invoice_id: "manual_gcash:mgc-1",
+          invoice_number: "MGC-34567890",
+          amount: 1000,
+          currency: "PHP",
+          status: "paid",
+          paid_at: "2026-12-15T05:30:00Z",
+          description:
+            "Philippines Early Adopter Promo (1 Year Full Access) · GCash Ref 100234567890",
+        },
+      ],
+      subscription_payments: [
+        {
+          id: "pay-mgc",
+          business_id: "biz-ph",
+          subscription_id: "sub-ph",
+          invoice_id: "inv-mgc",
+          paymongo_payment_id: "manual_gcash:mgc-1",
+          amount: 1000,
+          currency: "PHP",
+          status: "paid",
+          paid_at: "2026-12-15T05:30:00Z",
+          method_brand: "gcash_manual",
+          method_last4: "7890",
+        },
+      ],
+      manual_payment_requests: [
+        {
+          id: "mgc-1",
+          business_id: "biz-ph",
+          submitted_by_user_id: "owner-ph",
+          plan_slug: "all_access_1y",
+          amount_php: 1000,
+          currency: "PHP",
+          term_months: 12,
+          reference_number: "100234567890",
+          receipt_path: "biz-ph/manual-1.jpg",
+          status: "approved",
+          created_at: "2026-12-15T05:00:00Z",
+        },
+        {
+          id: "mgc-2",
+          business_id: "biz-ph",
+          submitted_by_user_id: "owner-ph",
+          plan_slug: "all_access_1y",
+          amount_php: 1000,
+          currency: "PHP",
+          term_months: 12,
+          reference_number: "900112233445",
+          receipt_path: "biz-ph/manual-2.jpg",
+          status: "pending",
+          created_at: "2026-12-15T05:45:00Z",
+        },
+      ],
+    });
+
+    const overview = await resolveAdminOverview(
+      admin,
+      {},
+      { now, getFxRate: async () => ({ rate: 58.25 }) },
+    );
+    expect(overview.pendingManualPayments).toBe(1);
+    expect(overview.paidSubscribersCount).toBe(1);
+    expect(overview.revenueSummary).toMatchObject({
+      phpTotal: 1000,
+      usdTotal: 0,
+      paidPaymentsCount: 1,
+    });
+    expect(overview.paidPayments[0]).toMatchObject({
+      gateway: "Manual GCash",
+      currency: "PHP",
+      exactPaidAmount: 1000,
+      businessName: "Manila Roasters",
+    });
+
+    const subs = await resolveAdminSubscriptions(
+      admin,
+      {},
+      { now, getFxRate: async () => ({ rate: 58.25 }) },
+    );
+    expect(subs.manualPayments.counts).toEqual({
+      total: 2,
+      pending: 1,
+      approved: 1,
+      rejected: 0,
+    });
+    expect(subs.subscriptions[0]).toMatchObject({
+      business_name: "Manila Roasters",
+      is_paid_subscriber: true,
+      last_gateway: "Manual GCash",
+      last_paid_amount: 1000,
+      last_paid_currency: "PHP",
     });
   });
 });

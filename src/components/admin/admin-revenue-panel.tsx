@@ -121,7 +121,7 @@ export function AdminRevenueSummaryGrid({
           {formatPHP(summary.phpTotal)}
         </dd>
         <dd className="mt-1 text-xs tabular-nums text-muted-foreground">
-          QR Ph & PayMongo
+          QR Ph, Manual GCash & PayMongo
           {summary.totalDiscountPhp > 0
             ? ` · ${formatPHP(summary.totalDiscountPhp)} promo off`
             : ""}

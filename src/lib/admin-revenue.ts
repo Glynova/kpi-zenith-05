@@ -28,7 +28,7 @@ export type AdminPaidPaymentRow = {
   ownerEmail: string | null;
   planSlug: string | null;
   planName: string;
-  gateway: "PayPal" | "QR Ph" | "PayMongo" | "Payment";
+  gateway: "PayPal" | "QR Ph" | "PayMongo" | "Manual GCash" | "Payment";
   paidAt: string;
   currency: "USD" | "PHP";
   exactPaidAmount: number;

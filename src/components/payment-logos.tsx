@@ -59,6 +59,36 @@ export function OfficialPaymentLogo({ method, size = "md", className }: Official
     );
   }
 
+  if (method === "manual_gcash") {
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 174 48"
+        role="img"
+        aria-label="GCash"
+        preserveAspectRatio="xMidYMid meet"
+        className={cn("shrink-0 bg-transparent", sizeClass, className)}
+      >
+        <circle cx="24" cy="24" r="20" fill="#007DFE" />
+        <path
+          fill="#FFFFFF"
+          d="M24 12.5c-6.35 0-11.5 5.15-11.5 11.5S17.65 35.5 24 35.5c5.8 0 10.6-4.29 11.38-9.87h-9.73v-3.85h13.77c.15.72.23 1.46.23 2.22 0 8.53-6.92 15.45-15.45 15.45S8.75 32.53 8.75 24 15.67 8.55 24.2 8.55c4.07 0 7.77 1.58 10.52 4.16l-2.97 2.86A11.36 11.36 0 0 0 24 12.5z"
+        />
+        <text
+          x="52"
+          y="32"
+          fill="#007DFE"
+          fontFamily="Montserrat, system-ui, sans-serif"
+          fontSize="26"
+          fontWeight="800"
+          letterSpacing="-0.5"
+        >
+          GCash
+        </text>
+      </svg>
+    );
+  }
+
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"

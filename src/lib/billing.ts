@@ -622,11 +622,14 @@ export const DISCOUNT_SETTLEMENT_NOTE = PROVIDER_APPLIES_DISCOUNTS
   ? "The payment provider will charge the discounted amount."
   : "PayMongo recurring plans bill at a fixed price, so recurring subscriptions record this discount as a credit while one-time PayMongo & QR Ph checkouts deduct it immediately.";
 
-export type CheckoutPaymentMethod = "paypal" | "qrph";
+export type CheckoutPaymentMethod = "paypal" | "qrph" | "manual_gcash";
 
 export const DEFAULT_CHECKOUT_PAYMENT_METHOD: CheckoutPaymentMethod = "paypal";
 
 export function getCheckoutMethodHelperCopy(method: CheckoutPaymentMethod): string {
+  if (method === "manual_gcash") {
+    return "Philippines Early Adopter Promo: pay ₱1,000.00 via GCash QR and upload your receipt for 1 year of full All-Access.";
+  }
   if (method === "qrph") {
     return "Scan the QR Ph code with GCash, Maya, or any participating Philippine bank or e-wallet app.";
   }

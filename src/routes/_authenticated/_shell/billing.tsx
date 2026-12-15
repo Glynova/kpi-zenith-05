@@ -1,10 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Check, ChevronDown, Lock, Receipt, ShieldCheck, Tag, X } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Clock3,
+  Lock,
+  Receipt,
+  ShieldCheck,
+  Tag,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { OfficialPaymentLogo } from "@/components/payment-logos";
+import { PlanManualGcashDialog } from "@/components/plan-manual-gcash-dialog";
 import { PlanQrPhDialog } from "@/components/plan-qrph-dialog";
 import { PlanPayPalDialog } from "@/components/plan-paypal-dialog";
 import { InlineStatus, LedgerRow, LedgerSurface } from "@/components/financial-ui";
@@ -51,8 +62,17 @@ import {
   activateFreePromoSubscription,
   cancelSubscription,
   getBillingHistory,
+  getManualGcashPaymentStatus,
   resumeSubscription,
 } from "@/lib/billing.functions";
+import { hasConfiguredSupabaseEnv } from "@/lib/env";
+import {
+  getLatestPreviewManualPaymentForBusiness,
+  isPhilippinesBusinessCountry,
+  MANUAL_GCASH_PLAN_NAME,
+  MANUAL_GCASH_PRICE_PHP,
+  MANUAL_GCASH_PROMO_SLUG,
+} from "@/lib/manual-payments";
 import { useShopStore } from "@/lib/shop-store";
 import { useSubscription, useUsdToPhpRate } from "@/lib/use-subscription";
 
@@ -87,6 +107,7 @@ export function PlanAndBillingPage() {
   const [submitting, setSubmitting] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [paypalOpen, setPaypalOpen] = useState(false);
+  const [manualGcashOpen, setManualGcashOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<CheckoutPaymentMethod>(
     DEFAULT_CHECKOUT_PAYMENT_METHOD,
   );
@@ -96,6 +117,14 @@ export function PlanAndBillingPage() {
   const [appliedPromo, setAppliedPromo] = useState<PromoPreview | null>(null);
   const [promoError, setPromoError] = useState<string | null>(null);
   const [featuresOpen, setFeaturesOpen] = useState(false);
+
+  const isPhEligible = useMemo(() => isPhilippinesBusinessCountry(state.country), [state.country]);
+
+  useEffect(() => {
+    if (!isPhEligible && paymentMethod === "manual_gcash") {
+      setPaymentMethod(DEFAULT_CHECKOUT_PAYMENT_METHOD);
+    }
+  }, [isPhEligible, paymentMethod]);
 
   useEffect(() => {
     if (sub.hasActiveAccess && !sub.isTrialing && isAllAccessSlug(sub.plan?.slug)) {
@@ -128,6 +157,17 @@ export function PlanAndBillingPage() {
     queryKey: ["billing-history", state.businessId],
     enabled: !!state.businessId && view === "history",
     queryFn: async () => getBillingHistory({ data: { businessId: state.businessId! } }),
+  });
+
+  const manualGcashQuery = useQuery({
+    queryKey: ["manual-gcash-status", state.businessId],
+    enabled: !!state.businessId && isPhEligible,
+    queryFn: async () => {
+      if (!hasConfiguredSupabaseEnv()) {
+        return getLatestPreviewManualPaymentForBusiness(state.businessId!);
+      }
+      return getManualGcashPaymentStatus({ data: { businessId: state.businessId! } });
+    },
   });
 
   const fxRate = fxQuery.data?.rate ?? DEFAULT_USD_TO_PHP_FALLBACK;
@@ -348,7 +388,11 @@ export function PlanAndBillingPage() {
                   <LedgerRow
                     key={String(p.id)}
                     leading={<Receipt className="size-4" />}
-                    title={`All-Access payment`}
+                    title={
+                      typeof p.description === "string" && p.description.trim()
+                        ? p.description
+                        : "All-Access payment"
+                    }
                     subtitle={[
                       String(p.status ?? "paid"),
                       p.created_at
@@ -447,6 +491,10 @@ export function PlanAndBillingPage() {
   }
 
   const workspaceLocked = hasBusiness && !sub.hasActiveAccess;
+  const isManualGcashSelected = hasBusiness && isPhEligible && paymentMethod === "manual_gcash";
+  const latestManualRequest = manualGcashQuery.data ?? null;
+  const hasPendingManual = latestManualRequest?.status === "pending";
+  const standardAnnualPhp = convertUsdToPhp(216, fxRate);
 
   return (
     <PageStage size="wide">
@@ -477,6 +525,58 @@ export function PlanAndBillingPage() {
               ? "14-day trial ended — complete payment to unlock"
               : "Activate a plan to unlock your workspace"}
           </span>
+        </div>
+      )}
+
+      {hasBusiness && latestManualRequest && latestManualRequest.status === "pending" && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-50/70 px-4 py-3 text-amber-950 dark:bg-amber-500/10 dark:text-amber-200"
+        >
+          <div className="flex min-w-0 items-start gap-3">
+            <Clock3 className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
+            <div className="min-w-0 space-y-0.5 text-xs tabular-nums">
+              <span className="block text-sm font-semibold">
+                Manual GCash payment awaiting verification
+              </span>
+              <span className="block opacity-90">
+                Early Adopter Promo ({formatPHP(MANUAL_GCASH_PRICE_PHP)} · 1 Year) · Ref{" "}
+                <strong className="font-mono">{latestManualRequest.referenceNumber}</strong> ·
+                Submitted {formatDate(latestManualRequest.createdAt)}
+              </span>
+            </div>
+          </div>
+          <InlineStatus tone="warning">Pending review</InlineStatus>
+        </div>
+      )}
+
+      {hasBusiness && latestManualRequest && latestManualRequest.status === "rejected" && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-foreground"
+        >
+          <div className="min-w-0 space-y-0.5 text-xs tabular-nums">
+            <span className="block text-sm font-semibold text-destructive">
+              Manual GCash proof declined (Ref {latestManualRequest.referenceNumber})
+            </span>
+            <span className="block text-muted-foreground">
+              {latestManualRequest.rejectionReason || "Please submit a clearer receipt screenshot."}
+            </span>
+          </div>
+          {isPhEligible && (
+            <button
+              type="button"
+              onClick={() => {
+                setPaymentMethod("manual_gcash");
+                setAppliedPromo(null);
+                setPromoError(null);
+                setManualGcashOpen(true);
+              }}
+              className="h-9 shrink-0 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
+            >
+              Submit new proof
+            </button>
+          )}
         </div>
       )}
 
@@ -550,13 +650,21 @@ export function PlanAndBillingPage() {
               <div>
                 <div className="inline-flex items-center gap-1.5 text-xs font-bold text-gold">
                   <ShieldCheck className="size-4 shrink-0" />
-                  <span>Daraven All-Access · Per Business</span>
+                  <span>
+                    {isManualGcashSelected
+                      ? "Philippines Early Adopter Promo · Per Business"
+                      : "Daraven All-Access · Per Business"}
+                  </span>
                 </div>
                 <h2 className="mt-1 font-display text-xl font-bold text-white sm:text-2xl text-balance">
-                  {selectedSpec.name}
+                  {isManualGcashSelected ? MANUAL_GCASH_PLAN_NAME : selectedSpec.name}
                 </h2>
               </div>
-              {selectedSpec.discountPct > 0 ? (
+              {isManualGcashSelected ? (
+                <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-bold tabular-nums text-emerald-300">
+                  Fixed ₱1,000 / 1 Year
+                </span>
+              ) : selectedSpec.discountPct > 0 ? (
                 <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-bold tabular-nums text-emerald-300">
                   Save {selectedSpec.discountPct}% ({formatUSD(savingsUsd)})
                 </span>
@@ -568,126 +676,191 @@ export function PlanAndBillingPage() {
             </div>
           </div>
 
-          {/* Plan Term Dropdown */}
+          {/* Plan Term Dropdown (or Locked 1-Year Early Adopter notice for Manual GCash) */}
           <div className="space-y-1.5 p-5 sm:px-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label
-                htmlFor="all-access-other-plans"
-                className="text-xs font-medium text-muted-foreground"
-              >
-                Other plans (3 months – 5 years)
-              </label>
-              {!isMonthlySelected && (
+            {isManualGcashSelected ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5">
+                <div className="min-w-0 space-y-0.5">
+                  <span className="block text-xs font-semibold text-foreground">
+                    Locked to 1 Year Full All-Access
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    Manual GCash applies strictly to the ₱1,000.00 Philippines Early Adopter promo.
+                  </span>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setSelectedTerm("all_access_1m")}
-                  className="whitespace-nowrap text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  onClick={() => setPaymentMethod(DEFAULT_CHECKOUT_PAYMENT_METHOD)}
+                  className="shrink-0 whitespace-nowrap text-xs font-semibold text-primary hover:underline"
                 >
-                  Reset to $20/mo
+                  Change method
                 </button>
-              )}
-            </div>
-            <Select
-              value={isMonthlySelected ? "" : selectedTerm}
-              onValueChange={(value) => {
-                if (value) setSelectedTerm(value as AllAccessSlug);
-              }}
-            >
-              <SelectTrigger
-                id="all-access-other-plans"
-                aria-label="Other billing plans"
-                className="h-10 rounded-xl border-border bg-input-bg px-3 text-xs font-medium tabular-nums sm:text-sm"
-              >
-                <SelectValue placeholder="Choose another plan — 3 mos to 5 yrs (save up to 20%)" />
-              </SelectTrigger>
-              <SelectContent className="rounded-xl">
-                {ALL_ACCESS_OTHER_TERMS.map((term) => (
-                  <SelectItem
-                    key={term.slug}
-                    value={term.slug}
-                    className="cursor-pointer rounded-lg py-2 pl-3 pr-9 text-xs font-medium tabular-nums sm:text-sm"
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="all-access-other-plans"
+                    className="text-xs font-medium text-muted-foreground"
                   >
-                    {formatAllAccessDropdownLabel(term)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+                    Other plans (3 months – 5 years)
+                  </label>
+                  {!isMonthlySelected && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTerm("all_access_1m")}
+                      className="whitespace-nowrap text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      Reset to $20/mo
+                    </button>
+                  )}
+                </div>
+                <Select
+                  value={isMonthlySelected ? "" : selectedTerm}
+                  onValueChange={(value) => {
+                    if (value) setSelectedTerm(value as AllAccessSlug);
+                  }}
+                >
+                  <SelectTrigger
+                    id="all-access-other-plans"
+                    aria-label="Other billing plans"
+                    className="h-10 rounded-xl border-border bg-input-bg px-3 text-xs font-medium tabular-nums sm:text-sm"
+                  >
+                    <SelectValue placeholder="Choose another plan — 3 mos to 5 yrs (save up to 20%)" />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl">
+                    {ALL_ACCESS_OTHER_TERMS.map((term) => (
+                      <SelectItem
+                        key={term.slug}
+                        value={term.slug}
+                        className="cursor-pointer rounded-lg py-2 pl-3 pr-9 text-xs font-medium tabular-nums sm:text-sm"
+                      >
+                        {formatAllAccessDropdownLabel(term)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </>
+            )}
           </div>
 
           {/* Flat Pricing Breakdown */}
-          <div className="space-y-3 bg-muted/20 p-5 sm:px-6">
-            <div className="flex flex-wrap items-baseline justify-between gap-3">
-              <div className="flex flex-wrap items-baseline gap-2">
-                <span className="font-display text-3xl font-semibold tracking-tight tabular-nums text-foreground sm:text-4xl">
-                  {formatUSD(monthlyUsd)}
-                </span>
-                <span className="text-xs font-medium text-muted-foreground">/ mo per business</span>
-                {selectedSpec.discountPct > 0 && (
-                  <span className="text-sm font-medium text-muted-foreground line-through tabular-nums">
-                    {formatUSD(ALL_ACCESS_BASE_MONTHLY_USD)}
+          {isManualGcashSelected ? (
+            <div className="space-y-3 bg-muted/20 p-5 sm:px-6">
+              <div className="flex flex-wrap items-baseline justify-between gap-3">
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <span className="font-display text-3xl font-semibold tracking-tight tabular-nums text-foreground sm:text-4xl">
+                    {formatPHP(MANUAL_GCASH_PRICE_PHP)}
                   </span>
+                  <span className="text-xs font-medium text-muted-foreground">
+                    / year per business
+                  </span>
+                  {standardAnnualPhp > MANUAL_GCASH_PRICE_PHP && (
+                    <span className="text-sm font-medium text-muted-foreground line-through tabular-nums">
+                      {formatPHP(standardAnnualPhp)}
+                    </span>
+                  )}
+                </div>
+
+                <div className="text-left sm:text-right">
+                  <span className="block text-sm font-semibold text-foreground tabular-nums">
+                    {formatPHP(MANUAL_GCASH_PRICE_PHP)} total
+                  </span>
+                  <span className="block text-xs text-muted-foreground tabular-nums">
+                    12 months full access · PH Early Adopter
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Manual GCash checkout total (PHP)
+                </span>
+                <div className="flex flex-wrap items-baseline gap-2 tabular-nums">
+                  <span className="font-display text-lg font-semibold text-foreground">
+                    {formatPHP(MANUAL_GCASH_PRICE_PHP)}
+                  </span>
+                  <span className="text-xs text-muted-foreground">(1 year · Admin verified)</span>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3 bg-muted/20 p-5 sm:px-6">
+              <div className="flex flex-wrap items-baseline justify-between gap-3">
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <span className="font-display text-3xl font-semibold tracking-tight tabular-nums text-foreground sm:text-4xl">
+                    {formatUSD(monthlyUsd)}
+                  </span>
+                  <span className="text-xs font-medium text-muted-foreground">
+                    / mo per business
+                  </span>
+                  {selectedSpec.discountPct > 0 && (
+                    <span className="text-sm font-medium text-muted-foreground line-through tabular-nums">
+                      {formatUSD(ALL_ACCESS_BASE_MONTHLY_USD)}
+                    </span>
+                  )}
+                </div>
+
+                <div className="text-left sm:text-right">
+                  <div className="flex flex-wrap items-baseline gap-2 tabular-nums sm:justify-end">
+                    {appliedPromo && appliedPromo.usdDiscountAmount > 0 && (
+                      <span className="text-xs font-medium text-muted-foreground line-through">
+                        {formatUSD(totalUsd)}
+                      </span>
+                    )}
+                    <span className="block text-sm font-semibold text-foreground">
+                      {formatUSD(finalUsd)} USD total
+                    </span>
+                  </div>
+                  <span className="block text-xs text-muted-foreground tabular-nums">
+                    {selectedSpec.label}
+                    {savingsUsd > 0 ? ` · Save ${formatUSD(savingsUsd)} vs monthly` : ""}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                <span className="text-xs font-medium text-muted-foreground">
+                  {paymentMethod === "paypal"
+                    ? "PayPal checkout total (USD)"
+                    : "QR Ph checkout total (PHP)"}
+                </span>
+                {paymentMethod === "paypal" ? (
+                  <div className="flex flex-wrap items-baseline gap-2 tabular-nums">
+                    {appliedPromo && appliedPromo.usdDiscountAmount > 0 && (
+                      <span className="text-xs font-medium text-muted-foreground line-through">
+                        {formatUSD(totalUsd)}
+                      </span>
+                    )}
+                    <span className="font-display text-lg font-semibold text-foreground">
+                      {formatUSD(finalUsd)}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      (≈ {formatPHP(finalPhp)} @ ₱{fxRate.toFixed(2)}/USD)
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-baseline gap-2 tabular-nums">
+                    {appliedPromo && appliedPromo.discountAmount > 0 && (
+                      <span className="text-xs font-medium text-muted-foreground line-through">
+                        {formatPHP(estimatedPhp)}
+                      </span>
+                    )}
+                    <span className="font-display text-lg font-semibold text-foreground">
+                      {formatPHP(finalPhp)}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      ({formatUSD(finalUsd)} USD @ ₱{fxRate.toFixed(2)}/USD)
+                    </span>
+                  </div>
                 )}
               </div>
-
-              <div className="text-left sm:text-right">
-                <div className="flex flex-wrap items-baseline gap-2 tabular-nums sm:justify-end">
-                  {appliedPromo && appliedPromo.usdDiscountAmount > 0 && (
-                    <span className="text-xs font-medium text-muted-foreground line-through">
-                      {formatUSD(totalUsd)}
-                    </span>
-                  )}
-                  <span className="block text-sm font-semibold text-foreground">
-                    {formatUSD(finalUsd)} USD total
-                  </span>
-                </div>
-                <span className="block text-xs text-muted-foreground tabular-nums">
-                  {selectedSpec.label}
-                  {savingsUsd > 0 ? ` · Save ${formatUSD(savingsUsd)} vs monthly` : ""}
-                </span>
-              </div>
             </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-              <span className="text-xs font-medium text-muted-foreground">
-                {paymentMethod === "paypal"
-                  ? "PayPal checkout total (USD)"
-                  : "QR Ph checkout total (PHP)"}
-              </span>
-              {paymentMethod === "paypal" ? (
-                <div className="flex flex-wrap items-baseline gap-2 tabular-nums">
-                  {appliedPromo && appliedPromo.usdDiscountAmount > 0 && (
-                    <span className="text-xs font-medium text-muted-foreground line-through">
-                      {formatUSD(totalUsd)}
-                    </span>
-                  )}
-                  <span className="font-display text-lg font-semibold text-foreground">
-                    {formatUSD(finalUsd)}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    (≈ {formatPHP(finalPhp)} @ ₱{fxRate.toFixed(2)}/USD)
-                  </span>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-baseline gap-2 tabular-nums">
-                  {appliedPromo && appliedPromo.discountAmount > 0 && (
-                    <span className="text-xs font-medium text-muted-foreground line-through">
-                      {formatPHP(estimatedPhp)}
-                    </span>
-                  )}
-                  <span className="font-display text-lg font-semibold text-foreground">
-                    {formatPHP(finalPhp)}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    ({formatUSD(finalUsd)} USD @ ₱{fxRate.toFixed(2)}/USD)
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
+          )}
 
           {/* Promo & Checkout Controls */}
           <div className="space-y-4 p-5 sm:p-6">
-            {hasBusiness && (
+            {hasBusiness && !isManualGcashSelected && (
               <form onSubmit={handleApplyPromo} className="space-y-1.5">
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <label className="flex h-10 flex-1 items-center gap-2 rounded-lg border border-border bg-input-bg px-3 focus-within:ring-2 focus-within:ring-primary">
@@ -760,6 +933,7 @@ export function PlanAndBillingPage() {
 
             <div className="space-y-3">
               {hasBusiness ? (
+                !isManualGcashSelected &&
                 appliedPromo &&
                 (appliedPromo.finalAmount <= 0 || appliedPromo.usdFinalAmount <= 0) ? (
                   <PrimaryButton
@@ -782,7 +956,15 @@ export function PlanAndBillingPage() {
                       </label>
                       <Select
                         value={paymentMethod}
-                        onValueChange={(val) => setPaymentMethod(val as CheckoutPaymentMethod)}
+                        onValueChange={(val) => {
+                          const nextMethod = val as CheckoutPaymentMethod;
+                          setPaymentMethod(nextMethod);
+                          if (nextMethod === "manual_gcash") {
+                            setSelectedTerm(MANUAL_GCASH_PROMO_SLUG);
+                            setAppliedPromo(null);
+                            setPromoError(null);
+                          }
+                        }}
                       >
                         <SelectTrigger className="h-auto min-h-12 w-full rounded-lg border-border bg-input-bg px-3.5 py-2 text-sm font-semibold whitespace-normal [&>span]:line-clamp-none [&>span]:flex [&>span]:min-w-0 [&>span]:flex-1">
                           <SelectValue placeholder="Select payment method" />
@@ -806,14 +988,31 @@ export function PlanAndBillingPage() {
                               <span className="font-semibold text-foreground">QR Ph</span>
                             </div>
                           </SelectItem>
+                          {isPhEligible && (
+                            <SelectItem
+                              value="manual_gcash"
+                              className="cursor-pointer rounded-md py-2 font-medium"
+                            >
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                                <OfficialPaymentLogo method="manual_gcash" />
+                                <span className="font-semibold text-foreground">
+                                  Manual GCash · PH Early Adopter (₱1,000/yr)
+                                </span>
+                              </div>
+                            </SelectItem>
+                          )}
                         </SelectContent>
                       </Select>
                     </div>
 
                     <PrimaryButton
-                      disabled={submitting || isPaidCurrentTerm}
+                      disabled={
+                        submitting || (isManualGcashSelected ? hasPendingManual : isPaidCurrentTerm)
+                      }
                       onClick={() => {
-                        if (paymentMethod === "qrph") {
+                        if (paymentMethod === "manual_gcash") {
+                          setManualGcashOpen(true);
+                        } else if (paymentMethod === "qrph") {
                           setQrOpen(true);
                         } else {
                           setPaypalOpen(true);
@@ -824,13 +1023,17 @@ export function PlanAndBillingPage() {
                       <Check className="size-4 shrink-0" />
                       {submitting
                         ? "Starting checkout..."
-                        : isPaidCurrentTerm
-                          ? `Current plan (${selectedSpec.label})`
-                          : paymentMethod === "paypal"
-                            ? `Pay ${formatUSD(finalUsd)} via PayPal`
-                            : appliedPromo
-                              ? `Pay ${formatPHP(finalPhp)} via QR Ph`
-                              : `Pay ${formatUSD(totalUsd)} (${formatPHP(estimatedPhp)}) via QR Ph`}
+                        : isManualGcashSelected
+                          ? hasPendingManual
+                            ? `Verification pending · Ref ${latestManualRequest?.referenceNumber}`
+                            : `Pay ${formatPHP(MANUAL_GCASH_PRICE_PHP)} via Manual GCash`
+                          : isPaidCurrentTerm
+                            ? `Current plan (${selectedSpec.label})`
+                            : paymentMethod === "paypal"
+                              ? `Pay ${formatUSD(finalUsd)} via PayPal`
+                              : appliedPromo
+                                ? `Pay ${formatPHP(finalPhp)} via QR Ph`
+                                : `Pay ${formatUSD(totalUsd)} (${formatPHP(estimatedPhp)}) via QR Ph`}
                     </PrimaryButton>
                   </>
                 )
@@ -933,6 +1136,21 @@ export function PlanAndBillingPage() {
               refresh();
             }}
           />
+          {isPhEligible && (
+            <PlanManualGcashDialog
+              businessId={state.businessId}
+              businessName={state.shopName || "Shop"}
+              country={state.country}
+              submittedByUserId={state.userEmail || null}
+              submitterName={state.userName || null}
+              submitterEmail={state.userEmail || null}
+              open={manualGcashOpen}
+              onOpenChange={setManualGcashOpen}
+              onSubmitted={() => {
+                void manualGcashQuery.refetch();
+              }}
+            />
+          )}
         </>
       )}
     </PageStage>

@@ -794,3 +794,53 @@ export const getPlanQrPhStatus = createServerFn({ method: "GET" })
     if (!row) throw new Error("Checkout not found");
     return row as { status: string; failure_reason: string | null; expires_at: string };
   });
+
+/** Submit a Philippines Early Adopter Manual GCash (₱1,000 / 1 yr) request for Admin approval. */
+export const submitManualGcashPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    businessInput
+      .extend({
+        referenceNumber: z.string().trim().min(6, "Enter your GCash reference number.").max(64),
+        receiptPath: z.string().trim().min(5, "Upload your GCash receipt screenshot.").max(500),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId, data.businessId);
+    const { assertSupabaseAdminReady } = await import("@/lib/supabase-recovery.server");
+    assertSupabaseAdminReady();
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { submitManualGcashPaymentRequest } = await import("@/lib/manual-payments.server");
+    return submitManualGcashPaymentRequest(supabaseAdmin as any, {
+      businessId: data.businessId,
+      userId: context.userId,
+      userEmail: (context.claims as any)?.email ?? null,
+      referenceNumber: data.referenceNumber,
+      receiptPath: data.receiptPath,
+    });
+  });
+
+/** Read the latest Manual GCash verification status for the active business. */
+export const getManualGcashPaymentStatus = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => businessInput.parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: membership, error: memberErr } = await context.supabase
+      .from("user_businesses")
+      .select("role")
+      .eq("business_id", data.businessId)
+      .eq("user_id", context.userId)
+      .eq("status", "active")
+      .maybeSingle();
+    if (memberErr) throw new Error(memberErr.message);
+    if (!membership) throw new Error("You do not have access to this business");
+
+    const { readServerEnv } = await import("@/lib/env");
+    if (!readServerEnv("SUPABASE_URL") || !readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+      return null;
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { getLatestManualGcashPaymentForBusiness } = await import("@/lib/manual-payments.server");
+    return getLatestManualGcashPaymentForBusiness(supabaseAdmin as any, data.businessId);
+  });
