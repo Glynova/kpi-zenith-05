@@ -159,6 +159,8 @@ import {
   ACTIVE_NON_ARCHIVED_FILTER,
   ACTIVE_WAREHOUSE_FILTER,
   isActiveNonArchivedStatus,
+  pickDefaultWarehouseId,
+  planWarehouseStockTargets,
   resolveWarehouseStockMaps,
 } from "@/lib/stock-counts";
 import { toIsoDateString, type ShopBatch } from "@/lib/expiration";
@@ -179,6 +181,11 @@ import {
 } from "@/lib/recipes-bom";
 import type { BulkImportItemInput } from "@/lib/stock-bulk-import";
 import type { UnitConversionRule } from "@/lib/units";
+import {
+  roundSplitMoney,
+  type SalePaymentBreakdownEntry,
+  type SplitPaymentLeg,
+} from "@/lib/pos-split-payment";
 
 export type ShopLanguage = "en" | "tl" | "ceb";
 
@@ -389,6 +396,7 @@ export type ShopSale = {
   customerEmail?: string;
   cashierName: string;
   method: "Cash" | "GCash" | "Card" | "Split" | "Pay later";
+  paymentBreakdown?: SalePaymentBreakdownEntry[];
   items: SaleItemLine[];
   subtotal: number;
   discountLabel?: string;
@@ -583,6 +591,8 @@ export type ShopState = {
   businessRole: AppRole | null;
   businesses: ShopBusinessSummary[];
   activeWarehouseId: string | null;
+  defaultWarehouseId: string | null;
+  productWarehouseStock: Record<string, Record<string, number>>;
   userName: string;
   userEmail: string;
   userPhone: string;
@@ -758,6 +768,8 @@ export const EMPTY_STATE: ShopState = {
   businessRole: null,
   businesses: [],
   activeWarehouseId: null,
+  defaultWarehouseId: null,
+  productWarehouseStock: {},
   userName: "",
   userEmail: "",
   userPhone: "",
@@ -969,6 +981,7 @@ type ShopStoreCtx = {
     customerId?: string;
     cashGiven?: number;
     gcashRef?: string;
+    splitPayments?: SplitPaymentLeg[];
     tableId?: string;
     useCartLines?: boolean;
     pin?: string | null;
@@ -1175,7 +1188,7 @@ type ShopStoreCtx = {
     journalEntryId?: string | null;
   }) => Promise<{ id: string } | undefined>;
   createBranch: (input: { name: string; address: string }) => Promise<void>;
-  switchBranch: (warehouseId: string) => void;
+  switchBranch: (warehouseId: string | null) => void;
   addStaffMember: (input: {
     name: string;
     role: StaffMember["role"];
@@ -1267,6 +1280,55 @@ type ShopStoreCtx = {
   ) => Promise<void>;
   formatPhp: (amount: number) => string;
 };
+
+export async function resolveConcreteWarehouseId(
+  businessId: string,
+  preferredWarehouseId?: string | null,
+): Promise<string> {
+  const preferred = preferredWarehouseId?.trim();
+  if (preferred) {
+    const { data: match } = await db
+      .from("warehouses")
+      .select("id")
+      .eq("business_id", businessId)
+      .eq("id", preferred)
+      .or(ACTIVE_WAREHOUSE_FILTER)
+      .maybeSingle();
+    if (match?.id) return String(match.id);
+  }
+
+  const { data: activeList, error: whErr } = await db
+    .from("warehouses")
+    .select("id,is_default,created_at")
+    .eq("business_id", businessId)
+    .or(ACTIVE_WAREHOUSE_FILTER)
+    .order("is_default", { ascending: false })
+    .order("created_at")
+    .limit(10);
+  if (whErr) {
+    throw new Error(extractErrorMessage(whErr, "Could not load shop locations."));
+  }
+  const picked = pickDefaultWarehouseId((activeList ?? []) as Row[]);
+  if (picked) return picked;
+
+  const { data: createdWh, error: createErr } = await db
+    .from("warehouses")
+    .insert({
+      business_id: businessId,
+      name: "Main",
+      type: "store",
+      is_default: true,
+      is_active: true,
+    })
+    .select("id")
+    .single();
+  if (createErr || !createdWh?.id) {
+    throw new Error(
+      extractErrorMessage(createErr, "Could not prepare a default location for this shop."),
+    );
+  }
+  return String(createdWh.id);
+}
 
 const ShopStoreContext = createContext<ShopStoreCtx | null>(null);
 
@@ -1448,7 +1510,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               businessType: (shop.businessType as BusinessTypeOption) || "Store or shop",
             },
           ],
-          activeWarehouseId: "preview-wh-1",
+          activeWarehouseId: null,
+          defaultWarehouseId: "preview-wh-1",
+          productWarehouseStock: {},
           userName: previewAuth.name,
           userEmail: previewAuth.email,
           userPhone: shop.userPhone,
@@ -1744,6 +1808,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         invoicesRes,
         salesRes,
         saleItemsRes,
+        salePaymentsRes,
         heldRes,
         employeesRes,
         attendanceRes,
@@ -1844,6 +1909,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .eq("business_id", businessId)
           .order("created_at", { ascending: false })
           .limit(500),
+        Promise.resolve(
+          db
+            .from("sale_payments")
+            .select("sale_id,method,amount,reference,is_refund")
+            .eq("business_id", businessId)
+            .eq("is_refund", false)
+            .order("created_at", { ascending: true })
+            .limit(1500),
+        ).catch(() => ({ data: [] })),
         db
           .from("held_orders")
           .select("*")
@@ -1979,19 +2053,98 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const plans = (plansRes.data ?? []) as Row[];
       const subPlan = plans.find((p) => p.id === sub?.plan_id);
       const warehouses = (warehousesRes.data ?? []) as Row[];
+      const defaultWarehouseId = pickDefaultWarehouseId(warehouses);
+      const selectedWarehouse = selectedWarehouseId
+        ? (warehouses.find((w) => String(w.id) === selectedWarehouseId) ?? null)
+        : null;
+      if (selectedWarehouseId && !selectedWarehouse) {
+        try {
+          window.localStorage.removeItem(WAREHOUSE_STORAGE_KEY);
+        } catch {
+          // ignore
+        }
+      }
+      // null = "All locations" by default; only scopes to a single branch when explicitly picked.
+      const activeWhId = selectedWarehouse ? String(selectedWarehouse.id) : null;
       const currentWarehouse =
-        warehouses.find((w) => w.id === selectedWarehouseId) ??
-        warehouses.find((w) => w.is_default) ??
+        selectedWarehouse ??
+        (defaultWarehouseId
+          ? warehouses.find((w) => String(w.id) === defaultWarehouseId)
+          : undefined) ??
         warehouses[0] ??
         null;
-      const activeWhId = (currentWarehouse?.id as string | undefined) ?? null;
 
-      // Resolve active branch balances cleanly while preserving legacy fallback stock
-      const stockResolution = resolveWarehouseStockMaps({
-        balances: (balancesRes.data ?? []) as Row[],
+      const balanceRows = (balancesRes.data ?? []) as Row[];
+      const productRows = (productsRes.data ?? []) as Row[];
+      const variantRows = (variantsRes?.data ?? []) as Row[];
+
+      // Pre-compute balances and verify whether any 0-quantity balance rows on legacy positive-stock
+      // items actually have reducing or count movements behind them.
+      const preResolution = resolveWarehouseStockMaps({
+        balances: balanceRows,
         warehouses,
         activeWarehouseId: activeWhId,
       });
+      const zeroBalanceProductIds = new Set<string>();
+      for (const b of balanceRows) {
+        if (!b.product_id) continue;
+        if (Number(b.quantity ?? 0) === 0) {
+          zeroBalanceProductIds.add(String(b.product_id));
+        }
+      }
+      const candidateMovementProductIds = new Set<string>();
+      for (const p of productRows) {
+        const pid = String(p.id);
+        if (Number(p.stock ?? 0) > 0 && zeroBalanceProductIds.has(pid)) {
+          candidateMovementProductIds.add(pid);
+        }
+      }
+      for (const v of variantRows) {
+        const pid = String(v.product_id);
+        if (Number(v.stock ?? 0) > 0 && zeroBalanceProductIds.has(pid)) {
+          candidateMovementProductIds.add(pid);
+        }
+      }
+
+      let verificationMovements: Row[] = [];
+      if (candidateMovementProductIds.size > 0) {
+        const pidList = Array.from(candidateMovementProductIds);
+        const chunks: string[][] = [];
+        for (let i = 0; i < pidList.length; i += 100) {
+          chunks.push(pidList.slice(i, i + 100));
+        }
+        const chunkResults = await Promise.all(
+          chunks.map((chunk) =>
+            db
+              .from("inventory_movements")
+              .select(
+                "product_id,variant_id,warehouse_id,type,quantity,base_quantity,reference_type",
+              )
+              .eq("business_id", businessId)
+              .in("product_id", chunk),
+          ),
+        );
+        verificationMovements = chunkResults.flatMap((res) => (res.data ?? []) as Row[]);
+      }
+
+      const stockResolution =
+        verificationMovements.length > 0
+          ? resolveWarehouseStockMaps({
+              balances: balanceRows,
+              warehouses,
+              activeWarehouseId: activeWhId,
+              movements: verificationMovements,
+            })
+          : preResolution;
+
+      const productWarehouseStock: Record<string, Record<string, number>> = {};
+      for (const p of productRows) {
+        const pid = String(p.id);
+        const breakdown = stockResolution.getProductWarehouseBreakdown(pid);
+        if (breakdown.size > 0) {
+          productWarehouseStock[pid] = Object.fromEntries(breakdown.entries());
+        }
+      }
 
       // Batches earliest expiry per product + normalized batch list
       const batchExpiryIsoMap = new Map<string, string>();
@@ -2012,7 +2165,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      const variantRows = (variantsRes?.data ?? []) as Row[];
       const variantsById = new Map<string, Row>();
       const variantsByProduct = new Map<string, BomItemVariant[]>();
       for (const v of variantRows) {
@@ -2046,7 +2198,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       );
       const addonGroupById = new Map(addonGroups.map((g) => [g.id, g]));
 
-      const productRows = (productsRes.data ?? []) as Row[];
       const productById = new Map<string, Row>(productRows.map((p) => [String(p.id), p]));
 
       const items: ShopItem[] = productRows.map((p, idx) => {
@@ -2446,6 +2597,24 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         saleItemsBySale.set(sid, arr);
       }
 
+      const salePaymentsBySale = new Map<string, SalePaymentBreakdownEntry[]>();
+      for (const sp of (salePaymentsRes?.data ?? []) as Row[]) {
+        if (sp.is_refund) continue;
+        const sid = String(sp.sale_id ?? "");
+        if (!sid) continue;
+        const amt = roundSplitMoney(Number(sp.amount ?? 0));
+        if (amt <= 0) continue;
+        const ref =
+          typeof sp.reference === "string" && sp.reference.trim() ? sp.reference.trim() : undefined;
+        const arr = salePaymentsBySale.get(sid) ?? [];
+        arr.push({
+          method: mapSaleMethod(sp.method ? String(sp.method) : null),
+          amount: amt,
+          ...(ref ? { reference: ref } : {}),
+        });
+        salePaymentsBySale.set(sid, arr);
+      }
+
       const staffRows = (employeesRes.data ?? []) as Row[];
       const staffByUserId = new Map<string, string>(
         staffRows.filter((e) => e.user_id).map((e) => [String(e.user_id), String(e.full_name)]),
@@ -2494,6 +2663,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           const code = snap?.itemTaxCodes?.[idx]?.trim();
           return code && !it.taxCode ? { ...it, taxCode: code } : it;
         });
+        const sidPayments = salePaymentsBySale.get(sid);
+        const resolvedMethod: ShopSale["method"] =
+          sidPayments && sidPayments.length > 1 ? "Split" : mapSaleMethod(s.payment_method);
+        const singleNonCashRef =
+          sidPayments && sidPayments.length === 1 ? sidPayments[0]?.reference : undefined;
         return {
           id: sid,
           receiptNo: String(s.sale_number || `#${sid.slice(0, 6)}`),
@@ -2503,7 +2677,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           customerName: String(s.customer_name_snapshot ?? linkedCust?.name ?? "Walk-in"),
           customerEmail: linkedCust?.email || undefined,
           cashierName: staffByUserId.get(String(s.created_by ?? "")) ?? ownerName,
-          method: mapSaleMethod(s.payment_method),
+          method: resolvedMethod,
+          ...(sidPayments && sidPayments.length > 0 ? { paymentBreakdown: sidPayments } : {}),
+          ...(singleNonCashRef ? { gcashRef: singleNonCashRef } : {}),
           items: itemsWithTaxCode,
           subtotal: Number(s.subtotal ?? s.total ?? 0),
           discountLabel: s.statutory_discount_type ? String(s.statutory_discount_type) : undefined,
@@ -2541,6 +2717,17 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           0,
         );
         const qDiscount = q.lines.reduce((sum, l) => sum + Number(l.discount ?? 0), 0);
+        const qPaymentBreakdown: SalePaymentBreakdownEntry[] = (q.payments ?? [])
+          .filter((p) => Number(p.amount ?? 0) > 0)
+          .map((p) => ({
+            method: mapSaleMethod(p.method),
+            amount: roundSplitMoney(Number(p.amount ?? 0)),
+            ...(typeof p.reference === "string" && p.reference.trim()
+              ? { reference: p.reference.trim() }
+              : {}),
+          }));
+        const qMethod: ShopSale["method"] =
+          qPaymentBreakdown.length > 1 ? "Split" : mapSaleMethod(q.payments[0]?.method);
         return {
           id: q.id,
           receiptNo: `QUEUED-${q.id.slice(0, 4).toUpperCase()}`,
@@ -2549,7 +2736,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           customerId: q.customerId ?? undefined,
           customerName: q.customerName || "Walk-in",
           cashierName: ownerName,
-          method: mapSaleMethod(q.payments[0]?.method),
+          method: qMethod,
+          ...(qPaymentBreakdown.length > 0 ? { paymentBreakdown: qPaymentBreakdown } : {}),
           items: q.lines.map((l, idx) => {
             const code = parsedSnap?.itemTaxCodes?.[idx]?.trim();
             return {
@@ -2725,15 +2913,22 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
       const branches: ShopBranch[] = warehouses.map((w) => {
         const wid = String(w.id);
-        const branchSalesToday = sales
-          .filter((s) => s.status !== "Refunded" && s.createdAt.slice(0, 10) === todayStr)
-          .reduce((sum, s) => sum + s.total, 0);
+        const branchSalesToday = ((salesRes.data ?? []) as Row[])
+          .filter(
+            (s) =>
+              s.status !== "refunded" &&
+              s.status !== "voided" &&
+              s.status !== "cancelled" &&
+              String(s.created_at ?? "").slice(0, 10) === todayStr &&
+              (!s.location_id ? wid === defaultWarehouseId : String(s.location_id) === wid),
+          )
+          .reduce((sum, s) => sum + Number(s.total ?? 0), 0);
         return {
           id: wid,
           name: String(w.name),
           address: String(w.location ?? ""),
-          salesToday: wid === activeWhId ? branchSalesToday : 0,
-          isCurrent: wid === activeWhId,
+          salesToday: branchSalesToday,
+          isCurrent: activeWhId ? wid === activeWhId : wid === defaultWarehouseId,
         };
       });
 
@@ -3034,6 +3229,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         businessRole,
         businesses: businessesList,
         activeWarehouseId: activeWhId,
+        defaultWarehouseId,
+        productWarehouseStock,
         userName: ownerName,
         userEmail: String(profile?.email ?? authUser?.email ?? ""),
         userPhone: String(business?.phone ?? ""),
@@ -3424,9 +3621,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      const heldLocationId = await resolveConcreteWarehouseId(
+        state.businessId,
+        state.activeWarehouseId ?? state.defaultWarehouseId,
+      );
       const { error } = await db.from("held_orders").insert({
         business_id: state.businessId,
-        location_id: state.activeWarehouseId,
+        location_id: heldLocationId,
         register_id: state.activeRegisterId,
         held_by: state.userId,
         label: cleanLabel,
@@ -3457,6 +3658,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [
       state.businessId,
       state.activeWarehouseId,
+      state.defaultWarehouseId,
       state.activeRegisterId,
       state.userId,
       state.heldOrders,
@@ -3511,6 +3713,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       customerId?: string;
       cashGiven?: number;
       gcashRef?: string;
+      splitPayments?: SplitPaymentLeg[];
       tableId?: string;
       useCartLines?: boolean;
       pin?: string | null;
@@ -3638,19 +3841,64 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         : null;
 
       const dbMethod = toDbPaymentMethod(input.method);
+      const normalizedSplitLegs: SalePaymentBreakdownEntry[] | undefined =
+        input.method === "Split" && input.splitPayments && input.splitPayments.length > 0
+          ? (() => {
+              const positive = input.splitPayments.filter((p) => Number(p.amount) > 0);
+              if (positive.length >= 2) {
+                const firstAmt = roundSplitMoney(
+                  Math.min(
+                    Math.max(0.01, Number(positive[0].amount)),
+                    Math.max(0.01, paymentAmount - 0.01),
+                  ),
+                );
+                const secondAmt = roundSplitMoney(Math.max(0.01, paymentAmount - firstAmt));
+                return [
+                  {
+                    method: positive[0].method,
+                    amount: firstAmt,
+                    ...(positive[0].method !== "Cash" && positive[0].reference?.trim()
+                      ? { reference: positive[0].reference.trim() }
+                      : {}),
+                  },
+                  {
+                    method: positive[1].method,
+                    amount: secondAmt,
+                    ...(positive[1].method !== "Cash" && positive[1].reference?.trim()
+                      ? { reference: positive[1].reference.trim() }
+                      : {}),
+                  },
+                ];
+              }
+              return positive.map((p) => ({
+                method: p.method,
+                amount: roundSplitMoney(p.amount),
+                ...(p.method !== "Cash" && p.reference?.trim()
+                  ? { reference: p.reference.trim() }
+                  : {}),
+              }));
+            })()
+          : undefined;
       const payments =
         input.method === "Pay later"
           ? []
-          : [
-              {
-                method: dbMethod,
-                amount: paymentAmount,
-                tendered: input.cashGiven ?? null,
-                ...(input.method === "GCash" && input.gcashRef
-                  ? { reference: input.gcashRef }
-                  : {}),
-              },
-            ];
+          : normalizedSplitLegs && normalizedSplitLegs.length > 0
+            ? normalizedSplitLegs.map((leg) => ({
+                method: toDbPaymentMethod(leg.method),
+                amount: roundSplitMoney(leg.amount),
+                tendered: leg.method === "Cash" ? roundSplitMoney(leg.amount) : null,
+                ...(leg.reference ? { reference: leg.reference } : {}),
+              }))
+            : [
+                {
+                  method: dbMethod,
+                  amount: paymentAmount,
+                  tendered: input.cashGiven ?? null,
+                  ...(input.method === "GCash" && input.gcashRef
+                    ? { reference: input.gcashRef }
+                    : {}),
+                },
+              ];
 
       if (shouldQueue) {
         await enqueueOfflineSale({
@@ -3703,19 +3951,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         }
 
         // Resolve active warehouse id reliably
-        let resolvedLocationId = state.activeWarehouseId;
-        if (!resolvedLocationId) {
-          const { data: defaultWh } = await db
-            .from("warehouses")
-            .select("id")
-            .eq("business_id", state.businessId)
-            .or(ACTIVE_WAREHOUSE_FILTER)
-            .order("is_default", { ascending: false })
-            .order("created_at")
-            .limit(1)
-            .maybeSingle();
-          resolvedLocationId = defaultWh?.id ? String(defaultWh.id) : null;
-        }
+        const resolvedLocationId = await resolveConcreteWarehouseId(
+          state.businessId,
+          state.activeWarehouseId ?? state.defaultWarehouseId,
+        );
 
         // Reconcile warehouse balance up to verified in_stock serial counts when serials were added before stock sync
         const serializedProductIds = Array.from(
@@ -3823,6 +4062,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           statutoryBuyerTin: taxEval.buyerTaxId,
           statutoryEligibilityConfirmed: !!statutoryDiscountType,
           lines: cartLines,
+          paymentMethod: dbMethod,
           payments,
           pin: input.pin ?? null,
           notes: saleNotes,
@@ -3960,6 +4200,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         customerEmail: attachedCust?.email?.trim() || undefined,
         cashierName: state.userName || "Cashier",
         method: input.method,
+        ...(normalizedSplitLegs && normalizedSplitLegs.length > 0
+          ? { paymentBreakdown: normalizedSplitLegs }
+          : {}),
         items: lines.map((line, idx) => {
           const code =
             frozenReceiptSnapshot?.itemTaxCodes?.[idx]?.trim() ||
@@ -3973,7 +4216,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         discountIdNumber: appliedDiscount?.idNumber,
         buyerTaxId: taxEval.buyerTaxId ?? undefined,
         total,
-        cashGiven: input.cashGiven,
+        cashGiven: input.method === "Split" ? undefined : input.cashGiven,
         changeGiven:
           input.method === "Cash" && input.cashGiven
             ? Math.max(0, input.cashGiven - total)
@@ -4019,8 +4262,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         completedSale.grandTotalBefore = prevGrand;
         completedSale.grandTotalAfter = nextGrand;
 
-        const safeMethod: "Cash" | "GCash" | "Card" | "Pay later" =
-          input.method === "Split" ? "Cash" : input.method;
         const previewActor =
           resolveAccountDisplayName({
             fullName: state.userName || PREVIEW_AUTH_USER.name,
@@ -4058,7 +4299,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           sales: [
             {
               ...completedSale,
-              method: safeMethod,
+              method: completedSale.method,
+              ...(completedSale.paymentBreakdown
+                ? { paymentBreakdown: completedSale.paymentBreakdown }
+                : {}),
               status: completedSale.status,
               receiptSnapshot: frozenReceiptSnapshot as unknown as Record<string, unknown>,
             },
@@ -4400,25 +4644,56 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
       if (!state.businessId) return;
 
-      let resolvedWarehouseId = state.activeWarehouseId;
-      if (!resolvedWarehouseId) {
-        const { data: defaultWh } = await db
-          .from("warehouses")
-          .select("id")
-          .eq("business_id", state.businessId)
-          .or(ACTIVE_WAREHOUSE_FILTER)
-          .order("is_default", { ascending: false })
-          .order("created_at")
-          .limit(1)
-          .maybeSingle();
-        resolvedWarehouseId = defaultWh?.id ? String(defaultWh.id) : null;
+      const defaultWarehouseId = await resolveConcreteWarehouseId(
+        state.businessId,
+        state.activeWarehouseId ?? state.defaultWarehouseId,
+      );
+      const countWarehouseId = state.activeWarehouseId ?? defaultWarehouseId;
+
+      const changedEntries = entries.filter(([productId, counted]) => {
+        const cur = curItemById.get(productId);
+        const cleanCounted = Math.max(0, Number(counted) || 0);
+        const expected = Number(cur?.stock ?? 0);
+        return cleanCounted !== expected;
+      });
+
+      const freshBreakdownByProduct = new Map<string, Map<string, number>>();
+      if (!state.activeWarehouseId && changedEntries.length > 0) {
+        const changedIds = changedEntries.map(([pid]) => pid);
+        const idChunks: string[][] = [];
+        for (let i = 0; i < changedIds.length; i += 100) {
+          idChunks.push(changedIds.slice(i, i + 100));
+        }
+        const balResults = await Promise.all(
+          idChunks.map((chunk) =>
+            db
+              .from("inventory_balances")
+              .select("product_id,warehouse_id,quantity")
+              .eq("business_id", state.businessId!)
+              .in("product_id", chunk),
+          ),
+        );
+        for (const res of balResults) {
+          for (const b of (res.data ?? []) as Row[]) {
+            if (!b.product_id || !b.warehouse_id) continue;
+            const pid = String(b.product_id);
+            const whId = String(b.warehouse_id);
+            const qty = Number(b.quantity ?? 0);
+            let map = freshBreakdownByProduct.get(pid);
+            if (!map) {
+              map = new Map<string, number>();
+              freshBreakdownByProduct.set(pid, map);
+            }
+            map.set(whId, (map.get(whId) ?? 0) + qty);
+          }
+        }
       }
 
       const { data: sc, error } = await db
         .from("stock_counts")
         .insert({
           business_id: state.businessId,
-          warehouse_id: resolvedWarehouseId,
+          warehouse_id: countWarehouseId,
           counted_by: state.userId,
           status: "confirmed",
           confirmed_at: new Date().toISOString(),
@@ -4448,29 +4723,38 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       }
 
       const movementDate = new Date().toISOString().slice(0, 10);
-      const changedMovements = entries.flatMap(([productId, counted]) => {
+      const changedMovements = changedEntries.flatMap(([productId, counted]) => {
         const cur = curItemById.get(productId);
         const cleanCounted = Math.max(0, Number(counted) || 0);
         const expected = Number(cur?.stock ?? 0);
-        if (cleanCounted === expected) return [];
         const unitCost = Number(cur?.cost ?? 0);
-        return [
-          {
-            business_id: state.businessId!,
-            product_id: productId,
-            warehouse_id: resolvedWarehouseId,
-            type: "stock_count",
-            quantity: cleanCounted,
-            base_quantity: cleanCounted,
-            unit_cost: unitCost,
-            total_cost: cleanCounted * unitCost,
-            reference_type: "stock_count",
-            reference_id: sc.id,
-            movement_date: movementDate,
-            notes: "Physical shelf count",
-            created_by: state.userId,
-          },
-        ];
+        const cachedRaw = state.productWarehouseStock[productId];
+        const fallbackMap = cachedRaw
+          ? new Map<string, number>(Object.entries(cachedRaw).map(([k, v]) => [k, Number(v) || 0]))
+          : undefined;
+        const warehouseBreakdown = freshBreakdownByProduct.get(productId) ?? fallbackMap;
+        const adjustments = planWarehouseStockTargets({
+          desiredTotal: cleanCounted,
+          currentTotal: expected,
+          activeWarehouseId: state.activeWarehouseId,
+          defaultWarehouseId,
+          warehouseBreakdown,
+        });
+        return adjustments.map((adj) => ({
+          business_id: state.businessId!,
+          product_id: productId,
+          warehouse_id: adj.warehouseId,
+          type: "stock_count",
+          quantity: adj.targetQuantity,
+          base_quantity: adj.targetQuantity,
+          unit_cost: unitCost,
+          total_cost: adj.targetQuantity * unitCost,
+          reference_type: "stock_count",
+          reference_id: sc.id,
+          movement_date: movementDate,
+          notes: "Physical shelf count",
+          created_by: state.userId,
+        }));
       });
 
       for (let i = 0; i < changedMovements.length; i += 100) {
@@ -4484,7 +4768,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       }
       refresh();
     },
-    [state.businessId, state.activeWarehouseId, state.userId, state.items, refresh],
+    [
+      state.businessId,
+      state.activeWarehouseId,
+      state.defaultWarehouseId,
+      state.productWarehouseStock,
+      state.userId,
+      state.items,
+      refresh,
+    ],
   );
 
   const recordWastage = useCallback(
@@ -4521,18 +4813,31 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         refresh();
         return;
       }
+      const warehouseId = state.businessId
+        ? await resolveConcreteWarehouseId(
+            state.businessId,
+            state.activeWarehouseId ?? state.defaultWarehouseId,
+          )
+        : undefined;
       const { error } = await callRpc("record_wastage", {
         _product_id: itemId,
         _quantity: qty,
         _reason: reason,
         _variant_id: "",
-        _warehouse_id: state.activeWarehouseId ?? undefined,
+        _warehouse_id: warehouseId,
         _note: note,
       });
       if (error) throw error;
       refresh();
     },
-    [state.activeWarehouseId, state.userId, state.userName, refresh],
+    [
+      state.businessId,
+      state.activeWarehouseId,
+      state.defaultWarehouseId,
+      state.userId,
+      state.userName,
+      refresh,
+    ],
   );
 
   const upsertExpiryEntry = useCallback(
@@ -4613,10 +4918,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         if (error) throw error;
       } else {
         const item = state.items.find((it) => it.id === input.itemId);
+        const batchWarehouseId = await resolveConcreteWarehouseId(
+          state.businessId,
+          state.activeWarehouseId ?? state.defaultWarehouseId,
+        );
         const { error } = await db.from("batches").insert({
           business_id: state.businessId,
           product_id: input.itemId,
-          warehouse_id: state.activeWarehouseId,
+          warehouse_id: batchWarehouseId,
           batch_number: cleanBatchNo,
           expiry_date: cleanDate,
           quantity: cleanQty,
@@ -4629,7 +4938,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
       refresh();
     },
-    [state.businessId, state.activeWarehouseId, state.items, refresh],
+    [state.businessId, state.activeWarehouseId, state.defaultWarehouseId, state.items, refresh],
   );
 
   const writeOffExpiryEntry = useCallback(
@@ -4696,12 +5005,16 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         ? state.batches.find((b) => b.id === input.batchId)
         : undefined;
       const note = targetBatch ? `Batch ${targetBatch.batchNumber}` : undefined;
+      const warehouseId = await resolveConcreteWarehouseId(
+        state.businessId,
+        targetBatch?.warehouseId ?? state.activeWarehouseId ?? state.defaultWarehouseId,
+      );
       const { error: rpcErr } = await callRpc("record_wastage", {
         _product_id: input.itemId,
         _quantity: qty,
         _reason: reason,
         _variant_id: "",
-        _warehouse_id: state.activeWarehouseId ?? undefined,
+        _warehouse_id: warehouseId,
         _note: note,
       });
       if (rpcErr) throw rpcErr;
@@ -4733,6 +5046,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [
       state.businessId,
       state.activeWarehouseId,
+      state.defaultWarehouseId,
       state.batches,
       state.items,
       state.userId,
@@ -4787,10 +5101,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
   const moveStock = useCallback(
     async (itemId: string, qty: number, toBusinessId: string) => {
-      if (!state.businessId || !state.activeWarehouseId) return;
+      if (!state.businessId) return;
       if (toBusinessId === state.businessId) {
         throw new Error("Select a different destination business.");
       }
+      const sourceWarehouseId = await resolveConcreteWarehouseId(
+        state.businessId,
+        state.activeWarehouseId ?? state.defaultWarehouseId,
+      );
 
       const { data: destWarehouses, error: whErr } = await db
         .from("warehouses")
@@ -4880,7 +5198,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const { data: transferId, error } = await callRpc("create_stock_transfer", {
         _source_business_id: state.businessId,
         _dest_business_id: toBusinessId,
-        _source_warehouse_id: state.activeWarehouseId,
+        _source_warehouse_id: sourceWarehouseId,
         _dest_warehouse_id: destWarehouseId,
         _items: [{ product_id: itemId, dest_product_id: destProductId, quantity: qty }],
         _notes: "Business stock transfer",
@@ -4891,7 +5209,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       }
       refresh();
     },
-    [state.businessId, state.activeWarehouseId, state.items, refresh],
+    [state.businessId, state.activeWarehouseId, state.defaultWarehouseId, state.items, refresh],
   );
 
   const createItem = useCallback(
@@ -4979,6 +5297,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         );
         catId = match?.id ?? null;
       }
+      const warehouseId = await resolveConcreteWarehouseId(
+        state.businessId,
+        state.activeWarehouseId ?? state.defaultWarehouseId,
+      );
       const { data: prod, error } = await db
         .from("products")
         .insert({
@@ -4998,7 +5320,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           default_tax_type: itemDefaultTaxType,
           is_sellable: input.isIngredientOnly ? false : input.sellOnline !== false,
           inventory_model: input.isIngredientOnly ? "raw_material" : "stocked_item",
-          default_location_id: state.activeWarehouseId,
+          default_location_id: warehouseId,
           status: "active",
         })
         .select("id")
@@ -5006,25 +5328,41 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (error) throw error;
 
       if (input.stock > 0 && prod?.id) {
-        await db.from("inventory_movements").insert({
+        const { error: moveError } = await db.from("inventory_movements").insert({
           business_id: state.businessId,
           product_id: prod.id,
-          warehouse_id: state.activeWarehouseId,
+          warehouse_id: warehouseId,
           type: "opening_balance",
           quantity: input.stock,
           base_quantity: input.stock,
           unit_cost: input.cost,
           total_cost: input.stock * input.cost,
+          reference: "Opening stock",
+          reference_type: "opening",
+          reason: "Initial stock",
           movement_date: new Date().toISOString().slice(0, 10),
           notes: "Initial stock",
           created_by: state.userId,
         });
+        if (moveError) {
+          await db
+            .from("products")
+            .delete()
+            .eq("id", prod.id)
+            .eq("business_id", state.businessId)
+            .then(
+              () => undefined,
+              () => undefined,
+            );
+          throw new Error(extractErrorMessage(moveError, "Could not record opening stock."));
+        }
       }
       refresh();
     },
     [
       state.businessId,
       state.activeWarehouseId,
+      state.defaultWarehouseId,
       state.userId,
       state.userName,
       state.userEmail,
@@ -5229,18 +5567,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      let warehouseId = state.activeWarehouseId;
-      if (!warehouseId) {
-        const { data: wh } = await db
-          .from("warehouses")
-          .select("id")
-          .eq("business_id", businessId)
-          .order("is_default", { ascending: false })
-          .order("created_at")
-          .limit(1)
-          .maybeSingle();
-        warehouseId = wh?.id ? String(wh.id) : null;
-      }
+      const warehouseId = await resolveConcreteWarehouseId(
+        businessId,
+        state.activeWarehouseId ?? state.defaultWarehouseId,
+      );
 
       const today = new Date().toISOString().slice(0, 10);
       const CHUNK_SIZE = 150;
@@ -5308,10 +5638,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
         const openingMovements: Record<string, any>[] = [];
 
+        const productNameById = new Map<string, string>();
         if (!prodErr && Array.isArray(insertedProds)) {
           importedCount += insertedProds.length;
           insertedProds.forEach((row: Row, idx: number) => {
             const meta = prepared[idx];
+            if (row?.id && meta) {
+              productNameById.set(String(row.id), meta.payload.name);
+            }
             if (meta && meta.stock > 0 && warehouseId && row?.id) {
               openingMovements.push({
                 business_id: businessId,
@@ -5346,6 +5680,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               continue;
             }
             importedCount += 1;
+            productNameById.set(String(singleProd.id), entry.payload.name);
             if (entry.stock > 0 && warehouseId) {
               openingMovements.push({
                 business_id: businessId,
@@ -5367,7 +5702,25 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         }
 
         if (openingMovements.length > 0) {
-          await db.from("inventory_movements").insert(openingMovements);
+          for (let mStart = 0; mStart < openingMovements.length; mStart += 100) {
+            const moveChunk = openingMovements.slice(mStart, mStart + 100);
+            const { error: moveErr } = await db.from("inventory_movements").insert(moveChunk);
+            if (moveErr) {
+              for (const m of moveChunk) {
+                const { error: singleMoveErr } = await db.from("inventory_movements").insert(m);
+                if (singleMoveErr) {
+                  failedCount += 1;
+                  importedCount = Math.max(0, importedCount - 1);
+                  if (errors.length < 10) {
+                    const label = productNameById.get(String(m.product_id)) ?? String(m.product_id);
+                    errors.push(
+                      `${label} (opening stock): ${extractErrorMessage(singleMoveErr, "Could not record opening stock.")}`,
+                    );
+                  }
+                }
+              }
+            }
+          }
         }
 
         onProgress?.({
@@ -5396,6 +5749,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [
       state.businessId,
       state.activeWarehouseId,
+      state.defaultWarehouseId,
       state.userId,
       state.userName,
       state.userEmail,
@@ -5461,26 +5815,60 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       }
       if (patch.stock !== undefined && state.businessId) {
         const cur = state.items.find((i) => i.id === itemId);
-        const delta = Math.max(0, patch.stock) - (cur?.stock ?? 0);
-        if (delta !== 0) {
-          await db.from("inventory_movements").insert({
-            business_id: state.businessId,
-            product_id: itemId,
-            warehouse_id: state.activeWarehouseId,
-            type: delta > 0 ? "adjustment_in" : "adjustment_out",
-            quantity: Math.abs(delta),
-            base_quantity: Math.abs(delta),
-            unit_cost: patch.cost ?? cur?.cost ?? 0,
-            total_cost: Math.abs(delta) * (patch.cost ?? cur?.cost ?? 0),
-            movement_date: new Date().toISOString().slice(0, 10),
-            notes: "Stock update",
-            created_by: state.userId,
+        const currentTotal = Math.max(0, Number(cur?.stock ?? 0));
+        const desiredTotal = Math.max(0, Number(patch.stock) || 0);
+        if (desiredTotal !== currentTotal) {
+          const defaultWarehouseId = await resolveConcreteWarehouseId(
+            state.businessId,
+            state.activeWarehouseId ?? state.defaultWarehouseId,
+          );
+          const rawBreakdown = state.productWarehouseStock[itemId];
+          const warehouseBreakdown = rawBreakdown
+            ? new Map<string, number>(
+                Object.entries(rawBreakdown).map(([k, v]) => [k, Number(v) || 0]),
+              )
+            : undefined;
+          const adjustments = planWarehouseStockTargets({
+            desiredTotal,
+            currentTotal,
+            activeWarehouseId: state.activeWarehouseId,
+            defaultWarehouseId,
+            warehouseBreakdown,
           });
+          const moveDate = new Date().toISOString().slice(0, 10);
+          const unitCost = patch.cost ?? cur?.cost ?? 0;
+          for (const adj of adjustments) {
+            if (adj.delta === 0) continue;
+            const { error: moveError } = await db.from("inventory_movements").insert({
+              business_id: state.businessId,
+              product_id: itemId,
+              warehouse_id: adj.warehouseId,
+              type: adj.delta > 0 ? "adjustment_in" : "adjustment_out",
+              quantity: Math.abs(adj.delta),
+              base_quantity: Math.abs(adj.delta),
+              unit_cost: unitCost,
+              total_cost: Math.abs(adj.delta) * unitCost,
+              movement_date: moveDate,
+              notes: "Stock update",
+              created_by: state.userId,
+            });
+            if (moveError) {
+              throw new Error(extractErrorMessage(moveError, "Could not update item stock."));
+            }
+          }
         }
       }
       refresh();
     },
-    [state.businessId, state.activeWarehouseId, state.userId, state.items, refresh],
+    [
+      state.businessId,
+      state.activeWarehouseId,
+      state.defaultWarehouseId,
+      state.productWarehouseStock,
+      state.userId,
+      state.items,
+      refresh,
+    ],
   );
 
   const bulkAssignBarcodes = useCallback(
@@ -6093,6 +6481,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         return poId;
       }
 
+      const poWarehouseId = await resolveConcreteWarehouseId(
+        state.businessId,
+        state.activeWarehouseId ?? state.defaultWarehouseId,
+      );
       const { data: poNumber } = await callRpc("next_doc_number", {
         _business_id: state.businessId,
         _prefix: "PO",
@@ -6102,7 +6494,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         .insert({
           business_id: state.businessId,
           supplier_id: input.supplierId,
-          warehouse_id: state.activeWarehouseId,
+          warehouse_id: poWarehouseId,
           po_number:
             typeof poNumber === "string" ? poNumber : `PO-${Date.now().toString().slice(-5)}`,
           status: "pending_approval",
@@ -6136,6 +6528,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [
       state.businessId,
       state.activeWarehouseId,
+      state.defaultWarehouseId,
       state.userId,
       state.items,
       state.unitConversions,
@@ -6479,6 +6872,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       }
 
       if (activeLines.length > 0) {
+        const receiptWarehouseId = await resolveConcreteWarehouseId(
+          state.businessId,
+          state.activeWarehouseId ?? state.defaultWarehouseId,
+        );
         const { data: recNum } = await callRpc("next_doc_number", {
           _business_id: state.businessId,
           _prefix: "GR",
@@ -6489,7 +6886,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             business_id: state.businessId,
             purchase_order_id: poId,
             supplier_id: po.supplierId || null,
-            warehouse_id: state.activeWarehouseId,
+            warehouse_id: receiptWarehouseId,
             receipt_number:
               typeof recNum === "string" ? recNum : `GR-${Date.now().toString().slice(-5)}`,
             received_by: state.userId,
@@ -6602,6 +6999,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [
       state.businessId,
       state.activeWarehouseId,
+      state.defaultWarehouseId,
       state.userId,
       state.userName,
       state.userEmail,
@@ -6929,8 +7327,16 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [state.businessId, state.branches.length, refresh],
   );
 
-  const switchBranch = useCallback((warehouseId: string) => {
-    window.localStorage.setItem(WAREHOUSE_STORAGE_KEY, warehouseId);
+  const switchBranch = useCallback((warehouseId: string | null) => {
+    try {
+      if (warehouseId) {
+        window.localStorage.setItem(WAREHOUSE_STORAGE_KEY, warehouseId);
+      } else {
+        window.localStorage.removeItem(WAREHOUSE_STORAGE_KEY);
+      }
+    } catch {
+      // ignore
+    }
     setSelectedWarehouseId(warehouseId);
   }, []);
 
@@ -7002,9 +7408,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         refresh();
         return;
       }
+      const registerLocationId = await resolveConcreteWarehouseId(
+        state.businessId,
+        state.activeWarehouseId ?? state.defaultWarehouseId,
+      );
       const { error } = await db.from("cash_registers").insert({
         business_id: state.businessId,
-        location_id: state.activeWarehouseId,
+        location_id: registerLocationId,
         name: "Main till",
         opening_cash: openingCash,
         opened_at: new Date().toISOString(),
@@ -7023,7 +7433,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         );
       refresh();
     },
-    [state.businessId, state.activeWarehouseId, state.userId, refresh],
+    [state.businessId, state.activeWarehouseId, state.defaultWarehouseId, state.userId, refresh],
   );
 
   const addCashTransaction = useCallback(
@@ -7876,19 +8286,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         return toAdd.length;
       }
 
-      let warehouseId = state.activeWarehouseId;
-      if (!warehouseId) {
-        const { data: defaultWh } = await db
-          .from("warehouses")
-          .select("id")
-          .eq("business_id", state.businessId)
-          .or(ACTIVE_WAREHOUSE_FILTER)
-          .order("is_default", { ascending: false })
-          .order("created_at")
-          .limit(1)
-          .maybeSingle();
-        warehouseId = defaultWh?.id ? String(defaultWh.id) : null;
-      }
+      const warehouseId = await resolveConcreteWarehouseId(
+        state.businessId,
+        state.activeWarehouseId ?? state.defaultWarehouseId,
+      );
 
       const rows = cleanList.map((serialNumber) => ({
         business_id: state.businessId!,
@@ -7962,6 +8363,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [
       state.businessId,
       state.activeWarehouseId,
+      state.defaultWarehouseId,
       state.items,
       state.userId,
       state.userName,

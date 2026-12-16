@@ -31,6 +31,7 @@ import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { DEFAULT_BUSINESS_TIMEZONE, getDateRange, isoDateKey } from "@/lib/date-range";
 import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { formatOrderFulfillmentSummary, getOrderFulfillmentLabel } from "@/lib/pos-order-details";
+import { formatPaymentMethodSummaryLabel } from "@/lib/pos-split-payment";
 import { useShopStore, type ShopSale } from "@/lib/shop-store";
 import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { buildThermalReceiptPayloadFromSaleAndSnapshots } from "@/lib/tax/receipt-template";
@@ -212,7 +213,7 @@ function SalesHistoryPage() {
             <dl className="shop-navy-card p-6 text-center">
               <dt className="text-xs text-white/70">
                 {[
-                  selected.method,
+                  formatPaymentMethodSummaryLabel(selected.method, selected.paymentBreakdown),
                   getOrderFulfillmentLabel(selected.orderType),
                   selected.tableLabel,
                 ]
@@ -390,7 +391,7 @@ function SalesHistoryPage() {
               title={`${sale.receiptNo} · ${sale.customerName}`}
               subtitle={[
                 sale.timeLabel,
-                sale.method,
+                formatPaymentMethodSummaryLabel(sale.method, sale.paymentBreakdown),
                 formatOrderFulfillmentSummary({
                   orderType: sale.orderType,
                   tableLabel: sale.tableLabel,

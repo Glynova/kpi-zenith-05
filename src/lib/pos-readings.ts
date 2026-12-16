@@ -6,6 +6,10 @@ import {
   receiptMarginsMm,
   receiptWidthMm,
 } from "@/lib/receipt-settings";
+import {
+  formatPaymentMethodSummaryLabel,
+  type SalePaymentBreakdownEntry,
+} from "@/lib/pos-split-payment";
 import type { ReceiptPresentationSnapshot } from "@/lib/tax/receipt-template";
 import {
   buildReceiptPlainText,
@@ -41,6 +45,7 @@ export type ReadingSaleInput = {
   customerName?: string;
   cashierName?: string;
   method: string;
+  paymentBreakdown?: Array<{ method: string; amount: number; reference?: string }>;
   items: ThermalReceiptItem[];
   subtotal: number;
   discountLabel?: string;
@@ -534,8 +539,17 @@ export function buildReadingPreviewFromSales({
       statutoryDiscounts[key] = round2((statutoryDiscounts[key] ?? 0) + discount);
     }
 
-    const methodKey = s.method || "Cash";
-    paymentTotals[methodKey] = round2((paymentTotals[methodKey] ?? 0) + total);
+    if (s.paymentBreakdown && s.paymentBreakdown.length > 0) {
+      for (const leg of s.paymentBreakdown) {
+        const legMethod = leg.method || "Cash";
+        const legAmount = round2(Number(leg.amount ?? 0));
+        if (legAmount <= 0) continue;
+        paymentTotals[legMethod] = round2((paymentTotals[legMethod] ?? 0) + legAmount);
+      }
+    } else {
+      const methodKey = s.method || "Cash";
+      paymentTotals[methodKey] = round2((paymentTotals[methodKey] ?? 0) + total);
+    }
 
     const tax = extractTaxComponentsForSale(s, vatRegistered);
     vatableSales += tax.vatable;
@@ -926,7 +940,13 @@ export function saleToThermalReceiptPayload(
     orderTypeLabel: sale.orderTypeLabel,
     tableLabel: sale.tableLabel,
     fulfillmentNote: sale.fulfillmentNote,
-    paymentMethod: sale.method,
+    paymentMethod: formatPaymentMethodSummaryLabel(
+      sale.method,
+      sale.paymentBreakdown as SalePaymentBreakdownEntry[] | undefined,
+    ),
+    ...(sale.paymentBreakdown && sale.paymentBreakdown.length > 0
+      ? { paymentBreakdown: sale.paymentBreakdown }
+      : {}),
     items: sale.items,
     subtotal: sale.subtotal,
     discountLabel: sale.discountLabel,

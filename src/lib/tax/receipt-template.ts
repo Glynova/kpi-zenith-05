@@ -1,5 +1,9 @@
 import { getCurrencySymbol } from "../locale-catalog";
 import { getOrderFulfillmentLabel, type OrderFulfillmentType } from "@/lib/pos-order-details";
+import {
+  formatPaymentMethodSummaryLabel,
+  type SalePaymentBreakdownEntry,
+} from "@/lib/pos-split-payment";
 import type {
   ThermalReceiptPayload,
   ThermalReceiptTaxBreakdownLine,
@@ -778,6 +782,7 @@ export type ReceiptSaleSource = {
   customerName?: string;
   buyerTaxId?: string;
   method: string;
+  paymentBreakdown?: Array<{ method: string; amount: number; reference?: string }>;
   items: Array<{ name: string; qty: number; price: number; note?: string; taxCode?: string }>;
   subtotal: number;
   discountLabel?: string;
@@ -898,7 +903,13 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
       orderTypeLabel: resolvedOrderTypeLabel,
       tableLabel: sale.tableLabel,
       fulfillmentNote: sale.fulfillmentNote,
-      paymentMethod: sale.method,
+      paymentMethod: formatPaymentMethodSummaryLabel(
+        sale.method,
+        sale.paymentBreakdown as SalePaymentBreakdownEntry[] | undefined,
+      ),
+      ...(sale.paymentBreakdown && sale.paymentBreakdown.length > 0
+        ? { paymentBreakdown: sale.paymentBreakdown }
+        : {}),
       items: sale.items.map((item, idx) => ({
         name: item.name,
         qty: item.qty,
@@ -1150,7 +1161,13 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
     orderTypeLabel: resolvedOrderTypeLabel,
     tableLabel: sale.tableLabel,
     fulfillmentNote: sale.fulfillmentNote,
-    paymentMethod: sale.method,
+    paymentMethod: formatPaymentMethodSummaryLabel(
+      sale.method,
+      sale.paymentBreakdown as SalePaymentBreakdownEntry[] | undefined,
+    ),
+    ...(sale.paymentBreakdown && sale.paymentBreakdown.length > 0
+      ? { paymentBreakdown: sale.paymentBreakdown }
+      : {}),
     items: sale.items.map((item) => ({
       name: item.name,
       qty: item.qty,

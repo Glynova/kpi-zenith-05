@@ -165,12 +165,14 @@ export function buildLatestMoneyMovements({
       const timeText = sale.timeLabel || formatClockFromIso(sale.createdAt, "Sale");
       const sourceText =
         sale.method === "GCash"
-          ? "GCash"
+          ? "E-wallet"
           : sale.method === "Card"
             ? "Card"
-            : sale.method === "Pay later"
-              ? "Pay later"
-              : "Sale";
+            : sale.method === "Split"
+              ? "Split"
+              : sale.method === "Pay later"
+                ? "Pay later"
+                : "Sale";
       return {
         key: `sale-${sale.id}`,
         kind: "sale",

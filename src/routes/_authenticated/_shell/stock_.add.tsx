@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, Loader2, Plus, Trash2 } from "lucide-react";
+import { AlertCircle, Camera, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
@@ -10,7 +10,8 @@ import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import { supabase } from "@/integrations/supabase/client";
 import { useBusiness } from "@/lib/business-context";
 import { resolvePackCountryCode } from "@/lib/locale-catalog";
-import { useShopStore } from "@/lib/shop-store";
+import { extractErrorMessage } from "@/lib/setup-helpers";
+import { resolveConcreteWarehouseId, useShopStore } from "@/lib/shop-store";
 import {
   assertActiveBusinessSubscription,
   useWorkspaceWriteAccess,
@@ -90,6 +91,7 @@ function AddItemPage() {
 
   const [addingCategory, setAddingCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const imagePreview = useImageSrc(imagePath);
   const symbol = useMemo(() => currencySymbolFor(currency), [currency]);
@@ -225,6 +227,10 @@ function AddItemPage() {
       const sku = `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
       const packCode = resolvePackCountryCode(state.country || "PH");
       const isNonVatPh = packCode === "PH" && !state.vatRegistered;
+      const warehouseId = await resolveConcreteWarehouseId(
+        businessId,
+        state.activeWarehouseId ?? state.defaultWarehouseId,
+      );
 
       const { data: created, error } = await db
         .from("products")
@@ -249,6 +255,7 @@ function AddItemPage() {
           item_type: "product",
           item_subtype: "standard_product",
           consumption_mode: "on_sale",
+          default_location_id: warehouseId,
           status: "active",
           is_sellable: true,
           is_purchasable: true,
@@ -262,19 +269,10 @@ function AddItemPage() {
       const productId = String(created.id);
 
       if (parsedQty > 0) {
-        const { data: loc } = await db
-          .from("warehouses")
-          .select("id")
-          .eq("business_id", businessId)
-          .order("is_default", { ascending: false })
-          .order("created_at")
-          .limit(1)
-          .maybeSingle();
-
         const { error: moveError } = await db.from("inventory_movements").insert({
           business_id: businessId,
           product_id: productId,
-          warehouse_id: loc?.id ?? null,
+          warehouse_id: warehouseId,
           type: "opening_balance",
           quantity: parsedQty,
           base_quantity: parsedQty,
@@ -286,12 +284,26 @@ function AddItemPage() {
           movement_date: new Date().toISOString().slice(0, 10),
           created_by: state.userId ?? null,
         });
-        if (moveError) throw moveError;
+        if (moveError) {
+          await db
+            .from("products")
+            .delete()
+            .eq("id", productId)
+            .eq("business_id", businessId)
+            .then(
+              () => undefined,
+              () => undefined,
+            );
+          throw new Error(
+            extractErrorMessage(moveError, "Could not record opening stock for item."),
+          );
+        }
       }
 
       return productId;
     },
     onSuccess: () => {
+      setSaveError(null);
       queryClient.invalidateQueries({ queryKey: ["stock-hub"] });
       queryClient.invalidateQueries({ queryKey: ["pos-products"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard-data"] });
@@ -300,12 +312,17 @@ function AddItemPage() {
       toast.success("Item saved");
       navigate({ to: "/stock" });
     },
-    onError: (err: Error) => toast.error(err.message ?? "Could not save item"),
+    onError: (err: unknown) => {
+      const msg = extractErrorMessage(err, "Could not save item.");
+      setSaveError(msg);
+      toast.error(msg);
+    },
   });
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (saveItem.isPending || uploading) return;
+    setSaveError(null);
     saveItem.mutate();
   }
 
@@ -323,6 +340,16 @@ function AddItemPage() {
       <BackHeader title="Add item" backTo="/stock" />
 
       {subReadOnly && <ReadOnlyUpgradeNotice actionLabel="add new items" className="mb-4" />}
+
+      {saveError && (
+        <div
+          role="alert"
+          className="mb-4 flex items-start gap-2.5 rounded-[12px] border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive"
+        >
+          <AlertCircle className="mt-0.5 size-4 shrink-0" />
+          <span className="min-w-0 break-words">{saveError}</span>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Optional photo upload card */}

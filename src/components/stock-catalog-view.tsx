@@ -14,6 +14,7 @@ import {
   Clock,
   FileSpreadsheet,
   Layers,
+  MapPin,
   Package,
   Plus,
   Printer,
@@ -212,7 +213,7 @@ export function StockCatalogView() {
   const routeSearch = useSearch({ strict: false }) as { filter?: string; tab?: string };
   const urlStockFilter: "all" | "low" =
     (routeSearch?.filter ?? routeSearch?.tab) === "low" ? "low" : "all";
-  const { state, loading, formatPhp } = useShopStore();
+  const { state, loading, formatPhp, switchBranch } = useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
   const readOnlyTitle = isReadOnly ? "Renew in Billing to add or import items" : undefined;
   const [search, setSearch] = useState("");
@@ -610,6 +611,29 @@ export function StockCatalogView() {
               )}
             </DropdownMenuContent>
           </DropdownMenu>
+
+          {state.branches.length > 1 && (
+            <div className="relative inline-flex h-10 shrink-0 items-center rounded-xl border border-border/80 bg-card shadow-xs">
+              <MapPin className="pointer-events-none ml-2.5 size-3.5 shrink-0 text-primary" />
+              <select
+                aria-label="Filter stock by location"
+                value={state.activeWarehouseId ?? ""}
+                onChange={(e) => {
+                  switchBranch(e.target.value || null);
+                  pagination.resetPage();
+                }}
+                className="h-full max-w-[160px] cursor-pointer appearance-none bg-transparent pl-1.5 pr-7 text-xs font-semibold text-foreground focus:outline-none xl:text-[13px]"
+              >
+                <option value="">All locations</option>
+                {state.branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2 size-3.5 text-muted-foreground" />
+            </div>
+          )}
         </div>
       </div>
 
@@ -641,13 +665,35 @@ export function StockCatalogView() {
         </div>
       ) : (
         <>
-          {/* Mobile Search */}
-          <div className="md:hidden">
+          {/* Mobile Search + Location Switcher */}
+          <div className="space-y-2 md:hidden">
             <SearchField
               value={search}
               onChange={handleSearchChange}
               placeholder="Search items, SKU, or barcode"
             />
+            {state.branches.length > 1 && (
+              <div className="relative flex h-11 items-center rounded-[10px] border border-border bg-card shadow-[var(--shadow-card)]">
+                <MapPin className="pointer-events-none ml-3 size-4 shrink-0 text-primary" />
+                <select
+                  aria-label="Filter stock by location"
+                  value={state.activeWarehouseId ?? ""}
+                  onChange={(e) => {
+                    switchBranch(e.target.value || null);
+                    pagination.resetPage();
+                  }}
+                  className="h-full w-full cursor-pointer appearance-none bg-transparent pl-2 pr-8 text-sm font-semibold text-foreground focus:outline-none"
+                >
+                  <option value="">All locations</option>
+                  {state.branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-3 size-4 text-muted-foreground" />
+              </div>
+            )}
           </div>
 
           {stockFilter === "low" && (

@@ -1073,4 +1073,33 @@ describe("country-pack receipt templates, migration, and frozen snapshots", () =
     expect(labelGuardedHtml).not.toContain("12% VAT");
     expect(labelGuardedHtml).not.toContain("VATable sales");
   });
+
+  it("renders split payment legs and optional E-wallet or Card references across all receipt outputs", async () => {
+    const splitReceipt: ThermalReceiptPayload = {
+      ...sampleReceipt,
+      paymentMethod: "Split (E-wallet + Card)",
+      cashGiven: undefined,
+      changeGiven: undefined,
+      paymentBreakdown: [
+        { method: "GCash", amount: 150, reference: "QR-7788" },
+        { method: "Card", amount: 187, reference: "AUTH-4455" },
+      ],
+    };
+
+    const html = await buildThermalReceiptHtml(splitReceipt, {
+      paperWidth: "80mm",
+      showBusinessLogo: false,
+    });
+    const plain = buildReceiptPlainText(splitReceipt);
+    const emailHtml = buildReceiptEmailHtml(splitReceipt);
+    const esc = new TextDecoder().decode(buildEscPosReceiptBytes(splitReceipt));
+
+    for (const out of [html, plain, emailHtml, esc]) {
+      expect(out).toContain("Split (E-wallet + Card)");
+      expect(out).toContain("E-wallet");
+      expect(out).toContain("Card");
+      expect(out).toContain("QR-7788");
+      expect(out).toContain("AUTH-4455");
+    }
+  });
 });

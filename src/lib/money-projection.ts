@@ -309,6 +309,14 @@ export function deriveCardBalances({
 
   for (const s of sales) {
     if (s.status === "Refunded") continue;
+    if (s.paymentBreakdown && s.paymentBreakdown.length > 0) {
+      for (const leg of s.paymentBreakdown) {
+        const ch = classifyPaymentChannel(leg.method);
+        if (!ch) continue;
+        inflowByChannel.set(ch, (inflowByChannel.get(ch) ?? 0) + (Number(leg.amount) || 0));
+      }
+      continue;
+    }
     const ch = classifyPaymentChannel(s.method);
     if (!ch) continue;
     inflowByChannel.set(ch, (inflowByChannel.get(ch) ?? 0) + (Number(s.total) || 0));
@@ -446,9 +454,17 @@ export function buildCashProjection({
     if (s.status === "Refunded") continue;
     const day = parseIsoDaySafe(s.createdAt, "");
     if (!day || day < windowStart30 || day > todayStr) continue;
+    if (selectedCard && selectedCard.linkedChannel === null) continue;
+    if (s.paymentBreakdown && s.paymentBreakdown.length > 0) {
+      for (const leg of s.paymentBreakdown) {
+        const ch = classifyPaymentChannel(leg.method);
+        if (channelFilter !== undefined && channelFilter !== ch) continue;
+        recentSalesTotal += Number(leg.amount) || 0;
+      }
+      continue;
+    }
     const ch = classifyPaymentChannel(s.method);
     if (channelFilter !== undefined && channelFilter !== ch) continue;
-    if (selectedCard && selectedCard.linkedChannel === null) continue;
     recentSalesTotal += Number(s.total) || 0;
   }
 

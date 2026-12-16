@@ -1042,7 +1042,12 @@ export type LocalPreviewSale = {
   customerName: string;
   customerEmail?: string;
   cashierName: string;
-  method: "Cash" | "GCash" | "Card" | "Pay later";
+  method: "Cash" | "GCash" | "Card" | "Split" | "Pay later";
+  paymentBreakdown?: Array<{
+    method: "Cash" | "GCash" | "Card" | "Split" | "Pay later";
+    amount: number;
+    reference?: string;
+  }>;
   items: Array<{
     itemId: string;
     name: string;

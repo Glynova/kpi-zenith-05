@@ -13,6 +13,7 @@ import {
   Coins,
   CreditCard,
   Gift,
+  MapPin,
   Minus,
   PauseCircle,
   Plus,
@@ -107,6 +108,20 @@ import {
   getOrderFulfillmentLabel,
   type OrderFulfillmentType,
 } from "@/lib/pos-order-details";
+import {
+  SPLIT_PAYMENT_METHOD_OPTIONS,
+  buildSplitPaymentLegs,
+  computeSplitPaymentAmounts,
+  formatPaymentMethodSummaryLabel,
+  getDefaultSplitFirstAmount,
+  getPaymentMethodDisplayLabel,
+  getSplitReferenceLabel,
+  getSplitReferencePlaceholder,
+  isReferenceSupportedMethod,
+  selectDistinctSplitMethodPair,
+  type SplitPaymentLeg,
+  type SplitPaymentMethod,
+} from "@/lib/pos-split-payment";
 import { canApplyLargeDiscount } from "@/lib/discount-limit";
 import { getTableProductionStatus, isTableInProduction } from "@/lib/production-bom";
 import { getWarrantyStatus } from "@/lib/serials";
@@ -167,6 +182,7 @@ function SellPosPage() {
     createCustomer,
     saveTables,
     sendCartToTableProduction,
+    switchBranch,
     updateCustomerEmail,
     formatPhp,
   } = useShopStore();
@@ -261,12 +277,17 @@ function SellPosPage() {
   const [pinModalMode, setPinModalMode] = useState<null | "sale">(null);
   const [pendingSaleRequest, setPendingSaleRequest] = useState<{
     method: ShopSale["method"];
-    extra?: { cashGiven?: number; gcashRef?: string };
+    extra?: { cashGiven?: number; gcashRef?: string; splitPayments?: SplitPaymentLeg[] };
   } | null>(null);
   const [checkoutError, setCheckoutError] = useState<{
     error: ExtractedErrorDetails;
     method: ShopSale["method"];
-    extra?: { cashGiven?: number; gcashRef?: string; pin?: string };
+    extra?: {
+      cashGiven?: number;
+      gcashRef?: string;
+      splitPayments?: SplitPaymentLeg[];
+      pin?: string;
+    };
   } | null>(null);
 
   // Payment state
@@ -274,7 +295,11 @@ function SellPosPage() {
   const [cashTendered, setCashTendered] = useState("");
   const [payLaterCustomerId, setPayLaterCustomerId] = useState("");
   const [checkoutCustomerId, setCheckoutCustomerId] = useState("");
-  const [splitCash, setSplitCash] = useState("0");
+  const [splitFirstMethod, setSplitFirstMethod] = useState<SplitPaymentMethod>("Cash");
+  const [splitSecondMethod, setSplitSecondMethod] = useState<SplitPaymentMethod>("GCash");
+  const [splitFirstAmount, setSplitFirstAmount] = useState("0");
+  const [splitFirstRef, setSplitFirstRef] = useState("");
+  const [splitSecondRef, setSplitSecondRef] = useState("");
   const [lastSale, setLastSale] = useState<ShopSale | null>(null);
   const [receiptSentToast, setReceiptSentToast] = useState(false);
   const [receiptSentEmail, setReceiptSentEmail] = useState<string | null>(null);
@@ -403,7 +428,15 @@ function SellPosPage() {
       toast.success(`Added ${match.name}`);
       return { found: true, label: match.name };
     },
-    [state.items, state.serials, state.cart, availabilityByItemId, addToCart, setCartLineSerials],
+    [
+      state.items,
+      state.serials,
+      state.cart,
+      state.activeWarehouseId,
+      availabilityByItemId,
+      addToCart,
+      setCartLineSerials,
+    ],
   );
 
   // Background Desktop/Tablet USB/Bluetooth HID keyboard-wedge barcode listener on Sell
@@ -593,7 +626,12 @@ function SellPosPage() {
   const finalizePayment = useCallback(
     async (
       method: ShopSale["method"],
-      extra?: { cashGiven?: number; gcashRef?: string; pin?: string },
+      extra?: {
+        cashGiven?: number;
+        gcashRef?: string;
+        splitPayments?: SplitPaymentLeg[];
+        pin?: string;
+      },
     ) => {
       if (isReadOnly) {
         const msg = "Subscription expired. Renew in Billing to complete sales.";
@@ -627,6 +665,7 @@ function SellPosPage() {
           customerId: customer?.id,
           cashGiven: extra?.cashGiven,
           gcashRef: extra?.gcashRef,
+          splitPayments: extra?.splitPayments,
           tableId: activeTable?.id,
           tableLabel: orderType === "dine_in" ? activeTable?.number : undefined,
           orderType,
@@ -696,6 +735,8 @@ function SellPosPage() {
         setReceiptSentEmail(null);
         setSendReceiptOpen(false);
         setManualGcashRef("");
+        setSplitFirstRef("");
+        setSplitSecondRef("");
         setQrState({ loading: false, error: null, result: null });
         setView("complete");
       } catch (err) {
@@ -1944,8 +1985,41 @@ function SellPosPage() {
 
   /* Y4 Split payment */
   if (view === "split") {
-    const cashPart = Math.min(totalDue, Math.max(0, Number(splitCash) || 0));
-    const gcashPart = Math.max(0, totalDue - cashPart);
+    const splitCalc = computeSplitPaymentAmounts({
+      totalDue,
+      firstAmountInput: splitFirstAmount,
+    });
+    const methodIconMap: Record<SplitPaymentMethod, typeof Banknote> = {
+      Cash: Banknote,
+      GCash: Smartphone,
+      Card: CreditCard,
+    };
+
+    function handleSelectSplitMethod(
+      targetLeg: "first" | "second",
+      nextMethod: SplitPaymentMethod,
+    ) {
+      setCheckoutError(null);
+      const nextPair = selectDistinctSplitMethodPair({
+        currentFirst: splitFirstMethod,
+        currentSecond: splitSecondMethod,
+        targetLeg,
+        nextMethod,
+      });
+      const swapped = nextPair.first === splitSecondMethod && nextPair.second === splitFirstMethod;
+      setSplitFirstMethod(nextPair.first);
+      setSplitSecondMethod(nextPair.second);
+      if (swapped) {
+        const prevFirstRef = splitFirstRef;
+        const prevSecondRef = splitSecondRef;
+        setSplitFirstRef(isReferenceSupportedMethod(nextPair.first) ? prevSecondRef : "");
+        setSplitSecondRef(isReferenceSupportedMethod(nextPair.second) ? prevFirstRef : "");
+      } else {
+        if (!isReferenceSupportedMethod(nextPair.first)) setSplitFirstRef("");
+        if (!isReferenceSupportedMethod(nextPair.second)) setSplitSecondRef("");
+      }
+    }
+
     return (
       <PageStage size="narrow">
         <BackHeader
@@ -1961,34 +2035,180 @@ function SellPosPage() {
         {renderCheckoutErrorAlert()}
 
         <GroupCard className="space-y-4 p-5">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Payment 1
+              </span>
+              <span className="text-xs font-semibold text-foreground">
+                {getPaymentMethodDisplayLabel(splitFirstMethod)}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {SPLIT_PAYMENT_METHOD_OPTIONS.map((opt) => {
+                const Icon = methodIconMap[opt.id];
+                const active = splitFirstMethod === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleSelectSplitMethod("first", opt.id)}
+                    className={cn(
+                      "flex h-13 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl text-xs font-semibold transition",
+                      active
+                        ? "bg-pill-active text-pill-active-foreground shadow-sm"
+                        : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
+                    )}
+                  >
+                    <Icon className="size-4" />
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div>
-            <label className="text-xs font-semibold text-muted-foreground">
-              Cash amount ({state.currency})
+            <label
+              htmlFor="pos-split-first-amount"
+              className="text-xs font-semibold text-muted-foreground"
+            >
+              {getPaymentMethodDisplayLabel(splitFirstMethod)} amount ({state.currency})
             </label>
             <input
+              id="pos-split-first-amount"
               type="number"
-              value={splitCash}
+              inputMode="decimal"
+              min="0"
+              step="0.01"
+              value={splitFirstAmount}
               onChange={(e) => {
                 setCheckoutError(null);
-                setSplitCash(e.target.value);
+                setSplitFirstAmount(e.target.value);
               }}
               className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-lg font-bold tabular-nums text-foreground focus:border-primary focus:outline-none"
             />
+            {!splitCalc.isValid && splitCalc.error && (
+              <p className="mt-1.5 text-xs font-medium text-destructive">{splitCalc.error}</p>
+            )}
           </div>
-          <div className="flex items-center justify-between rounded-2xl bg-secondary p-4">
-            <span className="text-sm font-semibold text-foreground">Remaining by GCash / Card</span>
-            <span className="font-display text-xl font-bold tabular-nums text-primary dark:text-blue-300">
-              {formatPhp(gcashPart)}
-            </span>
-          </div>
+
+          {isReferenceSupportedMethod(splitFirstMethod) && (
+            <div>
+              <label
+                htmlFor="pos-split-first-ref"
+                className="text-xs font-semibold text-muted-foreground"
+              >
+                {getSplitReferenceLabel(splitFirstMethod)}
+              </label>
+              <input
+                id="pos-split-first-ref"
+                type="text"
+                value={splitFirstRef}
+                onChange={(e) => {
+                  setCheckoutError(null);
+                  setSplitFirstRef(e.target.value);
+                }}
+                placeholder={getSplitReferencePlaceholder(splitFirstMethod)}
+                className="mt-1 h-11 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-medium text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+              />
+            </div>
+          )}
         </GroupCard>
 
+        <GroupCard className="space-y-4 p-5">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Payment 2
+              </span>
+              <span className="text-xs font-medium text-muted-foreground">Auto-calculated</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {SPLIT_PAYMENT_METHOD_OPTIONS.map((opt) => {
+                const Icon = methodIconMap[opt.id];
+                const active = splitSecondMethod === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleSelectSplitMethod("second", opt.id)}
+                    className={cn(
+                      "flex h-13 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl text-xs font-semibold transition",
+                      active
+                        ? "bg-pill-active text-pill-active-foreground shadow-sm"
+                        : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
+                    )}
+                  >
+                    <Icon className="size-4" />
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between rounded-2xl bg-secondary p-4">
+            <span className="text-sm font-semibold text-foreground">
+              Remaining by {getPaymentMethodDisplayLabel(splitSecondMethod)}
+            </span>
+            <span className="font-display text-xl font-bold tabular-nums text-primary dark:text-blue-300">
+              {formatPhp(splitCalc.secondAmount)}
+            </span>
+          </div>
+
+          {isReferenceSupportedMethod(splitSecondMethod) && (
+            <div>
+              <label
+                htmlFor="pos-split-second-ref"
+                className="text-xs font-semibold text-muted-foreground"
+              >
+                {getSplitReferenceLabel(splitSecondMethod)}
+              </label>
+              <input
+                id="pos-split-second-ref"
+                type="text"
+                value={splitSecondRef}
+                onChange={(e) => {
+                  setCheckoutError(null);
+                  setSplitSecondRef(e.target.value);
+                }}
+                placeholder={getSplitReferencePlaceholder(splitSecondMethod)}
+                className="mt-1 h-11 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-medium text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+              />
+            </div>
+          )}
+        </GroupCard>
+
+        <div className="flex items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 text-xs font-semibold text-muted-foreground">
+          <span>
+            {getPaymentMethodDisplayLabel(splitFirstMethod)} {formatPhp(splitCalc.firstAmount)} +{" "}
+            {getPaymentMethodDisplayLabel(splitSecondMethod)} {formatPhp(splitCalc.secondAmount)}
+          </span>
+          <span className="font-display text-sm font-bold tabular-nums text-foreground">
+            {formatPhp(splitCalc.totalDue)}
+          </span>
+        </div>
+
         <PrimaryButton
-          disabled={isReadOnly || busy}
+          disabled={isReadOnly || busy || !splitCalc.isValid}
           title={readOnlyTitle}
-          onClick={() => void finalizePayment("Split", { cashGiven: cashPart })}
+          onClick={() =>
+            void finalizePayment("Split", {
+              splitPayments: buildSplitPaymentLegs({
+                firstMethod: splitFirstMethod,
+                secondMethod: splitSecondMethod,
+                firstAmount: splitCalc.firstAmount,
+                secondAmount: splitCalc.secondAmount,
+                firstReference: splitFirstRef,
+                secondReference: splitSecondRef,
+              }),
+            })
+          }
         >
-          {busy ? "Saving..." : "Complete split sale"}
+          {busy ? "Saving..." : `Complete split sale · ${formatPhp(splitCalc.totalDue)}`}
         </PrimaryButton>
 
         <ManagerPinModal
@@ -2138,7 +2358,7 @@ function SellPosPage() {
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
           {[
             { id: "Cash" as const, icon: Banknote, label: "Cash" },
-            { id: "GCash" as const, icon: Smartphone, label: "GCash" },
+            { id: "GCash" as const, icon: Smartphone, label: "E-wallet" },
             { id: "Card" as const, icon: CreditCard, label: "Card" },
             { id: "Pay later" as const, icon: Clock, label: "Pay later" },
             { id: "Split" as const, icon: Split, label: "Split" },
@@ -2157,7 +2377,11 @@ function SellPosPage() {
                     return;
                   }
                   if (m.id === "Split") {
-                    setSplitCash(String(Math.floor(totalDue / 2)));
+                    setSplitFirstMethod("Cash");
+                    setSplitSecondMethod("GCash");
+                    setSplitFirstAmount(getDefaultSplitFirstAmount(totalDue));
+                    setSplitFirstRef("");
+                    setSplitSecondRef("");
                     setView("split");
                     return;
                   }
@@ -2352,7 +2576,7 @@ function SellPosPage() {
               <span className="mt-1 block text-sm text-muted-foreground">
                 {[
                   `${receiptPayload.invoiceTitle || "Receipt"} ${lastSale.receiptNo}`,
-                  lastSale.method,
+                  formatPaymentMethodSummaryLabel(lastSale.method, lastSale.paymentBreakdown),
                   getOrderFulfillmentLabel(lastSale.orderType),
                   lastSale.tableLabel,
                   lastSale.customerName && lastSale.customerName !== "Walk-in"
@@ -2364,6 +2588,19 @@ function SellPosPage() {
                   .filter(Boolean)
                   .join(" · ")}
               </span>
+              {lastSale.paymentBreakdown && lastSale.paymentBreakdown.length > 1 && (
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs font-semibold text-muted-foreground">
+                  {lastSale.paymentBreakdown.map((part, idx) => (
+                    <span
+                      key={`${part.method}-${idx}`}
+                      className="rounded-xl bg-muted/70 px-2.5 py-1 text-foreground tabular-nums"
+                    >
+                      {getPaymentMethodDisplayLabel(part.method)} {formatPhp(part.amount)}
+                      {part.reference ? ` · Ref ${part.reference}` : ""}
+                    </span>
+                  ))}
+                </div>
+              )}
               {lastSale.fulfillmentNote && (
                 <span className="mt-1 block text-xs font-medium text-muted-foreground">
                   {lastSale.orderType === "deliver" ? "Delivery" : "Pickup"} note:{" "}
@@ -2377,7 +2614,7 @@ function SellPosPage() {
                 </div>
               )}
 
-              <div className="mt-6 grid grid-cols-3 gap-2">
+              <div className="mt-6 grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setView("receipt")}
@@ -2385,14 +2622,6 @@ function SellPosPage() {
                 >
                   <ReceiptIcon className="size-4 text-primary dark:text-blue-300" />
                   Receipt
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSendReceiptOpen(true)}
-                  className="flex h-12 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl bg-muted/70 text-xs font-semibold text-foreground hover:bg-secondary"
-                >
-                  <Share2 className="size-4 text-primary dark:text-blue-300" />
-                  Send
                 </button>
                 <button
                   type="button"
@@ -2925,6 +3154,25 @@ function SellPosPage() {
 
         {/* Mobile quick utilities */}
         <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0 md:hidden">
+          {state.branches.length > 1 && (
+            <div className="relative inline-flex h-10 shrink-0 items-center rounded-full border border-border bg-card shadow-xs">
+              <MapPin className="pointer-events-none ml-3 size-3.5 shrink-0 text-primary" />
+              <select
+                aria-label="Filter register by location"
+                value={state.activeWarehouseId ?? ""}
+                onChange={(e) => switchBranch(e.target.value || null)}
+                className="h-full max-w-[140px] cursor-pointer appearance-none bg-transparent pl-1.5 pr-7 text-xs font-semibold text-foreground focus:outline-none"
+              >
+                <option value="">All locations</option>
+                {state.branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2.5 size-3.5 text-muted-foreground" />
+            </div>
+          )}
           {scanControls}
           {registerFeatureControls(true)}
           <Link
@@ -2941,7 +3189,7 @@ function SellPosPage() {
           </Link>
         </div>
 
-        {/* Tablet & Desktop: Category Dropdown + Scan/Scanner + Shortcut Features aligned with Search */}
+        {/* Tablet & Desktop: Category Dropdown + Location + Scan/Scanner + Shortcut Features aligned with Search */}
         <div className="hidden shrink-0 items-center gap-1.5 md:flex xl:gap-2">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -2987,6 +3235,25 @@ function SellPosPage() {
               })}
             </DropdownMenuContent>
           </DropdownMenu>
+          {state.branches.length > 1 && (
+            <div className="relative inline-flex h-10 shrink-0 items-center rounded-full border border-border bg-card shadow-xs">
+              <MapPin className="pointer-events-none ml-2.5 size-3.5 shrink-0 text-primary" />
+              <select
+                aria-label="Filter register by location"
+                value={state.activeWarehouseId ?? ""}
+                onChange={(e) => switchBranch(e.target.value || null)}
+                className="h-full max-w-[136px] cursor-pointer appearance-none bg-transparent pl-1 pr-6 text-xs font-semibold text-foreground focus:outline-none xl:max-w-[160px] xl:text-[13px]"
+              >
+                <option value="">All locations</option>
+                {state.branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2 size-3.5 text-muted-foreground" />
+            </div>
+          )}
           {scanControls}
           {registerFeatureControls(false)}
         </div>

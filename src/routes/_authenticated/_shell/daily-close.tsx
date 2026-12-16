@@ -248,8 +248,16 @@ function DailyClosePage() {
   const cashSalesToday = useMemo(
     () =>
       todaysSalesList
-        .filter((s) => s.status !== "Refunded" && s.method === "Cash")
-        .reduce((sum, s) => sum + s.total, 0),
+        .filter((s) => s.status !== "Refunded")
+        .reduce((sum, s) => {
+          if (s.paymentBreakdown && s.paymentBreakdown.length > 0) {
+            const cashLegs = s.paymentBreakdown
+              .filter((p) => p.method === "Cash")
+              .reduce((partSum, p) => partSum + Number(p.amount ?? 0), 0);
+            return sum + cashLegs;
+          }
+          return s.method === "Cash" ? sum + s.total : sum;
+        }, 0),
     [todaysSalesList],
   );
 

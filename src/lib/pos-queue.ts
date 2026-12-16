@@ -25,7 +25,12 @@ export type OfflineSalePayload = {
   taxInclusive?: boolean;
   receiptSnapshot?: Record<string, unknown> | null;
   lines: CartLine[];
-  payments: Array<{ method: string; amount: number; tendered?: number | null }>;
+  payments: Array<{
+    method: string;
+    amount: number;
+    tendered?: number | null;
+    reference?: string | null;
+  }>;
   total: number;
   offline?: boolean;
 };

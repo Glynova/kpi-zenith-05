@@ -4,6 +4,8 @@ import {
   ACTIVE_WAREHOUSE_FILTER,
   filterStockCountItems,
   isActiveNonArchivedStatus,
+  pickDefaultWarehouseId,
+  planWarehouseStockTargets,
   resolveWarehouseStockMaps,
   summarizeStockCountDraft,
 } from "@/lib/stock-counts";
@@ -36,7 +38,7 @@ describe("resolveWarehouseStockMaps", () => {
     expect(resolved.getVariantStock("var-legacy", 6)).toBe(6);
   });
 
-  it("isolates active branches when multiple active warehouses exist", () => {
+  it("isolates active branches when a specific active warehouse is selected", () => {
     const resolved = resolveWarehouseStockMaps({
       balances: [
         { product_id: "prod-1", warehouse_id: "wh-2", quantity: 12 },
@@ -47,6 +49,62 @@ describe("resolveWarehouseStockMaps", () => {
     });
     expect(resolved.getProductStock("prod-1", 12)).toBe(0);
     expect(resolved.getVariantStock("var-2", 5)).toBe(0);
+  });
+
+  it("combines balances across all active locations and null-warehouse rows when activeWarehouseId is null", () => {
+    const resolved = resolveWarehouseStockMaps({
+      balances: [
+        { product_id: "prod-1", warehouse_id: "wh-1", quantity: 4 },
+        { product_id: "prod-1", warehouse_id: "wh-2", quantity: 9 },
+        { product_id: "prod-1", warehouse_id: null, quantity: 2 },
+        { product_id: "prod-2", variant_id: "var-2", warehouse_id: "wh-2", quantity: 7 },
+      ],
+      warehouses: [{ id: "wh-1", is_default: true }, { id: "wh-2" }],
+      activeWarehouseId: null,
+    });
+    expect(resolved.effectiveActiveWarehouseId).toBeNull();
+    expect(resolved.getProductStock("prod-1", 0)).toBe(15);
+    expect(resolved.getProductStock("prod-2", 0)).toBe(7);
+    expect(resolved.getVariantStock("var-2", 0)).toBe(7);
+  });
+
+  it("auto-recovers stale cached warehouse IDs into unified All locations view", () => {
+    const resolved = resolveWarehouseStockMaps({
+      balances: [{ product_id: "prod-1", warehouse_id: "wh-2", quantity: 8 }],
+      warehouses: [{ id: "wh-1", is_default: true }, { id: "wh-2" }],
+      activeWarehouseId: "wh-deleted-or-other-biz",
+    });
+    expect(resolved.effectiveActiveWarehouseId).toBeNull();
+    expect(resolved.getProductStock("prod-1", 0)).toBe(8);
+  });
+
+  it("does not allow unverified 0-quantity balance rows to hide positive legacy stock, but honors genuine 0 when reducing/count movements exist", () => {
+    const unverified = resolveWarehouseStockMaps({
+      balances: [
+        { product_id: "prod-zero-unverified", warehouse_id: "wh-1", quantity: 0 },
+        {
+          product_id: "prod-var-zero",
+          variant_id: "var-1",
+          warehouse_id: "wh-1",
+          quantity: 0,
+        },
+      ],
+      warehouses: [{ id: "wh-1", is_default: true }],
+      activeWarehouseId: null,
+      movements: [{ product_id: "prod-zero-unverified", type: "opening_balance", quantity: 10 }],
+    });
+    expect(unverified.getProductStock("prod-zero-unverified", 10)).toBe(10);
+    expect(unverified.getVariantStock("var-1", 5)).toBe(5);
+
+    const soldOut = resolveWarehouseStockMaps({
+      balances: [{ product_id: "prod-sold-out", warehouse_id: "wh-1", quantity: 0 }],
+      warehouses: [{ id: "wh-1", is_default: true }],
+      activeWarehouseId: null,
+      movements: [
+        { product_id: "prod-sold-out", warehouse_id: "wh-1", type: "sale", quantity: 10 },
+      ],
+    });
+    expect(soldOut.getProductStock("prod-sold-out", 10)).toBe(0);
   });
 
   it("recovers orphaned or null-warehouse legacy balances in single-warehouse shops", () => {
@@ -74,6 +132,60 @@ describe("resolveWarehouseStockMaps", () => {
       activeWarehouseId: "wh-1",
     });
     expect(resolved.getProductStock("prod-1", 0)).toBe(11);
+  });
+});
+
+describe("pickDefaultWarehouseId and planWarehouseStockTargets", () => {
+  it("picks default active warehouse cleanly or falls back to the first warehouse", () => {
+    expect(pickDefaultWarehouseId([{ id: "wh-a" }, { id: "wh-b", is_default: true }])).toBe("wh-b");
+    expect(pickDefaultWarehouseId([{ id: "wh-a" }, { id: "wh-b" }])).toBe("wh-a");
+    expect(pickDefaultWarehouseId([])).toBeNull();
+  });
+
+  it("targets the stocked warehouse when updating total in All locations mode without double counting", () => {
+    const breakdown = new Map([
+      ["wh-2", 6],
+      ["wh-1", 0],
+    ]);
+    expect(
+      planWarehouseStockTargets({
+        desiredTotal: 10,
+        currentTotal: 6,
+        activeWarehouseId: null,
+        defaultWarehouseId: "wh-1",
+        warehouseBreakdown: breakdown,
+      }),
+    ).toEqual([{ warehouseId: "wh-2", targetQuantity: 10, delta: 4 }]);
+  });
+
+  it("adjusts across branches when desired total is lower than combined branch quantities", () => {
+    const breakdown = new Map([
+      ["wh-1", 4],
+      ["wh-2", 6],
+    ]);
+    expect(
+      planWarehouseStockTargets({
+        desiredTotal: 3,
+        currentTotal: 10,
+        activeWarehouseId: null,
+        defaultWarehouseId: "wh-1",
+        warehouseBreakdown: breakdown,
+      }),
+    ).toEqual([
+      { warehouseId: "wh-2", targetQuantity: 3, delta: -3 },
+      { warehouseId: "wh-1", targetQuantity: 0, delta: -4 },
+    ]);
+  });
+
+  it("targets only the active warehouse when branch-filtered", () => {
+    expect(
+      planWarehouseStockTargets({
+        desiredTotal: 12,
+        currentTotal: 5,
+        activeWarehouseId: "wh-2",
+        defaultWarehouseId: "wh-1",
+      }),
+    ).toEqual([{ warehouseId: "wh-2", targetQuantity: 12, delta: 7 }]);
   });
 });
 

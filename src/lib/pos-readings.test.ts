@@ -458,5 +458,44 @@ describe("pos-readings", () => {
       expect(plainText).not.toContain("12% VAT");
       expect(plainText).not.toContain("VATable sales");
     });
+
+    it("allocates split paymentBreakdown legs to Cash, GCash, and Card tenders in reading previews", () => {
+      const splitSale = makeSale({
+        id: "s-split",
+        receiptNo: "SI-000888",
+        createdAt: "2026-12-12T10:00:00.000Z",
+        method: "Split",
+        paymentBreakdown: [
+          { method: "Cash", amount: 180 },
+          { method: "GCash", amount: 120, reference: "EW-991" },
+        ],
+        subtotal: 300,
+        total: 300,
+      });
+
+      const preview = buildReadingPreviewFromSales({
+        kind: "x",
+        readingDate: "2026-12-12",
+        periodStart: "2026-12-12T00:00:00.000Z",
+        periodEnd: "2026-12-12T23:59:59.000Z",
+        nextCounter: 1,
+        beginningGrandTotal: 0,
+        registerId: "reg-1",
+        generatedBy: "Cashier",
+        sales: [splitSale],
+        openingCash: 1000,
+        vatRegistered: true,
+      });
+
+      expect(preview.paymentTotals).toEqual({ Cash: 180, GCash: 120 });
+      expect(preview.expectedCash).toBe(1180);
+
+      const receipt = saleToThermalReceiptPayload(splitSale, BASE_HEADER);
+      expect(receipt.paymentMethod).toBe("Split (Cash + E-wallet)");
+      expect(receipt.paymentBreakdown).toEqual([
+        { method: "Cash", amount: 180 },
+        { method: "GCash", amount: 120, reference: "EW-991" },
+      ]);
+    });
   });
 });

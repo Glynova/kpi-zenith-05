@@ -1,4 +1,5 @@
 import { formatCurrency } from "@/lib/format";
+import { getPaymentMethodDisplayLabel } from "@/lib/pos-split-payment";
 import {
   buildReceiptPlainText,
   formatReceiptTaxBreakdownLabel,
@@ -179,6 +180,19 @@ export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
                   <td style="padding-top:10px;border-top:2px solid #0b1530;font-size:16px;font-weight:800;color:#0b1530;">TOTAL</td>
                   <td align="right" style="padding-top:10px;border-top:2px solid #0b1530;font-size:16px;font-weight:800;color:#2a57f5;">${money(receipt.total)}</td>
                 </tr>
+                ${
+                  receipt.paymentBreakdown && receipt.paymentBreakdown.length > 1
+                    ? receipt.paymentBreakdown
+                        .map((part) => {
+                          const label = getPaymentMethodDisplayLabel(part.method);
+                          const refRow = part.reference?.trim()
+                            ? `<tr style="color:#64748b;"><td>${escHtml(label)} ref</td><td align="right">${escHtml(part.reference.trim())}</td></tr>`
+                            : "";
+                          return `<tr><td>${escHtml(label)}</td><td align="right">${money(part.amount)}</td></tr>${refRow}`;
+                        })
+                        .join("")
+                    : ""
+                }
                 ${
                   receipt.cashGiven !== undefined && receipt.cashGiven > 0
                     ? `<tr><td>Cash given</td><td align="right">${money(receipt.cashGiven)}</td></tr>`

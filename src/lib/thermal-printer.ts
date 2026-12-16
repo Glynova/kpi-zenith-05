@@ -1,4 +1,5 @@
 import { formatCurrency } from "@/lib/format";
+import { getPaymentMethodDisplayLabel } from "@/lib/pos-split-payment";
 import { printHtmlDocument } from "@/lib/print-frame";
 import {
   normalizeReceiptSettings,
@@ -29,6 +30,12 @@ export type ThermalReceiptTaxBreakdownLine = {
   emphasis?: boolean;
 };
 
+export type ThermalReceiptPaymentEntry = {
+  method: string;
+  amount: number;
+  reference?: string;
+};
+
 export type ThermalReceiptPayload = {
   receiptNo: string;
   countryCode?: string;
@@ -57,6 +64,7 @@ export type ThermalReceiptPayload = {
   tableLabel?: string;
   fulfillmentNote?: string;
   paymentMethod: string;
+  paymentBreakdown?: ThermalReceiptPaymentEntry[];
   items: ThermalReceiptItem[];
   subtotal: number;
   discountLabel?: string;
@@ -436,6 +444,15 @@ export function buildEscPosReceiptBytes(
   pushLine(padColumns("TOTAL", formatEscPosMoney(receipt.total, currency), cols));
   boldOff();
 
+  if (receipt.paymentBreakdown && receipt.paymentBreakdown.length > 1) {
+    for (const part of receipt.paymentBreakdown) {
+      const label = getPaymentMethodDisplayLabel(part.method);
+      pushLine(padColumns(label, formatEscPosMoney(part.amount, currency), cols));
+      if (part.reference?.trim()) {
+        pushLine(padColumns(`${label} ref:`, part.reference.trim(), cols));
+      }
+    }
+  }
   if (receipt.cashGiven !== undefined && receipt.cashGiven > 0) {
     pushLine(padColumns("Cash given", formatEscPosMoney(receipt.cashGiven, currency), cols));
   }
@@ -611,6 +628,19 @@ export async function buildThermalReceiptHtml(
   ${breakdownHtml}
   <div class="kv grand"><span>TOTAL</span><span>${money(receipt.total)}</span></div>
   ${
+    receipt.paymentBreakdown && receipt.paymentBreakdown.length > 1
+      ? receipt.paymentBreakdown
+          .map((part) => {
+            const label = getPaymentMethodDisplayLabel(part.method);
+            const refRow = part.reference?.trim()
+              ? `<div class="kv muted"><span>${escHtml(label)} ref</span><span>${escHtml(part.reference.trim())}</span></div>`
+              : "";
+            return `<div class="kv"><span>${escHtml(label)}</span><span>${money(part.amount)}</span></div>${refRow}`;
+          })
+          .join("")
+      : ""
+  }
+  ${
     receipt.cashGiven !== undefined && receipt.cashGiven > 0
       ? `<div class="kv"><span>Cash given</span><span>${money(receipt.cashGiven)}</span></div>`
       : ""
@@ -693,6 +723,15 @@ export function buildReceiptPlainText(receipt: ThermalReceiptPayload): string {
       (line) => `${formatReceiptTaxBreakdownLabel(line)}: ${money(line.amount)}`,
     ),
     `TOTAL: ${money(receipt.total)}`,
+    ...(receipt.paymentBreakdown && receipt.paymentBreakdown.length > 1
+      ? receipt.paymentBreakdown.flatMap((part) => {
+          const label = getPaymentMethodDisplayLabel(part.method);
+          return [
+            `${label}: ${money(part.amount)}`,
+            ...(part.reference?.trim() ? [`${label} ref: ${part.reference.trim()}`] : []),
+          ];
+        })
+      : []),
     ...(receipt.cashGiven !== undefined && receipt.cashGiven > 0
       ? [`Cash given: ${money(receipt.cashGiven)}`]
       : []),

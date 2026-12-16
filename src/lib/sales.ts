@@ -642,6 +642,7 @@ export async function createAndCompletePosSale(input: {
   statutoryBuyerTin?: string | null;
   statutoryEligibilityConfirmed?: boolean;
   lines: CartLine[];
+  paymentMethod?: string | null;
   payments: Array<{
     method: string;
     amount: number;
@@ -660,7 +661,9 @@ export async function createAndCompletePosSale(input: {
     orderDiscount: input.orderDiscount,
     orderDiscountType: input.orderDiscountType,
   });
-  const paymentMethod = input.payments[0]?.method ?? "cash";
+  const paymentMethod =
+    input.paymentMethod ??
+    (input.payments.length > 1 ? "split" : (input.payments[0]?.method ?? "cash"));
   const salePayload = {
     id: input.saleId,
     business_id: input.businessId,

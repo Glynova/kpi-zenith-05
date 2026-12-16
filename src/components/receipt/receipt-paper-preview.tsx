@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { useImageSrc } from "@/components/image-upload";
+import { getPaymentMethodDisplayLabel } from "@/lib/pos-split-payment";
 import { formatReceiptPaperMoney } from "@/lib/tax/receipt-template";
 import {
   formatReceiptTaxBreakdownLabel,
@@ -223,6 +224,25 @@ export function ReceiptPaperPreview({
           <span>TOTAL</span>
           <span className="tabular-nums">{money(payload.total)}</span>
         </div>
+        {payload.paymentBreakdown &&
+          payload.paymentBreakdown.length > 1 &&
+          payload.paymentBreakdown.map((part, idx) => {
+            const label = getPaymentMethodDisplayLabel(part.method);
+            return (
+              <div key={`${part.method}-${idx}`} className="space-y-0.5">
+                <div className="flex justify-between gap-2 text-slate-700">
+                  <span>{label}</span>
+                  <span className="tabular-nums">{money(part.amount)}</span>
+                </div>
+                {part.reference?.trim() && (
+                  <div className="flex justify-between gap-2 text-[10px] text-slate-500">
+                    <span>{label} ref</span>
+                    <span className="tabular-nums">{part.reference.trim()}</span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         {payload.cashGiven !== undefined && payload.cashGiven > 0 && (
           <div className="flex justify-between gap-2 text-slate-600">
             <span>Cash given</span>

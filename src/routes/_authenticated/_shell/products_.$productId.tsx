@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate, useParams } from "@tanstack/react-router";
-import { ChefHat, Plus, ScanBarcode, Trash2, X } from "lucide-react";
+import { AlertCircle, ChefHat, Plus, ScanBarcode, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -15,6 +15,7 @@ import {
 import { InlineBarcodeAssistant } from "@/components/barcode-preview";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { Switch } from "@/components/ui/switch";
+import { extractErrorMessage } from "@/lib/setup-helpers";
 import { useShopStore } from "@/lib/shop-store";
 import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
@@ -51,6 +52,7 @@ function ItemDetailPage() {
   const [newOptionName, setNewOptionName] = useState("");
   const [newOptionDelta, setNewOptionDelta] = useState("0");
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const unitOptions = useMemo(() => {
     const source =
@@ -139,6 +141,7 @@ function ItemDetailPage() {
   async function saveItem() {
     if (!item || isReadOnly) return;
     setSaving(true);
+    setSaveError(null);
     try {
       await updateItem(item.id, {
         name: name.trim() || item.name,
@@ -153,7 +156,9 @@ function ItemDetailPage() {
       toast.success("Item saved!");
       navigate({ to: "/stock" });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not update item.");
+      const msg = extractErrorMessage(err, "Could not update item.");
+      setSaveError(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -223,6 +228,16 @@ function ItemDetailPage() {
       />
 
       <ReadOnlyUpgradeNotice actionLabel="edit or delete this item" />
+
+      {saveError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-[12px] border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive"
+        >
+          <AlertCircle className="mt-0.5 size-4 shrink-0" />
+          <span className="min-w-0 break-words">{saveError}</span>
+        </div>
+      )}
 
       <div className="grid gap-5 md:grid-cols-2 md:items-start">
         <GroupCard className="space-y-4 p-5">
