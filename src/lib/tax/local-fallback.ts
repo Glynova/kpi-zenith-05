@@ -1102,6 +1102,8 @@ export type LocalPreviewShop = {
     lowStockAlert: number;
     barcode: string;
     sku: string;
+    trackSerials?: boolean;
+    expirationDate?: string | null;
     tone: "blue" | "amber" | "green" | "pink" | "violet";
     consumptionMode?: "on_sale" | "on_production";
     hasVariants?: boolean;
@@ -1112,6 +1114,28 @@ export type LocalPreviewShop = {
       cost: number;
       stock: number;
     }>;
+  }>;
+  serials?: Array<{
+    id: string;
+    productId: string;
+    serialNumber: string;
+    status: "in_stock" | "sold" | "returned" | "defective";
+    supplierId?: string | null;
+    purchaseDateIso?: string | null;
+    warrantyExpiryIso?: string | null;
+    notes?: string | null;
+    warehouseId?: string | null;
+    createdAtIso?: string | null;
+  }>;
+  batches?: Array<{
+    id: string;
+    productId: string;
+    warehouseId?: string | null;
+    batchNumber: string;
+    expiryDate: string;
+    quantity: number;
+    remainingQuantity: number;
+    status: string;
   }>;
   recipes?: Array<{
     id: string;

@@ -17,7 +17,9 @@ import {
   Package,
   Plus,
   Printer,
+  QrCode,
   Ruler,
+  ScanBarcode,
   SlidersHorizontal,
   Tags,
   Trash2,
@@ -60,10 +62,12 @@ type StockToolId =
   | "stock-counts"
   | "restock"
   | "bulk-edit"
+  | "barcode-generator"
   | "print-labels"
   | "wastage"
   | "purchase-orders"
   | "batches"
+  | "serials"
   | "transfers"
   | "categories"
   | "units"
@@ -100,6 +104,12 @@ const STOCK_TOOL_CATALOG: StockToolDef[] = [
     icon: CheckSquare,
   },
   {
+    id: "barcode-generator",
+    to: "/barcode-generator",
+    label: "Barcode generator",
+    icon: QrCode,
+  },
+  {
     id: "print-labels",
     to: "/print-labels",
     label: "Print labels",
@@ -122,6 +132,12 @@ const STOCK_TOOL_CATALOG: StockToolDef[] = [
     to: "/batches",
     label: "Expiring soon",
     icon: Clock,
+  },
+  {
+    id: "serials",
+    to: "/serials",
+    label: "Serial numbers",
+    icon: ScanBarcode,
   },
   {
     id: "transfers",
@@ -175,7 +191,7 @@ const STOCK_TOOL_GROUPS: {
     id: "daily-stock",
     label: "Daily Stock",
     icon: Layers,
-    toolIds: ["stock-counts", "restock", "wastage", "batches", "transfers", "inventory"],
+    toolIds: ["stock-counts", "restock", "wastage", "batches", "serials", "transfers", "inventory"],
   },
   {
     id: "purchasing",
@@ -187,7 +203,7 @@ const STOCK_TOOL_GROUPS: {
     id: "catalog-setup",
     label: "Catalog Setup",
     icon: SlidersHorizontal,
-    toolIds: ["bulk-edit", "print-labels", "categories", "units", "recipes"],
+    toolIds: ["barcode-generator", "bulk-edit", "print-labels", "categories", "units", "recipes"],
   },
 ];
 
@@ -898,6 +914,33 @@ export function StockCatalogView() {
                           : "Add recipe"}
                       </Link>
                     </div>
+
+                    {(selectedItem.trackSerials ||
+                      state.serials.some((s) => s.productId === selectedItem.id)) && (
+                      <div className="flex items-center justify-between gap-2 rounded-2xl border border-border/80 bg-muted/30 p-3.5">
+                        <div>
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground">
+                            <ScanBarcode className="size-3.5 text-primary" />
+                            Serial numbers
+                          </span>
+                          <span className="mt-0.5 block text-xs font-medium text-muted-foreground tabular-nums">
+                            {
+                              state.serials.filter(
+                                (s) => s.productId === selectedItem.id && s.status === "in_stock",
+                              ).length
+                            }{" "}
+                            in stock
+                          </span>
+                        </div>
+                        <Link
+                          to="/serials"
+                          search={{ productId: selectedItem.id }}
+                          className="inline-flex h-9 items-center justify-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground hover:bg-muted/60"
+                        >
+                          Manage
+                        </Link>
+                      </div>
+                    )}
 
                     <div className="space-y-2 pt-1">
                       <PrimaryButton

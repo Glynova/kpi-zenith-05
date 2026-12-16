@@ -107,8 +107,15 @@ import {
 } from "@/lib/pos-order-details";
 import { canApplyLargeDiscount } from "@/lib/discount-limit";
 import { getTableProductionStatus, isTableInProduction } from "@/lib/production-bom";
+import { getWarrantyStatus } from "@/lib/serials";
 import { ManagerApprovalRequiredError } from "@/lib/sales";
-import { useShopStore, type DiningTable, type ShopItem, type ShopSale } from "@/lib/shop-store";
+import {
+  useShopStore,
+  type DiningTable,
+  type SaleItemLine,
+  type ShopItem,
+  type ShopSale,
+} from "@/lib/shop-store";
 import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { buildThermalReceiptPayloadFromSaleAndSnapshots } from "@/lib/tax/receipt-template";
@@ -143,6 +150,7 @@ function SellPosPage() {
     updateState,
     addToCart,
     setCartQty,
+    setCartLineSerials,
     removeCartLine,
     clearCart,
     holdCurrentOrder,
@@ -200,6 +208,16 @@ function SellPosPage() {
   const [optionPickerItem, setOptionPickerItem] = useState<ShopItem | null>(null);
   const [selectedChoice, setSelectedChoice] = useState<string>("Regular");
   const [selectedChoiceDelta, setSelectedChoiceDelta] = useState(0);
+
+  // Serial number picker for serialized cart lines
+  const [serialPickerLine, setSerialPickerLine] = useState<{
+    itemId: string;
+    itemName: string;
+    qty: number;
+    noteKey: string;
+    selectedIds: string[];
+  } | null>(null);
+  const [serialScanInput, setSerialScanInput] = useState("");
 
   // Discount + Promo Deals + Rewards + Manager PIN state
   const [discountTab, setDiscountTab] = useState<"promos" | "discounts" | "points" | "gift">(
@@ -310,6 +328,42 @@ function SellPosPage() {
           (it.barcode.trim().toLowerCase() === q || (it.sku ?? "").trim().toLowerCase() === q),
       );
       if (!match) {
+        const serialMatch = state.serials.find(
+          (s) => s.status === "in_stock" && s.serialNumber.trim().toLowerCase() === q,
+        );
+        if (serialMatch) {
+          const parent = state.items.find(
+            (it) => !it.isIngredientOnly && it.id === serialMatch.productId,
+          );
+          if (parent) {
+            const alreadyInCart = state.cart.some(
+              (c) => c.itemId === parent.id && (c.serialIds ?? []).includes(serialMatch.id),
+            );
+            if (alreadyInCart) {
+              toast.info(`${serialMatch.serialNumber} is already in the order.`);
+              return { found: true, label: `${parent.name} (${serialMatch.serialNumber})` };
+            }
+            const avail = availabilityByItemId.get(parent.id);
+            if (avail ? avail.cannotAddMore : parent.trackStock !== false && parent.stock <= 0) {
+              toast.error(`${parent.name} is out of stock.`);
+              return { found: false };
+            }
+            const defaultLine = state.cart.find(
+              (c) => c.itemId === parent.id && (c.note ?? "") === "",
+            );
+            const existingIds = defaultLine?.serialIds ?? [];
+            const existingNumbers = defaultLine?.serialNumbers ?? [];
+            const nextSerials = existingIds.map((id, idx) => ({
+              id,
+              serialNumber: existingNumbers[idx] ?? id,
+            }));
+            nextSerials.push({ id: serialMatch.id, serialNumber: serialMatch.serialNumber });
+            addToCart(parent);
+            setCartLineSerials(parent.id, nextSerials, "");
+            toast.success(`Added ${parent.name} (${serialMatch.serialNumber})`);
+            return { found: true, label: `${parent.name} (${serialMatch.serialNumber})` };
+          }
+        }
         return { found: false };
       }
       const avail = availabilityByItemId.get(match.id);
@@ -325,7 +379,7 @@ function SellPosPage() {
       toast.success(`Added ${match.name}`);
       return { found: true, label: match.name };
     },
-    [state.items, availabilityByItemId, addToCart],
+    [state.items, state.serials, state.cart, availabilityByItemId, addToCart, setCartLineSerials],
   );
 
   // Background Desktop/Tablet USB/Bluetooth HID keyboard-wedge barcode listener on Sell
@@ -336,7 +390,8 @@ function SellPosPage() {
       view === "sell" &&
       !cameraScannerOpen &&
       !hwSetupOpen &&
-      !optionPickerItem,
+      !optionPickerItem &&
+      !serialPickerLine,
     config: scannerConfig,
     onScan: (result) => {
       const outcome = handleBarcodeMatch(result.code);
@@ -356,6 +411,28 @@ function SellPosPage() {
     }
     return map;
   }, [state.items]);
+
+  const inStockSerialsByProduct = useMemo(() => {
+    const map = new Map<string, typeof state.serials>();
+    for (const s of state.serials) {
+      if (s.status !== "in_stock") continue;
+      const list = map.get(s.productId) ?? [];
+      list.push(s);
+      map.set(s.productId, list);
+    }
+    return map;
+  }, [state.serials]);
+
+  const openSerialPicker = useCallback((line: SaleItemLine) => {
+    setSerialScanInput("");
+    setSerialPickerLine({
+      itemId: line.itemId,
+      itemName: line.name,
+      qty: Math.max(1, Math.round(line.qty)),
+      noteKey: line.note ?? "",
+      selectedIds: [...(line.serialIds ?? [])],
+    });
+  }, []);
 
   const scannerProductRows = useMemo<Row[]>(
     () =>
@@ -3063,6 +3140,36 @@ function SellPosPage() {
                             )}
                           </span>
 
+                          {(catalogItem?.trackSerials || (line.serialIds?.length ?? 0) > 0) && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isReadOnly}
+                                title={readOnlyTitle}
+                                onClick={() => openSerialPicker(line)}
+                                className={cn(
+                                  "inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45",
+                                  (line.serialIds?.length ?? 0) >= line.qty
+                                    ? "border-success/40 bg-success/10 text-success hover:bg-success/15"
+                                    : "border-warning/40 bg-warning/10 text-warning hover:bg-warning/15",
+                                )}
+                              >
+                                <ScanBarcode className="size-3" />
+                                <span className="tabular-nums">
+                                  {line.serialIds?.length ?? 0}/{line.qty} serials
+                                </span>
+                              </button>
+                              {line.serialNumbers && line.serialNumbers.length > 0 && (
+                                <span className="truncate font-mono text-[11px] text-muted-foreground">
+                                  {line.serialNumbers.slice(0, 2).join(", ")}
+                                  {line.serialNumbers.length > 2
+                                    ? ` +${line.serialNumbers.length - 2}`
+                                    : ""}
+                                </span>
+                              )}
+                            </div>
+                          )}
+
                           <div className="mt-2 flex items-center justify-between gap-2">
                             <div className="inline-flex h-8 items-center gap-1 rounded-full border border-border bg-muted/40 px-1">
                               <button
@@ -3375,18 +3482,52 @@ function SellPosPage() {
 
             <GroupCard>
               {state.cart.map((line, i) => {
+                const catalogItem = itemById.get(line.itemId);
                 const noteKey = line.note ?? "";
+                const showSerialPicker =
+                  Boolean(catalogItem?.trackSerials) || (line.serialIds?.length ?? 0) > 0;
                 return (
-                  <ListRow
-                    key={`${line.itemId}-${noteKey}-${i}`}
-                    title={`${line.qty}× ${line.name}`}
-                    subtitle={line.note || undefined}
-                    trailing={
-                      <span className="font-display text-sm font-bold tabular-nums text-foreground">
-                        {formatPhp(line.price * line.qty)}
-                      </span>
-                    }
-                  />
+                  <div key={`${line.itemId}-${noteKey}-${i}`}>
+                    <ListRow
+                      title={`${line.qty}× ${line.name}`}
+                      subtitle={
+                        [
+                          line.note,
+                          line.serialNumbers?.length
+                            ? `Serials: ${line.serialNumbers.join(", ")}`
+                            : undefined,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || undefined
+                      }
+                      trailing={
+                        <span className="font-display text-sm font-bold tabular-nums text-foreground">
+                          {formatPhp(line.price * line.qty)}
+                        </span>
+                      }
+                    />
+                    {showSerialPicker && (
+                      <div className="px-4 pb-3">
+                        <button
+                          type="button"
+                          disabled={isReadOnly}
+                          title={readOnlyTitle}
+                          onClick={() => openSerialPicker(line)}
+                          className={cn(
+                            "inline-flex cursor-pointer items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45",
+                            (line.serialIds?.length ?? 0) >= line.qty
+                              ? "border-success/40 bg-success/10 text-success"
+                              : "border-warning/40 bg-warning/10 text-warning",
+                          )}
+                        >
+                          <ScanBarcode className="size-3.5" />
+                          <span className="tabular-nums">
+                            {line.serialIds?.length ?? 0}/{line.qty} serials
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </GroupCard>
@@ -3549,6 +3690,223 @@ function SellPosPage() {
               </button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Serial Number Picker Dialog for Cart Lines */}
+      <Dialog
+        open={Boolean(serialPickerLine)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSerialPickerLine(null);
+            setSerialScanInput("");
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          {serialPickerLine &&
+            (() => {
+              const allInStock = inStockSerialsByProduct.get(serialPickerLine.itemId) ?? [];
+              const otherLineIds = new Set(
+                state.cart
+                  .filter(
+                    (c) =>
+                      c.itemId === serialPickerLine.itemId &&
+                      (c.note ?? "") !== serialPickerLine.noteKey,
+                  )
+                  .flatMap((c) => c.serialIds ?? []),
+              );
+              const availableSerials = allInStock.filter((s) => !otherLineIds.has(s.id));
+              const query = serialScanInput.trim().toLowerCase();
+              const filtered = query
+                ? availableSerials.filter(
+                    (s) =>
+                      s.serialNumber.toLowerCase().includes(query) ||
+                      (s.supplierName ?? "").toLowerCase().includes(query),
+                  )
+                : availableSerials;
+              const selectedSet = new Set(serialPickerLine.selectedIds);
+              const maxPick = serialPickerLine.qty;
+
+              const toggleSerial = (serialId: string) => {
+                setSerialPickerLine((prev) => {
+                  if (!prev) return null;
+                  if (prev.selectedIds.includes(serialId)) {
+                    return {
+                      ...prev,
+                      selectedIds: prev.selectedIds.filter((id) => id !== serialId),
+                    };
+                  }
+                  if (prev.selectedIds.length >= prev.qty) {
+                    toast.info(
+                      `Maximum ${prev.qty} serial${prev.qty === 1 ? "" : "s"} for this line`,
+                    );
+                    return prev;
+                  }
+                  return {
+                    ...prev,
+                    selectedIds: [...prev.selectedIds, serialId],
+                  };
+                });
+              };
+
+              const handleScanSubmit = (e: React.FormEvent) => {
+                e.preventDefault();
+                const q = serialScanInput.trim().toLowerCase();
+                if (!q) return;
+                const exact = availableSerials.find(
+                  (s) => s.serialNumber.trim().toLowerCase() === q,
+                );
+                if (!exact) {
+                  toast.error(`No in-stock serial matches "${serialScanInput.trim()}"`);
+                  return;
+                }
+                if (!selectedSet.has(exact.id)) {
+                  toggleSerial(exact.id);
+                }
+                setSerialScanInput("");
+              };
+
+              const autoPick = () => {
+                const picked = availableSerials.slice(0, maxPick).map((s) => s.id);
+                setSerialPickerLine((prev) => (prev ? { ...prev, selectedIds: picked } : null));
+              };
+
+              const savePicker = () => {
+                const serialMap = new Map(availableSerials.map((s) => [s.id, s.serialNumber]));
+                const chosen = serialPickerLine.selectedIds
+                  .map((id) => ({ id, serialNumber: serialMap.get(id) ?? id }))
+                  .slice(0, maxPick);
+                setCartLineSerials(serialPickerLine.itemId, chosen, serialPickerLine.noteKey);
+                setSerialPickerLine(null);
+                setSerialScanInput("");
+              };
+
+              return (
+                <>
+                  <DialogHeader>
+                    <DialogTitle>Serials · {serialPickerLine.itemName}</DialogTitle>
+                  </DialogHeader>
+
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                      <span className="tabular-nums text-muted-foreground">
+                        Selected {serialPickerLine.selectedIds.length} of {maxPick}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {availableSerials.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={autoPick}
+                            className="cursor-pointer font-semibold text-primary hover:underline"
+                          >
+                            Auto-pick
+                          </button>
+                        )}
+                        {serialPickerLine.selectedIds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSerialPickerLine((prev) =>
+                                prev ? { ...prev, selectedIds: [] } : null,
+                              )
+                            }
+                            className="cursor-pointer font-semibold text-muted-foreground hover:text-foreground"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <form onSubmit={handleScanSubmit}>
+                      <input
+                        type="text"
+                        value={serialScanInput}
+                        onChange={(e) => setSerialScanInput(e.target.value)}
+                        placeholder="Scan or search serial number..."
+                        autoFocus
+                        className="h-10 w-full rounded-[10px] border border-border bg-input-bg px-3 font-mono text-sm text-foreground focus:border-primary focus:outline-none"
+                      />
+                    </form>
+
+                    {availableSerials.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center">
+                        <span className="block text-sm font-semibold text-foreground">
+                          No in-stock serials
+                        </span>
+                        <Link
+                          to="/serials"
+                          search={{ productId: serialPickerLine.itemId }}
+                          className="mt-2 inline-block text-xs font-semibold text-primary hover:underline"
+                        >
+                          Add in Serial numbers
+                        </Link>
+                      </div>
+                    ) : (
+                      <div className="max-h-60 divide-y divide-divider overflow-y-auto rounded-xl border border-border">
+                        {filtered.map((s) => {
+                          const checked = selectedSet.has(s.id);
+                          const warranty = getWarrantyStatus(s.warrantyExpiryIso);
+                          return (
+                            <button
+                              key={s.id}
+                              type="button"
+                              onClick={() => toggleSerial(s.id)}
+                              className={cn(
+                                "flex w-full cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 text-left transition",
+                                checked ? "bg-primary/8" : "hover:bg-muted/50",
+                              )}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <span className="block truncate font-mono text-sm font-semibold text-foreground">
+                                  {s.serialNumber}
+                                </span>
+                                {(s.supplierName || warranty.label) && (
+                                  <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                                    {[s.supplierName, warranty.label].filter(Boolean).join(" · ")}
+                                  </span>
+                                )}
+                              </div>
+                              <span
+                                className={cn(
+                                  "grid size-5 shrink-0 place-items-center rounded border",
+                                  checked
+                                    ? "border-primary bg-primary text-primary-foreground"
+                                    : "border-border bg-background",
+                                )}
+                              >
+                                {checked && <Check className="size-3.5" />}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <DialogFooter className="gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSerialPickerLine(null);
+                        setSerialScanInput("");
+                      }}
+                      className="h-10 cursor-pointer rounded-[10px] border border-border bg-card px-4 text-xs font-semibold text-foreground transition hover:bg-muted/60"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={savePicker}
+                      className="h-10 cursor-pointer rounded-[10px] bg-primary px-4 text-xs font-semibold text-primary-foreground transition hover:opacity-95"
+                    >
+                      Apply ({serialPickerLine.selectedIds.length}/{maxPick})
+                    </button>
+                  </DialogFooter>
+                </>
+              );
+            })()}
         </DialogContent>
       </Dialog>
 

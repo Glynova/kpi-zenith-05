@@ -37,6 +37,8 @@ export type PosTaxSaleLineInput = {
   qty: number;
   price: number;
   note?: string;
+  serialIds?: string[];
+  serialNumbers?: string[];
 };
 
 export type PosTaxCatalogItem = {
@@ -414,6 +416,7 @@ export function evaluatePosOrderTax(input: {
       discount_type: "amount",
       tax_rate: dbTaxRate,
       tax_type: dbTaxType,
+      serial_ids: line.serialIds?.length ? line.serialIds : null,
       notes: line.note ?? null,
     };
   });

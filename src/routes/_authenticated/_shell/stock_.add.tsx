@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { db, type Row } from "@/lib/db";
+import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import { supabase } from "@/integrations/supabase/client";
 import { useBusiness } from "@/lib/business-context";
 import { resolvePackCountryCode } from "@/lib/locale-catalog";
@@ -14,6 +15,7 @@ import {
   assertActiveBusinessSubscription,
   useWorkspaceWriteAccess,
 } from "@/lib/subscription-guard";
+import { InlineBarcodeAssistant } from "@/components/barcode-preview";
 import { useImageSrc } from "@/components/image-upload";
 import { ActionBar, BackHeader, GroupCard, PageStage, PrimaryButton } from "@/components/shop-ui";
 import { Button } from "@/components/ui/button";
@@ -70,7 +72,7 @@ function AddItemPage() {
   const { businessId, currency, canWrite: roleCanWrite } = useBusiness();
   const { isReadOnly: subReadOnly } = useWorkspaceWriteAccess();
   const canWrite = roleCanWrite && !subReadOnly;
-  const { state, refresh } = useShopStore();
+  const { state, refresh, createItem } = useShopStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [imagePath, setImagePath] = useState<string | null>(null);
@@ -84,16 +86,25 @@ function AddItemPage() {
   const [barcode, setBarcode] = useState("");
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [warnLow, setWarnLow] = useState(true);
+  const [trackSerials, setTrackSerials] = useState(false);
 
   const [addingCategory, setAddingCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
 
   const imagePreview = useImageSrc(imagePath);
   const symbol = useMemo(() => currencySymbolFor(currency), [currency]);
+  const existingBarcodePool = useMemo(
+    () =>
+      state.items
+        .flatMap((it) => [it.barcode, it.sku ?? ""])
+        .map((c) => c.trim())
+        .filter(Boolean),
+    [state.items],
+  );
 
   const categoriesQuery = useQuery({
     queryKey: ["stock-add-categories", businessId],
-    enabled: !!businessId,
+    enabled: !!businessId && hasConfiguredSupabaseEnv(),
     queryFn: async () => {
       const { data, error } = await db
         .from("categories")
@@ -105,7 +116,9 @@ function AddItemPage() {
     },
   });
 
-  const categories = categoriesQuery.data ?? [];
+  const categories = hasConfiguredSupabaseEnv()
+    ? (categoriesQuery.data ?? [])
+    : state.categories.map((c) => ({ id: c.id, name: c.name }) as Row);
 
   async function handleFilePick(file?: File | null) {
     if (!file) return;
@@ -192,6 +205,23 @@ function AddItemPage() {
       }
 
       const alertLevel = warnLow ? DEFAULT_LOW_STOCK_THRESHOLD : 0;
+      if (!hasConfiguredSupabaseEnv()) {
+        const selectedCategory = categories.find((c) => String(c.id) === categoryId);
+        await createItem({
+          name: trimmedName,
+          categoryId,
+          categoryName: selectedCategory ? String(selectedCategory.name) : "General",
+          sellBy: "pcs",
+          price: parsedPrice,
+          cost: 0,
+          stock: parsedQty,
+          lowStockAlert: alertLevel,
+          barcode: barcode.trim(),
+          trackSerials,
+        });
+        return "";
+      }
+
       const sku = `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
       const packCode = resolvePackCountryCode(state.country || "PH");
       const isNonVatPh = packCode === "PH" && !state.vatRegistered;
@@ -210,6 +240,7 @@ function AddItemPage() {
           reorder_level: alertLevel,
           min_stock: alertLevel,
           track_stock: true,
+          track_serial: trackSerials,
           tax_rate: isNonVatPh ? 0 : packCode === "PH" ? 12 : 0,
           default_tax_type: isNonVatPh ? "VAT_EXEMPT" : "VAT",
           negative_stock_mode: "inherit",
@@ -457,6 +488,18 @@ function AddItemPage() {
               placeholder="Scan or enter barcode number"
               className="mt-1.5 h-12 rounded-2xl px-4 font-mono text-sm"
             />
+            <InlineBarcodeAssistant
+              value={barcode}
+              onChange={setBarcode}
+              existingCodes={existingBarcodePool}
+              itemName={name.trim() || undefined}
+              priceLabel={
+                price.trim() && Number.isFinite(Number(price))
+                  ? `${symbol}${Number(price).toFixed(2)}`
+                  : undefined
+              }
+              shopName={state.shopName || "Daraven"}
+            />
           </div>
         </GroupCard>
 
@@ -542,7 +585,7 @@ function AddItemPage() {
           )}
         </GroupCard>
 
-        {/* Low stock alert card */}
+        {/* Low stock alert & serial tracking cards */}
         <GroupCard className="flex items-center justify-between gap-4 px-5 py-4">
           <span className="min-w-0 text-[15px] font-bold text-foreground">
             Warn me when it is low
@@ -551,6 +594,17 @@ function AddItemPage() {
             checked={warnLow}
             onCheckedChange={setWarnLow}
             aria-label="Warn me when it is low"
+          />
+        </GroupCard>
+
+        <GroupCard className="flex items-center justify-between gap-4 px-5 py-4">
+          <span className="min-w-0 text-[15px] font-bold text-foreground">
+            Track serial numbers
+          </span>
+          <Switch
+            checked={trackSerials}
+            onCheckedChange={setTrackSerials}
+            aria-label="Track serial numbers"
           />
         </GroupCard>
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate, useParams } from "@tanstack/react-router";
-import { ChefHat, Plus, Trash2, X } from "lucide-react";
+import { ChefHat, Plus, ScanBarcode, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -12,7 +12,9 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { InlineBarcodeAssistant } from "@/components/barcode-preview";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
+import { Switch } from "@/components/ui/switch";
 import { useShopStore } from "@/lib/shop-store";
 import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
@@ -45,6 +47,7 @@ function ItemDetailPage() {
   const [barcode, setBarcode] = useState("");
   const [unitSelection, setUnitSelection] = useState("pc");
   const [customUnit, setCustomUnit] = useState("");
+  const [trackSerials, setTrackSerials] = useState(false);
   const [newOptionName, setNewOptionName] = useState("");
   const [newOptionDelta, setNewOptionDelta] = useState("0");
   const [saving, setSaving] = useState(false);
@@ -72,6 +75,15 @@ function ItemDetailPage() {
     });
   }, [state.units]);
 
+  const itemSerials = useMemo(
+    () => (item ? state.serials.filter((s) => s.productId === item.id) : []),
+    [item, state.serials],
+  );
+  const inStockSerialCount = useMemo(
+    () => itemSerials.filter((s) => s.status === "in_stock").length,
+    [itemSerials],
+  );
+
   useEffect(() => {
     if (!item) return;
     setName(item.name);
@@ -80,6 +92,7 @@ function ItemDetailPage() {
     setStock(String(item.stock));
     setLowAlert(String(item.lowStockAlert));
     setBarcode(item.barcode ?? "");
+    setTrackSerials(Boolean(item.trackSerials));
     const existingUnit = (item.sellBy || "pc").trim();
     const matched = unitOptions.find((u) => u.code.toLowerCase() === existingUnit.toLowerCase());
     if (matched) {
@@ -135,6 +148,7 @@ function ItemDetailPage() {
         lowStockAlert: Math.max(0, Number(lowAlert) || 0),
         barcode: barcode.trim(),
         sellBy: resolvedUnit,
+        trackSerials,
       });
       toast.success("Item saved!");
       navigate({ to: "/stock" });
@@ -306,6 +320,17 @@ function ItemDetailPage() {
             </div>
           </div>
 
+          <InlineBarcodeAssistant
+            value={barcode}
+            onChange={setBarcode}
+            existingCodes={state.items
+              .filter((other) => other.id !== item.id)
+              .flatMap((other) => [other.barcode, other.sku ?? ""])}
+            itemName={name.trim() || item.name}
+            priceLabel={formatPhp(numPrice)}
+            shopName={state.shopName || "Daraven"}
+          />
+
           {unitSelection === "__custom__" && (
             <div>
               <label
@@ -324,6 +349,18 @@ function ItemDetailPage() {
               />
             </div>
           )}
+
+          <div className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-muted/35 px-4 py-3">
+            <span className="min-w-0 text-sm font-semibold text-foreground">
+              Track serial numbers
+            </span>
+            <Switch
+              checked={trackSerials}
+              onCheckedChange={setTrackSerials}
+              disabled={isReadOnly}
+              aria-label="Track serial numbers"
+            />
+          </div>
         </GroupCard>
 
         <div className="space-y-4">
@@ -461,6 +498,31 @@ function ItemDetailPage() {
               {recipe && recipe.ingredients.length > 0 ? "Edit BOM" : "Add recipe"}
             </Link>
           </GroupCard>
+
+          {(trackSerials || itemSerials.length > 0) && (
+            <GroupCard className="space-y-3 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ScanBarcode className="size-4 text-primary" />
+                  <h2 className="font-display text-lg font-bold text-foreground">Serial numbers</h2>
+                </div>
+                <StatusPill tone={inStockSerialCount > 0 ? "green" : "slate"}>
+                  {inStockSerialCount} in stock
+                </StatusPill>
+              </div>
+              <div className="flex items-center justify-between rounded-xl bg-muted/60 px-3.5 py-2.5 text-xs font-semibold tabular-nums">
+                <span className="text-muted-foreground">Total tracked</span>
+                <span className="text-foreground">{itemSerials.length}</span>
+              </div>
+              <Link
+                to="/serials"
+                search={{ productId: item.id }}
+                className="inline-flex h-11 w-full items-center justify-center rounded-full bg-secondary px-4 text-sm font-semibold text-primary hover:bg-accent dark:text-blue-300"
+              >
+                Manage serials
+              </Link>
+            </GroupCard>
+          )}
 
           <ActionBar>
             <button

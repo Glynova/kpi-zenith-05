@@ -155,6 +155,13 @@ import {
   type TaxWorkspaceData,
 } from "@/lib/tax/service";
 import { fetchAllQueryRows } from "@/lib/pagination";
+import { toIsoDateString, type ShopBatch } from "@/lib/expiration";
+import {
+  getSerialStatusInfo,
+  normalizeSerialStatus,
+  type SerialStatus,
+  type ShopSerialRecord,
+} from "@/lib/serials";
 import {
   buildBatchProductionRequirements,
   evaluateBomDraft,
@@ -196,9 +203,12 @@ export type ShopItem = {
   stock: number;
   lowStockAlert: number;
   barcode: string;
+  hasDedicatedBarcode?: boolean;
   sku?: string;
   imageUrl?: string | null;
   expiryDate?: string;
+  expiryDateIso?: string | null;
+  ownExpiryDateIso?: string | null;
   trackSerials?: boolean;
   trackStock?: boolean;
   isIngredientOnly?: boolean;
@@ -359,6 +369,8 @@ export type SaleItemLine = {
   price: number;
   note?: string;
   taxCode?: string;
+  serialIds?: string[];
+  serialNumbers?: string[];
 };
 
 export type ShopSale = {
@@ -532,13 +544,7 @@ export type UnitWay = {
   example: string;
 };
 
-export type SerialEntry = {
-  id: string;
-  itemName: string;
-  productId: string;
-  serialNumber: string;
-  status: "In stock" | "Sold";
-};
+export type SerialEntry = ShopSerialRecord;
 
 export type OnlineChannel = {
   id: string;
@@ -623,6 +629,7 @@ export type ShopState = {
   units: UnitWay[];
   unitConversions: UnitConversionRule[];
   items: ShopItem[];
+  batches: ShopBatch[];
   recipes: ShopRecipe[];
   serials: SerialEntry[];
   customers: ShopCustomer[];
@@ -795,6 +802,7 @@ export const EMPTY_STATE: ShopState = {
   units: [],
   unitConversions: [],
   items: [],
+  batches: [],
   recipes: [],
   serials: [],
   customers: [],
@@ -928,6 +936,11 @@ type ShopStoreCtx = {
   signOut: () => Promise<void>;
   addToCart: (item: ShopItem, note?: string, extraPrice?: number) => void;
   setCartQty: (itemId: string, delta: number, note?: string) => void;
+  setCartLineSerials: (
+    itemId: string,
+    serials: Array<{ id: string; serialNumber: string }>,
+    note?: string,
+  ) => void;
   removeCartLine: (itemId: string, note?: string) => void;
   clearCart: () => void;
   holdCurrentOrder: (
@@ -975,6 +988,26 @@ type ShopStoreCtx = {
   syncOfflineQueue: () => Promise<number>;
   adjustStockCount: (counts: Record<string, number>) => Promise<void>;
   recordWastage: (itemId: string, qty: number, reason: string, note?: string) => Promise<void>;
+  upsertExpiryEntry: (input: {
+    mode: "batch" | "item";
+    itemId: string;
+    batchId?: string;
+    batchNumber?: string;
+    expiryDateIso: string;
+    quantity?: number;
+  }) => Promise<void>;
+  writeOffExpiryEntry: (input: {
+    source: "batch" | "item";
+    itemId: string;
+    batchId?: string;
+    quantity: number;
+    reason?: string;
+  }) => Promise<void>;
+  clearExpiryEntry: (input: {
+    source: "batch" | "item";
+    itemId: string;
+    batchId?: string;
+  }) => Promise<void>;
   moveStock: (itemId: string, qty: number, toBusinessId: string) => Promise<void>;
   createItem: (input: {
     name: string;
@@ -1002,6 +1035,7 @@ type ShopStoreCtx = {
     errors: string[];
   }>;
   updateItem: (itemId: string, patch: Partial<ShopItem>) => Promise<void>;
+  bulkAssignBarcodes: (assignments: Array<{ itemId: string; barcode: string }>) => Promise<number>;
   deleteItem: (itemId: string) => Promise<void>;
   addOptionToItem: (
     itemId: string,
@@ -1173,6 +1207,27 @@ type ShopStoreCtx = {
   ) => Promise<void>;
   produceBatch: (productId: string, batchQty: number) => Promise<void>;
   addSerialNumber: (productId: string, serialNumber: string) => Promise<void>;
+  addSerialNumbers: (input: {
+    productId: string;
+    serialNumbers: string[];
+    status?: SerialStatus;
+    supplierId?: string | null;
+    purchaseDateIso?: string | null;
+    warrantyExpiryIso?: string | null;
+    notes?: string | null;
+  }) => Promise<number>;
+  updateSerialNumber: (
+    serialId: string,
+    patch: {
+      serialNumber?: string;
+      status?: SerialStatus;
+      supplierId?: string | null;
+      purchaseDateIso?: string | null;
+      warrantyExpiryIso?: string | null;
+      notes?: string | null;
+    },
+  ) => Promise<void>;
+  deleteSerialNumber: (serialId: string) => Promise<void>;
   toggleOnlineChannel: (provider: string, handle: string, connected: boolean) => Promise<void>;
   saveShopSettings: (patch: Partial<ShopState>) => Promise<void>;
   dismissReceiptMigrationNotice: () => Promise<void>;
@@ -1452,12 +1507,71 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 defaultTaxType: taxWs.profile.taxStatus === "exempt" ? "VAT_EXEMPT" : "NON_VAT",
               }))
             : shop.items
-          ).map((it) => ({
-            ...it,
-            consumptionMode: it.consumptionMode ?? "on_sale",
-            hasVariants: Boolean(it.hasVariants || (it.variants && it.variants.length > 0)),
-            variants: it.variants ?? [],
-          })),
+          ).map((it) => {
+            const ownIso = toIsoDateString(it.expirationDate);
+            const activeBatchIso = (shop.batches ?? [])
+              .filter(
+                (b) =>
+                  b.productId === it.id &&
+                  b.remainingQuantity > 0 &&
+                  b.status !== "cleared" &&
+                  b.status !== "depleted",
+              )
+              .map((b) => toIsoDateString(b.expiryDate))
+              .filter((x): x is string => Boolean(x))
+              .sort()[0];
+            const effectiveIso = ownIso ?? activeBatchIso ?? null;
+            return {
+              ...it,
+              trackSerials: Boolean(it.trackSerials),
+              hasDedicatedBarcode: Boolean(String(it.barcode ?? "").trim()),
+              ownExpiryDateIso: ownIso,
+              expiryDateIso: effectiveIso,
+              expiryDate: effectiveIso ? formatShortDate(effectiveIso) : undefined,
+              consumptionMode: it.consumptionMode ?? "on_sale",
+              hasVariants: Boolean(it.hasVariants || (it.variants && it.variants.length > 0)),
+              variants: it.variants ?? [],
+            };
+          }),
+          batches: (shop.batches ?? []).map((b) => {
+            const linked = shop.items.find((it) => it.id === b.productId);
+            return {
+              id: b.id,
+              productId: b.productId,
+              productName: linked?.name ?? "Item",
+              sellBy: linked?.sellBy ?? "pc",
+              category: linked?.category ?? "General",
+              warehouseId: b.warehouseId ?? "preview-wh-1",
+              batchNumber: b.batchNumber,
+              expiryDateIso: toIsoDateString(b.expiryDate) ?? b.expiryDate,
+              quantity: Number(b.quantity ?? 0),
+              remainingQuantity: Number(b.remainingQuantity ?? 0),
+              status: b.status || "active",
+            };
+          }),
+          serials: (shop.serials ?? []).map((s) => {
+            const linked = shop.items.find((it) => it.id === s.productId);
+            const sup = s.supplierId
+              ? shop.suppliers.find((sp) => sp.id === s.supplierId)
+              : undefined;
+            const info = getSerialStatusInfo(s.status);
+            return {
+              id: s.id,
+              productId: s.productId,
+              itemName: linked?.name ?? "Item",
+              sellBy: linked?.sellBy ?? "pc",
+              serialNumber: s.serialNumber,
+              status: info.status,
+              statusLabel: info.label,
+              supplierId: s.supplierId ?? null,
+              supplierName: sup?.name ?? null,
+              purchaseDateIso: toIsoDateString(s.purchaseDateIso),
+              warrantyExpiryIso: toIsoDateString(s.warrantyExpiryIso),
+              notes: s.notes ?? null,
+              warehouseId: s.warehouseId ?? "preview-wh-1",
+              createdAtIso: s.createdAtIso ?? null,
+            };
+          }),
           recipes: (shop.recipes ?? []).map((rec) => ({
             ...rec,
             consumptionMode: rec.consumptionMode ?? "on_sale",
@@ -1682,7 +1796,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .select("*")
           .eq("business_id", businessId)
           .order("created_at", { ascending: false })
-          .limit(200),
+          .limit(1000),
         db.from("batches").select("*").eq("business_id", businessId).order("expiry_date"),
         db.from("customers").select("*").eq("business_id", businessId).order("name"),
         db.from("accounts_receivable").select("*").eq("business_id", businessId),
@@ -1861,13 +1975,21 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      // Batches earliest expiry per product
-      const batchExpiryMap = new Map<string, string>();
-      for (const batch of (batchesRes.data ?? []) as Row[]) {
-        if (Number(batch.remaining_quantity ?? 0) > 0 && batch.expiry_date) {
+      // Batches earliest expiry per product + normalized batch list
+      const batchExpiryIsoMap = new Map<string, string>();
+      const batchRows = (batchesRes.data ?? []) as Row[];
+      for (const batch of batchRows) {
+        const statusStr = String(batch.status ?? "active").toLowerCase();
+        if (
+          statusStr !== "cleared" &&
+          statusStr !== "depleted" &&
+          Number(batch.remaining_quantity ?? 0) > 0 &&
+          batch.expiry_date
+        ) {
           const pid = String(batch.product_id);
-          if (!batchExpiryMap.has(pid)) {
-            batchExpiryMap.set(pid, formatShortDate(String(batch.expiry_date)));
+          const iso = toIsoDateString(String(batch.expiry_date));
+          if (iso && !batchExpiryIsoMap.has(pid)) {
+            batchExpiryIsoMap.set(pid, iso);
           }
         }
       }
@@ -1940,11 +2062,18 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           stock: stockMap.has(pid) ? stockMap.get(pid)! : Number(p.stock ?? 0),
           lowStockAlert: Number(p.reorder_level ?? p.min_stock ?? 0),
           barcode: String(p.barcode ?? p.sku ?? ""),
+          hasDedicatedBarcode: Boolean(String(p.barcode ?? "").trim()),
           sku: String(p.sku ?? ""),
           imageUrl: p.image_url ? String(p.image_url) : null,
           expiryDate: p.expiration_date
             ? formatShortDate(String(p.expiration_date))
-            : batchExpiryMap.get(pid),
+            : batchExpiryIsoMap.has(pid)
+              ? formatShortDate(batchExpiryIsoMap.get(pid)!)
+              : undefined,
+          expiryDateIso: p.expiration_date
+            ? toIsoDateString(String(p.expiration_date))
+            : (batchExpiryIsoMap.get(pid) ?? null),
+          ownExpiryDateIso: p.expiration_date ? toIsoDateString(String(p.expiration_date)) : null,
           trackSerials: !!p.track_serial,
           trackStock: p.track_stock !== false,
           isIngredientOnly: p.inventory_model === "raw_material" || p.is_sellable === false,
@@ -1992,6 +2121,30 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         arr.push(b);
         bundlesByProduct.set(key, arr);
       }
+      const batches: ShopBatch[] = batchRows
+        .map((b) => {
+          const pid = String(b.product_id ?? "");
+          const prod = productById.get(pid);
+          const catName =
+            (prod?.category_id ? catById.get(String(prod.category_id)) : undefined) ?? "General";
+          const expiryIso = toIsoDateString(b.expiry_date ? String(b.expiry_date) : null);
+          if (!expiryIso) return null;
+          return {
+            id: String(b.id),
+            productId: pid,
+            productName: String(prod?.name ?? "Item"),
+            sellBy: String(prod?.unit ?? "pc"),
+            category: catName,
+            warehouseId: b.warehouse_id ? String(b.warehouse_id) : null,
+            batchNumber: String(b.batch_number ?? b.lot_number ?? "LOT"),
+            expiryDateIso: expiryIso,
+            quantity: Number(b.quantity ?? b.remaining_quantity ?? 0),
+            remainingQuantity: Number(b.remaining_quantity ?? 0),
+            status: String(b.status ?? "active"),
+          };
+        })
+        .filter((b): b is ShopBatch => b !== null);
+
       const recipes: ShopRecipe[] = Array.from(bundlesByProduct.entries()).map(
         ([bundlePid, rows]) => {
           const parent = productById.get(bundlePid);
@@ -2036,13 +2189,31 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         },
       );
 
-      const serials: SerialEntry[] = ((serialsRes.data ?? []) as Row[]).map((s) => ({
-        id: String(s.id),
-        productId: String(s.product_id),
-        itemName: String(productById.get(String(s.product_id))?.name ?? "Item"),
-        serialNumber: String(s.serial_number),
-        status: s.status === "sold" ? "Sold" : "In stock",
-      }));
+      const supplierNameLookup = new Map<string, string>(
+        ((suppliersRes.data ?? []) as Row[]).map((sup) => [String(sup.id), String(sup.name ?? "")]),
+      );
+
+      const serials: SerialEntry[] = ((serialsRes.data ?? []) as Row[]).map((s) => {
+        const prod = productById.get(String(s.product_id));
+        const info = getSerialStatusInfo(s.status ? String(s.status) : "in_stock");
+        const supId = s.supplier_id ? String(s.supplier_id) : null;
+        return {
+          id: String(s.id),
+          productId: String(s.product_id),
+          itemName: String(prod?.name ?? "Item"),
+          sellBy: String(prod?.unit ?? "pc"),
+          serialNumber: String(s.serial_number),
+          status: info.status,
+          statusLabel: info.label,
+          supplierId: supId,
+          supplierName: supId ? (supplierNameLookup.get(supId) ?? null) : null,
+          purchaseDateIso: toIsoDateString(s.purchase_date ? String(s.purchase_date) : null),
+          warrantyExpiryIso: toIsoDateString(s.warranty_expiry ? String(s.warranty_expiry) : null),
+          notes: s.notes ? String(s.notes) : null,
+          warehouseId: s.warehouse_id ? String(s.warehouse_id) : null,
+          createdAtIso: s.created_at ? String(s.created_at) : null,
+        };
+      });
 
       // Customers & overdue AR calculation
       const arRows = (arRes.data ?? []) as Row[];
@@ -2907,6 +3078,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         units,
         unitConversions,
         items,
+        batches,
         recipes,
         serials,
         customers,
@@ -3130,11 +3302,37 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         .map((c) => {
           const matchesId = c.itemId === itemId;
           const matchesNote = note === undefined || (c.note ?? "") === note;
-          return matchesId && matchesNote ? { ...c, qty: c.qty + delta } : c;
+          if (!matchesId || !matchesNote) return c;
+          const nextQty = c.qty + delta;
+          if (c.serialIds && c.serialIds.length > Math.max(0, nextQty)) {
+            const limit = Math.max(0, Math.round(nextQty));
+            return {
+              ...c,
+              qty: nextQty,
+              serialIds: c.serialIds.slice(0, limit),
+              serialNumbers: (c.serialNumbers ?? []).slice(0, limit),
+            };
+          }
+          return { ...c, qty: nextQty };
         })
         .filter((c) => c.qty > 0),
     );
   }, []);
+
+  const setCartLineSerials = useCallback(
+    (itemId: string, serials: Array<{ id: string; serialNumber: string }>, note?: string) => {
+      const ids = serials.map((s) => s.id);
+      const numbers = serials.map((s) => s.serialNumber);
+      setLocalCart((prev) =>
+        prev.map((c) => {
+          const matchesId = c.itemId === itemId;
+          const matchesNote = note === undefined || (c.note ?? "") === note;
+          return matchesId && matchesNote ? { ...c, serialIds: ids, serialNumbers: numbers } : c;
+        }),
+      );
+    },
+    [],
+  );
 
   const removeCartLine = useCallback((itemId: string, note?: string) => {
     setLocalCart((prev) =>
@@ -3476,6 +3674,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           pin: input.pin ?? null,
           notes: saleNotes,
         });
+        const soldSerialIds = lines.flatMap((l) => l.serialIds ?? []).filter(Boolean);
+        if (soldSerialIds.length > 0) {
+          await db
+            .from("serial_numbers")
+            .update({ status: "sold" })
+            .in("id", soldSerialIds)
+            .eq("business_id", state.businessId);
+        }
       }
 
       if (input.tableId && (!useCart || (table && table.items.length === 0))) {
@@ -3678,6 +3884,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             initiatedBy: previewActor,
           };
         });
+        const soldSerialIdSet = new Set(lines.flatMap((l) => l.serialIds ?? []).filter(Boolean));
+        const nextPreviewSerials =
+          soldSerialIdSet.size > 0
+            ? (curShop.serials ?? []).map((s) =>
+                soldSerialIdSet.has(s.id) ? { ...s, status: "sold" as const } : s,
+              )
+            : curShop.serials;
         updateLocalPreviewShop({
           lastGrandTotal: nextGrand,
           sales: [
@@ -3690,6 +3903,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             ...curShop.sales,
           ],
           stockMovements: [...previewSaleMovements, ...(curShop.stockMovements ?? [])],
+          ...(nextPreviewSerials ? { serials: nextPreviewSerials } : {}),
         });
         void queryClient.invalidateQueries({ queryKey: ["tax-workspace"] });
       }
@@ -4021,6 +4235,38 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
   const recordWastage = useCallback(
     async (itemId: string, qty: number, reason: string, note?: string) => {
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const target = curShop.items.find((it) => it.id === itemId);
+        const deduct = Math.max(0, Number(qty) || 0);
+        const nextItems = curShop.items.map((it) =>
+          it.id === itemId ? { ...it, stock: Math.max(0, Number(it.stock ?? 0) - deduct) } : it,
+        );
+        const nowIso = new Date().toISOString();
+        const move: StockMovementEntry = {
+          id: `preview-waste-${crypto.randomUUID().slice(0, 8)}`,
+          itemId,
+          itemName: target?.name ?? "Item",
+          unit: target?.sellBy ?? "pc",
+          rawType: "wastage",
+          typeLabel: "Wastage",
+          direction: "out",
+          quantity: deduct,
+          signedQuantity: -deduct,
+          reason: reason || "Expired",
+          reference: note || reason || "Wastage",
+          date: formatShortDate(nowIso),
+          createdAt: nowIso,
+          createdById: state.userId ?? PREVIEW_AUTH_USER.id,
+          initiatedBy: state.userName || "Staff",
+        };
+        updateLocalPreviewShop({
+          items: nextItems,
+          stockMovements: [move, ...(curShop.stockMovements ?? [])],
+        });
+        refresh();
+        return;
+      }
       const { error } = await callRpc("record_wastage", {
         _product_id: itemId,
         _quantity: qty,
@@ -4032,7 +4278,257 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (error) throw error;
       refresh();
     },
-    [state.activeWarehouseId, refresh],
+    [state.activeWarehouseId, state.userId, state.userName, refresh],
+  );
+
+  const upsertExpiryEntry = useCallback(
+    async (input: {
+      mode: "batch" | "item";
+      itemId: string;
+      batchId?: string;
+      batchNumber?: string;
+      expiryDateIso: string;
+      quantity?: number;
+    }) => {
+      if (!state.businessId) return;
+      const cleanDate = toIsoDateString(input.expiryDateIso);
+      if (!cleanDate) throw new Error("Choose a valid expiration date.");
+      const cleanQty = Math.max(1, Math.round(Number(input.quantity) || 1));
+      const cleanBatchNo = (input.batchNumber || `LOT-${cleanDate.replace(/-/g, "")}`).trim();
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        if (input.mode === "item") {
+          updateLocalPreviewShop({
+            items: curShop.items.map((it) =>
+              it.id === input.itemId ? { ...it, expirationDate: cleanDate } : it,
+            ),
+          });
+        } else {
+          const existing = curShop.batches ?? [];
+          const nextBatches = input.batchId
+            ? existing.map((b) =>
+                b.id === input.batchId
+                  ? {
+                      ...b,
+                      batchNumber: cleanBatchNo,
+                      expiryDate: cleanDate,
+                      remainingQuantity: cleanQty,
+                      quantity: Math.max(b.quantity, cleanQty),
+                      status: "active",
+                    }
+                  : b,
+              )
+            : [
+                ...existing,
+                {
+                  id: `preview-batch-${crypto.randomUUID().slice(0, 8)}`,
+                  productId: input.itemId,
+                  warehouseId: state.activeWarehouseId ?? "preview-wh-1",
+                  batchNumber: cleanBatchNo,
+                  expiryDate: cleanDate,
+                  quantity: cleanQty,
+                  remainingQuantity: cleanQty,
+                  status: "active",
+                },
+              ];
+          updateLocalPreviewShop({ batches: nextBatches });
+        }
+        refresh();
+        return;
+      }
+
+      if (input.mode === "item") {
+        const { error } = await db
+          .from("products")
+          .update({ expiration_date: cleanDate })
+          .eq("id", input.itemId)
+          .eq("business_id", state.businessId);
+        if (error) throw error;
+      } else if (input.batchId) {
+        const { error } = await db
+          .from("batches")
+          .update({
+            batch_number: cleanBatchNo,
+            expiry_date: cleanDate,
+            remaining_quantity: cleanQty,
+            status: "active",
+          })
+          .eq("id", input.batchId)
+          .eq("business_id", state.businessId);
+        if (error) throw error;
+      } else {
+        const item = state.items.find((it) => it.id === input.itemId);
+        const { error } = await db.from("batches").insert({
+          business_id: state.businessId,
+          product_id: input.itemId,
+          warehouse_id: state.activeWarehouseId,
+          batch_number: cleanBatchNo,
+          expiry_date: cleanDate,
+          quantity: cleanQty,
+          remaining_quantity: cleanQty,
+          unit_cost: item?.cost ?? 0,
+          status: "active",
+        });
+        if (error) throw error;
+      }
+
+      refresh();
+    },
+    [state.businessId, state.activeWarehouseId, state.items, refresh],
+  );
+
+  const writeOffExpiryEntry = useCallback(
+    async (input: {
+      source: "batch" | "item";
+      itemId: string;
+      batchId?: string;
+      quantity: number;
+      reason?: string;
+    }) => {
+      if (!state.businessId) return;
+      const qty = Math.max(1, Math.round(Number(input.quantity) || 1));
+      const reason = (input.reason || "Expired").trim();
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const target = curShop.items.find((it) => it.id === input.itemId);
+        const nextStock = Math.max(0, Number(target?.stock ?? 0) - qty);
+        const nextItems = curShop.items.map((it) => {
+          if (it.id !== input.itemId) return it;
+          return {
+            ...it,
+            stock: nextStock,
+            ...(input.source === "item" && nextStock <= 0 ? { expirationDate: null } : {}),
+          };
+        });
+        const nextBatches = (curShop.batches ?? []).map((b) => {
+          if (input.source !== "batch" || b.id !== input.batchId) return b;
+          const nextRem = Math.max(0, Number(b.remainingQuantity ?? 0) - qty);
+          return {
+            ...b,
+            remainingQuantity: nextRem,
+            status: nextRem <= 0 ? "depleted" : "active",
+          };
+        });
+        const nowIso = new Date().toISOString();
+        const move: StockMovementEntry = {
+          id: `preview-waste-${crypto.randomUUID().slice(0, 8)}`,
+          itemId: input.itemId,
+          itemName: target?.name ?? "Item",
+          unit: target?.sellBy ?? "pc",
+          rawType: "wastage",
+          typeLabel: "Wastage",
+          direction: "out",
+          quantity: qty,
+          signedQuantity: -qty,
+          reason,
+          reference: reason,
+          date: formatShortDate(nowIso),
+          createdAt: nowIso,
+          createdById: state.userId ?? PREVIEW_AUTH_USER.id,
+          initiatedBy: state.userName || "Staff",
+        };
+        updateLocalPreviewShop({
+          items: nextItems,
+          batches: nextBatches,
+          stockMovements: [move, ...(curShop.stockMovements ?? [])],
+        });
+        refresh();
+        return;
+      }
+
+      const targetBatch = input.batchId
+        ? state.batches.find((b) => b.id === input.batchId)
+        : undefined;
+      const note = targetBatch ? `Batch ${targetBatch.batchNumber}` : undefined;
+      const { error: rpcErr } = await callRpc("record_wastage", {
+        _product_id: input.itemId,
+        _quantity: qty,
+        _reason: reason,
+        _variant_id: "",
+        _warehouse_id: state.activeWarehouseId ?? undefined,
+        _note: note,
+      });
+      if (rpcErr) throw rpcErr;
+
+      if (input.source === "batch" && input.batchId && targetBatch) {
+        const nextRem = Math.max(0, targetBatch.remainingQuantity - qty);
+        const { error: batchErr } = await db
+          .from("batches")
+          .update({
+            remaining_quantity: nextRem,
+            status: nextRem <= 0 ? "depleted" : "active",
+          })
+          .eq("id", input.batchId)
+          .eq("business_id", state.businessId);
+        if (batchErr) throw batchErr;
+      } else if (input.source === "item") {
+        const curItem = state.items.find((it) => it.id === input.itemId);
+        if (curItem && curItem.stock - qty <= 0) {
+          await db
+            .from("products")
+            .update({ expiration_date: null })
+            .eq("id", input.itemId)
+            .eq("business_id", state.businessId);
+        }
+      }
+
+      refresh();
+    },
+    [
+      state.businessId,
+      state.activeWarehouseId,
+      state.batches,
+      state.items,
+      state.userId,
+      state.userName,
+      refresh,
+    ],
+  );
+
+  const clearExpiryEntry = useCallback(
+    async (input: { source: "batch" | "item"; itemId: string; batchId?: string }) => {
+      if (!state.businessId) return;
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        if (input.source === "item") {
+          updateLocalPreviewShop({
+            items: curShop.items.map((it) =>
+              it.id === input.itemId ? { ...it, expirationDate: null } : it,
+            ),
+          });
+        } else if (input.batchId) {
+          updateLocalPreviewShop({
+            batches: (curShop.batches ?? []).map((b) =>
+              b.id === input.batchId ? { ...b, remainingQuantity: 0, status: "cleared" } : b,
+            ),
+          });
+        }
+        refresh();
+        return;
+      }
+
+      if (input.source === "item") {
+        const { error } = await db
+          .from("products")
+          .update({ expiration_date: null })
+          .eq("id", input.itemId)
+          .eq("business_id", state.businessId);
+        if (error) throw error;
+      } else if (input.batchId) {
+        const { error } = await db
+          .from("batches")
+          .update({ remaining_quantity: 0, status: "cleared" })
+          .eq("id", input.batchId)
+          .eq("business_id", state.businessId);
+        if (error) throw error;
+      }
+
+      refresh();
+    },
+    [state.businessId, refresh],
   );
 
   const moveStock = useCallback(
@@ -4178,6 +4674,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           lowStockAlert: input.lowStockAlert,
           barcode: input.barcode?.trim() || "",
           sku: `ITM-${Date.now().toString().slice(-4)}`,
+          trackSerials: !!input.trackSerials,
           taxRate: itemTaxRate,
           defaultTaxType: isNonVatPh
             ? state.taxStatus === "exempt"
@@ -4658,6 +5155,35 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   const updateItem = useCallback(
     async (itemId: string, patch: Partial<ShopItem>) => {
       if (!state.businessId) return;
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const nextItems = curShop.items.map((it) => {
+          if (it.id !== itemId) return it;
+          const nextBarcode =
+            patch.barcode !== undefined ? patch.barcode.trim() : (it.barcode ?? "");
+          return {
+            ...it,
+            ...(patch.name !== undefined ? { name: patch.name } : {}),
+            ...(patch.price !== undefined ? { price: patch.price } : {}),
+            ...(patch.cost !== undefined ? { cost: patch.cost } : {}),
+            ...(patch.stock !== undefined ? { stock: Math.max(0, patch.stock) } : {}),
+            ...(patch.lowStockAlert !== undefined ? { lowStockAlert: patch.lowStockAlert } : {}),
+            ...(patch.sellBy !== undefined ? { sellBy: patch.sellBy } : {}),
+            ...(patch.sellOnline !== undefined ? { sellOnline: patch.sellOnline } : {}),
+            ...(patch.categoryId !== undefined ? { categoryId: patch.categoryId } : {}),
+            ...(patch.trackSerials !== undefined ? { trackSerials: patch.trackSerials } : {}),
+            ...(patch.barcode !== undefined
+              ? {
+                  barcode: nextBarcode,
+                  hasDedicatedBarcode: Boolean(nextBarcode),
+                }
+              : {}),
+          };
+        });
+        updateLocalPreviewShop({ items: nextItems });
+        refresh();
+        return;
+      }
       const dbPatch: Record<string, any> = {};
       if (patch.name !== undefined) dbPatch.name = patch.name;
       if (patch.price !== undefined) dbPatch.selling_price = patch.price;
@@ -4666,10 +5192,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         dbPatch.reorder_level = patch.lowStockAlert;
         dbPatch.min_stock = patch.lowStockAlert;
       }
-      if (patch.barcode !== undefined) dbPatch.barcode = patch.barcode || null;
+      if (patch.barcode !== undefined) dbPatch.barcode = patch.barcode.trim() || null;
       if (patch.sellBy !== undefined) dbPatch.unit = patch.sellBy;
       if (patch.sellOnline !== undefined) dbPatch.is_sellable = patch.sellOnline;
       if (patch.categoryId !== undefined) dbPatch.category_id = patch.categoryId;
+      if (patch.trackSerials !== undefined) dbPatch.track_serial = patch.trackSerials;
       if (Object.keys(dbPatch).length > 0) {
         const { error } = await db
           .from("products")
@@ -4700,6 +5227,54 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       refresh();
     },
     [state.businessId, state.activeWarehouseId, state.userId, state.items, refresh],
+  );
+
+  const bulkAssignBarcodes = useCallback(
+    async (assignments: Array<{ itemId: string; barcode: string }>) => {
+      const clean = assignments
+        .map((entry) => ({
+          itemId: entry.itemId,
+          barcode: entry.barcode.trim(),
+        }))
+        .filter((entry) => entry.itemId && entry.barcode);
+      if (!state.businessId || clean.length === 0) return 0;
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const byId = new Map(clean.map((c) => [c.itemId, c.barcode]));
+        const nextItems = curShop.items.map((it) => {
+          const assigned = byId.get(it.id);
+          if (!assigned) return it;
+          return {
+            ...it,
+            barcode: assigned,
+            hasDedicatedBarcode: true,
+          };
+        });
+        updateLocalPreviewShop({ items: nextItems });
+        refresh();
+        return clean.length;
+      }
+
+      const businessId = state.businessId;
+      for (let i = 0; i < clean.length; i += 25) {
+        const batch = clean.slice(i, i + 25);
+        await Promise.all(
+          batch.map(async (entry) => {
+            const { error } = await db
+              .from("products")
+              .update({ barcode: entry.barcode })
+              .eq("id", entry.itemId)
+              .eq("business_id", businessId);
+            if (error) throw error;
+          }),
+        );
+      }
+
+      refresh();
+      return clean.length;
+    },
+    [state.businessId, refresh],
   );
 
   const deleteItem = useCallback(
@@ -6934,20 +7509,177 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [state.businessId, refresh],
   );
 
+  const addSerialNumbers = useCallback(
+    async (input: {
+      productId: string;
+      serialNumbers: string[];
+      status?: SerialStatus;
+      supplierId?: string | null;
+      purchaseDateIso?: string | null;
+      warrantyExpiryIso?: string | null;
+      notes?: string | null;
+    }): Promise<number> => {
+      if (!state.businessId) return 0;
+      const cleanList = Array.from(
+        new Set(input.serialNumbers.map((s) => s.trim()).filter(Boolean)),
+      );
+      if (cleanList.length === 0) return 0;
+
+      const status = normalizeSerialStatus(input.status ?? "in_stock");
+      const purchaseDate = toIsoDateString(input.purchaseDateIso);
+      const warrantyExpiry = toIsoDateString(input.warrantyExpiryIso);
+      const supplierId = input.supplierId?.trim() || null;
+      const notes = input.notes?.trim() || null;
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const existing = curShop.serials ?? [];
+        const existingLower = new Set(existing.map((s) => s.serialNumber.trim().toLowerCase()));
+        const nowIso = new Date().toISOString();
+        const toAdd = cleanList
+          .filter((sn) => !existingLower.has(sn.toLowerCase()))
+          .map((sn) => ({
+            id: `preview-serial-${crypto.randomUUID().slice(0, 8)}`,
+            productId: input.productId,
+            serialNumber: sn,
+            status,
+            supplierId,
+            purchaseDateIso: purchaseDate,
+            warrantyExpiryIso: warrantyExpiry,
+            notes,
+            warehouseId: state.activeWarehouseId ?? "preview-wh-1",
+            createdAtIso: nowIso,
+          }));
+        if (toAdd.length === 0) {
+          throw new Error("All entered serial numbers already exist.");
+        }
+        updateLocalPreviewShop({
+          serials: [...toAdd, ...existing],
+        });
+        refresh();
+        return toAdd.length;
+      }
+
+      const rows = cleanList.map((serialNumber) => ({
+        business_id: state.businessId!,
+        product_id: input.productId,
+        warehouse_id: state.activeWarehouseId,
+        serial_number: serialNumber,
+        status,
+        supplier_id: supplierId,
+        purchase_date: purchaseDate,
+        warranty_expiry: warrantyExpiry,
+        notes,
+      }));
+      const { error } = await db.from("serial_numbers").insert(rows);
+      if (error) throw error;
+      refresh();
+      return rows.length;
+    },
+    [state.businessId, state.activeWarehouseId, refresh],
+  );
+
   const addSerialNumber = useCallback(
     async (productId: string, serialNumber: string) => {
-      if (!state.businessId) return;
-      const { error } = await db.from("serial_numbers").insert({
-        business_id: state.businessId,
-        product_id: productId,
-        warehouse_id: state.activeWarehouseId,
-        serial_number: serialNumber.trim(),
-        status: "in_stock",
+      await addSerialNumbers({
+        productId,
+        serialNumbers: [serialNumber],
       });
+    },
+    [addSerialNumbers],
+  );
+
+  const updateSerialNumber = useCallback(
+    async (
+      serialId: string,
+      patch: {
+        serialNumber?: string;
+        status?: SerialStatus;
+        supplierId?: string | null;
+        purchaseDateIso?: string | null;
+        warrantyExpiryIso?: string | null;
+        notes?: string | null;
+      },
+    ) => {
+      if (!state.businessId) return;
+      const cleanSn = patch.serialNumber !== undefined ? patch.serialNumber.trim() : undefined;
+      if (patch.serialNumber !== undefined && !cleanSn) {
+        throw new Error("Serial number cannot be blank.");
+      }
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const existing = curShop.serials ?? [];
+        updateLocalPreviewShop({
+          serials: existing.map((s) =>
+            s.id === serialId
+              ? {
+                  ...s,
+                  ...(cleanSn !== undefined ? { serialNumber: cleanSn } : {}),
+                  ...(patch.status !== undefined
+                    ? { status: normalizeSerialStatus(patch.status) }
+                    : {}),
+                  ...(patch.supplierId !== undefined
+                    ? { supplierId: patch.supplierId || null }
+                    : {}),
+                  ...(patch.purchaseDateIso !== undefined
+                    ? { purchaseDateIso: toIsoDateString(patch.purchaseDateIso) }
+                    : {}),
+                  ...(patch.warrantyExpiryIso !== undefined
+                    ? { warrantyExpiryIso: toIsoDateString(patch.warrantyExpiryIso) }
+                    : {}),
+                  ...(patch.notes !== undefined ? { notes: patch.notes?.trim() || null } : {}),
+                }
+              : s,
+          ),
+        });
+        refresh();
+        return;
+      }
+
+      const dbPatch: Record<string, any> = {};
+      if (cleanSn !== undefined) dbPatch.serial_number = cleanSn;
+      if (patch.status !== undefined) dbPatch.status = normalizeSerialStatus(patch.status);
+      if (patch.supplierId !== undefined) dbPatch.supplier_id = patch.supplierId || null;
+      if (patch.purchaseDateIso !== undefined)
+        dbPatch.purchase_date = toIsoDateString(patch.purchaseDateIso);
+      if (patch.warrantyExpiryIso !== undefined)
+        dbPatch.warranty_expiry = toIsoDateString(patch.warrantyExpiryIso);
+      if (patch.notes !== undefined) dbPatch.notes = patch.notes?.trim() || null;
+
+      if (Object.keys(dbPatch).length > 0) {
+        const { error } = await db
+          .from("serial_numbers")
+          .update(dbPatch)
+          .eq("id", serialId)
+          .eq("business_id", state.businessId);
+        if (error) throw error;
+      }
+      refresh();
+    },
+    [state.businessId, refresh],
+  );
+
+  const deleteSerialNumber = useCallback(
+    async (serialId: string) => {
+      if (!state.businessId) return;
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          serials: (curShop.serials ?? []).filter((s) => s.id !== serialId),
+        });
+        refresh();
+        return;
+      }
+      const { error } = await db
+        .from("serial_numbers")
+        .delete()
+        .eq("id", serialId)
+        .eq("business_id", state.businessId);
       if (error) throw error;
       refresh();
     },
-    [state.businessId, state.activeWarehouseId, refresh],
+    [state.businessId, refresh],
   );
 
   const toggleOnlineChannel = useCallback(
@@ -7577,6 +8309,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       signOut,
       addToCart: guardSync(addToCart),
       setCartQty: guardSync(setCartQty),
+      setCartLineSerials: guardSync(setCartLineSerials),
       removeCartLine: guardSync(removeCartLine),
       clearCart: guardSync(clearCart),
       holdCurrentOrder: guardAsync(holdCurrentOrder),
@@ -7591,10 +8324,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       syncOfflineQueue: guardAsync(syncOfflineQueue),
       adjustStockCount: guardAsync(adjustStockCount),
       recordWastage: guardAsync(recordWastage),
+      upsertExpiryEntry: guardAsync(upsertExpiryEntry),
+      writeOffExpiryEntry: guardAsync(writeOffExpiryEntry),
+      clearExpiryEntry: guardAsync(clearExpiryEntry),
       moveStock: guardAsync(moveStock),
       createItem: guardAsync(createItem),
       bulkCreateItems: guardAsync(bulkCreateItems),
       updateItem: guardAsync(updateItem),
+      bulkAssignBarcodes: guardAsync(bulkAssignBarcodes),
       deleteItem: guardAsync(deleteItem),
       addOptionToItem: guardAsync(addOptionToItem),
       removeOptionChoice: guardAsync(removeOptionChoice),
@@ -7630,6 +8367,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       saveRecipe: guardAsync(saveRecipe),
       produceBatch: guardAsync(produceBatch),
       addSerialNumber: guardAsync(addSerialNumber),
+      addSerialNumbers: guardAsync(addSerialNumbers),
+      updateSerialNumber: guardAsync(updateSerialNumber),
+      deleteSerialNumber: guardAsync(deleteSerialNumber),
       toggleOnlineChannel: guardAsync(toggleOnlineChannel),
       saveShopSettings: guardAsync(saveShopSettings),
       dismissReceiptMigrationNotice: guardAsync(dismissReceiptMigrationNotice),
@@ -7656,6 +8396,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     signOut,
     addToCart,
     setCartQty,
+    setCartLineSerials,
     removeCartLine,
     clearCart,
     holdCurrentOrder,
@@ -7670,10 +8411,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     syncOfflineQueue,
     adjustStockCount,
     recordWastage,
+    upsertExpiryEntry,
+    writeOffExpiryEntry,
+    clearExpiryEntry,
     moveStock,
     createItem,
     bulkCreateItems,
     updateItem,
+    bulkAssignBarcodes,
     deleteItem,
     addOptionToItem,
     removeOptionChoice,
@@ -7706,6 +8451,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     saveRecipe,
     produceBatch,
     addSerialNumber,
+    addSerialNumbers,
+    updateSerialNumber,
+    deleteSerialNumber,
     toggleOnlineChannel,
     saveShopSettings,
     dismissReceiptMigrationNotice,
