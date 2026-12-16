@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertCircle,
   BadgePercent,
   Banknote,
   Bell,
@@ -17,6 +18,7 @@ import {
   Plus,
   Printer,
   Receipt as ReceiptIcon,
+  RotateCcw,
   ScanBarcode,
   ScanLine,
   Share2,
@@ -109,7 +111,11 @@ import { canApplyLargeDiscount } from "@/lib/discount-limit";
 import { getTableProductionStatus, isTableInProduction } from "@/lib/production-bom";
 import { getWarrantyStatus } from "@/lib/serials";
 import { ManagerApprovalRequiredError } from "@/lib/sales";
-import { extractErrorMessage } from "@/lib/setup-helpers";
+import {
+  extractErrorDetails,
+  extractErrorMessage,
+  type ExtractedErrorDetails,
+} from "@/lib/setup-helpers";
 import {
   useShopStore,
   type DiningTable,
@@ -256,6 +262,11 @@ function SellPosPage() {
   const [pendingSaleRequest, setPendingSaleRequest] = useState<{
     method: ShopSale["method"];
     extra?: { cashGiven?: number; gcashRef?: string };
+  } | null>(null);
+  const [checkoutError, setCheckoutError] = useState<{
+    error: ExtractedErrorDetails;
+    method: ShopSale["method"];
+    extra?: { cashGiven?: number; gcashRef?: string; pin?: string };
   } | null>(null);
 
   // Payment state
@@ -585,7 +596,13 @@ function SellPosPage() {
       extra?: { cashGiven?: number; gcashRef?: string; pin?: string },
     ) => {
       if (isReadOnly) {
-        toast.error("Subscription expired. Renew in Billing to complete sales.");
+        const msg = "Subscription expired. Renew in Billing to complete sales.";
+        setCheckoutError({
+          error: { message: msg, code: "SUBSCRIPTION_READ_ONLY" },
+          method,
+          extra,
+        });
+        toast.error(msg);
         return;
       }
       const selectedCustId =
@@ -596,9 +613,12 @@ function SellPosPage() {
         ? state.customers.find((c) => c.id === selectedCustId)
         : undefined;
       if (method === "Pay later" && !customer) {
-        toast.error("Add a customer first before using Pay later.");
+        const msg = "Add a customer first before using Pay later.";
+        setCheckoutError({ error: { message: msg }, method, extra });
+        toast.error(msg);
         return;
       }
+      setCheckoutError(null);
       setBusy(true);
       try {
         const sale = await completeSale({
@@ -679,15 +699,17 @@ function SellPosPage() {
         setQrState({ loading: false, error: null, result: null });
         setView("complete");
       } catch (err) {
-        const errorMessage = extractErrorMessage(err, "Could not complete sale.");
+        const details = extractErrorDetails(err, "Could not complete sale.");
         if (
           err instanceof ManagerApprovalRequiredError ||
-          errorMessage.toLowerCase().includes("manager approval")
+          details.message.toLowerCase().includes("manager approval")
         ) {
+          setCheckoutError(null);
           setPendingSaleRequest({ method, extra });
           setPinModalMode("sale");
         } else {
-          toast.error(errorMessage);
+          setCheckoutError({ error: details, method, extra });
+          toast.error(details.code ? `${details.message} [${details.code}]` : details.message);
         }
       } finally {
         setBusy(false);
@@ -1693,14 +1715,101 @@ function SellPosPage() {
     );
   }
 
+  const renderCheckoutErrorAlert = () => {
+    if (!checkoutError) return null;
+    const msgLower = checkoutError.error.message.toLowerCase();
+    const showSettingsLink =
+      msgLower.includes("settings") ||
+      msgLower.includes("switched off") ||
+      msgLower.includes("tax") ||
+      msgLower.includes("statutory") ||
+      msgLower.includes("tin");
+    const showBillingLink =
+      msgLower.includes("subscription") ||
+      msgLower.includes("billing") ||
+      checkoutError.error.code === "SUBSCRIPTION_READ_ONLY";
+
+    return (
+      <div
+        role="alert"
+        aria-live="assertive"
+        className="rounded-2xl border border-destructive/35 bg-destructive/10 p-4 text-left"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <p className="text-sm font-bold text-destructive">Sale could not be completed</p>
+                {checkoutError.error.code && (
+                  <span className="font-mono text-xs font-medium tabular-nums text-destructive/80">
+                    Code {checkoutError.error.code}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs leading-relaxed text-foreground">
+                {checkoutError.error.message}
+              </p>
+              {checkoutError.error.hint && (
+                <p className="text-xs text-muted-foreground">Hint: {checkoutError.error.hint}</p>
+              )}
+              <div className="flex flex-wrap items-center gap-2 pt-1.5">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void finalizePayment(checkoutError.method, checkoutError.extra)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-destructive/30 bg-background px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+                >
+                  <RotateCcw className="size-3.5" />
+                  Retry
+                </button>
+                {showSettingsLink && (
+                  <Link
+                    to="/settings"
+                    className="inline-flex h-8 items-center rounded-lg border border-border bg-background px-3 text-xs font-semibold text-primary transition-colors hover:bg-muted"
+                  >
+                    Open Settings
+                  </Link>
+                )}
+                {showBillingLink && (
+                  <Link
+                    to="/billing"
+                    className="inline-flex h-8 items-center rounded-lg border border-border bg-background px-3 text-xs font-semibold text-primary transition-colors hover:bg-muted"
+                  >
+                    Open Billing
+                  </Link>
+                )}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss checkout error"
+            onClick={() => setCheckoutError(null)}
+            className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   /* Y3 Pay with GCash (QR Ph) */
   if (view === "gcash") {
     const qrResult = qrState.result;
     return (
       <PageStage size="narrow">
-        <BackHeader title="Pay with GCash" onBack={() => setView("charge")} />
+        <BackHeader
+          title="Pay with GCash"
+          onBack={() => {
+            setCheckoutError(null);
+            setView("charge");
+          }}
+        />
 
         <ReadOnlyUpgradeNotice actionLabel="complete GCash or QR Ph payments" />
+        {renderCheckoutErrorAlert()}
 
         <GroupCard className="space-y-4 p-6 text-center">
           <dl>
@@ -1793,7 +1902,10 @@ function SellPosPage() {
           <input
             id="pos-gcash-ref"
             value={manualGcashRef}
-            onChange={(e) => setManualGcashRef(e.target.value)}
+            onChange={(e) => {
+              setCheckoutError(null);
+              setManualGcashRef(e.target.value);
+            }}
             placeholder="Enter customer GCash reference number"
             className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 font-mono text-sm text-foreground focus:border-primary focus:outline-none"
           />
@@ -1839,10 +1951,14 @@ function SellPosPage() {
         <BackHeader
           title="Split payment"
           subtitle={`Total to pay: ${formatPhp(totalDue)}`}
-          onBack={() => setView("charge")}
+          onBack={() => {
+            setCheckoutError(null);
+            setView("charge");
+          }}
         />
 
         <ReadOnlyUpgradeNotice actionLabel="complete split payments" />
+        {renderCheckoutErrorAlert()}
 
         <GroupCard className="space-y-4 p-5">
           <div>
@@ -1852,7 +1968,10 @@ function SellPosPage() {
             <input
               type="number"
               value={splitCash}
-              onChange={(e) => setSplitCash(e.target.value)}
+              onChange={(e) => {
+                setCheckoutError(null);
+                setSplitCash(e.target.value);
+              }}
               className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-lg font-bold tabular-nums text-foreground focus:border-primary focus:outline-none"
             />
           </div>
@@ -1901,7 +2020,10 @@ function SellPosPage() {
       <PageStage size="narrow">
         <BackHeader
           title="Charge"
-          onBack={() => setView(chargeSource === "table" && activeTable ? "tables" : "sell")}
+          onBack={() => {
+            setCheckoutError(null);
+            setView(chargeSource === "table" && activeTable ? "tables" : "sell");
+          }}
           right={
             <button
               type="button"
@@ -1920,6 +2042,7 @@ function SellPosPage() {
         />
 
         <ReadOnlyUpgradeNotice actionLabel="complete sales or collect payments" />
+        {renderCheckoutErrorAlert()}
 
         <dl className="shop-navy-card p-6 text-center">
           <dt className="text-sm text-white/75">
@@ -2027,6 +2150,7 @@ function SellPosPage() {
                 key={m.id}
                 type="button"
                 onClick={() => {
+                  setCheckoutError(null);
                   if (m.id === "GCash") {
                     setView("gcash");
                     void startPosQrPh();
@@ -2062,7 +2186,10 @@ function SellPosPage() {
               <input
                 type="number"
                 value={cashTendered === "" ? String(totalDue) : cashTendered}
-                onChange={(e) => setCashTendered(e.target.value)}
+                onChange={(e) => {
+                  setCheckoutError(null);
+                  setCashTendered(e.target.value);
+                }}
                 className="mt-1.5 h-13 w-full rounded-2xl border border-border bg-input-bg px-4 font-display text-2xl font-bold tabular-nums text-foreground focus:border-primary focus:outline-none"
               />
             </div>
@@ -2071,7 +2198,10 @@ function SellPosPage() {
                 <button
                   key={amt}
                   type="button"
-                  onClick={() => setCashTendered(String(amt))}
+                  onClick={() => {
+                    setCheckoutError(null);
+                    setCashTendered(String(amt));
+                  }}
                   className="h-10 rounded-full bg-muted/70 px-4 text-sm font-semibold text-foreground ring-1 ring-border hover:bg-secondary"
                 >
                   {amt === totalDue ? `Exact (${formatPhp(amt)})` : formatPhp(amt)}
@@ -2099,7 +2229,10 @@ function SellPosPage() {
             ) : (
               <select
                 value={payLaterCustomerId || checkoutCustomerId || state.customers[0]?.id || ""}
-                onChange={(e) => setPayLaterCustomerId(e.target.value)}
+                onChange={(e) => {
+                  setCheckoutError(null);
+                  setPayLaterCustomerId(e.target.value);
+                }}
                 className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground"
               >
                 {state.customers.map((c) => (

@@ -8,7 +8,7 @@ import type { ChosenAddon } from "@/lib/addons";
  * paths that touch inventory, so the UI never invents stock or cost maths.
  */
 import { callRpc, typedDb, type Row } from "@/lib/db";
-import { extractErrorMessage } from "@/lib/setup-helpers";
+import { extractErrorDetails } from "@/lib/setup-helpers";
 import type { Json } from "@/integrations/supabase/types";
 
 export const DOCUMENT_TYPES = ["quote", "sales_order", "pos_sale", "sale", "return"] as const;
@@ -636,6 +636,7 @@ export async function createAndCompletePosSale(input: {
   orderDiscount: number;
   orderDiscountType: "amount" | "percent";
   statutoryDiscountType?: string | null;
+  statutoryDiscountAmount?: number | null;
   statutoryBuyerName?: string | null;
   statutoryBuyerId?: string | null;
   statutoryBuyerTin?: string | null;
@@ -678,7 +679,9 @@ export async function createAndCompletePosSale(input: {
     statutory_buyer_name: input.statutoryBuyerName ?? null,
     statutory_buyer_id: input.statutoryBuyerId ?? null,
     statutory_buyer_tin: input.statutoryBuyerTin ?? null,
-    statutory_discount_amount: input.statutoryDiscountType ? totals.orderDiscount : 0,
+    statutory_discount_amount: input.statutoryDiscountType
+      ? round2(Number(input.statutoryDiscountAmount ?? totals.orderDiscount))
+      : 0,
     statutory_eligibility_confirmed: input.statutoryEligibilityConfirmed ?? false,
     subtotal: totals.subtotal,
     discount: totals.discount,
@@ -732,6 +735,9 @@ export async function createAndCompletePosSale(input: {
     _pin: input.pin ?? undefined,
   });
   if (error) throw toSalesError(error, "Could not complete sale.");
+  if (!data) {
+    throw new Error("POS checkout returned no completed sale record.");
+  }
   return data as Row;
 }
 
@@ -744,14 +750,19 @@ export class ManagerApprovalRequiredError extends Error {
 
 export function toSalesError(err: unknown, fallback = "Could not complete sale."): Error {
   if (err instanceof ManagerApprovalRequiredError) return err;
-  const message = extractErrorMessage(err, fallback);
-  if (message.toLowerCase().includes("manager approval")) {
-    return new ManagerApprovalRequiredError(message);
+  const extracted = extractErrorDetails(err, fallback);
+  if (extracted.message.toLowerCase().includes("manager approval")) {
+    return new ManagerApprovalRequiredError(extracted.message);
   }
-  if (err instanceof Error && err.message.trim() === message) {
-    return err;
-  }
-  return new Error(message);
+  const baseErr =
+    err instanceof Error && err.message.trim() === extracted.message
+      ? err
+      : new Error(extracted.message, err instanceof Error ? { cause: err } : undefined);
+  return Object.assign(baseErr, {
+    ...(extracted.code ? { code: extracted.code } : {}),
+    ...(extracted.details ? { details: extracted.details } : {}),
+    ...(extracted.hint ? { hint: extracted.hint } : {}),
+  });
 }
 
 /** Posts inventory, COGS, receivables and cash for a sale. Idempotent server-side. */

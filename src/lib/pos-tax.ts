@@ -79,6 +79,10 @@ export type PosOrderTaxEvaluation = {
   taxBreakdown: ThermalReceiptTaxBreakdownLine[];
   taxLines: TaxCalculationLineInput[];
   dbCartLines: CartLine[];
+  dbSubmissionLines: CartLine[];
+  dbOrderDiscount: number;
+  dbOrderDiscountType: "amount" | "percent";
+  dbStatutoryDiscountAmount: number;
   subtotal: number;
   discountAmount: number;
   taxAmount: number;
@@ -314,6 +318,10 @@ export function evaluatePosOrderTax(input: {
       taxBreakdown: [],
       taxLines: [],
       dbCartLines: [],
+      dbSubmissionLines: [],
+      dbOrderDiscount: 0,
+      dbOrderDiscountType: "amount",
+      dbStatutoryDiscountAmount: 0,
       subtotal: 0,
       discountAmount: 0,
       taxAmount: 0,
@@ -421,6 +429,42 @@ export function evaluatePosOrderTax(input: {
     };
   });
 
+  const statutoryRatePct = statutoryDiscountType
+    ? Number(calculation.lines.find((l) => l.statutoryDiscountRate > 0)?.statutoryDiscountRate ?? 0)
+    : 0;
+  const dbStatutoryDiscountAmount = statutoryDiscountType
+    ? round2(calculation.totals.statutoryDiscount)
+    : 0;
+  const useCanonicalStatutoryOrderDiscount =
+    Boolean(statutoryDiscountType) && statutoryRatePct > 0 && dbStatutoryDiscountAmount > 0;
+
+  const dbSubmissionLines: CartLine[] = useCanonicalStatutoryOrderDiscount
+    ? input.lines.map((line, idx) => {
+        const product = itemById.get(line.itemId);
+        const calcLine = calculation.lines[idx];
+        const qty = Math.max(0.0001, Number(line.qty) || 1);
+        const preDiscountNet = calcLine
+          ? round2(calcLine.lineTotal + calcLine.statutoryDiscountAmount)
+          : round2(line.qty * line.price);
+        const netUnitPrice = Math.round((preDiscountNet / qty) * 10000) / 10000;
+        return {
+          key: `${line.itemId}-${idx}`,
+          product_id: line.itemId,
+          product_name: line.name,
+          unit: product?.sellBy ?? "pc",
+          quantity: line.qty,
+          unit_price: netUnitPrice,
+          unit_cost: Number(product?.cost ?? 0),
+          discount: 0,
+          discount_type: "amount",
+          tax_rate: 0,
+          tax_type: "VAT_EXEMPT",
+          serial_ids: line.serialIds?.length ? line.serialIds : null,
+          notes: line.note ?? null,
+        };
+      })
+    : dbCartLines;
+
   return {
     profile,
     countryPack,
@@ -433,6 +477,10 @@ export function evaluatePosOrderTax(input: {
     taxBreakdown,
     taxLines,
     dbCartLines,
+    dbSubmissionLines,
+    dbOrderDiscount: useCanonicalStatutoryOrderDiscount ? statutoryRatePct : 0,
+    dbOrderDiscountType: useCanonicalStatutoryOrderDiscount ? "percent" : "amount",
+    dbStatutoryDiscountAmount,
     subtotal: round2(calculation.totals.gross),
     discountAmount,
     taxAmount: round2(calculation.totals.taxAmount),

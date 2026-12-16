@@ -63,6 +63,24 @@ describe("evaluatePosOrderTax", () => {
     expect(orderTotals(scEval.dbCartLines, { taxInclusive: scEval.priceIncludesTax }).total).toBe(
       80,
     );
+    expect(scEval.dbOrderDiscount).toBe(20);
+    expect(scEval.dbOrderDiscountType).toBe("percent");
+    expect(scEval.dbStatutoryDiscountAmount).toBe(20);
+    expect(scEval.dbSubmissionLines[0]?.tax_type).toBe("VAT_EXEMPT");
+    expect(scEval.dbSubmissionLines[0]?.unit_price).toBe(100);
+    expect(
+      orderTotals(scEval.dbSubmissionLines, {
+        taxInclusive: scEval.priceIncludesTax,
+        orderDiscount: scEval.dbOrderDiscount,
+        orderDiscountType: scEval.dbOrderDiscountType,
+      }),
+    ).toMatchObject({
+      subtotal: 100,
+      orderDiscount: 20,
+      discount: 20,
+      tax: 0,
+      total: 80,
+    });
   });
 
   it("handles PH Non-VAT 3% percentage tax vs 8% income tax option without adding 12% VAT", () => {

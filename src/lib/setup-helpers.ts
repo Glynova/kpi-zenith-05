@@ -2,26 +2,123 @@
 import { getCountryPack } from "@/lib/tax/packs";
 import type { CountryCode, TaxStatus } from "@/lib/tax/types";
 
+export type ExtractedErrorDetails = {
+  message: string;
+  code?: string;
+  details?: string;
+  hint?: string;
+};
+
+function unwrapErrorFields(
+  err: unknown,
+  depth = 0,
+  seen = new Set<unknown>(),
+): {
+  message?: string;
+  details?: string;
+  hint?: string;
+  code?: string;
+  status?: number;
+  statusText?: string;
+} {
+  if (!err || depth > 4 || seen.has(err)) return {};
+  seen.add(err);
+
+  if (typeof err === "string") {
+    const trimmed = err.trim();
+    return trimmed ? { message: trimmed } : {};
+  }
+
+  if (typeof err !== "object") return {};
+
+  const rec = err as Record<string, unknown>;
+  const rawMessage =
+    err instanceof Error
+      ? err.message.trim()
+      : typeof rec.message === "string"
+        ? rec.message.trim()
+        : "";
+  const altMessage =
+    typeof rec.error_description === "string"
+      ? rec.error_description.trim()
+      : typeof rec.msg === "string"
+        ? rec.msg.trim()
+        : typeof rec.error === "string"
+          ? rec.error.trim()
+          : "";
+  const message = rawMessage || altMessage || undefined;
+  const details =
+    typeof rec.details === "string" && rec.details.trim() ? rec.details.trim() : undefined;
+  const hint = typeof rec.hint === "string" && rec.hint.trim() ? rec.hint.trim() : undefined;
+  const code =
+    typeof rec.code === "string" && rec.code.trim()
+      ? rec.code.trim()
+      : typeof rec.code === "number"
+        ? String(rec.code)
+        : undefined;
+  const status =
+    typeof rec.status === "number" && Number.isFinite(rec.status)
+      ? rec.status
+      : typeof rec.statusCode === "number" && Number.isFinite(rec.statusCode)
+        ? rec.statusCode
+        : undefined;
+  const statusText =
+    typeof rec.statusText === "string" && rec.statusText.trim() ? rec.statusText.trim() : undefined;
+
+  const nestedSources = [
+    typeof rec.error === "object" ? rec.error : null,
+    "cause" in rec ? rec.cause : null,
+  ];
+  for (const nested of nestedSources) {
+    if (!nested) continue;
+    const inner = unwrapErrorFields(nested, depth + 1, seen);
+    return {
+      message: message || inner.message,
+      details: details || inner.details,
+      hint: hint || inner.hint,
+      code: code || inner.code,
+      status: status ?? inner.status,
+      statusText: statusText || inner.statusText,
+    };
+  }
+
+  return { message, details, hint, code, status, statusText };
+}
+
+export function extractErrorDetails(
+  err: unknown,
+  fallback = "Something went wrong.",
+): ExtractedErrorDetails {
+  const parsed = unwrapErrorFields(err);
+  let baseMsg = parsed.message || "";
+  if (!baseMsg && parsed.details) baseMsg = parsed.details;
+  if (!baseMsg && parsed.hint) baseMsg = parsed.hint;
+  if (!baseMsg && parsed.statusText) {
+    baseMsg = parsed.status ? `HTTP ${parsed.status} ${parsed.statusText}` : parsed.statusText;
+  }
+  if (!baseMsg && parsed.status) {
+    baseMsg = `Request failed with HTTP ${parsed.status}`;
+  }
+  if (!baseMsg && parsed.code) {
+    baseMsg = `Database or network error (${parsed.code})`;
+  }
+
+  const resolvedMessage = baseMsg || fallback;
+  const withDetails =
+    parsed.details && resolvedMessage && !resolvedMessage.includes(parsed.details)
+      ? `${resolvedMessage} (${parsed.details})`
+      : resolvedMessage;
+
+  return {
+    message: withDetails,
+    ...(parsed.code ? { code: parsed.code } : {}),
+    ...(parsed.details ? { details: parsed.details } : {}),
+    ...(parsed.hint ? { hint: parsed.hint } : {}),
+  };
+}
+
 export function extractErrorMessage(err: unknown, fallback = "Something went wrong."): string {
-  if (err instanceof Error && err.message.trim()) {
-    return err.message.trim();
-  }
-  if (typeof err === "string" && err.trim()) {
-    return err.trim();
-  }
-  if (err && typeof err === "object") {
-    const rec = err as Record<string, unknown>;
-    const msg = typeof rec.message === "string" ? rec.message.trim() : "";
-    const details = typeof rec.details === "string" ? rec.details.trim() : "";
-    const hint = typeof rec.hint === "string" ? rec.hint.trim() : "";
-    if (msg) {
-      if (details && !msg.includes(details)) return `${msg} (${details})`;
-      return msg;
-    }
-    if (details) return details;
-    if (hint) return hint;
-  }
-  return fallback;
+  return extractErrorDetails(err, fallback).message;
 }
 
 export function generateBusinessUuid(): string {

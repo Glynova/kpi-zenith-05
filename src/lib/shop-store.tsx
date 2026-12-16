@@ -155,6 +155,12 @@ import {
   type TaxWorkspaceData,
 } from "@/lib/tax/service";
 import { fetchAllQueryRows } from "@/lib/pagination";
+import {
+  ACTIVE_NON_ARCHIVED_FILTER,
+  ACTIVE_WAREHOUSE_FILTER,
+  isActiveNonArchivedStatus,
+  resolveWarehouseStockMaps,
+} from "@/lib/stock-counts";
 import { toIsoDateString, type ShopBatch } from "@/lib/expiration";
 import {
   getSerialStatusInfo,
@@ -1501,39 +1507,45 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               count: c.count,
             }));
           })(),
-          items: (taxWs.profile.countryCode === "PH" && taxWs.profile.taxStatus !== "vat_registered"
-            ? shop.items.map((it) => ({
+          items: (() => {
+            const activeShopItems = shop.items.filter((it) =>
+              isActiveNonArchivedStatus((it as { status?: unknown }).status),
+            );
+            const normalizedTaxItems =
+              taxWs.profile.countryCode === "PH" && taxWs.profile.taxStatus !== "vat_registered"
+                ? activeShopItems.map((it) => ({
+                    ...it,
+                    taxRate: 0,
+                    defaultTaxType: taxWs.profile.taxStatus === "exempt" ? "VAT_EXEMPT" : "NON_VAT",
+                  }))
+                : activeShopItems;
+            return normalizedTaxItems.map((it) => {
+              const ownIso = toIsoDateString(it.expirationDate);
+              const activeBatchIso = (shop.batches ?? [])
+                .filter(
+                  (b) =>
+                    b.productId === it.id &&
+                    b.remainingQuantity > 0 &&
+                    b.status !== "cleared" &&
+                    b.status !== "depleted",
+                )
+                .map((b) => toIsoDateString(b.expiryDate))
+                .filter((x): x is string => Boolean(x))
+                .sort()[0];
+              const effectiveIso = ownIso ?? activeBatchIso ?? null;
+              return {
                 ...it,
-                taxRate: 0,
-                defaultTaxType: taxWs.profile.taxStatus === "exempt" ? "VAT_EXEMPT" : "NON_VAT",
-              }))
-            : shop.items
-          ).map((it) => {
-            const ownIso = toIsoDateString(it.expirationDate);
-            const activeBatchIso = (shop.batches ?? [])
-              .filter(
-                (b) =>
-                  b.productId === it.id &&
-                  b.remainingQuantity > 0 &&
-                  b.status !== "cleared" &&
-                  b.status !== "depleted",
-              )
-              .map((b) => toIsoDateString(b.expiryDate))
-              .filter((x): x is string => Boolean(x))
-              .sort()[0];
-            const effectiveIso = ownIso ?? activeBatchIso ?? null;
-            return {
-              ...it,
-              trackSerials: Boolean(it.trackSerials),
-              hasDedicatedBarcode: Boolean(String(it.barcode ?? "").trim()),
-              ownExpiryDateIso: ownIso,
-              expiryDateIso: effectiveIso,
-              expiryDate: effectiveIso ? formatShortDate(effectiveIso) : undefined,
-              consumptionMode: it.consumptionMode ?? "on_sale",
-              hasVariants: Boolean(it.hasVariants || (it.variants && it.variants.length > 0)),
-              variants: it.variants ?? [],
-            };
-          }),
+                trackSerials: Boolean(it.trackSerials),
+                hasDedicatedBarcode: Boolean(String(it.barcode ?? "").trim()),
+                ownExpiryDateIso: ownIso,
+                expiryDateIso: effectiveIso,
+                expiryDate: effectiveIso ? formatShortDate(effectiveIso) : undefined,
+                consumptionMode: it.consumptionMode ?? "on_sale",
+                hasVariants: Boolean(it.hasVariants || (it.variants && it.variants.length > 0)),
+                variants: it.variants ?? [],
+              };
+            });
+          })(),
           batches: (shop.batches ?? []).map((b) => {
             const linked = shop.items.find((it) => it.id === b.productId);
             return {
@@ -1769,27 +1781,31 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .from("warehouses")
           .select("*")
           .eq("business_id", businessId)
-          .eq("is_active", true)
+          .or(ACTIVE_WAREHOUSE_FILTER)
           .order("created_at"),
         db.from("categories").select("*").eq("business_id", businessId).order("name"),
         db.from("units_of_measure").select("*").eq("business_id", businessId).order("name"),
-        fetchAllQueryRows<Row>((from, to) =>
-          db
-            .from("products")
-            .select("*")
-            .eq("business_id", businessId)
-            .neq("status", "archived")
-            .order("name")
-            .order("id")
-            .range(from, to),
+        fetchAllQueryRows<Row>(
+          (from, to) =>
+            db
+              .from("products")
+              .select("*")
+              .eq("business_id", businessId)
+              .or(ACTIVE_NON_ARCHIVED_FILTER)
+              .order("name")
+              .order("id")
+              .range(from, to),
+          { chunkSize: 500 },
         ).then((data) => ({ data })),
-        fetchAllQueryRows<Row>((from, to) =>
-          db
-            .from("inventory_balances")
-            .select("*")
-            .eq("business_id", businessId)
-            .order("id")
-            .range(from, to),
+        fetchAllQueryRows<Row>(
+          (from, to) =>
+            db
+              .from("inventory_balances")
+              .select("*")
+              .eq("business_id", businessId)
+              .order("id")
+              .range(from, to),
+          { chunkSize: 500 },
         ).then((data) => ({ data })),
         db.from("bundle_components").select("*").eq("business_id", businessId),
         db
@@ -1908,12 +1924,20 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             .order("computed_at", { ascending: false })
             .limit(500),
         ).catch(() => ({ data: [] })),
-        db
-          .from("product_variants")
-          .select("*")
-          .eq("business_id", businessId)
-          .neq("status", "archived")
-          .order("name"),
+        fetchAllQueryRows<Row>(
+          (from, to) =>
+            db
+              .from("product_variants")
+              .select("*")
+              .eq("business_id", businessId)
+              .or(ACTIVE_NON_ARCHIVED_FILTER)
+              .order("name")
+              .order("id")
+              .range(from, to),
+          { chunkSize: 500 },
+        )
+          .then((data) => ({ data }))
+          .catch(() => ({ data: [] as Row[] })),
         db.from("unit_conversions").select("*").eq("business_id", businessId),
         Promise.resolve(listBusinessAccountDirectory({ data: { businessId } })).catch(() => []),
       ]);
@@ -1962,25 +1986,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         null;
       const activeWhId = (currentWarehouse?.id as string | undefined) ?? null;
 
-      // Balances per product & variant (track whether balances exist anywhere so cross-warehouse stock doesn't leak)
-      const stockMap = new Map<string, number>();
-      const variantStockMap = new Map<string, number>();
-      const productsWithAnyBalance = new Set<string>();
-      const variantsWithAnyBalance = new Set<string>();
-      for (const b of (balancesRes.data ?? []) as Row[]) {
-        const pid = String(b.product_id);
-        productsWithAnyBalance.add(pid);
-        if (b.variant_id) {
-          variantsWithAnyBalance.add(String(b.variant_id));
-        }
-        if (activeWhId && b.warehouse_id && b.warehouse_id !== activeWhId) continue;
-        const qty = Number(b.quantity ?? 0);
-        stockMap.set(pid, (stockMap.get(pid) ?? 0) + qty);
-        if (b.variant_id) {
-          const vid = String(b.variant_id);
-          variantStockMap.set(vid, (variantStockMap.get(vid) ?? 0) + qty);
-        }
-      }
+      // Resolve active branch balances cleanly while preserving legacy fallback stock
+      const stockResolution = resolveWarehouseStockMaps({
+        balances: (balancesRes.data ?? []) as Row[],
+        warehouses,
+        activeWarehouseId: activeWhId,
+      });
 
       // Batches earliest expiry per product + normalized batch list
       const batchExpiryIsoMap = new Map<string, string>();
@@ -2014,11 +2025,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           name: String(v.name),
           sku: v.sku ? String(v.sku) : undefined,
           cost: Number(v.cost_price ?? 0),
-          stock: variantStockMap.has(vid)
-            ? variantStockMap.get(vid)!
-            : variantsWithAnyBalance.has(vid)
-              ? 0
-              : Number(v.stock ?? 0),
+          stock: stockResolution.getVariantStock(vid, v.stock),
         });
         variantsByProduct.set(pid, list);
       }
@@ -2070,11 +2077,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           sellBy: String(p.unit || "pc"),
           price: Number(p.selling_price ?? 0),
           cost: Number(p.average_cost ?? p.cost_price ?? 0),
-          stock: stockMap.has(pid)
-            ? stockMap.get(pid)!
-            : productsWithAnyBalance.has(pid)
-              ? 0
-              : Number(p.stock ?? 0),
+          stock: stockResolution.getProductStock(pid, p.stock),
           lowStockAlert: Number(p.reorder_level ?? p.min_stock ?? 0),
           barcode: String(p.barcode ?? p.sku ?? ""),
           hasDedicatedBarcode: Boolean(String(p.barcode ?? "").trim()),
@@ -3599,11 +3602,20 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const subtotal = taxEval.subtotal;
       const discountAmount = taxEval.discountAmount;
       const total = taxEval.total;
-      const cartLines = taxEval.dbCartLines;
+      const cartLines = taxEval.dbSubmissionLines;
+      const orderDiscount = taxEval.dbOrderDiscount;
+      const orderDiscountType = taxEval.dbOrderDiscountType;
+      const statutoryDiscountType = taxEval.statutoryDiscountType;
+      const statutoryBuyerName =
+        input.customerName?.trim() ||
+        attachedCust?.name?.trim() ||
+        (statutoryDiscountType ? "Senior / PWD Customer" : null);
+      const statutoryBuyerId =
+        taxEval.statutoryBuyerId || appliedDiscount?.idNumber?.trim() || null;
       const computedDbTotals = orderTotals(cartLines, {
         taxInclusive: taxEval.priceIncludesTax,
-        orderDiscount: 0,
-        orderDiscountType: "amount",
+        orderDiscount,
+        orderDiscountType,
       });
       const paymentAmount = computedDbTotals.total;
       const frozenReceiptSnapshot = taxEval.calculation
@@ -3653,13 +3665,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           locationId: state.activeWarehouseId,
           registerId: state.activeRegisterId,
           saleDate,
-          orderDiscount: 0,
-          orderDiscountType: "amount",
-          statutoryDiscountType: appliedDiscount?.idNumber ? appliedDiscount.label : null,
-          statutoryBuyerName: input.customerName ?? attachedCust?.name ?? null,
-          statutoryBuyerId: appliedDiscount?.idNumber ?? null,
+          orderDiscount,
+          orderDiscountType,
+          statutoryDiscountType,
+          statutoryBuyerName,
+          statutoryBuyerId,
           statutoryBuyerTin: taxEval.buyerTaxId,
-          statutoryItemsEligible: !!taxEval.statutoryDiscountType,
+          statutoryItemsEligible: !!statutoryDiscountType,
           taxInclusive: taxEval.priceIncludesTax,
           receiptSnapshot: frozenReceiptSnapshot as unknown as Record<string, unknown>,
           lines: cartLines,
@@ -3697,7 +3709,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             .from("warehouses")
             .select("id")
             .eq("business_id", state.businessId)
-            .eq("is_active", true)
+            .or(ACTIVE_WAREHOUSE_FILTER)
             .order("is_default", { ascending: false })
             .order("created_at")
             .limit(1)
@@ -3802,13 +3814,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           currency: state.currencyCode,
           taxInclusive: taxEval.priceIncludesTax,
           saleDate,
-          orderDiscount: 0,
-          orderDiscountType: "amount",
-          statutoryDiscountType: appliedDiscount?.idNumber ? appliedDiscount.label : null,
-          statutoryBuyerName: input.customerName ?? attachedCust?.name ?? null,
-          statutoryBuyerId: appliedDiscount?.idNumber ?? null,
+          orderDiscount,
+          orderDiscountType,
+          statutoryDiscountType,
+          statutoryDiscountAmount: taxEval.dbStatutoryDiscountAmount,
+          statutoryBuyerName,
+          statutoryBuyerId,
           statutoryBuyerTin: taxEval.buyerTaxId,
-          statutoryEligibilityConfirmed: !!taxEval.statutoryDiscountType,
+          statutoryEligibilityConfirmed: !!statutoryDiscountType,
           lines: cartLines,
           payments,
           pin: input.pin ?? null,
@@ -3854,7 +3867,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             : tb,
         );
         if (hasConfiguredSupabaseEnv()) {
-          await saveTablesImpl(state.businessId, nextTables);
+          await saveTablesImpl(state.businessId, nextTables).catch(() => {});
         } else {
           setLocalUiOverrides((p) => ({ ...p, tables: nextTables }));
         }
@@ -4340,54 +4353,134 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
   const adjustStockCount = useCallback(
     async (counts: Record<string, number>) => {
-      if (!state.businessId) return;
       const entries = Object.entries(counts);
       if (!entries.length) return;
+
+      const curItemById = new Map(state.items.map((item) => [item.id, item]));
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const nowIso = new Date().toISOString();
+        const nextCountById = new Map(
+          entries.map(([productId, counted]) => [productId, Math.max(0, Number(counted) || 0)]),
+        );
+        const newMovements: StockMovementEntry[] = [];
+        const nextItems = curShop.items.map((item) => {
+          if (!nextCountById.has(item.id)) return item;
+          const nextStock = nextCountById.get(item.id)!;
+          const prevStock = Number(item.stock ?? 0);
+          if (nextStock !== prevStock) {
+            newMovements.push({
+              id: `preview-sc-${crypto.randomUUID().slice(0, 8)}`,
+              itemId: item.id,
+              itemName: item.name,
+              unit: item.sellBy ?? "pc",
+              rawType: "stock_count",
+              typeLabel: "Stock count",
+              direction: nextStock >= prevStock ? "in" : "out",
+              quantity: Math.abs(nextStock - prevStock),
+              signedQuantity: nextStock - prevStock,
+              reason: "Physical shelf count",
+              reference: "Stock count",
+              date: formatShortDate(nowIso),
+              createdAt: nowIso,
+              createdById: PREVIEW_AUTH_USER.id,
+              initiatedBy: PREVIEW_AUTH_USER.name,
+            });
+          }
+          return { ...item, stock: nextStock };
+        });
+        updateLocalPreviewShop({
+          items: nextItems,
+          stockMovements: [...newMovements, ...(curShop.stockMovements ?? [])],
+        });
+        refresh();
+        return;
+      }
+
+      if (!state.businessId) return;
+
+      let resolvedWarehouseId = state.activeWarehouseId;
+      if (!resolvedWarehouseId) {
+        const { data: defaultWh } = await db
+          .from("warehouses")
+          .select("id")
+          .eq("business_id", state.businessId)
+          .or(ACTIVE_WAREHOUSE_FILTER)
+          .order("is_default", { ascending: false })
+          .order("created_at")
+          .limit(1)
+          .maybeSingle();
+        resolvedWarehouseId = defaultWh?.id ? String(defaultWh.id) : null;
+      }
+
       const { data: sc, error } = await db
         .from("stock_counts")
         .insert({
           business_id: state.businessId,
-          warehouse_id: state.activeWarehouseId,
+          warehouse_id: resolvedWarehouseId,
           counted_by: state.userId,
           status: "confirmed",
           confirmed_at: new Date().toISOString(),
         })
         .select("id")
         .single();
-      if (error) throw error;
+      if (error) {
+        throw new Error(extractErrorMessage(error, "Could not save stock count."));
+      }
 
       const itemsPayload = entries.map(([productId, counted]) => {
-        const cur = state.items.find((i) => i.id === productId);
+        const cur = curItemById.get(productId);
         return {
           business_id: state.businessId!,
           stock_count_id: sc.id,
           product_id: productId,
-          expected_quantity: cur?.stock ?? 0,
-          counted_quantity: Math.max(0, counted),
+          expected_quantity: Number(cur?.stock ?? 0),
+          counted_quantity: Math.max(0, Number(counted) || 0),
         };
       });
-      await db.from("stock_count_items").insert(itemsPayload);
+      for (let i = 0; i < itemsPayload.length; i += 200) {
+        const chunk = itemsPayload.slice(i, i + 200);
+        const { error: itemsError } = await db.from("stock_count_items").insert(chunk);
+        if (itemsError) {
+          throw new Error(extractErrorMessage(itemsError, "Could not save stock count items."));
+        }
+      }
 
-      // Post inventory movements for deltas
-      for (const [productId, counted] of entries) {
-        const cur = state.items.find((i) => i.id === productId);
-        const delta = Math.max(0, counted) - (cur?.stock ?? 0);
-        if (delta === 0) continue;
-        await db.from("inventory_movements").insert({
-          business_id: state.businessId,
-          product_id: productId,
-          warehouse_id: state.activeWarehouseId,
-          type: delta > 0 ? "adjustment_in" : "adjustment_out",
-          quantity: Math.abs(delta),
-          base_quantity: Math.abs(delta),
-          unit_cost: cur?.cost ?? 0,
-          total_cost: Math.abs(delta) * (cur?.cost ?? 0),
-          reference_type: "stock_count",
-          reference_id: sc.id,
-          movement_date: new Date().toISOString().slice(0, 10),
-          notes: "Physical shelf count",
-          created_by: state.userId,
-        });
+      const movementDate = new Date().toISOString().slice(0, 10);
+      const changedMovements = entries.flatMap(([productId, counted]) => {
+        const cur = curItemById.get(productId);
+        const cleanCounted = Math.max(0, Number(counted) || 0);
+        const expected = Number(cur?.stock ?? 0);
+        if (cleanCounted === expected) return [];
+        const unitCost = Number(cur?.cost ?? 0);
+        return [
+          {
+            business_id: state.businessId!,
+            product_id: productId,
+            warehouse_id: resolvedWarehouseId,
+            type: "stock_count",
+            quantity: cleanCounted,
+            base_quantity: cleanCounted,
+            unit_cost: unitCost,
+            total_cost: cleanCounted * unitCost,
+            reference_type: "stock_count",
+            reference_id: sc.id,
+            movement_date: movementDate,
+            notes: "Physical shelf count",
+            created_by: state.userId,
+          },
+        ];
+      });
+
+      for (let i = 0; i < changedMovements.length; i += 100) {
+        const chunk = changedMovements.slice(i, i + 100);
+        const { error: moveError } = await db.from("inventory_movements").insert(chunk);
+        if (moveError) {
+          throw new Error(
+            extractErrorMessage(moveError, "Could not post stock count adjustments."),
+          );
+        }
       }
       refresh();
     },
@@ -6920,6 +7013,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         created_by: state.userId,
       });
       if (error) throw error;
+      await db
+        .from("business_settings")
+        .update({ enable_cash_register: true })
+        .eq("business_id", state.businessId)
+        .then(
+          () => undefined,
+          () => undefined,
+        );
       refresh();
     },
     [state.businessId, state.activeWarehouseId, state.userId, refresh],
@@ -7726,7 +7827,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         let nextMoves = curShop.stockMovements ?? [];
         if (shouldSyncStock && targetItem?.trackStock !== false) {
           const existingInStockCount = existing.filter(
-            (s) => s.productId === input.productId && normalizeSerialStatus(s.status) === "in_stock",
+            (s) =>
+              s.productId === input.productId && normalizeSerialStatus(s.status) === "in_stock",
           ).length;
           const previewItem = curShop.items.find((it) => it.id === input.productId);
           const curStock = Math.max(0, Number(previewItem?.stock ?? targetItem?.stock ?? 0));
@@ -7780,7 +7882,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .from("warehouses")
           .select("id")
           .eq("business_id", state.businessId)
-          .eq("is_active", true)
+          .or(ACTIVE_WAREHOUSE_FILTER)
           .order("is_default", { ascending: false })
           .order("created_at")
           .limit(1)
