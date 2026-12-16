@@ -8,6 +8,7 @@ import type { ChosenAddon } from "@/lib/addons";
  * paths that touch inventory, so the UI never invents stock or cost maths.
  */
 import { callRpc, typedDb, type Row } from "@/lib/db";
+import { extractErrorMessage } from "@/lib/setup-helpers";
 import type { Json } from "@/integrations/supabase/types";
 
 export const DOCUMENT_TYPES = ["quote", "sales_order", "pos_sale", "sale", "return"] as const;
@@ -583,7 +584,7 @@ export async function createSale(draft: SaleDraft) {
     items: itemPayload as unknown as Json,
     payments: paymentPayload as unknown as Json,
   });
-  if (error) throw error;
+  if (error) throw toSalesError(error, "Could not create sale.");
   if (typeof saleId !== "string" || !saleId) {
     throw new Error("The sale was created without returning its id");
   }
@@ -592,7 +593,7 @@ export async function createSale(draft: SaleDraft) {
     .select("*")
     .eq("id", saleId)
     .single();
-  if (fetchError) throw fetchError;
+  if (fetchError) throw toSalesError(fetchError, "Could not load created sale.");
   return sale as Row;
 }
 
@@ -620,7 +621,7 @@ export async function recordPayment(input: {
     reference: input.reference ?? null,
     created_by: input.createdBy ?? null,
   });
-  if (error) throw error;
+  if (error) throw toSalesError(error, "Could not record payment.");
 }
 
 export async function createAndCompletePosSale(input: {
@@ -703,6 +704,7 @@ export async function createAndCompletePosSale(input: {
       tax_type: line.tax_type ?? "VAT",
       tax: lineAmount.tax,
       total: lineAmount.total,
+      serial_ids: line.serial_ids?.length ? line.serial_ids : null,
       condition: line.condition ?? null,
       notes: line.notes ?? null,
       addons: (line.addons ?? []).map((addon) => ({
@@ -729,7 +731,7 @@ export async function createAndCompletePosSale(input: {
     _payments: paymentPayload as unknown as Json,
     _pin: input.pin ?? undefined,
   });
-  if (error) throw error;
+  if (error) throw toSalesError(error, "Could not complete sale.");
   return data as Row;
 }
 
@@ -740,6 +742,18 @@ export class ManagerApprovalRequiredError extends Error {
   }
 }
 
+export function toSalesError(err: unknown, fallback = "Could not complete sale."): Error {
+  if (err instanceof ManagerApprovalRequiredError) return err;
+  const message = extractErrorMessage(err, fallback);
+  if (message.toLowerCase().includes("manager approval")) {
+    return new ManagerApprovalRequiredError(message);
+  }
+  if (err instanceof Error && err.message.trim() === message) {
+    return err;
+  }
+  return new Error(message);
+}
+
 /** Posts inventory, COGS, receivables and cash for a sale. Idempotent server-side. */
 export async function completeSale(saleId: string, opts?: { pin?: string | null }) {
   if (opts?.pin) {
@@ -747,7 +761,7 @@ export async function completeSale(saleId: string, opts?: { pin?: string | null 
       _sale_id: saleId,
       _pin: opts.pin,
     });
-    if (approvalError) throw approvalError;
+    if (approvalError) throw toSalesError(approvalError, "Manager approval failed.");
     const approval = data as { approved?: boolean; message?: string } | null;
     if (!approval?.approved)
       throw new Error(approval?.message ?? "Manager approval was not granted");
@@ -755,15 +769,12 @@ export async function completeSale(saleId: string, opts?: { pin?: string | null 
 
   const { error } = await callRpc("complete_sale", { _sale_id: saleId });
   if (!error) return;
-  if (error.message.toLowerCase().includes("manager approval required")) {
-    throw new ManagerApprovalRequiredError(error.message);
-  }
-  throw error;
+  throw toSalesError(error, "Could not complete sale.");
 }
 
 export async function postSalesReturn(returnId: string) {
   const { error } = await callRpc("post_sales_return", { _return_id: returnId });
-  if (error) throw error;
+  if (error) throw toSalesError(error, "Could not post sales return.");
 }
 
 export async function closeRegister(registerId: string, actual: number, reason: string) {
@@ -772,7 +783,7 @@ export async function closeRegister(registerId: string, actual: number, reason: 
     _actual: actual,
     _reason: reason || "",
   });
-  if (error) throw error;
+  if (error) throw toSalesError(error, "Could not close register.");
   return Number(data ?? 0);
 }
 
@@ -803,7 +814,7 @@ export async function reserveInventory(input: {
     );
   if (!rows.length) return;
   const { error } = await typedDb.from("inventory_reservations").insert(rows);
-  if (error) throw error;
+  if (error) throw toSalesError(error, "Could not reserve inventory.");
 }
 
 export async function releaseReservation(saleId: string) {
@@ -812,7 +823,7 @@ export async function releaseReservation(saleId: string) {
     .update({ status: "released" })
     .eq("sale_id", saleId)
     .eq("status", "active");
-  if (error) throw error;
+  if (error) throw toSalesError(error, "Could not release inventory reservation.");
 }
 
 /** On-hand and reserved quantities for a location (or company-wide). */

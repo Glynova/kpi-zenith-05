@@ -109,6 +109,7 @@ import { canApplyLargeDiscount } from "@/lib/discount-limit";
 import { getTableProductionStatus, isTableInProduction } from "@/lib/production-bom";
 import { getWarrantyStatus } from "@/lib/serials";
 import { ManagerApprovalRequiredError } from "@/lib/sales";
+import { extractErrorMessage } from "@/lib/setup-helpers";
 import {
   useShopStore,
   type DiningTable,
@@ -336,6 +337,16 @@ function SellPosPage() {
             (it) => !it.isIngredientOnly && it.id === serialMatch.productId,
           );
           if (parent) {
+            if (
+              state.activeWarehouseId &&
+              serialMatch.warehouseId &&
+              serialMatch.warehouseId !== state.activeWarehouseId
+            ) {
+              toast.error(
+                `Serial ${serialMatch.serialNumber} belongs to a different location than the active register warehouse.`,
+              );
+              return { found: false };
+            }
             const alreadyInCart = state.cart.some(
               (c) => c.itemId === parent.id && (c.serialIds ?? []).includes(serialMatch.id),
             );
@@ -345,7 +356,9 @@ function SellPosPage() {
             }
             const avail = availabilityByItemId.get(parent.id);
             if (avail ? avail.cannotAddMore : parent.trackStock !== false && parent.stock <= 0) {
-              toast.error(`${parent.name} is out of stock.`);
+              toast.error(
+                `${parent.name} (${serialMatch.serialNumber}) has 0 stock available in this location.`,
+              );
               return { found: false };
             }
             const defaultLine = state.cart.find(
@@ -416,12 +429,15 @@ function SellPosPage() {
     const map = new Map<string, typeof state.serials>();
     for (const s of state.serials) {
       if (s.status !== "in_stock") continue;
+      if (state.activeWarehouseId && s.warehouseId && s.warehouseId !== state.activeWarehouseId) {
+        continue;
+      }
       const list = map.get(s.productId) ?? [];
       list.push(s);
       map.set(s.productId, list);
     }
     return map;
-  }, [state.serials]);
+  }, [state.serials, state.activeWarehouseId]);
 
   const openSerialPicker = useCallback((line: SaleItemLine) => {
     setSerialScanInput("");
@@ -663,14 +679,15 @@ function SellPosPage() {
         setQrState({ loading: false, error: null, result: null });
         setView("complete");
       } catch (err) {
+        const errorMessage = extractErrorMessage(err, "Could not complete sale.");
         if (
           err instanceof ManagerApprovalRequiredError ||
-          (err instanceof Error && err.message.toLowerCase().includes("manager approval"))
+          errorMessage.toLowerCase().includes("manager approval")
         ) {
           setPendingSaleRequest({ method, extra });
           setPinModalMode("sale");
         } else {
-          toast.error(err instanceof Error ? err.message : "Could not complete sale.");
+          toast.error(errorMessage);
         }
       } finally {
         setBusy(false);
@@ -711,7 +728,7 @@ function SellPosPage() {
     } catch (err) {
       setQrState({
         loading: false,
-        error: err instanceof Error ? err.message : "Could not check PayMongo QR Ph status.",
+        error: extractErrorMessage(err, "Could not check PayMongo QR Ph status."),
         result: null,
       });
     }
@@ -865,7 +882,7 @@ function SellPosPage() {
                 setKitchenNote("");
                 toast.success("Order put on hold");
               } catch (err) {
-                toast.error(err instanceof Error ? err.message : "Could not hold order.");
+                toast.error(extractErrorMessage(err, "Could not hold order."));
               } finally {
                 setBusy(false);
               }
@@ -911,7 +928,7 @@ function SellPosPage() {
                       toast.success(`Brought back ${hold.label}`);
                       setView("sell");
                     } catch (err) {
-                      toast.error(err instanceof Error ? err.message : "Could not resume order.");
+                      toast.error(extractErrorMessage(err, "Could not resume order."));
                     }
                   }}
                   leading={
@@ -1229,7 +1246,7 @@ function SellPosPage() {
                       setNewPromoName("");
                       setPromoCreatorOpen(false);
                     } catch (err) {
-                      toast.error(err instanceof Error ? err.message : "Could not save promo.");
+                      toast.error(extractErrorMessage(err, "Could not save promo."));
                     } finally {
                       setSavingPromo(false);
                     }
@@ -1324,9 +1341,7 @@ function SellPosPage() {
                                 promo.active ? `Paused ${promo.name}` : `Activated ${promo.name}`,
                               );
                             } catch (err) {
-                              toast.error(
-                                err instanceof Error ? err.message : "Could not update promo.",
-                              );
+                              toast.error(extractErrorMessage(err, "Could not update promo."));
                             } finally {
                               setTogglingPromoId(null);
                             }
@@ -1735,7 +1750,7 @@ function SellPosPage() {
                       toast("Payment is still pending. Ask the customer to complete the scan.");
                     }
                   } catch (err) {
-                    toast.error(err instanceof Error ? err.message : "Could not check payment.");
+                    toast.error(extractErrorMessage(err, "Could not check payment."));
                   } finally {
                     setCheckingQr(false);
                   }
@@ -2167,7 +2182,7 @@ function SellPosPage() {
           : `Printed on ${result.printerLabel ?? "thermal printer"}`,
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not print receipt.");
+      toast.error(extractErrorMessage(err, "Could not print receipt."));
     } finally {
       setPrintingReceipt(false);
     }
@@ -2392,7 +2407,7 @@ function SellPosPage() {
       setQuickCustOpen(false);
       toast.success(created ? `Added & selected ${created.name}` : "Customer added");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not add customer.");
+      toast.error(extractErrorMessage(err, "Could not add customer."));
     } finally {
       setSavingQuickCust(false);
     }
@@ -2452,7 +2467,7 @@ function SellPosPage() {
         },
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not send order to production.");
+      toast.error(extractErrorMessage(err, "Could not send order to production."));
     } finally {
       setBusy(false);
     }
@@ -2897,7 +2912,7 @@ function SellPosPage() {
                   await openRegister(amt);
                   toast.success(`Shift started with ${formatPhp(amt)}.`);
                 } catch (err) {
-                  toast.error(err instanceof Error ? err.message : "Could not open register.");
+                  toast.error(extractErrorMessage(err, "Could not open register."));
                 } finally {
                   setOpeningRegisterBusy(false);
                 }
@@ -3393,7 +3408,7 @@ function SellPosPage() {
                         setKitchenNote("");
                         toast.success("Order put on hold");
                       } catch (err) {
-                        toast.error(err instanceof Error ? err.message : "Could not hold order.");
+                        toast.error(extractErrorMessage(err, "Could not hold order."));
                       } finally {
                         setBusy(false);
                       }
