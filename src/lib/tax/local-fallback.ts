@@ -47,6 +47,17 @@ export const PREVIEW_BUSINESS_ID = "preview-shop-1";
 
 const TAX_STORAGE_PREFIX = "daraven:preview:tax:";
 const SHOP_STORAGE_KEY = "daraven:preview:shop";
+export const PREVIEW_AUTH_STORAGE_KEY = "daraven:preview:auth";
+export const PREVIEW_AUTH_CHANGED_EVENT = "daraven:preview-auth-changed";
+
+export type LocalPreviewAuthSession = {
+  signedIn: boolean;
+  userId: string;
+  email: string;
+  name: string;
+  onboardingCompleted: boolean;
+  tourCompleted: boolean;
+};
 
 const memoryFallbackStore = new Map<string, string>();
 
@@ -73,6 +84,133 @@ function writeStorageItem(key: string, value: string): void {
   memoryFallbackStore.set(key, value);
 }
 
+function emitPreviewAuthChanged(): void {
+  try {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event(PREVIEW_AUTH_CHANGED_EVENT));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function readStoredPreviewAuthSession(): LocalPreviewAuthSession | null {
+  const raw = readStorageItem(PREVIEW_AUTH_STORAGE_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<LocalPreviewAuthSession>;
+    if (!parsed || typeof parsed !== "object") return null;
+    return {
+      signedIn: parsed.signedIn !== false,
+      userId:
+        typeof parsed.userId === "string" && parsed.userId ? parsed.userId : PREVIEW_AUTH_USER.id,
+      email:
+        typeof parsed.email === "string" && parsed.email ? parsed.email : PREVIEW_AUTH_USER.email,
+      name: typeof parsed.name === "string" && parsed.name ? parsed.name : PREVIEW_AUTH_USER.name,
+      onboardingCompleted: parsed.onboardingCompleted !== false,
+      tourCompleted: parsed.tourCompleted !== false,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function getLocalPreviewAuthSession(): LocalPreviewAuthSession {
+  return (
+    readStoredPreviewAuthSession() ?? {
+      signedIn: true,
+      userId: PREVIEW_AUTH_USER.id,
+      email: PREVIEW_AUTH_USER.email,
+      name: PREVIEW_AUTH_USER.name,
+      onboardingCompleted: true,
+      tourCompleted: true,
+    }
+  );
+}
+
+export function getExplicitPreviewSignedInEmail(): string | null {
+  const stored = readStoredPreviewAuthSession();
+  return stored && stored.signedIn ? stored.email : null;
+}
+
+export function isLocalPreviewAuthenticated(): boolean {
+  const stored = readStoredPreviewAuthSession();
+  return stored ? stored.signedIn : true;
+}
+
+export function signUpLocalPreviewUser(input: {
+  email: string;
+  name?: string;
+}): LocalPreviewAuthSession {
+  const cleanEmail = input.email.trim().toLowerCase() || PREVIEW_AUTH_USER.email;
+  const fallbackName = cleanEmail.split("@")[0] || PREVIEW_AUTH_USER.name;
+  const cleanName = input.name?.trim() || fallbackName;
+  const next: LocalPreviewAuthSession = {
+    signedIn: true,
+    userId: PREVIEW_AUTH_USER.id,
+    email: cleanEmail,
+    name: cleanName,
+    onboardingCompleted: false,
+    tourCompleted: false,
+  };
+  writeStorageItem(PREVIEW_AUTH_STORAGE_KEY, JSON.stringify(next));
+  emitPreviewAuthChanged();
+  return next;
+}
+
+export function signInLocalPreviewUser(input?: {
+  email?: string;
+  name?: string;
+  forceCompleted?: boolean;
+}): LocalPreviewAuthSession {
+  const existing = readStoredPreviewAuthSession();
+  const cleanEmail = input?.email?.trim().toLowerCase() || "";
+  const matchesExisting =
+    Boolean(existing) && (!cleanEmail || existing!.email.toLowerCase() === cleanEmail);
+  const resolvedEmail = cleanEmail || existing?.email || PREVIEW_AUTH_USER.email;
+  const fallbackName = resolvedEmail.split("@")[0] || PREVIEW_AUTH_USER.name;
+  const resolvedName =
+    input?.name?.trim() || (matchesExisting ? existing?.name : "") || fallbackName;
+  const next: LocalPreviewAuthSession = {
+    signedIn: true,
+    userId: PREVIEW_AUTH_USER.id,
+    email: resolvedEmail,
+    name: resolvedName,
+    onboardingCompleted: input?.forceCompleted
+      ? true
+      : matchesExisting
+        ? existing!.onboardingCompleted
+        : true,
+    tourCompleted: input?.forceCompleted ? true : matchesExisting ? existing!.tourCompleted : true,
+  };
+  writeStorageItem(PREVIEW_AUTH_STORAGE_KEY, JSON.stringify(next));
+  emitPreviewAuthChanged();
+  return next;
+}
+
+export function signOutLocalPreviewUser(): void {
+  const current = getLocalPreviewAuthSession();
+  const next: LocalPreviewAuthSession = {
+    ...current,
+    signedIn: false,
+  };
+  writeStorageItem(PREVIEW_AUTH_STORAGE_KEY, JSON.stringify(next));
+  emitPreviewAuthChanged();
+}
+
+export function markLocalPreviewTourCompleted(): LocalPreviewAuthSession {
+  const current = getLocalPreviewAuthSession();
+  const next: LocalPreviewAuthSession = {
+    ...current,
+    signedIn: true,
+    onboardingCompleted: true,
+    tourCompleted: true,
+  };
+  writeStorageItem(PREVIEW_AUTH_STORAGE_KEY, JSON.stringify(next));
+  emitPreviewAuthChanged();
+  return next;
+}
+
 export function clearLocalPreviewTaxStorage(): void {
   memoryFallbackStore.clear();
   try {
@@ -80,7 +218,12 @@ export function clearLocalPreviewTaxStorage(): void {
       const keysToRemove: string[] = [];
       for (let i = 0; i < window.localStorage.length; i++) {
         const k = window.localStorage.key(i);
-        if (k && (k.startsWith(TAX_STORAGE_PREFIX) || k === SHOP_STORAGE_KEY)) {
+        if (
+          k &&
+          (k.startsWith(TAX_STORAGE_PREFIX) ||
+            k === SHOP_STORAGE_KEY ||
+            k === PREVIEW_AUTH_STORAGE_KEY)
+        ) {
           keysToRemove.push(k);
         }
       }
@@ -1338,6 +1481,18 @@ export function completeLocalPreviewOnboardingSetup(input: {
     currencyCode: input.currencyCode.toUpperCase(),
     timezone: input.timezone,
   });
+
+  const existingAuth = readStoredPreviewAuthSession();
+  const nextAuth: LocalPreviewAuthSession = {
+    signedIn: true,
+    userId: existingAuth?.userId ?? PREVIEW_AUTH_USER.id,
+    email: existingAuth?.email ?? PREVIEW_AUTH_USER.email,
+    name: existingAuth?.name ?? PREVIEW_AUTH_USER.name,
+    onboardingCompleted: true,
+    tourCompleted: false,
+  };
+  writeStorageItem(PREVIEW_AUTH_STORAGE_KEY, JSON.stringify(nextAuth));
+  emitPreviewAuthChanged();
 
   const saved = readStoredTaxState(nextBusinessId);
   return { businessId: nextBusinessId, profile: saved.profile };

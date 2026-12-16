@@ -6,8 +6,10 @@ import { db, type Row } from "@/lib/db";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import { supabase } from "@/integrations/supabase/client";
 import {
+  getLocalPreviewAuthSession,
   loadLocalPreviewShop,
-  PREVIEW_AUTH_USER,
+  PREVIEW_AUTH_CHANGED_EVENT,
+  PREVIEW_AUTH_STORAGE_KEY,
   PREVIEW_BUSINESS_ID,
 } from "@/lib/tax/local-fallback";
 import {
@@ -87,9 +89,26 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!hasConfiguredSupabaseEnv()) {
-      setUserId(PREVIEW_AUTH_USER.id);
-      setSelected(PREVIEW_BUSINESS_ID);
-      return;
+      const syncPreview = () => {
+        const previewAuth = getLocalPreviewAuthSession();
+        const localShop = loadLocalPreviewShop();
+        setUserId(previewAuth.signedIn ? previewAuth.userId : null);
+        setSelected(
+          previewAuth.onboardingCompleted ? localShop.businessId || PREVIEW_BUSINESS_ID : null,
+        );
+        void queryClient.invalidateQueries({ queryKey: ["memberships"] });
+        void queryClient.invalidateQueries({ queryKey: ["business-onboarding"] });
+      };
+      syncPreview();
+      const handleStorage = (event: StorageEvent) => {
+        if (event.key === PREVIEW_AUTH_STORAGE_KEY) syncPreview();
+      };
+      window.addEventListener(PREVIEW_AUTH_CHANGED_EVENT, syncPreview);
+      window.addEventListener("storage", handleStorage);
+      return () => {
+        window.removeEventListener(PREVIEW_AUTH_CHANGED_EVENT, syncPreview);
+        window.removeEventListener("storage", handleStorage);
+      };
     }
     supabase.auth.getUser().then(({ data }) => setUserId(data.user?.id ?? null));
     setSelected(window.localStorage.getItem(BUSINESS_STORAGE_KEY));
@@ -117,6 +136,10 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     enabled: !!userId,
     queryFn: async () => {
       if (!hasConfiguredSupabaseEnv()) {
+        const previewAuth = getLocalPreviewAuthSession();
+        if (!previewAuth.signedIn || !previewAuth.onboardingCompleted) {
+          return [] as Membership[];
+        }
         const localShop = loadLocalPreviewShop();
         return [
           {
@@ -190,7 +213,8 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     enabled: !!businessId,
     queryFn: async () => {
       if (!hasConfiguredSupabaseEnv()) {
-        return { business_id: businessId, completed: true };
+        const previewAuth = getLocalPreviewAuthSession();
+        return { business_id: businessId, completed: previewAuth.onboardingCompleted };
       }
       const { data, error } = await db
         .from("business_onboarding")

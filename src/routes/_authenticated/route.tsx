@@ -6,6 +6,11 @@ import { supabase } from "@/integrations/supabase/client";
 import { isAdminRoutePathname } from "@/lib/admin-route-security";
 import { BusinessProvider } from "@/lib/business-context";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
+import {
+  isLocalPreviewAuthenticated,
+  PREVIEW_AUTH_CHANGED_EVENT,
+  PREVIEW_AUTH_STORAGE_KEY,
+} from "@/lib/tax/local-fallback";
 
 export const Route = createFileRoute("/_authenticated")({
   component: AuthenticatedLayout,
@@ -56,28 +61,56 @@ function AuthenticatedLayout() {
 
     const verify = async () => {
       if (!hasConfiguredSupabaseEnv()) {
-        if (isAdminRoutePathname(locationRef.current.pathname)) {
+        if (isAdminRoutePathname(locationRef.current.pathname) || !isLocalPreviewAuthenticated()) {
           redirectToLogin();
           return;
         }
+        redirectingRef.current = false;
         if (active) setAuthState("authorized");
         return;
       }
       try {
         const { data, error } = await supabase.auth.getUser();
         if (!active) return;
-        if (error || !data.user) {
-          redirectToLogin();
+        if (!error && data.user) {
+          redirectingRef.current = false;
+          setAuthState("authorized");
           return;
         }
-        redirectingRef.current = false;
-        setAuthState("authorized");
+        const { data: sessionRes } = await supabase.auth
+          .getSession()
+          .catch(() => ({ data: { session: null } }));
+        if (!active) return;
+        if (sessionRes.session?.user) {
+          redirectingRef.current = false;
+          setAuthState("authorized");
+          return;
+        }
+        redirectToLogin();
       } catch {
         redirectToLogin();
       }
     };
 
     void verify();
+
+    if (!hasConfiguredSupabaseEnv()) {
+      const handlePreviewChange = () => {
+        void verify();
+      };
+      const handleStorage = (event: StorageEvent) => {
+        if (event.key === PREVIEW_AUTH_STORAGE_KEY) {
+          void verify();
+        }
+      };
+      window.addEventListener(PREVIEW_AUTH_CHANGED_EVENT, handlePreviewChange);
+      window.addEventListener("storage", handleStorage);
+      return () => {
+        active = false;
+        window.removeEventListener(PREVIEW_AUTH_CHANGED_EVENT, handlePreviewChange);
+        window.removeEventListener("storage", handleStorage);
+      };
+    }
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return;
@@ -93,7 +126,7 @@ function AuthenticatedLayout() {
       active = false;
       sub.subscription.unsubscribe();
     };
-  }, [navigate, location.pathname]);
+  }, [navigate]);
 
   if (authState !== "authorized") {
     return (

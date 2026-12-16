@@ -86,10 +86,11 @@ export const resolvePublicPartnerReferral = createServerFn({ method: "GET" })
       return { found: false as const };
     }
 
-    const { readServerEnv } = await import("@/lib/env");
-    const hasUrl = Boolean(readServerEnv("SUPABASE_URL"));
-    const hasServiceRole = Boolean(readServerEnv("SUPABASE_SERVICE_ROLE_KEY"));
-    const hasPublishable = Boolean(readServerEnv("SUPABASE_PUBLISHABLE_KEY"));
+    const { readServerSupabaseEnv } = await import("@/lib/env");
+    const envCfg = readServerSupabaseEnv();
+    const hasUrl = Boolean(envCfg.url);
+    const hasServiceRole = Boolean(envCfg.serviceRoleKey);
+    const hasPublishable = Boolean(envCfg.publishableKey);
 
     if (!hasUrl) {
       return { found: false as const };
@@ -146,8 +147,9 @@ export const recordReferralClick = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }) => {
-    const { readServerEnv } = await import("@/lib/env");
-    if (!readServerEnv("SUPABASE_URL")) {
+    const { readServerSupabaseEnv } = await import("@/lib/env");
+    const envCfg = readServerSupabaseEnv();
+    if (!envCfg.url) {
       return { valid: false as const };
     }
 
@@ -155,7 +157,7 @@ export const recordReferralClick = createServerFn({ method: "POST" })
     const clickDay = new Date().toISOString().slice(0, 10);
     const visitorIdentity = resolveReferralVisitorIdentity(data.visitorToken);
 
-    if (readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+    if (envCfg.serviceRoleKey) {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const { partnerByReferralKey } = await import("@/lib/affiliate.server");
       const admin = supabaseAdmin as any;
@@ -182,7 +184,7 @@ export const recordReferralClick = createServerFn({ method: "POST" })
       };
     }
 
-    if (!readServerEnv("SUPABASE_PUBLISHABLE_KEY")) {
+    if (!envCfg.publishableKey) {
       return { valid: false as const };
     }
 
@@ -225,8 +227,9 @@ export const attachReferralToBusiness = createServerFn({ method: "POST" })
       .maybeSingle();
     if (!hasActiveBusinessMembership(membership)) throw new Error("Forbidden");
 
-    const { readServerEnv } = await import("@/lib/env");
-    if (readServerEnv("SUPABASE_URL") && readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+    const { readServerSupabaseEnv } = await import("@/lib/env");
+    const envCfg = readServerSupabaseEnv();
+    if (envCfg.url && envCfg.serviceRoleKey) {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const { attachReferral, partnerByReferralKey } = await import("@/lib/affiliate.server");
       const admin = supabaseAdmin as any;
@@ -284,8 +287,9 @@ export const previewPromoCode = createServerFn({ method: "POST" })
       throw new Error("Forbidden");
     }
 
-    const { readServerEnv } = await import("@/lib/env");
-    if (!readServerEnv("SUPABASE_URL") || !readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+    const { readServerSupabaseEnv } = await import("@/lib/env");
+    const envCfg = readServerSupabaseEnv();
+    if (!envCfg.url || !envCfg.serviceRoleKey) {
       return {
         ok: false as const,
         message: "Promo validation requires a live database connection.",
@@ -407,11 +411,12 @@ async function ensureNormalizedPartnerSlug(partner: any, context: any) {
   const { deriveBaseReferralSlug } = await import("@/lib/affiliate-slug");
   const { extractPartnerReferralSlug, generateReferralSlug, savePartnerReferralSlug } =
     await import("@/lib/affiliate.server");
-  const { readServerEnv } = await import("@/lib/env");
+  const { readServerSupabaseEnv } = await import("@/lib/env");
 
   let slug = extractPartnerReferralSlug(partner);
   if (!slug) {
-    if (readServerEnv("SUPABASE_URL") && readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+    const envCfg = readServerSupabaseEnv();
+    if (envCfg.url && envCfg.serviceRoleKey) {
       try {
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const generated = await generateReferralSlug(
@@ -517,9 +522,9 @@ export const getPartnerDashboard = createServerFn({ method: "GET" })
     } = await import("@/lib/affiliate");
     const totals = summariseLedger(rows, fx.rate);
 
-    const { readServerEnv } = await import("@/lib/env");
-    const hasServiceRole =
-      Boolean(readServerEnv("SUPABASE_URL")) && Boolean(readServerEnv("SUPABASE_SERVICE_ROLE_KEY"));
+    const { readServerSupabaseEnv } = await import("@/lib/env");
+    const envCfg = readServerSupabaseEnv();
+    const hasServiceRole = Boolean(envCfg.url && envCfg.serviceRoleKey);
 
     let rawSchedule: Record<string, unknown> | null = null;
     if (hasServiceRole) {
@@ -645,8 +650,9 @@ export const updatePartnerReferralSlug = createServerFn({ method: "POST" })
     const check = validateReferralSlug(data.slug);
     if (!check.ok) throw new Error(check.error);
 
-    const { readServerEnv } = await import("@/lib/env");
-    if (readServerEnv("SUPABASE_URL") && readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+    const { readServerSupabaseEnv } = await import("@/lib/env");
+    const envCfg = readServerSupabaseEnv();
+    if (envCfg.url && envCfg.serviceRoleKey) {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const { savePartnerReferralSlug } = await import("@/lib/affiliate.server");
       const saved = await savePartnerReferralSlug(supabaseAdmin as any, partner, check.slug);

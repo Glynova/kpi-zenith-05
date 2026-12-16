@@ -4,7 +4,13 @@ import { Check, Coffee, Globe2, ShoppingBag, Sparkles, Truck, Wrench } from "luc
 import { toast } from "sonner";
 
 import { BrandIdentity } from "@/components/brand-logo";
-import { ActionBar, BackHeader, PrimaryButton, StatusPill } from "@/components/shop-ui";
+import {
+  ActionBar,
+  BackHeader,
+  PrimaryButton,
+  ShopLoadingState,
+  StatusPill,
+} from "@/components/shop-ui";
 import { normalizeNewBusinessFlag } from "@/lib/auth-flow-helpers";
 import {
   getAllCountryOptions,
@@ -60,11 +66,25 @@ const BUSINESS_TYPES: { label: BusinessTypeOption; icon: typeof ShoppingBag; ton
 ];
 
 export function SetupWizardPage() {
-  const navigate = useNavigate();
   const routeSearch = useSearch({ strict: false }) as { new?: unknown };
   const isNewBusiness = normalizeNewBusinessFlag(routeSearch?.new) === "1";
+  const { loading } = useShopStore();
+
+  if (loading && !isNewBusiness) {
+    return (
+      <div className="flex min-h-dvh w-full items-center justify-center bg-background px-5 py-7 sm:px-8">
+        <ShopLoadingState label="Preparing shop setup..." />
+      </div>
+    );
+  }
+
+  return <SetupWizardForm isNewBusiness={isNewBusiness} />;
+}
+
+function SetupWizardForm({ isNewBusiness }: { isNewBusiness: boolean }) {
+  const navigate = useNavigate();
   const { state, completeOnboardingSetup } = useShopStore();
-  const isFreshSetup = isNewBusiness || !state.businessId;
+  const isFreshSetup = isNewBusiness || !state.businessId || !state.onboardingCompleted;
 
   const countryOptions = useMemo(() => getAllCountryOptions(), []);
   const currencyOptions = useMemo(() => getAllCurrencyOptions(), []);
@@ -164,6 +184,14 @@ export function SetupWizardPage() {
     }
   }
 
+  function advanceToStepTwo() {
+    if (!shopName.trim()) {
+      toast.error("Please enter your shop name first.");
+      return;
+    }
+    setStep(2);
+  }
+
   return (
     <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
       <div className="mx-auto w-full min-w-0 max-w-[560px] space-y-5">
@@ -195,7 +223,13 @@ export function SetupWizardPage() {
         </div>
 
         {step === 1 ? (
-          <div className="space-y-5">
+          <form
+            className="space-y-5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              advanceToStepTwo();
+            }}
+          >
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {BUSINESS_TYPES.map((opt) => {
                 const Icon = opt.icon;
@@ -227,8 +261,11 @@ export function SetupWizardPage() {
             </div>
 
             <div className="rounded-[24px] bg-card p-5 shadow-xs ring-1 ring-border">
-              <label className="text-sm font-semibold text-foreground">Shop name</label>
+              <label htmlFor="setup-shop-name" className="text-sm font-semibold text-foreground">
+                Shop name
+              </label>
               <input
+                id="setup-shop-name"
                 type="text"
                 value={shopName}
                 onChange={(e) => setShopName(e.target.value)}
@@ -238,20 +275,11 @@ export function SetupWizardPage() {
             </div>
 
             <ActionBar>
-              <PrimaryButton
-                inline
-                onClick={() => {
-                  if (!shopName.trim()) {
-                    toast.error("Please enter your shop name first.");
-                    return;
-                  }
-                  setStep(2);
-                }}
-              >
+              <PrimaryButton type="submit" inline>
                 Next
               </PrimaryButton>
             </ActionBar>
-          </div>
+          </form>
         ) : (
           <div className="space-y-4">
             <div className="space-y-4 rounded-[24px] bg-card p-5 shadow-xs ring-1 ring-border">

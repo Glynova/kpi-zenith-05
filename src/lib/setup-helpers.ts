@@ -45,9 +45,24 @@ export function generateBusinessUuid(): string {
 
 export function isServerSetupUnavailableError(err: unknown): boolean {
   const msg = extractErrorMessage(err, "").toLowerCase();
+  const status =
+    err && typeof err === "object" && "status" in err
+      ? Number((err as Record<string, unknown>).status)
+      : NaN;
   return (
+    status === 500 ||
     msg.includes("missing supabase environment variable") ||
-    msg.includes("connect supabase in lovable cloud")
+    msg.includes("connect supabase in lovable cloud") ||
+    msg.includes("internal server error") ||
+    msg.includes("http 500") ||
+    msg.includes("status 500") ||
+    msg.includes("failed to fetch") ||
+    msg.includes("network request failed") ||
+    msg.includes("networkerror") ||
+    msg.includes("load failed") ||
+    msg.includes("unauthorized: no authorization header") ||
+    msg.includes("unauthorized: no request headers") ||
+    msg.includes("unauthorized: invalid token")
   );
 }
 

@@ -25,6 +25,7 @@ export interface StartGoogleSignInDeps {
   signInWithGoogle?: (opts: { redirect_uri: string }) => Promise<GoogleOAuthResult>;
   getPendingInvite?: () => string | null;
   getDestination?: () => Promise<"/dashboard" | "/onboarding" | "/billing">;
+  onPreviewSignIn?: () => Promise<GoogleSignInOutcome> | GoogleSignInOutcome;
   onError?: (message: string) => void;
 }
 
@@ -49,6 +50,9 @@ export async function startGoogleSignIn(
   const onError = deps.onError ?? ((message: string) => toast.error(message));
 
   if (!isConfigured()) {
+    if (deps.onPreviewSignIn) {
+      return deps.onPreviewSignIn();
+    }
     onError(DEFAULT_UNCONFIGURED_MESSAGE);
     return { status: "unconfigured" };
   }

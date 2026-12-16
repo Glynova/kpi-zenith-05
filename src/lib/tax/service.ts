@@ -1153,9 +1153,11 @@ export async function saveBusinessTaxProfile(
   rawProfile: BusinessTaxProfile,
   prevProfile: BusinessTaxProfile | null,
   actorEmail?: string | null,
-  options?: { currencyCode?: string; timezone?: string },
+  options?: { currencyCode?: string; timezone?: string; skipSubscriptionGuard?: boolean },
 ) {
-  await assertActiveBusinessSubscription(rawProfile.businessId);
+  if (!options?.skipSubscriptionGuard) {
+    await assertActiveBusinessSubscription(rawProfile.businessId);
+  }
   if (!hasConfiguredSupabaseEnv()) {
     saveLocalTaxProfile(rawProfile, prevProfile, actorEmail, options);
     return;

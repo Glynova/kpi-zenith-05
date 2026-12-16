@@ -12,6 +12,7 @@ import {
 } from "@/lib/google-auth";
 import { isInviteToken, PENDING_INVITE_KEY } from "@/lib/invite-links";
 import { parseCallbackOtpParams, type SupportedOtpType } from "@/lib/auth-flow-helpers";
+import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import { postAuthDestination } from "@/lib/post-auth";
 import { sanitizeReferralHint, storeReferralCode } from "@/lib/referral-storage";
 
@@ -63,6 +64,20 @@ function AuthCallback() {
 
   useEffect(() => {
     let active = true;
+    if (!hasConfiguredSupabaseEnv()) {
+      void (async () => {
+        const invite = returnedInvite ?? sessionStorage.getItem(PENDING_INVITE_KEY);
+        if (isInviteToken(invite)) {
+          navigate({ to: "/invite/$token", params: { token: invite }, replace: true });
+          return;
+        }
+        const nextRoute = await postAuthDestination();
+        if (active) navigate({ to: nextRoute, replace: true });
+      })();
+      return () => {
+        active = false;
+      };
+    }
     const parsedError = parseOAuthCallbackError(window.location.hash, window.location.search);
     if (parsedError) {
       setCallbackError(parsedError);
@@ -154,6 +169,13 @@ function AuthCallback() {
             `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`,
           );
           if (error) {
+            const { data: fallbackSession } = await supabase.auth
+              .getSession()
+              .catch(() => ({ data: { session: null } }));
+            if (fallbackSession?.session) {
+              await go();
+              return;
+            }
             if (active && !done) {
               setCallbackError({
                 code: "exchange_error",

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Eye, EyeOff, AlertTriangle } from "lucide-react";
+import { Eye, EyeOff, AlertTriangle, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
@@ -12,6 +12,11 @@ import { readReferralCode, sanitizeReferralHint, storeReferralCode } from "@/lib
 import { extractErrorMessage } from "@/lib/setup-helpers";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 import { postAuthDestination } from "@/lib/post-auth";
+import {
+  PREVIEW_AUTH_USER,
+  signInLocalPreviewUser,
+  signUpLocalPreviewUser,
+} from "@/lib/tax/local-fallback";
 import { supabase } from "@/integrations/supabase/client";
 
 type AuthSearch = {
@@ -41,11 +46,13 @@ function AuthPage() {
   const [showPass, setShowPass] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [loadingGoogle, setLoadingGoogle] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const configured = isSupabaseConfigured();
 
   useEffect(() => {
     if (searchMode === "signup" || searchMode === "signin") {
       setMode(searchMode);
+      setAuthError(null);
     }
   }, [searchMode]);
 
@@ -55,11 +62,54 @@ function AuthPage() {
     }
   }, [searchRef]);
 
+  function getPendingInviteToken(): string | null {
+    try {
+      const token = sessionStorage.getItem(PENDING_INVITE_KEY);
+      return isInviteToken(token) ? token : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function completePreviewAuth(targetMode: "signin" | "signup", emailOverride?: string) {
+    const cleanEmail = (emailOverride ?? email).trim();
+    if (targetMode === "signup") {
+      signUpLocalPreviewUser({
+        email: cleanEmail || PREVIEW_AUTH_USER.email,
+        name: name.trim() || undefined,
+      });
+      toast.success("Account created! Let's set up your shop.");
+    } else {
+      signInLocalPreviewUser({
+        email: cleanEmail || undefined,
+        name: name.trim() || undefined,
+      });
+      toast.success("Signed in to local preview workspace.");
+    }
+    const pendingInvite = getPendingInviteToken();
+    if (pendingInvite) {
+      navigate({ to: "/invite/$token", params: { token: pendingInvite }, replace: true });
+      return;
+    }
+    const nextRoute = await postAuthDestination();
+    navigate({ to: nextRoute, replace: true });
+  }
+
   async function handleGoogle() {
+    setAuthError(null);
     setLoadingGoogle(true);
     let redirecting = false;
     try {
-      const outcome = await startGoogleSignIn(navigate);
+      const outcome = await startGoogleSignIn(navigate, {
+        onPreviewSignIn: async () => {
+          await completePreviewAuth(mode, email.trim() || PREVIEW_AUTH_USER.email);
+          return { status: "navigated", destination: "/onboarding" };
+        },
+        onError: (msg) => {
+          setAuthError(msg);
+          toast.error(msg);
+        },
+      });
       redirecting = outcome.status === "redirected";
     } finally {
       if (!redirecting) {
@@ -70,17 +120,18 @@ function AuthPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!configured) {
-      toast.error("Supabase environment keys are not configured yet.");
-      return;
-    }
+    setAuthError(null);
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !password.trim()) {
-      toast.error("Please enter your email and password.");
+      const msg = "Please enter your email and password.";
+      setAuthError(msg);
+      toast.error(msg);
       return;
     }
     if (mode === "signup" && password.length < 6) {
-      toast.error("Create a password of at least 6 characters.");
+      const msg = "Create a password of at least 6 characters.";
+      setAuthError(msg);
+      toast.error(msg);
       return;
     }
 
@@ -90,6 +141,13 @@ function AuthPage() {
       if (activeRef) {
         storeReferralCode(activeRef);
       }
+
+      if (!configured) {
+        await completePreviewAuth(mode, trimmedEmail);
+        return;
+      }
+
+      const pendingInvite = getPendingInviteToken();
 
       if (mode === "signin") {
         const { error } = await supabase.auth.signInWithPassword({
@@ -109,11 +167,11 @@ function AuthPage() {
             });
             return;
           }
+          setAuthError(error.message);
           toast.error(error.message);
           return;
         }
-        const pendingInvite = sessionStorage.getItem(PENDING_INVITE_KEY);
-        if (isInviteToken(pendingInvite)) {
+        if (pendingInvite) {
           navigate({ to: "/invite/$token", params: { token: pendingInvite }, replace: true });
           return;
         }
@@ -124,8 +182,7 @@ function AuthPage() {
         if (activeRef) {
           callbackUrl.searchParams.set("ref", activeRef);
         }
-        const pendingInvite = sessionStorage.getItem(PENDING_INVITE_KEY);
-        if (isInviteToken(pendingInvite)) {
+        if (pendingInvite) {
           callbackUrl.searchParams.set("invite", pendingInvite);
         }
         const { data, error } = await supabase.auth.signUp({
@@ -141,6 +198,7 @@ function AuthPage() {
           },
         });
         if (error) {
+          setAuthError(error.message);
           toast.error(error.message);
           return;
         }
@@ -150,7 +208,9 @@ function AuthPage() {
           Array.isArray(data.user.identities) &&
           data.user.identities.length === 0
         ) {
-          toast.error("An account with this email already exists. Please sign in instead.");
+          const msg = "An account with this email already exists. Please sign in instead.";
+          setAuthError(msg);
+          toast.error(msg);
           setMode("signin");
           return;
         }
@@ -166,7 +226,7 @@ function AuthPage() {
           });
           return;
         }
-        if (isInviteToken(pendingInvite)) {
+        if (pendingInvite) {
           navigate({ to: "/invite/$token", params: { token: pendingInvite }, replace: true });
           return;
         }
@@ -175,7 +235,9 @@ function AuthPage() {
         navigate({ to: nextRoute, replace: true });
       }
     } catch (err) {
-      toast.error(extractErrorMessage(err, "Could not complete sign in. Please try again."));
+      const msg = extractErrorMessage(err, "Could not complete sign in. Please try again.");
+      setAuthError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -195,16 +257,20 @@ function AuthPage() {
         />
 
         {!configured && (
-          <div className="mb-4 space-y-3 rounded-2xl bg-amber-50 p-4 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+          <div className="mb-4 space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
             <div className="flex items-start gap-3">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               <span>
-                Supabase project credentials (VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY)
-                are not set. Test Tax settings and Receipts in local browser storage instead.
+                Local preview mode is active because cloud credentials are not configured in this
+                environment. Sign in or create an account to open and test your shop in local
+                browser storage.
               </span>
             </div>
-            <PrimaryButton type="button" onClick={() => navigate({ to: "/tax" })}>
-              Continue in local preview mode
+            <PrimaryButton
+              type="button"
+              onClick={() => void completePreviewAuth(mode, PREVIEW_AUTH_USER.email)}
+            >
+              {mode === "signup" ? "Open preview shop setup" : "Continue in local preview mode"}
             </PrimaryButton>
           </div>
         )}
@@ -213,7 +279,10 @@ function AuthPage() {
         <div className="mb-4 grid grid-cols-2 rounded-2xl bg-card p-1.5 shadow-sm ring-1 ring-border">
           <button
             type="button"
-            onClick={() => setMode("signin")}
+            onClick={() => {
+              setMode("signin");
+              setAuthError(null);
+            }}
             className={
               mode === "signin"
                 ? "h-10 rounded-xl bg-pill-active text-sm font-semibold text-pill-active-foreground"
@@ -224,7 +293,10 @@ function AuthPage() {
           </button>
           <button
             type="button"
-            onClick={() => setMode("signup")}
+            onClick={() => {
+              setMode("signup");
+              setAuthError(null);
+            }}
             className={
               mode === "signup"
                 ? "h-10 rounded-xl bg-pill-active text-sm font-semibold text-pill-active-foreground"
@@ -239,13 +311,26 @@ function AuthPage() {
           onSubmit={handleSubmit}
           className="space-y-4 rounded-[24px] bg-card p-5 shadow-xs ring-1 ring-border sm:p-6"
         >
+          {authError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-2xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs font-medium text-destructive"
+            >
+              <AlertCircle className="mt-0.5 size-4 shrink-0" />
+              <span>{authError}</span>
+            </div>
+          )}
+
           {mode === "signup" && (
             <div className="space-y-1.5">
               <label className="text-sm font-semibold text-foreground">Your name</label>
               <input
                 type="text"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (authError) setAuthError(null);
+                }}
                 placeholder="Enter your full name"
                 className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
               />
@@ -257,7 +342,10 @@ function AuthPage() {
             <input
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (authError) setAuthError(null);
+              }}
               placeholder="you@example.com"
               className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
             />
@@ -277,7 +365,10 @@ function AuthPage() {
               <input
                 type={showPass ? "text" : "password"}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (authError) setAuthError(null);
+                }}
                 placeholder="Enter your password"
                 className="h-12 w-full rounded-2xl border border-border bg-input-bg pl-4 pr-12 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
               />

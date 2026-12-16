@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Mail } from "lucide-react";
 import { toast } from "sonner";
 
@@ -15,18 +15,20 @@ function ForgotPasswordPage() {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
+  const cloudConfigured = isSupabaseConfigured();
 
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
+    if (!cloudConfigured) {
+      toast.info("Local preview mode is active. Sign in directly from the sign-in screen.");
+      navigate({ to: "/auth" });
+      return;
+    }
     if (!email.trim()) {
       toast.error("Please enter your email.");
       return;
     }
 
-    if (!isSupabaseConfigured()) {
-      toast.error("Supabase connection is not configured yet.");
-      return;
-    }
     setSending(true);
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
@@ -54,6 +56,15 @@ function ForgotPasswordPage() {
           backTo="/auth"
         />
 
+        {!cloudConfigured && (
+          <div className="mb-4 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
+            Local preview mode is active — email reset links are not sent here.{" "}
+            <Link to="/auth" className="font-bold underline">
+              Back to sign in
+            </Link>
+          </div>
+        )}
+
         <form
           onSubmit={handleSend}
           className="space-y-4 rounded-[24px] bg-card p-5 shadow-xs ring-1 ring-border sm:p-6"
@@ -74,7 +85,11 @@ function ForgotPasswordPage() {
           </div>
 
           <PrimaryButton type="submit" disabled={sending}>
-            {sending ? "Sending link..." : "Send reset link"}
+            {!cloudConfigured
+              ? "Continue to sign in"
+              : sending
+                ? "Sending link..."
+                : "Send reset link"}
           </PrimaryButton>
         </form>
       </div>

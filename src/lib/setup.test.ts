@@ -254,6 +254,12 @@ describe("generateBusinessUuid & isServerSetupUnavailableError", () => {
         ),
       ),
     ).toBe(true);
+    expect(isServerSetupUnavailableError({ status: 500, message: "Internal server error" })).toBe(
+      true,
+    );
+    expect(isServerSetupUnavailableError(new Error("Failed to fetch"))).toBe(true);
+    expect(isServerSetupUnavailableError(new Error("Unauthorized: Invalid token"))).toBe(true);
+    expect(isServerSetupUnavailableError(new Error("Enter your shop name."))).toBe(false);
     expect(
       isServerSetupUnavailableError(
         new Error("Only shop owners and admins can update shop setup."),

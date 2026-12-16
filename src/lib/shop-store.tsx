@@ -134,9 +134,14 @@ import {
 } from "@/lib/tax/receipt-template";
 import {
   completeLocalPreviewOnboardingSetup,
+  getLocalPreviewAuthSession,
   loadLocalPreviewShop,
   loadLocalTaxWorkspace,
+  markLocalPreviewTourCompleted,
+  PREVIEW_AUTH_CHANGED_EVENT,
+  PREVIEW_AUTH_STORAGE_KEY,
   PREVIEW_AUTH_USER,
+  signOutLocalPreviewUser,
   updateLocalPreviewShop,
   type LocalPreviewShop,
 } from "@/lib/tax/local-fallback";
@@ -1263,11 +1268,35 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!hasConfiguredSupabaseEnv()) {
-      const previewShop = loadLocalPreviewShop();
-      setAuthUser({ ...PREVIEW_AUTH_USER });
-      setSelectedBusinessId(previewShop.businessId);
-      setAuthChecked(true);
-      return;
+      const syncPreviewAuth = () => {
+        const previewAuth = getLocalPreviewAuthSession();
+        const previewShop = loadLocalPreviewShop();
+        if (!previewAuth.signedIn) {
+          setAuthUser(null);
+          setSelectedBusinessId(null);
+        } else {
+          setAuthUser({
+            id: previewAuth.userId,
+            email: previewAuth.email,
+            name: previewAuth.name,
+          });
+          setSelectedBusinessId(previewAuth.onboardingCompleted ? previewShop.businessId : null);
+        }
+        setAuthChecked(true);
+        void queryClient.invalidateQueries({ queryKey: ["shop-workspace"] });
+      };
+      syncPreviewAuth();
+      const handleStorage = (event: StorageEvent) => {
+        if (event.key === PREVIEW_AUTH_STORAGE_KEY) {
+          syncPreviewAuth();
+        }
+      };
+      window.addEventListener(PREVIEW_AUTH_CHANGED_EVENT, syncPreviewAuth);
+      window.addEventListener("storage", handleStorage);
+      return () => {
+        window.removeEventListener(PREVIEW_AUTH_CHANGED_EVENT, syncPreviewAuth);
+        window.removeEventListener("storage", handleStorage);
+      };
     }
     let active = true;
     supabase.auth
@@ -1314,6 +1343,24 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     enabled: authChecked && !!authUser?.id,
     queryFn: async (): Promise<ShopState> => {
       if (!hasConfiguredSupabaseEnv()) {
+        const previewAuth = getLocalPreviewAuthSession();
+        if (!previewAuth.onboardingCompleted) {
+          return {
+            ...EMPTY_STATE,
+            signedIn: true,
+            userId: previewAuth.userId,
+            userName: previewAuth.name,
+            userEmail: previewAuth.email,
+            businesses: [],
+            businessId: null,
+            onboardingCompleted: false,
+            tourCompleted: false,
+            planSlug: "all_access_trial",
+            subscriptionAccessActive: true,
+            trialDaysLeft: 14,
+            trialEnded: false,
+          };
+        }
         const shop = loadLocalPreviewShop();
         const taxWs = loadLocalTaxWorkspace(shop.businessId);
         const pack = getCountryPack(taxWs.profile.countryCode);
@@ -1324,7 +1371,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         return {
           ...EMPTY_STATE,
           signedIn: true,
-          userId: PREVIEW_AUTH_USER.id,
+          userId: previewAuth.userId,
           businessId: shop.businessId,
           businessLogoUrl: shop.businessLogoUrl ?? null,
           businessRole: "owner",
@@ -1340,8 +1387,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             },
           ],
           activeWarehouseId: "preview-wh-1",
-          userName: PREVIEW_AUTH_USER.name,
-          userEmail: PREVIEW_AUTH_USER.email,
+          userName: previewAuth.name,
+          userEmail: previewAuth.email,
           userPhone: shop.userPhone,
           shopName: shop.shopName || taxWs.profile.legalEntityName,
           businessType: (shop.businessType as BusinessTypeOption) || "Store or shop",
@@ -1362,7 +1409,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           currency: currencySymbol(code),
           currencyCode: code,
           onboardingCompleted: true,
-          tourCompleted: true,
+          tourCompleted: previewAuth.tourCompleted,
           planSlug: "all_access_trial",
           subscriptionAccessActive: true,
           trialDaysLeft: 14,
@@ -3036,7 +3083,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   }, [state.businessId, state.businessRole, state.businessLogoUrl, queryClient]);
 
   const signOut = useCallback(async () => {
-    await supabase.auth.signOut();
+    if (!hasConfiguredSupabaseEnv()) {
+      signOutLocalPreviewUser();
+    } else {
+      await supabase.auth.signOut().catch(() => {});
+    }
     window.localStorage.removeItem(LEGACY_LOCAL_WORKSPACE_KEY);
     window.localStorage.removeItem(BUSINESS_STORAGE_KEY);
     window.localStorage.removeItem(WAREHOUSE_STORAGE_KEY);
@@ -6935,26 +6986,35 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
   const saveShopSettings = useCallback(
     async (patch: Partial<ShopState>) => {
-      if (!state.businessId) return;
-      const merged = { ...state, ...patch };
       if (!hasConfiguredSupabaseEnv()) {
-        updateLocalPreviewShop({
-          shopName: merged.shopName,
-          businessLogoUrl: merged.businessLogoUrl,
-          userPhone: merged.userPhone,
-          currencyCode: merged.currencyCode,
-          accountantEmail: merged.accountantEmail,
-          useRegisteredAddress: merged.useRegisteredAddress,
-          customAddress: merged.customAddress,
-          receiptFooter: merged.receiptFooter,
-          showVatOnReceipt: merged.showVatOnReceipt,
-          receiptMigrationDone: merged.receiptMigrationDone,
-          receiptMigrationNoticePending: merged.receiptMigrationNoticePending,
-        });
-        void queryClient.invalidateQueries({ queryKey: ["memberships"] });
+        if (patch.tourCompleted) {
+          markLocalPreviewTourCompleted();
+        }
+        if (state.businessId) {
+          const merged = { ...state, ...patch };
+          updateLocalPreviewShop({
+            shopName: merged.shopName,
+            businessLogoUrl: merged.businessLogoUrl,
+            userPhone: merged.userPhone,
+            currencyCode: merged.currencyCode,
+            accountantEmail: merged.accountantEmail,
+            useRegisteredAddress: merged.useRegisteredAddress,
+            customAddress: merged.customAddress,
+            receiptFooter: merged.receiptFooter,
+            showVatOnReceipt: merged.showVatOnReceipt,
+            receiptMigrationDone: merged.receiptMigrationDone,
+            receiptMigrationNoticePending: merged.receiptMigrationNoticePending,
+          });
+        }
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["memberships"] }),
+          queryClient.invalidateQueries({ queryKey: ["shop-workspace"] }),
+        ]);
         refresh();
         return;
       }
+      if (!state.businessId) return;
+      const merged = { ...state, ...patch };
       if (
         patch.shopName !== undefined ||
         patch.userPhone !== undefined ||
@@ -7021,7 +7081,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         custom_address: merged.customAddress,
       };
       await db.from("business_settings").update({ extra }).eq("business_id", state.businessId);
-      void queryClient.invalidateQueries({ queryKey: ["memberships"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["memberships"] }),
+        queryClient.invalidateQueries({ queryKey: ["shop-workspace"] }),
+      ]);
+      if (patch.tourCompleted !== undefined) {
+        await queryClient.refetchQueries({ queryKey: ["shop-workspace"] }).catch(() => {});
+      }
       refresh();
     },
     [state, queryClient, refresh],
@@ -7145,7 +7211,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       multiShop: boolean;
       createNew?: boolean;
     }) => {
-      if (!authUser?.id) throw new Error("Sign in to continue.");
       const cleanName = input.shopName.trim();
       if (!cleanName) throw new Error("Enter your shop name.");
       const cleanCountry = input.country.trim().toUpperCase();
@@ -7154,6 +7219,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const cleanCity = input.city.trim();
 
       if (!hasConfiguredSupabaseEnv()) {
+        const previewAuth = getLocalPreviewAuthSession();
+        if (!previewAuth.signedIn) {
+          throw new Error("Sign in to continue.");
+        }
         const result = completeLocalPreviewOnboardingSetup({
           businessType: input.businessType,
           shopName: cleanName,
@@ -7165,6 +7234,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           timezone: cleanTimezone,
           city: cleanCity,
           createNew: input.createNew,
+        });
+        setAuthUser({
+          id: previewAuth.userId,
+          email: previewAuth.email,
+          name: previewAuth.name,
         });
         setLocalCart([]);
         setLocalDiscount(null);
@@ -7182,9 +7256,37 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           queryClient.invalidateQueries({ queryKey: ["business-settings"] }),
           queryClient.invalidateQueries({ queryKey: ["business-onboarding"] }),
         ]);
-        refresh();
+        await Promise.all([
+          queryClient.refetchQueries({ queryKey: ["shop-workspace"] }),
+          queryClient.refetchQueries({ queryKey: ["memberships"] }),
+        ]).catch(() => {});
         return;
       }
+
+      let resolvedUserId = authUser?.id ?? null;
+      let resolvedUserEmail = authUser?.email ?? null;
+      if (!resolvedUserId) {
+        const { data: liveUserRes } = await supabase.auth
+          .getUser()
+          .catch(() => ({ data: { user: null } }));
+        let liveUser = liveUserRes?.user ?? null;
+        if (!liveUser) {
+          const { data: liveSessionRes } = await supabase.auth
+            .getSession()
+            .catch(() => ({ data: { session: null } }));
+          liveUser = liveSessionRes?.session?.user ?? null;
+        }
+        if (liveUser?.id) {
+          resolvedUserId = liveUser.id;
+          resolvedUserEmail = liveUser.email ?? null;
+          setAuthUser({
+            id: liveUser.id,
+            email: liveUser.email ?? "",
+            name: String((liveUser.user_metadata?.full_name ?? liveUser.email ?? "").trim()),
+          });
+        }
+      }
+      if (!resolvedUserId) throw new Error("Sign in to continue.");
 
       const dbType = mapLabelToBusinessType(input.businessType);
       const { readReferralCode } = await import("@/lib/referral-storage");
@@ -7244,7 +7346,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             sessionRes.session ??
             (await supabase.auth.refreshSession().catch(() => ({ data: { session: null } }))).data
               .session;
-          const verifiedUserId = activeSession?.user?.id || authUser.id;
+          const verifiedUserId = activeSession?.user?.id || resolvedUserId;
           if (!verifiedUserId) {
             throw new Error("Your sign-in session expired. Please sign in again.");
           }
@@ -7352,9 +7454,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               }
             : {}),
         });
-        await saveBusinessTaxProfile(defaultTaxProfile, null, authUser.email, {
+        await saveBusinessTaxProfile(defaultTaxProfile, null, resolvedUserEmail, {
           currencyCode: cleanCurrency,
           timezone: cleanTimezone,
+          skipSubscriptionGuard: true,
         });
 
         const { data: whRows, error: whReadErr } = await db
@@ -7425,7 +7528,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         queryClient.invalidateQueries({ queryKey: ["business-settings"] }),
         queryClient.invalidateQueries({ queryKey: ["business-onboarding"] }),
       ]);
-      refresh();
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: ["shop-workspace"] }),
+        queryClient.refetchQueries({ queryKey: ["memberships"] }),
+      ]).catch(() => {});
     },
     [authUser?.id, authUser?.email, state.businessId, queryClient, refresh],
   );

@@ -24,8 +24,9 @@ export const getPublicUsdToPhpRate = createServerFn({ method: "GET" }).handler(a
  * migration hasn't been pushed yet, returning seeded plans and entitlements.
  */
 export const ensurePublicAllAccessPlans = createServerFn({ method: "POST" }).handler(async () => {
-  const { readServerEnv } = await import("@/lib/env");
-  if (!readServerEnv("SUPABASE_URL") || !readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+  const { readServerSupabaseEnv } = await import("@/lib/env");
+  const { url, serviceRoleKey } = readServerSupabaseEnv();
+  if (!url || !serviceRoleKey) {
     return { seeded: false, plans: [] as any[], entitlements: [] as any[] };
   }
   try {
@@ -58,8 +59,9 @@ export const ensureBusinessTrialSubscription = createServerFn({ method: "POST" }
   .inputValidator((d: unknown) => businessInput.parse(d))
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId, data.businessId);
-    const { readServerEnv } = await import("@/lib/env");
-    if (!readServerEnv("SUPABASE_URL") || !readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+    const { readServerSupabaseEnv } = await import("@/lib/env");
+    const { url, serviceRoleKey } = readServerSupabaseEnv();
+    if (!url || !serviceRoleKey) {
       return { ensured: false };
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -180,9 +182,10 @@ export const getBillingDiagnostics = createServerFn({ method: "GET" })
     const { data: plans } = await context.supabase
       .from("subscription_plans")
       .select("slug, paymongo_plan_id");
-    const { readServerEnv } = await import("@/lib/env");
+    const { readServerSupabaseEnv } = await import("@/lib/env");
+    const { url, serviceRoleKey } = readServerSupabaseEnv();
     let lastEvent: { created_at?: string } | null = null;
-    if (readServerEnv("SUPABASE_URL") && readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+    if (url && serviceRoleKey) {
       const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
       // Scoped to the caller's administered business — never a cross-business read.
       const res = await (sa as any)
@@ -724,10 +727,9 @@ export const amIPlatformAdmin = createServerFn({ method: "GET" })
     if (!data) {
       return { isPlatformAdmin: false, role: null, capabilities: null };
     }
-    const { readServerEnv } = await import("@/lib/env");
-    const hasAdminCreds = Boolean(
-      readServerEnv("SUPABASE_URL") && readServerEnv("SUPABASE_SERVICE_ROLE_KEY"),
-    );
+    const { readServerSupabaseEnv } = await import("@/lib/env");
+    const { url, serviceRoleKey } = readServerSupabaseEnv();
+    const hasAdminCreds = Boolean(url && serviceRoleKey);
     if (hasAdminCreds) {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const { resolvePlatformAdminAccess } = await import("@/lib/admin-team.server");
@@ -836,8 +838,9 @@ export const getManualGcashPaymentStatus = createServerFn({ method: "GET" })
     if (memberErr) throw new Error(memberErr.message);
     if (!membership) throw new Error("You do not have access to this business");
 
-    const { readServerEnv } = await import("@/lib/env");
-    if (!readServerEnv("SUPABASE_URL") || !readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+    const { readServerSupabaseEnv } = await import("@/lib/env");
+    const { url, serviceRoleKey } = readServerSupabaseEnv();
+    if (!url || !serviceRoleKey) {
       return null;
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");

@@ -3,7 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { readServerEnv } from "@/lib/env";
+import { readServerSupabaseEnv } from "@/lib/env";
 
 const TAX_STATUS_VALUES = [
   "vat_registered",
@@ -46,7 +46,8 @@ export const completeShopSetup = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((raw: unknown) => shopSetupSchema.parse(raw))
   .handler(async ({ data, context }): Promise<CompleteShopSetupServerResult> => {
-    if (!readServerEnv("SUPABASE_URL") || !readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+    const { url, serviceRoleKey } = readServerSupabaseEnv();
+    if (!url || !serviceRoleKey) {
       return { ok: false, useClientFallback: true };
     }
 

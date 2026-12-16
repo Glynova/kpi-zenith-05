@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 
@@ -17,9 +17,15 @@ function ResetPasswordPage() {
   const [confirm, setConfirm] = useState("");
   const [showPass, setShowPass] = useState(false);
   const [saving, setSaving] = useState(false);
+  const cloudConfigured = isSupabaseConfigured();
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
+    if (!cloudConfigured) {
+      toast.info("Local preview mode is active. Sign in directly from /auth.");
+      navigate({ to: "/auth" });
+      return;
+    }
     if (pass.length < 6) {
       toast.error("Use at least 6 characters.");
       return;
@@ -29,10 +35,6 @@ function ResetPasswordPage() {
       return;
     }
 
-    if (!isSupabaseConfigured()) {
-      toast.error("Supabase connection is not configured yet.");
-      return;
-    }
     setSaving(true);
     try {
       const { error } = await supabase.auth.updateUser({ password: pass });
@@ -58,6 +60,15 @@ function ResetPasswordPage() {
           subtitle="Pick a strong password you can remember."
           backTo="/auth"
         />
+
+        {!cloudConfigured && (
+          <div className="mb-4 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
+            Local preview mode is active — passwords are not saved remotely here.{" "}
+            <Link to="/auth" className="font-bold underline">
+              Back to sign in
+            </Link>
+          </div>
+        )}
 
         <form
           onSubmit={handleSave}
@@ -96,7 +107,7 @@ function ResetPasswordPage() {
           </div>
 
           <PrimaryButton type="submit" disabled={saving}>
-            {saving ? "Saving..." : "Save new password"}
+            {!cloudConfigured ? "Continue to sign in" : saving ? "Saving..." : "Save new password"}
           </PrimaryButton>
         </form>
       </div>

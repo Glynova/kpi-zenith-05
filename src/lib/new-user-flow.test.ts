@@ -1,15 +1,22 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, expect, it, vi } from "vitest";
 
-const { getUserMock, fromMock } = vi.hoisted(() => ({
+const { getUserMock, getSessionMock, fromMock, hasConfiguredSupabaseEnvMock } = vi.hoisted(() => ({
   getUserMock: vi.fn(),
+  getSessionMock: vi.fn(),
   fromMock: vi.fn(),
+  hasConfiguredSupabaseEnvMock: vi.fn(() => true),
+}));
+
+vi.mock("@/lib/env", () => ({
+  hasConfiguredSupabaseEnv: hasConfiguredSupabaseEnvMock,
 }));
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     auth: {
       getUser: getUserMock,
+      getSession: getSessionMock,
     },
   },
 }));
@@ -27,6 +34,17 @@ import {
 } from "@/lib/auth-flow-helpers";
 import { postAuthDestination } from "@/lib/post-auth";
 import { sanitizeReferralHint } from "@/lib/referral-storage";
+import {
+  clearLocalPreviewTaxStorage,
+  completeLocalPreviewOnboardingSetup,
+  getExplicitPreviewSignedInEmail,
+  getLocalPreviewAuthSession,
+  isLocalPreviewAuthenticated,
+  markLocalPreviewTourCompleted,
+  signInLocalPreviewUser,
+  signOutLocalPreviewUser,
+  signUpLocalPreviewUser,
+} from "@/lib/tax/local-fallback";
 
 describe("normalizeNewBusinessFlag", () => {
   it("normalizes supported truthy query formats for /onboarding and /setup", () => {
@@ -94,6 +112,8 @@ describe("postAuthDestination", () => {
   }
 
   it("routes brand-new users without active shops to /onboarding", async () => {
+    hasConfiguredSupabaseEnvMock.mockReturnValue(true);
+    getSessionMock.mockResolvedValue({ data: { session: null } });
     getUserMock.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null });
     mockMemberships([]);
     await expect(postAuthDestination()).resolves.toBe("/onboarding");
@@ -105,13 +125,68 @@ describe("postAuthDestination", () => {
   });
 
   it("falls back safely to /onboarding if user or membership lookup throws", async () => {
+    hasConfiguredSupabaseEnvMock.mockReturnValue(true);
     getUserMock.mockRejectedValue(new Error("Temporary network error"));
     await expect(postAuthDestination()).resolves.toBe("/onboarding");
   });
 
+  it("falls back to getSession when getUser transiently returns null", async () => {
+    hasConfiguredSupabaseEnvMock.mockReturnValue(true);
+    getUserMock.mockResolvedValue({ data: { user: null }, error: { message: "retry" } });
+    getSessionMock.mockResolvedValue({ data: { session: { user: { id: "user-fallback" } } } });
+    mockMemberships([{ business_id: "biz-1", businesses: { id: "biz-1", status: "active" } }]);
+    await expect(postAuthDestination()).resolves.toBe("/dashboard");
+  });
+
   it("routes users with active business membership to /dashboard", async () => {
+    hasConfiguredSupabaseEnvMock.mockReturnValue(true);
+    getSessionMock.mockResolvedValue({ data: { session: null } });
     getUserMock.mockResolvedValue({ data: { user: { id: "user-2" } }, error: null });
     mockMemberships([{ business_id: "biz-1", businesses: { id: "biz-1", status: "active" } }]);
+    await expect(postAuthDestination()).resolves.toBe("/dashboard");
+  });
+
+  it("supports full local preview signup, setup, tour, sign-out, and sign-in end-to-end when cloud env is unconfigured", async () => {
+    hasConfiguredSupabaseEnvMock.mockReturnValue(false);
+    clearLocalPreviewTaxStorage();
+
+    expect(getExplicitPreviewSignedInEmail()).toBeNull();
+
+    const signedUp = signUpLocalPreviewUser({
+      email: "newowner@shop.ph",
+      name: "New Owner",
+    });
+    expect(signedUp.signedIn).toBe(true);
+    expect(signedUp.onboardingCompleted).toBe(false);
+    expect(getExplicitPreviewSignedInEmail()).toBe("newowner@shop.ph");
+    await expect(postAuthDestination()).resolves.toBe("/onboarding");
+
+    completeLocalPreviewOnboardingSetup({
+      businessType: "Store or shop",
+      shopName: "Sunrise Mart",
+      country: "PH",
+      countryName: "Philippines",
+      packCountryCode: "PH",
+      taxStatus: "non_vat",
+      currencyCode: "PHP",
+      timezone: "Asia/Manila",
+      city: "Manila",
+    });
+    const afterSetup = getLocalPreviewAuthSession();
+    expect(afterSetup.onboardingCompleted).toBe(true);
+    expect(afterSetup.tourCompleted).toBe(false);
+    await expect(postAuthDestination()).resolves.toBe("/dashboard");
+
+    const afterTour = markLocalPreviewTourCompleted();
+    expect(afterTour.tourCompleted).toBe(true);
+
+    signOutLocalPreviewUser();
+    expect(isLocalPreviewAuthenticated()).toBe(false);
+    expect(getExplicitPreviewSignedInEmail()).toBeNull();
+
+    signInLocalPreviewUser({ email: "newowner@shop.ph" });
+    expect(isLocalPreviewAuthenticated()).toBe(true);
+    expect(getExplicitPreviewSignedInEmail()).toBe("newowner@shop.ph");
     await expect(postAuthDestination()).resolves.toBe("/dashboard");
   });
 });

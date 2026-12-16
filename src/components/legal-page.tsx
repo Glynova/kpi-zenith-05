@@ -8,6 +8,11 @@ import { supabase } from "@/integrations/supabase/client";
 import { LEGAL_ENTITY_NAME, LEGAL_PARENT_ENTITY } from "@/lib/legal";
 import { postAuthDestination } from "@/lib/post-auth";
 import { isSupabaseConfigured } from "@/lib/shop-store";
+import {
+  getExplicitPreviewSignedInEmail,
+  PREVIEW_AUTH_CHANGED_EVENT,
+  PREVIEW_AUTH_STORAGE_KEY,
+} from "@/lib/tax/local-fallback";
 import { useTheme } from "@/lib/theme";
 
 export interface LegalSection {
@@ -56,8 +61,19 @@ export function LegalPage({
 
   useEffect(() => {
     if (!configured) {
-      setSignedInEmail(null);
-      return;
+      const syncPreview = () => {
+        setSignedInEmail(getExplicitPreviewSignedInEmail());
+      };
+      syncPreview();
+      const handleStorage = (event: StorageEvent) => {
+        if (event.key === PREVIEW_AUTH_STORAGE_KEY) syncPreview();
+      };
+      window.addEventListener(PREVIEW_AUTH_CHANGED_EVENT, syncPreview);
+      window.addEventListener("storage", handleStorage);
+      return () => {
+        window.removeEventListener(PREVIEW_AUTH_CHANGED_EVENT, syncPreview);
+        window.removeEventListener("storage", handleStorage);
+      };
     }
     let active = true;
     void supabase.auth

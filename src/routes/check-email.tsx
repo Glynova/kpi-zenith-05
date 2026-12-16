@@ -20,6 +20,7 @@ function CheckEmailPage() {
   const [manualEmail, setManualEmail] = useState(searchEmail ?? "");
   const [resending, setResending] = useState(false);
   const isSignup = purpose === "signup";
+  const cloudConfigured = isSupabaseConfigured();
 
   useEffect(() => {
     if (searchEmail) {
@@ -30,12 +31,12 @@ function CheckEmailPage() {
   const activeEmail = (searchEmail || manualEmail).trim();
 
   async function handleResend() {
-    if (!activeEmail) {
-      toast.error("Enter your email address below first.");
+    if (!cloudConfigured) {
+      toast.info("Local preview mode is active. Sign in or create a preview account on /auth.");
       return;
     }
-    if (!isSupabaseConfigured()) {
-      toast.error("Supabase connection is not configured yet.");
+    if (!activeEmail) {
+      toast.error("Enter your email address below first.");
       return;
     }
     setResending(true);
@@ -75,6 +76,15 @@ function CheckEmailPage() {
           backTo={isSignup ? "/auth" : "/forgot-password"}
         />
 
+        {!cloudConfigured && (
+          <div className="mb-4 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
+            Local preview mode is active — email confirmation links are bypassed automatically.{" "}
+            <Link to="/auth" className="font-bold underline">
+              Continue at Sign in
+            </Link>
+          </div>
+        )}
+
         <div className="rounded-[26px] bg-card p-6 text-center shadow-xs ring-1 ring-border sm:p-7">
           <div className="mx-auto grid size-16 place-items-center rounded-3xl bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
             <MailCheck className="size-8" />
@@ -111,15 +121,26 @@ function CheckEmailPage() {
           )}
 
           <div className="mt-6 space-y-2.5">
-            <a
-              href="mailto:"
-              className="inline-flex h-12.5 w-full items-center justify-center rounded-full bg-primary font-display text-[15px] font-semibold text-primary-foreground shadow-sm hover:bg-primary/90"
-            >
-              Open email app
-            </a>
-            <PrimaryButton variant="white" disabled={resending} onClick={handleResend}>
-              {resending ? "Sending..." : isSignup ? "Resend confirmation link" : "Resend link"}
-            </PrimaryButton>
+            {cloudConfigured ? (
+              <>
+                <a
+                  href="mailto:"
+                  className="inline-flex h-12.5 w-full items-center justify-center rounded-full bg-primary font-display text-[15px] font-semibold text-primary-foreground shadow-sm hover:bg-primary/90"
+                >
+                  Open email app
+                </a>
+                <PrimaryButton variant="white" disabled={resending} onClick={handleResend}>
+                  {resending ? "Sending..." : isSignup ? "Resend confirmation link" : "Resend link"}
+                </PrimaryButton>
+              </>
+            ) : (
+              <Link
+                to="/auth"
+                className="inline-flex h-12.5 w-full items-center justify-center rounded-full bg-primary font-display text-[15px] font-semibold text-primary-foreground shadow-sm hover:bg-primary/90"
+              >
+                Continue to sign in
+              </Link>
+            )}
           </div>
 
           <div className="mt-5">
