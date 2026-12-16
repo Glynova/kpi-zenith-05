@@ -1966,7 +1966,14 @@ export function TaxSettingsPanel() {
   return (
     <div className="space-y-5">
       <ReadOnlyUpgradeNotice actionLabel="edit tax settings, codes, or overrides" />
-      <SegmentedBar variant="underline" value={activeTab} onChange={setActiveTab} options={tabs} />
+      <div className="overflow-x-auto pb-1">
+        <SegmentedBar
+          variant="underline"
+          value={activeTab}
+          onChange={setActiveTab}
+          options={tabs}
+        />
+      </div>
 
       {/* TAB 1: TAX PROFILE (100% rendered from country pack config) */}
       {activeTab === "profile" && (
@@ -2020,7 +2027,7 @@ export function TaxSettingsPanel() {
           )}
 
           <LedgerSurface className="space-y-4 p-5">
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {coreAndPackFields.map((field) => renderPackField(field))}
             </div>
 
@@ -2029,7 +2036,7 @@ export function TaxSettingsPanel() {
                 <h3 className="text-sm font-semibold text-foreground">
                   Invoice wording, number series &amp; reporting
                 </h3>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   {invoiceFields.map((field) => renderPackField(field))}
                 </div>
               </div>
@@ -2145,7 +2152,7 @@ export function TaxSettingsPanel() {
           {hasRolePermission && countryPack.codesEditable && (
             <LedgerSurface className="space-y-3 p-5">
               <h3 className="text-sm font-semibold text-foreground">Add custom tax code</h3>
-              <div className="grid gap-3 sm:grid-cols-5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
                 <input
                   disabled={!canEdit || busy}
                   value={newCode}
@@ -2221,7 +2228,7 @@ export function TaxSettingsPanel() {
               <h3 className="text-sm font-semibold text-foreground">
                 Add item, category, or customer exemption override
               </h3>
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <select
                   disabled={!canEdit || busy}
                   value={ovTargetType}
@@ -2281,7 +2288,7 @@ export function TaxSettingsPanel() {
               </div>
 
               {ovTargetType === "customer" && (
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <input
                     disabled={!canEdit || busy}
                     value={ovCertNo}
@@ -2299,7 +2306,7 @@ export function TaxSettingsPanel() {
                 </div>
               )}
 
-              <div className="grid gap-3 sm:grid-cols-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                 <input
                   disabled={!canEdit || busy}
                   value={ovReason}
@@ -2392,7 +2399,7 @@ export function TaxSettingsPanel() {
                 Test a sample sale ({countryPack.countryName})
               </h3>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="text-xs font-medium text-muted-foreground">Unit price</label>
                 <input
@@ -2579,7 +2586,7 @@ export function TaxSettingsPanel() {
       {/* TAB 5: AUDIT LOG */}
       {activeTab === "audit" && (
         <div className="space-y-4">
-          <LedgerSurface className="grid gap-3 p-4 sm:grid-cols-3">
+          <LedgerSurface className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-3">
             <input
               value={auditActorFilter}
               onChange={(e) => setAuditActorFilter(e.target.value)}

@@ -184,8 +184,10 @@ export function ImageUpload({
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium">{displayName}</span>
-              <span className="block text-xs text-muted-foreground">Attached</span>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="truncate text-sm font-medium">{displayName}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">· Attached</span>
+              </div>
             </div>
             <Button
               type="button"

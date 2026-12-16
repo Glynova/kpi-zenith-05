@@ -310,7 +310,7 @@ function SettingsPage() {
           </div>
         )}
 
-        <div className="grid gap-6 lg:grid-cols-[1fr_360px] lg:items-start">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_360px] lg:items-start">
           <div className="space-y-6">
             <GroupCard className="space-y-4 p-5">
               <div className="space-y-3 rounded-2xl border border-border/80 bg-muted/25 p-4">
@@ -599,8 +599,8 @@ function SettingsPage() {
             </ActionBar>
           </div>
 
-          <div className="lg:sticky lg:top-24">
-            <div className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xs">
+          <div className="w-full lg:sticky lg:top-24">
+            <div className="space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-xs overflow-x-auto">
               <div className="flex items-start justify-between gap-2">
                 <h2 className="font-display text-sm font-bold text-foreground">
                   Receipt preview · {pack.countryName}

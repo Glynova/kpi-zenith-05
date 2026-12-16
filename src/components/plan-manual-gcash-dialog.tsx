@@ -293,7 +293,7 @@ export function PlanManualGcashDialog({
                             className="size-14 shrink-0 rounded-md border object-cover"
                           />
                           <div className="min-w-0 flex-1">
-                            <span className="block text-xs font-semibold text-foreground">
+                            <span className="block truncate whitespace-nowrap text-xs font-semibold text-foreground">
                               Receipt attached (local preview)
                             </span>
                           </div>
