@@ -8,21 +8,25 @@ import { BUSINESS_STORAGE_KEY } from "@/lib/tenant-isolation";
  * - `/dashboard` otherwise (expired subscriptions enter read-only workspace mode with a Billing banner)
  */
 export async function postAuthDestination(): Promise<"/dashboard" | "/onboarding" | "/billing"> {
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) return "/onboarding";
-  const { data: memberships, error: memberErr } = await db
-    .from("user_businesses")
-    .select("business_id, businesses(*)")
-    .eq("user_id", data.user.id)
-    .eq("status", "active");
-  const activeMemberships = (
-    (memberships ?? []) as Array<{
-      business_id: string;
-      businesses?: { id?: string; status?: string | null } | null;
-    }>
-  ).filter((m) => m.businesses?.id && m.businesses?.status !== "deactivated");
-  if (memberErr || !activeMemberships.length) return "/onboarding";
+  try {
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data.user) return "/onboarding";
+    const { data: memberships, error: memberErr } = await db
+      .from("user_businesses")
+      .select("business_id, businesses(*)")
+      .eq("user_id", data.user.id)
+      .eq("status", "active");
+    const activeMemberships = (
+      (memberships ?? []) as Array<{
+        business_id: string;
+        businesses?: { id?: string; status?: string | null } | null;
+      }>
+    ).filter((m) => m.businesses?.id && m.businesses?.status !== "deactivated");
+    if (memberErr || !activeMemberships.length) return "/onboarding";
 
-  void BUSINESS_STORAGE_KEY;
-  return "/dashboard";
+    void BUSINESS_STORAGE_KEY;
+    return "/dashboard";
+  } catch {
+    return "/onboarding";
+  }
 }

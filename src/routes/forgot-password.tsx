@@ -28,16 +28,21 @@ function ForgotPasswordPage() {
       return;
     }
     setSending(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: `${window.location.origin}/reset-password`,
-    });
-    setSending(false);
-    if (error) {
-      toast.error(error.message);
-      return;
-    }
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
 
-    navigate({ to: "/check-email", search: { email: email.trim() } });
+      navigate({ to: "/check-email", search: { email: email.trim(), purpose: "reset" } });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not send password reset link.");
+    } finally {
+      setSending(false);
+    }
   }
 
   return (

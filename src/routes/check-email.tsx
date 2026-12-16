@@ -1,36 +1,37 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link, useSearch } from "@tanstack/react-router";
 import { MailCheck } from "lucide-react";
 import { toast } from "sonner";
 
 import { BackHeader, PrimaryButton } from "@/components/shop-ui";
 import { supabase } from "@/integrations/supabase/client";
+import { normalizeCheckEmailSearch } from "@/lib/auth-flow-helpers";
 import { readReferralCode, sanitizeReferralHint } from "@/lib/referral-storage";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 
 export const Route = createFileRoute("/check-email")({
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): {
-    email: string;
-    purpose?: "signup" | "reset";
-    ref?: string;
-  } => ({
-    email: typeof search.email === "string" ? search.email : "",
-    purpose: search.purpose === "signup" ? "signup" : "reset",
-    ref: sanitizeReferralHint(typeof search.ref === "string" ? search.ref : null) ?? undefined,
-  }),
+  validateSearch: (search: Record<string, unknown>) =>
+    normalizeCheckEmailSearch(search, sanitizeReferralHint),
   component: CheckEmailPage,
 });
 
 function CheckEmailPage() {
-  const { email, purpose, ref: searchRef } = useSearch({ from: "/check-email" });
+  const { email: searchEmail, purpose, ref: searchRef } = useSearch({ from: "/check-email" });
+  const [manualEmail, setManualEmail] = useState(searchEmail ?? "");
   const [resending, setResending] = useState(false);
   const isSignup = purpose === "signup";
 
+  useEffect(() => {
+    if (searchEmail) {
+      setManualEmail(searchEmail);
+    }
+  }, [searchEmail]);
+
+  const activeEmail = (searchEmail || manualEmail).trim();
+
   async function handleResend() {
-    if (!email.trim()) {
-      toast.error("Return to the previous page and enter your email address first.");
+    if (!activeEmail) {
+      toast.error("Enter your email address below first.");
       return;
     }
     if (!isSupabaseConfigured()) {
@@ -47,17 +48,17 @@ function CheckEmailPage() {
         }
         const { error } = await supabase.auth.resend({
           type: "signup",
-          email: email.trim(),
+          email: activeEmail,
           options: { emailRedirectTo: callbackUrl.toString() },
         });
         if (error) throw error;
-        toast.success(`Confirmation link sent again to ${email.trim()}`);
+        toast.success(`Confirmation link sent again to ${activeEmail}`);
       } else {
-        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        const { error } = await supabase.auth.resetPasswordForEmail(activeEmail, {
           redirectTo: `${window.location.origin}/reset-password`,
         });
         if (error) throw error;
-        toast.success(`Reset link sent again to ${email.trim()}`);
+        toast.success(`Reset link sent again to ${activeEmail}`);
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not resend email link.");
@@ -79,10 +80,10 @@ function CheckEmailPage() {
             <MailCheck className="size-8" />
           </div>
           <h2 className="mt-5 break-words font-display text-xl font-bold text-foreground">
-            {email ? (
+            {searchEmail ? (
               <>
                 {isSignup ? "We sent a confirmation link to " : "We sent a link to "}
-                <span className="break-all text-primary dark:text-blue-400">{email}</span>
+                <span className="break-all text-primary dark:text-blue-400">{searchEmail}</span>
               </>
             ) : isSignup ? (
               "Check your inbox to confirm your account"
@@ -95,6 +96,19 @@ function CheckEmailPage() {
               ? "Tap the confirmation link in your email to continue to Business Setup."
               : "Tap the link in your email to set a new password."}
           </span>
+
+          {!searchEmail && (
+            <div className="mt-4 text-left">
+              <label className="text-xs font-semibold text-foreground">Email address</label>
+              <input
+                type="email"
+                value={manualEmail}
+                onChange={(e) => setManualEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="mt-1.5 h-11 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground focus:border-primary focus:bg-card focus:outline-none"
+              />
+            </div>
+          )}
 
           <div className="mt-6 space-y-2.5">
             <a

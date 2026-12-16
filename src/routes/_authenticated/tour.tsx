@@ -53,7 +53,7 @@ function TourPage() {
       }
     } finally {
       setSaving(false);
-      navigate({ to: "/dashboard" });
+      navigate({ to: "/dashboard", replace: true });
     }
   }
 

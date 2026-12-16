@@ -7,7 +7,9 @@ import { GoogleSignInButton } from "@/components/google-sign-in-button";
 import { BackHeader, PrimaryButton } from "@/components/shop-ui";
 import { startGoogleSignIn } from "@/lib/google-auth";
 import { isAllAccessSlug, termSpecForSlug } from "@/lib/billing";
+import { isInviteToken, PENDING_INVITE_KEY } from "@/lib/invite-links";
 import { readReferralCode, sanitizeReferralHint, storeReferralCode } from "@/lib/referral-storage";
+import { extractErrorMessage } from "@/lib/setup-helpers";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 import { postAuthDestination } from "@/lib/post-auth";
 import { supabase } from "@/integrations/supabase/client";
@@ -72,62 +74,110 @@ function AuthPage() {
       toast.error("Supabase environment keys are not configured yet.");
       return;
     }
-    if (!email.trim() || !password.trim()) {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password.trim()) {
       toast.error("Please enter your email and password.");
+      return;
+    }
+    if (mode === "signup" && password.length < 6) {
+      toast.error("Create a password of at least 6 characters.");
       return;
     }
 
     setSubmitting(true);
-    if (mode === "signin") {
-      const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-      if (error) {
-        setSubmitting(false);
-        toast.error(error.message);
-        return;
-      }
-      const nextRoute = await postAuthDestination();
-      setSubmitting(false);
-      navigate({ to: nextRoute });
-    } else {
+    try {
       const activeRef = searchRef ?? readReferralCode() ?? undefined;
       if (activeRef) {
         storeReferralCode(activeRef);
       }
-      const callbackUrl = new URL(`${window.location.origin}/auth/callback`);
-      if (activeRef) {
-        callbackUrl.searchParams.set("ref", activeRef);
-      }
-      const { data, error } = await supabase.auth.signUp({
-        email: email.trim(),
-        password,
-        options: {
-          data: {
-            full_name: name.trim() || undefined,
-            preferred_plan_slug: selectedPlanSpec?.slug,
-            referral_code: activeRef,
-          },
-          emailRedirectTo: callbackUrl.toString(),
-        },
-      });
-      setSubmitting(false);
-      if (error) {
-        toast.error(error.message);
-        return;
-      }
-      if (!data.session) {
-        toast.success("Account created! Check your email to confirm before signing in.");
-        navigate({
-          to: "/check-email",
-          search: {
-            email: email.trim(),
-            purpose: "signup",
-            ...(activeRef ? { ref: activeRef } : {}),
+
+      if (mode === "signin") {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: trimmedEmail,
+          password,
+        });
+        if (error) {
+          if (error.message.toLowerCase().includes("email not confirmed")) {
+            toast.error("Please confirm your email address before signing in.");
+            navigate({
+              to: "/check-email",
+              search: {
+                email: trimmedEmail,
+                purpose: "signup",
+                ...(activeRef ? { ref: activeRef } : {}),
+              },
+            });
+            return;
+          }
+          toast.error(error.message);
+          return;
+        }
+        const pendingInvite = sessionStorage.getItem(PENDING_INVITE_KEY);
+        if (isInviteToken(pendingInvite)) {
+          navigate({ to: "/invite/$token", params: { token: pendingInvite }, replace: true });
+          return;
+        }
+        const nextRoute = await postAuthDestination();
+        navigate({ to: nextRoute, replace: true });
+      } else {
+        const callbackUrl = new URL(`${window.location.origin}/auth/callback`);
+        if (activeRef) {
+          callbackUrl.searchParams.set("ref", activeRef);
+        }
+        const pendingInvite = sessionStorage.getItem(PENDING_INVITE_KEY);
+        if (isInviteToken(pendingInvite)) {
+          callbackUrl.searchParams.set("invite", pendingInvite);
+        }
+        const { data, error } = await supabase.auth.signUp({
+          email: trimmedEmail,
+          password,
+          options: {
+            data: {
+              full_name: name.trim() || undefined,
+              preferred_plan_slug: selectedPlanSpec?.slug,
+              referral_code: activeRef,
+            },
+            emailRedirectTo: callbackUrl.toString(),
           },
         });
-        return;
+        if (error) {
+          toast.error(error.message);
+          return;
+        }
+        if (
+          !data.session &&
+          data.user &&
+          Array.isArray(data.user.identities) &&
+          data.user.identities.length === 0
+        ) {
+          toast.error("An account with this email already exists. Please sign in instead.");
+          setMode("signin");
+          return;
+        }
+        if (!data.session) {
+          toast.success("Account created! Check your email to confirm before signing in.");
+          navigate({
+            to: "/check-email",
+            search: {
+              email: trimmedEmail,
+              purpose: "signup",
+              ...(activeRef ? { ref: activeRef } : {}),
+            },
+          });
+          return;
+        }
+        if (isInviteToken(pendingInvite)) {
+          navigate({ to: "/invite/$token", params: { token: pendingInvite }, replace: true });
+          return;
+        }
+        toast.success("Account created! Let's set up your shop.");
+        const nextRoute = await postAuthDestination();
+        navigate({ to: nextRoute, replace: true });
       }
-      toast.success("Account created! Let's set up your shop.");
-      navigate({ to: "/setup" });
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Could not complete sign in. Please try again."));
+    } finally {
+      setSubmitting(false);
     }
   }
 

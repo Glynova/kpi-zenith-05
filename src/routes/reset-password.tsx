@@ -34,15 +34,20 @@ function ResetPasswordPage() {
       return;
     }
     setSaving(true);
-    const { error } = await supabase.auth.updateUser({ password: pass });
-    setSaving(false);
-    if (error) {
-      toast.error(error.message);
-      return;
-    }
+    try {
+      const { error } = await supabase.auth.updateUser({ password: pass });
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
 
-    toast.success("New password saved!");
-    navigate({ to: "/auth" });
+      toast.success("New password saved!");
+      navigate({ to: "/auth" });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update password.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (

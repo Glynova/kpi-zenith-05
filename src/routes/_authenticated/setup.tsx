@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { Check, Coffee, Globe2, ShoppingBag, Sparkles, Truck, Wrench } from "lucide-react";
 import { toast } from "sonner";
 
 import { BrandIdentity } from "@/components/brand-logo";
 import { ActionBar, BackHeader, PrimaryButton, StatusPill } from "@/components/shop-ui";
+import { normalizeNewBusinessFlag } from "@/lib/auth-flow-helpers";
 import {
   getAllCountryOptions,
   getAllCurrencyOptions,
@@ -18,16 +19,10 @@ import type { TaxStatus } from "@/lib/tax/types";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/setup")({
-  validateSearch: (search: Record<string, unknown>): { new?: string } => ({
-    new:
-      search.new === "1" ||
-      search.new === 1 ||
-      search.new === '"1"' ||
-      search.new === "true" ||
-      search.new === true
-        ? "1"
-        : undefined,
-  }),
+  validateSearch: (search: Record<string, unknown>): { new?: string } => {
+    const cleanNew = normalizeNewBusinessFlag(search.new);
+    return cleanNew ? { new: cleanNew } : {};
+  },
   component: SetupWizardPage,
 });
 
@@ -66,8 +61,8 @@ const BUSINESS_TYPES: { label: BusinessTypeOption; icon: typeof ShoppingBag; ton
 
 export function SetupWizardPage() {
   const navigate = useNavigate();
-  const { new: isNewFlag } = Route.useSearch();
-  const isNewBusiness = isNewFlag === "1";
+  const routeSearch = useSearch({ strict: false }) as { new?: unknown };
+  const isNewBusiness = normalizeNewBusinessFlag(routeSearch?.new) === "1";
   const { state, completeOnboardingSetup } = useShopStore();
   const isFreshSetup = isNewBusiness || !state.businessId;
 
@@ -156,12 +151,12 @@ export function SetupWizardPage() {
         isNewBusiness
           ? needsTinLater
             ? "New business created! Add your Tax ID (TIN) anytime in Settings > Tax."
-            : "New business created! Activate your subscription or start with your 14-day trial."
+            : "New business created! Take a quick tour of your workspace."
           : needsTinLater
             ? "Your shop is set up! Add your Tax ID (TIN) anytime in Settings > Tax."
-            : "Your shop is set up! Review your plan or activate All-Access.",
+            : "Your shop is set up! Take a quick tour of your workspace.",
       );
-      navigate({ to: "/billing", replace: true });
+      navigate({ to: "/tour", replace: true });
     } catch (err) {
       toast.error(extractErrorMessage(err, "Could not save shop setup."));
     } finally {

@@ -4,19 +4,29 @@ export type Theme = "light" | "dark";
 export type TextScale = "normal" | "large" | "xl";
 export type SidebarMode = "auto" | "expanded" | "compact";
 
-const STORAGE_KEY = "daraven-theme";
+export const THEME_STORAGE_KEY = "daraven-theme";
+export const THEME_DEFAULT_VERSION_KEY = "daraven-theme-default-v";
+export const THEME_DEFAULT_VERSION = "light-v1";
 const TEXT_SCALE_KEY = "daraven-text-scale";
 const SIMPLE_MODE_KEY = "daraven-simple-mode";
 const SIDEBAR_MODE_KEY = "daraven-sidebar-mode";
 
-function readInitialTheme(): Theme {
-  if (typeof window === "undefined") return "light";
+export function resolveInitialTheme(storage?: Pick<Storage, "getItem"> | null): Theme {
+  if (!storage) return "light";
   try {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    return saved === "dark" ? "dark" : "light";
+    const version = storage.getItem(THEME_DEFAULT_VERSION_KEY);
+    if (version !== THEME_DEFAULT_VERSION) {
+      return "light";
+    }
+    return storage.getItem(THEME_STORAGE_KEY) === "dark" ? "dark" : "light";
   } catch {
     return "light";
   }
+}
+
+function readInitialTheme(): Theme {
+  if (typeof window === "undefined") return "light";
+  return resolveInitialTheme(window.localStorage);
 }
 
 function readInitialTextScale(): TextScale {
@@ -100,6 +110,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     applyThemeClass(savedTheme);
     applyTextScaleClass(savedTextScale);
 
+    try {
+      window.localStorage.setItem(THEME_DEFAULT_VERSION_KEY, THEME_DEFAULT_VERSION);
+      window.localStorage.setItem(THEME_STORAGE_KEY, savedTheme);
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+
     setThemeState(savedTheme);
     setTextScaleState(savedTextScale);
     setSimpleModeState(savedSimpleMode);
@@ -111,7 +128,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     if (!hydrated) return;
     applyThemeClass(theme);
     try {
-      window.localStorage.setItem(STORAGE_KEY, theme);
+      window.localStorage.setItem(THEME_DEFAULT_VERSION_KEY, THEME_DEFAULT_VERSION);
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
     } catch {
       // Ignore storage errors in restricted contexts
     }
