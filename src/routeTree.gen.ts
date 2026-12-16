@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as UsernameRouteImport } from './routes/$username'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as CheckEmailRouteImport } from './routes/check-email'
@@ -38,6 +39,7 @@ import { Route as AuthenticatedShellArAgingRouteImport } from './routes/_authent
 import { Route as AuthenticatedShellAttendanceRouteImport } from './routes/_authenticated/_shell/attendance'
 import { Route as AuthenticatedShellAuditLogsRouteImport } from './routes/_authenticated/_shell/audit-logs'
 import { Route as AuthenticatedShellBackupRouteImport } from './routes/_authenticated/_shell/backup'
+import { Route as AuthenticatedShellBarcodeGeneratorRouteImport } from './routes/_authenticated/_shell/barcode-generator'
 import { Route as AuthenticatedShellBatchesRouteImport } from './routes/_authenticated/_shell/batches'
 import { Route as AuthenticatedShellBillingRouteImport } from './routes/_authenticated/_shell/billing'
 import { Route as AuthenticatedShellBulkEditRouteImport } from './routes/_authenticated/_shell/bulk-edit'
@@ -122,6 +124,11 @@ import { Route as ApiPublicWebhooksPaypalRouteImport } from './routes/api/public
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UsernameRoute = UsernameRouteImport.update({
+  id: '/$username',
+  path: '/$username',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
@@ -267,6 +274,12 @@ const AuthenticatedShellBackupRoute =
   AuthenticatedShellBackupRouteImport.update({
     id: '/backup',
     path: '/backup',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
+const AuthenticatedShellBarcodeGeneratorRoute =
+  AuthenticatedShellBarcodeGeneratorRouteImport.update({
+    id: '/barcode-generator',
+    path: '/barcode-generator',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
 const AuthenticatedShellBatchesRoute =
@@ -739,6 +752,7 @@ const ApiPublicWebhooksPaypalRoute = ApiPublicWebhooksPaypalRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/$username': typeof UsernameRoute
   '/auth': typeof AuthRoute
   '/check-email': typeof CheckEmailRoute
   '/forgot-password': typeof ForgotPasswordRoute
@@ -765,6 +779,7 @@ export interface FileRoutesByFullPath {
   '/attendance': typeof AuthenticatedShellAttendanceRoute
   '/audit-logs': typeof AuthenticatedShellAuditLogsRoute
   '/backup': typeof AuthenticatedShellBackupRoute
+  '/barcode-generator': typeof AuthenticatedShellBarcodeGeneratorRoute
   '/batches': typeof AuthenticatedShellBatchesRoute
   '/billing': typeof AuthenticatedShellBillingRoute
   '/bulk-edit': typeof AuthenticatedShellBulkEditRoute
@@ -848,6 +863,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/$username': typeof UsernameRoute
   '/auth': typeof AuthRoute
   '/check-email': typeof CheckEmailRoute
   '/forgot-password': typeof ForgotPasswordRoute
@@ -872,6 +888,7 @@ export interface FileRoutesByTo {
   '/attendance': typeof AuthenticatedShellAttendanceRoute
   '/audit-logs': typeof AuthenticatedShellAuditLogsRoute
   '/backup': typeof AuthenticatedShellBackupRoute
+  '/barcode-generator': typeof AuthenticatedShellBarcodeGeneratorRoute
   '/batches': typeof AuthenticatedShellBatchesRoute
   '/billing': typeof AuthenticatedShellBillingRoute
   '/bulk-edit': typeof AuthenticatedShellBulkEditRoute
@@ -957,6 +974,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/$username': typeof UsernameRoute
   '/auth': typeof AuthRoute
   '/check-email': typeof CheckEmailRoute
   '/forgot-password': typeof ForgotPasswordRoute
@@ -984,6 +1002,7 @@ export interface FileRoutesById {
   '/_authenticated/_shell/attendance': typeof AuthenticatedShellAttendanceRoute
   '/_authenticated/_shell/audit-logs': typeof AuthenticatedShellAuditLogsRoute
   '/_authenticated/_shell/backup': typeof AuthenticatedShellBackupRoute
+  '/_authenticated/_shell/barcode-generator': typeof AuthenticatedShellBarcodeGeneratorRoute
   '/_authenticated/_shell/batches': typeof AuthenticatedShellBatchesRoute
   '/_authenticated/_shell/billing': typeof AuthenticatedShellBillingRoute
   '/_authenticated/_shell/bulk-edit': typeof AuthenticatedShellBulkEditRoute
@@ -1069,6 +1088,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/$username'
     | '/auth'
     | '/check-email'
     | '/forgot-password'
@@ -1095,6 +1115,7 @@ export interface FileRouteTypes {
     | '/attendance'
     | '/audit-logs'
     | '/backup'
+    | '/barcode-generator'
     | '/batches'
     | '/billing'
     | '/bulk-edit'
@@ -1178,6 +1199,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/$username'
     | '/auth'
     | '/check-email'
     | '/forgot-password'
@@ -1202,6 +1224,7 @@ export interface FileRouteTypes {
     | '/attendance'
     | '/audit-logs'
     | '/backup'
+    | '/barcode-generator'
     | '/batches'
     | '/billing'
     | '/bulk-edit'
@@ -1286,6 +1309,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/_authenticated'
+    | '/$username'
     | '/auth'
     | '/check-email'
     | '/forgot-password'
@@ -1313,6 +1337,7 @@ export interface FileRouteTypes {
     | '/_authenticated/_shell/attendance'
     | '/_authenticated/_shell/audit-logs'
     | '/_authenticated/_shell/backup'
+    | '/_authenticated/_shell/barcode-generator'
     | '/_authenticated/_shell/batches'
     | '/_authenticated/_shell/billing'
     | '/_authenticated/_shell/bulk-edit'
@@ -1398,6 +1423,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
+  UsernameRoute: typeof UsernameRoute
   AuthRoute: typeof AuthRoute
   CheckEmailRoute: typeof CheckEmailRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
@@ -1426,6 +1452,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$username': {
+      id: '/$username'
+      path: '/$username'
+      fullPath: '/$username'
+      preLoaderRoute: typeof UsernameRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated': {
@@ -1622,6 +1655,13 @@ declare module '@tanstack/react-router' {
       path: '/backup'
       fullPath: '/backup'
       preLoaderRoute: typeof AuthenticatedShellBackupRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/barcode-generator': {
+      id: '/_authenticated/_shell/barcode-generator'
+      path: '/barcode-generator'
+      fullPath: '/barcode-generator'
+      preLoaderRoute: typeof AuthenticatedShellBarcodeGeneratorRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
     '/_authenticated/_shell/batches': {
@@ -2193,6 +2233,7 @@ interface AuthenticatedShellRouteRouteChildren {
   AuthenticatedShellAttendanceRoute: typeof AuthenticatedShellAttendanceRoute
   AuthenticatedShellAuditLogsRoute: typeof AuthenticatedShellAuditLogsRoute
   AuthenticatedShellBackupRoute: typeof AuthenticatedShellBackupRoute
+  AuthenticatedShellBarcodeGeneratorRoute: typeof AuthenticatedShellBarcodeGeneratorRoute
   AuthenticatedShellBatchesRoute: typeof AuthenticatedShellBatchesRoute
   AuthenticatedShellBillingRoute: typeof AuthenticatedShellBillingRoute
   AuthenticatedShellBulkEditRoute: typeof AuthenticatedShellBulkEditRoute
@@ -2259,6 +2300,8 @@ const AuthenticatedShellRouteRouteChildren: AuthenticatedShellRouteRouteChildren
     AuthenticatedShellAttendanceRoute: AuthenticatedShellAttendanceRoute,
     AuthenticatedShellAuditLogsRoute: AuthenticatedShellAuditLogsRoute,
     AuthenticatedShellBackupRoute: AuthenticatedShellBackupRoute,
+    AuthenticatedShellBarcodeGeneratorRoute:
+      AuthenticatedShellBarcodeGeneratorRoute,
     AuthenticatedShellBatchesRoute: AuthenticatedShellBatchesRoute,
     AuthenticatedShellBillingRoute: AuthenticatedShellBillingRoute,
     AuthenticatedShellBulkEditRoute: AuthenticatedShellBulkEditRoute,
@@ -2423,6 +2466,7 @@ const AuthenticatedRouteRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
+  UsernameRoute: UsernameRoute,
   AuthRoute: AuthRoute,
   CheckEmailRoute: CheckEmailRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
