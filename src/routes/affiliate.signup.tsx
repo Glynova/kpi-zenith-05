@@ -4,9 +4,23 @@ import { toast } from "sonner";
 import { BackHeader, GroupCard, PrimaryButton } from "@/components/shop-ui";
 import { applyAsAffiliate } from "@/lib/affiliate.functions";
 import { isSupabaseConfigured } from "@/lib/shop-store";
+import { buildBreadcrumbSchema, buildPublicPageHead } from "@/lib/seo";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/affiliate/signup")({
+  head: () =>
+    buildPublicPageHead({
+      title: "Daraven Partner Program — Earn Recurring Commissions",
+      description:
+        "Join the Daraven Affiliate & Partner Program to refer retail shops and multi-branch businesses using Daraven POS, inventory, and accounting ERP.",
+      path: "/affiliate/signup",
+      structuredData: [
+        buildBreadcrumbSchema([
+          { name: "Home", path: "/" },
+          { name: "Partner Program", path: "/affiliate/signup" },
+        ]),
+      ],
+    }),
   component: PartnerSignupPage,
 });
 

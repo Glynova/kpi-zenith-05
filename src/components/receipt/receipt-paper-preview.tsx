@@ -96,6 +96,8 @@ export function ReceiptPaperPreview({
           <img
             src={logoSrc}
             alt={`${displayName} logo`}
+            height={40}
+            decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setLogoFailed(true)}
             className="mx-auto mb-1.5 h-10 w-auto max-w-[120px] rounded object-contain"

@@ -12,18 +12,22 @@ import {
   TERMS_EFFECTIVE,
   TERMS_VERSION,
 } from "@/lib/legal";
+import { buildBreadcrumbSchema, buildPublicPageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/terms")({
-  head: () => ({
-    meta: [
-      { title: "Terms and Conditions — Daraven" },
-      {
-        name: "description",
-        content:
-          "Terms and Conditions governing access to and use of the Daraven supply chain, POS, inventory, and accounting platform.",
-      },
-    ],
-  }),
+  head: () =>
+    buildPublicPageHead({
+      title: "Terms and Conditions — Daraven ERP & POS",
+      description:
+        "Terms and Conditions governing access to and use of the Daraven supply chain, offline POS, inventory, and accounting platform.",
+      path: "/terms",
+      structuredData: [
+        buildBreadcrumbSchema([
+          { name: "Home", path: "/" },
+          { name: "Terms and Conditions", path: "/terms" },
+        ]),
+      ],
+    }),
   component: TermsPage,
 });
 

@@ -25,17 +25,24 @@ import {
 } from "@/lib/pos-queue";
 import {
   applyOfflinePendingToShopState,
+  clearOfflineAuthUser,
   enqueueOfflineMutation,
   isLikelyOfflineError,
   isNavigatorOnline,
   listOfflineMutations,
+  loadOfflineAuthUser,
   loadOfflineWorkspaceSnapshot,
   OFFLINE_QUEUE_CHANGED_EVENT,
   patchOfflineWorkspaceSnapshot,
   removeOfflineMutation,
+  saveOfflineAuthUser,
   syncOfflineMutationsQueue,
   type OfflineMutationRecord,
 } from "@/lib/offline-store";
+import {
+  resolveAuthUserWithOfflineFallback,
+  shouldClearAuthOnStateChange,
+} from "@/lib/offline-resilience";
 import {
   computeDiscountAmount,
   type ActiveDiscount,
@@ -1673,32 +1680,58 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       };
     }
     let active = true;
-    supabase.auth
-      .getUser()
-      .then(({ data }) => {
-        if (!active) return;
-        const u = data.user;
-        if (u) {
-          const metaName = String((u.user_metadata?.full_name ?? u.email ?? "").trim());
-          setAuthUser({ id: u.id, email: u.email ?? "", name: metaName });
-        } else {
-          setAuthUser(null);
-        }
-        setAuthChecked(true);
-      })
-      .catch(() => {
-        if (active) {
-          setAuthUser(null);
-          setAuthChecked(true);
-        }
-      });
+    const toMinimalUser = (
+      u:
+        | { id: string; email?: string | null; user_metadata?: Record<string, unknown> }
+        | null
+        | undefined,
+    ) => {
+      if (!u?.id) return null;
+      const metaName = String((u.user_metadata?.full_name ?? u.email ?? "").trim());
+      return { id: u.id, email: u.email ?? "", name: metaName };
+    };
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      const u = session?.user;
-      if (u) {
-        const metaName = String((u.user_metadata?.full_name ?? u.email ?? "").trim());
-        setAuthUser({ id: u.id, email: u.email ?? "", name: metaName });
-      } else {
+    void resolveAuthUserWithOfflineFallback({
+      isOnline: isNavigatorOnline(),
+      fetchUser: async () => {
+        const { data, error } = await supabase.auth.getUser();
+        if (error) throw error;
+        return toMinimalUser(data.user);
+      },
+      fetchSessionUser: async () => {
+        const { data } = await supabase.auth.getSession();
+        return toMinimalUser(data.session?.user);
+      },
+      loadCachedUser: loadOfflineAuthUser,
+      saveCachedUser: (user) => {
+        void saveOfflineAuthUser(user);
+      },
+      isOfflineError: isLikelyOfflineError,
+    }).then(({ user }) => {
+      if (!active) return;
+      setAuthUser(user);
+      setAuthChecked(true);
+    });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      const minimal = toMinimalUser(session?.user);
+      if (minimal) {
+        void saveOfflineAuthUser(minimal);
+        setAuthUser(minimal);
+        setAuthChecked(true);
+        return;
+      }
+      if (
+        shouldClearAuthOnStateChange({
+          event,
+          hasSessionUser: false,
+          isOnline: isNavigatorOnline(),
+        })
+      ) {
+        if (event === "SIGNED_OUT") {
+          void clearOfflineAuthUser();
+        }
         setAuthUser(null);
         setLocalCart([]);
         setLocalDiscount(null);
@@ -4153,6 +4186,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     } else {
       await supabase.auth.signOut().catch(() => {});
     }
+    void clearOfflineAuthUser();
     window.localStorage.removeItem(LEGACY_LOCAL_WORKSPACE_KEY);
     window.localStorage.removeItem(BUSINESS_STORAGE_KEY);
     window.localStorage.removeItem(WAREHOUSE_STORAGE_KEY);

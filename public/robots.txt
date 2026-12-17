@@ -1,26 +1,79 @@
 User-agent: Googlebot
+Allow: /
 Disallow: /admin
 Disallow: /admin/
-Allow: /
+Disallow: /api/
+Disallow: /_serverFn/
 
 User-agent: Bingbot
+Allow: /
 Disallow: /admin
 Disallow: /admin/
+Disallow: /api/
+Disallow: /_serverFn/
+
+User-agent: Google-Extended
 Allow: /
+Disallow: /admin
+Disallow: /admin/
+
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+
+User-agent: ChatGPT-User
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+
+User-agent: GPTBot
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+
+User-agent: Applebot-Extended
+Allow: /
+Disallow: /admin
+Disallow: /admin/
 
 User-agent: Twitterbot
+Allow: /
 Disallow: /admin
 Disallow: /admin/
-Allow: /
 
 User-agent: facebookexternalhit
+Allow: /
 Disallow: /admin
 Disallow: /admin/
+
+User-agent: LinkedInBot
 Allow: /
+Disallow: /admin
+Disallow: /admin/
 
 User-agent: *
+Allow: /
 Disallow: /admin
 Disallow: /admin/
-Allow: /
+Disallow: /api/
+Disallow: /_serverFn/
+Disallow: /dashboard
+Disallow: /pos
+Disallow: /stock
+Disallow: /money
+Disallow: /settings
+Disallow: /onboarding
+Disallow: /setup
 
 Sitemap: https://daraven.com/sitemap.xml

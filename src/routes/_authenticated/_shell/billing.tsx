@@ -92,7 +92,11 @@ type PromoPreview = {
   usdMinimumApplied?: boolean;
 };
 
-export function PlanAndBillingPage() {
+export function PlanAndBillingPage({
+  externalPromoRequest = null,
+}: {
+  externalPromoRequest?: { code: string; seq: number } | null;
+} = {}) {
   const navigate = useNavigate();
   const { state, refresh } = useShopStore();
   const sub = useSubscription();
@@ -233,6 +237,59 @@ export function PlanAndBillingPage() {
     // Re-evaluate only when selectedTerm or businessId changes for an already-applied code.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTerm, state.businessId]);
+
+  useEffect(() => {
+    if (!externalPromoRequest) return;
+    const clean = externalPromoRequest.code.trim().toUpperCase();
+    if (!clean) return;
+    setPromoInput(clean);
+    setPromoError(null);
+    if (paymentMethod === "manual_gcash") {
+      setPaymentMethod(DEFAULT_CHECKOUT_PAYMENT_METHOD);
+    }
+    if (!state.businessId) {
+      toast.success(`Promo ${clean} copied — sign in or start your free trial to apply it.`);
+      return;
+    }
+    let cancelled = false;
+    setPromoBusy(true);
+    void previewPromoCode({
+      data: { businessId: state.businessId, code: clean, planSlug: selectedTerm },
+    })
+      .then((res) => {
+        if (cancelled) return;
+        if (!res.ok) {
+          setAppliedPromo(null);
+          setPromoError(res.reason || "Promo code could not be applied.");
+          return;
+        }
+        setAppliedPromo({
+          code: res.code,
+          discountAmount: res.discountAmount,
+          finalAmount: res.finalAmount,
+          originalAmount: res.originalAmount,
+          minimumApplied: res.minimumApplied,
+          usdDiscountAmount: res.usdDiscountAmount,
+          usdFinalAmount: res.usdFinalAmount,
+          usdOriginalAmount: res.usdOriginalAmount,
+          usdMinimumApplied: res.usdMinimumApplied,
+        });
+        toast.success(`Promo ${res.code} applied`);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setPromoError(err instanceof Error ? err.message : "Could not check promo code.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setPromoBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Trigger promo preview only when the header banner button dispatches a new request sequence.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalPromoRequest?.seq]);
 
   if (sub.loading) {
     return <ShopLoadingState label="Loading plan & billing..." />;
@@ -495,7 +552,7 @@ export function PlanAndBillingPage() {
     <PageStage size="wide">
       <BackHeader
         title="All-Access Plan & Billing"
-        backTo={state.signedIn ? "/more" : "/website"}
+        backTo={state.signedIn ? "/more" : "/"}
         right={
           hasBusiness ? (
             <button

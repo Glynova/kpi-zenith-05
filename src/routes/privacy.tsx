@@ -11,18 +11,22 @@ import {
   SUPPORT_FACEBOOK_URL,
   SUPPORT_INSTAGRAM_URL,
 } from "@/lib/legal";
+import { buildBreadcrumbSchema, buildPublicPageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/privacy")({
-  head: () => ({
-    meta: [
-      { title: "Privacy Policy — Daraven" },
-      {
-        name: "description",
-        content:
-          "Privacy Policy explaining how Daraven collects, uses, secures, retains, and protects account and business records under Philippine Data Privacy standards.",
-      },
-    ],
-  }),
+  head: () =>
+    buildPublicPageHead({
+      title: "Privacy Policy — Daraven ERP & POS",
+      description:
+        "Privacy Policy explaining how Daraven collects, secures, retains, and protects business and shop data under Philippine Data Privacy Act standards.",
+      path: "/privacy",
+      structuredData: [
+        buildBreadcrumbSchema([
+          { name: "Home", path: "/" },
+          { name: "Privacy Policy", path: "/privacy" },
+        ]),
+      ],
+    }),
   component: PrivacyPage,
 });
 

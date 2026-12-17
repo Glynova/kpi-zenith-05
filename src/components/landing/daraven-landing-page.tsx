@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Check, Copy, Moon, Sun, Tag, X } from "lucide-react";
+import { Check, Copy, Moon, Sun, WifiOff } from "lucide-react";
 
 import { BrandIdentity } from "@/components/brand-logo";
 import { LiveNetworkPanel } from "@/components/landing/live-network-panel";
 import { NetworkCanvas } from "@/components/landing/network-canvas";
+import { PublicPromoBanner } from "@/components/public-promo-banner";
+import { PWAInstallButton } from "@/components/pwa-controls";
 import { PublicSupportLinks } from "@/components/support-channels";
 import { supabase } from "@/integrations/supabase/client";
+import { useOnlineStatus } from "@/lib/pwa";
 import { ALL_ACCESS_TERMS, DEFAULT_ALL_ACCESS_SLUG, type AllAccessSlug } from "@/lib/billing";
 import { appendPreviewDemoRequest } from "@/lib/demo-requests";
 import { submitDemoRequest } from "@/lib/demo-requests.functions";
@@ -22,9 +25,8 @@ import {
   resolveLandingPricingDisplay,
   type LandingModuleKey,
 } from "@/lib/landing-data";
-import { getPublicHeaderPromo } from "@/lib/platform-admin.functions";
+import { AEO_CAPABILITY_ROWS, AEO_DIRECT_ANSWERS, PHILIPPINES_SEO_FAQS } from "@/lib/seo";
 import { postAuthDestination } from "@/lib/post-auth";
-import { formatPromoBannerDiscount } from "@/lib/promo-banner";
 import { extractErrorMessage } from "@/lib/setup-helpers";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 import {
@@ -38,36 +40,20 @@ const formatUsdRounded = (value: number) => `$${Math.round(value).toLocaleString
 const formatUsdDecimals = (value: number) =>
   `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export function DaravenLandingPage() {
+export function DaravenLandingPage({
+  region = "global",
+}: { region?: "global" | "philippines" } = {}) {
+  const isPhilippines = region === "philippines";
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { theme, toggle: toggleTheme } = useTheme();
+  const isOnline = useOnlineStatus();
   const configured = isSupabaseConfigured();
 
   // Header scroll border & signed-in session awareness
   const [scrolled, setScrolled] = useState(false);
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
   const [openingWorkspace, setOpeningWorkspace] = useState(false);
-  const [bannerDismissed, setBannerDismissed] = useState(false);
-  const [bannerCopied, setBannerCopied] = useState(false);
-
-  const headerPromoQuery = useQuery({
-    queryKey: ["public-header-promo"],
-    queryFn: () => getPublicHeaderPromo(),
-    staleTime: 60_000,
-    enabled: configured,
-  });
-  const headerPromo = headerPromoQuery.data ?? null;
-
-  async function handleCopyPromoCode(promoCode: string) {
-    try {
-      await navigator.clipboard.writeText(promoCode);
-      setBannerCopied(true);
-      window.setTimeout(() => setBannerCopied(false), 1800);
-    } catch {
-      // ignore clipboard errors
-    }
-  }
 
   // Proof strip count-up animation
   const statsContainerRef = useRef<HTMLDivElement | null>(null);
@@ -96,6 +82,7 @@ export function DaravenLandingPage() {
   const [feePct, setFeePct] = useState(3);
   const [targetMarginPct, setTargetMarginPct] = useState(35);
   const [ordersPerMonth, setOrdersPerMonth] = useState(500);
+  const [copiedCosting, setCopiedCosting] = useState(false);
 
   // Synced All-Access pricing term selector
   const [selectedSlug, setSelectedSlug] = useState<AllAccessSlug>(DEFAULT_ALL_ACCESS_SLUG);
@@ -288,6 +275,21 @@ export function DaravenLandingPage() {
     [supplierCost, shippingCost, feePct, targetMarginPct, ordersPerMonth],
   );
 
+  async function handleCopyCostingSummary() {
+    const summary = [
+      `Recommended selling price: ${formatUsdDecimals(costing.sellingPrice)}/unit (${targetMarginPct}% margin)`,
+      `Landed cost: ${formatUsdDecimals(costing.landedCost)} (Supplier ${formatUsdDecimals(supplierCost)} + Shipping ${formatUsdDecimals(shippingCost)}, ${feePct}% fees)`,
+      `Profit/order: ${formatUsdDecimals(costing.profitPerOrder)} · Profit/month (${ordersPerMonth} orders): ${formatUsdDecimals(costing.profitPerMonth)}`,
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(summary);
+      setCopiedCosting(true);
+      window.setTimeout(() => setCopiedCosting(false), 1800);
+    } catch {
+      // Ignore clipboard failures
+    }
+  }
+
   const selectedTerm = useMemo(
     () => ALL_ACCESS_TERMS.find((item) => item.slug === selectedSlug) ?? ALL_ACCESS_TERMS[0],
     [selectedSlug],
@@ -353,6 +355,12 @@ export function DaravenLandingPage() {
 
   return (
     <div className="public-jakarta daraven-landing min-h-dvh w-full overflow-x-clip">
+      <a
+        href="#top"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-[var(--dl-blue)] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+      >
+        Skip to main content
+      </a>
       {/* Sticky Header */}
       <header
         id="tb"
@@ -362,55 +370,7 @@ export function DaravenLandingPage() {
             : "border-transparent bg-[var(--dl-header-bg)]"
         }`}
       >
-        {headerPromo && !bannerDismissed && (
-          <div className="border-b border-blue-500/25 bg-[#0B1B4B] text-white">
-            <div className="mx-auto flex min-h-9 max-w-[1180px] flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4 py-1.5 pr-10 text-center text-xs font-medium relative sm:px-7 sm:pr-12">
-              <span className="inline-flex items-center gap-1.5 font-bold text-[#F5C15C]">
-                <Tag className="size-3.5 shrink-0" />
-                {formatPromoBannerDiscount(headerPromo)}
-              </span>
-              {headerPromo.description && (
-                <span className="text-white/90">{headerPromo.description}</span>
-              )}
-              <button
-                type="button"
-                onClick={() => handleCopyPromoCode(headerPromo.code)}
-                className="inline-flex items-center gap-1 rounded-md border border-white/25 bg-white/10 px-2 py-0.5 font-mono text-[11px] font-bold tracking-wide text-white transition hover:bg-white/20"
-                title="Copy promo code"
-              >
-                {headerPromo.code}
-                {bannerCopied ? (
-                  <Check className="size-3 text-emerald-300" />
-                ) : (
-                  <Copy className="size-3 text-white/80" />
-                )}
-              </button>
-              {headerPromo.endsAt && (
-                <span className="hidden text-white/70 sm:inline">
-                  Ends{" "}
-                  {new Date(headerPromo.endsAt).toLocaleDateString("en-PH", {
-                    month: "short",
-                    day: "numeric",
-                  })}
-                </span>
-              )}
-              <a
-                href="#pricing"
-                className="shrink-0 font-semibold text-[#F5C15C] underline-offset-2 hover:underline"
-              >
-                See pricing
-              </a>
-              <button
-                type="button"
-                onClick={() => setBannerDismissed(true)}
-                aria-label="Dismiss promotion banner"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-white/70 transition hover:bg-white/10 hover:text-white sm:right-4"
-              >
-                <X className="size-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
+        <PublicPromoBanner mode="landing" />
         <div className="mx-auto flex h-16 max-w-[1180px] items-center justify-between gap-2.5 px-4 sm:h-[74px] sm:gap-4 sm:px-7 md:gap-8">
           <a
             href="#top"
@@ -451,6 +411,21 @@ export function DaravenLandingPage() {
           </nav>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+            {!isOnline && (
+              <span
+                role="status"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/10 px-2.5 text-xs font-semibold text-amber-700 dark:text-amber-300"
+              >
+                <WifiOff className="size-3.5 shrink-0" />
+                <span className="hidden sm:inline">Offline</span>
+              </span>
+            )}
+
+            <PWAInstallButton
+              variant="topbar"
+              className="hidden h-10 rounded-lg border-[var(--dl-line)] bg-[var(--dl-surface)] px-3 text-xs text-[var(--dl-text)] hover:border-[var(--dl-sky)] sm:inline-flex"
+            />
+
             <button
               type="button"
               onClick={toggleTheme}
@@ -490,15 +465,26 @@ export function DaravenLandingPage() {
           <div className="relative mx-auto grid max-w-[1180px] items-center gap-8 px-4 pb-14 pt-7 sm:px-7 sm:pb-20 sm:pt-10 md:grid-cols-[1.05fr_1fr] md:gap-14 md:pb-[100px] md:pt-[80px]">
             <div className="min-w-0">
               <h1 className="m-0 mb-4 text-[clamp(30px,7vw,62px)] font-semibold leading-[1.08] tracking-[-0.025em] text-[var(--dl-text)] [text-wrap:balance] sm:mb-5 sm:text-[clamp(36px,5.1vw,62px)]">
-                Source, sell and ship through{" "}
-                <span className="bg-gradient-to-r from-[var(--dl-sky-bright)] to-[var(--dl-blue)] bg-clip-text text-transparent">
-                  one connected network.
-                </span>
+                {isPhilippines ? (
+                  <>
+                    Offline POS, BIR CAS and inventory{" "}
+                    <span className="bg-gradient-to-r from-[var(--dl-sky-bright)] to-[var(--dl-blue)] bg-clip-text text-transparent">
+                      built for Philippine retail.
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    Source, sell and ship through{" "}
+                    <span className="bg-gradient-to-r from-[var(--dl-sky-bright)] to-[var(--dl-blue)] bg-clip-text text-transparent">
+                      one connected network.
+                    </span>
+                  </>
+                )}
               </h1>
               <p className="mb-6 max-w-[30em] text-[15px] leading-relaxed text-[var(--dl-mute)] sm:mb-8 sm:text-lg">
-                Daraven connects verified suppliers, dropshipping sellers and logistics partners in
-                one ecosystem, with built-in POS, inventory management and accounting that keep
-                stock, orders and money in sync.
+                {isPhilippines
+                  ? "Run offline-capable POS with PayMongo QR Ph, FIFO/AVCO inventory, batch expiry & serial tracking, X/Z-Readings, BIR CAS sales journals, and Form 2307 EWT/CWT in one system."
+                  : "Daraven connects verified suppliers, dropshipping sellers and logistics partners in one ecosystem, with built-in POS, inventory management and accounting that keep stock, orders and money in sync."}
               </p>
               <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:gap-3.5">
                 <a
@@ -544,7 +530,10 @@ export function DaravenLandingPage() {
         </div>
 
         {/* #modules Tabbed Interactive Explorer */}
-        <section id="modules" className="bg-[var(--dl-bg-alt)] py-12 sm:py-14 md:py-20">
+        <section
+          id="modules"
+          className="scroll-mt-20 bg-[var(--dl-bg-alt)] py-12 sm:scroll-mt-24 sm:py-14 md:py-20"
+        >
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <h2 className="m-0 mb-3 text-[clamp(26px,4.5vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)] sm:mb-3.5">
               Everything between supplier and doorstep
@@ -614,7 +603,10 @@ export function DaravenLandingPage() {
         </section>
 
         {/* #suite Interactive POS & Accounting Till */}
-        <section id="suite" className="bg-[var(--dl-bg)] py-12 sm:py-14 md:py-20">
+        <section
+          id="suite"
+          className="scroll-mt-20 bg-[var(--dl-bg)] py-12 sm:scroll-mt-24 sm:py-14 md:py-20"
+        >
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <h2 className="m-0 mb-3 text-[clamp(26px,4.5vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)] sm:mb-3.5">
               POS, inventory and accounting, built in
@@ -727,7 +719,10 @@ export function DaravenLandingPage() {
         </section>
 
         {/* #roi Product Costing Calculator */}
-        <section id="roi" className="bg-[var(--dl-bg-alt)] py-12 sm:py-14 md:py-20">
+        <section
+          id="roi"
+          className="scroll-mt-20 bg-[var(--dl-bg-alt)] py-12 sm:scroll-mt-24 sm:py-14 md:py-20"
+        >
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <h2 className="m-0 mb-3 text-[clamp(26px,4.5vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)] sm:mb-3.5">
               Work out your product costing
@@ -940,13 +935,36 @@ export function DaravenLandingPage() {
                     </b>
                   </div>
                 </div>
+
+                <div className="mt-4 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCostingSummary()}
+                    className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3.5 text-xs font-semibold text-[var(--dl-text)] transition-colors hover:border-[var(--dl-sky)]"
+                  >
+                    {copiedCosting ? (
+                      <>
+                        <Check className="size-3.5 text-[var(--dl-sky)]" />
+                        Estimate copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="size-3.5 text-[var(--dl-mute)]" />
+                        Copy costing estimate
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
         </section>
 
         {/* #pricing Single Live All-Access Card */}
-        <section id="pricing" className="bg-[var(--dl-bg)] py-12 sm:py-14 md:py-20">
+        <section
+          id="pricing"
+          className="scroll-mt-20 bg-[var(--dl-bg)] py-12 sm:scroll-mt-24 sm:py-14 md:py-20"
+        >
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <h2 className="m-0 mb-3 text-[clamp(26px,4.5vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)] sm:mb-3.5">
               One price. Everything included.
@@ -1041,8 +1059,94 @@ export function DaravenLandingPage() {
           </div>
         </section>
 
+        {/* #answers Structured AEO / GEO Summary & Platform Comparison */}
+        <section
+          id="answers"
+          aria-labelledby="answers-heading"
+          className="scroll-mt-20 bg-[var(--dl-bg-alt)] py-12 sm:scroll-mt-24 sm:py-14 md:py-20"
+        >
+          <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
+            <h2
+              id="answers-heading"
+              className="m-0 mb-3 text-[clamp(26px,4.5vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)] sm:mb-3.5"
+            >
+              {isPhilippines
+                ? "Philippine POS, inventory & BIR compliance facts"
+                : "How Daraven compares & key answers"}
+            </h2>
+            <p className="mb-7 max-w-[42em] text-[15px] text-[var(--dl-mute)] sm:mb-9 sm:text-base">
+              {isPhilippines
+                ? "Clear specifications for multi-branch Philippine stores, cafes, pharmacies, hardware, and distributors running online or offline."
+                : "Direct answers on offline POS, FIFO/AVCO inventory costing, regional tax packs, and All-Access pricing."}
+            </p>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              {(isPhilippines ? PHILIPPINES_SEO_FAQS : AEO_DIRECT_ANSWERS).map((item) => (
+                <article
+                  key={item.question}
+                  className="dl-card-bg rounded-2xl border border-[var(--dl-line)] p-5 sm:p-6"
+                >
+                  <h3 className="m-0 mb-2 text-base font-semibold leading-snug text-[var(--dl-text)] sm:text-lg">
+                    {item.question}
+                  </h3>
+                  <p className="m-0 text-sm leading-relaxed text-[var(--dl-mute)] sm:text-[15px]">
+                    {item.answer}
+                  </p>
+                </article>
+              ))}
+            </div>
+
+            <div className="mt-7 overflow-hidden rounded-2xl border border-[var(--dl-line)] bg-[var(--dl-surface)]">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[540px] border-collapse text-left text-sm">
+                  <caption className="sr-only">
+                    Daraven ERP & POS platform capabilities compared with disconnected retail tools
+                  </caption>
+                  <thead>
+                    <tr className="border-b border-[var(--dl-line)] bg-[var(--dl-bg)]/60 text-xs font-semibold uppercase tracking-wide text-[var(--dl-mute)]">
+                      <th scope="col" className="px-4 py-3.5 sm:px-5">
+                        Capability
+                      </th>
+                      <th scope="col" className="px-4 py-3.5 text-[var(--dl-sky)] sm:px-5">
+                        Daraven All Access
+                      </th>
+                      <th scope="col" className="px-4 py-3.5 sm:px-5">
+                        Typical Multi-Tool Stack
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {AEO_CAPABILITY_ROWS.map((row) => (
+                      <tr
+                        key={row.capability}
+                        className="border-b border-[var(--dl-line)] last:border-b-0"
+                      >
+                        <th
+                          scope="row"
+                          className="px-4 py-3.5 font-semibold text-[var(--dl-text)] sm:px-5"
+                        >
+                          {row.capability}
+                        </th>
+                        <td className="px-4 py-3.5 font-medium text-[var(--dl-text)] sm:px-5">
+                          {row.daraven}
+                        </td>
+                        <td className="px-4 py-3.5 text-[var(--dl-mute)] sm:px-5">
+                          {row.typicalStack}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* #faq Accordion */}
-        <section id="faq" className="bg-[var(--dl-bg-alt)] py-12 sm:py-14 md:py-20">
+        <section
+          id="faq"
+          className="scroll-mt-20 bg-[var(--dl-bg)] py-12 sm:scroll-mt-24 sm:py-14 md:py-20"
+        >
           <div className="mx-auto max-w-[820px] px-4 sm:px-7">
             <h2 className="m-0 mb-3 text-[clamp(26px,4.5vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)] sm:mb-4">
               Questions, answered
@@ -1066,7 +1170,10 @@ export function DaravenLandingPage() {
         </section>
 
         {/* #demo Walkthrough Lead Card */}
-        <section id="demo" className="bg-[var(--dl-bg)] py-12 sm:py-14 md:py-20">
+        <section
+          id="demo"
+          className="scroll-mt-20 bg-[var(--dl-bg)] py-12 sm:scroll-mt-24 sm:py-14 md:py-20"
+        >
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <div className="dl-end-bg rounded-[20px] border border-[var(--dl-line)] px-5 py-10 text-center sm:px-7 sm:py-[72px]">
               <div className="mb-5 flex justify-center sm:mb-6">
@@ -1137,8 +1244,20 @@ export function DaravenLandingPage() {
               <Link to="/pricing" className="py-1 hover:text-[var(--dl-text)] hover:underline">
                 Pricing
               </Link>
+              <Link
+                to="/inventory-management-software-philippines"
+                className="py-1 hover:text-[var(--dl-text)] hover:underline"
+              >
+                PH BIR POS
+              </Link>
               <Link to="/auth" className="py-1 hover:text-[var(--dl-text)] hover:underline">
                 Sign in
+              </Link>
+              <Link
+                to="/affiliate/signup"
+                className="py-1 hover:text-[var(--dl-text)] hover:underline"
+              >
+                Partners
               </Link>
               <Link to="/terms" className="py-1 hover:text-[var(--dl-text)] hover:underline">
                 Terms
@@ -1146,10 +1265,17 @@ export function DaravenLandingPage() {
               <Link to="/privacy" className="py-1 hover:text-[var(--dl-text)] hover:underline">
                 Privacy
               </Link>
+              <a href="/llms.txt" className="py-1 hover:text-[var(--dl-text)] hover:underline">
+                AI index
+              </a>
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--dl-line)]/70 pt-4">
             <PublicSupportLinks />
+            <PWAInstallButton
+              variant="topbar"
+              className="h-9 rounded-lg border-[var(--dl-line)] bg-[var(--dl-surface)] px-3 text-xs text-[var(--dl-text)] hover:border-[var(--dl-sky)]"
+            />
           </div>
         </footer>
       </div>

@@ -105,6 +105,7 @@ export function ImageThumb({
       src={src}
       alt={alt}
       loading="lazy"
+      decoding="async"
       onError={() => {
         if (value && retriedValue !== value) setRetriedValue(value);
       }}

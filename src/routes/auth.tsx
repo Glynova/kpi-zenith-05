@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Eye, EyeOff, AlertTriangle, AlertCircle, KeyRound } from "lucide-react";
+import { Eye, EyeOff, AlertTriangle, AlertCircle, KeyRound, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
@@ -8,8 +8,11 @@ import { BackHeader, PrimaryButton } from "@/components/shop-ui";
 import { startGoogleSignIn } from "@/lib/google-auth";
 import { isAllAccessSlug, termSpecForSlug } from "@/lib/billing";
 import { isInviteToken, PENDING_INVITE_KEY } from "@/lib/invite-links";
+import { loadOfflineAuthUser, type OfflineAuthUser } from "@/lib/offline-store";
+import { useOnlineStatus } from "@/lib/pwa";
 import { readReferralCode, sanitizeReferralHint, storeReferralCode } from "@/lib/referral-storage";
 import { extractErrorMessage } from "@/lib/setup-helpers";
+import { buildBreadcrumbSchema, buildPublicPageHead } from "@/lib/seo";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 import { postAuthDestination } from "@/lib/post-auth";
 import {
@@ -31,6 +34,19 @@ export const Route = createFileRoute("/auth")({
     plan: typeof search.plan === "string" && isAllAccessSlug(search.plan) ? search.plan : undefined,
     ref: sanitizeReferralHint(typeof search.ref === "string" ? search.ref : null) ?? undefined,
   }),
+  head: () =>
+    buildPublicPageHead({
+      title: "Sign in or Start Free Trial — Daraven ERP & POS",
+      description:
+        "Sign in to your Daraven shop workspace or start your 14-day free trial with offline POS, FIFO/AVCO inventory, accounting, and supplier tools.",
+      path: "/auth",
+      structuredData: [
+        buildBreadcrumbSchema([
+          { name: "Home", path: "/" },
+          { name: "Sign in", path: "/auth" },
+        ]),
+      ],
+    }),
   component: AuthPage,
 });
 
@@ -47,7 +63,19 @@ function AuthPage() {
   const [submitting, setSubmitting] = useState(false);
   const [loadingGoogle, setLoadingGoogle] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [cachedUser, setCachedUser] = useState<OfflineAuthUser | null>(null);
+  const isOnline = useOnlineStatus();
   const configured = isSupabaseConfigured();
+
+  useEffect(() => {
+    let active = true;
+    void loadOfflineAuthUser().then((u) => {
+      if (active) setCachedUser(u);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (searchMode === "signup" || searchMode === "signin") {
@@ -255,6 +283,27 @@ function AuthPage() {
           }
           backTo="/"
         />
+
+        {!isOnline && configured && (
+          <div className="mb-4 space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
+            <div className="flex items-start gap-3">
+              <WifiOff className="mt-0.5 size-4 shrink-0" />
+              <span>
+                {cachedUser
+                  ? `You're offline. Open the saved workspace for ${cachedUser.name || cachedUser.email} to keep selling and recording updates on this device.`
+                  : "You're offline. Connect to WiFi or mobile data the first time you sign in on this device."}
+              </span>
+            </div>
+            {cachedUser && (
+              <PrimaryButton
+                type="button"
+                onClick={() => void navigate({ to: "/dashboard", replace: true })}
+              >
+                Open saved workspace offline
+              </PrimaryButton>
+            )}
+          </div>
+        )}
 
         {!configured && (
           <div className="mb-4 space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">

@@ -12,6 +12,7 @@ import { AlertCircle } from "lucide-react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { NotFoundView } from "@/components/not-found-view";
+import { PwaInstallGuideDialog } from "@/components/pwa-controls";
 import { PwaProvider } from "@/lib/pwa";
 import { ThemeProvider } from "@/lib/theme";
 import { ShopStoreProvider } from "@/lib/shop-store";
@@ -115,16 +116,27 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "apple-mobile-web-app-title", content: "Daraven" },
       { property: "og:type", content: "website" },
       { property: "og:site_name", content: "Daraven" },
-      { property: "og:title", content: "Daraven — Run your shop from your phone" },
+      { property: "og:title", content: "Daraven ERP & POS — Offline POS, Inventory & Accounting" },
       {
         property: "og:description",
         content:
-          "Sell fast, track your stock, count your cash and stay ready for tax with Daraven.",
+          "Sell fast offline, track FIFO/AVCO inventory, automate accounting, stay BIR CAS & tax ready, and connect verified suppliers with Daraven.",
       },
+      { property: "og:image", content: "/og-share.jpg" },
+      { property: "og:image:width", content: "1376" },
+      { property: "og:image:height", content: "768" },
       { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:title", content: "Daraven ERP & POS — Offline POS, Inventory & Accounting" },
+      {
+        name: "twitter:description",
+        content:
+          "Sell fast offline, track FIFO/AVCO inventory, automate accounting, and connect verified suppliers with Daraven.",
+      },
+      { name: "twitter:image", content: "/og-share.jpg" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
+      { rel: "alternate", type: "text/plain", title: "Daraven LLM Index", href: "/llms.txt" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
@@ -276,6 +288,7 @@ function RootComponent() {
         <PwaProvider>
           <ShopStoreProvider>
             <Outlet />
+            <PwaInstallGuideDialog />
             <Toaster position="top-center" />
           </ShopStoreProvider>
         </PwaProvider>

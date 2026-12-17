@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -9,12 +9,16 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  WifiOff,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { BackHeader, PrimaryButton } from "@/components/shop-ui";
 import { supabase } from "@/integrations/supabase/client";
+import { loadOfflineAuthUser, type OfflineAuthUser } from "@/lib/offline-store";
+import { useOnlineStatus } from "@/lib/pwa";
 import { isSupabaseConfigured } from "@/lib/shop-store";
+import { buildPublicPageHead } from "@/lib/seo";
 import {
   formatAppRoleLabel,
   normalizeStaffLoginEmail,
@@ -30,16 +34,13 @@ import { broadcastBusinessSwitch, evictTenantCaches } from "@/lib/tenant-isolati
 const PREVIEW_ATTEMPT_KEY = "daraven:preview:staff-login-attempts";
 
 export const Route = createFileRoute("/auth_/staff")({
-  head: () => ({
-    meta: [
-      { title: "Staff PIN sign in — Daraven ERP" },
-      {
-        name: "description",
-        content:
-          "Sign in directly to your assigned business workspace using your work email and PIN.",
-      },
-    ],
-  }),
+  head: () =>
+    buildPublicPageHead({
+      title: "Staff PIN Sign In — Daraven ERP & POS",
+      description:
+        "Sign in directly to your assigned store register or time clock using your work email and staff PIN.",
+      path: "/auth/staff",
+    }),
   component: StaffLoginPage,
 });
 
@@ -81,6 +82,18 @@ function StaffLoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [workspaces, setWorkspaces] = useState<StaffWorkspaceOption[] | null>(null);
+  const [cachedUser, setCachedUser] = useState<OfflineAuthUser | null>(null);
+  const isOnline = useOnlineStatus();
+
+  useEffect(() => {
+    let active = true;
+    void loadOfflineAuthUser().then((u) => {
+      if (active) setCachedUser(u);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function finalizeStaffSession(
     result: Extract<StaffLoginResult, { status: "authenticated" }>,
@@ -225,6 +238,27 @@ function StaffLoginPage() {
           }
           backTo="/auth"
         />
+
+        {!isOnline && configured && (
+          <div className="mb-4 space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
+            <div className="flex items-start gap-3">
+              <WifiOff className="mt-0.5 size-4 shrink-0" />
+              <span>
+                {cachedUser
+                  ? `You're offline. Open the saved workspace for ${cachedUser.name || cachedUser.email} on this device, or reconnect to verify a new PIN.`
+                  : "You're offline. Connect to WiFi or mobile data to verify your staff PIN."}
+              </span>
+            </div>
+            {cachedUser && (
+              <PrimaryButton
+                type="button"
+                onClick={() => void navigate({ to: "/dashboard", replace: true })}
+              >
+                Open saved workspace offline
+              </PrimaryButton>
+            )}
+          </div>
+        )}
 
         {!configured && (
           <div className="mb-4 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">

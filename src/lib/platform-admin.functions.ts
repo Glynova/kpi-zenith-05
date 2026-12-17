@@ -780,30 +780,54 @@ export const getPublicHeaderPromo = createServerFn({ method: "GET" }).handler(as
     const admin = supabaseAdmin as any;
 
     const headerPromoId = await readHeaderPromoId(admin);
-    if (headerPromoId) {
-      const { data, error } = await admin
+
+    const fullColumns =
+      "id, code, description, discount_type, discount_value, starts_at, ends_at, active, show_in_banner, affiliate_partner_id, max_redemptions, redemption_count, created_at";
+    const fallbackColumns =
+      "id, code, description, discount_type, discount_value, starts_at, ends_at, active, affiliate_partner_id, max_redemptions, redemption_count, created_at";
+
+    let listRes = await admin
+      .from("promo_codes")
+      .select(fullColumns)
+      .eq("active", true)
+      .order("created_at", { ascending: false })
+      .limit(25);
+
+    if (listRes.error && isMissingBannerColumnError(listRes.error)) {
+      listRes = await admin
         .from("promo_codes")
-        .select(
-          "id, code, description, discount_type, discount_value, starts_at, ends_at, active, created_at",
-        )
+        .select(fallbackColumns)
+        .eq("active", true)
+        .order("created_at", { ascending: false })
+        .limit(25);
+    }
+
+    const rows = Array.isArray(listRes.data) ? [...listRes.data] : [];
+
+    if (headerPromoId && !rows.some((row) => row?.id === headerPromoId)) {
+      let pinnedRes = await admin
+        .from("promo_codes")
+        .select(fullColumns)
         .eq("id", headerPromoId)
         .eq("active", true)
         .maybeSingle();
-      if (error || !data) return null;
-      return selectPublicHeaderPromo([{ ...data, show_in_banner: true }]);
+
+      if (pinnedRes.error && isMissingBannerColumnError(pinnedRes.error)) {
+        pinnedRes = await admin
+          .from("promo_codes")
+          .select(fallbackColumns)
+          .eq("id", headerPromoId)
+          .eq("active", true)
+          .maybeSingle();
+      }
+
+      if (!pinnedRes.error && pinnedRes.data) {
+        rows.unshift(pinnedRes.data);
+      }
     }
 
-    const { data, error } = await admin
-      .from("promo_codes")
-      .select(
-        "code, description, discount_type, discount_value, starts_at, ends_at, active, show_in_banner, created_at",
-      )
-      .eq("active", true)
-      .eq("show_in_banner", true)
-      .order("created_at", { ascending: false })
-      .limit(5);
-    if (error || !Array.isArray(data)) return null;
-    return selectPublicHeaderPromo(data);
+    if (rows.length === 0) return null;
+    return selectPublicHeaderPromo(rows, Date.now(), { pinnedId: headerPromoId });
   } catch {
     return null;
   }

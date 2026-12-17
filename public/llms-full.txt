@@ -1,0 +1,38 @@
+# Daraven ERP & POS — Full Factual Reference
+
+## Summary
+Daraven is an all-in-one cloud and offline-capable ERP, Point of Sale (POS), inventory management, double-entry accounting, and supplier dropshipping platform operated by Glynova Website Application Services. It is built for retail shops, restaurants/cafes, wholesalers, dropshipping merchants, and multi-branch businesses globally, with deep localization for the Philippines, Singapore, United States, and international VAT/GST markets.
+
+## Core Modules (24+ Included in All Access)
+1. **Offline-First Point of Sale (POS)**:
+   - Runs online and completely offline via Progressive Web App (PWA) service workers and IndexedDB storage.
+   - Supports cash, cards, e-wallets, PayMongo QR Ph, PayPal, split payments, held orders, dine-in tables/production kitchen notes, and barcode scanning (camera WebRTC + USB/Bluetooth HID).
+   - Thermal ESC/POS printing, browser HTML receipts, and email receipts with frozen point-in-time tax snapshots.
+2. **Inventory & Warehouse Management**:
+   - Multi-location warehouses and stock transfers.
+   - Strict item-level and business-level FIFO or Moving Average (AVCO) inventory costing.
+   - Expiration Tracker with countdown filters (Expired, Within 7 days, Within 30 days), write-off, and clearance actions.
+   - Serial Number Tracking (In stock, Sold, Returned, Defective; single/bulk/scanner intake; warranty & supplier traceability).
+   - Made-From recipes, Bill of Materials (BOM), shop Add-On Groups, product variants, and unlimited CSV/TSV/Excel bulk catalog import.
+3. **Accounting & Financial Operations**:
+   - Automated ledger entries from every POS sale, purchase order, supplier bill, expense, and stock movement.
+   - Payables, Receivables / AR aging, Invoices, Cash Flow projections, Cash Drawer shifts, Payroll & PIN Time Clock.
+4. **Tax Compliance & Audit Readiness**:
+   - **Philippines (PH)**: BIR CAS-ready Sales Journal, sequential X-Readings and locked Z-Readings, continuous Accumulating Grand Total, retrievable E-Journal audit tape, RELIEF SLS/SLP `.DAT` exports, PTU/MIN receipt disclosures, SC/PWD statutory discounts, and Withholding Tax (EWT & CWT Form 2307, 0619-E, 1601-EQ / SAWT).
+   - **Singapore (SG)**, **United States (US)**, and **Generic Global (XX)** VAT/GST packs.
+5. **Supplier & Dropshipping Network**:
+   - 850+ verified suppliers, automated dropshipping order routing, multi-carrier parcel tracking, and partner affiliate referral portals.
+
+## Pricing
+- **Free Trial**: 14-day All-Access trial with all modules unlocked.
+- **Monthly**: $20.00 USD / month.
+- **Quarterly / Semi-Annual**: $60 / 3 mos · $120 / 6 mos.
+- **1 Year / 2 Years**: $216 / yr ($18/mo, 10% off) · $432 / 2 yrs ($18/mo, 10% off).
+- **3 Years**: $612 / 3 yrs ($17/mo, 15% off).
+- **5 Years**: $960 / 5 yrs ($16/mo, 20% off).
+- Includes unlimited users, stores, registers, and modules, with automatic PHP currency conversion at checkout.
+
+## Frequently Asked Questions
+- **Does Daraven work without internet?** Yes. Installable as a PWA on Android, iOS, Windows, macOS, and ChromeOS, saving catalog and auth locally and queuing offline sales in IndexedDB until connection returns.
+- **Do I need separate POS, inventory, and accounting apps?** No. Everything shares one ledger so every sale updates stock, COGS, cash, and tax records simultaneously.
+- **Who operates Daraven?** Glynova Website Application Services (Km.6 Orchids Street Buhangin, Davao City, Philippines 8000 · support@daraven.com).

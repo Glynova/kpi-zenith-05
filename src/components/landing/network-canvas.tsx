@@ -86,7 +86,7 @@ export function NetworkCanvas() {
         }
       }
 
-      if (!reducedMotion) {
+      if (!reducedMotion && !document.hidden) {
         rafId = window.requestAnimationFrame(drawFrame);
       }
     }
@@ -104,6 +104,18 @@ export function NetworkCanvas() {
       pointer.y = -999;
     }
 
+    function handleVisibilityChange() {
+      if (reducedMotion) return;
+      if (document.hidden) {
+        if (rafId !== null) {
+          window.cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      } else if (rafId === null) {
+        rafId = window.requestAnimationFrame(drawFrame);
+      }
+    }
+
     let resizeObserver: ResizeObserver | null = null;
     if (typeof window.ResizeObserver === "function" && parent) {
       resizeObserver = new window.ResizeObserver(() => {
@@ -114,6 +126,7 @@ export function NetworkCanvas() {
     }
 
     window.addEventListener("resize", resize);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     parent?.addEventListener("mousemove", handleMouseMove);
     parent?.addEventListener("mouseleave", handleMouseLeave);
 
@@ -124,6 +137,7 @@ export function NetworkCanvas() {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
       window.removeEventListener("resize", resize);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       parent?.removeEventListener("mousemove", handleMouseMove);
       parent?.removeEventListener("mouseleave", handleMouseLeave);
     };

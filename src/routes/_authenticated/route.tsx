@@ -20,6 +20,9 @@ import {
 } from "@/lib/tax/local-fallback";
 
 export const Route = createFileRoute("/_authenticated")({
+  head: () => ({
+    meta: [{ name: "robots", content: "noindex, nofollow" }],
+  }),
   component: AuthenticatedLayout,
 });
 

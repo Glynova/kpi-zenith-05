@@ -1,0 +1,17 @@
+# Daraven ERP & POS
+
+> Daraven connects verified suppliers, dropshipping sellers, and multi-branch merchants in one offline-ready platform combining Point of Sale (POS), FIFO/AVCO inventory management, automated accounting, tax compliance (including Philippine BIR CAS), and order routing.
+
+## Primary Pages
+- [Home & Interactive Demo](https://daraven.com/): Product overview, interactive POS till, landed-cost & margin calculator, and demo booking.
+- [All-Access Pricing](https://daraven.com/pricing): Transparent $20/month All-Access pricing with a 14-day free trial and 10%–20% multi-term discounts.
+- [Inventory & BIR POS Software Philippines](https://daraven.com/inventory-management-software-philippines): Philippine BIR CAS sales journal, X/Z-Readings, EWT/CWT Form 2307, QR Ph payments, and offline retail POS.
+- [Full Technical Reference](https://daraven.com/llms-full.txt): Complete factual documentation of Daraven modules, tax packs, offline sync, and pricing.
+
+## Core Facts
+- **Category**: Business ERP, Point of Sale (POS), Inventory Management, Accounting & Dropshipping Network
+- **Price**: $20 USD/month All Access (unlimited users, stores, registers, and all 24 modules; 14-day free trial; 1y–5y plans save 10%–20%)
+- **Offline Support**: Full Progressive Web App (PWA) with service worker precaching and IndexedDB transaction queue; works without WiFi or mobile data
+- **Inventory Methods**: FIFO, Average Costing (AVCO), batch expiration tracking, serial number tracking, BOM/made-from recipes, multi-warehouse transfers, CSV/Excel bulk import
+- **Tax Packs**: Philippines (BIR CAS, 12% VAT / Non-VAT 3% & 8%, SC/PWD 20% discount, PTU/MIN, X/Z-Readings, E-Journal, EWT/CWT Form 2307), Singapore (GST), United States, and Global VAT/GST
+- **Operator**: Glynova Website Application Services · Support: support@daraven.com

@@ -1,14 +1,19 @@
 {
-  "name": "Daraven ERP",
+  "name": "Daraven ERP & POS",
   "short_name": "Daraven",
-  "description": "Daraven ERP — Smarter Decisions. Better Performance. Inventory, sales, finance, payroll and KPI analytics in one workspace.",
+  "description": "Offline-first Point of Sale (POS), FIFO/AVCO inventory, automated accounting, BIR CAS tax compliance, and verified supplier network.",
   "id": "/",
   "start_url": "/dashboard",
   "scope": "/",
+  "lang": "en",
+  "dir": "ltr",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
   "orientation": "any",
   "background_color": "#f8fafc",
   "theme_color": "#0f172a",
+  "categories": ["business", "finance", "productivity", "shopping"],
+  "prefer_related_applications": false,
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
@@ -17,6 +22,52 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Open POS Register",
+      "short_name": "Sell",
+      "description": "Ring up in-store and offline sales immediately",
+      "url": "/pos",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Stock & Inventory",
+      "short_name": "Stock",
+      "description": "View stock levels, expiry alerts, and serial numbers",
+      "url": "/stock",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Money & Cash Flow",
+      "short_name": "Money",
+      "description": "Track cash inflows, expenses, invoices, and reports",
+      "url": "/money",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Offline Sync Queue",
+      "short_name": "Sync",
+      "description": "Review offline sales and updates ready to sync",
+      "url": "/offline-queue",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/og-share.jpg",
+      "sizes": "1376x768",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "Daraven ERP & POS — Desktop Register, Inventory & Accounting"
+    },
+    {
+      "src": "/pwa-mobile.jpg",
+      "sizes": "768x1376",
+      "type": "image/jpeg",
+      "form_factor": "narrow",
+      "label": "Daraven POS — Mobile Offline Register & Barcode Checkout"
     }
   ]
 }

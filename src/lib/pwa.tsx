@@ -9,6 +9,8 @@ import {
   type ReactNode,
 } from "react";
 
+import { extractLoadedSameOriginAssetPaths } from "@/lib/offline-resilience";
+
 export interface BeforeInstallPromptEvent extends Event {
   readonly platforms?: string[];
   readonly userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
@@ -16,6 +18,9 @@ export interface BeforeInstallPromptEvent extends Event {
 }
 
 const CORE_ROUTES_TO_WARM = [
+  "/",
+  "/auth",
+  "/auth/staff",
   "/dashboard",
   "/pos",
   "/stock",
@@ -71,12 +76,9 @@ export function detectIsIosDevice(): boolean {
 }
 
 export function PwaProvider({ children }: { children: ReactNode }) {
-  const [isOnline, setIsOnline] = useState<boolean>(() =>
-    typeof navigator === "undefined" || typeof navigator.onLine !== "boolean"
-      ? true
-      : navigator.onLine,
-  );
-  const [isStandalone, setIsStandalone] = useState<boolean>(() => detectIsStandalone());
+  // Match SSR defaults on initial render, then sync actual navigator.onLine / standalone state in useEffect.
+  const [isOnline, setIsOnline] = useState<boolean>(true);
+  const [isStandalone, setIsStandalone] = useState<boolean>(false);
   const [isIos, setIsIos] = useState<boolean>(false);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
@@ -91,7 +93,83 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     setIsStandalone(detectIsStandalone());
     setIsIos(detectIsIosDevice());
 
-    const handleOnline = () => setIsOnline(true);
+    const sentAssets = new Set<string>();
+    let flushTimer: number | null = null;
+    const pendingAssets = new Set<string>();
+
+    const postToActiveWorker = (
+      message: Record<string, unknown>,
+      worker?: ServiceWorker | null,
+    ) => {
+      if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+      const target = worker || navigator.serviceWorker.controller;
+      if (target) {
+        target.postMessage(message);
+      }
+    };
+
+    const warmRoutesAndLoadedAssets = (worker?: ServiceWorker | null) => {
+      if (typeof navigator === "undefined" || !navigator.onLine) return;
+      const currentPath =
+        typeof window !== "undefined" && window.location.pathname.startsWith("/")
+          ? window.location.pathname
+          : null;
+      const routes = currentPath
+        ? Array.from(new Set([currentPath, ...CORE_ROUTES_TO_WARM]))
+        : CORE_ROUTES_TO_WARM;
+      postToActiveWorker({ type: "WARM_ROUTES", routes }, worker);
+
+      if (
+        typeof performance !== "undefined" &&
+        typeof performance.getEntriesByType === "function"
+      ) {
+        const resourceUrls = performance.getEntriesByType("resource").map((entry) => entry.name);
+        const assets = extractLoadedSameOriginAssetPaths(resourceUrls, window.location.origin);
+        for (const asset of assets) {
+          if (!sentAssets.has(asset)) {
+            pendingAssets.add(asset);
+          }
+        }
+        if (pendingAssets.size > 0) {
+          const batch = Array.from(pendingAssets);
+          pendingAssets.clear();
+          for (const asset of batch) {
+            sentAssets.add(asset);
+          }
+          postToActiveWorker({ type: "WARM_ASSETS", assets: batch }, worker);
+        }
+      }
+    };
+
+    const scheduleLoadedAssetWarm = () => {
+      if (
+        !navigator.onLine ||
+        typeof navigator === "undefined" ||
+        !("serviceWorker" in navigator)
+      ) {
+        return;
+      }
+      if (flushTimer !== null) {
+        window.clearTimeout(flushTimer);
+      }
+      flushTimer = window.setTimeout(() => {
+        flushTimer = null;
+        void navigator.serviceWorker.ready
+          .then((reg) => {
+            warmRoutesAndLoadedAssets(reg.active || navigator.serviceWorker.controller);
+          })
+          .catch(() => {});
+      }, 300);
+    };
+
+    const handleOnline = () => {
+      setIsOnline(true);
+      if ("serviceWorker" in navigator) {
+        void navigator.serviceWorker.ready
+          .then((reg) => warmRoutesAndLoadedAssets(reg.active))
+          .catch(() => {});
+      }
+    };
     const handleOffline = () => setIsOnline(false);
 
     const handleBeforeInstall = (event: Event) => {
@@ -113,21 +191,51 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       setIsStandalone(detectIsStandalone());
     };
 
+    const handleControllerChange = () => {
+      sentAssets.clear();
+      scheduleLoadedAssetWarm();
+    };
+
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
     window.addEventListener("appinstalled", handleAppInstalled);
+    window.addEventListener("load", scheduleLoadedAssetWarm);
     mediaQuery?.addEventListener?.("change", handleDisplayChange);
 
+    let resourceObserver: PerformanceObserver | null = null;
+    if (typeof PerformanceObserver === "function") {
+      try {
+        resourceObserver = new PerformanceObserver((list) => {
+          const entries = list.getEntries().map((entry) => entry.name);
+          const freshAssets = extractLoadedSameOriginAssetPaths(entries, window.location.origin);
+          let hasNew = false;
+          for (const asset of freshAssets) {
+            if (!sentAssets.has(asset)) {
+              pendingAssets.add(asset);
+              hasNew = true;
+            }
+          }
+          if (hasNew) {
+            scheduleLoadedAssetWarm();
+          }
+        });
+        resourceObserver.observe({ entryTypes: ["resource"] });
+      } catch {
+        resourceObserver = null;
+      }
+    }
+
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.addEventListener("controllerchange", handleControllerChange);
       navigator.serviceWorker
         .register("/sw.js", { scope: "/" })
         .then((reg) => {
           setSwReady(true);
-          const worker = reg.active || reg.waiting || reg.installing;
-          if (navigator.onLine && worker) {
-            worker.postMessage({ type: "WARM_ROUTES", routes: CORE_ROUTES_TO_WARM });
-          }
+          warmRoutesAndLoadedAssets(reg.active || reg.waiting);
+          void navigator.serviceWorker.ready
+            .then((readyReg) => warmRoutesAndLoadedAssets(readyReg.active))
+            .catch(() => {});
         })
         .catch(() => {
           // Non-fatal in environments restricting SW registration
@@ -135,10 +243,18 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     }
 
     return () => {
+      if (flushTimer !== null) {
+        window.clearTimeout(flushTimer);
+      }
+      resourceObserver?.disconnect();
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("controllerchange", handleControllerChange);
+      }
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
       window.removeEventListener("appinstalled", handleAppInstalled);
+      window.removeEventListener("load", scheduleLoadedAssetWarm);
       mediaQuery?.removeEventListener?.("change", handleDisplayChange);
     };
   }, []);

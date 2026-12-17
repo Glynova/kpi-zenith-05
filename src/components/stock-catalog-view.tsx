@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   AlertTriangle,
@@ -50,8 +50,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ImageThumb } from "@/components/image-upload";
-import { StockBulkImportDialog } from "@/components/stock-bulk-import-dialog";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
+
+const StockBulkImportDialog = lazy(() =>
+  import("@/components/stock-bulk-import-dialog").then((m) => ({
+    default: m.StockBulkImportDialog,
+  })),
+);
 import { TablePagination } from "@/components/table-pagination";
 import { usePagination } from "@/lib/pagination";
 import { useShopStore, type ShopItem } from "@/lib/shop-store";
@@ -1050,7 +1055,11 @@ export function StockCatalogView() {
         </SheetContent>
       </Sheet>
 
-      <StockBulkImportDialog open={bulkImportOpen} onOpenChange={setBulkImportOpen} />
+      {bulkImportOpen && (
+        <Suspense fallback={null}>
+          <StockBulkImportDialog open={bulkImportOpen} onOpenChange={setBulkImportOpen} />
+        </Suspense>
+      )}
     </PageStage>
   );
 }

@@ -1,13 +1,23 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight } from "lucide-react";
 import { toast } from "sonner";
 
 import { InlineStatus, LedgerSurface } from "@/components/financial-ui";
-import { CashProjectionPanel, RecurringBillsPanel } from "@/components/money-cash-projection";
 import { FinanceCardDialog, MetallicCardDeck } from "@/components/money-metallic-cards";
 import { PageStage } from "@/components/shop-ui";
+
+const CashProjectionPanel = lazy(() =>
+  import("@/components/money-cash-projection").then((m) => ({
+    default: m.CashProjectionPanel,
+  })),
+);
+const RecurringBillsPanel = lazy(() =>
+  import("@/components/money-cash-projection").then((m) => ({
+    default: m.RecurringBillsPanel,
+  })),
+);
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -347,24 +357,28 @@ function MoneyPage() {
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
           <div className="min-w-0 lg:col-span-8">
-            <CashProjectionPanel
-              projection={cashProjection}
-              horizonDays={horizonDays}
-              onChangeHorizon={setHorizonDays}
-              scopeLabel={activeCard ? activeCard.name : "All accounts"}
-              formatMoney={formatPhp}
-            />
+            <Suspense fallback={<Skeleton className="h-[340px] w-full rounded-2xl" />}>
+              <CashProjectionPanel
+                projection={cashProjection}
+                horizonDays={horizonDays}
+                onChangeHorizon={setHorizonDays}
+                scopeLabel={activeCard ? activeCard.name : "All accounts"}
+                formatMoney={formatPhp}
+              />
+            </Suspense>
           </div>
           <div className="min-w-0 lg:col-span-4">
-            <RecurringBillsPanel
-              items={financeSettings.recurring}
-              cards={financeSettings.cards}
-              onSave={handleSaveRecurring}
-              onToggle={handleToggleRecurring}
-              onDelete={handleDeleteRecurring}
-              formatMoney={formatPhp}
-              readOnly={isReadOnly}
-            />
+            <Suspense fallback={<Skeleton className="h-[340px] w-full rounded-2xl" />}>
+              <RecurringBillsPanel
+                items={financeSettings.recurring}
+                cards={financeSettings.cards}
+                onSave={handleSaveRecurring}
+                onToggle={handleToggleRecurring}
+                onDelete={handleDeleteRecurring}
+                formatMoney={formatPhp}
+                readOnly={isReadOnly}
+              />
+            </Suspense>
           </div>
         </div>
 

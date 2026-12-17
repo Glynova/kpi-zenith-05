@@ -28,6 +28,7 @@ import {
 import { toast } from "sonner";
 import { BrandIdentity, BrandMark } from "@/components/brand-logo";
 import { useImageSrc } from "@/components/image-upload";
+import { OfflineTopStatusBar, SidebarConnectivityControl } from "@/components/pwa-controls";
 import { ExpiredSubscriptionBanner } from "@/components/subscription-read-only";
 import {
   DropdownMenu,
@@ -392,6 +393,7 @@ export function ShopLogoBadge({
         <img
           src={src}
           alt={name || "Shop logo"}
+          decoding="async"
           onError={() => setImgFailed(true)}
           className="size-full object-cover"
         />
@@ -1090,7 +1092,6 @@ export function AppNavShell({ children }: { children: ReactNode }) {
 
   const isPrimaryTab = PRIMARY_TABS.has(pathname) || pathname === "/home" || pathname === "/sell";
   const cartCount = state.cart.reduce((s, c) => s + c.qty, 0);
-  const offlineCount = state.sales.filter((s) => s.queuedOffline).length;
 
   const allNavItems: {
     to: string;
@@ -1159,15 +1160,15 @@ export function AppNavShell({ children }: { children: ReactNode }) {
           <Link
             key={item.to}
             to={item.to}
-            className="flex flex-col items-center justify-end gap-0.5 pb-1"
+            className="flex flex-col items-center justify-end gap-0.5 pb-0.5"
           >
             <span
               className={cn(
-                "relative -mt-7 grid size-[58px] place-items-center rounded-full border-[5px] border-card bg-primary text-primary-foreground shadow-[var(--shadow-fab)] transition-transform duration-150 active:scale-95",
+                "relative -mt-5 grid size-[52px] place-items-center rounded-full border-4 border-card bg-primary text-primary-foreground shadow-[var(--shadow-fab)] transition-transform duration-150 active:scale-95",
                 item.active && "ring-2 ring-primary/25",
               )}
             >
-              <Icon className="size-6" />
+              <Icon className="size-5.5" />
               {!workspaceReadOnly && cartCount > 0 && (
                 <span className="absolute -right-0.5 -top-0.5 grid min-w-5 place-items-center rounded-full bg-gold px-1 text-[11px] font-extrabold text-gold-foreground tabular-nums">
                   {cartCount}
@@ -1189,17 +1190,17 @@ export function AppNavShell({ children }: { children: ReactNode }) {
         <Link
           key={item.to}
           to={item.to}
-          className="flex min-h-12 flex-col items-center justify-center gap-1 py-1 transition-colors duration-150"
+          className="flex min-h-11 flex-col items-center justify-center gap-0.5 py-0.5 transition-colors duration-150"
         >
           <span
             className={cn(
-              "grid h-8 w-14 place-items-center rounded-full transition-colors duration-150",
+              "grid h-7 w-13 place-items-center rounded-full transition-colors duration-150",
               item.active
                 ? "bg-secondary text-primary dark:bg-primary/20 dark:text-blue-300"
                 : "text-muted-foreground",
             )}
           >
-            <Icon className="size-5" />
+            <Icon className="size-[19px]" />
           </span>
           <span
             className={cn(
@@ -1312,6 +1313,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
         </header>
 
         <div className="min-w-0">
+          <OfflineTopStatusBar pathname={pathname} hideInstallHint />
           <main className="mx-auto w-full max-w-[1080px] min-w-0 px-5 pt-5 pb-10 sm:px-8 sm:pt-7 md:px-8 md:pt-7 lg:px-10 lg:py-8">
             {children}
           </main>
@@ -1505,6 +1507,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
         </header>
 
         <div className="min-w-0">
+          <OfflineTopStatusBar pathname={pathname} />
           {workspaceReadOnly && (
             <div
               className={cn(
@@ -1513,17 +1516,6 @@ export function AppNavShell({ children }: { children: ReactNode }) {
               )}
             >
               <ExpiredSubscriptionBanner />
-            </div>
-          )}
-
-          {offlineCount > 0 && (
-            <div className="mx-auto w-full max-w-[1040px] px-5 pt-4 sm:px-8 md:px-10">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-warning/15 px-4 py-2.5 text-sm font-bold text-warning">
-                <span>
-                  {offlineCount} sale{offlineCount > 1 ? "s" : ""} waiting to sync
-                </span>
-                <span className="text-xs font-semibold">Syncs automatically when online</span>
-              </div>
             </div>
           )}
 
@@ -1683,6 +1675,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
             isCompact ? "items-center pt-3" : "items-stretch pt-4",
           )}
         >
+          <SidebarConnectivityControl isCompact={isCompact} />
           {currentStaff && (
             <button
               type="button"
@@ -1757,6 +1750,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
 
       {/* Main Centered Content Canvas with generous outer viewport margins */}
       <div className="min-w-0 flex-1">
+        <OfflineTopStatusBar pathname={pathname} />
         {workspaceReadOnly && !onBillingRoute && (
           <div
             className={cn(
@@ -1765,20 +1759,6 @@ export function AppNavShell({ children }: { children: ReactNode }) {
             )}
           >
             <ExpiredSubscriptionBanner />
-          </div>
-        )}
-
-        {offlineCount > 0 && pathname !== "/offline-queue" && (
-          <div className="mx-auto w-full max-w-[1040px] px-5 pt-4 sm:px-8 md:px-10">
-            <Link
-              to="/offline-queue"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-warning/15 px-4 py-2.5 text-sm font-bold text-warning"
-            >
-              <span>
-                {offlineCount} sale{offlineCount > 1 ? "s" : ""} waiting to send
-              </span>
-              <span className="underline">Review</span>
-            </Link>
           </div>
         )}
 
@@ -1797,7 +1777,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
       {isPrimaryTab && (
         <nav
           aria-label="Mobile and tablet tabs"
-          className="fixed inset-x-0 bottom-0 z-40 rounded-t-[24px] border-t border-border/70 bg-card/95 px-2 pb-[max(0.45rem,env(safe-area-inset-bottom))] pt-1.5 shadow-[0_-4px_24px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:shadow-[0_-4px_24px_rgba(2,6,23,0.45)] lg:hidden"
+          className="fixed inset-x-0 bottom-0 z-40 rounded-t-[20px] border-t border-border/70 bg-card/95 px-2 pb-[max(0.3rem,env(safe-area-inset-bottom))] pt-1 shadow-[0_-4px_24px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:shadow-[0_-4px_24px_rgba(2,6,23,0.45)] lg:hidden"
         >
           <div className="mx-auto grid max-w-md grid-cols-5 items-end md:max-w-lg">
             {renderBottomTabItems()}

@@ -188,12 +188,12 @@ export function PWAInstallButton({
       type="button"
       onClick={() => void promptInstall()}
       className={cn(
-        "inline-flex h-6 items-center gap-1 rounded-md border border-border bg-background px-2 text-[11px] font-bold text-foreground transition hover:bg-muted",
+        "inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-bold text-foreground transition hover:bg-muted sm:h-7 sm:min-h-0 sm:px-2 sm:text-[11px]",
         className,
       )}
     >
-      <Download className="size-3 text-primary" />
-      <span>Install app</span>
+      <Download className="size-3.5 text-primary sm:size-3" />
+      <span className="whitespace-nowrap">Install app</span>
     </button>
   );
 }
@@ -268,7 +268,13 @@ export function SidebarConnectivityControl({ isCompact }: { isCompact: boolean }
   );
 }
 
-export function OfflineTopStatusBar({ pathname }: { pathname: string }) {
+export function OfflineTopStatusBar({
+  pathname,
+  hideInstallHint = false,
+}: {
+  pathname: string;
+  hideInstallHint?: boolean;
+}) {
   const { isOnline } = usePwa();
   const { canInstall, isStandalone } = usePWAInstall();
   const { offlineSales, offlineMutations, offlinePendingCount, offlineSyncing, syncOfflineQueue } =
@@ -281,7 +287,8 @@ export function OfflineTopStatusBar({ pathname }: { pathname: string }) {
     offlineMutations.filter((m) => m.status === "failed").length;
 
   const hasUrgentStatus = !isOnline || offlineSyncing || offlinePendingCount > 0 || failedCount > 0;
-  const showInstallHint = !hasUrgentStatus && canInstall && !isStandalone && !installDismissed;
+  const showInstallHint =
+    !hideInstallHint && !hasUrgentStatus && canInstall && !isStandalone && !installDismissed;
 
   if (!hasUrgentStatus && !showInstallHint) {
     return null;
@@ -289,8 +296,10 @@ export function OfflineTopStatusBar({ pathname }: { pathname: string }) {
 
   return (
     <div
+      role="status"
+      aria-live="polite"
       className={cn(
-        "flex h-9 w-full items-center justify-between gap-3 border-b px-4 text-xs sm:px-6 lg:px-8",
+        "flex min-h-10 w-full flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5 text-xs sm:min-h-9 sm:flex-nowrap sm:gap-3 sm:px-6 lg:px-8",
         !isOnline || offlinePendingCount > 0
           ? "border-warning/30 bg-warning/10 text-foreground"
           : failedCount > 0
@@ -298,7 +307,7 @@ export function OfflineTopStatusBar({ pathname }: { pathname: string }) {
             : "border-border/70 bg-card/90 text-muted-foreground",
       )}
     >
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-2">
         {offlineSyncing ? (
           <RefreshCw className="size-3.5 shrink-0 animate-spin text-primary" />
         ) : !isOnline ? (
@@ -316,13 +325,13 @@ export function OfflineTopStatusBar({ pathname }: { pathname: string }) {
             ? `Syncing ${offlinePendingCount} saved update${offlinePendingCount === 1 ? "" : "s"}...`
             : !isOnline
               ? offlinePendingCount > 0
-                ? `Offline mode · ${offlinePendingCount} update${offlinePendingCount === 1 ? "" : "s"} saved on device`
-                : "Offline mode · Working from saved shop data"
+                ? `Offline mode · ${offlinePendingCount} update${offlinePendingCount === 1 ? "" : "s"} saved`
+                : "Offline mode · Saved shop data"
               : failedCount > 0
                 ? `${failedCount} saved update${failedCount === 1 ? "" : "s"} could not sync`
                 : offlinePendingCount > 0
                   ? `${offlinePendingCount} saved update${offlinePendingCount === 1 ? "" : "s"} ready to send`
-                  : "Online · Offline POS cache ready"}
+                  : "Offline POS ready"}
         </span>
       </div>
 
@@ -341,7 +350,7 @@ export function OfflineTopStatusBar({ pathname }: { pathname: string }) {
                   toast.error(err instanceof Error ? err.message : "Could not sync yet.");
                 });
             }}
-            className="inline-flex h-6 items-center gap-1 rounded-md border border-border bg-background px-2 text-[11px] font-bold text-foreground transition hover:bg-muted"
+            className="inline-flex min-h-8 items-center gap-1 rounded-md border border-border bg-background px-2.5 text-xs font-bold text-foreground transition hover:bg-muted sm:h-6 sm:min-h-0 sm:px-2 sm:text-[11px]"
           >
             <RefreshCw className="size-3" />
             Sync now
@@ -351,20 +360,20 @@ export function OfflineTopStatusBar({ pathname }: { pathname: string }) {
         {offlinePendingCount > 0 && pathname !== "/offline-queue" && (
           <Link
             to="/offline-queue"
-            className="font-bold text-primary underline-offset-2 hover:underline"
+            className="inline-flex min-h-8 items-center px-1 font-bold text-primary underline-offset-2 hover:underline sm:min-h-0"
           >
             Review
           </Link>
         )}
 
-        {!isStandalone && canInstall && <PWAInstallButton variant="topbar" />}
+        {!hideInstallHint && !isStandalone && canInstall && <PWAInstallButton variant="topbar" />}
 
         {showInstallHint && (
           <button
             type="button"
             onClick={() => setInstallDismissed(true)}
             aria-label="Dismiss install reminder"
-            className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground sm:size-6"
           >
             <X className="size-3.5" />
           </button>

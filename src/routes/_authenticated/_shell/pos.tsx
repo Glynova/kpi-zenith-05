@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -78,8 +78,17 @@ import {
 import { CashInOutDialog, OpenRegisterDialog } from "@/components/cash-drawer-dialog";
 import { PosPaymentReferenceCapture } from "@/components/pos-payment-reference-capture";
 import { PosWalletQrDisplay } from "@/components/pos-wallet-qr-display";
-import { SendReceiptModal } from "@/components/pos-receipt-modal";
-import { TablesProductionWorkspace } from "@/components/tables-production-workspace";
+
+const SendReceiptModal = lazy(() =>
+  import("@/components/pos-receipt-modal").then((m) => ({
+    default: m.SendReceiptModal,
+  })),
+);
+const TablesProductionWorkspace = lazy(() =>
+  import("@/components/tables-production-workspace").then((m) => ({
+    default: m.TablesProductionWorkspace,
+  })),
+);
 import { financeTrackerQueryKey, loadFinanceTrackerSettings } from "@/lib/finance-settings";
 import { getPosWalletQrCards } from "@/lib/money-projection";
 import {
@@ -1009,20 +1018,22 @@ function SellPosPage() {
   /* Y5 / Y6 Tables & Production Overview */
   if (view === "tables" || view === "table-detail") {
     return (
-      <TablesProductionWorkspace
-        initialTab={tablesInitialTab}
-        initialTableId={view === "table-detail" ? activeTableId : null}
-        onBack={() => setView("sell")}
-        onGoToSell={() => setView("sell")}
-        onChargeTable={(tbl) => {
-          setOrderType("dine_in");
-          setActiveTableId(tbl.id);
-          setCheckoutCustomerId(tbl.customerId ?? "");
-          setFulfillmentNote("");
-          setChargeSource("table");
-          setView("charge");
-        }}
-      />
+      <Suspense fallback={<ShopLoadingState label="Opening tables..." />}>
+        <TablesProductionWorkspace
+          initialTab={tablesInitialTab}
+          initialTableId={view === "table-detail" ? activeTableId : null}
+          onBack={() => setView("sell")}
+          onGoToSell={() => setView("sell")}
+          onChargeTable={(tbl) => {
+            setOrderType("dine_in");
+            setActiveTableId(tbl.id);
+            setCheckoutCustomerId(tbl.customerId ?? "");
+            setFulfillmentNote("");
+            setChargeSource("table");
+            setView("charge");
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -2712,21 +2723,25 @@ function SellPosPage() {
           </div>
         </div>
 
-        <SendReceiptModal
-          open={sendReceiptOpen}
-          sale={lastSale}
-          receiptPayload={receiptPayload}
-          customers={state.customers}
-          businessId={state.businessId}
-          formatPhp={formatPhp}
-          onSaveCustomerEmail={updateCustomerEmail}
-          onSentSuccess={(email) => {
-            setReceiptSentEmail(email);
-            setReceiptSentToast(true);
-            toast.success(`Receipt sent to ${email}`);
-          }}
-          onClose={() => setSendReceiptOpen(false)}
-        />
+        {sendReceiptOpen && (
+          <Suspense fallback={null}>
+            <SendReceiptModal
+              open={sendReceiptOpen}
+              sale={lastSale}
+              receiptPayload={receiptPayload}
+              customers={state.customers}
+              businessId={state.businessId}
+              formatPhp={formatPhp}
+              onSaveCustomerEmail={updateCustomerEmail}
+              onSentSuccess={(email) => {
+                setReceiptSentEmail(email);
+                setReceiptSentToast(true);
+                toast.success(`Receipt sent to ${email}`);
+              }}
+              onClose={() => setSendReceiptOpen(false)}
+            />
+          </Suspense>
+        )}
       </PageStage>
     );
   }
@@ -2765,21 +2780,25 @@ function SellPosPage() {
           </PrimaryButton>
         </ActionBar>
 
-        <SendReceiptModal
-          open={sendReceiptOpen}
-          sale={lastSale}
-          receiptPayload={receiptPayload}
-          customers={state.customers}
-          businessId={state.businessId}
-          formatPhp={formatPhp}
-          onSaveCustomerEmail={updateCustomerEmail}
-          onSentSuccess={(email) => {
-            setReceiptSentEmail(email);
-            setReceiptSentToast(true);
-            toast.success(`Receipt sent to ${email}`);
-          }}
-          onClose={() => setSendReceiptOpen(false)}
-        />
+        {sendReceiptOpen && (
+          <Suspense fallback={null}>
+            <SendReceiptModal
+              open={sendReceiptOpen}
+              sale={lastSale}
+              receiptPayload={receiptPayload}
+              customers={state.customers}
+              businessId={state.businessId}
+              formatPhp={formatPhp}
+              onSaveCustomerEmail={updateCustomerEmail}
+              onSentSuccess={(email) => {
+                setReceiptSentEmail(email);
+                setReceiptSentToast(true);
+                toast.success(`Receipt sent to ${email}`);
+              }}
+              onClose={() => setSendReceiptOpen(false)}
+            />
+          </Suspense>
+        )}
       </PageStage>
     );
   }
@@ -3885,8 +3904,8 @@ function SellPosPage() {
 
       {/* Mobile-Only Floating Order Bar */}
       {totalItemsCount > 0 && (
-        <div className="fixed inset-x-4 bottom-24 z-30 md:hidden">
-          <div className="flex h-15 w-full items-center justify-between rounded-[12px] bg-pill-active px-4 text-pill-active-foreground shadow-[var(--shadow-navy)] ring-1 ring-white/10">
+        <div className="fixed inset-x-4 bottom-20 z-30 md:hidden">
+          <div className="flex h-13 w-full items-center justify-between rounded-[12px] bg-pill-active px-3.5 text-pill-active-foreground shadow-[var(--shadow-navy)] ring-1 ring-white/10">
             <button
               type="button"
               onClick={() => setMobileOrderOpen(true)}
@@ -4560,6 +4579,7 @@ function PosProductVisual({
         src={src}
         alt={name}
         loading="lazy"
+        decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setImgFailed(true)}
         className={cn(
