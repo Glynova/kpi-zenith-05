@@ -34,6 +34,7 @@ import { getOnlineSellingItemMeta } from "@/lib/commerce/availability";
 import { packMoreGroupColumns, type MoreGroupId } from "@/lib/more-layout";
 import { useShopStore } from "@/lib/shop-store";
 import { useAdminSession } from "@/lib/use-admin-session";
+import { useStaffShiftToggle } from "@/lib/use-shift-toggle";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/more")({
@@ -64,6 +65,7 @@ function MoreDirectoryPage() {
   const navigate = useNavigate();
   const { state } = useShopStore();
   const { isPlatformAdmin } = useAdminSession();
+  const { currentStaff, shiftSummary } = useStaffShiftToggle();
   const [query, setQuery] = useState("");
   const columnCount = useMoreColumnCount();
 
@@ -80,6 +82,7 @@ function MoreDirectoryPage() {
       to: string;
       disabled?: boolean;
       statusLabel?: string;
+      statusTone?: "green" | "amber" | "slate";
     }[];
   }[] = useMemo(() => {
     const onlineSellingMeta = getOnlineSellingItemMeta();
@@ -166,10 +169,14 @@ function MoreDirectoryPage() {
           },
           {
             label: "Time clock",
-            sub: "ID & barcode time-in",
+            sub: currentStaff
+              ? `${shiftSummary.label}${shiftSummary.startedAtLabel ? ` · In ${shiftSummary.startedAtLabel}` : ""} · Alt+T`
+              : "ID & barcode time-in",
             icon: ScanBarcode,
             tone: "green",
             to: "/time-clock",
+            statusLabel: currentStaff ? shiftSummary.label : undefined,
+            statusTone: currentStaff ? (shiftSummary.isOnShift ? "green" : "amber") : undefined,
           },
           {
             label: "Time and pay",
@@ -226,7 +233,7 @@ function MoreDirectoryPage() {
         ],
       },
     ];
-  }, [state.customers.length, state.staff.length, isPlatformAdmin]);
+  }, [currentStaff, isPlatformAdmin, shiftSummary, state.customers.length, state.staff.length]);
 
   const normalizedQuery = query.trim().toLowerCase();
   const visibleGroups = useMemo(() => {
@@ -338,9 +345,13 @@ function MoreDirectoryPage() {
                           subtitle={item.sub}
                           trailing={
                             item.statusLabel ? (
-                              <span className="whitespace-nowrap text-xs font-semibold text-warning">
-                                {item.statusLabel}
-                              </span>
+                              item.statusTone ? (
+                                <StatusPill tone={item.statusTone}>{item.statusLabel}</StatusPill>
+                              ) : (
+                                <span className="whitespace-nowrap text-xs font-semibold text-warning">
+                                  {item.statusLabel}
+                                </span>
+                              )
                             ) : undefined
                           }
                           showChevron={!item.disabled}

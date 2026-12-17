@@ -100,6 +100,105 @@ export function findStaffByEmployeeId<T extends { id: string; employeeCode?: str
   return staff.find((member) => canonicalEmployeeIdKey(member.employeeCode) === key) ?? null;
 }
 
+export function resolveCurrentStaffMember<
+  T extends {
+    id: string;
+    email?: string | null;
+    status?: string;
+    clockedInAt?: string | null;
+  },
+>(params: {
+  staff: readonly T[];
+  activeCashierEmployeeId?: string | null;
+  userEmail?: string | null;
+}): T | null {
+  if (params.activeCashierEmployeeId) {
+    const byCashier = params.staff.find((member) => member.id === params.activeCashierEmployeeId);
+    if (byCashier) return byCashier;
+  }
+  const emailKey = String(params.userEmail ?? "")
+    .trim()
+    .toLowerCase();
+  if (emailKey) {
+    const byEmail = params.staff.find(
+      (member) =>
+        String(member.email ?? "")
+          .trim()
+          .toLowerCase() === emailKey,
+    );
+    if (byEmail) return byEmail;
+  }
+  return null;
+}
+
+export type StaffShiftStatusSummary = {
+  isOnShift: boolean;
+  startedAtIso: string | null;
+  startedAtLabel: string | null;
+  label: "On shift" | "Off shift";
+  shortLabel: "On" | "Off";
+};
+
+export function resolveStaffShiftSummary(
+  member: { id: string; status?: string; clockedInAt?: string | null } | null | undefined,
+  attendanceLogs: readonly AttendanceShiftRecord[],
+): StaffShiftStatusSummary {
+  if (!member) {
+    return {
+      isOnShift: false,
+      startedAtIso: null,
+      startedAtLabel: null,
+      label: "Off shift",
+      shortLabel: "Off",
+    };
+  }
+
+  const openLog =
+    attendanceLogs.find(
+      (row) => row.employeeId === member.id && Boolean(row.timeIn) && !row.timeOut,
+    ) ?? null;
+  const isOnShift = member.status === "On shift" || Boolean(openLog);
+  const startedAtIso = openLog?.timeIn ?? null;
+  const fallbackClockLabel =
+    member.clockedInAt && isOnShift
+      ? member.clockedInAt.replace(/^Today,\s*/i, "").trim() || null
+      : null;
+  const startedAtLabel = startedAtIso ? formatShiftClockTime(startedAtIso) : fallbackClockLabel;
+
+  return {
+    isOnShift,
+    startedAtIso,
+    startedAtLabel,
+    label: isOnShift ? "On shift" : "Off shift",
+    shortLabel: isOnShift ? "On" : "Off",
+  };
+}
+
+export function isShiftToggleShortcutEvent(event: {
+  key?: string;
+  code?: string;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  repeat?: boolean;
+  target?: { tagName?: string; isContentEditable?: boolean } | null;
+}): boolean {
+  if (event.repeat) return false;
+  if (!event.altKey || event.ctrlKey || event.metaKey) return false;
+  const keyLower = String(event.key ?? "").toLowerCase();
+  if (event.code !== "KeyT" && keyLower !== "t") return false;
+
+  const target = event.target;
+  if (target) {
+    if (target.isContentEditable) return false;
+    const tag = String(target.tagName ?? "").toUpperCase();
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function computeShiftDurationMs(
   timeIn: string | null | undefined,
   timeOut: string | null | undefined,

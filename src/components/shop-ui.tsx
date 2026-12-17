@@ -39,9 +39,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { isBillingRoutePath, isWorkspaceReadOnly } from "@/lib/billing";
 import { useBusiness } from "@/lib/business-context";
+import { isShiftToggleShortcutEvent } from "@/lib/employee-id";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR } from "@/lib/subscription-guard";
+import { useStaffShiftToggle } from "@/lib/use-shift-toggle";
 import { useSubscription } from "@/lib/use-subscription";
 
 export type BadgeTone = "green" | "amber" | "red" | "blue" | "slate" | "navy";
@@ -1047,7 +1050,19 @@ export function AppNavShell({ children }: { children: ReactNode }) {
   });
   const onBillingRoute = isBillingRoutePath(pathname);
   const { theme, toggle: toggleTheme, simpleMode, sidebarMode, setSidebarMode } = useTheme();
+  const { currentStaff, shiftSummary, busy: shiftBusy, toggleShift } = useStaffShiftToggle();
   const isCompact = sidebarMode === "compact";
+
+  useEffect(() => {
+    if (!currentStaff) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (!isShiftToggleShortcutEvent(e)) return;
+      e.preventDefault();
+      void toggleShift();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [currentStaff, toggleShift]);
 
   function handleSlideSidebar() {
     setSidebarMode(isCompact ? "expanded" : "compact");
@@ -1180,7 +1195,14 @@ export function AppNavShell({ children }: { children: ReactNode }) {
   }
 
   if (isCashier) {
-    const cashierNavItems = [
+    const cashierNavItems: Array<{
+      to: string;
+      label: string;
+      icon: typeof Home;
+      active: boolean;
+      badge?: number;
+      shiftBadge?: { label: string; active: boolean };
+    }> = [
       {
         to: "/cashier-home",
         label: "Cashier Home",
@@ -1205,8 +1227,11 @@ export function AppNavShell({ children }: { children: ReactNode }) {
         label: "Time Clock",
         icon: Clock,
         active: pathname === "/time-clock",
+        shiftBadge: currentStaff
+          ? { label: shiftSummary.shortLabel, active: shiftSummary.isOnShift }
+          : undefined,
       },
-    ] as const;
+    ];
 
     const cashierLabel = state.activePosCashier?.name || state.userName || "Cashier";
 
@@ -1229,6 +1254,22 @@ export function AppNavShell({ children }: { children: ReactNode }) {
                 </span>
                 <span className="block truncate text-[11px] font-medium text-muted-foreground">
                   {cashierLabel} · Cashier
+                  {currentStaff ? (
+                    <>
+                      {" "}
+                      ·{" "}
+                      <span
+                        className={cn(
+                          "font-bold",
+                          shiftSummary.isOnShift
+                            ? "text-[#16A34A] dark:text-[#4ADE80]"
+                            : "text-[#D97706] dark:text-amber-300",
+                        )}
+                      >
+                        {shiftSummary.label}
+                      </span>
+                    </>
+                  ) : null}
                 </span>
               </span>
             </Link>
@@ -1252,7 +1293,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
                   >
                     <Icon className="size-3.5 shrink-0" />
                     <span>{item.label}</span>
-                    {"badge" in item && item.badge ? (
+                    {item.badge ? (
                       <span
                         className={cn(
                           "ml-0.5 grid min-w-4 place-items-center rounded px-1 text-[10px] font-extrabold tabular-nums",
@@ -1264,12 +1305,51 @@ export function AppNavShell({ children }: { children: ReactNode }) {
                         {item.badge}
                       </span>
                     ) : null}
+                    {item.shiftBadge ? (
+                      <span
+                        className={cn(
+                          "ml-0.5 rounded px-1.5 py-0.5 text-[10px] font-extrabold leading-none",
+                          item.active
+                            ? "bg-white/20 text-white"
+                            : item.shiftBadge.active
+                              ? "bg-[#16A34A]/12 text-[#15803D] dark:bg-[#16A34A]/20 dark:text-[#4ADE80]"
+                              : "bg-warning/15 text-warning",
+                        )}
+                      >
+                        {item.shiftBadge.label}
+                      </span>
+                    ) : null}
                   </Link>
                 );
               })}
             </nav>
 
             <div className="order-2 flex shrink-0 items-center gap-2 md:order-3">
+              {currentStaff && (
+                <button
+                  type="button"
+                  disabled={shiftBusy || workspaceReadOnly}
+                  aria-pressed={shiftSummary.isOnShift}
+                  title={
+                    workspaceReadOnly
+                      ? SUBSCRIPTION_READ_ONLY_ERROR
+                      : `${shiftSummary.label}${shiftSummary.startedAtLabel ? ` · In ${shiftSummary.startedAtLabel}` : ""} · Click or press Alt+T to ${shiftSummary.isOnShift ? "time out" : "time in"}`
+                  }
+                  onClick={() => void toggleShift()}
+                  className={cn(
+                    "inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-[10px] border px-2.5 text-xs font-bold whitespace-nowrap transition disabled:cursor-not-allowed disabled:opacity-50",
+                    shiftSummary.isOnShift
+                      ? "border-[#16A34A]/35 bg-[#16A34A]/10 text-[#15803D] hover:bg-[#16A34A]/15 dark:border-[#4ADE80]/30 dark:bg-[#16A34A]/15 dark:text-[#4ADE80]"
+                      : "border-warning/35 bg-warning/10 text-warning hover:bg-warning/15",
+                  )}
+                >
+                  <Clock className="size-3.5 shrink-0" />
+                  <span>{shiftBusy ? "Saving..." : shiftSummary.label}</span>
+                  <kbd className="hidden rounded border border-current/25 px-1 py-0.5 font-mono text-[10px] font-bold leading-none opacity-85 sm:inline">
+                    Alt+T
+                  </kbd>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={toggleTheme}
@@ -1477,6 +1557,44 @@ export function AppNavShell({ children }: { children: ReactNode }) {
             isCompact ? "items-center pt-3" : "items-stretch pt-4",
           )}
         >
+          {currentStaff && (
+            <button
+              type="button"
+              disabled={shiftBusy || workspaceReadOnly}
+              onClick={() => void toggleShift()}
+              title={
+                workspaceReadOnly
+                  ? SUBSCRIPTION_READ_ONLY_ERROR
+                  : `${shiftSummary.label}${shiftSummary.startedAtLabel ? ` · In ${shiftSummary.startedAtLabel}` : ""} · Click or press Alt+T to ${shiftSummary.isOnShift ? "time out" : "time in"}`
+              }
+              aria-label={`${shiftSummary.label} (Alt+T)`}
+              aria-pressed={shiftSummary.isOnShift}
+              className={cn(
+                "cursor-pointer transition disabled:cursor-not-allowed disabled:opacity-50",
+                isCompact
+                  ? "grid size-10 place-items-center rounded-xl"
+                  : "flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-bold",
+                shiftSummary.isOnShift
+                  ? "bg-[#16A34A]/20 text-[#86EFAC] hover:bg-[#16A34A]/30"
+                  : "text-white/80 hover:bg-white/10 hover:text-white",
+              )}
+            >
+              <span className="flex items-center gap-2.5">
+                <Clock className="size-4 shrink-0" />
+                <span className={cn("whitespace-nowrap", showExpandedInline)}>
+                  {shiftBusy ? "Saving..." : shiftSummary.label}
+                </span>
+              </span>
+              <kbd
+                className={cn(
+                  "rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white/85",
+                  showExpandedInline,
+                )}
+              >
+                Alt+T
+              </kbd>
+            </button>
+          )}
           <button
             type="button"
             onClick={toggleTheme}

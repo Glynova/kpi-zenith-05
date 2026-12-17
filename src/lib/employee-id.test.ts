@@ -7,7 +7,10 @@ import {
   computeShiftDurationMs,
   findStaffByEmployeeId,
   formatShiftDuration,
+  isShiftToggleShortcutEvent,
   normalizeEmployeeId,
+  resolveCurrentStaffMember,
+  resolveStaffShiftSummary,
   suggestNextEmployeeId,
   validateEmployeeId,
   type AttendanceShiftRecord,
@@ -116,5 +119,118 @@ describe("employee ID helpers", () => {
     expect(html).toContain("Maria &quot;M&quot; Reyes");
     expect(html).toContain("EMP-0001");
     expect(html).toContain("<svg");
+  });
+
+  it("resolves signed-in or active POS staff member and live shift summary", () => {
+    const staff = [
+      {
+        id: "s1",
+        email: "cashier1@shop.com",
+        status: "Off today",
+        clockedInAt: null,
+      },
+      {
+        id: "s2",
+        email: "cashier2@shop.com",
+        status: "On shift",
+        clockedInAt: "Today, 8:15 AM",
+      },
+    ];
+
+    expect(
+      resolveCurrentStaffMember({
+        staff,
+        activeCashierEmployeeId: "s2",
+        userEmail: "cashier1@shop.com",
+      })?.id,
+    ).toBe("s2");
+
+    expect(
+      resolveCurrentStaffMember({
+        staff,
+        activeCashierEmployeeId: null,
+        userEmail: " CASHIER1@SHOP.COM ",
+      })?.id,
+    ).toBe("s1");
+
+    expect(
+      resolveCurrentStaffMember({
+        staff,
+        activeCashierEmployeeId: null,
+        userEmail: "owner@shop.com",
+      }),
+    ).toBeNull();
+
+    const logs: AttendanceShiftRecord[] = [
+      {
+        id: "att-1",
+        employeeId: "s2",
+        workDate: "2026-12-17",
+        timeIn: "2026-12-17T08:15:00.000Z",
+        timeOut: null,
+        status: "present",
+      },
+    ];
+
+    const onShift = resolveStaffShiftSummary(staff[1], logs);
+    expect(onShift.isOnShift).toBe(true);
+    expect(onShift.label).toBe("On shift");
+    expect(onShift.shortLabel).toBe("On");
+    expect(onShift.startedAtLabel).toBeTruthy();
+
+    const offShift = resolveStaffShiftSummary(staff[0], logs);
+    expect(offShift.isOnShift).toBe(false);
+    expect(offShift.label).toBe("Off shift");
+    expect(offShift.shortLabel).toBe("Off");
+    expect(offShift.startedAtLabel).toBeNull();
+  });
+
+  it("matches Alt+T shortcut safely while ignoring inputs and unmodified barcode keys", () => {
+    expect(
+      isShiftToggleShortcutEvent({
+        key: "t",
+        code: "KeyT",
+        altKey: true,
+        ctrlKey: false,
+        metaKey: false,
+        target: { tagName: "BODY" },
+      }),
+    ).toBe(true);
+
+    // macOS Option+T reports code KeyT even if key is †
+    expect(
+      isShiftToggleShortcutEvent({
+        key: "†",
+        code: "KeyT",
+        altKey: true,
+        ctrlKey: false,
+        metaKey: false,
+        target: { tagName: "DIV" },
+      }),
+    ).toBe(true);
+
+    // Barcode scanner or plain typing must never trigger
+    expect(
+      isShiftToggleShortcutEvent({
+        key: "T",
+        code: "KeyT",
+        altKey: false,
+        ctrlKey: false,
+        metaKey: false,
+        target: { tagName: "DIV" },
+      }),
+    ).toBe(false);
+
+    // Focused inputs must ignore shortcut
+    expect(
+      isShiftToggleShortcutEvent({
+        key: "t",
+        code: "KeyT",
+        altKey: true,
+        ctrlKey: false,
+        metaKey: false,
+        target: { tagName: "INPUT" },
+      }),
+    ).toBe(false);
   });
 });

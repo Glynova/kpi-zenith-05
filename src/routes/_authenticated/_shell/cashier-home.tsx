@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Clock, PauseCircle, ShoppingCart, UtensilsCrossed, Wallet, Unlock } from "lucide-react";
 
 import { CashInOutDialog, OpenRegisterDialog } from "@/components/cash-drawer-dialog";
 import { BackHeader, PrimaryButton, ShopLoadingState, ShopLogoBadge } from "@/components/shop-ui";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { useShopStore } from "@/lib/shop-store";
-import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
+import { SUBSCRIPTION_READ_ONLY_ERROR } from "@/lib/subscription-guard";
+import { useStaffShiftToggle } from "@/lib/use-shift-toggle";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/cashier-home")({
@@ -16,7 +17,13 @@ export const Route = createFileRoute("/_authenticated/_shell/cashier-home")({
 function CashierHomePage() {
   const navigate = useNavigate();
   const { state, loading, formatPhp } = useShopStore();
-  const { isReadOnly } = useWorkspaceWriteAccess();
+  const {
+    currentStaff,
+    shiftSummary,
+    busy: shiftBusy,
+    isReadOnly,
+    toggleShift,
+  } = useStaffShiftToggle();
   const [openRegisterOpen, setOpenRegisterOpen] = useState(false);
   const [cashDrawerOpen, setCashDrawerOpen] = useState(false);
 
@@ -32,11 +39,6 @@ function CashierHomePage() {
   const isCashier = state.businessRole === "cashier";
   const busyTables = state.tables.filter((t) => t.status !== "Free").length;
   const expectedCash = state.openingCash + state.cashAddedToday - state.cashRemovedToday;
-  const activeStaff =
-    (state.activePosCashier?.employeeId
-      ? state.staff.find((s) => s.id === state.activePosCashier?.employeeId)
-      : undefined) ??
-    state.staff.find((s) => s.email.trim().toLowerCase() === state.userEmail.trim().toLowerCase());
 
   const tiles = [
     {
@@ -47,11 +49,20 @@ function CashierHomePage() {
       onClick: () => navigate({ to: "/pos" }),
     },
     {
-      label: "Time clock",
-      sub: activeStaff?.status === "On shift" ? "Currently on shift" : "ID & shift time-in",
+      label: "Shift status",
+      sub: currentStaff
+        ? shiftSummary.isOnShift
+          ? shiftSummary.startedAtLabel
+            ? `On shift · In ${shiftSummary.startedAtLabel}`
+            : "On shift · Tap to time out"
+          : "Off shift · Tap to time in"
+        : "ID & shift time-in",
       icon: Clock,
-      tone: "bg-success/12 text-success",
-      onClick: () => navigate({ to: "/time-clock" }),
+      tone: shiftSummary.isOnShift
+        ? "bg-[#16A34A]/15 text-[#15803D] dark:text-[#4ADE80]"
+        : "bg-warning/15 text-warning",
+      isShiftTile: true,
+      onClick: () => void toggleShift(),
     },
     {
       label: "Tables",
@@ -142,6 +153,81 @@ function CashierHomePage() {
       <div className="grid grid-cols-2 gap-3">
         {tiles.map((t) => {
           const Icon = t.icon;
+          if ("isShiftTile" in t && t.isShiftTile) {
+            const shiftDisabled = Boolean(currentStaff && (isReadOnly || shiftBusy));
+            return (
+              <div
+                key={t.label}
+                className={cn(
+                  "shop-card-interactive flex flex-col justify-between gap-3 p-4 sm:p-5",
+                  shiftSummary.isOnShift && "border-[#16A34A]/35",
+                )}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    disabled={shiftDisabled}
+                    title={
+                      isReadOnly && currentStaff
+                        ? SUBSCRIPTION_READ_ONLY_ERROR
+                        : `${shiftSummary.label} · Click or press Alt+T`
+                    }
+                    onClick={t.onClick}
+                    className="flex min-w-0 flex-1 cursor-pointer flex-col items-start gap-3 text-left disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <span className={cn("grid size-11 place-items-center rounded-[14px]", t.tone)}>
+                      <Icon className="size-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <span className="block font-display text-base font-extrabold text-foreground">
+                        {shiftBusy
+                          ? "Updating..."
+                          : currentStaff
+                            ? shiftSummary.label
+                            : "Time clock"}
+                      </span>
+                      <span className="mt-0.5 block text-xs font-medium text-muted-foreground">
+                        {t.sub}
+                      </span>
+                    </div>
+                  </button>
+
+                  {currentStaff && (
+                    <kbd className="hidden shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] font-bold text-muted-foreground sm:inline">
+                      Alt+T
+                    </kbd>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between border-t border-divider pt-2 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    disabled={shiftDisabled}
+                    onClick={t.onClick}
+                    className={cn(
+                      "cursor-pointer transition hover:underline disabled:cursor-not-allowed disabled:opacity-50",
+                      shiftSummary.isOnShift
+                        ? "text-[#15803D] dark:text-[#4ADE80]"
+                        : "text-primary",
+                    )}
+                  >
+                    {currentStaff
+                      ? shiftSummary.isOnShift
+                        ? "Time out now"
+                        : "Time in now"
+                      : "Open clock"}
+                  </button>
+                  <Link
+                    to="/time-clock"
+                    className="text-muted-foreground transition hover:text-foreground hover:underline"
+                  >
+                    Time Clock
+                  </Link>
+                </div>
+              </div>
+            );
+          }
+
           const tileDisabled =
             isReadOnly && (t.label === "Open drawer" || t.label === "Cash in / out");
           return (
