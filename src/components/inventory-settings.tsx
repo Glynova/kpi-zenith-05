@@ -490,13 +490,14 @@ export function InventorySettings() {
           <CardHeader>
             <CardTitle className="text-base">Manager approval PIN</CardTitle>
             <CardDescription>
-              Enroll or replace your own six-digit PIN. PINs are stored as salted password hashes.
+              Enroll or replace your own 4 to 6 digit PIN. PINs are stored as salted password
+              hashes.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <div className="min-w-0 flex-1">
               <Label htmlFor="negative-stock-pin" className="text-xs">
-                Six-digit PIN
+                4 to 6 digit PIN
               </Label>
               <Input
                 id="negative-stock-pin"
@@ -509,7 +510,7 @@ export function InventorySettings() {
                 onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
               />
             </div>
-            <Button onClick={savePin} disabled={savingPin || pin.length !== 6}>
+            <Button onClick={savePin} disabled={savingPin || pin.length < 4 || pin.length > 6}>
               {savingPin ? "Saving..." : "Save PIN"}
             </Button>
           </CardContent>

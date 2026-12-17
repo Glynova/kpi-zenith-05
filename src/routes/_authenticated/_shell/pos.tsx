@@ -15,7 +15,7 @@ import {
   CreditCard,
   Gift,
   ImagePlus,
-  MapPin,
+  KeyRound,
   Minus,
   PauseCircle,
   Plus,
@@ -32,6 +32,7 @@ import {
   Star,
   Tag,
   Trash2,
+  UserCheck,
   UtensilsCrossed,
   Wallet,
   X,
@@ -125,6 +126,7 @@ import {
   type SplitPaymentMethod,
 } from "@/lib/pos-split-payment";
 import { canApplyLargeDiscount } from "@/lib/discount-limit";
+import { isManagerOrOwnerStaffRole } from "@/lib/staff-pins";
 import { getTableProductionStatus, isTableInProduction } from "@/lib/production-bom";
 import { getWarrantyStatus } from "@/lib/serials";
 import { ManagerApprovalRequiredError } from "@/lib/sales";
@@ -184,8 +186,10 @@ function SellPosPage() {
     createCustomer,
     saveTables,
     sendCartToTableProduction,
-    switchBranch,
     updateCustomerEmail,
+    verifyStaffPin,
+    switchPosCashier,
+    clearPosCashier,
     formatPhp,
   } = useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
@@ -277,6 +281,20 @@ function SellPosPage() {
     amount: number;
   } | null>(null);
   const [pinModalMode, setPinModalMode] = useState<null | "sale">(null);
+  const [cashierSwitchOpen, setCashierSwitchOpen] = useState(false);
+  const [approvedDiscountPin, setApprovedDiscountPin] = useState<string | null>(null);
+  const [pendingDiscountRequest, setPendingDiscountRequest] = useState<{
+    pct: number;
+    label: string;
+    idNumber?: string;
+    returnTo: "sell" | "charge";
+    extra?: {
+      amount?: number;
+      promoId?: string;
+      source?: ActiveDiscountSource;
+      sourceMaxAmount?: number;
+    };
+  } | null>(null);
   const [pendingSaleRequest, setPendingSaleRequest] = useState<{
     method: ShopSale["method"];
     extra?: { cashGiven?: number; gcashRef?: string; splitPayments?: SplitPaymentLeg[] };
@@ -399,16 +417,6 @@ function SellPosPage() {
             (it) => !it.isIngredientOnly && it.id === serialMatch.productId,
           );
           if (parent) {
-            if (
-              state.activeWarehouseId &&
-              serialMatch.warehouseId &&
-              serialMatch.warehouseId !== state.activeWarehouseId
-            ) {
-              toast.error(
-                `Serial ${serialMatch.serialNumber} belongs to a different location than the active register warehouse.`,
-              );
-              return { found: false };
-            }
             const alreadyInCart = state.cart.some(
               (c) => c.itemId === parent.id && (c.serialIds ?? []).includes(serialMatch.id),
             );
@@ -454,15 +462,7 @@ function SellPosPage() {
       toast.success(`Added ${match.name}`);
       return { found: true, label: match.name };
     },
-    [
-      state.items,
-      state.serials,
-      state.cart,
-      state.activeWarehouseId,
-      availabilityByItemId,
-      addToCart,
-      setCartLineSerials,
-    ],
+    [state.items, state.serials, state.cart, availabilityByItemId, addToCart, setCartLineSerials],
   );
 
   // Background Desktop/Tablet USB/Bluetooth HID keyboard-wedge barcode listener on Sell
@@ -499,15 +499,12 @@ function SellPosPage() {
     const map = new Map<string, typeof state.serials>();
     for (const s of state.serials) {
       if (s.status !== "in_stock") continue;
-      if (state.activeWarehouseId && s.warehouseId && s.warehouseId !== state.activeWarehouseId) {
-        continue;
-      }
       const list = map.get(s.productId) ?? [];
       list.push(s);
       map.set(s.productId, list);
     }
     return map;
-  }, [state.serials, state.activeWarehouseId]);
+  }, [state.serials]);
 
   const openSerialPicker = useCallback((line: SaleItemLine) => {
     setSerialScanInput("");
@@ -603,7 +600,10 @@ function SellPosPage() {
 
   const promoPesoPerPt = retailData?.loyaltyConfig.redeemPesoPerPoint ?? 1;
   useEffect(() => {
-    if (!state.activeDiscount) return;
+    if (!state.activeDiscount) {
+      setApprovedDiscountPin(null);
+      return;
+    }
     const res = reconcileActiveDiscount({
       activeDiscount: state.activeDiscount,
       lines: currentLines,
@@ -698,7 +698,7 @@ function SellPosPage() {
           fulfillmentNote:
             orderType === "deliver" || orderType === "pick_up" ? fulfillmentNote : undefined,
           useCartLines: chargeSource !== "table",
-          pin: extra?.pin ?? null,
+          pin: extra?.pin ?? approvedDiscountPin ?? null,
         });
 
         if (state.businessId) {
@@ -764,6 +764,7 @@ function SellPosPage() {
         setSplitFirstRef("");
         setSplitSecondRef("");
         setWalletPayModeTouched(false);
+        setApprovedDiscountPin(null);
         setView("complete");
       } catch (err) {
         const details = extractErrorDetails(err, "Could not complete sale.");
@@ -798,6 +799,7 @@ function SellPosPage() {
       orderType,
       fulfillmentNote,
       chargeSource,
+      approvedDiscountPin,
       isReadOnly,
     ],
   );
@@ -874,15 +876,28 @@ function SellPosPage() {
       sourceMaxAmount?: number;
     },
   ) {
-    if (!canApplyLargeDiscount(pct, state.businessRole)) {
-      toast.error("Only owners, admins, and managers can apply discounts above 20%.");
+    const effectiveOperatorRole = state.activePosCashier?.role ?? state.businessRole;
+    const effectivePct =
+      extra?.amount != null && subtotal > 0 ? (Number(extra.amount) / subtotal) * 100 : pct;
+    const needsManagerOverride =
+      effectivePct > state.discountLimitPercent ||
+      !canApplyLargeDiscount(effectivePct, effectiveOperatorRole);
+    const sessionCanPersistDiscount = isManagerOrOwnerStaffRole(state.businessRole);
+    const operatorIsManagerOrOwner = isManagerOrOwnerStaffRole(effectiveOperatorRole);
+    if (needsManagerOverride && (!operatorIsManagerOrOwner || !sessionCanPersistDiscount)) {
+      setPendingDiscountRequest({ pct, label, idNumber, returnTo, extra });
       return;
     }
+    setApprovedDiscountPin(null);
     updateState((prev) => ({
       ...prev,
       activeDiscount: { pct, label, idNumber, ...extra },
     }));
-    toast.success(pct > 20 ? `Manager discount applied: ${label}` : `Applied ${label}`);
+    toast.success(
+      effectivePct > state.discountLimitPercent
+        ? `Manager discount applied: ${label}`
+        : `Applied ${label}`,
+    );
     setView(returnTo);
   }
 
@@ -1730,6 +1745,41 @@ function SellPosPage() {
             </PrimaryButton>
           </GroupCard>
         )}
+
+        <ManagerPinModal
+          open={Boolean(pendingDiscountRequest)}
+          title="Manager discount approval"
+          reason="Discount exceeds staff limit. Enter an Owner or Manager 4–6 digit PIN."
+          confirmLabel="Approve discount"
+          onClose={() => setPendingDiscountRequest(null)}
+          onVerifyPin={async (enteredPin) => {
+            const res = await verifyStaffPin({
+              pin: enteredPin,
+              requiredRoles: ["Owner", "Manager"],
+            });
+            if (!res.verified) {
+              return res.message || "A Manager or Owner PIN is required.";
+            }
+            return true;
+          }}
+          onApproved={(enteredPin) => {
+            const req = pendingDiscountRequest;
+            setPendingDiscountRequest(null);
+            if (!req) return;
+            setApprovedDiscountPin(enteredPin);
+            updateState((prev) => ({
+              ...prev,
+              activeDiscount: {
+                pct: req.pct,
+                label: req.label,
+                idNumber: req.idNumber,
+                ...req.extra,
+              },
+            }));
+            toast.success(`Manager discount approved: ${req.label}`);
+            setView(req.returnTo);
+          }}
+        />
       </PageStage>
     );
   }
@@ -1952,7 +2002,7 @@ function SellPosPage() {
 
         <ManagerPinModal
           open={pinModalMode === "sale"}
-          reason="Some items are out of stock. Enter manager PIN to allow this sale."
+          reason="Some items are out of stock. Enter an Owner or Manager 4–6 digit PIN to allow this sale."
           onClose={() => {
             setPinModalMode(null);
             setPendingSaleRequest(null);
@@ -2200,7 +2250,7 @@ function SellPosPage() {
 
         <ManagerPinModal
           open={pinModalMode === "sale"}
-          reason="Some items are out of stock. Enter manager PIN to allow this sale."
+          reason="Some items are out of stock. Enter an Owner or Manager 4–6 digit PIN to allow this sale."
           onClose={() => {
             setPinModalMode(null);
             setPendingSaleRequest(null);
@@ -2489,7 +2539,7 @@ function SellPosPage() {
 
         <ManagerPinModal
           open={pinModalMode === "sale"}
-          reason="Some items are out of stock. Enter manager PIN to allow this sale."
+          reason="Some items are out of stock. Enter an Owner or Manager 4–6 digit PIN to allow this sale."
           onClose={() => {
             setPinModalMode(null);
             setPendingSaleRequest(null);
@@ -2508,6 +2558,9 @@ function SellPosPage() {
   }
 
   function buildSaleReceiptPayload(sale: ShopSale): ThermalReceiptPayload {
+    const serialLookupById = new Map(
+      state.serials.filter((s) => s.id && s.serialNumber).map((s) => [s.id, s.serialNumber]),
+    );
     return buildThermalReceiptPayloadFromSaleAndSnapshots({
       sale,
       activeProfile: taxWorkspace?.profile ?? null,
@@ -2529,6 +2582,7 @@ function SellPosPage() {
         vatRegistered: state.vatRegistered,
         eightPercentIncomeTaxOption: taxWorkspace?.profile.eightPercentIncomeTaxOption,
       },
+      serialLookupById,
     });
   }
 
@@ -3097,6 +3151,26 @@ function SellPosPage() {
           Promos{activePromoCount > 0 ? ` · ${activePromoCount}` : ""}
         </button>
       )}
+      <button
+        type="button"
+        onClick={() => setCashierSwitchOpen(true)}
+        title={
+          state.activePosCashier
+            ? `Active cashier: ${state.activePosCashier.name} (${state.activePosCashier.role})`
+            : "Switch active POS cashier with staff PIN"
+        }
+        className={cn(
+          "inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs font-semibold shadow-xs transition md:gap-1 md:px-2.5 xl:gap-1.5 xl:px-3",
+          state.activePosCashier
+            ? "border-primary/40 bg-primary/10 text-primary dark:text-blue-300"
+            : "border-border bg-card text-foreground hover:bg-muted/60",
+        )}
+      >
+        <UserCheck className="size-4 shrink-0 text-primary md:size-3.5 xl:size-4" />
+        <span className="max-w-[110px] truncate">
+          {state.activePosCashier?.name || "Switch cashier"}
+        </span>
+      </button>
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <button
@@ -3129,6 +3203,18 @@ function SellPosPage() {
             <Coins className="size-4 text-primary" />
             Cash in / Cash out
           </DropdownMenuItem>
+          {state.activePosCashier && (
+            <DropdownMenuItem
+              onSelect={() => {
+                clearPosCashier();
+                toast.success(`Cashier reset to ${state.userName || "account user"}`);
+              }}
+              className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-sm font-medium"
+            >
+              <KeyRound className="size-4 text-muted-foreground" />
+              Reset active cashier
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             asChild
             className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-sm font-medium"
@@ -3158,25 +3244,6 @@ function SellPosPage() {
 
         {/* Mobile quick utilities */}
         <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0 md:hidden">
-          {state.branches.length > 1 && (
-            <div className="relative inline-flex h-10 shrink-0 items-center rounded-full border border-border bg-card shadow-xs">
-              <MapPin className="pointer-events-none ml-3 size-3.5 shrink-0 text-primary" />
-              <select
-                aria-label="Filter register by location"
-                value={state.activeWarehouseId ?? ""}
-                onChange={(e) => switchBranch(e.target.value || null)}
-                className="h-full max-w-[140px] cursor-pointer appearance-none bg-transparent pl-1.5 pr-7 text-xs font-semibold text-foreground focus:outline-none"
-              >
-                <option value="">All locations</option>
-                {state.branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-2.5 size-3.5 text-muted-foreground" />
-            </div>
-          )}
           {scanControls}
           {registerFeatureControls(true)}
           <Link
@@ -3239,25 +3306,6 @@ function SellPosPage() {
               })}
             </DropdownMenuContent>
           </DropdownMenu>
-          {state.branches.length > 1 && (
-            <div className="relative inline-flex h-10 shrink-0 items-center rounded-full border border-border bg-card shadow-xs">
-              <MapPin className="pointer-events-none ml-2.5 size-3.5 shrink-0 text-primary" />
-              <select
-                aria-label="Filter register by location"
-                value={state.activeWarehouseId ?? ""}
-                onChange={(e) => switchBranch(e.target.value || null)}
-                className="h-full max-w-[136px] cursor-pointer appearance-none bg-transparent pl-1 pr-6 text-xs font-semibold text-foreground focus:outline-none xl:max-w-[160px] xl:text-[13px]"
-              >
-                <option value="">All locations</option>
-                {state.branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-2 size-3.5 text-muted-foreground" />
-            </div>
-          )}
           {scanControls}
           {registerFeatureControls(false)}
         </div>
@@ -4414,6 +4462,57 @@ function SellPosPage() {
       )}
       <OpenRegisterDialog open={openRegisterModalOpen} onOpenChange={setOpenRegisterModalOpen} />
       <CashInOutDialog open={cashInOutModalOpen} onOpenChange={setCashInOutModalOpen} />
+      <ManagerPinModal
+        open={cashierSwitchOpen}
+        title="Switch POS cashier"
+        reason={
+          state.staff.some((s) => s.hasPin)
+            ? `Current: ${state.activePosCashier?.name || state.userName || "Account owner"} · Enter staff 4–6 digit PIN`
+            : "Assign a dedicated PIN to staff members in Staff first"
+        }
+        confirmLabel="Switch cashier"
+        onClose={() => setCashierSwitchOpen(false)}
+        onVerifyPin={async (enteredPin) => {
+          const switched = await switchPosCashier(enteredPin);
+          toast.success(`Cashier switched to ${switched.name} (${switched.role})`);
+          return true;
+        }}
+        onApproved={() => setCashierSwitchOpen(false)}
+      />
+      <ManagerPinModal
+        open={Boolean(pendingDiscountRequest)}
+        title="Manager discount approval"
+        reason="Discount exceeds staff limit. Enter an Owner or Manager 4–6 digit PIN."
+        confirmLabel="Approve discount"
+        onClose={() => setPendingDiscountRequest(null)}
+        onVerifyPin={async (enteredPin) => {
+          const res = await verifyStaffPin({
+            pin: enteredPin,
+            requiredRoles: ["Owner", "Manager"],
+          });
+          if (!res.verified) {
+            return res.message || "A Manager or Owner PIN is required.";
+          }
+          return true;
+        }}
+        onApproved={(enteredPin) => {
+          const req = pendingDiscountRequest;
+          setPendingDiscountRequest(null);
+          if (!req) return;
+          setApprovedDiscountPin(enteredPin);
+          updateState((prev) => ({
+            ...prev,
+            activeDiscount: {
+              pct: req.pct,
+              label: req.label,
+              idNumber: req.idNumber,
+              ...req.extra,
+            },
+          }));
+          toast.success(`Manager discount approved: ${req.label}`);
+          setView(req.returnTo);
+        }}
+      />
     </div>
   );
 }

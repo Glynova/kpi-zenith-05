@@ -33,7 +33,7 @@ export const Route = createFileRoute("/_authenticated/_shell/stock-counts")({
 
 function CountStockPage() {
   const navigate = useNavigate();
-  const { state, loading, adjustStockCount, switchBranch } = useShopStore();
+  const { state, loading, adjustStockCount } = useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
   const [draftCounts, setDraftCounts] = useState<Record<string, number>>({});
   const [query, setQuery] = useState("");
@@ -170,26 +170,6 @@ function CountStockPage() {
               ))}
               {hasUncategorized && <option value="uncategorized">General</option>}
             </select>
-            {state.branches.length > 1 && (
-              <select
-                aria-label="Filter shelf count by location"
-                value={state.activeWarehouseId ?? ""}
-                onChange={(e) => {
-                  switchBranch(e.target.value || null);
-                  setDraftCounts({});
-                  setSaveError(null);
-                  pagination.resetPage();
-                }}
-                className="h-11 shrink-0 rounded-[10px] border border-border bg-card px-3.5 text-sm font-semibold text-foreground shadow-[var(--shadow-card)] focus:border-primary focus:outline-none sm:w-48"
-              >
-                <option value="">All locations</option>
-                {state.branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2.5">

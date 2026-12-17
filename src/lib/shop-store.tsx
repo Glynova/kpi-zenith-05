@@ -132,6 +132,7 @@ import {
   parseReceiptPresentationSnapshot,
   type ReceiptPresentationSnapshot,
 } from "@/lib/tax/receipt-template";
+import { normalizeReceiptSerialNumbers } from "@/lib/thermal-printer";
 import {
   completeLocalPreviewOnboardingSetup,
   getLocalPreviewAuthSession,
@@ -196,6 +197,18 @@ import {
   applyPreviewSaleRefundStockRestore,
   applyPreviewSaleStockDeduction,
 } from "@/lib/preview-sale-stock";
+import {
+  appendCashierToSaleNotes,
+  extractCashierFromSaleNotes,
+  loadActivePosCashier,
+  normalizeStaffRole,
+  saveActivePosCashier,
+  upsertPreviewStaffPinCredential,
+  validateStaffPin,
+  verifyPreviewStaffPinCredential,
+  type ActivePosCashier,
+  type StaffPinVerifyResult,
+} from "@/lib/staff-pins";
 
 export type ShopLanguage = "en" | "tl" | "ceb";
 
@@ -488,6 +501,8 @@ export type StaffMember = {
   hoursThisPeriod: number;
   salesThisPeriod: number;
   invitePending?: boolean;
+  hasPin?: boolean;
+  pinUpdatedAt?: string | null;
 };
 
 export type ExpenseEntry = {
@@ -669,6 +684,8 @@ export type ShopState = {
   heldOrders: HeldOrder[];
   tables: DiningTable[];
   staff: StaffMember[];
+  activePosCashier: ActivePosCashier | null;
+  discountLimitPercent: number;
   expenses: ExpenseEntry[];
   branches: ShopBranch[];
   notifications: ShopNotification[];
@@ -844,6 +861,8 @@ export const EMPTY_STATE: ShopState = {
   heldOrders: [],
   tables: [],
   staff: [],
+  activePosCashier: null,
+  discountLimitPercent: 20,
   expenses: [],
   branches: [],
   notifications: [],
@@ -1039,7 +1058,7 @@ type ShopStoreCtx = {
     itemId: string;
     batchId?: string;
   }) => Promise<void>;
-  moveStock: (itemId: string, qty: number, toBusinessId: string) => Promise<void>;
+  moveStock: (itemId: string, qty: number, toBusinessId: string, notes?: string) => Promise<void>;
   createItem: (input: {
     name: string;
     categoryId?: string | null;
@@ -1207,7 +1226,25 @@ type ShopStoreCtx = {
     phone?: string;
     email?: string;
     dailyRate: number;
+    pin?: string;
   }) => Promise<void>;
+  updateStaffMember: (input: {
+    id: string;
+    name: string;
+    role: StaffMember["role"];
+    phone?: string;
+    email?: string;
+    dailyRate: number;
+    pin?: string | null;
+  }) => Promise<void>;
+  setStaffPin: (input: { employeeId: string; pin: string | null }) => Promise<void>;
+  verifyStaffPin: (input: {
+    pin: string;
+    requiredRoles?: StaffMember["role"][];
+    employeeId?: string;
+  }) => Promise<StaffPinVerifyResult>;
+  switchPosCashier: (pin: string) => Promise<ActivePosCashier>;
+  clearPosCashier: () => void;
   toggleClockIn: (employeeId: string) => Promise<void>;
   openRegister: (openingCash: number) => Promise<void>;
   addCashTransaction: (type: "cash_in" | "cash_out", amount: number, note: string) => Promise<void>;
@@ -1359,22 +1396,24 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   );
   const [authChecked, setAuthChecked] = useState(false);
   const [selectedBusinessId, setSelectedBusinessId] = useState<string | null>(null);
-  const [selectedWarehouseId, setSelectedWarehouseId] = useState<string | null>(null);
   const claimedMediaMapRef = useRef<Map<string, string[]>>(new Map());
   const rawLogoMapRef = useRef<Map<string, string | null>>(new Map());
   const logoSyncAttemptedRef = useRef<Set<string>>(new Set());
 
-  // Ephemeral register/POS session state (cart, active discount)
+  // Ephemeral register/POS session state (cart, active discount, active counter cashier)
   const [localCart, setLocalCart] = useState<SaleItemLine[]>([]);
   const [localDiscount, setLocalDiscount] = useState<ActiveDiscount | null>(null);
   const [localUiOverrides, setLocalUiOverrides] = useState<Partial<ShopState>>({});
+  const [sessionCashierByBiz, setSessionCashierByBiz] = useState<
+    Record<string, ActivePosCashier | null>
+  >({});
 
-  // Purge legacy fake localStorage blob on boot & keep BusinessProvider in sync
+  // Purge legacy fake localStorage blob and obsolete warehouse key on boot & keep BusinessProvider in sync
   useEffect(() => {
     try {
       window.localStorage.removeItem(LEGACY_LOCAL_WORKSPACE_KEY);
+      window.localStorage.removeItem(WAREHOUSE_STORAGE_KEY);
       setSelectedBusinessId(window.localStorage.getItem(BUSINESS_STORAGE_KEY));
-      setSelectedWarehouseId(window.localStorage.getItem(WAREHOUSE_STORAGE_KEY));
     } catch {
       // ignore
     }
@@ -1385,7 +1424,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         window.localStorage.getItem(BUSINESS_STORAGE_KEY);
       if (next) {
         setSelectedBusinessId(next);
-        setSelectedWarehouseId(null);
         setLocalCart([]);
         setLocalDiscount(null);
         setLocalUiOverrides({});
@@ -1394,12 +1432,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     const handleStorage = (event: StorageEvent) => {
       if (event.key === BUSINESS_STORAGE_KEY && event.newValue) {
         setSelectedBusinessId(event.newValue);
-        setSelectedWarehouseId(null);
         setLocalCart([]);
         setLocalDiscount(null);
         setLocalUiOverrides({});
-      } else if (event.key === WAREHOUSE_STORAGE_KEY) {
-        setSelectedWarehouseId(event.newValue);
       }
     };
     window.addEventListener(BUSINESS_CHANGED_EVENT, handleBusinessChange);
@@ -1483,7 +1518,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const workspaceQuery = useQuery({
-    queryKey: ["shop-workspace", authUser?.id, selectedBusinessId, selectedWarehouseId],
+    queryKey: ["shop-workspace", authUser?.id, selectedBusinessId],
     enabled: authChecked && !!authUser?.id,
     queryFn: async (): Promise<ShopState> => {
       if (!hasConfiguredSupabaseEnv()) {
@@ -1746,6 +1781,21 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               isCurrent: true,
             },
           ],
+          staff: (() => {
+            const credByEmp = new Map(
+              (shop.staffPinCredentials ?? []).map((c) => [c.employeeId, c]),
+            );
+            return (shop.staff ?? []).map((st) => {
+              const cred = credByEmp.get(st.id);
+              return {
+                ...st,
+                hasPin: Boolean(cred),
+                pinUpdatedAt: cred?.updatedAt ?? null,
+              };
+            });
+          })(),
+          activePosCashier: loadActivePosCashier(shop.businessId),
+          discountLimitPercent: 20,
           cart: localCart,
           activeDiscount: localDiscount,
         };
@@ -1851,6 +1901,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         variantsRes,
         unitConversionsRes,
         accountDirectoryRes,
+        staffPinStatusesRes,
       ] = await Promise.all([
         db.from("business_compliance").select("*").eq("business_id", businessId).maybeSingle(),
         Promise.resolve(
@@ -2036,6 +2087,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .catch(() => ({ data: [] as Row[] })),
         db.from("unit_conversions").select("*").eq("business_id", businessId),
         Promise.resolve(listBusinessAccountDirectory({ data: { businessId } })).catch(() => []),
+        Promise.resolve(callRpc("get_staff_pin_statuses", { _business_id: businessId })).catch(
+          () => ({
+            data: [] as Array<{ employee_id: string; has_pin: boolean; updated_at: string | null }>,
+          }),
+        ),
       ]);
 
       const compliance = (complianceRes.data ?? null) as Row | null;
@@ -2076,20 +2132,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const subPlan = plans.find((p) => p.id === sub?.plan_id);
       const warehouses = (warehousesRes.data ?? []) as Row[];
       const defaultWarehouseId = pickDefaultWarehouseId(warehouses);
-      const selectedWarehouse = selectedWarehouseId
-        ? (warehouses.find((w) => String(w.id) === selectedWarehouseId) ?? null)
-        : null;
-      if (selectedWarehouseId && !selectedWarehouse) {
-        try {
-          window.localStorage.removeItem(WAREHOUSE_STORAGE_KEY);
-        } catch {
-          // ignore
-        }
-      }
-      // null = "All locations" by default; only scopes to a single branch when explicitly picked.
-      const activeWhId = selectedWarehouse ? String(selectedWarehouse.id) : null;
+      // Single-location model: always aggregate across any residual balance rows (activeWhId = null)
+      // while targeting the single primary location for all writes.
+      const activeWhId: string | null = null;
       const currentWarehouse =
-        selectedWarehouse ??
         (defaultWarehouseId
           ? warehouses.find((w) => String(w.id) === defaultWarehouseId)
           : undefined) ??
@@ -2405,6 +2451,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           createdAtIso: s.created_at ? String(s.created_at) : null,
         };
       });
+      const serialNumberById = new Map<string, string>();
+      for (const s of serials) {
+        if (s.id && s.serialNumber) {
+          serialNumberById.set(s.id, s.serialNumber);
+        }
+      }
 
       // Customers & overdue AR calculation
       const arRows = (arRes.data ?? []) as Row[];
@@ -2609,15 +2661,23 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       for (const si of (saleItemsRes.data ?? []) as Row[]) {
         const sid = String(si.sale_id);
         const arr = saleItemsBySale.get(sid) ?? [];
+        const lineSerialIds =
+          Array.isArray(si.serial_ids) && si.serial_ids.length > 0
+            ? si.serial_ids.map(String).filter(Boolean)
+            : [];
+        const lineSerialNumbers = normalizeReceiptSerialNumbers(
+          lineSerialIds
+            .map((id) => serialNumberById.get(id))
+            .filter((sn): sn is string => typeof sn === "string" && sn.trim().length > 0),
+        );
         arr.push({
           itemId: String(si.product_id ?? ""),
           name: String(si.product_name ?? "Item"),
           qty: Number(si.quantity ?? 1),
           price: Number(si.unit_price ?? 0),
           note: si.notes ? String(si.notes) : undefined,
-          ...(Array.isArray(si.serial_ids) && si.serial_ids.length > 0
-            ? { serialIds: si.serial_ids.map(String) }
-            : {}),
+          ...(lineSerialIds.length > 0 ? { serialIds: lineSerialIds } : {}),
+          ...(lineSerialNumbers.length > 0 ? { serialNumbers: lineSerialNumbers } : {}),
         });
         saleItemsBySale.set(sid, arr);
       }
@@ -2686,7 +2746,17 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         const rawItems = saleItemsBySale.get(sid) ?? [];
         const itemsWithTaxCode = rawItems.map((it, idx) => {
           const code = snap?.itemTaxCodes?.[idx]?.trim();
-          return code && !it.taxCode ? { ...it, taxCode: code } : it;
+          const serialNumbers =
+            it.serialNumbers && it.serialNumbers.length > 0
+              ? it.serialNumbers
+              : snap?.itemSerialNumbers?.[idx]?.length
+                ? snap.itemSerialNumbers[idx]
+                : undefined;
+          return {
+            ...it,
+            ...(code && !it.taxCode ? { taxCode: code } : {}),
+            ...(serialNumbers ? { serialNumbers } : {}),
+          };
         });
         const sidPayments = salePaymentsBySale.get(sid);
         const resolvedMethod: ShopSale["method"] =
@@ -2701,7 +2771,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           customerId: s.customer_id ? String(s.customer_id) : undefined,
           customerName: String(s.customer_name_snapshot ?? linkedCust?.name ?? "Walk-in"),
           customerEmail: linkedCust?.email || undefined,
-          cashierName: staffByUserId.get(String(s.created_by ?? "")) ?? ownerName,
+          cashierName:
+            extractCashierFromSaleNotes(typeof s.notes === "string" ? s.notes : null) ??
+            staffByUserId.get(String(s.created_by ?? "")) ??
+            ownerName,
           method: resolvedMethod,
           ...(sidPayments && sidPayments.length > 0 ? { paymentBreakdown: sidPayments } : {}),
           ...(singleNonCashRef ? { gcashRef: singleNonCashRef } : {}),
@@ -2765,15 +2838,29 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           ...(qPaymentBreakdown.length > 0 ? { paymentBreakdown: qPaymentBreakdown } : {}),
           items: q.lines.map((l, idx) => {
             const code = parsedSnap?.itemTaxCodes?.[idx]?.trim();
+            const qSerialIds =
+              Array.isArray(l.serial_ids) && l.serial_ids.length > 0
+                ? l.serial_ids.map(String).filter(Boolean)
+                : [];
+            const qSerialNumbers = normalizeReceiptSerialNumbers(
+              qSerialIds
+                .map((id) => serialNumberById.get(id))
+                .filter((sn): sn is string => typeof sn === "string" && sn.trim().length > 0),
+            );
+            const resolvedSerialNumbers =
+              qSerialNumbers.length > 0
+                ? qSerialNumbers
+                : parsedSnap?.itemSerialNumbers?.[idx]?.length
+                  ? parsedSnap.itemSerialNumbers[idx]
+                  : undefined;
             return {
               itemId: l.product_id,
               name: l.product_name,
               qty: l.quantity,
               price: l.unit_price,
               note: l.notes ?? undefined,
-              ...(Array.isArray(l.serial_ids) && l.serial_ids.length > 0
-                ? { serialIds: l.serial_ids.map(String) }
-                : {}),
+              ...(qSerialIds.length > 0 ? { serialIds: qSerialIds } : {}),
+              ...(resolvedSerialNumbers ? { serialNumbers: resolvedSerialNumbers } : {}),
               ...(code ? { taxCode: code } : {}),
             };
           }),
@@ -2867,6 +2954,21 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const attendanceRows = (attendanceRes.data ?? []) as Row[];
       const payrollRows = (payrollRes.data ?? []) as Row[];
 
+      const pinStatusByEmployeeId = new Map<
+        string,
+        { hasPin: boolean; updatedAt: string | null }
+      >();
+      const rawPinStatuses = Array.isArray((staffPinStatusesRes as { data?: unknown })?.data)
+        ? ((staffPinStatusesRes as { data: Row[] }).data ?? [])
+        : [];
+      for (const ps of rawPinStatuses) {
+        if (!ps?.employee_id) continue;
+        pinStatusByEmployeeId.set(String(ps.employee_id), {
+          hasPin: Boolean(ps.has_pin),
+          updatedAt: ps.updated_at ? String(ps.updated_at) : null,
+        });
+      }
+
       const staff: StaffMember[] = staffRows.map((e) => {
         const eid = String(e.id);
         const todayAtt = attendanceRows.find(
@@ -2876,14 +2978,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           (a) => String(a.employee_id) === eid && a.time_in,
         ).length;
         const latestPay = payrollRows.find((p) => String(p.employee_id) === eid);
-        const pos = String(e.position ?? "").toLowerCase();
-        const role: StaffMember["role"] = pos.includes("owner")
-          ? "Owner"
-          : pos.includes("manager")
-            ? "Manager"
-            : pos.includes("stock") || pos.includes("warehouse")
-              ? "Stock person"
-              : "Cashier";
+        const role = normalizeStaffRole(e.position ? String(e.position) : null);
+        const pinMeta = pinStatusByEmployeeId.get(eid);
         return {
           id: eid,
           name: String(e.full_name),
@@ -2895,6 +2991,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           status: todayAtt?.time_in && !todayAtt?.time_out ? "On shift" : "Off today",
           hoursThisPeriod: attCount * 8,
           salesThisPeriod: Number(latestPay?.net_pay ?? 0),
+          hasPin: pinMeta?.hasPin ?? false,
+          pinUpdatedAt: pinMeta?.updatedAt ?? null,
         };
       });
 
@@ -2939,26 +3037,25 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         };
       });
 
-      const branches: ShopBranch[] = warehouses.map((w) => {
-        const wid = String(w.id);
-        const branchSalesToday = ((salesRes.data ?? []) as Row[])
-          .filter(
-            (s) =>
-              s.status !== "refunded" &&
-              s.status !== "voided" &&
-              s.status !== "cancelled" &&
-              String(s.created_at ?? "").slice(0, 10) === todayStr &&
-              (!s.location_id ? wid === defaultWarehouseId : String(s.location_id) === wid),
-          )
-          .reduce((sum, s) => sum + Number(s.total ?? 0), 0);
-        return {
-          id: wid,
-          name: String(w.name),
-          address: String(w.location ?? ""),
-          salesToday: branchSalesToday,
-          isCurrent: activeWhId ? wid === activeWhId : wid === defaultWarehouseId,
-        };
-      });
+      const branches: ShopBranch[] = currentWarehouse
+        ? [
+            {
+              id: String(currentWarehouse.id),
+              name: String(currentWarehouse.name),
+              address: String(currentWarehouse.location ?? ""),
+              salesToday: ((salesRes.data ?? []) as Row[])
+                .filter(
+                  (s) =>
+                    s.status !== "refunded" &&
+                    s.status !== "voided" &&
+                    s.status !== "cancelled" &&
+                    String(s.created_at ?? "").slice(0, 10) === todayStr,
+                )
+                .reduce((sum, s) => sum + Number(s.total ?? 0), 0),
+              isCurrent: true,
+            },
+          ]
+        : [];
 
       const notifications: ShopNotification[] = ((notificationsRes.data ?? []) as Row[]).map(
         (n) => ({
@@ -3335,6 +3432,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         heldOrders,
         tables: savedTables,
         staff,
+        activePosCashier: loadActivePosCashier(businessId),
+        discountLimitPercent: (() => {
+          const configured = Number(settings?.discount_limit_percent ?? 0);
+          return Number.isFinite(configured) && configured > 0 ? Math.min(20, configured) : 20;
+        })(),
         expenses,
         branches,
         notifications,
@@ -3356,15 +3458,21 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
   const baseState = workspaceQuery.data ?? EMPTY_STATE;
 
-  const state: ShopState = useMemo(
-    () => ({
+  const state: ShopState = useMemo(() => {
+    const bizId = baseState.businessId;
+    const sessionCashierOverride =
+      bizId && Object.prototype.hasOwnProperty.call(sessionCashierByBiz, bizId)
+        ? sessionCashierByBiz[bizId]
+        : undefined;
+    return {
       ...baseState,
       ...localUiOverrides,
+      activePosCashier:
+        sessionCashierOverride !== undefined ? sessionCashierOverride : baseState.activePosCashier,
       cart: localCart,
       activeDiscount: localDiscount,
-    }),
-    [baseState, localUiOverrides, localCart, localDiscount],
-  );
+    };
+  }, [baseState, localUiOverrides, sessionCashierByBiz, localCart, localDiscount]);
 
   const isSubscriptionReadOnly =
     Boolean(baseState.businessId) &&
@@ -3466,7 +3574,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       setLocalCart([]);
       setLocalDiscount(null);
       setLocalUiOverrides({});
-      setSelectedWarehouseId(null);
       evictTenantCaches(queryClient, targetBusinessId);
       broadcastBusinessSwitch(targetBusinessId);
       setSelectedBusinessId(targetBusinessId);
@@ -3513,7 +3620,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     rawLogoMapRef.current.clear();
     setAuthUser(null);
     setSelectedBusinessId(null);
-    setSelectedWarehouseId(null);
     setLocalCart([]);
     setLocalDiscount(null);
     setLocalUiOverrides({});
@@ -3786,11 +3892,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         resolvedOrderType === "deliver" || resolvedOrderType === "pick_up"
           ? input.fulfillmentNote?.trim() || undefined
           : undefined;
-      const saleNotes = formatSaleFulfillmentNotes({
+      const resolvedCashierName = state.activePosCashier?.name || state.userName || "Cashier";
+      const baseSaleNotes = formatSaleFulfillmentNotes({
         orderType: resolvedOrderType,
         tableLabel: resolvedTableLabel,
         fulfillmentNote: resolvedFulfillmentNote,
       });
+      const saleNotes = state.activePosCashier?.name
+        ? appendCashierToSaleNotes(baseSaleNotes, resolvedCashierName)
+        : baseSaleNotes;
 
       const appliedDiscount = localDiscount;
       const saleId = crypto.randomUUID();
@@ -3883,11 +3993,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               getCountryPack(taxEval.profile.countryCode).currencyCode ||
               "PHP",
             calculation: taxEval.calculation,
+            itemSerialNumbers: lines.map((l) => l.serialNumbers),
             showVat: state.showVatOnReceipt,
             buyerTaxId: taxEval.buyerTaxId,
             statutoryBuyerId: taxEval.statutoryBuyerId,
           })
         : null;
+      let resolvedCheckoutLines = lines;
 
       const dbMethod = toDbPaymentMethod(input.method);
       const normalizedSplitLegs: SalePaymentBreakdownEntry[] | undefined =
@@ -4129,6 +4241,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               preferredWarehouseId: resolvedLocationId,
             });
             dbAllocationLines = liveAlloc.lines;
+            resolvedCheckoutLines = dbAllocationLines;
+            if (frozenReceiptSnapshot) {
+              const liveItemSerials = resolvedCheckoutLines.map((l) =>
+                normalizeReceiptSerialNumbers(l.serialNumbers),
+              );
+              if (liveItemSerials.some((arr) => arr.length > 0)) {
+                frozenReceiptSnapshot.itemSerialNumbers = liveItemSerials;
+              }
+            }
             dbSubmissionLinesToSend = cartLines.map((cl, idx) => {
               const allocLine = dbAllocationLines[idx];
               const ids = allocLine?.serialIds?.length ? allocLine.serialIds : cl.serial_ids;
@@ -4344,12 +4465,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         customerId: input.customerId,
         customerName: input.customerName?.trim() || attachedCust?.name || "Walk-in",
         customerEmail: attachedCust?.email?.trim() || undefined,
-        cashierName: state.userName || "Cashier",
+        cashierName: state.activePosCashier?.name || state.userName || "Cashier",
         method: input.method,
         ...(normalizedSplitLegs && normalizedSplitLegs.length > 0
           ? { paymentBreakdown: normalizedSplitLegs }
           : {}),
-        items: lines.map((line, idx) => {
+        items: resolvedCheckoutLines.map((line, idx) => {
           const code =
             frozenReceiptSnapshot?.itemTaxCodes?.[idx]?.trim() ||
             taxEval.itemTaxCodes[idx] ||
@@ -4435,7 +4556,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           createdById: state.userId ?? PREVIEW_AUTH_USER.id,
           initiatedBy: previewActor,
         }));
-        const soldSerialIdSet = new Set(lines.flatMap((l) => l.serialIds ?? []).filter(Boolean));
+        const soldSerialIdSet = new Set(
+          resolvedCheckoutLines.flatMap((l) => l.serialIds ?? []).filter(Boolean),
+        );
         const nextPreviewSerials =
           soldSerialIdSet.size > 0
             ? (curShop.serials ?? []).map((s) =>
@@ -5393,20 +5516,35 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const moveStock = useCallback(
-    async (itemId: string, qty: number, toBusinessId: string) => {
+    async (itemId: string, qty: number, toBusinessId: string, notes?: string) => {
       if (!state.businessId) return;
       if (toBusinessId === state.businessId) {
         throw new Error("Select a different destination business.");
       }
+      if (!Number.isFinite(qty) || qty <= 0) {
+        throw new Error("Enter a quantity greater than zero.");
+      }
+      const sourceItem = state.items.find((it) => it.id === itemId);
+      if (sourceItem && sourceItem.trackStock !== false && qty > sourceItem.stock) {
+        throw new Error(
+          `Not enough stock to move (${sourceItem.stock} ${sourceItem.sellBy} available).`,
+        );
+      }
+
+      if (!hasConfiguredSupabaseEnv()) {
+        throw new Error("Connect your database to move stock between businesses.");
+      }
+
       const sourceWarehouseId = await resolveConcreteWarehouseId(
         state.businessId,
-        state.activeWarehouseId ?? state.defaultWarehouseId,
+        state.defaultWarehouseId,
       );
 
       const { data: destWarehouses, error: whErr } = await db
         .from("warehouses")
         .select("id")
         .eq("business_id", toBusinessId)
+        .or(ACTIVE_WAREHOUSE_FILTER)
         .order("is_default", { ascending: false })
         .order("created_at")
         .limit(1);
@@ -5431,7 +5569,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         destWarehouseId = String(createdWh.id);
       }
 
-      const sourceItem = state.items.find((it) => it.id === itemId);
       const { data: srcProd } = await db
         .from("products")
         .select("name,sku,barcode,unit,cost_price,selling_price,reorder_level,min_stock")
@@ -5448,6 +5585,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .from("products")
           .select("id")
           .eq("business_id", toBusinessId)
+          .or(ACTIVE_NON_ARCHIVED_FILTER)
           .ilike("sku", matchSku)
           .limit(1);
         if (bySku?.[0]?.id) destProductId = String(bySku[0].id);
@@ -5457,11 +5595,30 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .from("products")
           .select("id")
           .eq("business_id", toBusinessId)
+          .or(ACTIVE_NON_ARCHIVED_FILTER)
           .ilike("name", matchName)
           .limit(1);
         if (byName?.[0]?.id) destProductId = String(byName[0].id);
       }
       if (!destProductId) {
+        const [{ data: destBiz }, { data: destCompliance }] = await Promise.all([
+          db.from("businesses").select("country").eq("id", toBusinessId).maybeSingle(),
+          db
+            .from("business_compliance")
+            .select("vat_registration_type")
+            .eq("business_id", toBusinessId)
+            .maybeSingle(),
+        ]);
+        const destCountry = resolvePackCountryCode(
+          String(destBiz?.country ?? state.country ?? "PH"),
+        );
+        const destVatType = String(destCompliance?.vat_registration_type ?? "").toLowerCase();
+        const destNonVatPh =
+          destCountry === "PH" &&
+          (destVatType === "non_vat" ||
+            destVatType === "non-vat" ||
+            (!destVatType && !state.vatRegistered));
+
         const { data: createdProd, error: prodErr } = await db
           .from("products")
           .insert({
@@ -5474,6 +5631,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             selling_price: Number(srcProd?.selling_price ?? sourceItem?.price ?? 0),
             reorder_level: Number(srcProd?.reorder_level ?? sourceItem?.lowStockAlert ?? 0),
             min_stock: Number(srcProd?.min_stock ?? sourceItem?.lowStockAlert ?? 0),
+            tax_rate: destNonVatPh ? 0 : destCountry === "PH" ? 12 : 0,
+            default_tax_type: destNonVatPh ? "VAT_EXEMPT" : "VAT",
             track_stock: true,
             default_location_id: destWarehouseId,
             status: "active",
@@ -5488,21 +5647,32 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         destProductId = String(createdProd.id);
       }
 
+      const cleanNote = notes?.trim() || "Business stock transfer";
       const { data: transferId, error } = await callRpc("create_stock_transfer", {
         _source_business_id: state.businessId,
         _dest_business_id: toBusinessId,
         _source_warehouse_id: sourceWarehouseId,
         _dest_warehouse_id: destWarehouseId,
         _items: [{ product_id: itemId, dest_product_id: destProductId, quantity: qty }],
-        _notes: "Business stock transfer",
+        _notes: cleanNote,
       });
       if (error) throw error;
       if (transferId) {
-        await callRpc("receive_stock_transfer", { _transfer_id: String(transferId) });
+        const { error: recvError } = await callRpc("receive_stock_transfer", {
+          _transfer_id: String(transferId),
+        });
+        if (recvError) throw recvError;
       }
       refresh();
     },
-    [state.businessId, state.activeWarehouseId, state.defaultWarehouseId, state.items, refresh],
+    [
+      state.businessId,
+      state.country,
+      state.defaultWarehouseId,
+      state.items,
+      state.vatRegistered,
+      refresh,
+    ],
   );
 
   const createItem = useCallback(
@@ -7609,31 +7779,41 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   const createBranch = useCallback(
     async (input: { name: string; address: string }) => {
       if (!state.businessId) return;
-      const { error } = await db.from("warehouses").insert({
-        business_id: state.businessId,
-        name: input.name.trim(),
-        location: input.address.trim() || null,
-        type: "branch",
-        is_active: true,
-        is_default: state.branches.length === 0,
-      });
-      if (error) throw error;
+      const primaryId = state.defaultWarehouseId ?? state.branches[0]?.id ?? null;
+      if (primaryId) {
+        const { error } = await db
+          .from("warehouses")
+          .update({
+            name: input.name.trim(),
+            location: input.address.trim() || null,
+            is_active: true,
+            is_default: true,
+          })
+          .eq("id", primaryId)
+          .eq("business_id", state.businessId);
+        if (error) throw error;
+      } else {
+        const { error } = await db.from("warehouses").insert({
+          business_id: state.businessId,
+          name: input.name.trim(),
+          location: input.address.trim() || null,
+          type: "store",
+          is_active: true,
+          is_default: true,
+        });
+        if (error) throw error;
+      }
       refresh();
     },
-    [state.businessId, state.branches.length, refresh],
+    [state.businessId, state.defaultWarehouseId, state.branches, refresh],
   );
 
-  const switchBranch = useCallback((warehouseId: string | null) => {
+  const switchBranch = useCallback((_warehouseId: string | null) => {
     try {
-      if (warehouseId) {
-        window.localStorage.setItem(WAREHOUSE_STORAGE_KEY, warehouseId);
-      } else {
-        window.localStorage.removeItem(WAREHOUSE_STORAGE_KEY);
-      }
+      window.localStorage.removeItem(WAREHOUSE_STORAGE_KEY);
     } catch {
       // ignore
     }
-    setSelectedWarehouseId(warehouseId);
   }, []);
 
   const addStaffMember = useCallback(
@@ -7643,27 +7823,336 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       phone?: string;
       email?: string;
       dailyRate: number;
+      pin?: string;
     }) => {
       if (!state.businessId) return;
-      const { error } = await db.from("employees").insert({
-        business_id: state.businessId,
-        full_name: input.name.trim(),
-        position: input.role,
-        phone: input.phone?.trim() || null,
-        email: input.email?.trim() || null,
-        salary: input.dailyRate,
-        rate_type: "daily",
-        status: "active",
-      });
-      if (error) throw error;
+      const cleanPin = input.pin ? input.pin.trim() : "";
+      if (cleanPin) {
+        const pinErr = validateStaffPin(cleanPin, { required: true });
+        if (pinErr) throw new Error(pinErr);
+      }
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const empId = `preview-emp-${crypto.randomUUID().slice(0, 8)}`;
+        const nextCredentials = cleanPin
+          ? upsertPreviewStaffPinCredential({
+              businessId: state.businessId,
+              employeeId: empId,
+              pin: cleanPin,
+              credentials: curShop.staffPinCredentials ?? [],
+            })
+          : (curShop.staffPinCredentials ?? []);
+        const nextStaff = [
+          ...(curShop.staff ?? []),
+          {
+            id: empId,
+            name: input.name.trim(),
+            role: input.role,
+            phone: input.phone?.trim() || "",
+            email: input.email?.trim() || "",
+            dailyRate: input.dailyRate,
+            status: "Off today" as const,
+            hoursThisPeriod: 0,
+            salesThisPeriod: 0,
+          },
+        ];
+        updateLocalPreviewShop({
+          staff: nextStaff,
+          staffPinCredentials: nextCredentials,
+        });
+        refresh();
+        return;
+      }
+
+      const { data: inserted, error } = await db
+        .from("employees")
+        .insert({
+          business_id: state.businessId,
+          full_name: input.name.trim(),
+          position: input.role,
+          phone: input.phone?.trim() || null,
+          email: input.email?.trim() || null,
+          salary: input.dailyRate,
+          rate_type: "daily",
+          status: "active",
+        })
+        .select("id")
+        .single();
+      if (error || !inserted?.id) {
+        throw error ?? new Error("Could not add staff member.");
+      }
+
+      if (cleanPin) {
+        const { error: pinError } = await callRpc("set_staff_pin", {
+          _business_id: state.businessId,
+          _employee_id: String(inserted.id),
+          _pin: cleanPin,
+        });
+        if (pinError) {
+          // Clean up newly created staff record if PIN failed uniqueness/validation so owner can retry cleanly
+          await db
+            .from("employees")
+            .delete()
+            .eq("id", String(inserted.id))
+            .eq("business_id", state.businessId);
+          throw new Error(extractErrorMessage(pinError, "Could not assign staff PIN."));
+        }
+      }
       refresh();
     },
     [state.businessId, refresh],
   );
 
+  const setStaffPin = useCallback(
+    async (input: { employeeId: string; pin: string | null }) => {
+      if (!state.businessId) return;
+      const cleanPin = input.pin ? input.pin.trim() : "";
+      if (cleanPin) {
+        const pinErr = validateStaffPin(cleanPin, { required: true });
+        if (pinErr) throw new Error(pinErr);
+      }
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const nextCredentials = upsertPreviewStaffPinCredential({
+          businessId: state.businessId,
+          employeeId: input.employeeId,
+          pin: cleanPin || null,
+          credentials: curShop.staffPinCredentials ?? [],
+        });
+        updateLocalPreviewShop({ staffPinCredentials: nextCredentials });
+        refresh();
+        return;
+      }
+
+      const { error } = await callRpc("set_staff_pin", {
+        _business_id: state.businessId,
+        _employee_id: input.employeeId,
+        _pin: cleanPin,
+      });
+      if (error) {
+        throw new Error(extractErrorMessage(error, "Could not update staff PIN."));
+      }
+      refresh();
+    },
+    [state.businessId, refresh],
+  );
+
+  const updateStaffMember = useCallback(
+    async (input: {
+      id: string;
+      name: string;
+      role: StaffMember["role"];
+      phone?: string;
+      email?: string;
+      dailyRate: number;
+      pin?: string | null;
+    }) => {
+      if (!state.businessId) return;
+      if (input.pin !== undefined) {
+        const cleanPin = input.pin ? input.pin.trim() : "";
+        if (cleanPin) {
+          const pinErr = validateStaffPin(cleanPin, { required: true });
+          if (pinErr) throw new Error(pinErr);
+        }
+      }
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        let nextCredentials = curShop.staffPinCredentials ?? [];
+        if (input.pin !== undefined) {
+          nextCredentials = upsertPreviewStaffPinCredential({
+            businessId: state.businessId,
+            employeeId: input.id,
+            pin: input.pin ? input.pin.trim() : null,
+            credentials: nextCredentials,
+          });
+        }
+        const nextStaff = (curShop.staff ?? []).map((st) =>
+          st.id === input.id
+            ? {
+                ...st,
+                name: input.name.trim(),
+                role: input.role,
+                phone: input.phone?.trim() || "",
+                email: input.email?.trim() || "",
+                dailyRate: input.dailyRate,
+              }
+            : st,
+        );
+        updateLocalPreviewShop({
+          staff: nextStaff,
+          staffPinCredentials: nextCredentials,
+        });
+        if (state.activePosCashier?.employeeId === input.id) {
+          const updatedCashier: ActivePosCashier = {
+            ...state.activePosCashier,
+            name: input.name.trim(),
+            role: input.role,
+          };
+          saveActivePosCashier(state.businessId, updatedCashier);
+          setSessionCashierByBiz((prev) => ({
+            ...prev,
+            [state.businessId!]: updatedCashier,
+          }));
+        }
+        refresh();
+        return;
+      }
+
+      if (input.pin !== undefined) {
+        await setStaffPin({
+          employeeId: input.id,
+          pin: input.pin ? input.pin.trim() : null,
+        });
+      }
+
+      const { error } = await db
+        .from("employees")
+        .update({
+          full_name: input.name.trim(),
+          position: input.role,
+          phone: input.phone?.trim() || null,
+          email: input.email?.trim() || null,
+          salary: input.dailyRate,
+        })
+        .eq("id", input.id)
+        .eq("business_id", state.businessId);
+      if (error) {
+        throw new Error(extractErrorMessage(error, "Could not update staff member."));
+      }
+      if (state.activePosCashier?.employeeId === input.id) {
+        const updatedCashier: ActivePosCashier = {
+          ...state.activePosCashier,
+          name: input.name.trim(),
+          role: input.role,
+        };
+        saveActivePosCashier(state.businessId, updatedCashier);
+        setSessionCashierByBiz((prev) => ({
+          ...prev,
+          [state.businessId!]: updatedCashier,
+        }));
+      }
+      refresh();
+    },
+    [state.businessId, state.activePosCashier, setStaffPin, refresh],
+  );
+
+  const verifyStaffPin = useCallback(
+    async (input: {
+      pin: string;
+      requiredRoles?: StaffMember["role"][];
+      employeeId?: string;
+    }): Promise<StaffPinVerifyResult> => {
+      if (!state.businessId) {
+        return { verified: false, message: "No active business selected." };
+      }
+      const cleanPin = input.pin.trim();
+      const validationErr = validateStaffPin(cleanPin, { required: true });
+      if (validationErr) {
+        return { verified: false, message: validationErr };
+      }
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const { result, nextAttempt } = verifyPreviewStaffPinCredential({
+          businessId: state.businessId,
+          pin: cleanPin,
+          staff: (curShop.staff ?? []).map((st) => ({
+            id: st.id,
+            name: st.name,
+            role: st.role,
+          })),
+          credentials: curShop.staffPinCredentials ?? [],
+          attempt: curShop.staffPinAttempt ?? null,
+          requiredRoles: input.requiredRoles ?? null,
+          employeeId: input.employeeId ?? null,
+        });
+        updateLocalPreviewShop({ staffPinAttempt: nextAttempt });
+        return result;
+      }
+
+      const { data, error } = await callRpc("verify_staff_pin", {
+        _business_id: state.businessId,
+        _pin: cleanPin,
+        _required_roles: input.requiredRoles ?? null,
+        _employee_id: input.employeeId ?? null,
+      });
+      if (error) {
+        throw new Error(extractErrorMessage(error, "Could not verify PIN."));
+      }
+      const res = (data ?? {}) as Record<string, unknown>;
+      return {
+        verified: Boolean(res.verified),
+        employeeId: res.employee_id ? String(res.employee_id) : undefined,
+        fullName: res.full_name ? String(res.full_name) : undefined,
+        role: res.role ? normalizeStaffRole(String(res.role)) : undefined,
+        position: res.position ? String(res.position) : undefined,
+        message: res.message ? String(res.message) : undefined,
+      };
+    },
+    [state.businessId],
+  );
+
+  const switchPosCashier = useCallback(
+    async (pin: string): Promise<ActivePosCashier> => {
+      if (!state.businessId) {
+        throw new Error("No active business selected.");
+      }
+      const res = await verifyStaffPin({ pin });
+      if (!res.verified || !res.fullName) {
+        throw new Error(res.message || "Invalid staff PIN.");
+      }
+      const nextCashier: ActivePosCashier = {
+        employeeId: res.employeeId ?? null,
+        name: res.fullName,
+        role: res.role ?? "Cashier",
+        switchedAt: new Date().toISOString(),
+      };
+      saveActivePosCashier(state.businessId, nextCashier);
+      setSessionCashierByBiz((prev) => ({
+        ...prev,
+        [state.businessId!]: nextCashier,
+      }));
+      return nextCashier;
+    },
+    [state.businessId, verifyStaffPin],
+  );
+
+  const clearPosCashier = useCallback(() => {
+    if (!state.businessId) return;
+    saveActivePosCashier(state.businessId, null);
+    setSessionCashierByBiz((prev) => ({
+      ...prev,
+      [state.businessId!]: null,
+    }));
+  }, [state.businessId]);
+
   const toggleClockIn = useCallback(
     async (employeeId: string) => {
       if (!state.businessId) return;
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const nowTime = new Date().toLocaleTimeString("en-PH", {
+          hour: "numeric",
+          minute: "2-digit",
+        });
+        const nextStaff = (curShop.staff ?? []).map((st) => {
+          if (st.id !== employeeId) return st;
+          const clockingIn = st.status !== "On shift";
+          return {
+            ...st,
+            status: clockingIn ? ("On shift" as const) : ("Off today" as const),
+            clockedInAt: clockingIn ? `Today, ${nowTime}` : undefined,
+            hoursThisPeriod: clockingIn ? st.hoursThisPeriod + 8 : st.hoursThisPeriod,
+          };
+        });
+        updateLocalPreviewShop({ staff: nextStaff });
+        refresh();
+        return;
+      }
+
       const todayStr = new Date().toISOString().slice(0, 10);
       const { data: openAtt } = await db
         .from("attendance")
@@ -9733,7 +10222,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         productionStatus: "Preparing",
         productionSentAt: keepActiveSentAt ? target.productionSentAt : nowIso,
         productionUpdatedAt: nowIso,
-        sentByName: state.userName || state.userEmail || "Staff",
+        sentByName: state.activePosCashier?.name || state.userName || state.userEmail || "Staff",
       };
       const nextTables = state.tables.map((tb) => (tb.id === target.id ? updatedTable : tb));
       await saveTables(nextTables);
@@ -9741,7 +10230,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       setLocalDiscount(null);
       return { table: updatedTable, itemCount };
     },
-    [state.tables, state.userName, state.userEmail, localCart, saveTables],
+    [
+      state.tables,
+      state.activePosCashier?.name,
+      state.userName,
+      state.userEmail,
+      localCart,
+      saveTables,
+    ],
   );
 
   const updateTableProductionStatus = useCallback(
@@ -9811,7 +10307,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         setLocalCart([]);
         setLocalDiscount(null);
         setLocalUiOverrides({});
-        setSelectedWarehouseId(null);
         evictTenantCaches(queryClient, result.businessId);
         broadcastBusinessSwitch(result.businessId);
         setSelectedBusinessId(result.businessId);
@@ -9898,7 +10393,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           setLocalCart([]);
           setLocalDiscount(null);
           setLocalUiOverrides({});
-          setSelectedWarehouseId(null);
           evictTenantCaches(queryClient, serverRes.businessId);
           broadcastBusinessSwitch(serverRes.businessId);
           setSelectedBusinessId(serverRes.businessId);
@@ -9938,7 +10432,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           setLocalCart([]);
           setLocalDiscount(null);
           setLocalUiOverrides({});
-          setSelectedWarehouseId(null);
           evictTenantCaches(queryClient, createdBizId);
           broadcastBusinessSwitch(createdBizId);
           setSelectedBusinessId(createdBizId);
@@ -9979,7 +10472,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             business_id: bizId,
             ...DEFAULT_SETTINGS,
             ...preset,
-            track_locations: input.multiShop || preset.track_locations,
+            track_locations: false,
+            enable_stock_transfers: false,
             tax_name: taxName,
             tax_rate: taxRate,
             tax_inclusive: taxInclusive,
@@ -10191,6 +10685,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       createBranch: guardAsync(createBranch),
       switchBranch,
       addStaffMember: guardAsync(addStaffMember),
+      updateStaffMember: guardAsync(updateStaffMember),
+      setStaffPin: guardAsync(setStaffPin),
+      verifyStaffPin,
+      switchPosCashier: guardAsync(switchPosCashier),
+      clearPosCashier: guardSync(clearPosCashier),
       toggleClockIn: guardAsync(toggleClockIn),
       openRegister: guardAsync(openRegister),
       addCashTransaction: guardAsync(addCashTransaction),
@@ -10280,6 +10779,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     createBranch,
     switchBranch,
     addStaffMember,
+    updateStaffMember,
+    setStaffPin,
+    verifyStaffPin,
+    switchPosCashier,
+    clearPosCashier,
     toggleClockIn,
     openRegister,
     addCashTransaction,

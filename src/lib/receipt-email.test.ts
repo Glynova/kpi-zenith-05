@@ -118,4 +118,35 @@ describe("isReceiptEmailAuthorized", () => {
     expect(html).toContain("Dec 16, 2026, 9:08:15 PM");
     expect(html).not.toContain("2026-12-16T13:08:15.000Z");
   });
+
+  it("includes SN sub-line for serialized items in emailed receipts using saved serial IDs", () => {
+    const payload = buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale: {
+        id: "sale-serial-email",
+        receiptNo: "SI-000125",
+        createdAt: "2026-12-16T13:08:15.000Z",
+        method: "Cash",
+        items: [
+          { name: "POS Printer", qty: 2, price: 3200, serialIds: ["sn-id-1", "sn-id-2"] },
+          { name: "Thermal Paper Roll", qty: 5, price: 45 },
+        ],
+        subtotal: 6625,
+        discountAmount: 0,
+        total: 6625,
+      },
+      shopFallback: {
+        shopName: "Manila Tech",
+        timezone: "Asia/Manila",
+        currencyCode: "PHP",
+        showVat: false,
+      },
+      serialLookupById: new Map([
+        ["sn-id-1", "SN001"],
+        ["sn-id-2", "SN002"],
+      ]),
+    });
+    const html = buildReceiptEmailHtml(payload);
+    expect(html).toContain("SN: SN001, SN002");
+    expect(html.match(/SN:/g)?.length).toBe(1);
+  });
 });

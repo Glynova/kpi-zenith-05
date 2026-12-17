@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { KeyRound } from "lucide-react";
 import { toast } from "sonner";
 
 import { SegmentedBar } from "@/components/financial-ui";
@@ -9,13 +10,14 @@ import {
   GroupCard,
   IconTile,
   ListRow,
+  ManagerPinModal,
   PageStage,
   PrimaryButton,
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
-import { useShopStore } from "@/lib/shop-store";
+import { useShopStore, type StaffMember } from "@/lib/shop-store";
 import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
 type AttendanceTab = "shifts" | "pay";
@@ -29,9 +31,11 @@ export const Route = createFileRoute("/_authenticated/_shell/attendance")({
 function TimeAndPayPage() {
   const navigate = useNavigate();
   const { tab: routeTab } = Route.useSearch();
-  const { state, loading, toggleClockIn, formatPhp } = useShopStore();
+  const { state, loading, toggleClockIn, verifyStaffPin, formatPhp } = useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
   const [tab, setTab] = useState<AttendanceTab>(routeTab ?? "shifts");
+  const [pinTargetStaff, setPinTargetStaff] = useState<StaffMember | null>(null);
+  const [quickPinOpen, setQuickPinOpen] = useState(false);
 
   useEffect(() => {
     if (routeTab) {
@@ -57,18 +61,42 @@ function TimeAndPayPage() {
     );
   }
 
+  const hasAnyPin = state.staff.some((s) => s.hasPin);
   const rows = state.staff.map((st) => ({
     ...st,
     pay: Math.round((st.hoursThisPeriod / 8) * st.dailyRate),
   }));
   const totalPayroll = rows.reduce((sum, s) => sum + s.pay, 0);
 
+  async function performClockToggle(st: StaffMember) {
+    try {
+      await toggleClockIn(st.id);
+      toast.success(st.status === "On shift" ? `Clocked out ${st.name}` : `Clocked in ${st.name}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update shift.");
+    }
+  }
+
   return (
     <PageStage size="balanced">
       <BackHeader
         title="Time and pay"
         backTo="/more"
-        right={<StatusPill tone="blue">Current period</StatusPill>}
+        right={
+          <div className="flex flex-wrap items-center gap-2">
+            {tab === "shifts" && hasAnyPin && !isReadOnly && (
+              <button
+                type="button"
+                onClick={() => setQuickPinOpen(true)}
+                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+              >
+                <KeyRound className="size-3.5" />
+                Clock in with PIN
+              </button>
+            )}
+            <StatusPill tone="blue">Current period</StatusPill>
+          </div>
+        }
       />
 
       <ReadOnlyUpgradeNotice actionLabel="clock staff in or out or confirm pay" />
@@ -99,7 +127,11 @@ function TimeAndPayPage() {
           <div className="space-y-4">
             <GroupCard>
               <div className="border-b border-divider px-4 py-2.5 text-xs font-semibold text-muted-foreground">
-                {isReadOnly ? "Today · View-only mode" : "Today · Tap a person to clock in or out"}
+                {isReadOnly
+                  ? "Today · View-only mode"
+                  : hasAnyPin
+                    ? "Today · Staff with a PIN must verify their 4–6 digit passcode"
+                    : "Today · Tap a person to clock in or out"}
               </div>
               {state.staff.map((st, idx) => {
                 const initials = st.name
@@ -115,19 +147,12 @@ function TimeAndPayPage() {
                     onClick={
                       isReadOnly
                         ? undefined
-                        : async () => {
-                            try {
-                              await toggleClockIn(st.id);
-                              toast.success(
-                                st.status === "On shift"
-                                  ? `Clocked out ${st.name}`
-                                  : `Clocked in ${st.name}`,
-                              );
-                            } catch (err) {
-                              toast.error(
-                                err instanceof Error ? err.message : "Could not update shift.",
-                              );
+                        : () => {
+                            if (st.hasPin) {
+                              setPinTargetStaff(st);
+                              return;
                             }
+                            void performClockToggle(st);
                           }
                     }
                     leading={
@@ -140,12 +165,22 @@ function TimeAndPayPage() {
                     }
                     title={st.name}
                     subtitle={
-                      st.status === "On shift" ? `In · ${st.clockedInAt ?? "Today"}` : "Off shift"
+                      st.status === "On shift"
+                        ? `In · ${st.clockedInAt ?? "Today"}${st.hasPin ? " · PIN required" : ""}`
+                        : `Off shift${st.hasPin ? " · PIN required" : ""}`
                     }
                     trailing={
-                      <StatusPill tone={st.status === "On shift" ? "green" : "slate"}>
-                        {st.status}
-                      </StatusPill>
+                      <div className="flex items-center gap-2">
+                        {st.hasPin && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary dark:text-blue-300">
+                            <KeyRound className="size-3" />
+                            PIN
+                          </span>
+                        )}
+                        <StatusPill tone={st.status === "On shift" ? "green" : "slate"}>
+                          {st.status}
+                        </StatusPill>
+                      </div>
                     }
                   />
                 );
@@ -228,6 +263,63 @@ function TimeAndPayPage() {
           </GroupCard>
         </div>
       )}
+
+      {/* Individual staff PIN verification for row tap */}
+      <ManagerPinModal
+        open={Boolean(pinTargetStaff)}
+        title={pinTargetStaff?.status === "On shift" ? "Clock out" : "Clock in"}
+        reason={
+          pinTargetStaff ? `Enter ${pinTargetStaff.name}'s 4 to 6 digit PIN` : "Enter staff PIN"
+        }
+        confirmLabel={
+          pinTargetStaff?.status === "On shift" ? "Confirm clock out" : "Confirm clock in"
+        }
+        onClose={() => setPinTargetStaff(null)}
+        onVerifyPin={async (enteredPin) => {
+          if (!pinTargetStaff) return false;
+          const res = await verifyStaffPin({
+            pin: enteredPin,
+            employeeId: pinTargetStaff.id,
+          });
+          return res.verified ? true : res.message || "Incorrect PIN for this staff member.";
+        }}
+        onApproved={() => {
+          const target = pinTargetStaff;
+          setPinTargetStaff(null);
+          if (target) {
+            void performClockToggle(target);
+          }
+        }}
+      />
+
+      {/* Quick PIN clock-in/out across any team member */}
+      <ManagerPinModal
+        open={quickPinOpen}
+        title="Quick PIN clock-in / out"
+        reason="Enter any team member's unique 4 to 6 digit PIN"
+        confirmLabel="Clock in / out"
+        onClose={() => setQuickPinOpen(false)}
+        onVerifyPin={async (enteredPin) => {
+          const res = await verifyStaffPin({ pin: enteredPin });
+          if (!res.verified || !res.employeeId) {
+            return res.message || "Invalid staff PIN.";
+          }
+          const matched = state.staff.find((s) => s.id === res.employeeId);
+          if (!matched) {
+            return "Staff member not found in roster.";
+          }
+          await toggleClockIn(matched.id);
+          toast.success(
+            matched.status === "On shift"
+              ? `Clocked out ${matched.name}`
+              : `Clocked in ${matched.name}`,
+          );
+          return true;
+        }}
+        onApproved={() => {
+          setQuickPinOpen(false);
+        }}
+      />
     </PageStage>
   );
 }

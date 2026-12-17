@@ -403,6 +403,9 @@ export function BooksOfAccountsPanel() {
         s.receiptNo === selectedSnapshot.internalId ||
         s.receiptNo === selectedSnapshot.invoiceNo,
     );
+    const serialLookupById = new Map(
+      state.serials.filter((s) => s.id && s.serialNumber).map((s) => [s.id, s.serialNumber]),
+    );
     return buildThermalReceiptPayloadFromSaleAndSnapshots({
       sale: matchedSale
         ? {
@@ -440,6 +443,7 @@ export function BooksOfAccountsPanel() {
         eightPercentIncomeTaxOption: selectedSnapshot.eightPercentIncomeTaxOption,
       },
       activeProfile,
+      serialLookupById,
       shopFallback: {
         shopName: state.shopName || "My Shop",
         logoUrl: state.businessLogoUrl,

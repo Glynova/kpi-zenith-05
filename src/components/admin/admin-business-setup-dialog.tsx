@@ -94,7 +94,6 @@ export function AdminBusinessSetupDialog({
   const [currencyCode, setCurrencyCode] = useState("PHP");
   const [timezone, setTimezone] = useState("Asia/Manila");
   const [city, setCity] = useState("");
-  const [multiShop, setMultiShop] = useState(false);
   const [saving, setSaving] = useState(false);
   const [starterResult, setStarterResult] = useState<{
     businessId: string;
@@ -119,7 +118,6 @@ export function AdminBusinessSetupDialog({
       setTimezone(existingBusiness.timezone || countryEntry?.defaultTimezone || "Asia/Manila");
       setCity(existingBusiness.address ?? "");
       setTaxStatus(defaultTaxStatusForPack(packCode));
-      setMultiShop(false);
     } else {
       const defaultCountry = getCountryEntry("PH")!;
       setMode("full");
@@ -131,7 +129,6 @@ export function AdminBusinessSetupDialog({
       setTimezone(defaultCountry.defaultTimezone);
       setTaxStatus(defaultTaxStatusForPack(defaultCountry.packCountryCode));
       setCity("");
-      setMultiShop(false);
     }
   }, [open, existingBusiness, initialTargetUserId, users]);
 
@@ -184,7 +181,7 @@ export function AdminBusinessSetupDialog({
           currencyCode,
           timezone,
           city: city.trim(),
-          multiShop,
+          multiShop: false,
         },
       });
 
@@ -429,16 +426,6 @@ export function AdminBusinessSetupDialog({
                         </option>
                       ))}
                     </select>
-                  </label>
-
-                  <label className="flex cursor-pointer items-center gap-2.5 pt-1 sm:col-span-2">
-                    <input
-                      type="checkbox"
-                      checked={multiShop}
-                      onChange={(e) => setMultiShop(e.target.checked)}
-                      className="size-4 rounded border-border"
-                    />
-                    <span className="text-xs text-muted-foreground">Multi-location inventory</span>
                   </label>
                 </>
               )}

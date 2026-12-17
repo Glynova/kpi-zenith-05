@@ -1,5 +1,9 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { ReceiptPaperPreview } from "@/components/receipt/receipt-paper-preview";
+import { renderReceiptHtml } from "./receipt";
 import {
   buildReceiptEmailHtml,
   buildReceiptEmailSubject,
@@ -10,7 +14,9 @@ import {
   buildEscPosReceiptBytes,
   buildReceiptPlainText,
   buildThermalReceiptHtml,
+  formatReceiptSerialSubline,
   getReceiptColumns,
+  normalizeReceiptSerialNumbers,
   resolveReceiptDateTimeLabel,
   sanitizeEscPosText,
   type ThermalReceiptPayload,
@@ -143,6 +149,7 @@ import {
   getMissingRequiredLegalFieldsForPack,
   getPhPosComplianceAlert,
   migrateLegacyShopFieldsToTaxProfile,
+  parseReceiptPresentationSnapshot,
   RECEIPT_FOOTER_MAX_LENGTH,
   resolveReceiptAddressLines,
 } from "./tax/receipt-template";
@@ -1184,5 +1191,195 @@ describe("country-pack receipt templates, migration, and frozen snapshots", () =
     expect(resolveReceiptDateTimeLabel(builtLa)).toBe(laExpected);
     expect(buildReceiptEmailHtml(builtLa)).toContain(laExpected);
     expect(buildReceiptPlainText(builtLa)).toContain(laExpected);
+  });
+
+  it("includes SN sub-line across preview, thermal HTML, ESC/POS, plain text, email, and compliance receipt only for serialized items", async () => {
+    expect(normalizeReceiptSerialNumbers([" SN001 ", "SN002", "SN001", ""])).toEqual([
+      "SN001",
+      "SN002",
+    ]);
+    expect(formatReceiptSerialSubline(["SN001", "SN002"])).toBe("SN: SN001, SN002");
+    expect(formatReceiptSerialSubline([])).toBeNull();
+
+    const payload: ThermalReceiptPayload = {
+      ...sampleReceipt,
+      items: [
+        {
+          name: "Smartphone X <Pro>",
+          qty: 2,
+          price: 15000,
+          serialNumbers: ["SN001", "SN002<test>"],
+        },
+        { name: "USB Cable", qty: 1, price: 250 },
+      ],
+      subtotal: 30250,
+      discountAmount: 0,
+      total: 30250,
+    };
+
+    const previewHtml = renderToStaticMarkup(createElement(ReceiptPaperPreview, { payload }));
+    expect(previewHtml).toContain("SN: SN001, SN002&lt;test&gt;");
+
+    const thermalHtml = await buildThermalReceiptHtml(payload, {
+      paperWidth: "80mm",
+      showBusinessLogo: false,
+    });
+    expect(thermalHtml).toContain("SN: SN001, SN002&lt;test&gt;");
+
+    const emailHtml = buildReceiptEmailHtml(payload);
+    expect(emailHtml).toContain("SN: SN001, SN002&lt;test&gt;");
+
+    const plainText = buildReceiptPlainText(payload);
+    expect(plainText).toContain("  SN: SN001, SN002<test>");
+    expect(plainText.match(/SN:/g)?.length).toBe(1);
+
+    const esc58 = new TextDecoder().decode(
+      buildEscPosReceiptBytes(
+        {
+          ...payload,
+          items: [
+            {
+              name: "Phone",
+              qty: 3,
+              price: 10000,
+              serialNumbers: ["SN-10001", "SN-10002", "SN-10003", "SN-10004"],
+            },
+          ],
+        },
+        { paperWidth: "58mm" },
+      ),
+    );
+    expect(esc58).toContain(" SN: SN-10001, SN-10002,");
+    expect(esc58).toContain(" SN-10003, SN-10004");
+
+    const complianceHtml = await renderReceiptHtml({
+      business: { id: "biz-1", name: "Gadget Store" },
+      sale: {
+        id: "sale-1",
+        sale_number: "SI-10",
+        subtotal: 1050,
+        total: 1050,
+      },
+      items: [
+        {
+          product_name: "Router",
+          quantity: 2,
+          unit_price: 500,
+          discount: 0,
+          total: 1000,
+          tax_type: "NON_VAT",
+          serial_ids: ["ser-1", "ser-2"],
+        },
+        {
+          product_name: "Patch Cord",
+          quantity: 1,
+          unit_price: 50,
+          discount: 0,
+          total: 50,
+          tax_type: "NON_VAT",
+        },
+      ],
+      payments: [{ method: "cash", amount: 1050, tendered: 1050 }],
+      currency: "PHP",
+      receiptSettings: { showBusinessLogo: false },
+      serialLookupById: new Map([
+        ["ser-1", "SN-HIST-1"],
+        ["ser-2", "SN-HIST-2"],
+      ]),
+    });
+    expect(complianceHtml).toContain("SN: SN-HIST-1, SN-HIST-2");
+    expect(complianceHtml.match(/SN:/g)?.length).toBe(1);
+  });
+
+  it("persists itemSerialNumbers in frozen snapshots and resolves serialIds on historical reprints", () => {
+    const profile = createDefaultBusinessTaxProfile("b-serial", {
+      countryCode: "PH",
+      taxStatus: "non_vat",
+      tin: "123-456-789-000",
+    });
+    const calc = calculateTax(
+      {
+        businessId: "b-serial",
+        documentType: "pos_sale",
+        documentDate: "2026-12-16",
+        scope: "sales",
+        profile,
+        countryPack: getCountryPack("PH"),
+        regimes: SEEDED_REGIMES,
+        rules: SEEDED_RULES,
+        withholdingCategories: SEEDED_WITHHOLDING_CATEGORIES,
+        businessTaxCodes: buildPackTaxCodesForProfile(profile, [], SEEDED_RULES, SEEDED_REGIMES),
+        overrides: [],
+      },
+      [
+        { lineId: "l1", description: "Laptop", quantity: 1, unitPrice: 45000 },
+        { lineId: "l2", description: "Mouse", quantity: 1, unitPrice: 500 },
+      ],
+    );
+
+    const snapshot = buildReceiptPresentationSnapshot({
+      profile,
+      displayName: "Tech Depot",
+      useRegisteredAddress: true,
+      calculation: calc,
+      itemSerialNumbers: [["SN-LAP-01"], undefined],
+    });
+    expect(snapshot.itemSerialNumbers).toEqual([["SN-LAP-01"], []]);
+
+    const reparsed = parseReceiptPresentationSnapshot(snapshot);
+    expect(reparsed?.itemSerialNumbers).toEqual([["SN-LAP-01"], []]);
+
+    // Legacy snapshot without itemSerialNumbers still parses cleanly
+    const legacyParsed = parseReceiptPresentationSnapshot({
+      ...snapshot,
+      itemSerialNumbers: undefined,
+    });
+    expect(legacyParsed?.itemSerialNumbers).toBeUndefined();
+
+    // Historical reprint using frozen snapshot
+    const frozenPayload = buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale: {
+        id: "sale-frozen-sn",
+        receiptNo: "SI-2001",
+        createdAt: "2026-12-16T10:00:00.000Z",
+        method: "Cash",
+        items: [
+          { name: "Laptop", qty: 1, price: 45000 },
+          { name: "Mouse", qty: 1, price: 500 },
+        ],
+        subtotal: 45500,
+        discountAmount: 0,
+        total: 45500,
+        receiptSnapshot: reparsed,
+      },
+      shopFallback: { shopName: "Tech Depot", currencyCode: "PHP" },
+    });
+    expect(frozenPayload.items[0]?.serialNumbers).toEqual(["SN-LAP-01"]);
+    expect(frozenPayload.items[1]?.serialNumbers).toBeUndefined();
+
+    // Historical reprint falling back to sale_items.serial_ids lookup
+    const lookupPayload = buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale: {
+        id: "sale-old-sn",
+        receiptNo: "SI-1001",
+        createdAt: "2026-12-10T10:00:00.000Z",
+        method: "Cash",
+        items: [
+          { name: "Tablet", qty: 2, price: 12000, serialIds: ["uuid-1", "uuid-2"] },
+          { name: "Case", qty: 1, price: 300 },
+        ],
+        subtotal: 24300,
+        discountAmount: 0,
+        total: 24300,
+      },
+      shopFallback: { shopName: "Tech Depot", currencyCode: "PHP" },
+      serialLookupById: new Map([
+        ["uuid-1", "SN-TAB-A"],
+        ["uuid-2", "SN-TAB-B"],
+      ]),
+    });
+    expect(lookupPayload.items[0]?.serialNumbers).toEqual(["SN-TAB-A", "SN-TAB-B"]);
+    expect(lookupPayload.items[1]?.serialNumbers).toBeUndefined();
+    expect(buildReceiptPlainText(lookupPayload)).toContain("  SN: SN-TAB-A, SN-TAB-B");
   });
 });

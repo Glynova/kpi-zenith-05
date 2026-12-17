@@ -5,10 +5,11 @@ import {
   formatPaymentMethodSummaryLabel,
   type SalePaymentBreakdownEntry,
 } from "@/lib/pos-split-payment";
-import type {
-  ThermalReceiptPayload,
-  ThermalReceiptTaxBreakdownLine,
-  ThermalReceiptTaxIdEntry,
+import {
+  normalizeReceiptSerialNumbers,
+  type ThermalReceiptPayload,
+  type ThermalReceiptTaxBreakdownLine,
+  type ThermalReceiptTaxIdEntry,
 } from "../thermal-printer";
 import { getTaxProviderForCountry } from "./provider";
 import {
@@ -59,6 +60,7 @@ export type ReceiptPresentationSnapshot = {
   taxIdLines: ThermalReceiptTaxIdEntry[];
   taxBreakdown: ThermalReceiptTaxBreakdownLine[];
   itemTaxCodes?: string[];
+  itemSerialNumbers?: string[][];
   buyerTaxId?: string;
   statutoryBuyerId?: string;
   footerMessage: string;
@@ -510,6 +512,7 @@ export function buildReceiptPresentationSnapshot(input: {
   footerMessage?: string | null;
   currencyCode?: string;
   calculation: TaxCalculationResult;
+  itemSerialNumbers?: Array<readonly string[] | undefined>;
   buyerTaxId?: string | null;
   statutoryBuyerId?: string | null;
   showVat?: boolean;
@@ -529,6 +532,10 @@ export function buildReceiptPresentationSnapshot(input: {
 
   const itemTaxCodes = input.calculation.lines.map((l) => (l.taxCode ?? "").trim());
   const hasItemTaxCodes = itemTaxCodes.some(Boolean);
+  const normalizedItemSerialNumbers = (input.itemSerialNumbers ?? []).map((entry) =>
+    normalizeReceiptSerialNumbers(entry),
+  );
+  const hasItemSerialNumbers = normalizedItemSerialNumbers.some((entry) => entry.length > 0);
   const legalWording = input.profile.invoiceTemplateConfig?.legalWording?.trim() || undefined;
   const complianceLines = buildPhPosComplianceFooterLines(input.profile);
   const buyerTaxId = input.buyerTaxId?.trim() || undefined;
@@ -552,6 +559,7 @@ export function buildReceiptPresentationSnapshot(input: {
     taxIdLines: formatTaxIdEntriesForReceipt(input.profile),
     taxBreakdown,
     ...(hasItemTaxCodes ? { itemTaxCodes } : {}),
+    ...(hasItemSerialNumbers ? { itemSerialNumbers: normalizedItemSerialNumbers } : {}),
     ...(buyerTaxId ? { buyerTaxId } : {}),
     ...(statutoryBuyerId ? { statutoryBuyerId } : {}),
     footerMessage: clampReceiptFooter(input.footerMessage),
@@ -599,6 +607,13 @@ export function parseReceiptPresentationSnapshot(raw: unknown): ReceiptPresentat
   const parsedItemTaxCodes = Array.isArray(obj.itemTaxCodes)
     ? obj.itemTaxCodes.map((c) => String(c ?? "").trim())
     : undefined;
+  const parsedItemSerialNumbers = Array.isArray(obj.itemSerialNumbers)
+    ? obj.itemSerialNumbers.map((entry) =>
+        Array.isArray(entry)
+          ? normalizeReceiptSerialNumbers(entry.map((s) => String(s ?? "")))
+          : [],
+      )
+    : undefined;
   const parsedLegalWording =
     typeof obj.legalWording === "string" && obj.legalWording.trim()
       ? obj.legalWording.trim()
@@ -634,6 +649,9 @@ export function parseReceiptPresentationSnapshot(raw: unknown): ReceiptPresentat
     taxBreakdown,
     ...(parsedItemTaxCodes && parsedItemTaxCodes.some(Boolean)
       ? { itemTaxCodes: parsedItemTaxCodes }
+      : {}),
+    ...(parsedItemSerialNumbers && parsedItemSerialNumbers.some((entry) => entry.length > 0)
+      ? { itemSerialNumbers: parsedItemSerialNumbers }
       : {}),
     ...(parsedBuyerTaxId ? { buyerTaxId: parsedBuyerTaxId } : {}),
     ...(parsedStatutoryBuyerId ? { statutoryBuyerId: parsedStatutoryBuyerId } : {}),
@@ -791,7 +809,15 @@ export type ReceiptSaleSource = {
   buyerTaxId?: string;
   method: string;
   paymentBreakdown?: Array<{ method: string; amount: number; reference?: string }>;
-  items: Array<{ name: string; qty: number; price: number; note?: string; taxCode?: string }>;
+  items: Array<{
+    name: string;
+    qty: number;
+    price: number;
+    note?: string;
+    taxCode?: string;
+    serialIds?: string[];
+    serialNumbers?: string[];
+  }>;
   subtotal: number;
   discountLabel?: string;
   discountAmount: number;
@@ -832,6 +858,27 @@ export type ReceiptShopFallback = {
   eightPercentIncomeTaxOption?: boolean;
 };
 
+function resolveReceiptItemSerialNumbers(
+  item: ReceiptSaleSource["items"][number],
+  frozenSerials: readonly string[] | undefined,
+  serialLookupById?: ReadonlyMap<string, string> | Record<string, string>,
+): string[] | undefined {
+  const explicit = normalizeReceiptSerialNumbers(item.serialNumbers);
+  if (explicit.length > 0) return explicit;
+  const fromFrozen = normalizeReceiptSerialNumbers(frozenSerials);
+  if (fromFrozen.length > 0) return fromFrozen;
+  if (Array.isArray(item.serialIds) && item.serialIds.length > 0 && serialLookupById) {
+    const resolved = item.serialIds
+      .map((id) =>
+        serialLookupById instanceof Map ? serialLookupById.get(id) : serialLookupById[id],
+      )
+      .filter((sn): sn is string => typeof sn === "string" && sn.trim().length > 0);
+    const normalized = normalizeReceiptSerialNumbers(resolved);
+    if (normalized.length > 0) return normalized;
+  }
+  return undefined;
+}
+
 /**
  * Builds a ThermalReceiptPayload for printing, email, POS view, or historical reprints.
  * Always prefers the frozen ReceiptPresentationSnapshot stored at posting time so later edits
@@ -856,8 +903,9 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
   } | null;
   activeProfile?: BusinessTaxProfile | null;
   shopFallback: ReceiptShopFallback;
+  serialLookupById?: ReadonlyMap<string, string> | Record<string, string>;
 }): ThermalReceiptPayload {
-  const { sale, snapshot, activeProfile, shopFallback } = input;
+  const { sale, snapshot, activeProfile, shopFallback, serialLookupById } = input;
   const resolvedTimezone = sale.timezone?.trim() || shopFallback.timezone?.trim() || undefined;
   const exactTimeLabel =
     formatExactReceiptDateTime(sale.createdAt, resolvedTimezone) || sale.timeLabel;
@@ -923,13 +971,21 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
       ...(sale.paymentBreakdown && sale.paymentBreakdown.length > 0
         ? { paymentBreakdown: sale.paymentBreakdown }
         : {}),
-      items: sale.items.map((item, idx) => ({
-        name: item.name,
-        qty: item.qty,
-        price: item.price,
-        note: item.note,
-        taxCode: item.taxCode?.trim() || frozen.itemTaxCodes?.[idx]?.trim() || undefined,
-      })),
+      items: sale.items.map((item, idx) => {
+        const serialNumbers = resolveReceiptItemSerialNumbers(
+          item,
+          frozen.itemSerialNumbers?.[idx],
+          serialLookupById,
+        );
+        return {
+          name: item.name,
+          qty: item.qty,
+          price: item.price,
+          note: item.note,
+          taxCode: item.taxCode?.trim() || frozen.itemTaxCodes?.[idx]?.trim() || undefined,
+          ...(serialNumbers ? { serialNumbers } : {}),
+        };
+      }),
       subtotal: sale.subtotal,
       discountLabel: sale.discountLabel,
       discountAmount: sale.discountAmount,
@@ -1182,13 +1238,17 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
     ...(sale.paymentBreakdown && sale.paymentBreakdown.length > 0
       ? { paymentBreakdown: sale.paymentBreakdown }
       : {}),
-    items: sale.items.map((item) => ({
-      name: item.name,
-      qty: item.qty,
-      price: item.price,
-      note: item.note,
-      taxCode: item.taxCode?.trim() || undefined,
-    })),
+    items: sale.items.map((item) => {
+      const serialNumbers = resolveReceiptItemSerialNumbers(item, undefined, serialLookupById);
+      return {
+        name: item.name,
+        qty: item.qty,
+        price: item.price,
+        note: item.note,
+        taxCode: item.taxCode?.trim() || undefined,
+        ...(serialNumbers ? { serialNumbers } : {}),
+      };
+    }),
     subtotal: sale.subtotal,
     discountLabel: sale.discountLabel,
     discountAmount: sale.discountAmount,

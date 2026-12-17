@@ -345,7 +345,8 @@ export async function performServerShopSetup(
       business_id: bizId,
       ...DEFAULT_SETTINGS,
       ...preset,
-      track_locations: input.multiShop || preset.track_locations,
+      track_locations: false,
+      enable_stock_transfers: false,
       tax_name: taxName,
       tax_rate: taxRate,
       tax_inclusive: taxInclusive,
@@ -397,12 +398,13 @@ export async function performServerShopSetup(
 
   const { data: whRows, error: whReadErr } = await admin
     .from("warehouses")
-    .select("id")
+    .select("id,is_active")
     .eq("business_id", bizId)
-    .limit(1);
+    .limit(20);
   if (whReadErr)
     throw new Error(extractErrorMessage(whReadErr, "Could not verify default location."));
-  if (!whRows?.length) {
+  const activeWhRows = (whRows ?? []).filter((w: any) => w.is_active !== false);
+  if (!activeWhRows.length) {
     const { error: whErr } = await admin.from("warehouses").insert({
       business_id: bizId,
       name: cleanName,

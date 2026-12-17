@@ -4,6 +4,7 @@ import { useImageSrc } from "@/components/image-upload";
 import { getPaymentMethodDisplayLabel } from "@/lib/pos-split-payment";
 import { formatReceiptPaperMoney } from "@/lib/tax/receipt-template";
 import {
+  formatReceiptSerialSubline,
   formatReceiptTaxBreakdownLabel,
   resolveReceiptDateTimeLabel,
   resolveReceiptTaxBreakdownLines,
@@ -179,27 +180,33 @@ export function ReceiptPaperPreview({
       </div>
 
       <div className="space-y-1.5 border-b border-dashed border-slate-300 py-2.5">
-        {payload.items.map((item, idx) => (
-          <div key={idx} className="space-y-0.5">
-            <div className="flex justify-between gap-2">
-              <span className="font-medium text-slate-900">
-                {item.qty}× {item.name}
-                {item.taxCode?.trim() && (
-                  <span className="ml-1.5 inline-block rounded bg-slate-100 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wide text-slate-600">
-                    {item.taxCode.trim()}
-                  </span>
-                )}
-              </span>
-              <span className="font-bold tabular-nums text-slate-950">
-                {money(item.qty * item.price)}
-              </span>
+        {payload.items.map((item, idx) => {
+          const serialLine = formatReceiptSerialSubline(item.serialNumbers);
+          return (
+            <div key={idx} className="space-y-0.5">
+              <div className="flex justify-between gap-2">
+                <span className="font-medium text-slate-900">
+                  {item.qty}× {item.name}
+                  {item.taxCode?.trim() && (
+                    <span className="ml-1.5 inline-block rounded bg-slate-100 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wide text-slate-600">
+                      {item.taxCode.trim()}
+                    </span>
+                  )}
+                </span>
+                <span className="font-bold tabular-nums text-slate-950">
+                  {money(item.qty * item.price)}
+                </span>
+              </div>
+              {item.qty > 1 && (
+                <p className="text-[10px] tabular-nums text-slate-500">{money(item.price)} each</p>
+              )}
+              {item.note && <p className="text-[10px] text-slate-500">Note: {item.note}</p>}
+              {serialLine && (
+                <p className="text-[10px] break-words tabular-nums text-slate-500">{serialLine}</p>
+              )}
             </div>
-            {item.qty > 1 && (
-              <p className="text-[10px] tabular-nums text-slate-500">{money(item.price)} each</p>
-            )}
-            {item.note && <p className="text-[10px] text-slate-500">Note: {item.note}</p>}
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       <div className="space-y-1 py-2.5">

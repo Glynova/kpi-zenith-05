@@ -11,6 +11,7 @@ import {
   receiptWidthMm,
 } from "@/lib/receipt-settings";
 import { printHtmlDocument } from "@/lib/print-frame";
+import { formatReceiptSerialSubline } from "@/lib/thermal-printer";
 
 type ReceiptInput = {
   business: Row | null;
@@ -24,6 +25,7 @@ type ReceiptInput = {
   receiptSettings?: unknown;
   reprint?: boolean;
   timezone?: string;
+  serialLookupById?: ReadonlyMap<string, string>;
 };
 
 /** Thermal-style receipt for completed POS sales. */
@@ -50,6 +52,7 @@ async function buildReceiptHtml(
     receiptSettings,
     reprint = false,
     timezone,
+    serialLookupById,
   }: ReceiptInput,
   autoPrint: boolean,
 ): Promise<string> {
@@ -62,18 +65,45 @@ async function buildReceiptHtml(
   let compliance: Row = {};
   let provider: Row = {};
   let wasReprint = reprint;
+  const serialNumberById = new Map<string, string>(serialLookupById);
+  const missingSerialIds = Array.from(
+    new Set(
+      items.flatMap((it) => {
+        const inlineSerials = it.serial_numbers ?? it.serialNumbers;
+        if (Array.isArray(inlineSerials) && inlineSerials.length > 0) return [];
+        return Array.isArray(it.serial_ids)
+          ? it.serial_ids.map(String).filter((id) => Boolean(id) && !serialNumberById.has(id))
+          : [];
+      }),
+    ),
+  );
   if (businessId) {
     const [
       { data: complianceRow, error: complianceError },
       { data: providerRow, error: providerError },
+      serialLookupRes,
     ] = await Promise.all([
       db.from("business_compliance").select("*").eq("business_id", businessId).maybeSingle(),
       db.rpc("get_software_provider_settings"),
+      missingSerialIds.length > 0
+        ? db
+            .from("serial_numbers")
+            .select("id, serial_number")
+            .eq("business_id", businessId)
+            .in("id", missingSerialIds)
+        : Promise.resolve({ data: [] as Row[], error: null }),
     ]);
     if (complianceError) throw complianceError;
     if (providerError) throw providerError;
     compliance = (complianceRow ?? {}) as Row;
     provider = (providerRow ?? {}) as Row;
+    if (!serialLookupRes.error && Array.isArray(serialLookupRes.data)) {
+      for (const sRow of serialLookupRes.data as Row[]) {
+        if (sRow.id && typeof sRow.serial_number === "string" && sRow.serial_number.trim()) {
+          serialNumberById.set(String(sRow.id), sRow.serial_number.trim());
+        }
+      }
+    }
     if (autoPrint) {
       const recordId = String(sale.sale_number ?? sale.id);
       if (reprint) {
@@ -126,11 +156,24 @@ async function buildReceiptHtml(
             ? "VAT_EXEMPT"
             : "NON_VAT"
           : rawTaxType;
+      const inlineSerials = Array.isArray(i.serial_numbers)
+        ? i.serial_numbers.map(String)
+        : Array.isArray(i.serialNumbers)
+          ? i.serialNumbers.map(String)
+          : [];
+      const lookedUpSerials = Array.isArray(i.serial_ids)
+        ? i.serial_ids
+            .map((id: unknown) => serialNumberById.get(String(id ?? "")))
+            .filter((sn: string | undefined): sn is string => Boolean(sn))
+        : [];
+      const serialLine = formatReceiptSerialSubline(
+        inlineSerials.length > 0 ? inlineSerials : lookedUpSerials,
+      );
       return `<tr><td>${esc(i.product_name)}${
         i.variant_name ? `<div class="muted">${esc(i.variant_name)}</div>` : ""
       }<div class="muted">${esc(Number(i.quantity))} × ${money(i.unit_price)}${
         Number(i.discount) > 0 ? ` − ${money(i.discount)}` : ""
-      }</div><div class="muted">${esc(displayTaxType)}</div></td><td class="num">${money(i.total)}</td></tr>`;
+      }</div>${serialLine ? `<div class="muted">${esc(serialLine)}</div>` : ""}<div class="muted">${esc(displayTaxType)}</div></td><td class="num">${money(i.total)}</td></tr>`;
     })
     .join("");
 

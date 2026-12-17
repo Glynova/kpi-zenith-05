@@ -2,6 +2,7 @@ import { formatCurrency } from "@/lib/format";
 import { getPaymentMethodDisplayLabel } from "@/lib/pos-split-payment";
 import {
   buildReceiptPlainText,
+  formatReceiptSerialSubline,
   formatReceiptTaxBreakdownLabel,
   resolveReceiptDateTimeLabel,
   resolveReceiptTaxBreakdownLines,
@@ -88,8 +89,9 @@ export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
       : "");
 
   const itemRows = receipt.items
-    .map(
-      (item) => `<tr>
+    .map((item) => {
+      const serialLine = formatReceiptSerialSubline(item.serialNumbers);
+      return `<tr>
         <td style="padding:10px 0;border-bottom:1px dashed #e2e8f0;color:#0f172a;font-size:14px;">
           <div style="font-weight:600;">${escHtml(item.qty)} &times; ${escHtml(item.name)}${
             item.taxCode?.trim()
@@ -98,12 +100,13 @@ export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
           }</div>
           ${item.qty > 1 ? `<div style="color:#64748b;font-size:12px;">${money(item.price)} each</div>` : ""}
           ${item.note ? `<div style="color:#64748b;font-size:12px;">Note: ${escHtml(item.note)}</div>` : ""}
+          ${serialLine ? `<div style="color:#64748b;font-size:12px;word-break:break-word;">${escHtml(serialLine)}</div>` : ""}
         </td>
         <td style="padding:10px 0;border-bottom:1px dashed #e2e8f0;color:#0f172a;font-size:14px;font-weight:700;text-align:right;white-space:nowrap;vertical-align:top;">
           ${money(item.qty * item.price)}
         </td>
-      </tr>`,
-    )
+      </tr>`;
+    })
     .join("");
 
   return `<!doctype html>

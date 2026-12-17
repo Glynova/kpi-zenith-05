@@ -8697,6 +8697,27 @@ export type Database = {
         Args: { _reason: string; _sale_id: string };
         Returns: undefined;
       };
+      get_staff_pin_statuses: {
+        Args: { _business_id: string };
+        Returns: {
+          employee_id: string;
+          has_pin: boolean;
+          updated_at: string | null;
+        }[];
+      };
+      set_staff_pin: {
+        Args: { _business_id: string; _employee_id: string; _pin: string };
+        Returns: Json;
+      };
+      verify_staff_pin: {
+        Args: {
+          _business_id: string;
+          _employee_id?: string | null;
+          _pin: string;
+          _required_roles?: string[] | null;
+        };
+        Returns: Json;
+      };
       z_reading_preview: {
         Args: { _business_id: string; _date: string; _register_id?: string };
         Returns: Json;

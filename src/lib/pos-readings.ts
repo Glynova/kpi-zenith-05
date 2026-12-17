@@ -947,7 +947,18 @@ export function saleToThermalReceiptPayload(
     ...(sale.paymentBreakdown && sale.paymentBreakdown.length > 0
       ? { paymentBreakdown: sale.paymentBreakdown }
       : {}),
-    items: sale.items,
+    items: sale.items.map((item, idx) => {
+      const serialNumbers =
+        item.serialNumbers && item.serialNumbers.length > 0
+          ? item.serialNumbers
+          : snap?.itemSerialNumbers?.[idx]?.length
+            ? snap.itemSerialNumbers[idx]
+            : undefined;
+      return {
+        ...item,
+        ...(serialNumbers ? { serialNumbers } : {}),
+      };
+    }),
     subtotal: sale.subtotal,
     discountLabel: sale.discountLabel,
     discountAmount: sale.discountAmount,

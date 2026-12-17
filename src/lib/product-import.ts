@@ -5,6 +5,7 @@ import { reconcileTaxStatusWithCompliance } from "@/lib/tax/packs";
 import { TAX_TABLES } from "@/lib/tax/service";
 import { normalizeUnit, toStockUnit, type UnitConversionRule } from "@/lib/units";
 import { ALL_KINDS, KIND_INFO, MADE_FROM, patchForKind, type ItemKind } from "@/lib/item-kinds";
+import { ACTIVE_WAREHOUSE_FILTER } from "@/lib/stock-counts";
 
 export type ImportResult = { ok: number; failed: number; messages: string[]; created: string[] };
 
@@ -76,6 +77,7 @@ export async function importProducts(businessId: string, rows: string[][]): Prom
       .from("warehouses")
       .select("id,name,is_default")
       .eq("business_id", businessId)
+      .or(ACTIVE_WAREHOUSE_FILTER)
       .order("is_default", { ascending: false })
       .order("created_at"),
     db
@@ -335,9 +337,7 @@ export async function importProducts(businessId: string, rows: string[][]): Prom
       continue;
     }
     try {
-      const warehouse_id = rec.warehouse
-        ? await ensure("warehouses", rec.warehouse, "Location")
-        : (parent.warehouse ?? defaultWh);
+      const warehouse_id = parent.warehouse ?? defaultWh;
       const cost = nums.cost_price ?? parent.cost;
       const { data: v, error } = await db
         .from("product_variants")

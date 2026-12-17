@@ -1475,7 +1475,7 @@ export async function setUpUserBusinessByAdmin(
         currencyCode: input.currencyCode,
         timezone: input.timezone,
         city: input.city ?? "",
-        multiShop: Boolean(input.multiShop),
+        multiShop: false,
         createNew: !existingBizId,
         businessId: existingBizId,
       },

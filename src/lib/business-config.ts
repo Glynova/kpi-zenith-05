@@ -116,12 +116,6 @@ export const FEATURE_GROUPS: {
     items: [
       { key: "track_quantity", label: "Quantity", hint: "Track stock levels per product." },
       { key: "track_cost", label: "Cost", hint: "Track purchase cost and inventory value." },
-      { key: "track_locations", label: "Locations", hint: "Branches, warehouses, kitchens." },
-      {
-        key: "enable_stock_transfers",
-        label: "Stock transfers",
-        hint: "Move stock between locations.",
-      },
       {
         key: "enable_stock_counts",
         label: "Stock counts",
@@ -209,6 +203,8 @@ const ALL_FEATURES = FEATURE_GROUPS.flatMap((g) => g.items.map((i) => i.key));
 function preset(enabled: FeatureKey[], costing: CostingMethod = "weighted_average") {
   const out = {} as Record<FeatureKey, boolean>;
   ALL_FEATURES.forEach((k) => (out[k] = enabled.includes(k)));
+  out.track_locations = false;
+  out.enable_stock_transfers = false;
   return { ...out, costing_method: costing };
 }
 
@@ -251,8 +247,6 @@ export const BUSINESS_TYPES: BusinessType[] = [
       "enable_food_costing",
       "track_expiry",
       "track_batch",
-      "track_locations",
-      "enable_stock_transfers",
     ]),
   },
   {
@@ -270,13 +264,8 @@ export const BUSINESS_TYPES: BusinessType[] = [
   {
     value: "wholesale",
     label: "Wholesale / Distribution",
-    summary: "Cases, boxes, pieces, conversions, multiple warehouses.",
-    defaults: preset([
-      ...BASE,
-      "enable_unit_conversion",
-      "track_locations",
-      "enable_stock_transfers",
-    ]),
+    summary: "Cases, boxes, pieces, unit conversions, bulk stock.",
+    defaults: preset([...BASE, "enable_unit_conversion"]),
   },
   {
     value: "manufacturing",
@@ -287,8 +276,6 @@ export const BUSINESS_TYPES: BusinessType[] = [
       "enable_bom",
       "enable_production",
       "enable_waste",
-      "track_locations",
-      "enable_stock_transfers",
       "track_batch",
       "enable_unit_conversion",
     ]),
@@ -296,21 +283,14 @@ export const BUSINESS_TYPES: BusinessType[] = [
   {
     value: "construction",
     label: "Construction",
-    summary: "Consumables, equipment, transfers, job allocation.",
-    defaults: preset([
-      ...BASE,
-      "track_locations",
-      "enable_stock_transfers",
-      "enable_projects",
-      "enable_assets",
-      "track_serial",
-    ]),
+    summary: "Consumables, equipment, serials, job allocation.",
+    defaults: preset([...BASE, "enable_projects", "enable_assets", "track_serial"]),
   },
   {
     value: "ecommerce",
     label: "E-commerce",
-    summary: "SKU, barcode, variants, warehouse stock, returns.",
-    defaults: preset([...BASE, "track_variants", "track_locations"]),
+    summary: "SKU, barcode, variants, online stock, returns.",
+    defaults: preset([...BASE, "track_variants"]),
   },
   {
     value: "clothing",
@@ -327,8 +307,8 @@ export const BUSINESS_TYPES: BusinessType[] = [
   {
     value: "automotive",
     label: "Automotive / Parts",
-    summary: "Parts catalogue, serials, multiple locations.",
-    defaults: preset([...BASE, "track_serial", "track_locations"]),
+    summary: "Parts catalogue, serials, reorder levels.",
+    defaults: preset([...BASE, "track_serial"]),
   },
   {
     value: "pharmacy",
@@ -345,13 +325,12 @@ export const BUSINESS_TYPES: BusinessType[] = [
   {
     value: "agriculture",
     label: "Agriculture",
-    summary: "Harvest batches, weight units, locations, production.",
+    summary: "Harvest batches, weight units, expiry, production.",
     defaults: preset([
       ...BASE,
       "track_batch",
       "track_expiry",
       "enable_unit_conversion",
-      "track_locations",
       "enable_production",
     ]),
   },
@@ -364,13 +343,8 @@ export const BUSINESS_TYPES: BusinessType[] = [
   {
     value: "distribution",
     label: "Distribution",
-    summary: "Multi-warehouse distribution with conversions.",
-    defaults: preset([
-      ...BASE,
-      "track_locations",
-      "enable_stock_transfers",
-      "enable_unit_conversion",
-    ]),
+    summary: "Bulk distribution with unit conversions.",
+    defaults: preset([...BASE, "enable_unit_conversion"]),
   },
   {
     value: "other",
@@ -596,12 +570,6 @@ export const TRACK_ITEMS: {
     label: "Production",
     hint: "Production runs that consume inputs and create output.",
     features: ["enable_production", "enable_bom"],
-  },
-  {
-    key: "locations",
-    label: "Multiple locations",
-    hint: "Stores, warehouses, kitchens or sites.",
-    features: ["track_locations", "enable_stock_transfers"],
   },
 ];
 

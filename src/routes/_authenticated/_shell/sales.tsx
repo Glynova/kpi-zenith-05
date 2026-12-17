@@ -21,6 +21,7 @@ import {
   GroupCard,
   IconTile,
   ListRow,
+  ManagerPinModal,
   PageStage,
   PrimaryButton,
   SearchField,
@@ -34,6 +35,7 @@ import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { formatOrderFulfillmentSummary, getOrderFulfillmentLabel } from "@/lib/pos-order-details";
 import { formatPaymentMethodSummaryLabel } from "@/lib/pos-split-payment";
 import { useShopStore, type ShopSale } from "@/lib/shop-store";
+import { isManagerOrOwnerStaffRole } from "@/lib/staff-pins";
 import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { buildThermalReceiptPayloadFromSaleAndSnapshots } from "@/lib/tax/receipt-template";
 import { loadBusinessTaxWorkspace } from "@/lib/tax/service";
@@ -45,7 +47,7 @@ export const Route = createFileRoute("/_authenticated/_shell/sales")({
 });
 
 function SalesHistoryPage() {
-  const { state, loading, refundSale, formatPhp } = useShopStore();
+  const { state, loading, refundSale, verifyStaffPin, formatPhp } = useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
   const readOnlyTitle = isReadOnly ? "Renew in Billing to refund sales" : undefined;
   const [search, setSearch] = useState("");
@@ -56,6 +58,7 @@ function SalesHistoryPage() {
   const [refundMethod, setRefundMethod] = useState<"Cash" | "GCash">("Cash");
   const [refundReason, setRefundReason] = useState("Customer changed mind");
   const [refunding, setRefunding] = useState(false);
+  const [refundPinOpen, setRefundPinOpen] = useState(false);
   const [printingReceipt, setPrintingReceipt] = useState(false);
 
   const { data: taxWorkspace } = useQuery({
@@ -145,6 +148,20 @@ function SalesHistoryPage() {
             title={readOnlyTitle}
             onClick={async () => {
               if (isReadOnly) return;
+              const effectiveRole = state.activePosCashier?.role ?? state.businessRole;
+              if (!isManagerOrOwnerStaffRole(effectiveRole)) {
+                const hasManagerPin = state.staff.some(
+                  (s) => s.hasPin && isManagerOrOwnerStaffRole(s.role),
+                );
+                if (!hasManagerPin) {
+                  toast.error(
+                    "Manager or owner approval is required for refunds. Set a Manager PIN in Staff first.",
+                  );
+                  return;
+                }
+                setRefundPinOpen(true);
+                return;
+              }
               setRefunding(true);
               try {
                 await refundSale(selected.id, `${refundMethod}: ${refundReason}`);
@@ -161,11 +178,43 @@ function SalesHistoryPage() {
             {refunding ? "Refunding..." : `Give ${formatPhp(selected.total)} back`}
           </PrimaryButton>
         </ActionBar>
+
+        <ManagerPinModal
+          open={refundPinOpen}
+          title="Approve refund"
+          reason="Enter an Owner or Manager 4–6 digit PIN to process this refund."
+          confirmLabel="Approve refund"
+          onClose={() => setRefundPinOpen(false)}
+          onVerifyPin={async (enteredPin) => {
+            const res = await verifyStaffPin({
+              pin: enteredPin,
+              requiredRoles: ["Owner", "Manager"],
+            });
+            if (!res.verified) {
+              return res.message || "A Manager or Owner PIN is required.";
+            }
+            setRefunding(true);
+            try {
+              const approverNote = res.fullName ? ` (Approved by ${res.fullName})` : "";
+              await refundSale(selected.id, `${refundMethod}: ${refundReason}${approverNote}`);
+              toast.success(`Refunded ${formatPhp(selected.total)}`);
+              setRefundMode(false);
+              setSelected(null);
+            } finally {
+              setRefunding(false);
+            }
+            return true;
+          }}
+          onApproved={() => setRefundPinOpen(false)}
+        />
       </PageStage>
     );
   }
 
   if (selected) {
+    const serialLookupById = new Map(
+      state.serials.filter((s) => s.id && s.serialNumber).map((s) => [s.id, s.serialNumber]),
+    );
     const receiptPayload = buildThermalReceiptPayloadFromSaleAndSnapshots({
       sale: selected,
       activeProfile: taxWorkspace?.profile ?? null,
@@ -187,6 +236,7 @@ function SalesHistoryPage() {
         vatRegistered: state.vatRegistered,
         eightPercentIncomeTaxOption: taxWorkspace?.profile.eightPercentIncomeTaxOption,
       },
+      serialLookupById,
     });
 
     return (

@@ -97,7 +97,7 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
         .maybeSingle(),
       supabase
         .from("sale_items")
-        .select("product_name, quantity, unit_price, notes")
+        .select("product_name, quantity, unit_price, notes, serial_ids")
         .eq("business_id", sale.business_id)
         .eq("sale_id", sale.id)
         .order("created_at"),
@@ -195,12 +195,45 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
       (typeof business.timezone === "string" && business.timezone.trim()) ||
       (typeof compliance?.timezone === "string" && compliance.timezone.trim()) ||
       getCountryPack(legacyCountry).timezone;
-    const receiptItems = saleItems.map((item: any) => ({
-      name: String(item.product_name ?? "Item"),
-      qty: Number(item.quantity ?? 0),
-      price: Number(item.unit_price ?? 0),
-      ...(item.notes ? { note: String(item.notes) } : {}),
-    }));
+    const saleItemSerialIds = Array.from(
+      new Set(
+        saleItems.flatMap((item: any) =>
+          Array.isArray(item.serial_ids) ? item.serial_ids.map(String).filter(Boolean) : [],
+        ),
+      ),
+    );
+    const serialNumberById = new Map<string, string>();
+    if (saleItemSerialIds.length > 0) {
+      const { data: serialRows } = await supabase
+        .from("serial_numbers")
+        .select("id, serial_number")
+        .eq("business_id", sale.business_id)
+        .in("id", saleItemSerialIds);
+      for (const row of (serialRows ?? []) as Array<{ id?: unknown; serial_number?: unknown }>) {
+        if (row.id && typeof row.serial_number === "string" && row.serial_number.trim()) {
+          serialNumberById.set(String(row.id), row.serial_number.trim());
+        }
+      }
+    }
+
+    const receiptItems = saleItems.map((item: any) => {
+      const serialIds = Array.isArray(item.serial_ids)
+        ? item.serial_ids.map(String).filter(Boolean)
+        : [];
+      const serialNumbers = serialIds
+        .map((id: string) => serialNumberById.get(id))
+        .filter(
+          (sn: string | undefined): sn is string => typeof sn === "string" && sn.trim().length > 0,
+        );
+      return {
+        name: String(item.product_name ?? "Item"),
+        qty: Number(item.quantity ?? 0),
+        price: Number(item.unit_price ?? 0),
+        ...(item.notes ? { note: String(item.notes) } : {}),
+        ...(serialIds.length > 0 ? { serialIds } : {}),
+        ...(serialNumbers.length > 0 ? { serialNumbers } : {}),
+      };
+    });
     const legacyLegalWording =
       typeof legacyInv.legalWording === "string" && legacyInv.legalWording.trim()
         ? legacyInv.legalWording.trim()
@@ -261,6 +294,7 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
         vatRegistered: resolvedVatRegistered,
         eightPercentIncomeTaxOption: eightPercentOption,
       },
+      serialLookupById: serialNumberById,
     });
     const receiptPayload: ThermalReceiptPayload = frozen
       ? builtPayload

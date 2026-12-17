@@ -24,7 +24,6 @@ export const WIZARD_STEPS = [
   "What you sell",
   "Inventory & tracking",
   "Sales & purchasing",
-  "Locations",
   "Units",
   "Costing",
   "Product defaults",
@@ -230,6 +229,8 @@ export function hydrateSetupDraft(input: {
       features[key] = set[key] as boolean;
     }
   }
+  features.track_locations = false;
+  features.enable_stock_transfers = false;
 
   const savedTracks = Array.isArray(extra.tracks)
     ? (extra.tracks as string[])
@@ -301,15 +302,17 @@ export function hydrateSetupDraft(input: {
       allow_negative_stock: !!set.allow_negative_stock,
       negative_stock_requires_approval: !!set.negative_stock_requires_approval,
     },
-    locationMode: warehouses.length > 1 || features.track_locations ? "many" : "one",
+    locationMode: "one",
     locations:
       warehouses.length > 0
-        ? warehouses.map((w) => ({
-            id: w.id,
-            name: String(w.name ?? ""),
-            type: String(w.type ?? "store"),
-            address: String(w.location ?? ""),
-          }))
+        ? [
+            {
+              id: warehouses[0].id,
+              name: String(warehouses[0].name ?? ""),
+              type: String(warehouses[0].type ?? "store"),
+              address: String(warehouses[0].location ?? ""),
+            },
+          ]
         : base.locations,
     units: dbUnits.length > 0 ? Array.from(new Set(dbUnits)) : base.units,
     conversions: dbConversions.length > 0 ? dbConversions : base.conversions,
@@ -495,9 +498,9 @@ export function planUnitMutations(
 export function planWarehouseMutations(
   existingRows: Array<{ id: string; name: string | null; is_default?: boolean | null }>,
   draftLocations: LocationDraft[],
-  multi: boolean,
+  _multi = false,
 ) {
-  const wanted = (multi ? draftLocations : draftLocations.slice(0, 1)).filter((l) => l.name.trim());
+  const wanted = draftLocations.slice(0, 1).filter((l) => l.name.trim());
   const updates: Array<{ id: string; name: string; type: string; location: string | null }> = [];
   const inserts: Array<{
     name: string;

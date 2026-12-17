@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
 import {
   ChevronLeft,
@@ -580,40 +580,52 @@ export function QrCodeSvg({ value, size = 180 }: { value: string; size?: number 
   );
 }
 
-/** L2 Manager approval PIN keypad sheet */
+/** L2 Staff / Manager PIN keypad sheet supporting 4 to 6 digit PINs */
 export function ManagerPinModal({
   open,
-  reason = "Manager PIN",
+  title = "Manager approval",
+  reason = "Enter your 4 to 6 digit PIN",
+  confirmLabel = "Verify PIN",
   onClose,
   onApproved,
   onVerifyPin,
 }: {
   open: boolean;
+  title?: string;
   reason?: string;
+  confirmLabel?: string;
   onClose: () => void;
   onApproved: (pin: string) => void;
-  onVerifyPin?: (pin: string) => Promise<boolean> | boolean;
+  onVerifyPin?: (pin: string) => Promise<boolean | string> | boolean | string;
 }) {
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (!open) {
+      setPin("");
+      setError("");
+      setChecking(false);
+    }
+  }, [open]);
 
-  async function pushDigit(d: string) {
-    if (checking) return;
-    setError("");
-    const next = `${pin}${d}`.slice(0, 4);
-    setPin(next);
-    if (next.length === 4) {
+  const submitPin = useCallback(
+    async (candidate: string) => {
+      if (checking) return;
+      if (candidate.length < 4 || candidate.length > 6) {
+        setError("Enter 4 to 6 digits.");
+        return;
+      }
+      setError("");
       setChecking(true);
       try {
-        const ok = onVerifyPin ? await onVerifyPin(next) : true;
-        if (ok) {
+        const res = onVerifyPin ? await onVerifyPin(candidate) : true;
+        if (res === true) {
           setPin("");
-          onApproved(next);
+          onApproved(candidate);
         } else {
-          setError("Invalid manager PIN.");
+          setError(typeof res === "string" && res.trim() ? res : "Invalid PIN.");
           setPin("");
         }
       } catch (err) {
@@ -622,48 +634,101 @@ export function ManagerPinModal({
       } finally {
         setChecking(false);
       }
+    },
+    [checking, onVerifyPin, onApproved],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        if (!checking) {
+          setError("");
+          setPin((prev) => `${prev}${e.key}`.slice(0, 6));
+        }
+        return;
+      }
+      if (e.key === "Backspace") {
+        e.preventDefault();
+        if (!checking) {
+          setError("");
+          setPin((prev) => prev.slice(0, -1));
+        }
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (pin.length >= 4 && !checking) {
+          void submitPin(pin);
+        }
+      }
     }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, checking, pin, onClose, submitPin]);
+
+  if (!open) return null;
+
+  function pushDigit(d: string) {
+    if (checking) return;
+    setError("");
+    setPin((prev) => `${prev}${d}`.slice(0, 6));
   }
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-5 backdrop-blur-xs sm:items-center sm:p-6">
       <div className="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-[14px] border border-border bg-card p-6 text-card-foreground shadow-2xl">
         <div className="text-center">
-          <h2 className="font-display text-xl font-extrabold text-foreground">Manager approval</h2>
+          <h2 className="font-display text-xl font-extrabold text-foreground">{title}</h2>
           {reason && (
             <span className="mt-1 block text-xs font-medium text-muted-foreground">{reason}</span>
           )}
-          <div className="mt-5 flex justify-center gap-3">
-            {[0, 1, 2, 3].map((idx) => (
+          <div className="mt-5 flex items-center justify-center gap-2.5">
+            {[0, 1, 2, 3, 4, 5].map((idx) => (
               <span
                 key={idx}
                 className={cn(
-                  "size-4 rounded-full border-2 transition",
-                  idx < pin.length ? "border-primary bg-primary" : "border-border bg-card",
+                  "size-3.5 rounded-full border-2 transition",
+                  idx < pin.length
+                    ? "border-primary bg-primary"
+                    : idx < 4
+                      ? "border-border bg-card"
+                      : "border-dashed border-border/70 bg-transparent",
                 )}
               />
             ))}
           </div>
+          <span className="mt-2 block text-[11px] font-medium tabular-nums text-muted-foreground">
+            {pin.length}/6 digits (4–6 digits)
+          </span>
           {error ? (
-            <span className="mt-2 block text-xs font-semibold text-destructive">{error}</span>
+            <span className="mt-1.5 block text-xs font-semibold text-destructive">{error}</span>
           ) : checking ? (
-            <span className="mt-2 block text-xs text-muted-foreground">Verifying PIN...</span>
+            <span className="mt-1.5 block text-xs text-muted-foreground">Verifying PIN...</span>
           ) : null}
         </div>
 
-        <div className="mt-5 grid grid-cols-3 gap-2.5">
+        <div className="mt-4 grid grid-cols-3 gap-2.5">
           {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
             <button
               key={d}
               type="button"
+              disabled={checking}
               onClick={() => pushDigit(d)}
-              className="grid h-13 place-items-center rounded-[10px] bg-muted font-display text-lg font-extrabold text-foreground hover:bg-secondary"
+              className="grid h-13 place-items-center rounded-[10px] bg-muted font-display text-lg font-extrabold tabular-nums text-foreground hover:bg-secondary disabled:opacity-50"
             >
               {d}
             </button>
           ))}
           <button
             type="button"
+            disabled={checking}
             onClick={onClose}
             className="grid h-13 place-items-center rounded-[10px] text-sm font-bold text-muted-foreground hover:bg-muted"
           >
@@ -671,20 +736,34 @@ export function ManagerPinModal({
           </button>
           <button
             type="button"
+            disabled={checking}
             onClick={() => pushDigit("0")}
-            className="grid h-13 place-items-center rounded-[10px] bg-muted font-display text-lg font-extrabold text-foreground hover:bg-secondary"
+            className="grid h-13 place-items-center rounded-[10px] bg-muted font-display text-lg font-extrabold tabular-nums text-foreground hover:bg-secondary disabled:opacity-50"
           >
             0
           </button>
           <button
             type="button"
-            onClick={() => setPin((p) => p.slice(0, -1))}
+            disabled={checking}
+            onClick={() => {
+              setError("");
+              setPin((p) => p.slice(0, -1));
+            }}
             aria-label="Delete digit"
-            className="grid h-13 place-items-center rounded-[10px] bg-muted text-muted-foreground hover:bg-secondary"
+            className="grid h-13 place-items-center rounded-[10px] bg-muted text-muted-foreground hover:bg-secondary disabled:opacity-50"
           >
             <Delete className="size-5" />
           </button>
         </div>
+
+        <button
+          type="button"
+          disabled={checking || pin.length < 4}
+          onClick={() => void submitPin(pin)}
+          className="mt-3 flex h-12 w-full items-center justify-center rounded-[10px] bg-primary font-display text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {checking ? "Verifying..." : confirmLabel}
+        </button>
       </div>
     </div>
   );

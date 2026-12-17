@@ -497,5 +497,28 @@ describe("pos-readings", () => {
         { method: "GCash", amount: 120, reference: "EW-991" },
       ]);
     });
+
+    it("preserves serialized item SN lines in receipt payloads and E-Journal tapes", () => {
+      const serialSale = makeSale({
+        id: "sale-sn-journal",
+        receiptNo: "SI-0099",
+        items: [
+          { name: "Handheld Scanner", qty: 2, price: 1500, serialNumbers: ["SN001", "SN002"] },
+        ],
+        subtotal: 3000,
+        total: 3000,
+      });
+
+      const receipt = saleToThermalReceiptPayload(serialSale, BASE_HEADER);
+      expect(receipt.items[0]?.serialNumbers).toEqual(["SN001", "SN002"]);
+
+      const entries = buildEJournalEntries({
+        sales: [serialSale],
+        xReadings: [],
+        zReadings: [],
+        header: BASE_HEADER,
+      });
+      expect(entries[0]?.tapeText).toContain("  SN: SN001, SN002");
+    });
   });
 });

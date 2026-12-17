@@ -68,7 +68,7 @@ describe("resolveWarehouseStockMaps", () => {
     expect(resolved.getVariantStock("var-2", 0)).toBe(7);
   });
 
-  it("auto-recovers stale cached warehouse IDs into unified All locations view", () => {
+  it("auto-recovers stale cached warehouse IDs into unified single-location stock view", () => {
     const resolved = resolveWarehouseStockMaps({
       balances: [{ product_id: "prod-1", warehouse_id: "wh-2", quantity: 8 }],
       warehouses: [{ id: "wh-1", is_default: true }, { id: "wh-2" }],
@@ -142,7 +142,7 @@ describe("pickDefaultWarehouseId and planWarehouseStockTargets", () => {
     expect(pickDefaultWarehouseId([])).toBeNull();
   });
 
-  it("targets the stocked warehouse when updating total in All locations mode without double counting", () => {
+  it("targets the stocked warehouse when updating total in unified stock mode without double counting", () => {
     const breakdown = new Map([
       ["wh-2", 6],
       ["wh-1", 0],

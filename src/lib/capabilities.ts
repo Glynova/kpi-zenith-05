@@ -12,7 +12,6 @@ export type CapabilityKey = FeatureKey;
 
 /** Hard prerequisites. A capability cannot operate without all of these. */
 export const CAPABILITY_DEPENDENCIES: Partial<Record<CapabilityKey, CapabilityKey[]>> = {
-  enable_stock_transfers: ["track_quantity"],
   enable_stock_counts: ["track_quantity"],
   enable_low_stock_alerts: ["track_quantity"],
   track_batch: ["track_quantity"],
@@ -48,8 +47,6 @@ export function dependentsOf(key: CapabilityKey): CapabilityKey[] {
 export const CAPABILITY_USED_BY: Partial<Record<CapabilityKey, string[]>> = {
   track_quantity: ["Products", "Stock Movements", "Inventory value", "Reports"],
   track_cost: ["Products", "Inventory value", "Reports", "Food costing"],
-  track_locations: ["Stock counts"],
-  enable_stock_transfers: ["Transfers"],
   enable_stock_counts: ["Stock counts"],
   enable_low_stock_alerts: ["Alerts", "Dashboard"],
   track_batch: ["Batches", "Receiving", "Products"],
@@ -144,7 +141,6 @@ export const ROUTE_CAPABILITY: Record<string, CapabilityKey> = {
   "/receivables": "enable_sales",
   "/ar-aging": "enable_customer_credit",
   "/daily-close": "enable_sales",
-  "/transfers": "enable_stock_transfers",
   "/stock-counts": "enable_stock_counts",
   "/batches": "track_batch",
   "/serials": "track_serial",

@@ -49,6 +49,7 @@ import { useBusiness } from "@/lib/business-context";
 import { ONLINE_SELLING_ENABLED } from "@/lib/commerce/availability";
 import { db, type Row } from "@/lib/db";
 import { listingTargetIsValid, publishableQty } from "@/lib/commerce/core";
+import { ACTIVE_WAREHOUSE_FILTER } from "@/lib/stock-counts";
 import {
   assertActiveBusinessSubscription,
   useWorkspaceWriteAccess,
@@ -190,7 +191,13 @@ function SalesChannelsWorkspace() {
           .from("product_variants")
           .select("id,product_id,name,sku,stock,status")
           .eq("business_id", businessId),
-        db.from("warehouses").select("id,name").eq("business_id", businessId),
+        db
+          .from("warehouses")
+          .select("id,name,is_default")
+          .eq("business_id", businessId)
+          .or(ACTIVE_WAREHOUSE_FILTER)
+          .order("is_default", { ascending: false })
+          .order("created_at"),
         db
           .from("inventory_balances")
           .select("product_id,variant_id,warehouse_id,quantity")
@@ -382,8 +389,9 @@ function SalesChannelsWorkspace() {
   }
 
   function openAllocation(listing: Row, allocation?: Row) {
+    const primaryWarehouseId = data?.warehouses?.[0]?.id ? String(data.warehouses[0].id) : "";
     setAllocationListingId(String(listing.id));
-    setAllocationWarehouseId(String(allocation?.warehouse_id ?? ""));
+    setAllocationWarehouseId(String(allocation?.warehouse_id ?? primaryWarehouseId));
     setAllocationId(String(allocation?.id ?? ""));
     setBufferQty(String(allocation?.buffer_qty ?? 0));
     setMaxPublishEnabled(allocation?.max_publish_qty != null);
@@ -934,23 +942,36 @@ function SalesChannelsWorkspace() {
               </Select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="allocation-warehouse">Warehouse</Label>
-              <Select
-                value={allocationWarehouseId}
-                onValueChange={setAllocationWarehouseId}
-                disabled={!!allocationId}
-              >
-                <SelectTrigger id="allocation-warehouse">
-                  <SelectValue placeholder="Choose a warehouse" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(data?.warehouses ?? []).map((warehouse) => (
-                    <SelectItem key={String(warehouse.id)} value={String(warehouse.id)}>
-                      {String(warehouse.name)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Label htmlFor="allocation-warehouse">Location</Label>
+              {(data?.warehouses ?? []).length <= 1 ? (
+                <div
+                  id="allocation-warehouse"
+                  className="flex h-10 items-center rounded-md border border-border bg-muted/40 px-3 text-sm text-foreground"
+                >
+                  {String(
+                    warehouseById.get(allocationWarehouseId)?.name ??
+                      data?.warehouses?.[0]?.name ??
+                      "Primary store",
+                  )}
+                </div>
+              ) : (
+                <Select
+                  value={allocationWarehouseId}
+                  onValueChange={setAllocationWarehouseId}
+                  disabled={!!allocationId}
+                >
+                  <SelectTrigger id="allocation-warehouse">
+                    <SelectValue placeholder="Choose a location" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(data?.warehouses ?? []).map((warehouse) => (
+                      <SelectItem key={String(warehouse.id)} value={String(warehouse.id)}>
+                        {String(warehouse.name)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">

@@ -105,7 +105,12 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: ClipboardCheck,
         feature: "enable_stock_counts",
       },
-      { title: "Transfers", url: "/transfers", icon: ArrowLeftRight },
+      {
+        title: "Move Stock",
+        url: "/transfers",
+        icon: ArrowLeftRight,
+        keywords: "transfers move stock business",
+      },
       {
         title: "Purchase Orders",
         url: "/purchase-orders",

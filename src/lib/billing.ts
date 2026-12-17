@@ -347,7 +347,6 @@ export const ALL_ACCESS_CAPABILITY_GROUPS: readonly {
   {
     title: "Scale & Controls",
     items: [
-      "multi_warehouse",
       "multi_branch",
       "consolidated_reports",
       "advanced_permissions",
@@ -374,7 +373,6 @@ export const ROUTE_FEATURE: Record<string, FeatureKey> = {
   "/serials": "advanced_inventory",
   "/variants": "advanced_inventory",
   "/stock-counts": "advanced_inventory",
-  "/transfers": "multi_warehouse",
 };
 
 export function routeFeature(pathname: string): FeatureKey | undefined {

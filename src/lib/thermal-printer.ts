@@ -16,7 +16,31 @@ export type ThermalReceiptItem = {
   price: number;
   note?: string;
   taxCode?: string;
+  serialNumbers?: string[];
 };
+
+export function normalizeReceiptSerialNumbers(
+  serials?: ReadonlyArray<string | null | undefined> | null,
+): string[] {
+  if (!Array.isArray(serials) || serials.length === 0) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of serials) {
+    const clean = typeof raw === "string" ? raw.trim() : "";
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out;
+}
+
+export function formatReceiptSerialSubline(
+  serials?: ReadonlyArray<string | null | undefined> | null,
+): string | null {
+  const normalized = normalizeReceiptSerialNumbers(serials);
+  if (normalized.length === 0) return null;
+  return `SN: ${normalized.join(", ")}`;
+}
 
 export type ThermalReceiptTaxIdEntry = {
   label: string;
@@ -426,6 +450,12 @@ export function buildEscPosReceiptBytes(
         pushLine(`  ${noteLine}`);
       }
     }
+    const serialLine = formatReceiptSerialSubline(item.serialNumbers);
+    if (serialLine) {
+      for (const sLine of wrapLines(serialLine, Math.max(12, cols - 2))) {
+        pushLine(`  ${sLine}`);
+      }
+    }
   }
 
   pushLine(divider);
@@ -532,8 +562,9 @@ export async function buildThermalReceiptHtml(
   const taxStatusLine = resolveTaxStatusLine(receipt);
 
   const itemRows = receipt.items
-    .map(
-      (item) => `<tr>
+    .map((item) => {
+      const serialLine = formatReceiptSerialSubline(item.serialNumbers);
+      return `<tr>
         <td>
           <div>${escHtml(item.qty)}x ${escHtml(item.name)}${
             item.taxCode?.trim()
@@ -542,10 +573,11 @@ export async function buildThermalReceiptHtml(
           }</div>
           ${item.qty > 1 ? `<div class="muted">${money(item.price)} each</div>` : ""}
           ${item.note ? `<div class="muted">${escHtml(item.note)}</div>` : ""}
+          ${serialLine ? `<div class="muted">${escHtml(serialLine)}</div>` : ""}
         </td>
         <td class="num">${money(item.qty * item.price)}</td>
-      </tr>`,
-    )
+      </tr>`;
+    })
     .join("");
 
   const breakdownHtml = breakdownLines
@@ -720,12 +752,15 @@ export function buildReceiptPlainText(receipt: ThermalReceiptPayload): string {
     ...(receipt.fulfillmentNote?.trim() ? [`Order note: ${receipt.fulfillmentNote.trim()}`] : []),
     `Payment: ${receipt.paymentMethod}`,
     "--------------------------------",
-    ...receipt.items.map(
-      (item) =>
+    ...receipt.items.flatMap((item) => {
+      const serialLine = formatReceiptSerialSubline(item.serialNumbers);
+      return [
         `${formatReceiptItemLabelWithTaxCode(item)} — ${money(item.qty * item.price)}${
           item.note ? ` (${item.note})` : ""
         }`,
-    ),
+        ...(serialLine ? [`  ${serialLine}`] : []),
+      ];
+    }),
     "--------------------------------",
     `Subtotal: ${money(receipt.subtotal)}`,
     ...(receipt.discountAmount > 0

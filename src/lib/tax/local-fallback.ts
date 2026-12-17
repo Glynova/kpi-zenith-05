@@ -1325,6 +1325,28 @@ export type LocalPreviewShop = {
     createdById?: string | null;
     initiatedBy?: string;
   }>;
+  staff?: Array<{
+    id: string;
+    name: string;
+    role: "Owner" | "Manager" | "Cashier" | "Stock person";
+    phone: string;
+    email: string;
+    dailyRate: number;
+    clockedInAt?: string;
+    status: "On shift" | "Off today";
+    hoursThisPeriod: number;
+    salesThisPeriod: number;
+    invitePending?: boolean;
+  }>;
+  staffPinCredentials?: Array<{
+    employeeId: string;
+    pinDigest: string;
+    updatedAt: string;
+  }>;
+  staffPinAttempt?: {
+    failedAttempts: number;
+    lockedUntil: string | null;
+  };
   lastGrandTotal?: number;
   xReadings?: XReadingRecord[];
   zReadings?: ZReadingRecord[];
