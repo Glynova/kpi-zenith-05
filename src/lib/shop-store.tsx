@@ -23,6 +23,7 @@ import {
   syncOfflineSalesQueue,
   type OfflineSaleRecord,
 } from "@/lib/pos-queue";
+import { usePwa } from "@/lib/pwa";
 import {
   applyOfflinePendingToShopState,
   clearOfflineAuthUser,
@@ -1146,8 +1147,6 @@ type ShopStoreCtx = {
     onlySaleIds?: string[];
     onlyMutationIds?: string[];
     onlyQueued?: boolean;
-    skipApprovalErrors?: boolean;
-    pin?: string | null;
   }) => Promise<number>;
   discardOfflineSaleItem: (saleId: string) => Promise<void>;
   discardOfflineMutationItem: (mutationId: string) => Promise<void>;
@@ -1601,11 +1600,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   const [sessionCashierByBiz, setSessionCashierByBiz] = useState<
     Record<string, ActivePosCashier | null>
   >({});
+  const { isOnline: pwaIsOnline } = usePwa();
   const [offlineSales, setOfflineSales] = useState<OfflineSaleRecord[]>([]);
   const [offlineMutations, setOfflineMutations] = useState<OfflineMutationRecord[]>([]);
   const [offlineSyncing, setOfflineSyncing] = useState(false);
   const [offlineLastSyncedAt, setOfflineLastSyncedAt] = useState<string | null>(null);
   const syncInFlightRef = useRef(false);
+  const wasOnlineRef = useRef<boolean>(isNavigatorOnline());
+  const lastReconnectSyncAtRef = useRef<number>(0);
+  const startupOfflineRecoveryDoneRef = useRef<string | null>(null);
 
   // Purge legacy fake localStorage blob and obsolete warehouse key on boot & keep BusinessProvider in sync
   useEffect(() => {
@@ -5655,13 +5658,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   }, [state.businessId, refresh]);
 
   const syncOfflineQueue = useCallback(
-    async (opts?: {
-      onlySaleIds?: string[];
-      onlyMutationIds?: string[];
-      onlyQueued?: boolean;
-      skipApprovalErrors?: boolean;
-      pin?: string | null;
-    }) => {
+    async (opts?: { onlySaleIds?: string[]; onlyMutationIds?: string[]; onlyQueued?: boolean }) => {
       if (
         !state.businessId ||
         !hasConfiguredSupabaseEnv() ||
@@ -6313,7 +6310,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             businessId: bizId,
             onlyIds: opts?.onlySaleIds,
             onlyQueued: opts?.onlyQueued,
-            skipApprovalErrors: opts?.skipApprovalErrors,
             onProgress: () => {
               void reloadOfflineQueues();
             },
@@ -6416,7 +6412,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 lines: linesToPost,
                 payments: rec.payments,
                 offline: true,
-                pin: opts?.pin ?? null,
+                pin: null,
                 notes:
                   rec.notes ??
                   formatSaleFulfillmentNotes({
@@ -6490,45 +6486,72 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!hasConfiguredSupabaseEnv()) return;
-    if (isSubscriptionReadOnly) return;
-    if (
-      state.businessId &&
-      hasQueuedOfflineItems &&
-      isNavigatorOnline() &&
-      !syncInFlightRef.current
-    ) {
-      void syncOfflineQueue({ onlyQueued: true });
+    if (!pwaIsOnline) {
+      wasOnlineRef.current = false;
     }
+
+    const triggerReconnectSyncOnce = () => {
+      wasOnlineRef.current = true;
+      if (
+        !state.businessId ||
+        isSubscriptionReadOnly ||
+        !isNavigatorOnline() ||
+        offlinePendingCount <= 0 ||
+        syncInFlightRef.current
+      ) {
+        return;
+      }
+      const now = Date.now();
+      if (now - lastReconnectSyncAtRef.current < 1500) return;
+      lastReconnectSyncAtRef.current = now;
+      startupOfflineRecoveryDoneRef.current = state.businessId;
+      void syncOfflineQueue();
+    };
+
+    if (!isSubscriptionReadOnly && state.businessId && isNavigatorOnline()) {
+      if (!wasOnlineRef.current && pwaIsOnline) {
+        triggerReconnectSyncOnce();
+      } else if (
+        offlinePendingCount > 0 &&
+        startupOfflineRecoveryDoneRef.current !== state.businessId &&
+        !syncInFlightRef.current
+      ) {
+        startupOfflineRecoveryDoneRef.current = state.businessId;
+        lastReconnectSyncAtRef.current = Date.now();
+        void syncOfflineQueue();
+      } else if (hasQueuedOfflineItems && !syncInFlightRef.current) {
+        void syncOfflineQueue({ onlyQueued: true });
+      }
+      wasOnlineRef.current = true;
+    }
+
     if (typeof window === "undefined") return;
     const handleOnline = () => {
-      if (
-        state.businessId &&
-        isNavigatorOnline() &&
-        !isSubscriptionReadOnly &&
-        offlinePendingCount > 0
-      ) {
-        void syncOfflineQueue({ skipApprovalErrors: true });
-      }
+      triggerReconnectSyncOnce();
+    };
+    const handleOffline = () => {
+      wasOnlineRef.current = false;
     };
     const handleVisibility = () => {
-      if (
-        document.visibilityState === "visible" &&
-        state.businessId &&
-        isNavigatorOnline() &&
-        !isSubscriptionReadOnly &&
-        hasQueuedOfflineItems
-      ) {
+      if (document.visibilityState !== "visible") return;
+      if (!isNavigatorOnline() || isSubscriptionReadOnly || !state.businessId) return;
+      if (!wasOnlineRef.current && offlinePendingCount > 0) {
+        triggerReconnectSyncOnce();
+      } else if (hasQueuedOfflineItems && !syncInFlightRef.current) {
         void syncOfflineQueue({ onlyQueued: true });
       }
     };
     window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
     document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [
     state.businessId,
+    pwaIsOnline,
     hasQueuedOfflineItems,
     offlinePendingCount,
     isSubscriptionReadOnly,

@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   clearOfflineSalesForTest,
   enqueueOfflineSale,
-  isManagerApprovalSyncError,
   listOfflineSales,
   removeOfflineSale,
   syncOfflineSalesQueue,
@@ -69,7 +68,7 @@ describe("offline POS queue", () => {
       postSale: async (sale) => {
         seenIds.push(sale.id);
         if (sale.id === "sale-fail") {
-          throw new Error("Manager approval required");
+          throw new Error("Temporary network timeout");
         }
       },
     });
@@ -80,7 +79,7 @@ describe("offline POS queue", () => {
     expect(firstPass.remaining).toHaveLength(1);
     expect(firstPass.remaining[0]?.status).toBe("failed");
     expect(firstPass.remaining[0]?.attempts).toBe(1);
-    expect(firstPass.remaining[0]?.lastError).toBe("Manager approval required");
+    expect(firstPass.remaining[0]?.lastError).toBe("Temporary network timeout");
 
     // Second retry preserves the exact sale UUID for idempotent RPC replay.
     const secondIds: string[] = [];
@@ -102,29 +101,23 @@ describe("offline POS queue", () => {
     expect(await listOfflineSales("biz-1")).toHaveLength(0);
   });
 
-  it("skips failed items on onlyQueued and skips approval errors during automatic reconnect", async () => {
-    expect(
-      isManagerApprovalSyncError("Manager approval required before completing this sale"),
-    ).toBe(true);
-    expect(isManagerApprovalSyncError("Discounts above 20% need manager approval")).toBe(true);
-    expect(isManagerApprovalSyncError("Failed to fetch")).toBe(false);
+  it("skips failed items on onlyQueued and auto-syncs all pending sales on Wi-Fi reconnect without a PIN", async () => {
+    await enqueueOfflineSale(makeSale("sale-1", "reg-1"));
+    await enqueueOfflineSale(makeSale("sale-2", "reg-1"));
 
-    await enqueueOfflineSale(makeSale("sale-approval", "reg-1"));
-    await enqueueOfflineSale(makeSale("sale-net", "reg-1"));
-
-    // First auto-sync fails both and marks them status='failed'
+    // First auto-sync fails both (e.g. offline drop / legacy block) and marks them status='failed'
     await syncOfflineSalesQueue({
       businessId: "biz-1",
       onlyQueued: true,
       postSale: async (sale) => {
-        if (sale.id === "sale-approval") {
+        if (sale.id === "sale-1") {
           throw new Error("Manager approval required before completing this sale");
         }
         throw new Error("Failed to fetch");
       },
     });
 
-    // Subsequent background auto-sync (onlyQueued) must NOT re-attempt either failed sale
+    // Subsequent background auto-sync (onlyQueued) must NOT re-attempt failed sales in a loop
     const autoCalls: string[] = [];
     await syncOfflineSalesQueue({
       businessId: "biz-1",
@@ -135,17 +128,16 @@ describe("offline POS queue", () => {
     });
     expect(autoCalls).toEqual([]);
 
-    // Reconnect pass skips manager-approval sales while recovering transient network errors
+    // Wi-Fi reconnect pass retries all pending queued sales sequentially without requiring a PIN
     const reconnectCalls: string[] = [];
     const reconnectRes = await syncOfflineSalesQueue({
       businessId: "biz-1",
-      skipApprovalErrors: true,
       postSale: async (sale) => {
         reconnectCalls.push(sale.id);
       },
     });
-    expect(reconnectCalls).toEqual(["sale-net"]);
-    expect(reconnectRes.sent).toBe(1);
-    expect(reconnectRes.remaining.map((s) => s.id)).toEqual(["sale-approval"]);
+    expect(reconnectCalls).toEqual(["sale-1", "sale-2"]);
+    expect(reconnectRes.sent).toBe(2);
+    expect(reconnectRes.remaining).toHaveLength(0);
   });
 });

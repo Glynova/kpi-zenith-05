@@ -345,7 +345,7 @@ export function OfflineTopStatusBar({
                   if (count > 0) {
                     toast.success(`Synced ${count} update${count === 1 ? "" : "s"}.`);
                   } else if (failedCount > 0 && pathname !== "/offline-queue") {
-                    toast.info("Open Review to approve or retry failed updates.");
+                    toast.info("Open Review to retry or discard failed updates.");
                   }
                 })
                 .catch((err) => {
