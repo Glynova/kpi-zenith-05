@@ -21,6 +21,9 @@ import {
   Sun,
   ChevronsUpDown,
   Settings,
+  LogOut,
+  Clock,
+  UtensilsCrossed,
 } from "lucide-react";
 import { toast } from "sonner";
 import { BrandIdentity, BrandMark } from "@/components/brand-logo";
@@ -35,6 +38,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { isBillingRoutePath, isWorkspaceReadOnly } from "@/lib/billing";
+import { useBusiness } from "@/lib/business-context";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { useShopStore } from "@/lib/shop-store";
@@ -1028,8 +1032,12 @@ export function BusinessSwitcherControl({
 }
 
 export function AppNavShell({ children }: { children: ReactNode }) {
+  const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const { state, t, formatPhp } = useShopStore();
+  const { state, t, formatPhp, signOut } = useShopStore();
+  const { role: bizRole } = useBusiness();
+  const effectiveRole = bizRole ?? state.businessRole;
+  const isCashier = effectiveRole === "cashier";
   const sub = useSubscription();
   const workspaceReadOnly = isWorkspaceReadOnly({
     businessId: state.businessId,
@@ -1169,6 +1177,161 @@ export function AppNavShell({ children }: { children: ReactNode }) {
         </Link>
       );
     });
+  }
+
+  if (isCashier) {
+    const cashierNavItems = [
+      {
+        to: "/cashier-home",
+        label: "Cashier Home",
+        icon: Home,
+        active: pathname === "/cashier-home",
+      },
+      {
+        to: "/pos",
+        label: "POS",
+        icon: ShoppingCart,
+        active: pathname === "/pos",
+        badge: !workspaceReadOnly && cartCount > 0 ? cartCount : 0,
+      },
+      {
+        to: "/tables",
+        label: "Tables",
+        icon: UtensilsCrossed,
+        active: pathname === "/tables",
+      },
+      {
+        to: "/time-clock",
+        label: "Time Clock",
+        icon: Clock,
+        active: pathname === "/time-clock",
+      },
+    ] as const;
+
+    const cashierLabel = state.activePosCashier?.name || state.userName || "Cashier";
+
+    return (
+      <div className="min-h-screen w-full max-w-full overflow-x-clip bg-background text-foreground">
+        <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur-sm">
+          <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-8 lg:px-10">
+            <Link
+              to="/cashier-home"
+              className="flex min-w-0 items-center gap-2.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <ShopLogoBadge
+                logoUrl={state.businessLogoUrl}
+                name={state.shopName || "My Shop"}
+                size="sm"
+              />
+              <span className="min-w-0">
+                <span className="block truncate font-display text-sm font-extrabold text-foreground">
+                  {state.shopName || "My Shop"}
+                </span>
+                <span className="block truncate text-[11px] font-medium text-muted-foreground">
+                  {cashierLabel} · Cashier
+                </span>
+              </span>
+            </Link>
+
+            <nav
+              aria-label="Cashier navigation"
+              className="no-scrollbar order-3 flex w-full items-center gap-1 overflow-x-auto border-t border-border/60 pt-2 md:order-2 md:w-auto md:border-t-0 md:pt-0"
+            >
+              {cashierNavItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    className={cn(
+                      "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] px-3 text-xs font-bold whitespace-nowrap transition-colors",
+                      item.active
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                    )}
+                  >
+                    <Icon className="size-3.5 shrink-0" />
+                    <span>{item.label}</span>
+                    {"badge" in item && item.badge ? (
+                      <span
+                        className={cn(
+                          "ml-0.5 grid min-w-4 place-items-center rounded px-1 text-[10px] font-extrabold tabular-nums",
+                          item.active
+                            ? "bg-white/20 text-white"
+                            : "bg-primary/12 text-primary dark:text-blue-300",
+                        )}
+                      >
+                        {item.badge}
+                      </span>
+                    ) : null}
+                  </Link>
+                );
+              })}
+            </nav>
+
+            <div className="order-2 flex shrink-0 items-center gap-2 md:order-3">
+              <button
+                type="button"
+                onClick={toggleTheme}
+                title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+                aria-label="Toggle theme"
+                className="grid size-9 place-items-center rounded-[10px] border border-border bg-background text-muted-foreground transition hover:bg-muted hover:text-foreground"
+              >
+                {theme === "dark" ? (
+                  <Sun className="size-4 text-gold" />
+                ) : (
+                  <Moon className="size-4" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await signOut();
+                  void navigate({ to: "/auth/staff", replace: true });
+                }}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] border border-border bg-background px-3 text-xs font-bold text-foreground whitespace-nowrap transition hover:bg-muted"
+              >
+                <LogOut className="size-3.5 text-muted-foreground" />
+                <span>Sign out</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <div className="min-w-0">
+          {workspaceReadOnly && (
+            <div
+              className={cn(
+                "mx-auto w-full px-5 pt-4 sm:px-8 md:px-8 lg:px-10",
+                pathname === "/pos" ? "max-w-[1240px]" : "max-w-[1080px]",
+              )}
+            >
+              <ExpiredSubscriptionBanner />
+            </div>
+          )}
+
+          {offlineCount > 0 && (
+            <div className="mx-auto w-full max-w-[1040px] px-5 pt-4 sm:px-8 md:px-10">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-warning/15 px-4 py-2.5 text-sm font-bold text-warning">
+                <span>
+                  {offlineCount} sale{offlineCount > 1 ? "s" : ""} waiting to sync
+                </span>
+                <span className="text-xs font-semibold">Syncs automatically when online</span>
+              </div>
+            </div>
+          )}
+
+          <main
+            className={cn(
+              "mx-auto w-full min-w-0 px-5 pt-5 pb-10 sm:px-8 sm:pt-7 md:px-8 md:pt-7 lg:px-10 lg:py-8",
+              pathname === "/pos" ? "max-w-[1240px]" : "max-w-[1080px]",
+            )}
+          >
+            {children}
+          </main>
+        </div>
+      </div>
+    );
   }
 
   return (

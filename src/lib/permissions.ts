@@ -33,6 +33,7 @@ export const ROUTE_SECTION: Record<string, Section> = {
   "/stock/add": "catalog",
   "/recipes": "operations",
   "/print-labels": "catalog",
+  "/barcode-generator": "catalog",
   "/bulk-edit": "catalog",
   "/supplier-returns": "operations",
   "/inventory": "operations",
@@ -89,7 +90,7 @@ const ROLE_SECTIONS: Record<AppRole, Section[]> = {
   hr: ["people", "system"],
   inventory_staff: ["catalog", "system"],
   warehouse_staff: ["catalog", "operations", "system"],
-  cashier: ["overview", "operations", "system"],
+  cashier: [],
   employee: ["overview", "system"],
   auditor: ["overview", "system"],
 };
@@ -98,6 +99,8 @@ const ROLE_SECTIONS: Record<AppRole, Section[]> = {
 const ROLE_EXTRA_ROUTES: Partial<Record<AppRole, string[]>> = {
   // Encoders may open Stock and raise purchase orders for owner approval.
   inventory_staff: ["/purchase-orders", "/stock"],
+  // Cashier staff are confined strictly to Cashier Home and front-counter operations.
+  cashier: ["/cashier-home", "/pos", "/tables", "/time-clock"],
 };
 
 /** Routes only these roles may open, regardless of section access. */
@@ -171,7 +174,7 @@ export const ROLE_OPTIONS: { value: AppRole; label: string; description: string 
     description: "Catalog modules and can raise purchase orders for approval",
   },
   { value: "warehouse_staff", label: "Warehouse Staff", description: "Catalog and operations" },
-  { value: "cashier", label: "Cashier", description: "Overview and operations" },
+  { value: "cashier", label: "Cashier", description: "Cashier Home, POS, Tables, and Time Clock" },
   { value: "employee", label: "Employee", description: "Overview only" },
   { value: "auditor", label: "Auditor", description: "Read-only business performance" },
 ];

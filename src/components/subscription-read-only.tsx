@@ -1,6 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Lock } from "lucide-react";
 
+import { useBusiness } from "@/lib/business-context";
+import { canAccessRoute } from "@/lib/permissions";
 import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { cn } from "@/lib/utils";
 
@@ -10,7 +12,9 @@ import { cn } from "@/lib/utils";
  */
 export function ExpiredSubscriptionBanner({ className }: { className?: string }) {
   const { isReadOnly, headline } = useWorkspaceWriteAccess();
+  const { role } = useBusiness();
   if (!isReadOnly) return null;
+  const canOpenBilling = canAccessRoute(role, "/billing");
 
   return (
     <div
@@ -24,13 +28,19 @@ export function ExpiredSubscriptionBanner({ className }: { className?: string })
         <Lock className="size-4 shrink-0 text-amber-700 dark:text-amber-400" />
         <span className="truncate text-sm font-bold leading-snug">{headline}</span>
       </div>
-      <Link
-        to="/billing"
-        className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-amber-950 px-3.5 text-xs font-bold text-white transition hover:opacity-90 dark:bg-amber-400 dark:text-slate-950"
-      >
-        Renew in Billing
-        <ArrowRight className="size-3.5" />
-      </Link>
+      {canOpenBilling ? (
+        <Link
+          to="/billing"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-amber-950 px-3.5 text-xs font-bold text-white transition hover:opacity-90 dark:bg-amber-400 dark:text-slate-950"
+        >
+          Renew in Billing
+          <ArrowRight className="size-3.5" />
+        </Link>
+      ) : (
+        <span className="shrink-0 text-xs font-semibold text-amber-800 dark:text-amber-200">
+          Ask shop owner or manager to renew
+        </span>
+      )}
     </div>
   );
 }
@@ -47,7 +57,9 @@ export function ReadOnlyUpgradeNotice({
   className?: string;
 }) {
   const { isReadOnly } = useWorkspaceWriteAccess();
+  const { role } = useBusiness();
   if (!isReadOnly) return null;
+  const canOpenBilling = canAccessRoute(role, "/billing");
 
   return (
     <div
@@ -60,12 +72,18 @@ export function ReadOnlyUpgradeNotice({
         <Lock className="size-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
         <span>View-only mode</span>
       </span>
-      <Link
-        to="/billing"
-        className="shrink-0 font-bold text-primary underline underline-offset-2 hover:opacity-85 dark:text-amber-300"
-      >
-        Renew in Billing
-      </Link>
+      {canOpenBilling ? (
+        <Link
+          to="/billing"
+          className="shrink-0 font-bold text-primary underline underline-offset-2 hover:opacity-85 dark:text-amber-300"
+        >
+          Renew in Billing
+        </Link>
+      ) : (
+        <span className="shrink-0 font-semibold text-amber-800 dark:text-amber-200">
+          Ask owner to renew
+        </span>
+      )}
     </div>
   );
 }

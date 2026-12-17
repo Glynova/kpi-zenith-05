@@ -64,6 +64,7 @@ function sanitizeInternalNextRoute(raw: unknown): string | undefined {
 }
 
 function labelForWorkspaceRoute(path: string): string {
+  if (path.startsWith("/cashier-home")) return "Cashier Home";
   if (path.startsWith("/pos")) return "POS";
   if (path.startsWith("/stock")) return "Stock";
   if (path.startsWith("/employees")) return "Staff";

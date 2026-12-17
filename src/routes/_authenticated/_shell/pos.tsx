@@ -90,6 +90,7 @@ import {
   type HardwareScannerConfig,
 } from "@/lib/barcode-scanner";
 import type { Row } from "@/lib/db";
+import { canAccessRoute } from "@/lib/permissions";
 import { buildPosAvailabilityMap } from "@/lib/pos-availability";
 import {
   appendLoyaltyEntry,
@@ -1832,7 +1833,7 @@ function SellPosPage() {
                   <RotateCcw className="size-3.5" />
                   Retry
                 </button>
-                {showSettingsLink && (
+                {showSettingsLink && canAccessRoute(state.businessRole, "/settings") && (
                   <Link
                     to="/settings"
                     className="inline-flex h-8 items-center rounded-lg border border-border bg-background px-3 text-xs font-semibold text-primary transition-colors hover:bg-muted"
@@ -1840,7 +1841,7 @@ function SellPosPage() {
                     Open Settings
                   </Link>
                 )}
-                {showBillingLink && (
+                {showBillingLink && canAccessRoute(state.businessRole, "/billing") && (
                   <Link
                     to="/billing"
                     className="inline-flex h-8 items-center rounded-lg border border-border bg-background px-3 text-xs font-semibold text-primary transition-colors hover:bg-muted"
@@ -3215,15 +3216,17 @@ function SellPosPage() {
               Reset active cashier
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem
-            asChild
-            className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-sm font-medium"
-          >
-            <Link to="/daily-close">
-              <Clock className="size-4 text-muted-foreground" />
-              Daily close &amp; Z-Reading
-            </Link>
-          </DropdownMenuItem>
+          {canAccessRoute(state.businessRole, "/daily-close") && (
+            <DropdownMenuItem
+              asChild
+              className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-sm font-medium"
+            >
+              <Link to="/daily-close">
+                <Clock className="size-4 text-muted-foreground" />
+                Daily close &amp; Z-Reading
+              </Link>
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </>
@@ -3246,18 +3249,20 @@ function SellPosPage() {
         <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0 md:hidden">
           {scanControls}
           {registerFeatureControls(true)}
-          <Link
-            to="/notifications"
-            aria-label={`Notifications (${unreadAlerts} unread)`}
-            className="relative grid size-10 shrink-0 place-items-center rounded-full border border-border bg-card text-foreground shadow-xs hover:bg-muted/60"
-          >
-            <Bell className="size-4.5" />
-            {unreadAlerts > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground tabular-nums">
-                {unreadAlerts}
-              </span>
-            )}
-          </Link>
+          {canAccessRoute(state.businessRole, "/notifications") && (
+            <Link
+              to="/notifications"
+              aria-label={`Notifications (${unreadAlerts} unread)`}
+              className="relative grid size-10 shrink-0 place-items-center rounded-full border border-border bg-card text-foreground shadow-xs hover:bg-muted/60"
+            >
+              <Bell className="size-4.5" />
+              {unreadAlerts > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground tabular-nums">
+                  {unreadAlerts}
+                </span>
+              )}
+            </Link>
+          )}
         </div>
 
         {/* Tablet & Desktop: Category Dropdown + Location + Scan/Scanner + Shortcut Features aligned with Search */}
@@ -3411,16 +3416,18 @@ function SellPosPage() {
               <h2 className="font-display text-base font-bold text-foreground">
                 {state.items.length === 0 ? "No items to sell yet" : "No matching items"}
               </h2>
-              {state.items.length === 0 && !isReadOnly && (
-                <div>
-                  <Link
-                    to="/stock/add"
-                    className="inline-flex h-11 items-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground"
-                  >
-                    Add first item
-                  </Link>
-                </div>
-              )}
+              {state.items.length === 0 &&
+                !isReadOnly &&
+                canAccessRoute(state.businessRole, "/stock/add") && (
+                  <div>
+                    <Link
+                      to="/stock/add"
+                      className="inline-flex h-11 items-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground"
+                    >
+                      Add first item
+                    </Link>
+                  </div>
+                )}
             </GroupCard>
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
@@ -4302,13 +4309,15 @@ function SellPosPage() {
                         <span className="block text-sm font-semibold text-foreground">
                           No in-stock serials
                         </span>
-                        <Link
-                          to="/serials"
-                          search={{ productId: serialPickerLine.itemId }}
-                          className="mt-2 inline-block text-xs font-semibold text-primary hover:underline"
-                        >
-                          Add in Serial numbers
-                        </Link>
+                        {canAccessRoute(state.businessRole, "/serials") && (
+                          <Link
+                            to="/serials"
+                            search={{ productId: serialPickerLine.itemId }}
+                            className="mt-2 inline-block text-xs font-semibold text-primary hover:underline"
+                          >
+                            Add in Serial numbers
+                          </Link>
+                        )}
                       </div>
                     ) : (
                       <div className="max-h-60 divide-y divide-divider overflow-y-auto rounded-xl border border-border">

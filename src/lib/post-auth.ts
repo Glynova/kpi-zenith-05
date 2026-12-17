@@ -7,12 +7,16 @@ import { BUSINESS_STORAGE_KEY } from "@/lib/tenant-isolation";
 /**
  * Where a signed-in user should land:
  * - `/onboarding` if they do not belong to any active business yet
+ * - `/cashier-home` when the active member role is `cashier`
  * - `/dashboard` otherwise (expired subscriptions enter read-only workspace mode with a Billing banner)
  */
-export async function postAuthDestination(): Promise<"/dashboard" | "/onboarding" | "/billing"> {
+export async function postAuthDestination(): Promise<
+  "/cashier-home" | "/dashboard" | "/onboarding" | "/billing"
+> {
   if (!hasConfiguredSupabaseEnv()) {
     const previewAuth = getLocalPreviewAuthSession();
-    return previewAuth.onboardingCompleted ? "/dashboard" : "/onboarding";
+    if (!previewAuth.onboardingCompleted) return "/onboarding";
+    return previewAuth.role === "cashier" ? "/cashier-home" : "/dashboard";
   }
 
   try {
@@ -30,18 +34,32 @@ export async function postAuthDestination(): Promise<"/dashboard" | "/onboarding
 
     const { data: memberships, error: memberErr } = await db
       .from("user_businesses")
-      .select("business_id, businesses(*)")
+      .select("business_id, role, businesses(*)")
       .eq("user_id", userId)
       .eq("status", "active");
     const activeMemberships = (
       (memberships ?? []) as Array<{
         business_id: string;
+        role?: string | null;
         businesses?: { id?: string; status?: string | null } | null;
       }>
     ).filter((m) => m.businesses?.id && m.businesses?.status !== "deactivated");
     if (memberErr || !activeMemberships.length) return "/onboarding";
 
-    void BUSINESS_STORAGE_KEY;
+    let savedId: string | null = null;
+    try {
+      savedId =
+        typeof window !== "undefined" ? window.localStorage.getItem(BUSINESS_STORAGE_KEY) : null;
+    } catch {
+      savedId = null;
+    }
+    const activeMembership =
+      (savedId ? activeMemberships.find((m) => m.business_id === savedId) : null) ??
+      activeMemberships[0];
+
+    if (activeMembership?.role === "cashier") {
+      return "/cashier-home";
+    }
     return "/dashboard";
   } catch {
     return "/onboarding";

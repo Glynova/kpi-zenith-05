@@ -13,12 +13,13 @@ export const Route = createFileRoute("/_authenticated/_shell/tables")({
 function TablesPage() {
   const navigate = useNavigate();
   const { tab: searchTab } = Route.useSearch();
-  const { loading } = useShopStore();
+  const { loading, state } = useShopStore();
+  const isCashier = state.businessRole === "cashier";
 
   if (loading) {
     return (
       <PageStage size="wide">
-        <BackHeader title="Tables" backTo="/pos" />
+        <BackHeader title="Tables" backTo={isCashier ? "/cashier-home" : "/pos"} />
         <ShopLoadingState label="Loading tables..." />
       </PageStage>
     );
@@ -26,9 +27,9 @@ function TablesPage() {
 
   return (
     <TablesProductionWorkspace
-      backLabel="Sell register"
+      backLabel={isCashier ? "Cashier Home" : "Sell register"}
       initialTab={searchTab === "production" ? "production" : "tables"}
-      onBack={() => navigate({ to: "/more" })}
+      onBack={() => navigate({ to: isCashier ? "/cashier-home" : "/more" })}
       onGoToSell={() => navigate({ to: "/pos" })}
       onChargeTable={(tbl) => navigate({ to: "/pos", search: { tableId: tbl.id } as never })}
     />

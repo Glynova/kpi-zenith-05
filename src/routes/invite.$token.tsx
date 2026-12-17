@@ -82,7 +82,7 @@ function StaffInvitePage() {
         refresh_token: res.session.refresh_token,
       });
       toast.success(`Joined ${invite.business_name}!`);
-      navigate({ to: "/dashboard" });
+      navigate({ to: invite.role === "cashier" ? "/cashier-home" : "/dashboard" });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not accept invitation.");
       setJoining(false);

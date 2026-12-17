@@ -2,8 +2,10 @@ import { Link } from "@tanstack/react-router";
 import { AlertTriangle, Sparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { useSubscription } from "@/lib/use-subscription";
+import { useBusiness } from "@/lib/business-context";
 import { STATUS_LABEL } from "@/lib/billing";
+import { canAccessRoute } from "@/lib/permissions";
+import { useSubscription } from "@/lib/use-subscription";
 
 /** Thin status strip shown above every page when billing needs attention. */
 export function SubscriptionBanner() {
@@ -58,6 +60,8 @@ function Strip({
   icon: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const { role } = useBusiness();
+  const canOpenBilling = canAccessRoute(role, "/billing");
   const styles =
     tone === "destructive"
       ? "border-destructive/40 bg-destructive/10"
@@ -68,9 +72,11 @@ function Strip({
     >
       {icon}
       <span className="min-w-0 flex-1">{children}</span>
-      <Button asChild size="sm" variant="outline">
-        <Link to="/billing">Manage billing</Link>
-      </Button>
+      {canOpenBilling && (
+        <Button asChild size="sm" variant="outline">
+          <Link to="/billing">Manage billing</Link>
+        </Button>
+      )}
     </div>
   );
 }

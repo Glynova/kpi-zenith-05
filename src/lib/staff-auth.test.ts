@@ -309,7 +309,7 @@ describe("staff-auth role resolution and routing", () => {
   });
 
   it("routes every AppRole only to a route permitted by RBAC", () => {
-    expect(resolveStaffHomeRoute("cashier")).toBe("/pos");
+    expect(resolveStaffHomeRoute("cashier")).toBe("/cashier-home");
     expect(resolveStaffHomeRoute("warehouse_staff")).toBe("/stock");
     expect(resolveStaffHomeRoute("inventory_staff")).toBe("/stock");
     expect(resolveStaffHomeRoute("hr")).toBe("/employees");
@@ -601,7 +601,7 @@ describe("performStaffPinSignIn server flow", () => {
     if (res.status === "authenticated") {
       expect(res.businessId).toBe(BIZ_A);
       expect(res.role).toBe("cashier");
-      expect(res.redirectTo).toBe("/pos");
+      expect(res.redirectTo).toBe("/cashier-home");
       expect(res.session?.access_token).toBe("access-token-for-maria@shop.com");
     }
     expect(createUser).toHaveBeenCalledTimes(1);
@@ -792,7 +792,7 @@ describe("performStaffPinSignIn server flow", () => {
     expect(res.status).toBe("authenticated");
     if (res.status === "authenticated") {
       expect(res.businessId).toBe(BIZ_A);
-      expect(res.redirectTo).toBe("/pos");
+      expect(res.redirectTo).toBe("/cashier-home");
     }
   });
 
@@ -820,7 +820,7 @@ describe("performStaffPinSignIn server flow", () => {
     if (res.status === "authenticated") {
       expect(res.businessId).toBe(BIZ_A);
       expect(res.role).toBe("cashier");
-      expect(res.redirectTo).toBe("/pos");
+      expect(res.redirectTo).toBe("/cashier-home");
     }
   });
 });

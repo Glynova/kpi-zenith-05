@@ -24,7 +24,7 @@ export interface StartGoogleSignInDeps {
   origin?: string;
   signInWithGoogle?: (opts: { redirect_uri: string }) => Promise<GoogleOAuthResult>;
   getPendingInvite?: () => string | null;
-  getDestination?: () => Promise<"/dashboard" | "/onboarding" | "/billing">;
+  getDestination?: () => Promise<"/cashier-home" | "/dashboard" | "/onboarding" | "/billing">;
   onPreviewSignIn?: () => Promise<GoogleSignInOutcome> | GoogleSignInOutcome;
   onError?: (message: string) => void;
 }

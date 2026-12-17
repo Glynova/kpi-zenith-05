@@ -82,4 +82,51 @@ describe("route RBAC permissions", () => {
     expect(canAccessRoute("hr", "/attendance")).toBe(true);
     expect(canAccessRoute(null, "/time-clock")).toBe(false);
   });
+
+  it("confines cashier staff strictly to Cashier Home, POS, Tables, and Time Clock", () => {
+    expect(canAccessRoute("cashier", "/cashier-home")).toBe(true);
+    expect(canAccessRoute("cashier", "/pos")).toBe(true);
+    expect(canAccessRoute("cashier", "/tables")).toBe(true);
+    expect(canAccessRoute("cashier", "/time-clock")).toBe(true);
+
+    const blockedForCashier = [
+      "/dashboard",
+      "/analytics",
+      "/reports",
+      "/stock",
+      "/stock/add",
+      "/products",
+      "/inventory",
+      "/purchase-orders",
+      "/money",
+      "/expenses",
+      "/receivables",
+      "/payables",
+      "/tax",
+      "/daily-close",
+      "/open-day",
+      "/cash-drawer",
+      "/sales",
+      "/invoices",
+      "/customers",
+      "/suppliers",
+      "/employees",
+      "/attendance",
+      "/payroll",
+      "/settings",
+      "/billing",
+      "/more",
+      "/notifications",
+      "/offline-queue",
+      "/backup",
+      "/search",
+      "/barcode-generator",
+    ];
+    for (const path of blockedForCashier) {
+      expect(canAccessRoute("cashier", path)).toBe(false);
+    }
+
+    expect(canAccessRoute("owner", "/barcode-generator")).toBe(true);
+    expect(canAccessRoute("inventory_staff", "/barcode-generator")).toBe(true);
+  });
 });

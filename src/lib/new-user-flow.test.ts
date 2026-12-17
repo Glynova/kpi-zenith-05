@@ -146,6 +146,20 @@ describe("postAuthDestination", () => {
     await expect(postAuthDestination()).resolves.toBe("/dashboard");
   });
 
+  it("routes cashier staff with active membership to /cashier-home", async () => {
+    hasConfiguredSupabaseEnvMock.mockReturnValue(true);
+    getSessionMock.mockResolvedValue({ data: { session: null } });
+    getUserMock.mockResolvedValue({ data: { user: { id: "user-cashier" } }, error: null });
+    mockMemberships([
+      {
+        business_id: "biz-1",
+        role: "cashier",
+        businesses: { id: "biz-1", status: "active" },
+      },
+    ]);
+    await expect(postAuthDestination()).resolves.toBe("/cashier-home");
+  });
+
   it("supports full local preview signup, setup, tour, sign-out, and sign-in end-to-end when cloud env is unconfigured", async () => {
     hasConfiguredSupabaseEnvMock.mockReturnValue(false);
     clearLocalPreviewTaxStorage();

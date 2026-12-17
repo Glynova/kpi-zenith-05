@@ -138,7 +138,7 @@ export function resolveStaffHomeRoute(role: AppRole): string {
   let candidate: string;
   switch (role) {
     case "cashier":
-      candidate = "/pos";
+      candidate = "/cashier-home";
       break;
     case "warehouse_staff":
     case "inventory_staff":
@@ -155,7 +155,7 @@ export function resolveStaffHomeRoute(role: AppRole): string {
   if (canAccessRoute(role, candidate)) {
     return candidate;
   }
-  const fallbacks = ["/pos", "/stock", "/employees", "/dashboard", "/settings"];
+  const fallbacks = ["/cashier-home", "/pos", "/stock", "/employees", "/dashboard", "/settings"];
   for (const path of fallbacks) {
     if (canAccessRoute(role, path)) return path;
   }

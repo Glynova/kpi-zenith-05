@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { PauseCircle, Package, ShoppingCart, UtensilsCrossed, Wallet, Unlock } from "lucide-react";
+import { Clock, PauseCircle, ShoppingCart, UtensilsCrossed, Wallet, Unlock } from "lucide-react";
 
 import { CashInOutDialog, OpenRegisterDialog } from "@/components/cash-drawer-dialog";
 import { BackHeader, PrimaryButton, ShopLoadingState, ShopLogoBadge } from "@/components/shop-ui";
@@ -29,8 +29,14 @@ function CashierHomePage() {
   }
 
   const firstName = state.userName.split(" ")[0] || state.userEmail.split("@")[0] || "Cashier";
+  const isCashier = state.businessRole === "cashier";
   const busyTables = state.tables.filter((t) => t.status !== "Free").length;
   const expectedCash = state.openingCash + state.cashAddedToday - state.cashRemovedToday;
+  const activeStaff =
+    (state.activePosCashier?.employeeId
+      ? state.staff.find((s) => s.id === state.activePosCashier?.employeeId)
+      : undefined) ??
+    state.staff.find((s) => s.email.trim().toLowerCase() === state.userEmail.trim().toLowerCase());
 
   const tiles = [
     {
@@ -41,11 +47,11 @@ function CashierHomePage() {
       onClick: () => navigate({ to: "/pos" }),
     },
     {
-      label: "Check stock",
-      sub: `${state.items.length} items`,
-      icon: Package,
+      label: "Time clock",
+      sub: activeStaff?.status === "On shift" ? "Currently on shift" : "ID & shift time-in",
+      icon: Clock,
       tone: "bg-success/12 text-success",
-      onClick: () => navigate({ to: "/stock" }),
+      onClick: () => navigate({ to: "/time-clock" }),
     },
     {
       label: "Tables",
@@ -71,17 +77,35 @@ function CashierHomePage() {
 
   return (
     <div className="mx-auto max-w-[660px] space-y-5">
-      <BackHeader
-        title={state.shopName || "My Shop"}
-        backTo="/dashboard"
-        right={
+      {isCashier ? (
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="truncate font-display text-2xl font-extrabold tracking-tight text-foreground">
+              Cashier home
+            </h1>
+            <p className="mt-0.5 truncate text-sm text-muted-foreground">
+              {firstName} · {state.shopName || "My Shop"}
+            </p>
+          </div>
           <ShopLogoBadge
             logoUrl={state.businessLogoUrl}
             name={state.shopName || "My Shop"}
             size="md"
           />
-        }
-      />
+        </div>
+      ) : (
+        <BackHeader
+          title={state.shopName || "My Shop"}
+          backTo="/dashboard"
+          right={
+            <ShopLogoBadge
+              logoUrl={state.businessLogoUrl}
+              name={state.shopName || "My Shop"}
+              size="md"
+            />
+          }
+        />
+      )}
 
       <ReadOnlyUpgradeNotice actionLabel="open the register or record cash movements" />
 
