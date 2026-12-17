@@ -33,7 +33,8 @@ function createTableBuilder(
       status: string;
     }>;
     credentials: Array<{ employee_id: string; business_id: string; pin_digest: string }>;
-    businesses: Array<{ id: string; name: string; type: string | null; status: string | null }>;
+    businesses: Array<{ id: string; name: string; type: string | null; status?: string | null }>;
+    businessesMissingStatusColumn?: boolean;
     memberships: Array<{
       id: string;
       business_id: string;
@@ -59,6 +60,7 @@ function createTableBuilder(
 ) {
   const filters: Array<{ kind: "eq" | "ilike" | "in"; col: string; val: unknown }> = [];
   let mode: "select" | "insert" | "update" | "upsert" | "delete" = "select";
+  let selectedCols: string | null = null;
   let payload: unknown = null;
 
   const matchesRow = (row: Record<string, unknown>) =>
@@ -153,6 +155,22 @@ function createTableBuilder(
     }
 
     if (table === "businesses") {
+      if (
+        state.businessesMissingStatusColumn &&
+        selectedCols &&
+        selectedCols
+          .split(",")
+          .map((c) => c.trim())
+          .includes("status")
+      ) {
+        return {
+          data: null,
+          error: {
+            code: "42703",
+            message: 'column "status" of relation "businesses" does not exist',
+          },
+        };
+      }
       return {
         data: state.businesses.filter((row) =>
           matchesRow(row as unknown as Record<string, unknown>),
@@ -223,8 +241,9 @@ function createTableBuilder(
   };
 
   const builder = {
-    select: () => {
+    select: (cols?: string) => {
       mode = "select";
+      selectedCols = cols ?? null;
       return builder;
     },
     insert: (p: unknown) => {
@@ -443,6 +462,7 @@ describe("performStaffPinSignIn server flow", () => {
     }>;
     settings?: Array<{ business_id: string; extra: Record<string, unknown> }>;
     credentialsMissing?: boolean;
+    businessesMissingStatusColumn?: boolean;
     initialMemberships?: Array<{
       id: string;
       business_id: string;
@@ -477,10 +497,16 @@ describe("performStaffPinSignIn server flow", () => {
         { employee_id: EMP_A, business_id: BIZ_A, pin_digest: sha256Hex(`${BIZ_A}:2468`) },
         { employee_id: EMP_B, business_id: BIZ_B, pin_digest: sha256Hex(`${BIZ_B}:2468`) },
       ],
-      businesses: [
-        { id: BIZ_A, name: "Downtown Store", type: "retail", status: "active" },
-        { id: BIZ_B, name: "Central Depot", type: "wholesale", status: "active" },
-      ],
+      businesses: options?.businessesMissingStatusColumn
+        ? [
+            { id: BIZ_A, name: "Downtown Store", type: "retail" },
+            { id: BIZ_B, name: "Central Depot", type: "wholesale" },
+          ]
+        : [
+            { id: BIZ_A, name: "Downtown Store", type: "retail", status: "active" },
+            { id: BIZ_B, name: "Central Depot", type: "wholesale", status: "active" },
+          ],
+      businessesMissingStatusColumn: options?.businessesMissingStatusColumn,
       memberships: options?.initialMemberships ? [...options.initialMemberships] : [],
       profiles: options?.existingAuthUserId
         ? [{ id: options.existingAuthUserId, email: "maria@shop.com" }]
@@ -766,6 +792,34 @@ describe("performStaffPinSignIn server flow", () => {
     expect(res.status).toBe("authenticated");
     if (res.status === "authenticated") {
       expect(res.businessId).toBe(BIZ_A);
+      expect(res.redirectTo).toBe("/pos");
+    }
+  });
+
+  it("succeeds seamlessly when businesses.status is absent and skips snapshot-deactivated businesses", async () => {
+    const { deps } = makeMockDeps({
+      rpcMissing: true,
+      businessesMissingStatusColumn: true,
+      settings: [
+        {
+          business_id: BIZ_B,
+          extra: {
+            deactivation_snapshot: {
+              deactivatedAt: "2026-12-15T00:00:00.000Z",
+            },
+          },
+        },
+      ],
+    });
+
+    const res = await performStaffPinSignIn(deps, {
+      email: "maria@shop.com",
+      pin: "2468",
+    });
+    expect(res.status).toBe("authenticated");
+    if (res.status === "authenticated") {
+      expect(res.businessId).toBe(BIZ_A);
+      expect(res.role).toBe("cashier");
       expect(res.redirectTo).toBe("/pos");
     }
   });

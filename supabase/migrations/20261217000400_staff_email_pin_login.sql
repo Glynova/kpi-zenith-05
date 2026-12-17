@@ -2,6 +2,9 @@
 -- 1) Persistent per-email rate limiting table (service_role only)
 -- 2) Server-side bcrypt verification across active employees and active businesses
 
+ALTER TABLE public.businesses
+  ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active';
+
 CREATE TABLE IF NOT EXISTS public.staff_email_login_attempts (
   email_hash text PRIMARY KEY,
   failed_attempts integer NOT NULL DEFAULT 0,
@@ -58,12 +61,15 @@ BEGIN
   JOIN public.staff_pin_credentials c
     ON c.employee_id = e.id
    AND c.business_id = e.business_id
+  LEFT JOIN public.business_settings bs
+    ON bs.business_id = b.id
   LEFT JOIN public.user_businesses ub
     ON ub.business_id = e.business_id
    AND ub.user_id = e.user_id
   WHERE lower(btrim(COALESCE(e.email, ''))) = v_clean_email
     AND e.status = 'active'
     AND COALESCE(b.status, 'active') <> 'deactivated'
+    AND bs.extra->'deactivation_snapshot' IS NULL
     AND c.pin_hash = extensions.crypt(v_clean_pin, c.pin_hash)
   ORDER BY b.id, e.created_at DESC;
 END;

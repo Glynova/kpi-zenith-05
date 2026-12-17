@@ -17,6 +17,7 @@ import {
   STAFF_PIN_MAX_FAILED_ATTEMPTS,
   validateStaffPin,
 } from "@/lib/staff-pins";
+import { resolveBusinessLifecycleStatus } from "@/lib/platform-admin.server";
 import { parseFallbackPinMap, verifyServerStaffPinHash } from "@/lib/staff-pins.server";
 
 type AttemptRecord = {
@@ -94,6 +95,7 @@ function isMissingRelationOrFunction(
   const code = String(error.code ?? "");
   const msg = String(error.message ?? "").toLowerCase();
   return (
+    code === "42703" ||
     code === "42883" ||
     code === "42P01" ||
     code === "PGRST202" ||
@@ -227,7 +229,7 @@ async function findMatchedCandidates(
       .from("staff_pin_credentials")
       .select("employee_id, business_id, pin_digest")
       .in("employee_id", empIds),
-    admin.from("businesses").select("id, name, type, status").in("id", bizIds),
+    admin.from("businesses").select("id, name, type").in("id", bizIds),
     admin.from("business_settings").select("business_id, extra").in("business_id", bizIds),
   ]);
   if (credRes.error && !isMissingRelationOrFunction(credRes.error)) {
@@ -245,24 +247,32 @@ async function findMatchedCandidates(
   }
 
   const fallbackCredsByBizId = new Map<string, ReturnType<typeof parseFallbackPinMap>>();
+  const settingsExtraByBizId = new Map<string, Record<string, any> | null>();
   if (!settingsRes.error) {
     for (const s of (settingsRes.data ?? []) as Array<{
       business_id: string;
       extra: unknown;
     }>) {
-      fallbackCredsByBizId.set(String(s.business_id), parseFallbackPinMap(s.extra));
+      const bizIdKey = String(s.business_id);
+      fallbackCredsByBizId.set(bizIdKey, parseFallbackPinMap(s.extra));
+      settingsExtraByBizId.set(
+        bizIdKey,
+        s.extra && typeof s.extra === "object" && !Array.isArray(s.extra)
+          ? (s.extra as Record<string, any>)
+          : null,
+      );
     }
   }
 
   const bizById = new Map<
     string,
-    { id: string; name: string; type: string | null; status: string | null }
+    { id: string; name: string; type: string | null; status?: string | null }
   >();
   for (const b of (bizRes.data ?? []) as Array<{
     id: string;
     name: string;
     type: string | null;
-    status: string | null;
+    status?: string | null;
   }>) {
     bizById.set(b.id, b);
   }
@@ -295,7 +305,12 @@ async function findMatchedCandidates(
   for (const emp of employees) {
     if (normalizeStaffLoginEmail(emp.email ?? "") !== cleanEmail) continue;
     const biz = bizById.get(emp.business_id);
-    if (!biz || biz.status === "deactivated") continue;
+    if (!biz) continue;
+    const lifecycleStatus = resolveBusinessLifecycleStatus(
+      biz,
+      settingsExtraByBizId.get(emp.business_id),
+    );
+    if (lifecycleStatus === "deactivated") continue;
     const cred = credByEmpId.get(emp.id);
     const tableMatched = Boolean(
       cred &&
