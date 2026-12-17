@@ -1145,6 +1145,9 @@ type ShopStoreCtx = {
   syncOfflineQueue: (opts?: {
     onlySaleIds?: string[];
     onlyMutationIds?: string[];
+    onlyQueued?: boolean;
+    skipApprovalErrors?: boolean;
+    pin?: string | null;
   }) => Promise<number>;
   discardOfflineSaleItem: (saleId: string) => Promise<void>;
   discardOfflineMutationItem: (mutationId: string) => Promise<void>;
@@ -4088,7 +4091,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     );
     const liveBranches =
       resolvedState.branches.length > 0
-        ? resolvedState.branches.map((b) => (b.isCurrent ? { ...b, salesToday: todaysSalesTotal } : b))
+        ? resolvedState.branches.map((b) =>
+            b.isCurrent ? { ...b, salesToday: todaysSalesTotal } : b,
+          )
         : resolvedState.branches;
 
     return {
@@ -5650,7 +5655,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   }, [state.businessId, refresh]);
 
   const syncOfflineQueue = useCallback(
-    async (opts?: { onlySaleIds?: string[]; onlyMutationIds?: string[] }) => {
+    async (opts?: {
+      onlySaleIds?: string[];
+      onlyMutationIds?: string[];
+      onlyQueued?: boolean;
+      skipApprovalErrors?: boolean;
+      pin?: string | null;
+    }) => {
       if (
         !state.businessId ||
         !hasConfiguredSupabaseEnv() ||
@@ -5672,6 +5683,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           const mutRes = await syncOfflineMutationsQueue({
             businessId: bizId,
             onlyIds: opts?.onlyMutationIds,
+            onlyQueued: opts?.onlyQueued,
             customerIdMap,
             onProgress: () => {
               void reloadOfflineQueues();
@@ -6300,6 +6312,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           const saleRes = await syncOfflineSalesQueue({
             businessId: bizId,
             onlyIds: opts?.onlySaleIds,
+            onlyQueued: opts?.onlyQueued,
+            skipApprovalErrors: opts?.skipApprovalErrors,
             onProgress: () => {
               void reloadOfflineQueues();
             },
@@ -6357,15 +6371,38 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               const mappedCustomerId = rec.customerId
                 ? (customerIdMap.get(rec.customerId) ?? rec.customerId)
                 : null;
-              const mappedRegisterId = rec.registerId
+              let resolvedRegisterId = rec.registerId
                 ? (customerIdMap.get(rec.registerId) ?? rec.registerId)
                 : null;
+              if (resolvedRegisterId) {
+                const { data: regRow } = await db
+                  .from("cash_registers")
+                  .select("id,status")
+                  .eq("id", resolvedRegisterId)
+                  .eq("business_id", bizId)
+                  .maybeSingle();
+                if (!regRow || regRow.status !== "open") {
+                  const { data: fallbackReg } = await db
+                    .from("cash_registers")
+                    .select("id")
+                    .eq("business_id", bizId)
+                    .eq("status", "open")
+                    .order("opened_at", { ascending: false })
+                    .limit(1)
+                    .maybeSingle();
+                  resolvedRegisterId = fallbackReg?.id ? String(fallbackReg.id) : null;
+                }
+              }
+              const resolvedLocationId = await resolveConcreteWarehouseId(
+                bizId,
+                rec.locationId ?? state.defaultWarehouseId,
+              );
               const result = await createAndCompletePosSale({
                 saleId: rec.id,
                 businessId: rec.businessId,
                 customerId: mappedCustomerId,
-                locationId: rec.locationId,
-                registerId: mappedRegisterId,
+                locationId: resolvedLocationId,
+                registerId: resolvedRegisterId,
                 currency: state.currencyCode,
                 taxInclusive: rec.taxInclusive ?? true,
                 saleDate: rec.saleDate,
@@ -6379,6 +6416,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 lines: linesToPost,
                 payments: rec.payments,
                 offline: true,
+                pin: opts?.pin ?? null,
                 notes:
                   rec.notes ??
                   formatSaleFulfillmentNotes({
@@ -6443,36 +6481,56 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [reloadOfflineQueues],
   );
 
+  const hasQueuedOfflineItems = useMemo(
+    () =>
+      offlineSales.some((s) => s.status !== "failed") ||
+      offlineMutations.some((m) => m.status !== "failed"),
+    [offlineSales, offlineMutations],
+  );
+
   useEffect(() => {
     if (!hasConfiguredSupabaseEnv()) return;
     if (isSubscriptionReadOnly) return;
-    if (state.businessId && offlinePendingCount > 0 && isNavigatorOnline() && !offlineSyncing) {
-      void syncOfflineQueue();
+    if (
+      state.businessId &&
+      hasQueuedOfflineItems &&
+      isNavigatorOnline() &&
+      !syncInFlightRef.current
+    ) {
+      void syncOfflineQueue({ onlyQueued: true });
     }
     if (typeof window === "undefined") return;
-    const triggerSync = () => {
+    const handleOnline = () => {
       if (
         state.businessId &&
         isNavigatorOnline() &&
         !isSubscriptionReadOnly &&
         offlinePendingCount > 0
       ) {
-        void syncOfflineQueue();
+        void syncOfflineQueue({ skipApprovalErrors: true });
       }
     };
     const handleVisibility = () => {
-      if (document.visibilityState === "visible") triggerSync();
+      if (
+        document.visibilityState === "visible" &&
+        state.businessId &&
+        isNavigatorOnline() &&
+        !isSubscriptionReadOnly &&
+        hasQueuedOfflineItems
+      ) {
+        void syncOfflineQueue({ onlyQueued: true });
+      }
     };
-    window.addEventListener("online", triggerSync);
+    window.addEventListener("online", handleOnline);
     document.addEventListener("visibilitychange", handleVisibility);
     return () => {
-      window.removeEventListener("online", triggerSync);
+      window.removeEventListener("online", handleOnline);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [
     state.businessId,
+    hasQueuedOfflineItems,
     offlinePendingCount,
-    offlineSyncing,
     isSubscriptionReadOnly,
     syncOfflineQueue,
   ]);
@@ -11499,7 +11557,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         );
         const previewTz = state.timezone || DEFAULT_BUSINESS_TIMEZONE;
         const previewTodayKey = dateInTimeZone(new Date(), previewTz);
-        const samePreviewCashDay = !curShop.cashDrawerDate || curShop.cashDrawerDate === previewTodayKey;
+        const samePreviewCashDay =
+          !curShop.cashDrawerDate || curShop.cashDrawerDate === previewTodayKey;
         const baseRemovedToday = samePreviewCashDay ? Number(curShop.cashRemovedToday ?? 0) : 0;
         updateLocalPreviewShop({
           expenses: [...newExpenseEntries, ...(curShop.expenses ?? [])],

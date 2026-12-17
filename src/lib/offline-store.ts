@@ -1258,12 +1258,17 @@ const MUTATION_SYNC_PRIORITY: Record<OfflineMutationKind, number> = {
 export async function syncOfflineMutationsQueue(input: {
   businessId: string;
   onlyIds?: string[];
+  onlyQueued?: boolean;
   customerIdMap?: Map<string, string>;
   replay: (record: OfflineMutationRecord, idMap: Map<string, string>) => Promise<void>;
   onProgress?: () => void;
 }): Promise<SyncMutationsResult> {
   const all = await listOfflineMutations(input.businessId);
-  const targets = input.onlyIds ? all.filter((m) => input.onlyIds!.includes(m.id)) : all;
+  const targets = all.filter((m) => {
+    if (input.onlyIds && !input.onlyIds.includes(m.id)) return false;
+    if (input.onlyQueued && m.status === "failed") return false;
+    return true;
+  });
   const customerIdMap = input.customerIdMap ?? new Map<string, string>();
 
   // Causal ordering: categories -> suppliers -> items -> item edits -> customers/register -> stock/financials -> X-readings -> archives

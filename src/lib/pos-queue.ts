@@ -262,6 +262,18 @@ export type SyncQueueResult = {
   errors: Array<{ id: string; message: string }>;
 };
 
+export function isManagerApprovalSyncError(message: string | null | undefined): boolean {
+  const clean = String(message ?? "")
+    .trim()
+    .toLowerCase();
+  if (!clean) return false;
+  return (
+    clean.includes("manager approval") ||
+    clean.includes("need manager approval") ||
+    clean.includes("requires manager")
+  );
+}
+
 /**
  * Sends queued sales sequentially using the stored UUID `id` for idempotent completion.
  * When `registerId` is passed, only entries matching that till (or non-register entries if null)
@@ -271,6 +283,8 @@ export async function syncOfflineSalesQueue(input: {
   businessId: string;
   registerId?: string | null;
   onlyIds?: string[];
+  onlyQueued?: boolean;
+  skipApprovalErrors?: boolean;
   postSale: (record: OfflineSaleRecord) => Promise<unknown>;
   onProgress?: () => void;
 }): Promise<SyncQueueResult> {
@@ -278,9 +292,12 @@ export async function syncOfflineSalesQueue(input: {
     input.businessId,
     input.registerId !== undefined ? { registerId: input.registerId } : undefined,
   );
-  const targets = input.onlyIds
-    ? scoped.filter((item) => input.onlyIds!.includes(item.id))
-    : scoped;
+  const targets = scoped.filter((item) => {
+    if (input.onlyIds && !input.onlyIds.includes(item.id)) return false;
+    if (input.onlyQueued && item.status === "failed") return false;
+    if (input.skipApprovalErrors && isManagerApprovalSyncError(item.lastError)) return false;
+    return true;
+  });
 
   let sent = 0;
   let failed = 0;

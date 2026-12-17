@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   clearOfflineSalesForTest,
   enqueueOfflineSale,
+  isManagerApprovalSyncError,
   listOfflineSales,
   removeOfflineSale,
   syncOfflineSalesQueue,
@@ -99,5 +100,52 @@ describe("offline POS queue", () => {
     await enqueueOfflineSale(makeSale("sale-discard", null));
     await removeOfflineSale("sale-discard");
     expect(await listOfflineSales("biz-1")).toHaveLength(0);
+  });
+
+  it("skips failed items on onlyQueued and skips approval errors during automatic reconnect", async () => {
+    expect(
+      isManagerApprovalSyncError("Manager approval required before completing this sale"),
+    ).toBe(true);
+    expect(isManagerApprovalSyncError("Discounts above 20% need manager approval")).toBe(true);
+    expect(isManagerApprovalSyncError("Failed to fetch")).toBe(false);
+
+    await enqueueOfflineSale(makeSale("sale-approval", "reg-1"));
+    await enqueueOfflineSale(makeSale("sale-net", "reg-1"));
+
+    // First auto-sync fails both and marks them status='failed'
+    await syncOfflineSalesQueue({
+      businessId: "biz-1",
+      onlyQueued: true,
+      postSale: async (sale) => {
+        if (sale.id === "sale-approval") {
+          throw new Error("Manager approval required before completing this sale");
+        }
+        throw new Error("Failed to fetch");
+      },
+    });
+
+    // Subsequent background auto-sync (onlyQueued) must NOT re-attempt either failed sale
+    const autoCalls: string[] = [];
+    await syncOfflineSalesQueue({
+      businessId: "biz-1",
+      onlyQueued: true,
+      postSale: async (sale) => {
+        autoCalls.push(sale.id);
+      },
+    });
+    expect(autoCalls).toEqual([]);
+
+    // Reconnect pass skips manager-approval sales while recovering transient network errors
+    const reconnectCalls: string[] = [];
+    const reconnectRes = await syncOfflineSalesQueue({
+      businessId: "biz-1",
+      skipApprovalErrors: true,
+      postSale: async (sale) => {
+        reconnectCalls.push(sale.id);
+      },
+    });
+    expect(reconnectCalls).toEqual(["sale-net"]);
+    expect(reconnectRes.sent).toBe(1);
+    expect(reconnectRes.remaining.map((s) => s.id)).toEqual(["sale-approval"]);
   });
 });

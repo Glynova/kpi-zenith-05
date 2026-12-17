@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   AlertCircle,
   CloudOff,
+  KeyRound,
   Package,
   Receipt,
   RefreshCw,
@@ -23,6 +24,7 @@ import {
   GroupCard,
   IconTile,
   ListRow,
+  ManagerPinModal,
   PageStage,
   PrimaryButton,
   ShopBannerToast,
@@ -30,6 +32,7 @@ import {
   StatusPill,
 } from "@/components/shop-ui";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
+import { isManagerApprovalSyncError, listOfflineSales } from "@/lib/pos-queue";
 import { usePwa } from "@/lib/pwa";
 import { useShopStore } from "@/lib/shop-store";
 import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
@@ -76,20 +79,81 @@ function WaitingToSendPage() {
   const { isReadOnly } = useWorkspaceWriteAccess();
   const [backOnlineCount, setBackOnlineCount] = useState<number | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pendingPinSaleId, setPendingPinSaleId] = useState<string | null>(null);
 
   if (loading) {
     return <ShopLoadingState label="Checking offline queue..." />;
   }
 
   const totalPending = offlineSales.length + offlineMutations.length;
+  const pendingPinSale = pendingPinSaleId
+    ? (offlineSales.find((s) => s.id === pendingPinSaleId) ?? null)
+    : null;
+  const pendingPinSaleRow = pendingPinSale
+    ? state.sales.find((s) => s.id === pendingPinSale.id)
+    : undefined;
+  const pendingPinSaleLabel = pendingPinSale
+    ? (pendingPinSaleRow?.receiptNo ?? `OFFLINE-${pendingPinSale.id.slice(0, 6).toUpperCase()}`)
+    : "";
+
+  async function handleRetrySale(saleId: string, lastError?: string | null) {
+    if (isReadOnly || !isOnline || offlineSyncing) return;
+    if (isManagerApprovalSyncError(lastError)) {
+      setPendingPinSaleId(saleId);
+      return;
+    }
+    setBusyId(saleId);
+    try {
+      await syncOfflineQueue({ onlySaleIds: [saleId] });
+      const latest = state.businessId
+        ? (await listOfflineSales(state.businessId)).find((s) => s.id === saleId)
+        : undefined;
+      if (!latest) {
+        toast.success("Queued sale synced!");
+      } else if (isManagerApprovalSyncError(latest.lastError)) {
+        setPendingPinSaleId(saleId);
+      } else {
+        toast.error(latest.lastError || "Could not sync queued sale.");
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleApproveAndRetrySale(saleId: string, pin: string) {
+    if (isReadOnly || !isOnline || offlineSyncing) return;
+    setBusyId(saleId);
+    try {
+      await syncOfflineQueue({ onlySaleIds: [saleId], pin });
+      const latest = state.businessId
+        ? (await listOfflineSales(state.businessId)).find((s) => s.id === saleId)
+        : undefined;
+      if (!latest) {
+        toast.success("Sale approved and synced!");
+      } else {
+        toast.error(latest.lastError || "Could not approve and sync queued sale.");
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   async function handleSyncAll() {
     if (isReadOnly || !isOnline || offlineSyncing) return;
     try {
       const count = await syncOfflineQueue();
       setBackOnlineCount(count);
-      if (count > 0) {
+      const remaining = state.businessId ? await listOfflineSales(state.businessId) : [];
+      const approvalBlocked = remaining.find((s) => isManagerApprovalSyncError(s.lastError));
+      if (count > 0 && !approvalBlocked) {
         toast.success(`Synced ${count} offline update${count === 1 ? "" : "s"}!`);
+      } else if (approvalBlocked) {
+        if (count > 0) {
+          toast.success(
+            `Synced ${count} update${count === 1 ? "" : "s"}; manager PIN needed for remaining sale.`,
+          );
+        }
+        setPendingPinSaleId(approvalBlocked.id);
       } else {
         toast.info("Checked queue — review any failed items below.");
       }
@@ -145,6 +209,7 @@ function WaitingToSendPage() {
               const label = saleRow?.receiptNo ?? `OFFLINE-${sale.id.slice(0, 6).toUpperCase()}`;
               const customerLabel = sale.customerName || saleRow?.customerName || "Walk-in";
               const isBusy = busyId === sale.id || sale.status === "syncing";
+              const needsApproval = isManagerApprovalSyncError(sale.lastError);
               return (
                 <div key={sale.id} className="border-b border-border/70 last:border-b-0">
                   <ListRow
@@ -184,18 +249,19 @@ function WaitingToSendPage() {
                       <button
                         type="button"
                         disabled={isBusy || offlineSyncing}
-                        onClick={async () => {
-                          setBusyId(sale.id);
-                          try {
-                            await syncOfflineQueue({ onlySaleIds: [sale.id] });
-                          } finally {
-                            setBusyId(null);
-                          }
-                        }}
-                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50"
+                        onClick={() => void handleRetrySale(sale.id, sale.lastError)}
+                        className={
+                          needsApproval
+                            ? "inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2.5 text-xs font-bold text-primary hover:bg-primary/15 disabled:opacity-50"
+                            : "inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50"
+                        }
                       >
-                        <RefreshCw className={`size-3 ${isBusy ? "animate-spin" : ""}`} />
-                        Retry
+                        {needsApproval ? (
+                          <KeyRound className={`size-3 ${isBusy ? "animate-pulse" : ""}`} />
+                        ) : (
+                          <RefreshCw className={`size-3 ${isBusy ? "animate-spin" : ""}`} />
+                        )}
+                        {needsApproval ? "Approve & Retry" : "Retry"}
                       </button>
                     )}
                     <button
@@ -210,7 +276,7 @@ function WaitingToSendPage() {
                           setBusyId(null);
                         }
                       }}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                      className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-destructive hover:bg-destructive/10 disabled:opacity-50"
                     >
                       <Trash2 className="size-3" />
                       Discard
@@ -333,6 +399,24 @@ function WaitingToSendPage() {
           </PrimaryButton>
         </ActionBar>
       )}
+
+      <ManagerPinModal
+        open={Boolean(pendingPinSale)}
+        title="Manager approval required"
+        reason={
+          pendingPinSale
+            ? `${pendingPinSaleLabel} (${formatPhp(pendingPinSale.total)}) needs an Owner or Manager 4–6 digit PIN to complete and sync.`
+            : "Enter an Owner or Manager 4–6 digit PIN to complete and sync this sale."
+        }
+        confirmLabel="Approve & sync"
+        onClose={() => setPendingPinSaleId(null)}
+        onApproved={(enteredPin) => {
+          if (!pendingPinSale) return;
+          const targetId = pendingPinSale.id;
+          setPendingPinSaleId(null);
+          void handleApproveAndRetrySale(targetId, enteredPin);
+        }}
+      />
     </PageStage>
   );
 }
