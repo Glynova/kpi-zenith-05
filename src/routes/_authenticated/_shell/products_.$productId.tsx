@@ -15,6 +15,7 @@ import {
 import { InlineBarcodeAssistant } from "@/components/barcode-preview";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { Switch } from "@/components/ui/switch";
+import { computeReversibleSerialSyncs, computeSerializedStockDrift } from "@/lib/serials";
 import { extractErrorMessage } from "@/lib/setup-helpers";
 import { useShopStore } from "@/lib/shop-store";
 import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
@@ -34,6 +35,8 @@ function ItemDetailPage() {
     addOptionToItem,
     removeOptionChoice,
     removeOptionGroupFromItem,
+    reconcileSerializedStock,
+    restoreSerialSyncStock,
     formatPhp,
   } = useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
@@ -52,6 +55,10 @@ function ItemDetailPage() {
   const [newOptionName, setNewOptionName] = useState("");
   const [newOptionDelta, setNewOptionDelta] = useState("0");
   const [saving, setSaving] = useState(false);
+  const [syncingSerialStock, setSyncingSerialStock] = useState(false);
+  const [restoringSerialStock, setRestoringSerialStock] = useState(false);
+  const [adjustRestoreOpen, setAdjustRestoreOpen] = useState(false);
+  const [adjustRestoreQty, setAdjustRestoreQty] = useState("");
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const unitOptions = useMemo(() => {
@@ -85,6 +92,32 @@ function ItemDetailPage() {
     () => itemSerials.filter((s) => s.status === "in_stock").length,
     [itemSerials],
   );
+  const soldSerialCount = useMemo(
+    () => itemSerials.filter((s) => s.status === "sold").length,
+    [itemSerials],
+  );
+  const serialDrift = useMemo(() => {
+    if (!item) return null;
+    return (
+      computeSerializedStockDrift({
+        items: [item],
+        serials: state.serials,
+        movements: state.stockMovements,
+        activeWarehouseId: state.activeWarehouseId,
+      })[0] ?? null
+    );
+  }, [item, state.serials, state.stockMovements, state.activeWarehouseId]);
+  const reversibleSerialSync = useMemo(() => {
+    if (!item) return null;
+    return (
+      computeReversibleSerialSyncs({
+        items: [item],
+        serials: state.serials,
+        movements: state.stockMovements,
+        activeWarehouseId: state.activeWarehouseId,
+      })[0] ?? null
+    );
+  }, [item, state.serials, state.stockMovements, state.activeWarehouseId]);
 
   useEffect(() => {
     if (!item) return;
@@ -525,10 +558,136 @@ function ItemDetailPage() {
                   {inStockSerialCount} in stock
                 </StatusPill>
               </div>
-              <div className="flex items-center justify-between rounded-xl bg-muted/60 px-3.5 py-2.5 text-xs font-semibold tabular-nums">
-                <span className="text-muted-foreground">Total tracked</span>
-                <span className="text-foreground">{itemSerials.length}</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/60 px-3.5 py-2.5 text-xs font-semibold tabular-nums">
+                <span className="text-muted-foreground">
+                  Total tracked: {itemSerials.length}
+                  {soldSerialCount > 0 ? ` · ${soldSerialCount} sold` : ""}
+                </span>
+                <span className="text-foreground">Stock: {item.stock}</span>
               </div>
+              {reversibleSerialSync && (
+                <div className="space-y-2.5 rounded-xl border border-primary/30 bg-secondary/50 px-3.5 py-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-foreground tabular-nums">
+                      Earlier serial sync deducted {reversibleSerialSync.deductedQty} (stock:{" "}
+                      {reversibleSerialSync.currentStock}).
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={isReadOnly || restoringSerialStock}
+                        onClick={async () => {
+                          if (!item || isReadOnly) return;
+                          setRestoringSerialStock(true);
+                          try {
+                            const res = await restoreSerialSyncStock({
+                              productId: item.id,
+                              targetStock: reversibleSerialSync.restoredTargetStock,
+                            });
+                            toast.success(`Restored stock to ${res.newStock}`);
+                            setAdjustRestoreOpen(false);
+                          } catch (err) {
+                            toast.error(
+                              err instanceof Error ? err.message : "Could not restore stock.",
+                            );
+                          } finally {
+                            setRestoringSerialStock(false);
+                          }
+                        }}
+                        className="cursor-pointer whitespace-nowrap rounded-[8px] bg-primary px-2.5 py-1 font-bold text-primary-foreground hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {restoringSerialStock
+                          ? "Restoring..."
+                          : `Restore to ${reversibleSerialSync.restoredTargetStock}`}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isReadOnly || restoringSerialStock}
+                        onClick={() => {
+                          setAdjustRestoreOpen((prev) => !prev);
+                          setAdjustRestoreQty(String(reversibleSerialSync.restoredTargetStock));
+                        }}
+                        className="cursor-pointer whitespace-nowrap rounded-[8px] border border-border bg-card px-2.5 py-1 font-bold text-foreground hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Adjust
+                      </button>
+                    </div>
+                  </div>
+                  {adjustRestoreOpen && (
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        aria-label="Restored stock quantity"
+                        value={adjustRestoreQty}
+                        onChange={(e) => setAdjustRestoreQty(e.target.value)}
+                        className="h-9 w-28 rounded-[8px] border border-border bg-card px-2.5 text-xs font-bold tabular-nums text-foreground focus:border-primary focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={isReadOnly || restoringSerialStock}
+                        onClick={async () => {
+                          if (!item || isReadOnly) return;
+                          const parsed = Number(adjustRestoreQty);
+                          if (!Number.isFinite(parsed) || parsed < 0) {
+                            toast.error("Enter a valid stock quantity.");
+                            return;
+                          }
+                          setRestoringSerialStock(true);
+                          try {
+                            const res = await restoreSerialSyncStock({
+                              productId: item.id,
+                              targetStock: parsed,
+                            });
+                            toast.success(`Updated stock to ${res.newStock}`);
+                            setAdjustRestoreOpen(false);
+                          } catch (err) {
+                            toast.error(
+                              err instanceof Error ? err.message : "Could not adjust stock.",
+                            );
+                          } finally {
+                            setRestoringSerialStock(false);
+                          }
+                        }}
+                        className="h-9 cursor-pointer whitespace-nowrap rounded-[8px] bg-primary px-3 text-xs font-bold text-primary-foreground hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Apply
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+              {item.trackStock !== false && serialDrift && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/35 bg-warning/10 px-3.5 py-2.5 text-xs">
+                  <span className="font-semibold text-foreground tabular-nums">
+                    {serialDrift.delta > 0
+                      ? `Stock (${serialDrift.stockQty}) is below in-stock serials (${serialDrift.inStockSerialCount}).`
+                      : `${serialDrift.unDeductedSoldCount} un-deducted sold serial(s) (${serialDrift.stockQty} -> ${serialDrift.targetStock}).`}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isReadOnly || syncingSerialStock}
+                    onClick={async () => {
+                      if (!item || isReadOnly) return;
+                      setSyncingSerialStock(true);
+                      try {
+                        await reconcileSerializedStock(item.id);
+                        toast.success(`Updated stock to ${serialDrift.targetStock}`);
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : "Could not sync stock.");
+                      } finally {
+                        setSyncingSerialStock(false);
+                      }
+                    }}
+                    className="cursor-pointer whitespace-nowrap rounded-[8px] border border-border bg-card px-2.5 py-1 font-bold text-foreground hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {syncingSerialStock
+                      ? "Syncing..."
+                      : `Update stock (${serialDrift.stockQty} -> ${serialDrift.targetStock})`}
+                  </button>
+                </div>
+              )}
               <Link
                 to="/serials"
                 search={{ productId: item.id }}

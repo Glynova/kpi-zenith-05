@@ -32,12 +32,17 @@ import {
 } from "@/components/ui/dialog";
 import { addDaysIso, formatExpiryDisplayDate, todayLocalIso } from "@/lib/expiration";
 import {
+  computeReversibleSerialSyncs,
+  computeSerialDeleteStockDelta,
+  computeSerializedStockDrift,
+  computeSerialStatusStockDelta,
   getSerialStatusInfo,
   getWarrantyStatus,
   matchesSerialSearch,
   parseBulkSerialInput,
   SERIAL_STATUS_LABELS,
   summarizeSerialCounts,
+  type ReversibleSerialSyncEntry,
   type SerialFilterId,
   type SerialStatus,
   type ShopSerialRecord,
@@ -68,8 +73,15 @@ function SerialNumbersPage() {
   const routeSearch = useSearch({ strict: false }) as { productId?: string };
   const scopedProductId = routeSearch?.productId;
 
-  const { state, loading, addSerialNumbers, updateSerialNumber, deleteSerialNumber } =
-    useShopStore();
+  const {
+    state,
+    loading,
+    addSerialNumbers,
+    updateSerialNumber,
+    deleteSerialNumber,
+    reconcileSerializedStock,
+    restoreSerialSyncStock,
+  } = useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
 
   const [filter, setFilter] = useState<SerialFilterId>("all");
@@ -98,9 +110,14 @@ function SerialNumbersPage() {
   const [editNotes, setEditNotes] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
 
-  // Delete confirmation state
+  // Delete & sync recovery state
   const [deleteTarget, setDeleteTarget] = useState<ShopSerialRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [syncingStock, setSyncingStock] = useState(false);
+  const [restoringProductId, setRestoringProductId] = useState<string | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<ReversibleSerialSyncEntry | null>(null);
+  const [restoreQtyInput, setRestoreQtyInput] = useState("");
+  const [savingRestore, setSavingRestore] = useState(false);
 
   const referenceIso = todayLocalIso();
 
@@ -139,6 +156,32 @@ function SerialNumbersPage() {
   const bulkParseResult = useMemo(
     () => parseBulkSerialInput(addBulkText, existingSerialStrings),
     [addBulkText, existingSerialStrings],
+  );
+
+  const driftEntries = useMemo(
+    () =>
+      computeSerializedStockDrift({
+        items: scopedProductId
+          ? state.items.filter((it) => it.id === scopedProductId)
+          : state.items,
+        serials: state.serials,
+        movements: state.stockMovements,
+        activeWarehouseId: state.activeWarehouseId,
+      }),
+    [state.items, state.serials, state.stockMovements, state.activeWarehouseId, scopedProductId],
+  );
+
+  const reversibleSyncs = useMemo(
+    () =>
+      computeReversibleSerialSyncs({
+        items: scopedProductId
+          ? state.items.filter((it) => it.id === scopedProductId)
+          : state.items,
+        serials: state.serials,
+        movements: state.stockMovements,
+        activeWarehouseId: state.activeWarehouseId,
+      }),
+    [state.items, state.serials, state.stockMovements, state.activeWarehouseId, scopedProductId],
   );
 
   if (loading) {
@@ -242,7 +285,7 @@ function SerialNumbersPage() {
 
     setSavingEdit(true);
     try {
-      await updateSerialNumber(editTarget.id, {
+      const res = await updateSerialNumber(editTarget.id, {
         serialNumber: cleanSerial,
         status: editStatus,
         supplierId: editSupplierId || null,
@@ -250,7 +293,9 @@ function SerialNumbersPage() {
         warrantyExpiryIso: editWarrantyDate || null,
         notes: editNotes.trim() || null,
       });
-      toast.success(`Updated ${cleanSerial}`);
+      const stockSuffix =
+        res.stockDelta === -1 ? " · -1 from stock" : res.stockDelta === 1 ? " · +1 to stock" : "";
+      toast.success(`Updated ${cleanSerial}${stockSuffix}`);
       setEditTarget(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not update serial number.");
@@ -267,13 +312,99 @@ function SerialNumbersPage() {
     }
     setDeleting(true);
     try {
-      await deleteSerialNumber(deleteTarget.id);
-      toast.success(`Deleted ${deleteTarget.serialNumber}`);
+      const res = await deleteSerialNumber(deleteTarget.id);
+      const stockSuffix = res.stockDelta === -1 ? " · -1 from stock" : "";
+      toast.success(`Deleted ${deleteTarget.serialNumber}${stockSuffix}`);
       setDeleteTarget(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not delete serial number.");
     } finally {
       setDeleting(false);
+    }
+  }
+
+  async function handleReconcileStock() {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
+    setSyncingStock(true);
+    try {
+      const res = await reconcileSerializedStock(scopedProductId);
+      if (res.updatedItems > 0) {
+        const deltaNote =
+          res.totalDelta < 0
+            ? ` (${Math.abs(res.totalDelta)} sold deducted)`
+            : res.totalDelta > 0
+              ? ` (+${res.totalDelta} added)`
+              : "";
+        toast.success(
+          `Updated stock for ${res.updatedItems} ${res.updatedItems === 1 ? "item" : "items"}${deltaNote}`,
+        );
+      } else {
+        toast.info("All un-deducted sold serials are already accounted for.");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not sync item stock.");
+    } finally {
+      setSyncingStock(false);
+    }
+  }
+
+  function openRestoreDialog(entry: ReversibleSerialSyncEntry) {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
+    setRestoreTarget(entry);
+    setRestoreQtyInput(String(entry.restoredTargetStock));
+  }
+
+  async function handleQuickRestore(entry: ReversibleSerialSyncEntry) {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
+    setRestoringProductId(entry.productId);
+    try {
+      const res = await restoreSerialSyncStock({
+        productId: entry.productId,
+        targetStock: entry.restoredTargetStock,
+      });
+      toast.success(
+        `Restored ${entry.itemName} stock to ${res.newStock} (+${Math.max(0, res.delta)})`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not restore stock.");
+    } finally {
+      setRestoringProductId(null);
+    }
+  }
+
+  async function handleConfirmRestore(e: React.FormEvent) {
+    e.preventDefault();
+    if (!restoreTarget) return;
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
+    const parsedQty = Number(restoreQtyInput);
+    if (!Number.isFinite(parsedQty) || parsedQty < 0) {
+      toast.error("Enter a valid quantity (0 or greater).");
+      return;
+    }
+    setSavingRestore(true);
+    try {
+      const res = await restoreSerialSyncStock({
+        productId: restoreTarget.productId,
+        targetStock: parsedQty,
+      });
+      toast.success(`Updated ${restoreTarget.itemName} stock to ${res.newStock}`);
+      setRestoreTarget(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not restore stock.");
+    } finally {
+      setSavingRestore(false);
     }
   }
 
@@ -345,6 +476,96 @@ function SerialNumbersPage() {
             className="cursor-pointer rounded-[8px] border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground hover:bg-muted/60"
           >
             Show all items
+          </button>
+        </div>
+      )}
+
+      {reversibleSyncs.length > 0 && (
+        <div className="space-y-2.5 rounded-[12px] border border-primary/30 bg-secondary/50 p-4">
+          <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+            <RotateCcw className="size-4 shrink-0 text-primary" />
+            <span>
+              Previous serial sync reduced stock on {reversibleSyncs.length}{" "}
+              {reversibleSyncs.length === 1 ? "item" : "items"}
+            </span>
+          </div>
+          <div className="space-y-2">
+            {reversibleSyncs.map((entry) => {
+              const busy = restoringProductId === entry.productId;
+              return (
+                <div
+                  key={entry.productId}
+                  className="flex flex-col gap-2 border-t border-border/60 pt-2 first:border-t-0 first:pt-0 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0 text-xs font-medium text-muted-foreground tabular-nums">
+                    <span className="font-bold text-foreground">{entry.itemName}</span>
+                    <span> · </span>
+                    <span>Current stock: {entry.currentStock}</span>
+                    <span> · </span>
+                    <span>Deducted by sync: -{entry.deductedQty}</span>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isReadOnly || busy}
+                      title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                      onClick={() => void handleQuickRestore(entry)}
+                      className="inline-flex min-h-10 cursor-pointer items-center justify-center whitespace-nowrap rounded-[10px] bg-primary px-3.5 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {busy
+                        ? "Restoring..."
+                        : `Restore stock (${entry.currentStock} -> ${entry.restoredTargetStock})`}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isReadOnly || busy}
+                      title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                      onClick={() => openRestoreDialog(entry)}
+                      className="inline-flex min-h-10 cursor-pointer items-center justify-center whitespace-nowrap rounded-[10px] border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground transition hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Adjust quantity
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {driftEntries.length > 0 && (
+        <div className="flex flex-col gap-3 rounded-[12px] border border-warning/35 bg-warning/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+              <AlertTriangle className="size-4 shrink-0 text-warning" />
+              <span>
+                {driftEntries.some((d) => d.hasUndeductedSoldSerials)
+                  ? `Un-deducted sold serials on ${driftEntries.length} ${driftEntries.length === 1 ? "item" : "items"}`
+                  : `In-stock serials exceed current stock on ${driftEntries.length} ${driftEntries.length === 1 ? "item" : "items"}`}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-medium text-muted-foreground tabular-nums">
+              {driftEntries.slice(0, 3).map((d) => (
+                <span key={d.productId}>
+                  {d.itemName}: stock {d.stockQty} -&gt; {d.targetStock} (
+                  {d.delta > 0 ? `+${d.delta}` : d.delta})
+                </span>
+              ))}
+              {driftEntries.length > 3 && <span>+{driftEntries.length - 3} more</span>}
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={isReadOnly || syncingStock}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+            onClick={() => void handleReconcileStock()}
+            className="inline-flex min-h-10 shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-[10px] border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground transition hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {syncingStock
+              ? "Syncing..."
+              : driftEntries.every((d) => d.delta < 0)
+                ? "Deduct sold serials"
+                : "Sync serial stock"}
           </button>
         </div>
       )}
@@ -877,6 +1098,13 @@ function SerialNumbersPage() {
                     );
                   })}
                 </div>
+                {computeSerialStatusStockDelta(editTarget.status, editStatus) !== 0 && (
+                  <span className="block text-xs font-semibold text-muted-foreground">
+                    {computeSerialStatusStockDelta(editTarget.status, editStatus) < 0
+                      ? "Saving will automatically deduct 1 unit from item stock."
+                      : "Saving will automatically add 1 unit back to item stock."}
+                  </span>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -991,6 +1219,11 @@ function SerialNumbersPage() {
                 <span className="mt-0.5 block text-xs font-semibold text-muted-foreground">
                   {deleteTarget.itemName} · {deleteTarget.statusLabel}
                 </span>
+                {computeSerialDeleteStockDelta(deleteTarget.status) === -1 && (
+                  <span className="mt-1.5 block text-xs font-semibold text-warning">
+                    Deleting an in-stock serial will deduct 1 unit from item stock.
+                  </span>
+                )}
               </div>
 
               <DialogFooter className="gap-2">
@@ -1014,6 +1247,105 @@ function SerialNumbersPage() {
                 </PrimaryButton>
               </DialogFooter>
             </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Restore / Adjust Stock Dialog */}
+      <Dialog
+        open={Boolean(restoreTarget)}
+        onOpenChange={(open) => {
+          if (!open && !savingRestore) setRestoreTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Restore or adjust stock</DialogTitle>
+          </DialogHeader>
+
+          {restoreTarget && (
+            <form onSubmit={handleConfirmRestore} className="space-y-4">
+              <div className="space-y-1 border-b border-border pb-3 text-xs font-medium text-muted-foreground tabular-nums">
+                <span className="block text-sm font-bold text-foreground">
+                  {restoreTarget.itemName}
+                </span>
+                <span className="block">
+                  Current stock: {restoreTarget.currentStock} · Deducted by sync: -
+                  {restoreTarget.deductedQty}
+                </span>
+                <span className="block">
+                  In-stock serials: {restoreTarget.inStockSerialCount} · Sold serials:{" "}
+                  {restoreTarget.soldSerialCount}
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="serial-restore-qty"
+                  className="block text-xs font-bold uppercase tracking-wider text-muted-foreground"
+                >
+                  Physical stock quantity
+                </label>
+                <input
+                  id="serial-restore-qty"
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={restoreQtyInput}
+                  onChange={(e) => setRestoreQtyInput(e.target.value)}
+                  className="h-11 w-full rounded-[10px] border border-border bg-card px-3 text-sm font-bold tabular-nums text-foreground focus:border-primary focus:outline-none"
+                  required
+                />
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setRestoreQtyInput(String(restoreTarget.restoredTargetStock))}
+                    className="cursor-pointer rounded-[8px] border border-border bg-muted/40 px-2.5 py-1 text-xs font-semibold tabular-nums text-foreground hover:bg-muted"
+                  >
+                    Previous ({restoreTarget.restoredTargetStock})
+                  </button>
+                  {restoreTarget.soldSerialCount > 0 &&
+                    restoreTarget.restoredTargetStock > restoreTarget.soldSerialCount && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRestoreQtyInput(
+                            String(
+                              Math.max(
+                                restoreTarget.inStockSerialCount,
+                                restoreTarget.restoredTargetStock - restoreTarget.soldSerialCount,
+                              ),
+                            ),
+                          )
+                        }
+                        className="cursor-pointer rounded-[8px] border border-border bg-muted/40 px-2.5 py-1 text-xs font-semibold tabular-nums text-foreground hover:bg-muted"
+                      >
+                        Keep sold deduction (
+                        {Math.max(
+                          restoreTarget.inStockSerialCount,
+                          restoreTarget.restoredTargetStock - restoreTarget.soldSerialCount,
+                        )}
+                        )
+                      </button>
+                    )}
+                </div>
+              </div>
+
+              <DialogFooter className="gap-2">
+                <PrimaryButton
+                  type="button"
+                  variant="white"
+                  inline
+                  disabled={savingRestore}
+                  onClick={() => setRestoreTarget(null)}
+                >
+                  Cancel
+                </PrimaryButton>
+                <PrimaryButton type="submit" inline disabled={savingRestore}>
+                  {savingRestore ? "Saving..." : "Apply quantity"}
+                </PrimaryButton>
+              </DialogFooter>
+            </form>
           )}
         </DialogContent>
       </Dialog>

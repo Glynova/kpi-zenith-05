@@ -412,8 +412,7 @@ export function BooksOfAccountsPanel() {
         : {
             id: selectedSnapshot.internalId,
             receiptNo: selectedSnapshot.invoiceNo,
-            createdAt: selectedSnapshot.date,
-            timeLabel: selectedSnapshot.date,
+            createdAt: selectedSnapshot.computedAt || selectedSnapshot.date,
             customerName: selectedSnapshot.customerName,
             method: selectedSnapshot.method || "Cash",
             items: selectedSnapshot.lines.map((l) => ({
@@ -452,6 +451,7 @@ export function BooksOfAccountsPanel() {
         email: state.userEmail,
         footer: state.receiptFooter || state.receiptSettings.footer,
         currencyCode: state.currencyCode,
+        timezone: state.timezone,
         showVat: state.showVatOnReceipt,
         countryCode: resolvePackCountryCode(state.country || "PH"),
         taxStatus: state.taxStatus || undefined,

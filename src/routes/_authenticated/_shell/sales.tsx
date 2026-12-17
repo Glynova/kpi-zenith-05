@@ -29,6 +29,7 @@ import {
 } from "@/components/shop-ui";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { DEFAULT_BUSINESS_TIMEZONE, getDateRange, isoDateKey } from "@/lib/date-range";
+import { formatExactReceiptDateTime } from "@/lib/format";
 import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { formatOrderFulfillmentSummary, getOrderFulfillmentLabel } from "@/lib/pos-order-details";
 import { formatPaymentMethodSummaryLabel } from "@/lib/pos-split-payment";
@@ -179,6 +180,7 @@ function SalesHistoryPage() {
         email: state.userEmail,
         footer: state.receiptFooter || state.receiptSettings.footer,
         currencyCode: state.currencyCode || "PHP",
+        timezone: state.timezone,
         showVat: state.showVatOnReceipt,
         countryCode: resolvePackCountryCode(state.country || "PH"),
         taxStatus: state.taxStatus || undefined,
@@ -191,7 +193,7 @@ function SalesHistoryPage() {
       <PageStage size="balanced">
         <BackHeader
           title={`Sale ${selected.receiptNo}`}
-          subtitle={`${selected.timeLabel} · ${selected.cashierName}`}
+          subtitle={`${formatExactReceiptDateTime(selected.createdAt, state.timezone) || selected.timeLabel} · ${selected.cashierName}`}
           onBack={() => setSelected(null)}
           right={
             <StatusPill

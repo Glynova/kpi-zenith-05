@@ -1,3 +1,4 @@
+import { formatExactReceiptDateTime } from "@/lib/format";
 import { getCurrencySymbol } from "../locale-catalog";
 import { getOrderFulfillmentLabel, type OrderFulfillmentType } from "@/lib/pos-order-details";
 import {
@@ -666,6 +667,7 @@ export function buildSampleSaleReceiptPayload(input: {
   customerName?: string;
   receiptNo?: string;
   showVat?: boolean;
+  timezone?: string;
 }): {
   payload: ThermalReceiptPayload;
   presentation: ReceiptPresentationSnapshot;
@@ -750,7 +752,12 @@ export function buildSampleSaleReceiptPayload(input: {
     taxBreakdown: presentation.showVat ? presentation.taxBreakdown : [],
     logoUrl: presentation.logoUrl,
     createdAt: new Date().toISOString(),
-    timeLabel: "Sample preview",
+    timezone: input.timezone?.trim() || pack.timezone || undefined,
+    timeLabel:
+      formatExactReceiptDateTime(
+        new Date(),
+        input.timezone?.trim() || pack.timezone || undefined,
+      ) || "Sample preview",
     cashierName: "Cashier",
     customerName: input.customerName ?? SAMPLE_SALE_CUSTOMER_NAME,
     paymentMethod: "Cash",
@@ -777,6 +784,7 @@ export type ReceiptSaleSource = {
   id: string;
   receiptNo: string;
   createdAt: string;
+  timezone?: string;
   timeLabel?: string;
   cashierName?: string;
   customerName?: string;
@@ -816,6 +824,7 @@ export type ReceiptShopFallback = {
   email?: string;
   footer?: string;
   currencyCode?: string;
+  timezone?: string;
   showVat?: boolean;
   countryCode?: CountryCode;
   taxStatus?: string;
@@ -849,6 +858,9 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
   shopFallback: ReceiptShopFallback;
 }): ThermalReceiptPayload {
   const { sale, snapshot, activeProfile, shopFallback } = input;
+  const resolvedTimezone = sale.timezone?.trim() || shopFallback.timezone?.trim() || undefined;
+  const exactTimeLabel =
+    formatExactReceiptDateTime(sale.createdAt, resolvedTimezone) || sale.timeLabel;
   const frozen =
     sale.receiptSnapshot ?? parseReceiptPresentationSnapshot(snapshot?.receiptPresentation);
 
@@ -896,7 +908,8 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
       taxBreakdown: effectiveShowVat ? frozen.taxBreakdown : [],
       logoUrl: frozen.logoUrl,
       createdAt: sale.createdAt,
-      timeLabel: sale.timeLabel,
+      timezone: resolvedTimezone,
+      timeLabel: exactTimeLabel,
       cashierName: sale.cashierName,
       customerName: sale.customerName,
       buyerTaxId: sale.buyerTaxId?.trim() || frozen.buyerTaxId || undefined,
@@ -1154,7 +1167,8 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
     taxBreakdown: resolvedShowVat ? taxBreakdown : [],
     logoUrl: shopFallback.logoUrl,
     createdAt: sale.createdAt,
-    timeLabel: sale.timeLabel,
+    timezone: resolvedTimezone,
+    timeLabel: exactTimeLabel,
     cashierName: sale.cashierName,
     customerName: sale.customerName,
     buyerTaxId: sale.buyerTaxId?.trim() || undefined,

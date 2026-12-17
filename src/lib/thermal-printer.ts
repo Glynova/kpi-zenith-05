@@ -1,4 +1,4 @@
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, formatExactReceiptDateTime } from "@/lib/format";
 import { getPaymentMethodDisplayLabel } from "@/lib/pos-split-payment";
 import { printHtmlDocument } from "@/lib/print-frame";
 import {
@@ -56,6 +56,7 @@ export type ThermalReceiptPayload = {
   taxBreakdown?: ThermalReceiptTaxBreakdownLine[];
   logoUrl?: string | null;
   createdAt: string;
+  timezone?: string;
   timeLabel?: string;
   cashierName?: string;
   customerName?: string;
@@ -91,6 +92,16 @@ function resolveDistinctLegalName(receipt: ThermalReceiptPayload): string | null
   if (!legal) return null;
   const display = (receipt.shopName || "").trim();
   return legal.toLowerCase() !== display.toLowerCase() ? legal : null;
+}
+
+export function resolveReceiptDateTimeLabel(
+  receipt: Pick<ThermalReceiptPayload, "createdAt" | "timeLabel" | "timezone">,
+): string {
+  const exact = formatExactReceiptDateTime(receipt.createdAt, receipt.timezone);
+  if (exact) return exact;
+  const fallbackLabel = receipt.timeLabel?.trim();
+  if (fallbackLabel) return fallbackLabel;
+  return formatExactReceiptDateTime(new Date(), receipt.timezone);
 }
 
 const NON_VAT_SIGNAL_RE = /non[\s-]*vat|exempt|non[\s-]*gst|not[\s-]*(collecting|registered)/i;
@@ -378,13 +389,14 @@ export function buildEscPosReceiptBytes(
   alignLeft();
   pushLine(divider);
   pushLine(padColumns("Receipt:", receipt.receiptNo, cols));
-  pushLine(
-    padColumns(
-      "Date:",
-      receipt.timeLabel || new Date(receipt.createdAt || Date.now()).toLocaleString(),
-      cols,
-    ),
-  );
+  const dateLineValue = resolveReceiptDateTimeLabel(receipt);
+  if ("Date: ".length + dateLineValue.length <= cols) {
+    pushLine(padColumns("Date:", dateLineValue, cols));
+  } else {
+    for (const line of wrapLines(`Date: ${dateLineValue}`, cols)) {
+      pushLine(line);
+    }
+  }
   if (receipt.cashierName) pushLine(padColumns("Cashier:", receipt.cashierName, cols));
   pushLine(padColumns("Customer:", receipt.customerName || "Walk-in", cols));
   if (receipt.buyerTaxId?.trim()) {
@@ -590,7 +602,7 @@ export async function buildThermalReceiptHtml(
   </div>
   <hr />
   <div class="kv"><span>Receipt:</span><span>${escHtml(receipt.receiptNo)}</span></div>
-  <div class="kv"><span>Date:</span><span>${escHtml(receipt.timeLabel || new Date(receipt.createdAt || Date.now()).toLocaleString())}</span></div>
+  <div class="kv"><span>Date &amp; time:</span><span>${escHtml(resolveReceiptDateTimeLabel(receipt))}</span></div>
   ${receipt.cashierName ? `<div class="kv"><span>Cashier:</span><span>${escHtml(receipt.cashierName)}</span></div>` : ""}
   <div class="kv"><span>Customer:</span><span>${escHtml(receipt.customerName || "Walk-in")}</span></div>
   ${
@@ -695,7 +707,7 @@ export function buildReceiptPlainText(receipt: ThermalReceiptPayload): string {
     ...(receipt.invoiceTitle?.trim() ? [receipt.invoiceTitle.trim().toUpperCase()] : []),
     "--------------------------------",
     `Receipt: ${receipt.receiptNo}`,
-    `Date: ${receipt.timeLabel || new Date(receipt.createdAt || Date.now()).toLocaleString()}`,
+    `Date & time: ${resolveReceiptDateTimeLabel(receipt)}`,
     ...(receipt.cashierName ? [`Cashier: ${receipt.cashierName}`] : []),
     `Customer: ${receipt.customerName || "Walk-in"}`,
     ...(receipt.buyerTaxId?.trim() ? [`Buyer Tax ID: ${receipt.buyerTaxId.trim()}`] : []),

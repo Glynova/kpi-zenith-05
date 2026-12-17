@@ -3,6 +3,7 @@ import { getPaymentMethodDisplayLabel } from "@/lib/pos-split-payment";
 import {
   buildReceiptPlainText,
   formatReceiptTaxBreakdownLabel,
+  resolveReceiptDateTimeLabel,
   resolveReceiptTaxBreakdownLines,
   type ThermalReceiptPayload,
 } from "@/lib/thermal-printer";
@@ -34,7 +35,7 @@ export function buildReceiptEmailSubject(receiptNo: string, shopName?: string): 
 export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
   const currency = receipt.currencyCode || "PHP";
   const money = (amount: number) => escHtml(formatCurrency(amount, currency));
-  const dateLabel = receipt.timeLabel || new Date(receipt.createdAt || Date.now()).toLocaleString();
+  const dateLabel = resolveReceiptDateTimeLabel(receipt);
 
   const legalName =
     receipt.legalEntityName?.trim() &&
@@ -127,7 +128,7 @@ export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
             <td style="padding:16px 0;border-bottom:1px dashed #cbd5e1;font-size:13px;color:#334155;">
               <table width="100%" cellspacing="0" cellpadding="2">
                 <tr><td>Receipt</td><td align="right" style="font-weight:700;color:#0b1530;">${escHtml(receipt.receiptNo)}</td></tr>
-                <tr><td>Date</td><td align="right">${escHtml(dateLabel)}</td></tr>
+                <tr><td>Date &amp; time</td><td align="right" style="font-variant-numeric:tabular-nums;">${escHtml(dateLabel)}</td></tr>
                 ${receipt.cashierName ? `<tr><td>Cashier</td><td align="right">${escHtml(receipt.cashierName)}</td></tr>` : ""}
                 <tr><td>Customer</td><td align="right">${escHtml(receipt.customerName || "Walk-in")}</td></tr>
                 ${

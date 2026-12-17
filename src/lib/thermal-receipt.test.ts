@@ -5,11 +5,13 @@ import {
   buildReceiptEmailSubject,
   buildReceiptMailtoUrl,
 } from "./receipt-email";
+import { formatExactReceiptDateTime } from "./format";
 import {
   buildEscPosReceiptBytes,
   buildReceiptPlainText,
   buildThermalReceiptHtml,
   getReceiptColumns,
+  resolveReceiptDateTimeLabel,
   sanitizeEscPosText,
   type ThermalReceiptPayload,
 } from "./thermal-printer";
@@ -1101,5 +1103,86 @@ describe("country-pack receipt templates, migration, and frozen snapshots", () =
       expect(out).toContain("QR-7788");
       expect(out).toContain("AUTH-4455");
     }
+  });
+
+  it("formats exact date with hours, minutes, and seconds in the shop timezone across all receipt outputs", async () => {
+    const manilaExpected = "Dec 16, 2026, 9:08:15 PM";
+    const laExpected = "Dec 16, 2026, 5:08:15 AM";
+    const iso = "2026-12-16T13:08:15.000Z";
+
+    expect(formatExactReceiptDateTime(iso, "Asia/Manila")).toBe(manilaExpected);
+    expect(formatExactReceiptDateTime(iso, "America/Los_Angeles")).toBe(laExpected);
+    // Date-only values stay on their calendar day even in negative UTC offsets.
+    expect(formatExactReceiptDateTime("2026-12-12", "America/Los_Angeles")).toBe("Dec 12, 2026");
+    // Unrecognized timezone strings never crash.
+    expect(formatExactReceiptDateTime(iso, "Invalid/Timezone")).toContain("2026");
+
+    const phProfile = createDefaultBusinessTaxProfile("b-tz", {
+      countryCode: "PH",
+      taxStatus: "non_vat",
+      tin: "123-456-789",
+    });
+
+    const builtManila = buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale: {
+        id: "sale-tz-1",
+        receiptNo: "SI-000888",
+        createdAt: iso,
+        timeLabel: "Today, 9:08 PM",
+        method: "Cash",
+        items: [{ name: "Brewed Coffee", qty: 1, price: 120 }],
+        subtotal: 120,
+        discountAmount: 0,
+        total: 120,
+      },
+      activeProfile: phProfile,
+      shopFallback: {
+        shopName: "Manila Brew",
+        timezone: "Asia/Manila",
+        currencyCode: "PHP",
+      },
+    });
+
+    expect(builtManila.timezone).toBe("Asia/Manila");
+    expect(builtManila.timeLabel).toBe(manilaExpected);
+    expect(resolveReceiptDateTimeLabel(builtManila)).toBe(manilaExpected);
+
+    const html = await buildThermalReceiptHtml(builtManila, {
+      paperWidth: "58mm",
+      showBusinessLogo: false,
+    });
+    const plain = buildReceiptPlainText(builtManila);
+    const emailHtml = buildReceiptEmailHtml(builtManila);
+    const esc = new TextDecoder().decode(
+      buildEscPosReceiptBytes(builtManila, { paperWidth: "58mm" }),
+    );
+
+    for (const output of [html, plain, emailHtml, esc]) {
+      expect(output).toContain(manilaExpected);
+      expect(output).not.toContain("Today, 9:08 PM");
+    }
+
+    const builtLa = buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale: {
+        id: "sale-tz-2",
+        receiptNo: "SI-000889",
+        createdAt: iso,
+        timeLabel: "Dec 16",
+        method: "Cash",
+        items: [{ name: "Espresso", qty: 1, price: 5 }],
+        subtotal: 5,
+        discountAmount: 0,
+        total: 5,
+      },
+      shopFallback: {
+        shopName: "Coast Roasters",
+        timezone: "America/Los_Angeles",
+        currencyCode: "USD",
+      },
+    });
+
+    expect(resolveReceiptDateTimeLabel(builtLa)).toBe(laExpected);
+    expect(buildReceiptEmailHtml(builtLa)).toContain(laExpected);
+    expect(buildReceiptPlainText(builtLa)).toContain(laExpected);
   });
 });

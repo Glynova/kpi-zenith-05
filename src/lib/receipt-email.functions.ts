@@ -12,7 +12,7 @@ import {
   isReceiptEmailAuthorized,
 } from "@/lib/receipt-email";
 import { buildReceiptPlainText, type ThermalReceiptPayload } from "@/lib/thermal-printer";
-import { reconcileTaxStatusWithCompliance } from "@/lib/tax/packs";
+import { getCountryPack, reconcileTaxStatusWithCompliance } from "@/lib/tax/packs";
 import {
   buildPhPosComplianceFooterLines,
   buildThermalReceiptPayloadFromSaleAndSnapshots,
@@ -67,7 +67,7 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
     ] = await Promise.all([
       supabase
         .from("businesses")
-        .select("id, name, email, phone, address, currency")
+        .select("id, name, email, phone, address, currency, timezone")
         .eq("id", sale.business_id)
         .maybeSingle(),
       supabase
@@ -79,7 +79,7 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
       supabase
         .from("business_compliance")
         .select(
-          "jurisdiction, legal_name, business_address, tin, invoice_title, base_currency, vat_registration_type, is_vat_registered, pos_accreditation_no, pos_ptu_no, machine_id_no, updated_at",
+          "jurisdiction, timezone, legal_name, business_address, tin, invoice_title, base_currency, vat_registration_type, is_vat_registered, pos_accreditation_no, pos_ptu_no, machine_id_no, updated_at",
         )
         .eq("business_id", sale.business_id)
         .maybeSingle(),
@@ -191,6 +191,10 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
     const resolvedCurrency = String(
       sale.currency ?? compliance?.base_currency ?? business.currency ?? "PHP",
     );
+    const shopTimezone =
+      (typeof business.timezone === "string" && business.timezone.trim()) ||
+      (typeof compliance?.timezone === "string" && compliance.timezone.trim()) ||
+      getCountryPack(legacyCountry).timezone;
     const receiptItems = saleItems.map((item: any) => ({
       name: String(item.product_name ?? "Item"),
       qty: Number(item.quantity ?? 0),
@@ -217,7 +221,7 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
         id: String(sale.id),
         receiptNo: String(sale.sale_number),
         createdAt,
-        timeLabel: createdAt,
+        timezone: shopTimezone,
         customerName: String(customer.name),
         buyerTaxId: customerTaxId,
         orderType: parsedFulfillment.orderType,
@@ -250,6 +254,7 @@ export const sendReceiptEmail = createServerFn({ method: "POST" })
         tin: compliance?.tin ?? undefined,
         phone: business.phone ?? undefined,
         currencyCode: resolvedCurrency,
+        timezone: shopTimezone,
         showVat: shopShowVat,
         countryCode: legacyCountry,
         taxStatus: resolvedTaxStatus,

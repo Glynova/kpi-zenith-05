@@ -2522,6 +2522,7 @@ function SellPosPage() {
         email: state.userEmail,
         footer: state.receiptFooter || state.receiptSettings.footer,
         currencyCode: state.currencyCode || "PHP",
+        timezone: state.timezone,
         showVat: state.showVatOnReceipt,
         countryCode: resolvePackCountryCode(state.country || "PH"),
         taxStatus: state.taxStatus || undefined,

@@ -5,6 +5,7 @@ import { getPaymentMethodDisplayLabel } from "@/lib/pos-split-payment";
 import { formatReceiptPaperMoney } from "@/lib/tax/receipt-template";
 import {
   formatReceiptTaxBreakdownLabel,
+  resolveReceiptDateTimeLabel,
   resolveReceiptTaxBreakdownLines,
   type ThermalReceiptPayload,
 } from "@/lib/thermal-printer";
@@ -70,9 +71,7 @@ export function ReceiptPaperPreview({
 
   const breakdownLines = resolveReceiptTaxBreakdownLines(payload, payload.showVat !== false);
 
-  const dateLabel =
-    payload.timeLabel ||
-    (payload.createdAt ? new Date(payload.createdAt).toLocaleDateString() : "");
+  const dateLabel = resolveReceiptDateTimeLabel(payload);
 
   const taxStatusLine =
     payload.taxStatusLabel?.trim() ||
@@ -133,8 +132,8 @@ export function ReceiptPaperPreview({
         </div>
         {dateLabel && (
           <div className="flex justify-between gap-2">
-            <span>Date</span>
-            <span className="tabular-nums">{dateLabel}</span>
+            <span className="shrink-0">Date &amp; time</span>
+            <span className="text-right tabular-nums">{dateLabel}</span>
           </div>
         )}
         {payload.cashierName && (

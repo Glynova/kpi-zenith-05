@@ -81,6 +81,43 @@ export function formatDateTime(value: string | null | undefined, timeZone?: stri
   }
 }
 
+/**
+ * Formats an instant as a full receipt date & time with seconds in the configured shop timezone
+ * (e.g. "Dec 16, 2026, 9:08:15 PM"). Pure YYYY-MM-DD strings without time-of-day keep their calendar date.
+ */
+export function formatExactReceiptDateTime(
+  value: string | number | Date | null | undefined,
+  timeZone?: string | null,
+): string {
+  if (value == null || value === "") return "";
+  const tz = typeof timeZone === "string" ? timeZone.trim() : "";
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+    const formattedDate = formatDate(`${value.trim()}T12:00:00Z`, tz || undefined);
+    return formattedDate === "—" ? "" : formattedDate;
+  }
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  const baseOptions: Intl.DateTimeFormatOptions = {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  };
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      ...baseOptions,
+      ...(tz ? { timeZone: tz } : {}),
+    })
+      .format(d)
+      .replace(/[\u00a0\u202f]/g, " ");
+  } catch {
+    return new Intl.DateTimeFormat("en-US", baseOptions).format(d).replace(/[\u00a0\u202f]/g, " ");
+  }
+}
+
 export function formatPercent(value: number | null | undefined, digits = 1) {
   return `${Number(value ?? 0).toFixed(digits)}%`;
 }

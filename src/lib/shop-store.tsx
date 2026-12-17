@@ -165,8 +165,14 @@ import {
 } from "@/lib/stock-counts";
 import { toIsoDateString, type ShopBatch } from "@/lib/expiration";
 import {
+  allocateSaleSerials,
+  computeSerialDeleteStockDelta,
+  computeSerializedStockDrift,
+  computeSerialStatusStockDelta,
   getSerialStatusInfo,
   normalizeSerialStatus,
+  SERIAL_STATUS_LABELS,
+  type SerialMovementLike,
   type SerialStatus,
   type ShopSerialRecord,
 } from "@/lib/serials";
@@ -549,6 +555,8 @@ export type StockMovementEntry = {
   signedQuantity: number;
   reason: string;
   reference: string;
+  referenceType?: string | null;
+  warehouseId?: string | null;
   date: string;
   createdAt: string;
   createdById?: string | null;
@@ -1250,8 +1258,16 @@ type ShopStoreCtx = {
       warrantyExpiryIso?: string | null;
       notes?: string | null;
     },
-  ) => Promise<void>;
-  deleteSerialNumber: (serialId: string) => Promise<void>;
+  ) => Promise<{ stockDelta: number }>;
+  deleteSerialNumber: (serialId: string) => Promise<{ stockDelta: number }>;
+  reconcileSerializedStock: (
+    productId?: string,
+  ) => Promise<{ updatedItems: number; totalDelta: number }>;
+  restoreSerialSyncStock: (input: {
+    productId: string;
+    targetStock: number;
+    reason?: string;
+  }) => Promise<{ previousStock: number; newStock: number; delta: number }>;
   toggleOnlineChannel: (provider: string, handle: string, connected: boolean) => Promise<void>;
   saveShopSettings: (patch: Partial<ShopState>) => Promise<void>;
   dismissReceiptMigrationNotice: () => Promise<void>;
@@ -1712,6 +1728,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             });
             return (shop.stockMovements ?? []).map((m) => ({
               ...m,
+              referenceType: m.referenceType ?? null,
+              warehouseId: m.warehouseId ?? null,
               createdById: m.createdById ?? null,
               initiatedBy:
                 m.initiatedBy?.trim() || resolveMovementInitiatedBy(m.createdById, previewLookup),
@@ -2597,6 +2615,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           qty: Number(si.quantity ?? 1),
           price: Number(si.unit_price ?? 0),
           note: si.notes ? String(si.notes) : undefined,
+          ...(Array.isArray(si.serial_ids) && si.serial_ids.length > 0
+            ? { serialIds: si.serial_ids.map(String) }
+            : {}),
         });
         saleItemsBySale.set(sid, arr);
       }
@@ -2750,6 +2771,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               qty: l.quantity,
               price: l.unit_price,
               note: l.notes ?? undefined,
+              ...(Array.isArray(l.serial_ids) && l.serial_ids.length > 0
+                ? { serialIds: l.serial_ids.map(String) }
+                : {}),
               ...(code ? { taxCode: code } : {}),
             };
           }),
@@ -3052,6 +3076,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             signedQuantity,
             reason,
             reference,
+            referenceType: m.reference_type ? String(m.reference_type) : null,
+            warehouseId: m.warehouse_id ? String(m.warehouse_id) : null,
             date: formatShortDate(String(m.movement_date || createdAt)),
             createdAt,
             createdById,
@@ -3728,8 +3754,27 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (!state.businessId) throw new Error("Complete shop setup first.");
       const table = input.tableId ? state.tables.find((tb) => tb.id === input.tableId) : null;
       const useCart = Boolean(input.useCartLines);
-      const lines = table && !useCart ? table.items : localCart;
-      if (lines.length === 0) throw new Error("Cart is empty.");
+      const rawLines = table && !useCart ? table.items : localCart;
+      if (rawLines.length === 0) throw new Error("Cart is empty.");
+
+      const preferredSerialWarehouse = (() => {
+        if (state.activeWarehouseId) return state.activeWarehouseId;
+        for (const l of rawLines) {
+          const whMap = state.productWarehouseStock[l.itemId];
+          if (!whMap) continue;
+          const best = Object.entries(whMap).sort((a, b) => Number(b[1]) - Number(a[1]))[0];
+          if (best && Number(best[1]) > 0) return best[0];
+        }
+        return state.defaultWarehouseId;
+      })();
+
+      const initialSerialAllocation = allocateSaleSerials({
+        lines: rawLines,
+        items: state.items,
+        serials: state.serials,
+        preferredWarehouseId: preferredSerialWarehouse,
+      });
+      const lines = initialSerialAllocation.lines;
 
       const resolvedOrderType: OrderFulfillmentType | undefined =
         input.orderType ?? table?.orderType ?? (table ? "dine_in" : undefined);
@@ -3954,13 +3999,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        // Resolve active warehouse id reliably
-        const resolvedLocationId = await resolveConcreteWarehouseId(
+        // Resolve active warehouse id reliably, preferring stocked warehouse when "All locations" is active
+        let resolvedLocationId = await resolveConcreteWarehouseId(
           state.businessId,
           state.activeWarehouseId ?? state.defaultWarehouseId,
         );
 
-        // Reconcile warehouse balance up to verified in_stock serial counts when serials were added before stock sync
+        const cartProductIds = Array.from(new Set(lines.map((l) => l.itemId).filter(Boolean)));
         const serializedProductIds = Array.from(
           new Set(
             lines
@@ -3974,51 +4019,148 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               .map((l) => l.itemId),
           ),
         );
-        if (serializedProductIds.length > 0) {
+
+        let dbAllocationLines = lines;
+        let dbSubmissionLinesToSend = cartLines;
+
+        if (cartProductIds.length > 0) {
           const qtyNeededByProduct = new Map<string, number>();
           for (const l of lines) {
-            if (!serializedProductIds.includes(l.itemId)) continue;
             qtyNeededByProduct.set(
               l.itemId,
               (qtyNeededByProduct.get(l.itemId) ?? 0) + Math.max(0, Number(l.qty) || 0),
             );
           }
-          const [{ data: balRows }, { data: snRows }] = await Promise.all([
+
+          const [{ data: balRows }, { data: prodStockRows }, { data: snRows }] = await Promise.all([
             db
               .from("inventory_balances")
               .select("product_id,warehouse_id,quantity")
               .eq("business_id", state.businessId)
-              .in("product_id", serializedProductIds),
+              .in("product_id", cartProductIds),
             db
-              .from("serial_numbers")
-              .select("id,product_id,warehouse_id,status")
+              .from("products")
+              .select("id,stock,track_stock,track_serial")
               .eq("business_id", state.businessId)
-              .in("product_id", serializedProductIds)
-              .eq("status", "in_stock"),
+              .in("id", cartProductIds),
+            serializedProductIds.length > 0
+              ? db
+                  .from("serial_numbers")
+                  .select("id,product_id,serial_number,warehouse_id,status,created_at")
+                  .eq("business_id", state.businessId)
+                  .in("product_id", serializedProductIds)
+                  .eq("status", "in_stock")
+                  .order("created_at", { ascending: true })
+              : Promise.resolve({ data: [] as Row[] }),
           ]);
-          const whBalByProd = new Map<string, number>();
+
+          const totalAllWhBalByProd = new Map<string, number>();
+          const whBalByProdWh = new Map<string, Map<string, number>>();
           for (const b of (balRows ?? []) as Row[]) {
-            if (resolvedLocationId && b.warehouse_id && b.warehouse_id !== resolvedLocationId) {
-              continue;
+            const pid = String(b.product_id ?? "");
+            if (!pid) continue;
+            const qty = Number(b.quantity ?? 0);
+            totalAllWhBalByProd.set(pid, (totalAllWhBalByProd.get(pid) ?? 0) + qty);
+            const whId = b.warehouse_id ? String(b.warehouse_id) : "";
+            if (whId) {
+              const byWh = whBalByProdWh.get(pid) ?? new Map<string, number>();
+              byWh.set(whId, (byWh.get(whId) ?? 0) + qty);
+              whBalByProdWh.set(pid, byWh);
             }
-            if (!resolvedLocationId && b.warehouse_id) continue;
-            const pid = String(b.product_id);
-            whBalByProd.set(pid, (whBalByProd.get(pid) ?? 0) + Number(b.quantity ?? 0));
           }
-          const whSerialsByProd = new Map<string, number>();
-          for (const s of (snRows ?? []) as Row[]) {
-            if (resolvedLocationId && s.warehouse_id && s.warehouse_id !== resolvedLocationId) {
-              continue;
+
+          const prodStockByProd = new Map<
+            string,
+            { stock: number; trackStock: boolean; trackSerial: boolean }
+          >();
+          for (const pr of (prodStockRows ?? []) as Row[]) {
+            prodStockByProd.set(String(pr.id), {
+              stock: Number(pr.stock ?? 0),
+              trackStock: pr.track_stock !== false,
+              trackSerial: Boolean(pr.track_serial),
+            });
+          }
+
+          // When "All locations" is active and default warehouse lacks balance for cart items,
+          // target the warehouse that actually holds stock so sale deductions hit real inventory_balances.
+          if (!state.activeWarehouseId) {
+            const candidateWhScores = new Map<string, number>();
+            for (const [pid, neededQty] of qtyNeededByProduct.entries()) {
+              const byWh = whBalByProdWh.get(pid);
+              if (!byWh) continue;
+              const defaultBal = resolvedLocationId ? (byWh.get(resolvedLocationId) ?? 0) : 0;
+              if (defaultBal >= neededQty) continue;
+              for (const [whId, qty] of byWh.entries()) {
+                if (qty > 0) {
+                  candidateWhScores.set(
+                    whId,
+                    (candidateWhScores.get(whId) ?? 0) + Math.min(qty, neededQty),
+                  );
+                }
+              }
             }
-            const pid = String(s.product_id);
-            whSerialsByProd.set(pid, (whSerialsByProd.get(pid) ?? 0) + 1);
+            let bestAltWh: string | null = null;
+            let bestScore = 0;
+            for (const [whId, score] of candidateWhScores.entries()) {
+              if (score > bestScore) {
+                bestScore = score;
+                bestAltWh = whId;
+              }
+            }
+            if (bestAltWh) {
+              resolvedLocationId = bestAltWh;
+            }
           }
-          for (const [pid, neededQty] of qtyNeededByProduct.entries()) {
-            const curBal = whBalByProd.get(pid) ?? 0;
-            const inStockSerialCount = whSerialsByProd.get(pid) ?? 0;
-            if (curBal < neededQty && inStockSerialCount > curBal) {
-              const syncDelta = Math.min(neededQty - curBal, inStockSerialCount - curBal);
-              if (syncDelta > 0) {
+
+          // Refresh serial FIFO allocation against live database rows if any tracked item still needs serials
+          const liveSnCandidates = ((snRows ?? []) as Row[]).map((s) => ({
+            id: String(s.id),
+            productId: String(s.product_id),
+            serialNumber: String(s.serial_number ?? ""),
+            status: String(s.status ?? "in_stock"),
+            warehouseId: s.warehouse_id ? String(s.warehouse_id) : null,
+            createdAtIso: s.created_at ? String(s.created_at) : null,
+          }));
+          if (liveSnCandidates.length > 0) {
+            const liveAlloc = allocateSaleSerials({
+              lines,
+              items: state.items,
+              serials: liveSnCandidates,
+              preferredWarehouseId: resolvedLocationId,
+            });
+            dbAllocationLines = liveAlloc.lines;
+            dbSubmissionLinesToSend = cartLines.map((cl, idx) => {
+              const allocLine = dbAllocationLines[idx];
+              const ids = allocLine?.serialIds?.length ? allocLine.serialIds : cl.serial_ids;
+              return ids?.length ? { ...cl, serial_ids: ids } : cl;
+            });
+          }
+
+          // Only seed missing stock from in_stock serials when BOTH inventory_balances across all warehouses
+          // AND legacy products.stock are empty (<= 0) — never fabricate +delta when stock already exists!
+          if (serializedProductIds.length > 0) {
+            const matchingWhSerialsByProd = new Map<string, number>();
+            for (const s of liveSnCandidates) {
+              if (resolvedLocationId && s.warehouseId && s.warehouseId !== resolvedLocationId) {
+                continue;
+              }
+              matchingWhSerialsByProd.set(
+                s.productId,
+                (matchingWhSerialsByProd.get(s.productId) ?? 0) + 1,
+              );
+            }
+            for (const pid of serializedProductIds) {
+              const neededQty = qtyNeededByProduct.get(pid) ?? 0;
+              const totalAllWhBal = totalAllWhBalByProd.get(pid) ?? 0;
+              const legacyProductStock = prodStockByProd.get(pid)?.stock ?? 0;
+              const matchingSerialCount = matchingWhSerialsByProd.get(pid) ?? 0;
+              if (
+                neededQty > 0 &&
+                totalAllWhBal <= 0 &&
+                legacyProductStock <= 0 &&
+                matchingSerialCount > 0
+              ) {
+                const syncDelta = Math.min(neededQty, matchingSerialCount);
                 const it = state.items.find((x) => x.id === pid);
                 const { error: syncMoveErr } = await db.from("inventory_movements").insert({
                   business_id: state.businessId,
@@ -4065,13 +4207,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           statutoryBuyerId,
           statutoryBuyerTin: taxEval.buyerTaxId,
           statutoryEligibilityConfirmed: !!statutoryDiscountType,
-          lines: cartLines,
+          lines: dbSubmissionLinesToSend,
           paymentMethod: dbMethod,
           payments,
           pin: input.pin ?? null,
           notes: saleNotes,
         });
-        const soldSerialIds = lines.flatMap((l) => l.serialIds ?? []).filter(Boolean);
+        const soldSerialIds = dbAllocationLines.flatMap((l) => l.serialIds ?? []).filter(Boolean);
         if (soldSerialIds.length > 0) {
           const { error: serialErr } = await db
             .from("serial_numbers")
@@ -4339,6 +4481,29 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (hasConfiguredSupabaseEnv()) {
         const { error } = await callRpc("void_sale", { _sale_id: saleId, _reason: reason });
         if (error) throw error;
+        if (state.businessId) {
+          const { data: voidedItems } = await db
+            .from("sale_items")
+            .select("serial_ids")
+            .eq("sale_id", saleId)
+            .eq("business_id", state.businessId);
+          const refundedIdsFromDb = ((voidedItems ?? []) as Row[])
+            .flatMap((r) => (Array.isArray(r.serial_ids) ? r.serial_ids.map(String) : []))
+            .filter(Boolean);
+          const matchedLocalSale = state.sales.find((s) => s.id === saleId);
+          const refundedIds =
+            refundedIdsFromDb.length > 0
+              ? refundedIdsFromDb
+              : (matchedLocalSale?.items.flatMap((l) => l.serialIds ?? []).filter(Boolean) ?? []);
+          if (refundedIds.length > 0) {
+            await db
+              .from("serial_numbers")
+              .update({ status: "returned" })
+              .in("id", refundedIds)
+              .eq("business_id", state.businessId)
+              .eq("status", "sold");
+          }
+        }
       } else {
         const curShop = loadLocalPreviewShop();
         const targetSale = curShop.sales.find((s) => s.id === saleId);
@@ -4633,6 +4798,53 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     const res = await syncOfflineSalesQueue({
       businessId: bizId,
       postSale: async (rec) => {
+        let linesToPost = rec.lines;
+        const missingSerialProdIds = Array.from(
+          new Set(
+            rec.lines
+              .filter((l) => {
+                const it = state.items.find((x) => x.id === l.itemId);
+                return (
+                  Boolean(it?.trackSerials) &&
+                  (l.serial_ids?.length ?? 0) < Math.round(Number(l.quantity) || 0)
+                );
+              })
+              .map((l) => l.product_id),
+          ),
+        );
+        if (missingSerialProdIds.length > 0) {
+          const { data: liveSnRows } = await db
+            .from("serial_numbers")
+            .select("id,product_id,serial_number,warehouse_id,status,created_at")
+            .eq("business_id", bizId)
+            .in("product_id", missingSerialProdIds)
+            .eq("status", "in_stock")
+            .order("created_at", { ascending: true });
+          const liveCandidates = ((liveSnRows ?? []) as Row[]).map((s) => ({
+            id: String(s.id),
+            productId: String(s.product_id),
+            serialNumber: String(s.serial_number ?? ""),
+            status: String(s.status ?? "in_stock"),
+            warehouseId: s.warehouse_id ? String(s.warehouse_id) : null,
+            createdAtIso: s.created_at ? String(s.created_at) : null,
+          }));
+          if (liveCandidates.length > 0) {
+            const alloc = allocateSaleSerials({
+              lines: rec.lines.map((l) => ({
+                itemId: l.product_id,
+                qty: l.quantity,
+                serialIds: l.serial_ids ?? undefined,
+              })),
+              items: state.items,
+              serials: liveCandidates,
+              preferredWarehouseId: rec.locationId ?? state.defaultWarehouseId,
+            });
+            linesToPost = rec.lines.map((l, idx) => {
+              const ids = alloc.lines[idx]?.serialIds;
+              return ids?.length ? { ...l, serial_ids: ids } : l;
+            });
+          }
+        }
         const result = await createAndCompletePosSale({
           saleId: rec.id,
           businessId: rec.businessId,
@@ -4649,7 +4861,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           statutoryBuyerId: rec.statutoryBuyerId,
           statutoryBuyerTin: rec.statutoryBuyerTin,
           statutoryEligibilityConfirmed: rec.statutoryItemsEligible,
-          lines: rec.lines,
+          lines: linesToPost,
           payments: rec.payments,
           offline: true,
           notes:
@@ -4660,7 +4872,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               fulfillmentNote: rec.fulfillmentNote,
             }),
         });
-        const offlineSerialIds = rec.lines.flatMap((l) => l.serial_ids ?? []).filter(Boolean);
+        const offlineSerialIds = linesToPost.flatMap((l) => l.serial_ids ?? []).filter(Boolean);
         if (offlineSerialIds.length > 0) {
           await db
             .from("serial_numbers")
@@ -4674,7 +4886,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     });
     refresh();
     return res.sent;
-  }, [state.businessId, state.currencyCode, refresh]);
+  }, [state.businessId, state.currencyCode, state.defaultWarehouseId, state.items, refresh]);
 
   const adjustStockCount = useCallback(
     async (counts: Record<string, number>) => {
@@ -5885,7 +6097,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (patch.sellBy !== undefined) dbPatch.unit = patch.sellBy;
       if (patch.sellOnline !== undefined) dbPatch.is_sellable = patch.sellOnline;
       if (patch.categoryId !== undefined) dbPatch.category_id = patch.categoryId;
-      if (patch.trackSerials !== undefined) dbPatch.track_serial = patch.trackSerials;
+      if (patch.trackSerials !== undefined) {
+        dbPatch.track_serial = patch.trackSerials;
+        if (patch.trackSerials) dbPatch.track_stock = true;
+      }
       if (Object.keys(dbPatch).length > 0) {
         const { error } = await db
           .from("products")
@@ -8404,13 +8619,17 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         ]);
         const currentWhStock = ((balRows ?? []) as Row[])
           .filter((b) =>
-            warehouseId ? !b.warehouse_id || b.warehouse_id === warehouseId : !b.warehouse_id,
+            state.activeWarehouseId ? !b.warehouse_id || b.warehouse_id === warehouseId : true,
           )
           .reduce((sum, b) => sum + Number(b.quantity ?? 0), 0);
+        const effectiveStockBaseline =
+          !state.activeWarehouseId && ((balRows ?? []) as Row[]).length === 0
+            ? Math.max(0, Number(targetItem?.stock ?? 0))
+            : currentWhStock;
         const currentWhInStockSerials = ((snRows ?? []) as Row[]).filter((s) =>
-          warehouseId ? !s.warehouse_id || s.warehouse_id === warehouseId : !s.warehouse_id,
+          state.activeWarehouseId ? !s.warehouse_id || s.warehouse_id === warehouseId : true,
         ).length;
-        const neededDelta = Math.max(0, currentWhInStockSerials - currentWhStock);
+        const neededDelta = Math.max(0, currentWhInStockSerials - effectiveStockBaseline);
         if (neededDelta > 0) {
           const { error: moveError } = await db.from("inventory_movements").insert({
             business_id: state.businessId,
@@ -8438,6 +8657,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["stock-hub"] }),
+        queryClient.invalidateQueries({ queryKey: ["pos-products"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-data"] }),
+        queryClient.invalidateQueries({ queryKey: ["resource", "products"] }),
+      ]);
       refresh();
       return rows.length;
     },
@@ -8449,6 +8674,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       state.userId,
       state.userName,
       state.userEmail,
+      queryClient,
       refresh,
     ],
   );
@@ -8463,6 +8689,121 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [addSerialNumbers],
   );
 
+  const applySingleSerialStockAdjustment = useCallback(
+    async (params: {
+      productId: string;
+      preferredWarehouseId?: string | null;
+      delta: -1 | 1;
+      reference: string;
+      reason: string;
+    }): Promise<number> => {
+      if (!state.businessId) return 0;
+      const targetItem = state.items.find((it) => it.id === params.productId);
+      if (targetItem?.trackStock === false) return 0;
+
+      if (params.delta > 0) {
+        const whId = await resolveConcreteWarehouseId(
+          state.businessId,
+          params.preferredWarehouseId ?? state.activeWarehouseId ?? state.defaultWarehouseId,
+        );
+        const unitCost = targetItem?.cost ?? 0;
+        const { error: moveError } = await db.from("inventory_movements").insert({
+          business_id: state.businessId,
+          product_id: params.productId,
+          warehouse_id: whId,
+          type: "adjustment_in",
+          quantity: 1,
+          base_quantity: 1,
+          unit_cost: unitCost,
+          total_cost: unitCost,
+          reference: params.reference,
+          reference_type: "serial",
+          reason: params.reason,
+          movement_date: new Date().toISOString().slice(0, 10),
+          created_by: state.userId ?? null,
+        });
+        if (moveError) {
+          throw new Error(extractErrorMessage(moveError, "Could not restore stock for serial."));
+        }
+        return 1;
+      }
+
+      // Deducting 1 unit: resolve a warehouse that actually holds stock (>= 1)
+      const [{ data: balRows }, { data: prodRow }] = await Promise.all([
+        db
+          .from("inventory_balances")
+          .select("warehouse_id,quantity")
+          .eq("business_id", state.businessId)
+          .eq("product_id", params.productId),
+        db
+          .from("products")
+          .select("stock,cost_price,average_cost,track_stock")
+          .eq("business_id", state.businessId)
+          .eq("id", params.productId)
+          .maybeSingle(),
+      ]);
+      if (prodRow?.track_stock === false) return 0;
+      const whBalances = (balRows ?? []) as Row[];
+      const preferredList = [
+        params.preferredWarehouseId,
+        state.activeWarehouseId,
+        state.defaultWarehouseId,
+      ].filter((x): x is string => Boolean(x));
+
+      let deductWarehouseId: string | null = null;
+      for (const candidateWh of preferredList) {
+        const qtyInWh = whBalances
+          .filter((b) => String(b.warehouse_id ?? "") === candidateWh)
+          .reduce((sum, b) => sum + Number(b.quantity ?? 0), 0);
+        if (qtyInWh >= 1) {
+          deductWarehouseId = candidateWh;
+          break;
+        }
+      }
+      if (!deductWarehouseId) {
+        const stockedRow = whBalances.find((b) => b.warehouse_id && Number(b.quantity ?? 0) >= 1);
+        if (stockedRow?.warehouse_id) {
+          deductWarehouseId = String(stockedRow.warehouse_id);
+        }
+      }
+
+      // Stock is already 0 across all warehouses (e.g. previously deducted manually) — don't fail
+      if (!deductWarehouseId) {
+        return 0;
+      }
+
+      const unitCost = Number(
+        targetItem?.cost ?? prodRow?.average_cost ?? prodRow?.cost_price ?? 0,
+      );
+      const { error: moveError } = await db.from("inventory_movements").insert({
+        business_id: state.businessId,
+        product_id: params.productId,
+        warehouse_id: deductWarehouseId,
+        type: "adjustment_out",
+        quantity: 1,
+        base_quantity: 1,
+        unit_cost: unitCost,
+        total_cost: unitCost,
+        reference: params.reference,
+        reference_type: "serial",
+        reason: params.reason,
+        movement_date: new Date().toISOString().slice(0, 10),
+        created_by: state.userId ?? null,
+      });
+      if (moveError) {
+        throw new Error(extractErrorMessage(moveError, "Could not deduct stock for serial."));
+      }
+      return -1;
+    },
+    [
+      state.businessId,
+      state.activeWarehouseId,
+      state.defaultWarehouseId,
+      state.items,
+      state.userId,
+    ],
+  );
+
   const updateSerialNumber = useCallback(
     async (
       serialId: string,
@@ -8474,8 +8815,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         warrantyExpiryIso?: string | null;
         notes?: string | null;
       },
-    ) => {
-      if (!state.businessId) return;
+    ): Promise<{ stockDelta: number }> => {
+      if (!state.businessId) return { stockDelta: 0 };
       const cleanSn = patch.serialNumber !== undefined ? patch.serialNumber.trim() : undefined;
       if (patch.serialNumber !== undefined && !cleanSn) {
         throw new Error("Serial number cannot be blank.");
@@ -8484,6 +8825,58 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (!hasConfiguredSupabaseEnv()) {
         const curShop = loadLocalPreviewShop();
         const existing = curShop.serials ?? [];
+        const prevSerial = existing.find((s) => s.id === serialId);
+        if (!prevSerial) {
+          throw new Error("Serial number not found.");
+        }
+        const nextStatus =
+          patch.status !== undefined
+            ? normalizeSerialStatus(patch.status)
+            : normalizeSerialStatus(prevSerial.status);
+        const desiredDelta = computeSerialStatusStockDelta(prevSerial.status, nextStatus);
+        const targetItem = curShop.items.find((it) => it.id === prevSerial.productId);
+        let appliedDelta = 0;
+        let nextItems = curShop.items;
+        let nextMoves = curShop.stockMovements ?? [];
+
+        if (desiredDelta !== 0 && targetItem && targetItem.trackStock !== false) {
+          const curStock = Math.max(0, Number(targetItem.stock ?? 0));
+          if (desiredDelta > 0 || curStock >= 1) {
+            appliedDelta = desiredDelta;
+            const nextStock = Math.max(0, roundQty4(curStock + desiredDelta));
+            nextItems = curShop.items.map((it) =>
+              it.id === prevSerial.productId ? { ...it, stock: nextStock } : it,
+            );
+            const nowIso = new Date().toISOString();
+            const previewActor =
+              resolveAccountDisplayName({
+                fullName: state.userName || PREVIEW_AUTH_USER.name,
+                email: state.userEmail || PREVIEW_AUTH_USER.email,
+              }) ?? "System";
+            const finalSn = cleanSn ?? prevSerial.serialNumber;
+            nextMoves = [
+              {
+                id: `preview-move-${crypto.randomUUID().slice(0, 8)}`,
+                itemId: prevSerial.productId,
+                itemName: targetItem.name,
+                unit: targetItem.sellBy || "pc",
+                rawType: desiredDelta > 0 ? "adjustment_in" : "adjustment_out",
+                typeLabel: desiredDelta > 0 ? "Stock in" : "Stock out",
+                direction: desiredDelta > 0 ? ("in" as const) : ("out" as const),
+                quantity: 1,
+                signedQuantity: desiredDelta,
+                reason: `Serial ${finalSn} marked ${SERIAL_STATUS_LABELS[nextStatus]}`,
+                reference: "Serial status",
+                date: formatShortDate(nowIso),
+                createdAt: nowIso,
+                createdById: state.userId ?? PREVIEW_AUTH_USER.id,
+                initiatedBy: previewActor,
+              },
+              ...nextMoves,
+            ];
+          }
+        }
+
         updateLocalPreviewShop({
           serials: existing.map((s) =>
             s.id === serialId
@@ -8506,14 +8899,37 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 }
               : s,
           ),
+          items: nextItems,
+          stockMovements: nextMoves,
         });
+        void queryClient.invalidateQueries({ queryKey: ["stock-hub"] });
+        void queryClient.invalidateQueries({ queryKey: ["pos-products"] });
         refresh();
-        return;
+        return { stockDelta: appliedDelta };
       }
+
+      const { data: prevRow, error: fetchErr } = await db
+        .from("serial_numbers")
+        .select("id,product_id,warehouse_id,serial_number,status")
+        .eq("id", serialId)
+        .eq("business_id", state.businessId)
+        .maybeSingle();
+      if (fetchErr || !prevRow) {
+        throw new Error("Serial number not found.");
+      }
+
+      const nextStatus =
+        patch.status !== undefined
+          ? normalizeSerialStatus(patch.status)
+          : normalizeSerialStatus(String(prevRow.status ?? "in_stock"));
+      const desiredDelta = computeSerialStatusStockDelta(
+        String(prevRow.status ?? "in_stock"),
+        nextStatus,
+      );
 
       const dbPatch: Record<string, any> = {};
       if (cleanSn !== undefined) dbPatch.serial_number = cleanSn;
-      if (patch.status !== undefined) dbPatch.status = normalizeSerialStatus(patch.status);
+      if (patch.status !== undefined) dbPatch.status = nextStatus;
       if (patch.supplierId !== undefined) dbPatch.supplier_id = patch.supplierId || null;
       if (patch.purchaseDateIso !== undefined)
         dbPatch.purchase_date = toIsoDateString(patch.purchaseDateIso);
@@ -8531,22 +8947,114 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           throw new Error(extractErrorMessage(error, "Could not update serial number."));
         }
       }
+
+      let appliedDelta = 0;
+      if (desiredDelta !== 0) {
+        const finalSn = cleanSn ?? String(prevRow.serial_number ?? "");
+        appliedDelta = await applySingleSerialStockAdjustment({
+          productId: String(prevRow.product_id),
+          preferredWarehouseId: prevRow.warehouse_id ? String(prevRow.warehouse_id) : null,
+          delta: desiredDelta,
+          reference: "Serial status",
+          reason: `Serial ${finalSn} marked ${SERIAL_STATUS_LABELS[nextStatus]}`,
+        });
+      }
+
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["stock-hub"] }),
+        queryClient.invalidateQueries({ queryKey: ["pos-products"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-data"] }),
+        queryClient.invalidateQueries({ queryKey: ["resource", "products"] }),
+      ]);
       refresh();
+      return { stockDelta: appliedDelta };
     },
-    [state.businessId, refresh],
+    [
+      state.businessId,
+      state.userId,
+      state.userName,
+      state.userEmail,
+      applySingleSerialStockAdjustment,
+      queryClient,
+      refresh,
+    ],
   );
 
   const deleteSerialNumber = useCallback(
-    async (serialId: string) => {
-      if (!state.businessId) return;
+    async (serialId: string): Promise<{ stockDelta: number }> => {
+      if (!state.businessId) return { stockDelta: 0 };
       if (!hasConfiguredSupabaseEnv()) {
         const curShop = loadLocalPreviewShop();
+        const existing = curShop.serials ?? [];
+        const target = existing.find((s) => s.id === serialId);
+        if (!target) {
+          throw new Error("Serial number not found.");
+        }
+        const desiredDelta = computeSerialDeleteStockDelta(target.status);
+        const targetItem = curShop.items.find((it) => it.id === target.productId);
+        let appliedDelta = 0;
+        let nextItems = curShop.items;
+        let nextMoves = curShop.stockMovements ?? [];
+
+        if (desiredDelta === -1 && targetItem && targetItem.trackStock !== false) {
+          const curStock = Math.max(0, Number(targetItem.stock ?? 0));
+          if (curStock >= 1) {
+            appliedDelta = -1;
+            const nextStock = Math.max(0, roundQty4(curStock - 1));
+            nextItems = curShop.items.map((it) =>
+              it.id === target.productId ? { ...it, stock: nextStock } : it,
+            );
+            const nowIso = new Date().toISOString();
+            const previewActor =
+              resolveAccountDisplayName({
+                fullName: state.userName || PREVIEW_AUTH_USER.name,
+                email: state.userEmail || PREVIEW_AUTH_USER.email,
+              }) ?? "System";
+            nextMoves = [
+              {
+                id: `preview-move-${crypto.randomUUID().slice(0, 8)}`,
+                itemId: target.productId,
+                itemName: targetItem.name,
+                unit: targetItem.sellBy || "pc",
+                rawType: "adjustment_out",
+                typeLabel: "Stock out",
+                direction: "out" as const,
+                quantity: 1,
+                signedQuantity: -1,
+                reason: `Deleted in-stock serial ${target.serialNumber}`,
+                reference: "Serial deleted",
+                date: formatShortDate(nowIso),
+                createdAt: nowIso,
+                createdById: state.userId ?? PREVIEW_AUTH_USER.id,
+                initiatedBy: previewActor,
+              },
+              ...nextMoves,
+            ];
+          }
+        }
+
         updateLocalPreviewShop({
-          serials: (curShop.serials ?? []).filter((s) => s.id !== serialId),
+          serials: existing.filter((s) => s.id !== serialId),
+          items: nextItems,
+          stockMovements: nextMoves,
         });
+        void queryClient.invalidateQueries({ queryKey: ["stock-hub"] });
+        void queryClient.invalidateQueries({ queryKey: ["pos-products"] });
         refresh();
-        return;
+        return { stockDelta: appliedDelta };
       }
+
+      const { data: prevRow, error: fetchErr } = await db
+        .from("serial_numbers")
+        .select("id,product_id,warehouse_id,serial_number,status")
+        .eq("id", serialId)
+        .eq("business_id", state.businessId)
+        .maybeSingle();
+      if (fetchErr || !prevRow) {
+        throw new Error("Serial number not found.");
+      }
+      const desiredDelta = computeSerialDeleteStockDelta(String(prevRow.status ?? "in_stock"));
+
       const { error } = await db
         .from("serial_numbers")
         .delete()
@@ -8555,9 +9063,459 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (error) {
         throw new Error(extractErrorMessage(error, "Could not delete serial number."));
       }
+
+      let appliedDelta = 0;
+      if (desiredDelta === -1) {
+        appliedDelta = await applySingleSerialStockAdjustment({
+          productId: String(prevRow.product_id),
+          preferredWarehouseId: prevRow.warehouse_id ? String(prevRow.warehouse_id) : null,
+          delta: -1,
+          reference: "Serial deleted",
+          reason: `Deleted in-stock serial ${String(prevRow.serial_number ?? "")}`,
+        });
+      }
+
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["stock-hub"] }),
+        queryClient.invalidateQueries({ queryKey: ["pos-products"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-data"] }),
+        queryClient.invalidateQueries({ queryKey: ["resource", "products"] }),
+      ]);
       refresh();
+      return { stockDelta: appliedDelta };
     },
-    [state.businessId, refresh],
+    [
+      state.businessId,
+      state.userId,
+      state.userName,
+      state.userEmail,
+      applySingleSerialStockAdjustment,
+      queryClient,
+      refresh,
+    ],
+  );
+
+  const reconcileSerializedStock = useCallback(
+    async (productId?: string): Promise<{ updatedItems: number; totalDelta: number }> => {
+      if (!state.businessId) return { updatedItems: 0, totalDelta: 0 };
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const scopedItems = productId
+          ? curShop.items.filter((it) => it.id === productId)
+          : curShop.items;
+        const driftEntries = computeSerializedStockDrift({
+          items: scopedItems,
+          serials: curShop.serials ?? [],
+          movements: curShop.stockMovements ?? [],
+          activeWarehouseId: state.activeWarehouseId,
+        });
+        if (driftEntries.length === 0) return { updatedItems: 0, totalDelta: 0 };
+
+        const targetByPid = new Map(driftEntries.map((d) => [d.productId, d.targetStock]));
+        const nowIso = new Date().toISOString();
+        const previewActor =
+          resolveAccountDisplayName({
+            fullName: state.userName || PREVIEW_AUTH_USER.name,
+            email: state.userEmail || PREVIEW_AUTH_USER.email,
+          }) ?? "System";
+        const newMoves: StockMovementEntry[] = driftEntries.map((d) => ({
+          id: `preview-sync-${crypto.randomUUID().slice(0, 8)}`,
+          itemId: d.productId,
+          itemName: d.itemName,
+          unit: d.sellBy,
+          rawType: d.delta > 0 ? "adjustment_in" : "adjustment_out",
+          typeLabel: d.delta > 0 ? "Stock in" : "Stock out",
+          direction: d.delta > 0 ? ("in" as const) : ("out" as const),
+          quantity: Math.abs(d.delta),
+          signedQuantity: d.delta,
+          reason:
+            d.delta > 0
+              ? `Synced stock (${d.stockQty} -> ${d.targetStock}) to in-stock serial numbers`
+              : `Deducted ${Math.abs(d.delta)} un-deducted sold serial(s) (${d.stockQty} -> ${d.targetStock})`,
+          reference: "Serial sync",
+          referenceType: "serial",
+          date: formatShortDate(nowIso),
+          createdAt: nowIso,
+          createdById: state.userId ?? PREVIEW_AUTH_USER.id,
+          initiatedBy: previewActor,
+        }));
+
+        updateLocalPreviewShop({
+          items: curShop.items.map((it) =>
+            targetByPid.has(it.id) ? { ...it, stock: targetByPid.get(it.id)! } : it,
+          ),
+          stockMovements: [...newMoves, ...(curShop.stockMovements ?? [])],
+        });
+        void queryClient.invalidateQueries({ queryKey: ["stock-hub"] });
+        void queryClient.invalidateQueries({ queryKey: ["pos-products"] });
+        refresh();
+        return {
+          updatedItems: driftEntries.length,
+          totalDelta: driftEntries.reduce((sum, d) => sum + d.delta, 0),
+        };
+      }
+
+      const candidateItems = (
+        productId ? state.items.filter((it) => it.id === productId) : state.items
+      ).filter((it) => it.trackStock !== false);
+      const driftPreview = computeSerializedStockDrift({
+        items: candidateItems,
+        serials: state.serials,
+        movements: state.stockMovements,
+        activeWarehouseId: state.activeWarehouseId,
+      });
+      const candidateIds = Array.from(
+        new Set(productId ? [productId] : driftPreview.map((d) => d.productId)),
+      );
+      if (candidateIds.length === 0) return { updatedItems: 0, totalDelta: 0 };
+
+      const [{ data: balRows }, { data: snRows }, { data: prodRows }, { data: moveRows }] =
+        await Promise.all([
+          db
+            .from("inventory_balances")
+            .select("product_id,warehouse_id,quantity")
+            .eq("business_id", state.businessId)
+            .in("product_id", candidateIds),
+          db
+            .from("serial_numbers")
+            .select("product_id,warehouse_id,status")
+            .eq("business_id", state.businessId)
+            .in("product_id", candidateIds),
+          db
+            .from("products")
+            .select("id,name,unit,cost_price,average_cost,stock,track_stock,track_serial")
+            .eq("business_id", state.businessId)
+            .in("id", candidateIds),
+          db
+            .from("inventory_movements")
+            .select(
+              "id,product_id,warehouse_id,type,quantity,base_quantity,reference,reference_type,reason,created_at,movement_date",
+            )
+            .eq("business_id", state.businessId)
+            .in("product_id", candidateIds),
+        ]);
+
+      const activeWhId = state.activeWarehouseId;
+      const defaultWhId = await resolveConcreteWarehouseId(
+        state.businessId,
+        state.activeWarehouseId ?? state.defaultWarehouseId,
+      );
+      const moveDate = new Date().toISOString().slice(0, 10);
+
+      let updatedItems = 0;
+      let totalDelta = 0;
+
+      for (const prod of (prodRows ?? []) as Row[]) {
+        if (prod.track_stock === false) continue;
+        const pid = String(prod.id);
+        const prodSerials = ((snRows ?? []) as Row[])
+          .filter((s) => String(s.product_id) === pid)
+          .map((s) => ({
+            productId: pid,
+            status: normalizeSerialStatus(String(s.status ?? "in_stock")),
+            warehouseId: s.warehouse_id ? String(s.warehouse_id) : null,
+          }));
+        if (prodSerials.length === 0) continue;
+
+        const prodMoves: SerialMovementLike[] = ((moveRows ?? []) as Row[])
+          .filter((m) => String(m.product_id) === pid)
+          .map((m) => ({
+            id: String(m.id ?? ""),
+            itemId: pid,
+            rawType: String(m.type ?? ""),
+            quantity: Math.abs(Number(m.base_quantity ?? m.quantity ?? 0)),
+            reference: m.reference ? String(m.reference) : null,
+            referenceType: m.reference_type ? String(m.reference_type) : null,
+            reason: m.reason ? String(m.reason) : null,
+            warehouseId: m.warehouse_id ? String(m.warehouse_id) : null,
+            createdAt: m.created_at
+              ? String(m.created_at)
+              : m.movement_date
+                ? String(m.movement_date)
+                : null,
+          }));
+
+        const prodBalances = ((balRows ?? []) as Row[]).filter((b) => String(b.product_id) === pid);
+        const warehouseBreakdown = new Map<string, number>();
+        let balSum = 0;
+        for (const b of prodBalances) {
+          const wh = b.warehouse_id ? String(b.warehouse_id) : "";
+          const qty = Number(b.quantity ?? 0);
+          if (activeWhId && wh && wh !== activeWhId) continue;
+          balSum += qty;
+          if (wh) warehouseBreakdown.set(wh, (warehouseBreakdown.get(wh) ?? 0) + qty);
+        }
+
+        const currentTotal =
+          prodBalances.length > 0 ? Math.max(0, balSum) : Math.max(0, Number(prod.stock ?? 0));
+
+        const [drift] = computeSerializedStockDrift({
+          items: [
+            {
+              id: pid,
+              name: String(prod.name ?? "Item"),
+              sellBy: String(prod.unit ?? "pc"),
+              stock: currentTotal,
+              trackStock: prod.track_stock !== false,
+              trackSerials: prod.track_serial !== false,
+            },
+          ],
+          serials: prodSerials,
+          movements: prodMoves,
+          activeWarehouseId: activeWhId,
+        });
+        if (!drift || drift.delta === 0) continue;
+
+        const adjustments = planWarehouseStockTargets({
+          desiredTotal: drift.targetStock,
+          currentTotal,
+          activeWarehouseId: activeWhId,
+          defaultWarehouseId: defaultWhId,
+          warehouseBreakdown,
+        });
+        const unitCost = Number(prod.average_cost ?? prod.cost_price ?? 0);
+        let itemAdjusted = false;
+
+        for (const adj of adjustments) {
+          if (adj.delta === 0) continue;
+          if (adj.delta < 0 && balSum <= 0) continue;
+          const { error: moveError } = await db.from("inventory_movements").insert({
+            business_id: state.businessId,
+            product_id: pid,
+            warehouse_id: adj.warehouseId,
+            type: adj.delta > 0 ? "adjustment_in" : "adjustment_out",
+            quantity: Math.abs(adj.delta),
+            base_quantity: Math.abs(adj.delta),
+            unit_cost: unitCost,
+            total_cost: Math.abs(adj.delta) * unitCost,
+            reference: "Serial sync",
+            reference_type: "serial",
+            reason:
+              drift.delta > 0
+                ? `Synced stock (${currentTotal} -> ${drift.targetStock}) to in-stock serial numbers`
+                : `Deducted ${Math.abs(drift.delta)} un-deducted sold serial(s) (${currentTotal} -> ${drift.targetStock})`,
+            movement_date: moveDate,
+            created_by: state.userId ?? null,
+          });
+          if (moveError) {
+            throw new Error(
+              extractErrorMessage(
+                moveError,
+                `Could not sync stock for ${String(prod.name ?? "item")}.`,
+              ),
+            );
+          }
+          totalDelta += adj.delta;
+          itemAdjusted = true;
+        }
+        if (itemAdjusted) updatedItems += 1;
+      }
+
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["stock-hub"] }),
+        queryClient.invalidateQueries({ queryKey: ["pos-products"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-data"] }),
+        queryClient.invalidateQueries({ queryKey: ["resource", "products"] }),
+      ]);
+      refresh();
+      return { updatedItems, totalDelta };
+    },
+    [
+      state.businessId,
+      state.activeWarehouseId,
+      state.defaultWarehouseId,
+      state.items,
+      state.serials,
+      state.stockMovements,
+      state.userId,
+      state.userName,
+      state.userEmail,
+      queryClient,
+      refresh,
+    ],
+  );
+
+  const restoreSerialSyncStock = useCallback(
+    async (input: {
+      productId: string;
+      targetStock: number;
+      reason?: string;
+    }): Promise<{ previousStock: number; newStock: number; delta: number }> => {
+      if (!state.businessId) return { previousStock: 0, newStock: 0, delta: 0 };
+      const cleanTarget = Math.max(0, roundQty4(Number(input.targetStock) || 0));
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const item = curShop.items.find((it) => it.id === input.productId);
+        if (!item) {
+          throw new Error("Item not found.");
+        }
+        const previousStock = Math.max(0, Number(item.stock ?? 0));
+        const delta = roundQty4(cleanTarget - previousStock);
+        if (delta === 0) {
+          return { previousStock, newStock: cleanTarget, delta: 0 };
+        }
+        const nowIso = new Date().toISOString();
+        const previewActor =
+          resolveAccountDisplayName({
+            fullName: state.userName || PREVIEW_AUTH_USER.name,
+            email: state.userEmail || PREVIEW_AUTH_USER.email,
+          }) ?? "System";
+        const move: StockMovementEntry = {
+          id: `preview-sync-restore-${crypto.randomUUID().slice(0, 8)}`,
+          itemId: item.id,
+          itemName: item.name,
+          unit: item.sellBy || "pc",
+          rawType: delta > 0 ? "adjustment_in" : "adjustment_out",
+          typeLabel: delta > 0 ? "Stock in" : "Stock out",
+          direction: delta > 0 ? "in" : "out",
+          quantity: Math.abs(delta),
+          signedQuantity: delta,
+          reason:
+            input.reason?.trim() ||
+            `Restored stock (${previousStock} -> ${cleanTarget}) after serial sync`,
+          reference: "Serial sync restore",
+          referenceType: "serial",
+          date: formatShortDate(nowIso),
+          createdAt: nowIso,
+          createdById: state.userId ?? PREVIEW_AUTH_USER.id,
+          initiatedBy: previewActor,
+        };
+        updateLocalPreviewShop({
+          items: curShop.items.map((it) =>
+            it.id === item.id ? { ...it, stock: cleanTarget } : it,
+          ),
+          stockMovements: [move, ...(curShop.stockMovements ?? [])],
+        });
+        void queryClient.invalidateQueries({ queryKey: ["stock-hub"] });
+        void queryClient.invalidateQueries({ queryKey: ["pos-products"] });
+        refresh();
+        return { previousStock, newStock: cleanTarget, delta };
+      }
+
+      const [{ data: prodRow }, { data: balRows }, { data: syncMoves }] = await Promise.all([
+        db
+          .from("products")
+          .select("id,name,cost_price,average_cost,stock,track_stock")
+          .eq("business_id", state.businessId)
+          .eq("id", input.productId)
+          .maybeSingle(),
+        db
+          .from("inventory_balances")
+          .select("warehouse_id,quantity")
+          .eq("business_id", state.businessId)
+          .eq("product_id", input.productId),
+        db
+          .from("inventory_movements")
+          .select("warehouse_id,type,quantity,reference,created_at")
+          .eq("business_id", state.businessId)
+          .eq("product_id", input.productId)
+          .eq("reference", "Serial sync")
+          .eq("type", "adjustment_out")
+          .order("created_at", { ascending: false })
+          .limit(5),
+      ]);
+
+      if (!prodRow) {
+        throw new Error("Item not found.");
+      }
+
+      const activeWhId = state.activeWarehouseId;
+      const warehouseBreakdown = new Map<string, number>();
+      let balSum = 0;
+      for (const b of (balRows ?? []) as Row[]) {
+        const wh = b.warehouse_id ? String(b.warehouse_id) : "";
+        const qty = Number(b.quantity ?? 0);
+        if (activeWhId && wh && wh !== activeWhId) continue;
+        balSum += qty;
+        if (wh) warehouseBreakdown.set(wh, (warehouseBreakdown.get(wh) ?? 0) + qty);
+      }
+
+      const currentTotal =
+        (balRows ?? []).length > 0 ? Math.max(0, balSum) : Math.max(0, Number(prodRow.stock ?? 0));
+      const delta = roundQty4(cleanTarget - currentTotal);
+      if (delta === 0) {
+        return { previousStock: currentTotal, newStock: cleanTarget, delta: 0 };
+      }
+
+      const lastSyncedWh =
+        ((syncMoves ?? []) as Row[]).find((m) => m.warehouse_id)?.warehouse_id ?? null;
+      const defaultWhId = await resolveConcreteWarehouseId(
+        state.businessId,
+        activeWhId ?? (lastSyncedWh ? String(lastSyncedWh) : null) ?? state.defaultWarehouseId,
+      );
+
+      // When restoring upward under "All locations", favor the exact warehouse deducted by the previous serial sync.
+      const adjustments =
+        delta > 0 && !activeWhId
+          ? [
+              {
+                warehouseId: defaultWhId,
+                targetQuantity: (warehouseBreakdown.get(defaultWhId) ?? 0) + delta,
+                delta,
+              },
+            ]
+          : planWarehouseStockTargets({
+              desiredTotal: cleanTarget,
+              currentTotal,
+              activeWarehouseId: activeWhId,
+              defaultWarehouseId: defaultWhId,
+              warehouseBreakdown,
+            });
+
+      const unitCost = Number(prodRow.average_cost ?? prodRow.cost_price ?? 0);
+      const moveDate = new Date().toISOString().slice(0, 10);
+      let appliedDelta = 0;
+
+      for (const adj of adjustments) {
+        if (adj.delta === 0) continue;
+        const { error: moveError } = await db.from("inventory_movements").insert({
+          business_id: state.businessId,
+          product_id: input.productId,
+          warehouse_id: adj.warehouseId,
+          type: adj.delta > 0 ? "adjustment_in" : "adjustment_out",
+          quantity: Math.abs(adj.delta),
+          base_quantity: Math.abs(adj.delta),
+          unit_cost: unitCost,
+          total_cost: Math.abs(adj.delta) * unitCost,
+          reference: "Serial sync restore",
+          reference_type: "serial",
+          reason:
+            input.reason?.trim() ||
+            `Restored stock (${currentTotal} -> ${cleanTarget}) after serial sync`,
+          movement_date: moveDate,
+          created_by: state.userId ?? null,
+        });
+        if (moveError) {
+          throw new Error(extractErrorMessage(moveError, "Could not restore stock."));
+        }
+        appliedDelta += adj.delta;
+      }
+
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["stock-hub"] }),
+        queryClient.invalidateQueries({ queryKey: ["pos-products"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-data"] }),
+        queryClient.invalidateQueries({ queryKey: ["resource", "products"] }),
+      ]);
+      refresh();
+      return {
+        previousStock: currentTotal,
+        newStock: roundQty4(currentTotal + appliedDelta),
+        delta: appliedDelta,
+      };
+    },
+    [
+      state.businessId,
+      state.activeWarehouseId,
+      state.defaultWarehouseId,
+      state.userId,
+      state.userName,
+      state.userEmail,
+      queryClient,
+      refresh,
+    ],
   );
 
   const toggleOnlineChannel = useCallback(
@@ -9248,6 +10206,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       addSerialNumbers: guardAsync(addSerialNumbers),
       updateSerialNumber: guardAsync(updateSerialNumber),
       deleteSerialNumber: guardAsync(deleteSerialNumber),
+      reconcileSerializedStock: guardAsync(reconcileSerializedStock),
+      restoreSerialSyncStock: guardAsync(restoreSerialSyncStock),
       toggleOnlineChannel: guardAsync(toggleOnlineChannel),
       saveShopSettings: guardAsync(saveShopSettings),
       dismissReceiptMigrationNotice: guardAsync(dismissReceiptMigrationNotice),
@@ -9332,6 +10292,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     addSerialNumbers,
     updateSerialNumber,
     deleteSerialNumber,
+    reconcileSerializedStock,
+    restoreSerialSyncStock,
     toggleOnlineChannel,
     saveShopSettings,
     dismissReceiptMigrationNotice,

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { Row } from "@/lib/db";
 import { db } from "@/lib/db";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, formatExactReceiptDateTime } from "@/lib/format";
 import { resolveImageSrc } from "@/lib/storage-images";
 import { logDocumentEvent, logPrintEvent } from "@/lib/audit";
 import {
@@ -23,6 +23,7 @@ type ReceiptInput = {
   taxName?: string;
   receiptSettings?: unknown;
   reprint?: boolean;
+  timezone?: string;
 };
 
 /** Thermal-style receipt for completed POS sales. */
@@ -48,6 +49,7 @@ async function buildReceiptHtml(
     taxName = "Tax",
     receiptSettings,
     reprint = false,
+    timezone,
   }: ReceiptInput,
   autoPrint: boolean,
 ): Promise<string> {
@@ -158,6 +160,15 @@ async function buildReceiptHtml(
     ? `<div class="center muted footer">${esc(options.footer.trim())}</div>`
     : "";
 
+  const resolvedTimezone =
+    timezone?.trim() ||
+    (typeof business?.timezone === "string" && business.timezone.trim()) ||
+    (typeof compliance.timezone === "string" && compliance.timezone.trim()) ||
+    undefined;
+  const formattedDateTime = formatExactReceiptDateTime(
+    sale.created_at ?? Date.now(),
+    resolvedTimezone,
+  );
   const html = `<!doctype html><html><head><meta charset="utf-8" /><title>${esc(sale.sale_number)}</title>
   <style>
     @page{size:${paperWidth}mm auto;margin:0}
@@ -187,7 +198,7 @@ async function buildReceiptHtml(
   <hr />
   <h1>${esc(documentTitle)}</h1>
   <div class="muted">${esc(documentTitle)} no.: ${esc(sale.sale_number)}</div>
-  <div class="muted">Date and time: ${esc(new Date(sale.created_at ?? Date.now()).toLocaleString())}</div>
+  <div class="muted">Date &amp; time: ${esc(formattedDateTime)}</div>
   ${cashier ? `<div class="muted">Cashier: ${esc(cashier)}</div>` : ""}
   <div class="muted">Buyer: ${esc(sale.statutory_buyer_name ?? customer?.name ?? "Walk-in")}</div>
   ${customer?.address ? `<div class="muted">Address: ${esc(customer.address)}</div>` : ""}

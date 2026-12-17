@@ -261,6 +261,7 @@ function SettingsPage() {
           storeAddress: effectiveStoreAddress,
           footerMessage: effectiveFooter,
           currencyCode: state.currencyCode || pack.currencyCode,
+          timezone: state.timezone,
           showVat: effectiveShowTaxBreakdown,
         })
       : null;
@@ -820,6 +821,7 @@ function SettingsPage() {
                         state.receiptSettings.footer ||
                         DEFAULT_RECEIPT_FOOTER_SUGGESTION,
                       currencyCode: state.currencyCode,
+                      timezone: state.timezone,
                       showVat: state.showVatOnReceipt,
                       receiptNo: "#TEST-001",
                       itemName: "Test item",
@@ -834,6 +836,7 @@ function SettingsPage() {
                       tin: state.tin || undefined,
                       logoUrl: state.businessLogoUrl,
                       createdAt: new Date().toISOString(),
+                      timezone: state.timezone,
                       cashierName: state.userName || "Cashier",
                       customerName: "Walk-in",
                       paymentMethod: "Cash",

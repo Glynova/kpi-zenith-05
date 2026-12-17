@@ -93,4 +93,29 @@ describe("isReceiptEmailAuthorized", () => {
     expect(html).not.toContain("12% VAT");
     expect(html).not.toContain("VATable sales");
   });
+
+  it("formats emailed receipt timestamps with seconds in the configured shop timezone", () => {
+    const payload = buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale: {
+        id: "sale-tz-email",
+        receiptNo: "SI-000120",
+        createdAt: "2026-12-16T13:08:15.000Z",
+        method: "Cash",
+        items: [{ name: "Matcha Latte", qty: 1, price: 150 }],
+        subtotal: 150,
+        discountAmount: 0,
+        total: 150,
+      },
+      shopFallback: {
+        shopName: "Manila Matcha",
+        timezone: "Asia/Manila",
+        currencyCode: "PHP",
+        showVat: false,
+      },
+    });
+    const html = buildReceiptEmailHtml(payload);
+    expect(html).toContain("Date &amp; time");
+    expect(html).toContain("Dec 16, 2026, 9:08:15 PM");
+    expect(html).not.toContain("2026-12-16T13:08:15.000Z");
+  });
 });
