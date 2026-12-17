@@ -444,3 +444,152 @@ export function useBusinessDateRange(
         : null,
   };
 }
+
+/**
+ * Returns the exact UTC ISO instant corresponding to 00:00:00.000 of `businessDate` (YYYY-MM-DD)
+ * in `timeZone` (defaulting to DEFAULT_BUSINESS_TIMEZONE).
+ */
+export function startOfBusinessDayIso(businessDate: string, timeZone?: string | null): string {
+  const tz = validTimeZone(timeZone?.trim() || DEFAULT_BUSINESS_TIMEZONE);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
+    return new Date().toISOString();
+  }
+  return wallTimeToInstant(businessDate, "00:00:00.000", tz).toISOString();
+}
+
+const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+
+export function computeWeeklySalesSeries(
+  sales: ReadonlyArray<{ createdAt?: string | null; status?: string | null; total?: number | null }>,
+  options: { todayKey?: string; timeZone?: string | null; now?: Date } = {},
+): Array<{ day: string; dateKey: string; amount: number }> {
+  const tz = validTimeZone(options.timeZone?.trim() || DEFAULT_BUSINESS_TIMEZONE);
+  const todayKey = options.todayKey || dateInTimeZone(options.now ?? new Date(), tz);
+  const orderedKeys: string[] = [];
+  const totalsByDay = new Map<string, number>();
+
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const key = addCalendarDays(todayKey, -offset);
+    orderedKeys.push(key);
+    totalsByDay.set(key, 0);
+  }
+
+  for (const sale of sales) {
+    if (String(sale.status ?? "").toLowerCase() === "refunded") continue;
+    const key = isoDateKey(sale.createdAt, tz);
+    if (key && totalsByDay.has(key)) {
+      totalsByDay.set(key, (totalsByDay.get(key) ?? 0) + Number(sale.total ?? 0));
+    }
+  }
+
+  return orderedKeys.map((dateKey) => {
+    const weekday = new Date(`${dateKey}T12:00:00Z`).getUTCDay();
+    return {
+      day: WEEKDAY_LABELS[weekday] ?? "Day",
+      dateKey,
+      amount: Math.round(totalsByDay.get(dateKey) ?? 0),
+    };
+  });
+}
+
+/**
+ * Formats an instant relative to the current calendar day in the shop timezone
+ * (e.g. "Today, 12:15 AM" vs "Dec 17").
+ */
+export function formatBusinessRelativeDateLabel(
+  iso: string | null | undefined,
+  options: { timeZone?: string | null; todayKey?: string; now?: Date } = {},
+): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const tz = validTimeZone(options.timeZone?.trim() || DEFAULT_BUSINESS_TIMEZONE);
+  const todayKey = options.todayKey || dateInTimeZone(options.now ?? new Date(), tz);
+  const itemKey = isoDateKey(iso, tz);
+  if (itemKey === todayKey) {
+    try {
+      const timePart = new Intl.DateTimeFormat("en-PH", {
+        timeZone: tz,
+        hour: "numeric",
+        minute: "2-digit",
+      }).format(d);
+      return `Today, ${timePart}`;
+    } catch {
+      return `Today, ${d.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" })}`;
+    }
+  }
+  try {
+    return new Intl.DateTimeFormat("en-PH", {
+      timeZone: tz,
+      month: "short",
+      day: "numeric",
+    }).format(d);
+  } catch {
+    return d.toLocaleDateString("en-PH", { month: "short", day: "numeric" });
+  }
+}
+
+export function msUntilNextMidnightInTimeZone(now: Date, timeZone?: string | null): number {
+  const tz = validTimeZone(timeZone?.trim() || DEFAULT_BUSINESS_TIMEZONE);
+  const todayKey = dateInTimeZone(now, tz);
+  const tomorrowKey = addCalendarDays(todayKey, 1);
+  const nextMidnight = wallTimeToInstant(tomorrowKey, "00:00:00.000", tz);
+  return Math.max(1000, nextMidnight.getTime() - now.getTime() + 250);
+}
+
+/**
+ * Returns the live YYYY-MM-DD calendar date in the shop timezone and updates automatically
+ * when midnight passes in that timezone or when the window/tab regains visibility.
+ */
+export function useBusinessDateKey(timeZone?: string | null): string {
+  const tz = validTimeZone(timeZone?.trim() || DEFAULT_BUSINESS_TIMEZONE);
+  const [todayKey, setTodayKey] = useState<string>(() => dateInTimeZone(new Date(), tz));
+
+  useEffect(() => {
+    const syncDate = () => {
+      const next = dateInTimeZone(new Date(), tz);
+      setTodayKey((prev) => (prev === next ? prev : next));
+    };
+
+    syncDate();
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleNextMidnight = () => {
+      if (timer) clearTimeout(timer);
+      const waitMs = Math.min(msUntilNextMidnightInTimeZone(new Date(), tz), 2_147_483_000);
+      timer = setTimeout(() => {
+        syncDate();
+        scheduleNextMidnight();
+      }, waitMs);
+    };
+
+    scheduleNextMidnight();
+
+    const onWake = () => {
+      if (typeof document === "undefined" || document.visibilityState !== "hidden") {
+        syncDate();
+        scheduleNextMidnight();
+      }
+    };
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", onWake);
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onWake);
+    }
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("focus", onWake);
+      }
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onWake);
+      }
+    };
+  }, [tz]);
+
+  return todayKey;
+}
+

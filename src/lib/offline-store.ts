@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { dateInTimeZone, DEFAULT_BUSINESS_TIMEZONE, isoDateKey } from "@/lib/date-range";
 import type { OfflineSaleRecord } from "@/lib/pos-queue";
 
 export const OFFLINE_QUEUE_CHANGED_EVENT = "daraven-offline-queue-changed";
@@ -788,6 +789,7 @@ type OverlaySale = {
 
 export type OverlayCompatibleShopState = {
   userName?: string;
+  timezone?: string;
   lastGrandTotal?: number;
   items: OverlayItem[];
   categories?: OverlayCategory[];
@@ -796,6 +798,7 @@ export type OverlayCompatibleShopState = {
   expenses: OverlayExpense[];
   sales: OverlaySale[];
   cashDrawerOpen?: boolean;
+  cashDrawerDate?: string;
   activeRegisterId?: string | null;
   cashRegisters?: OverlayRegister[];
   openingCash?: number;
@@ -836,8 +839,12 @@ export function applyOfflinePendingToShopState<T extends OverlayCompatibleShopSt
   let activeRegisterId = baseState.activeRegisterId;
   let cashRegisters = baseState.cashRegisters ? [...baseState.cashRegisters] : undefined;
   let openingCash = baseState.openingCash;
-  let cashAddedToday = Number(baseState.cashAddedToday ?? 0);
-  let cashRemovedToday = Number(baseState.cashRemovedToday ?? 0);
+  const activeTimeZone = baseState.timezone?.trim() || DEFAULT_BUSINESS_TIMEZONE;
+  const todayBusinessDate = dateInTimeZone(new Date(), activeTimeZone);
+  const sameCashDrawerDay =
+    !baseState.cashDrawerDate || baseState.cashDrawerDate === todayBusinessDate;
+  let cashAddedToday = sameCashDrawerDay ? Number(baseState.cashAddedToday ?? 0) : 0;
+  let cashRemovedToday = sameCashDrawerDay ? Number(baseState.cashRemovedToday ?? 0) : 0;
   let xReadings = baseState.xReadings ? [...baseState.xReadings] : undefined;
 
   const existingCategoryIds = new Set((categories ?? []).map((c) => c.id));
@@ -1111,6 +1118,13 @@ export function applyOfflinePendingToShopState<T extends OverlayCompatibleShopSt
         ];
       }
     } else if (mut.kind === "cash_txn") {
+      const txnDate =
+        typeof p.transactionDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.transactionDate)
+          ? p.transactionDate
+          : isoDateKey(mut.createdAt, activeTimeZone);
+      if (txnDate && txnDate !== todayBusinessDate) {
+        continue;
+      }
       const txnType = String(p.type ?? "cash_in");
       const amt = Math.max(0, Number(p.amount ?? 0));
       if (txnType === "cash_in") {

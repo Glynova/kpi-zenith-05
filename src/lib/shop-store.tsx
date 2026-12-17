@@ -97,6 +97,15 @@ import {
   type AppRole,
 } from "@/lib/permissions";
 import {
+  addCalendarDays,
+  computeWeeklySalesSeries,
+  dateInTimeZone,
+  DEFAULT_BUSINESS_TIMEZONE,
+  formatBusinessRelativeDateLabel,
+  isoDateKey,
+  useBusinessDateKey,
+} from "@/lib/date-range";
+import {
   buildPayrollExpenseNote,
   buildPayrollExpenseTitle,
   formatDateRangeLabel,
@@ -758,6 +767,7 @@ export type ShopState = {
   onlinePaymentAcceptsCash: boolean;
   onlinePaymentAcceptsGcash: boolean;
   cashDrawerOpen: boolean;
+  cashDrawerDate?: string;
   activeRegisterId: string | null;
   cashRegisters: RegisterOption[];
   openingCash: number;
@@ -852,19 +862,8 @@ export function mapLabelToBusinessType(label: BusinessTypeOption): string {
 const TONES: ShopItem["tone"][] = ["blue", "amber", "green", "pink", "violet"];
 const CAT_COLORS = ["blue", "amber", "pink", "violet", "green"];
 
-function formatShortDate(iso?: string | null): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  const now = new Date();
-  const sameDay =
-    d.getFullYear() === now.getFullYear() &&
-    d.getMonth() === now.getMonth() &&
-    d.getDate() === now.getDate();
-  if (sameDay) {
-    return `Today, ${d.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" })}`;
-  }
-  return d.toLocaleDateString("en-PH", { month: "short", day: "numeric" });
+function formatShortDate(iso?: string | null, timeZone?: string | null): string {
+  return formatBusinessRelativeDateLabel(iso, { timeZone });
 }
 
 function mapSaleMethod(m?: string | null): ShopSale["method"] {
@@ -884,16 +883,8 @@ function toDbPaymentMethod(m: ShopSale["method"]): string {
   return "cash";
 }
 
-function emptyWeeklySales(): { day: string; amount: number }[] {
-  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const result: { day: string; amount: number }[] = [];
-  const today = new Date();
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(today.getDate() - i);
-    result.push({ day: days[d.getDay()], amount: 0 });
-  }
-  return result;
+function emptyWeeklySales(timeZone?: string | null): { day: string; amount: number }[] {
+  return computeWeeklySalesSeries([], { timeZone }).map(({ day, amount }) => ({ day, amount }));
 }
 
 export const EMPTY_STATE: ShopState = {
@@ -1783,7 +1774,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         const taxWs = loadLocalTaxWorkspace(shop.businessId);
         const pack = getCountryPack(taxWs.profile.countryCode);
         const code = shop.currencyCode || pack.currencyCode || "USD";
-        const tz = shop.timezone || pack.timezone || "UTC";
+        const tz = shop.timezone || pack.timezone || DEFAULT_BUSINESS_TIMEZONE;
+        const previewTodayKey = dateInTimeZone(new Date(), tz);
+        const samePreviewCashDay = !shop.cashDrawerDate || shop.cashDrawerDate === previewTodayKey;
         const countryIso =
           shop.countryIso ?? (taxWs.profile.countryCode === "XX" ? "" : taxWs.profile.countryCode);
         return {
@@ -2016,8 +2009,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             },
           ],
           openingCash: Number(shop.openingCash ?? 0),
-          cashAddedToday: Number(shop.cashAddedToday ?? 0),
-          cashRemovedToday: Number(shop.cashRemovedToday ?? 0),
+          cashAddedToday: samePreviewCashDay ? Number(shop.cashAddedToday ?? 0) : 0,
+          cashRemovedToday: samePreviewCashDay ? Number(shop.cashRemovedToday ?? 0) : 0,
+          cashDrawerDate: previewTodayKey,
           lastGrandTotal: Number(
             shop.lastGrandTotal ??
               shop.sales
@@ -2028,6 +2022,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           zReadings: Array.isArray(shop.zReadings) ? shop.zReadings : [],
           sales: shop.sales.map((s) => ({
             ...s,
+            timeLabel: formatBusinessRelativeDateLabel(s.createdAt, {
+              timeZone: tz,
+              todayKey: previewTodayKey,
+            }),
             receiptSnapshot: parseReceiptPresentationSnapshot(s.receiptSnapshot),
           })),
           stockMovements: (() => {
@@ -2053,11 +2051,17 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               name: "Main Store",
               address: taxWs.profile.registeredAddress || shop.address,
               salesToday: shop.sales
-                .filter((s) => s.status !== "Refunded")
+                .filter(
+                  (s) => s.status !== "Refunded" && isoDateKey(s.createdAt, tz) === previewTodayKey,
+                )
                 .reduce((sum, s) => sum + s.total, 0),
               isCurrent: true,
             },
           ],
+          weeklySales: computeWeeklySalesSeries(shop.sales, {
+            todayKey: previewTodayKey,
+            timeZone: tz,
+          }).map(({ day, amount }) => ({ day, amount })),
           staff: (() => {
             const credByEmp = new Map(
               (shop.staffPinCredentials ?? []).map((c) => [c.employeeId, c]),
@@ -2368,7 +2372,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               .from("cash_transactions")
               .select("*")
               .eq("business_id", businessId)
-              .gte("transaction_date", new Date().toISOString().slice(0, 10)),
+              .gte(
+                "transaction_date",
+                addCalendarDays(dateInTimeZone(new Date(), DEFAULT_BUSINESS_TIMEZONE), -1),
+              ),
             Promise.resolve(
               db
                 .from(POS_READING_TABLES.xReadings)
@@ -3187,7 +3194,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             id: sid,
             receiptNo: String(s.sale_number || `#${sid.slice(0, 6)}`),
             createdAt: String(s.created_at),
-            timeLabel: formatShortDate(String(s.created_at)),
+            timeLabel: formatShortDate(String(s.created_at), resolvedTimezone),
             customerId: s.customer_id ? String(s.customer_id) : undefined,
             customerName: String(s.customer_name_snapshot ?? linkedCust?.name ?? "Walk-in"),
             customerEmail: linkedCust?.email || undefined,
@@ -3253,7 +3260,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             id: q.id,
             receiptNo: `QUEUED-${q.id.slice(0, 4).toUpperCase()}`,
             createdAt: q.createdAt,
-            timeLabel: formatShortDate(q.createdAt),
+            timeLabel: formatShortDate(q.createdAt, resolvedTimezone),
             customerId: q.customerId ?? undefined,
             customerName: q.customerName || "Walk-in",
             cashierName: ownerName,
@@ -3309,28 +3316,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         }
         const sales = [...queuedSales, ...normalizedOnlineSales];
 
-        // Compute weekly sales from real transactions over the last 7 days
-        const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-        const weeklyMap = new Map<string, number>();
-        const orderedKeys: string[] = [];
-        for (let i = 6; i >= 0; i--) {
-          const d = new Date();
-          d.setDate(d.getDate() - i);
-          const key = d.toISOString().slice(0, 10);
-          orderedKeys.push(key);
-          weeklyMap.set(key, 0);
-        }
-        for (const s of sales) {
-          if (s.status === "Refunded") continue;
-          const dateKey = s.createdAt.slice(0, 10);
-          if (weeklyMap.has(dateKey)) {
-            weeklyMap.set(dateKey, (weeklyMap.get(dateKey) ?? 0) + s.total);
-          }
-        }
-        const weeklySales = orderedKeys.map((k) => {
-          const d = new Date(`${k}T00:00:00`);
-          return { day: days[d.getDay()], amount: Math.round(weeklyMap.get(k) ?? 0) };
-        });
+        // Compute weekly sales from real transactions over the last 7 shop-timezone days
+        const todayStr = dateInTimeZone(new Date(), resolvedTimezone);
+        const weeklySales = computeWeeklySalesSeries(sales, {
+          todayKey: todayStr,
+          timeZone: resolvedTimezone,
+        }).map(({ day, amount }) => ({ day, amount }));
 
         const heldOrders: HeldOrder[] = ((heldRes.data ?? []) as Row[]).map((h) => {
           const rawCart = Array.isArray(h.cart) ? (h.cart as any[]) : [];
@@ -3338,7 +3329,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           return {
             id: String(h.id),
             label: String(h.label ?? "Held order"),
-            savedAt: formatShortDate(String(h.created_at)),
+            savedAt: formatShortDate(String(h.created_at), resolvedTimezone),
             items: rawCart.map((c) => ({
               itemId: String(c.itemId ?? c.product_id ?? ""),
               name: String(c.name ?? c.product_name ?? "Item"),
@@ -3373,7 +3364,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           };
         });
 
-        const todayStr = new Date().toISOString().slice(0, 10);
         const rawStaffOtRates =
           extra.staff_overtime_rates && typeof extra.staff_overtime_rates === "object"
             ? (extra.staff_overtime_rates as Record<string, StaffOvertimeConfig | undefined>)
@@ -3568,7 +3558,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                       s.status !== "refunded" &&
                       s.status !== "voided" &&
                       s.status !== "cancelled" &&
-                      String(s.created_at ?? "").slice(0, 10) === todayStr,
+                      isoDateKey(String(s.created_at ?? ""), resolvedTimezone) === todayStr,
                   )
                   .reduce((sum, s) => sum + Number(s.total ?? 0), 0),
                 isCurrent: true,
@@ -3734,7 +3724,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           openingCash: Number(r.opening_cash ?? 0),
         }));
         const openReg = registers.find((r) => r.status === "open") ?? null;
-        const cashTxns = (cashTxnRes.data ?? []) as Row[];
+        const cashTxns = ((cashTxnRes.data ?? []) as Row[]).filter((t) => {
+          const txnKey = isoDateKey(
+            String(t.transaction_date || t.created_at || ""),
+            resolvedTimezone,
+          );
+          return !txnKey || txnKey === todayStr;
+        });
         const cashAddedToday = cashTxns
           .filter((t) => t.type === "cash_in" || t.type === "in")
           .reduce((s, t) => s + Number(t.amount ?? 0), 0);
@@ -3923,6 +3919,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           onlinePaymentAcceptsCash: extra.online_accepts_cash !== false,
           onlinePaymentAcceptsGcash: extra.online_accepts_gcash !== false,
           cashDrawerOpen: !!openReg,
+          cashDrawerDate: todayStr,
           activeRegisterId: openReg ? String(openReg.id) : null,
           cashRegisters,
           openingCash: Number(openReg?.opening_cash ?? 0),
@@ -4008,6 +4005,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   const baseState = workspaceQuery.data ?? EMPTY_STATE;
+  const activeBaseTimezone =
+    localUiOverrides.timezone || baseState.timezone || DEFAULT_BUSINESS_TIMEZONE;
+  const liveTodayKey = useBusinessDateKey(activeBaseTimezone);
 
   const reloadOfflineQueues = useCallback(async () => {
     const bizId = baseState.businessId;
@@ -4045,18 +4045,58 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       bizId && Object.prototype.hasOwnProperty.call(sessionCashierByBiz, bizId)
         ? sessionCashierByBiz[bizId]
         : undefined;
+    const cashDayRolledOver =
+      Boolean(baseState.cashDrawerDate) && baseState.cashDrawerDate !== liveTodayKey;
     const merged: ShopState = {
       ...baseState,
       ...localUiOverrides,
+      ...(cashDayRolledOver
+        ? {
+            cashAddedToday: 0,
+            cashRemovedToday: 0,
+            cashDrawerDate: liveTodayKey,
+          }
+        : {}),
       activePosCashier:
         sessionCashierOverride !== undefined ? sessionCashierOverride : baseState.activePosCashier,
       cart: localCart,
       activeDiscount: localDiscount,
     };
-    if (hasConfiguredSupabaseEnv() && (offlineSales.length > 0 || offlineMutations.length > 0)) {
-      return applyOfflinePendingToShopState(merged, offlineSales, offlineMutations);
-    }
-    return merged;
+    const resolvedState =
+      hasConfiguredSupabaseEnv() && (offlineSales.length > 0 || offlineMutations.length > 0)
+        ? applyOfflinePendingToShopState(merged, offlineSales, offlineMutations)
+        : merged;
+
+    const tz = resolvedState.timezone || DEFAULT_BUSINESS_TIMEZONE;
+    const todaysSalesTotal = resolvedState.sales
+      .filter((s) => s.status !== "Refunded" && isoDateKey(s.createdAt, tz) === liveTodayKey)
+      .reduce((sum, s) => sum + Number(s.total ?? 0), 0);
+    const liveWeeklySales = computeWeeklySalesSeries(resolvedState.sales, {
+      todayKey: liveTodayKey,
+      timeZone: tz,
+    }).map(({ day, amount }) => ({ day, amount }));
+    const liveSales = resolvedState.sales.map((s) =>
+      s.timeLabel === "Queued offline"
+        ? s
+        : {
+            ...s,
+            timeLabel: formatBusinessRelativeDateLabel(s.createdAt, {
+              timeZone: tz,
+              todayKey: liveTodayKey,
+            }),
+          },
+    );
+    const liveBranches =
+      resolvedState.branches.length > 0
+        ? resolvedState.branches.map((b) => (b.isCurrent ? { ...b, salesToday: todaysSalesTotal } : b))
+        : resolvedState.branches;
+
+    return {
+      ...resolvedState,
+      sales: liveSales,
+      branches: liveBranches,
+      weeklySales: liveWeeklySales,
+    };
   }, [
     baseState,
     localUiOverrides,
@@ -4065,6 +4105,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     localDiscount,
     offlineSales,
     offlineMutations,
+    liveTodayKey,
   ]);
 
   const offlinePendingCount = offlineSales.length + offlineMutations.length;
@@ -4539,7 +4580,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
       const appliedDiscount = localDiscount;
       const saleId = crypto.randomUUID();
-      const saleDate = new Date().toISOString().slice(0, 10);
+      const saleDate = dateInTimeZone(new Date(), state.timezone || DEFAULT_BUSINESS_TIMEZONE);
       const attachedCust = input.customerId
         ? state.customers.find((c) => c.id === input.customerId)
         : undefined;
@@ -6011,7 +6052,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                   amount: Number(p.amount ?? 0),
                   description: String(p.note ?? record.title),
                   transaction_date: String(
-                    p.transactionDate ?? record.createdAt.slice(0, 10) ?? toLocalIsoDate(),
+                    p.transactionDate ??
+                      isoDateKey(record.createdAt, state.timezone || DEFAULT_BUSINESS_TIMEZONE) ??
+                      dateInTimeZone(new Date(), state.timezone || DEFAULT_BUSINESS_TIMEZONE),
                   ),
                   created_by: state.userId,
                 });
@@ -6021,7 +6064,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 const mappedRegId = rawRegId ? (idMap.get(rawRegId) ?? rawRegId) : null;
                 const { error: rpcError } = await db.rpc(POS_READING_RPCS.generateXReading, {
                   _business_id: bizId,
-                  _date: String(p.businessDate ?? record.createdAt.slice(0, 10)),
+                  _date: String(
+                    p.businessDate ??
+                      isoDateKey(record.createdAt, state.timezone || DEFAULT_BUSINESS_TIMEZONE) ??
+                      dateInTimeZone(new Date(), state.timezone || DEFAULT_BUSINESS_TIMEZONE),
+                  ),
                   _register_id: mappedRegId,
                   _since: String(p.periodStart ?? record.createdAt),
                   _opening_cash: Number(p.openingCash ?? 0),
@@ -11450,11 +11497,19 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             netPayableAmount: d.amount,
           }),
         );
+        const previewTz = state.timezone || DEFAULT_BUSINESS_TIMEZONE;
+        const previewTodayKey = dateInTimeZone(new Date(), previewTz);
+        const samePreviewCashDay = !curShop.cashDrawerDate || curShop.cashDrawerDate === previewTodayKey;
+        const baseRemovedToday = samePreviewCashDay ? Number(curShop.cashRemovedToday ?? 0) : 0;
         updateLocalPreviewShop({
           expenses: [...newExpenseEntries, ...(curShop.expenses ?? [])],
           payrollPayouts: [payoutRecord, ...(curShop.payrollPayouts ?? [])].slice(0, 250),
           ...(shouldDeductCashDrawer && curShop.cashDrawerOpen
-            ? { cashRemovedToday: roundCents(Number(curShop.cashRemovedToday ?? 0) + totalAmount) }
+            ? {
+                cashAddedToday: samePreviewCashDay ? Number(curShop.cashAddedToday ?? 0) : 0,
+                cashRemovedToday: roundCents(baseRemovedToday + totalAmount),
+                cashDrawerDate: previewTodayKey,
+              }
             : {}),
         });
         refresh();
@@ -11573,7 +11628,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           type: "cash_out",
           amount: totalAmount,
           description: `Payroll payout (${formatDateRangeLabel(startDate, endDate)})`,
-          transaction_date: new Date().toISOString().slice(0, 10),
+          transaction_date: dateInTimeZone(new Date(), state.timezone || DEFAULT_BUSINESS_TIMEZONE),
           created_by: state.userId,
         });
         if (cashErr) {
@@ -11594,6 +11649,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       state.businessRole,
       state.userId,
       state.userEmail,
+      state.timezone,
       state.cashDrawerOpen,
       refresh,
     ],
@@ -11615,8 +11671,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       }
 
       const roundCents = (val: number) => Math.round((val + Number.EPSILON) * 100) / 100;
-      const localToday = toLocalIsoDate();
-      const utcToday = new Date().toISOString().slice(0, 10);
+      const activeTz = state.timezone || DEFAULT_BUSINESS_TIMEZONE;
+      const shopToday = dateInTimeZone(new Date(), activeTz);
 
       if (!hasConfiguredSupabaseEnv()) {
         const curShop = loadLocalPreviewShop();
@@ -11631,12 +11687,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         const nextExpenses = (curShop.expenses ?? []).filter((e) => !expenseIdSet.has(e.id));
         const nextPayouts = existingList.filter((row) => row.id !== cleanId);
         const paidSameDay =
-          target.payoutDate === localToday || target.createdAt.slice(0, 10) === utcToday;
+          target.payoutDate === shopToday || isoDateKey(target.createdAt, activeTz) === shopToday;
+        const samePreviewCashDay = !curShop.cashDrawerDate || curShop.cashDrawerDate === shopToday;
         const shouldRestoreCash =
           Boolean(curShop.cashDrawerOpen) &&
           Boolean(target.cashDrawerDeducted) &&
           Number(target.cashDrawerAmount ?? 0) > 0 &&
-          paidSameDay;
+          paidSameDay &&
+          samePreviewCashDay;
 
         updateLocalPreviewShop({
           expenses: nextExpenses,
@@ -11649,6 +11707,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                     Number(curShop.cashRemovedToday ?? 0) - Number(target.cashDrawerAmount ?? 0),
                   ),
                 ),
+                cashDrawerDate: shopToday,
               }
             : {}),
         });
@@ -11921,23 +11980,24 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   const addCashTransaction = useCallback(
     async (type: "cash_in" | "cash_out", amount: number, note: string) => {
       if (!state.businessId) return;
+      const transactionDate = dateInTimeZone(
+        new Date(),
+        state.timezone || DEFAULT_BUSINESS_TIMEZONE,
+      );
       if (!hasConfiguredSupabaseEnv()) {
         const cur = loadLocalPreviewShop();
+        const sameDay = !cur.cashDrawerDate || cur.cashDrawerDate === transactionDate;
+        const prevAdded = sameDay ? Number(cur.cashAddedToday ?? 0) : 0;
+        const prevRemoved = sameDay ? Number(cur.cashRemovedToday ?? 0) : 0;
         updateLocalPreviewShop({
-          cashAddedToday:
-            type === "cash_in"
-              ? Number(cur.cashAddedToday ?? 0) + amount
-              : Number(cur.cashAddedToday ?? 0),
-          cashRemovedToday:
-            type === "cash_out"
-              ? Number(cur.cashRemovedToday ?? 0) + amount
-              : Number(cur.cashRemovedToday ?? 0),
+          cashDrawerDate: transactionDate,
+          cashAddedToday: type === "cash_in" ? prevAdded + amount : prevAdded,
+          cashRemovedToday: type === "cash_out" ? prevRemoved + amount : prevRemoved,
         });
         refresh();
         return;
       }
       const id = crypto.randomUUID();
-      const transactionDate = new Date().toISOString().slice(0, 10);
       const cleanNote = note.trim();
       const queueCashTxn = async () => {
         await enqueueOfflineMutation({
@@ -11979,7 +12039,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         throw err;
       }
     },
-    [state.businessId, state.userId, refresh, reloadOfflineQueues],
+    [state.businessId, state.timezone, state.userId, refresh, reloadOfflineQueues],
   );
 
   const logReadingAudit = useCallback(
@@ -12396,6 +12456,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           zReadings: [zRecord, ...(curShop.zReadings ?? [])],
           lastGrandTotal: zRecord.endingGrandTotal,
           cashDrawerOpen: false,
+          cashDrawerDate: businessDate,
           openingCash: 0,
           cashAddedToday: 0,
           cashRemovedToday: 0,

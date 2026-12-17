@@ -27,6 +27,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DEFAULT_BUSINESS_TIMEZONE, useBusinessDateKey } from "@/lib/date-range";
 import {
   financeTrackerQueryKey,
   loadFinanceTrackerSettings,
@@ -191,6 +192,9 @@ function MoneyPage() {
     }
   }
 
+  const shopTimeZone = state.timezone || DEFAULT_BUSINESS_TIMEZONE;
+  const todayStr = useBusinessDateKey(shopTimeZone);
+
   const metrics = useMemo(
     () =>
       computeMoneySummary({
@@ -198,8 +202,10 @@ function MoneyPage() {
         expenses: state.expenses,
         bills: state.bills,
         customers: state.customers,
+        todayStr,
+        timeZone: shopTimeZone,
       }),
-    [state.sales, state.expenses, state.bills, state.customers],
+    [state.sales, state.expenses, state.bills, state.customers, todayStr, shopTimeZone],
   );
 
   const cashFlowTotals = useMemo(

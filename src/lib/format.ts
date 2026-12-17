@@ -123,12 +123,12 @@ export function formatPercent(value: number | null | undefined, digits = 1) {
 }
 
 /** Calendar date in the business timezone (YYYY-MM-DD). */
-export function todayISO(timeZone?: string) {
+export function todayISO(timeZone = "Asia/Manila") {
   const d = new Date();
-  if (!timeZone) return d.toISOString().slice(0, 10);
+  const tz = typeof timeZone === "string" && timeZone.trim() ? timeZone.trim() : "Asia/Manila";
   try {
     // en-CA renders as YYYY-MM-DD.
-    return new Intl.DateTimeFormat("en-CA", { timeZone }).format(d);
+    return new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(d);
   } catch {
     return d.toISOString().slice(0, 10);
   }

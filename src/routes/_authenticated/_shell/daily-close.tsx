@@ -38,7 +38,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { validateCustomDateRange } from "@/lib/date-range";
+import {
+  DEFAULT_BUSINESS_TIMEZONE,
+  startOfBusinessDayIso,
+  useBusinessDateKey,
+  validateCustomDateRange,
+} from "@/lib/date-range";
 import { formatDateTime } from "@/lib/format";
 import { usePagination } from "@/lib/pagination";
 import {
@@ -195,10 +200,8 @@ function DailyClosePage() {
     return registerNamesById.get(effectiveRegisterId) ?? "Main till";
   }, [effectiveRegisterId, registerNamesById]);
 
-  const todayStr = useMemo(
-    () => toBusinessDateStr(new Date(), state.timezone || undefined),
-    [state.timezone],
-  );
+  const shopTimeZone = state.timezone || DEFAULT_BUSINESS_TIMEZONE;
+  const todayStr = useBusinessDateKey(shopTimeZone);
 
   const grandTotalSummary = useMemo(
     () =>
@@ -282,7 +285,7 @@ function DailyClosePage() {
     const preview = buildReadingPreviewFromSales({
       kind: "z",
       readingDate: todayStr,
-      periodStart: `${todayStr}T00:00:00.000Z`,
+      periodStart: startOfBusinessDayIso(todayStr, shopTimeZone),
       periodEnd: new Date().toISOString(),
       nextCounter: nextZNumber,
       beginningGrandTotal: grandTotalSummary.dayOpeningGrandTotal,
@@ -302,6 +305,7 @@ function DailyClosePage() {
     };
   }, [
     todayStr,
+    shopTimeZone,
     nextZNumber,
     grandTotalSummary,
     effectiveRegisterId,
@@ -337,7 +341,8 @@ function DailyClosePage() {
       .filter((x) => x.readingDate === todayStr)
       .sort((a, b) => b.periodEnd.localeCompare(a.periodEnd))[0];
     const regObj = state.cashRegisters.find((r) => r.id === effectiveRegisterId);
-    const periodStart = priorXToday?.periodEnd ?? regObj?.openedAt ?? `${todayStr}T00:00:00.000Z`;
+    const periodStart =
+      priorXToday?.periodEnd ?? regObj?.openedAt ?? startOfBusinessDayIso(todayStr, shopTimeZone);
     const shiftSales = todaysSalesList.filter((s) => s.createdAt >= periodStart);
     const nextXNumber = scopedXReadings.reduce((max, x) => Math.max(max, x.xNumber), 0) + 1;
 
@@ -364,6 +369,7 @@ function DailyClosePage() {
   }, [
     scopedXReadings,
     todayStr,
+    shopTimeZone,
     state.cashRegisters,
     effectiveRegisterId,
     todaysSalesList,

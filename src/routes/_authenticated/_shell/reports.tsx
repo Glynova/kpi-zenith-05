@@ -11,9 +11,10 @@ import {
 import { BackHeader, PageStage, ShopLoadingState } from "@/components/shop-ui";
 import {
   addCalendarDays,
-  dateInTimeZone,
+  computeWeeklySalesSeries,
   DEFAULT_BUSINESS_TIMEZONE,
   isoDateKey,
+  useBusinessDateKey,
 } from "@/lib/date-range";
 import { useShopStore } from "@/lib/shop-store";
 import { cn } from "@/lib/utils";
@@ -25,10 +26,10 @@ export const Route = createFileRoute("/_authenticated/_shell/reports")({
 function ReportsPage() {
   const { state, loading, formatPhp } = useShopStore();
   const [period, setPeriod] = useState<"today" | "week" | "month">("week");
+  const tz = state.timezone || DEFAULT_BUSINESS_TIMEZONE;
+  const todayKey = useBusinessDateKey(tz);
 
   const { salesTotal, spentTotal, orderCount, bestSellers } = useMemo(() => {
-    const tz = state.timezone || DEFAULT_BUSINESS_TIMEZONE;
-    const todayKey = dateInTimeZone(new Date(), tz);
     const monthKey = todayKey.slice(0, 7);
     const weekStartKey = addCalendarDays(todayKey, -6);
 
@@ -63,7 +64,16 @@ function ReportsPage() {
         .sort((a, b) => b.total - a.total)
         .slice(0, 6),
     };
-  }, [state.sales, state.expenses, state.timezone, period]);
+  }, [state.sales, state.expenses, tz, todayKey, period]);
+
+  const weeklySales = useMemo(
+    () =>
+      computeWeeklySalesSeries(state.sales, {
+        todayKey,
+        timeZone: tz,
+      }),
+    [state.sales, todayKey, tz],
+  );
 
   if (loading) {
     return (
@@ -75,7 +85,7 @@ function ReportsPage() {
   }
 
   const leftOver = salesTotal - spentTotal;
-  const maxBar = Math.max(...state.weeklySales.map((d) => d.amount), 1);
+  const maxBar = Math.max(...weeklySales.map((d) => d.amount), 1);
 
   return (
     <PageStage size="balanced">
@@ -134,10 +144,10 @@ function ReportsPage() {
           </div>
 
           <div className="mt-5 grid grid-cols-7 items-end gap-2.5 border-b border-border pb-3">
-            {state.weeklySales.map((bar, idx) => {
+            {weeklySales.map((bar, idx) => {
               const pct =
                 bar.amount === 0 ? 6 : Math.max(12, Math.round((bar.amount / maxBar) * 100));
-              const isToday = idx === state.weeklySales.length - 1;
+              const isToday = idx === weeklySales.length - 1;
               return (
                 <div key={`${bar.day}-${idx}`} className="flex flex-col items-center gap-2">
                   <div className="flex h-32 w-full items-end">

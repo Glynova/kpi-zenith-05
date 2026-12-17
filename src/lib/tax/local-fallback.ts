@@ -1398,6 +1398,7 @@ export type LocalPreviewShop = {
   xReadings?: XReadingRecord[];
   zReadings?: ZReadingRecord[];
   cashDrawerOpen?: boolean;
+  cashDrawerDate?: string;
   openingCash?: number;
   cashAddedToday?: number;
   cashRemovedToday?: number;

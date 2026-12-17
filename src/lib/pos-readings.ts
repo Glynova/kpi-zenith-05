@@ -1,4 +1,5 @@
 import { csvTextCell } from "@/lib/csv-escape";
+import { DEFAULT_BUSINESS_TIMEZONE } from "@/lib/date-range";
 import { formatCurrency } from "@/lib/format";
 import {
   normalizeReceiptSettings,
@@ -220,15 +221,19 @@ export function isMissingReadingBackendError(error: unknown): boolean {
 }
 
 export function toBusinessDateStr(isoOrDate: string | Date, timeZone?: string): string {
+  if (typeof isoOrDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(isoOrDate.trim())) {
+    return isoOrDate.trim();
+  }
   const d = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
+  const tz =
+    typeof timeZone === "string" && timeZone.trim() ? timeZone.trim() : DEFAULT_BUSINESS_TIMEZONE;
   if (Number.isNaN(d.getTime())) {
     return typeof isoOrDate === "string"
       ? isoOrDate.slice(0, 10)
-      : new Date().toISOString().slice(0, 10);
+      : new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
   }
-  if (!timeZone) return d.toISOString().slice(0, 10);
   try {
-    return new Intl.DateTimeFormat("en-CA", { timeZone }).format(d);
+    return new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(d);
   } catch {
     return d.toISOString().slice(0, 10);
   }

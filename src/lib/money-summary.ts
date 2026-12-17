@@ -1,3 +1,4 @@
+import { dateInTimeZone, DEFAULT_BUSINESS_TIMEZONE, isoDateKey } from "@/lib/date-range";
 import type { ExpenseEntry, ShopBill, ShopCustomer, ShopSale } from "@/lib/shop-store";
 
 export type MoneyMovementItem =
@@ -88,30 +89,38 @@ export function computeMoneySummary({
   expenses,
   bills,
   customers,
-  todayStr = new Date().toISOString().slice(0, 10),
+  timeZone,
+  todayStr,
 }: {
   sales: ShopSale[];
   expenses: ExpenseEntry[];
   bills: ShopBill[];
   customers: ShopCustomer[];
+  timeZone?: string;
   todayStr?: string;
 }): MoneySummaryMetrics {
+  const tz =
+    typeof timeZone === "string" && timeZone.trim() ? timeZone.trim() : DEFAULT_BUSINESS_TIMEZONE;
+  const activeTodayStr = todayStr || dateInTimeZone(new Date(), tz);
+
   const moneyInToday = sales
-    .filter((s) => s.status !== "Refunded" && s.createdAt.slice(0, 10) === todayStr)
+    .filter((s) => s.status !== "Refunded" && isoDateKey(s.createdAt, tz) === activeTodayStr)
     .reduce((sum, s) => sum + s.total, 0);
 
   const expensesOutToday = expenses
     .filter((e) =>
       e.expenseDate
-        ? e.expenseDate === todayStr
+        ? isoDateKey(e.expenseDate, tz) === activeTodayStr
         : e.createdAt
-          ? e.createdAt.slice(0, 10) === todayStr
+          ? isoDateKey(e.createdAt, tz) === activeTodayStr
           : e.date.includes("Today"),
     )
     .reduce((sum, e) => sum + e.amount, 0);
 
   const billsOutToday = bills
-    .filter((b) => b.status === "Paid" && b.paidAt && b.paidAt.slice(0, 10) === todayStr)
+    .filter(
+      (b) => b.status === "Paid" && b.paidAt && isoDateKey(b.paidAt, tz) === activeTodayStr,
+    )
     .reduce((sum, b) => sum + (b.netPayableAmount ?? b.amount), 0);
 
   const owingCustomers = customers.filter((c) => c.balanceOwed > 0);

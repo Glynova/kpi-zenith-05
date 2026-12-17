@@ -29,7 +29,13 @@ import {
   StatusPill,
 } from "@/components/shop-ui";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
-import { DEFAULT_BUSINESS_TIMEZONE, getDateRange, isoDateKey } from "@/lib/date-range";
+import {
+  DEFAULT_BUSINESS_TIMEZONE,
+  formatBusinessRelativeDateLabel,
+  getDateRange,
+  isoDateKey,
+  useBusinessDateKey,
+} from "@/lib/date-range";
 import { formatExactReceiptDateTime } from "@/lib/format";
 import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { formatOrderFulfillmentSummary, getOrderFulfillmentLabel } from "@/lib/pos-order-details";
@@ -52,7 +58,7 @@ function SalesHistoryPage() {
   const readOnlyTitle = isReadOnly ? "Renew in Billing to refund sales" : undefined;
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "Paid" | "Pay later" | "Refunded">("all");
-  const [dateWindow, setDateWindow] = useState<"all" | "today" | "last7" | "last30">("all");
+  const [dateWindow, setDateWindow] = useState<"all" | "today" | "last7" | "last30">("today");
   const [selected, setSelected] = useState<ShopSale | null>(null);
   const [refundMode, setRefundMode] = useState(false);
   const [refundMethod, setRefundMethod] = useState<"Cash" | "GCash">("Cash");
@@ -60,6 +66,9 @@ function SalesHistoryPage() {
   const [refunding, setRefunding] = useState(false);
   const [refundPinOpen, setRefundPinOpen] = useState(false);
   const [printingReceipt, setPrintingReceipt] = useState(false);
+
+  const tz = state.timezone || DEFAULT_BUSINESS_TIMEZONE;
+  const todayKey = useBusinessDateKey(tz);
 
   const { data: taxWorkspace } = useQuery({
     queryKey: ["tax-workspace", state.businessId],
@@ -71,13 +80,16 @@ function SalesHistoryPage() {
     return <ShopLoadingState label="Loading sales history..." />;
   }
 
-  const tz = state.timezone || DEFAULT_BUSINESS_TIMEZONE;
   const activeRange =
-    dateWindow === "all" ? null : getDateRange({ preset: dateWindow }, { timezone: tz });
+    dateWindow === "all" || dateWindow === "today"
+      ? null
+      : getDateRange({ preset: dateWindow }, { timezone: tz });
 
   const filtered = state.sales.filter((s) => {
     if (filter !== "all" && s.status !== filter) return false;
-    if (activeRange) {
+    if (dateWindow === "today") {
+      if (isoDateKey(s.createdAt, tz) !== todayKey) return false;
+    } else if (activeRange) {
       const saleDate = isoDateKey(s.createdAt, tz);
       if (!saleDate || saleDate < activeRange.fromDate || saleDate > activeRange.toDate) {
         return false;
@@ -409,18 +421,29 @@ function SalesHistoryPage() {
           value={dateWindow}
           onChange={setDateWindow}
           options={[
-            { id: "all", label: "All dates" },
             { id: "today", label: "Today" },
             { id: "last7", label: "7 days" },
             { id: "last30", label: "30 days" },
+            { id: "all", label: "All dates" },
           ]}
         />
       </div>
 
       <GroupCard>
         {filtered.length === 0 ? (
-          <div className="flex flex-col items-center p-7 text-center">
-            <h2 className="font-display text-base font-bold text-foreground">No sales recorded</h2>
+          <div className="flex flex-col items-center gap-2 p-7 text-center">
+            <h2 className="font-display text-base font-bold text-foreground">
+              {dateWindow === "today" ? "No sales recorded today" : "No sales recorded"}
+            </h2>
+            {dateWindow === "today" && state.sales.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setDateWindow("all")}
+                className="text-xs font-semibold text-primary hover:underline"
+              >
+                Show all dates ({state.sales.length})
+              </button>
+            )}
           </div>
         ) : (
           filtered.map((sale) => (
@@ -442,7 +465,12 @@ function SalesHistoryPage() {
               }
               title={`${sale.receiptNo} · ${sale.customerName}`}
               subtitle={[
-                sale.timeLabel,
+                sale.timeLabel === "Queued offline"
+                  ? "Queued offline"
+                  : formatBusinessRelativeDateLabel(sale.createdAt, {
+                      timeZone: tz,
+                      todayKey,
+                    }),
                 formatPaymentMethodSummaryLabel(sale.method, sale.paymentBreakdown),
                 formatOrderFulfillmentSummary({
                   orderType: sale.orderType,
