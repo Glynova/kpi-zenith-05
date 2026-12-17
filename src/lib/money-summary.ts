@@ -118,9 +118,7 @@ export function computeMoneySummary({
     .reduce((sum, e) => sum + e.amount, 0);
 
   const billsOutToday = bills
-    .filter(
-      (b) => b.status === "Paid" && b.paidAt && isoDateKey(b.paidAt, tz) === activeTodayStr,
-    )
+    .filter((b) => b.status === "Paid" && b.paidAt && isoDateKey(b.paidAt, tz) === activeTodayStr)
     .reduce((sum, b) => sum + (b.netPayableAmount ?? b.amount), 0);
 
   const owingCustomers = customers.filter((c) => c.balanceOwed > 0);

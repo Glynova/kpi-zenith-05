@@ -460,7 +460,11 @@ export function startOfBusinessDayIso(businessDate: string, timeZone?: string | 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
 export function computeWeeklySalesSeries(
-  sales: ReadonlyArray<{ createdAt?: string | null; status?: string | null; total?: number | null }>,
+  sales: ReadonlyArray<{
+    createdAt?: string | null;
+    status?: string | null;
+    total?: number | null;
+  }>,
   options: { todayKey?: string; timeZone?: string | null; now?: Date } = {},
 ): Array<{ day: string; dateKey: string; amount: number }> {
   const tz = validTimeZone(options.timeZone?.trim() || DEFAULT_BUSINESS_TIMEZONE);
@@ -592,4 +596,3 @@ export function useBusinessDateKey(timeZone?: string | null): string {
 
   return todayKey;
 }
-
