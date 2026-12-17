@@ -402,7 +402,7 @@ export function ListRow({
 }: {
   leading?: ReactNode;
   title: string;
-  subtitle?: string;
+  subtitle?: ReactNode;
   trailing?: ReactNode;
   onClick?: () => void;
   disabled?: boolean;

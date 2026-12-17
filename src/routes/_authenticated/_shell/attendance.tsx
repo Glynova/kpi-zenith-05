@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { KeyRound } from "lucide-react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { KeyRound, ScanBarcode } from "lucide-react";
 import { toast } from "sonner";
 
 import { SegmentedBar } from "@/components/financial-ui";
@@ -17,6 +17,11 @@ import {
   StatusPill,
 } from "@/components/shop-ui";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
+import {
+  computeShiftDurationMs,
+  formatShiftClockTime,
+  formatShiftDuration,
+} from "@/lib/employee-id";
 import { useShopStore, type StaffMember } from "@/lib/shop-store";
 import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
@@ -84,11 +89,20 @@ function TimeAndPayPage() {
         backTo="/more"
         right={
           <div className="flex flex-wrap items-center gap-2">
+            {tab === "shifts" && (
+              <Link
+                to="/time-clock"
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-secondary px-3.5 text-xs font-semibold text-primary hover:bg-secondary/80 dark:text-blue-300"
+              >
+                <ScanBarcode className="size-3.5" />
+                ID scanner
+              </Link>
+            )}
             {tab === "shifts" && hasAnyPin && !isReadOnly && (
               <button
                 type="button"
                 onClick={() => setQuickPinOpen(true)}
-                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
               >
                 <KeyRound className="size-3.5" />
                 Clock in with PIN
@@ -140,6 +154,12 @@ function TimeAndPayPage() {
                   .map((w) => w[0])
                   .join("")
                   .toUpperCase();
+                const latestShift = state.attendanceLogs.find((a) => a.employeeId === st.id);
+                const latestDuration = latestShift?.timeIn
+                  ? formatShiftDuration(
+                      computeShiftDurationMs(latestShift.timeIn, latestShift.timeOut),
+                    )
+                  : null;
                 return (
                   <ListRow
                     key={st.id}
@@ -165,9 +185,31 @@ function TimeAndPayPage() {
                     }
                     title={st.name}
                     subtitle={
-                      st.status === "On shift"
-                        ? `In · ${st.clockedInAt ?? "Today"}${st.hasPin ? " · PIN required" : ""}`
-                        : `Off shift${st.hasPin ? " · PIN required" : ""}`
+                      <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
+                        {st.employeeCode ? (
+                          <>
+                            <span className="font-mono font-semibold tabular-nums text-foreground">
+                              {st.employeeCode}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                          </>
+                        ) : null}
+                        <span>
+                          {st.status === "On shift"
+                            ? `In ${latestShift?.timeIn ? formatShiftClockTime(latestShift.timeIn) : (st.clockedInAt ?? "Today")}${latestDuration ? ` (${latestDuration})` : ""}`
+                            : latestShift?.timeIn && latestShift.timeOut
+                              ? `Last ${formatShiftClockTime(latestShift.timeIn)}–${formatShiftClockTime(latestShift.timeOut)} (${latestDuration})`
+                              : "Off shift"}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">{st.hoursThisPeriod.toFixed(1)} hrs</span>
+                        {st.hasPin ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>PIN required</span>
+                          </>
+                        ) : null}
+                      </span>
                     }
                     trailing={
                       <div className="flex items-center gap-2">
@@ -186,6 +228,53 @@ function TimeAndPayPage() {
                 );
               })}
             </GroupCard>
+
+            {state.attendanceLogs.length > 0 && (
+              <GroupCard>
+                <div className="border-b border-divider px-4 py-2.5 text-xs font-semibold text-muted-foreground">
+                  Recent time-in &amp; time-out shifts
+                </div>
+                {state.attendanceLogs.slice(0, 10).map((log) => {
+                  const emp = state.staff.find((s) => s.id === log.employeeId);
+                  const durMs = computeShiftDurationMs(log.timeIn, log.timeOut);
+                  return (
+                    <ListRow
+                      key={log.id}
+                      title={emp?.name || "Staff member"}
+                      subtitle={
+                        <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground tabular-nums">
+                          {emp?.employeeCode ? (
+                            <>
+                              <span className="font-mono font-semibold text-foreground">
+                                {emp.employeeCode}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                            </>
+                          ) : null}
+                          <span>{log.workDate}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            In {formatShiftClockTime(log.timeIn)}
+                            {log.timeOut ? ` · Out ${formatShiftClockTime(log.timeOut)}` : ""}
+                          </span>
+                        </span>
+                      }
+                      trailing={
+                        <span
+                          className={
+                            log.timeOut
+                              ? "font-mono text-xs font-bold tabular-nums text-foreground"
+                              : "font-mono text-xs font-bold tabular-nums text-[#16A34A]"
+                          }
+                        >
+                          {log.timeOut ? formatShiftDuration(durMs) : "On shift"}
+                        </span>
+                      }
+                    />
+                  );
+                })}
+              </GroupCard>
+            )}
           </div>
 
           <GroupCard className="space-y-4 p-5">
@@ -252,7 +341,7 @@ function TimeAndPayPage() {
                   </IconTile>
                 }
                 title={r.name}
-                subtitle={`${r.hoursThisPeriod} hrs · ${formatPhp(r.dailyRate)}/day`}
+                subtitle={`${r.employeeCode ? `${r.employeeCode} · ` : ""}${r.hoursThisPeriod.toFixed(1)} hrs · ${formatPhp(r.dailyRate)}/day`}
                 trailing={
                   <span className="font-display text-base font-bold tabular-nums text-foreground">
                     {formatPhp(r.pay)}

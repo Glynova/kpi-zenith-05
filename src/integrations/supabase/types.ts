@@ -6479,6 +6479,69 @@ export type Database = {
           },
         ];
       };
+      staff_email_login_attempts: {
+        Row: {
+          email_hash: string;
+          failed_attempts: number;
+          locked_until: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          email_hash: string;
+          failed_attempts?: number;
+          locked_until?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          email_hash?: string;
+          failed_attempts?: number;
+          locked_until?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      staff_pin_credentials: {
+        Row: {
+          business_id: string;
+          employee_id: string;
+          pin_digest: string;
+          pin_hash: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        Insert: {
+          business_id: string;
+          employee_id: string;
+          pin_digest: string;
+          pin_hash: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          business_id?: string;
+          employee_id?: string;
+          pin_digest?: string;
+          pin_hash?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "staff_pin_credentials_business_id_fkey";
+            columns: ["business_id"];
+            isOneToOne: false;
+            referencedRelation: "businesses";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "staff_pin_credentials_employee_id_fkey";
+            columns: ["employee_id"];
+            isOneToOne: true;
+            referencedRelation: "employees";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       stock_count_items: {
         Row: {
           business_id: string;
@@ -8708,6 +8771,20 @@ export type Database = {
       set_staff_pin: {
         Args: { _business_id: string; _employee_id: string; _pin: string };
         Returns: Json;
+      };
+      verify_staff_email_pin_login: {
+        Args: { _email: string; _pin: string };
+        Returns: {
+          business_id: string;
+          business_name: string;
+          business_type: string | null;
+          employee_id: string;
+          full_name: string;
+          member_role: string | null;
+          member_status: string | null;
+          position: string;
+          user_id: string | null;
+        }[];
       };
       verify_staff_pin: {
         Args: {

@@ -204,6 +204,12 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { title: "Employees", url: "/employees", icon: UserCog, keywords: "staff team" },
       {
+        title: "Time Clock",
+        url: "/time-clock",
+        icon: ScanLine,
+        keywords: "time in time out employee id barcode scanner shift clock",
+      },
+      {
         title: "Time & Pay",
         url: "/attendance",
         icon: CalendarClock,
@@ -377,6 +383,7 @@ export const PRIMARY_SIDEBAR_ITEMS: PrimarySidebarItem[] = [
     matchPrefixes: [
       "/more",
       "/employees",
+      "/time-clock",
       "/attendance",
       "/payroll",
       "/settings",
@@ -467,6 +474,14 @@ export const MORE_TILES: MoreTile[] = [
     icon: UserCog,
     bgClass: "bg-cyan-500/15",
     fgClass: "text-cyan-600 dark:text-cyan-400",
+  },
+  {
+    title: "Time Clock",
+    subtitle: "ID & barcode shifts",
+    url: "/time-clock",
+    icon: ScanLine,
+    bgClass: "bg-indigo-500/15",
+    fgClass: "text-indigo-600 dark:text-indigo-400",
   },
   {
     title: "Time & Pay",

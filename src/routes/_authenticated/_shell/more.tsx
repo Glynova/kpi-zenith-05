@@ -18,6 +18,7 @@ import {
   Type,
   Download,
   MonitorSmartphone,
+  ScanBarcode,
 } from "lucide-react";
 
 import {
@@ -162,6 +163,13 @@ function MoreDirectoryPage() {
             icon: UserCog,
             tone: "blue",
             to: "/employees",
+          },
+          {
+            label: "Time clock",
+            sub: "ID & barcode time-in",
+            icon: ScanBarcode,
+            tone: "green",
+            to: "/time-clock",
           },
           {
             label: "Time and pay",

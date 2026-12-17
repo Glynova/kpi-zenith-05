@@ -144,7 +144,7 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
         return [
           {
             id: "preview-membership-1",
-            role: "owner" as AppRole,
+            role: (previewAuth.role ?? "owner") as AppRole,
             business_id: localShop.businessId,
             businesses: {
               id: localShop.businessId,

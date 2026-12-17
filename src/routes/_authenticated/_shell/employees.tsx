@@ -1,20 +1,45 @@
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ChevronRight, Eye, EyeOff, KeyRound, Sparkles, Trash2, X } from "lucide-react";
+import {
+  ChevronRight,
+  Download,
+  Eye,
+  EyeOff,
+  FileCode,
+  KeyRound,
+  Printer,
+  QrCode,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 
+import { BarcodeGraphic } from "@/components/barcode-preview";
 import {
   BackHeader,
   GroupCard,
   IconTile,
   InlineAddButton,
-  ListRow,
   PageStage,
   PrimaryButton,
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
+import {
+  buildBarcodeSvgMarkup,
+  downloadBarcodePng,
+  downloadBarcodeSvg,
+  normalizeAndValidateBarcode,
+} from "@/lib/barcode";
+import {
+  buildStaffBadgePrintHtml,
+  normalizeEmployeeId,
+  suggestNextEmployeeId,
+  validateEmployeeId,
+} from "@/lib/employee-id";
+import { printHtmlDocument } from "@/lib/print-frame";
 import { useShopStore, type StaffMember } from "@/lib/shop-store";
 import { generateRandomStaffPin, sanitizeStaffPinInput, validateStaffPin } from "@/lib/staff-pins";
 import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
@@ -34,6 +59,7 @@ function StaffPage() {
   // Add staff modal state
   const [openAdd, setOpenAdd] = useState(false);
   const [name, setName] = useState("");
+  const [employeeCode, setEmployeeCode] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [dailyRate, setDailyRate] = useState("");
@@ -45,6 +71,7 @@ function StaffPage() {
   // Edit staff & PIN modal state
   const [editingStaff, setEditingStaff] = useState<StaffMember | null>(null);
   const [editName, setEditName] = useState("");
+  const [editEmployeeCode, setEditEmployeeCode] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [editEmail, setEditEmail] = useState("");
   const [editDailyRate, setEditDailyRate] = useState("");
@@ -64,6 +91,7 @@ function StaffPage() {
 
   function resetAddForm() {
     setName("");
+    setEmployeeCode(suggestNextEmployeeId(state.staff.map((s) => s.employeeCode)));
     setPhone("");
     setEmail("");
     setDailyRate("");
@@ -75,12 +103,49 @@ function StaffPage() {
   function openEditModal(member: StaffMember) {
     setEditingStaff(member);
     setEditName(member.name);
+    setEditEmployeeCode(member.employeeCode || "");
     setEditPhone(member.phone || "");
     setEditEmail(member.email || "");
     setEditDailyRate(member.dailyRate ? String(member.dailyRate) : "");
     setEditRole(member.role);
     setEditPin("");
     setShowEditPin(false);
+  }
+
+  async function printStaffBadge(entry: { name: string; role: string; employeeCode: string }) {
+    const cleanCode = normalizeEmployeeId(entry.employeeCode);
+    if (!cleanCode) {
+      toast.error("Assign an Employee ID first to print a badge.");
+      return;
+    }
+    const html = buildStaffBadgePrintHtml({
+      shopName: state.shopName || "Daraven",
+      entries: [{ name: entry.name, role: entry.role, employeeCode: cleanCode }],
+    });
+    const ok = await printHtmlDocument(html);
+    if (!ok) {
+      toast.error("Could not open print preview.");
+    }
+  }
+
+  async function printAllBadges() {
+    const badged = state.staff.filter((s) => Boolean(normalizeEmployeeId(s.employeeCode)));
+    if (badged.length === 0) {
+      toast.error("Assign at least one Employee ID first to print badges.");
+      return;
+    }
+    const html = buildStaffBadgePrintHtml({
+      shopName: state.shopName || "Daraven",
+      entries: badged.map((s) => ({
+        name: s.name,
+        role: s.role,
+        employeeCode: s.employeeCode,
+      })),
+    });
+    const ok = await printHtmlDocument(html);
+    if (!ok) {
+      toast.error("Could not open print preview.");
+    }
   }
 
   async function handleAddStaff(e: React.FormEvent) {
@@ -91,6 +156,12 @@ function StaffPage() {
     }
     if (!name.trim()) {
       toast.error("Please enter staff name.");
+      return;
+    }
+    const cleanCode = normalizeEmployeeId(employeeCode);
+    const idErr = validateEmployeeId(cleanCode, state.staff);
+    if (idErr) {
+      toast.error(idErr);
       return;
     }
     const cleanPin = sanitizeStaffPinInput(pin);
@@ -105,6 +176,7 @@ function StaffPage() {
     try {
       await addStaffMember({
         name: name.trim(),
+        employeeCode: cleanCode,
         role,
         phone: phone.trim() || undefined,
         email: email.trim() || undefined,
@@ -113,8 +185,8 @@ function StaffPage() {
       });
       toast.success(
         cleanPin
-          ? `Added ${name.trim()} (${role}) with dedicated PIN`
-          : `Added ${name.trim()} (${role})`,
+          ? `Added ${name.trim()} (${role})${cleanCode ? ` · ${cleanCode}` : ""} with dedicated PIN`
+          : `Added ${name.trim()} (${role})${cleanCode ? ` · ${cleanCode}` : ""}`,
       );
       resetAddForm();
       setOpenAdd(false);
@@ -136,6 +208,12 @@ function StaffPage() {
       toast.error("Please enter staff name.");
       return;
     }
+    const cleanCode = normalizeEmployeeId(editEmployeeCode);
+    const idErr = validateEmployeeId(cleanCode, state.staff, editingStaff.id);
+    if (idErr) {
+      toast.error(idErr);
+      return;
+    }
     const cleanPin = sanitizeStaffPinInput(editPin);
     if (cleanPin) {
       const pinErr = validateStaffPin(cleanPin, { required: true });
@@ -149,6 +227,7 @@ function StaffPage() {
       await updateStaffMember({
         id: editingStaff.id,
         name: editName.trim(),
+        employeeCode: cleanCode,
         role: editRole,
         phone: editPhone.trim() || undefined,
         email: editEmail.trim() || undefined,
@@ -192,9 +271,26 @@ function StaffPage() {
         backTo="/more"
         right={
           <div className="flex flex-wrap items-center gap-2">
+            {state.staff.some((s) => Boolean(normalizeEmployeeId(s.employeeCode))) && (
+              <button
+                type="button"
+                onClick={() => void printAllBadges()}
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground hover:bg-muted"
+              >
+                <Printer className="size-3.5 text-primary" />
+                Print badges
+              </button>
+            )}
+            <Link
+              to="/time-clock"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-secondary px-3.5 text-xs font-semibold text-primary dark:text-blue-300"
+            >
+              <QrCode className="size-3.5" />
+              Time clock
+            </Link>
             <Link
               to="/attendance"
-              className="inline-flex h-10 items-center whitespace-nowrap rounded-full bg-secondary px-3.5 text-xs font-semibold text-primary dark:text-blue-300"
+              className="inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-full bg-secondary px-3.5 text-xs font-semibold text-primary dark:text-blue-300"
             >
               Time &amp; pay
             </Link>
@@ -217,8 +313,8 @@ function StaffPage() {
         <GroupCard className="p-8 text-center">
           <h2 className="font-display text-lg font-bold text-foreground">No staff members yet</h2>
           <p className="mx-auto mt-1 max-w-sm text-xs text-muted-foreground">
-            Add team members and assign each person a 4–6 digit PIN for shift clock-ins, quick
-            cashier switching, and manager approvals.
+            Add team members with an Employee ID number and 4–6 digit PIN for barcode clock-ins,
+            staff sign-in, and POS overrides.
           </p>
           <div className="mt-5 flex justify-center">
             <PrimaryButton
@@ -237,7 +333,7 @@ function StaffPage() {
       ) : (
         <GroupCard>
           <div className="border-b border-divider px-4 py-2.5 text-xs font-semibold text-muted-foreground">
-            Tap any staff member to edit details or manage their dedicated PIN
+            Tap any staff member to edit details, Employee ID barcode, or dedicated PIN
           </div>
           {state.staff.map((st, idx) => {
             const initials = st.name
@@ -247,19 +343,52 @@ function StaffPage() {
               .join("")
               .toUpperCase();
             return (
-              <ListRow
+              <div
                 key={st.id}
-                disabled={isReadOnly}
-                onClick={isReadOnly ? undefined : () => openEditModal(st)}
-                leading={
-                  <IconTile tone={idx % 2 === 0 ? "blue" : "green"} rounded="full">
-                    {initials || "ST"}
-                  </IconTile>
-                }
-                title={st.name}
-                subtitle={`${st.role}${st.phone ? ` · ${st.phone}` : ""} · ${formatPhp(st.dailyRate)}/day`}
-                trailing={
-                  <div className="flex items-center gap-2">
+                className="flex w-full min-w-0 max-w-full items-center border-b border-divider last:border-b-0"
+              >
+                <button
+                  type="button"
+                  disabled={isReadOnly}
+                  onClick={isReadOnly ? undefined : () => openEditModal(st)}
+                  className={cn(
+                    "flex min-w-0 flex-1 items-center justify-between gap-3 py-3.5 pl-4 text-left sm:pl-5",
+                    st.employeeCode ? "pr-2.5" : "pr-4 sm:pr-5",
+                    !isReadOnly
+                      ? "cursor-pointer hover:bg-muted/50 active:bg-muted"
+                      : "cursor-default opacity-80",
+                  )}
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-3.5">
+                    <IconTile tone={idx % 2 === 0 ? "blue" : "green"} rounded="full">
+                      {initials || "ST"}
+                    </IconTile>
+                    <div className="min-w-0 flex-1">
+                      <span className="block break-words text-[15px] font-bold leading-snug text-foreground">
+                        {st.name}
+                      </span>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-medium text-muted-foreground">
+                        <span>{st.role}</span>
+                        {st.employeeCode ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono font-semibold tabular-nums text-foreground">
+                              ID {st.employeeCode}
+                            </span>
+                          </>
+                        ) : null}
+                        {st.phone ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{st.phone}</span>
+                          </>
+                        ) : null}
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">{formatPhp(st.dailyRate)}/day</span>
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center justify-end gap-2 text-right">
                     <span
                       className={cn(
                         "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
@@ -278,8 +407,27 @@ function StaffPage() {
                       <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
                     )}
                   </div>
-                }
-              />
+                </button>
+                {st.employeeCode && (
+                  <div className="flex shrink-0 items-center py-2 pr-4 pl-1 sm:pr-5">
+                    <button
+                      type="button"
+                      title={`Print ID badge for ${st.name}`}
+                      aria-label={`Print ID badge for ${st.name}`}
+                      onClick={() =>
+                        void printStaffBadge({
+                          name: st.name,
+                          role: st.role,
+                          employeeCode: st.employeeCode,
+                        })
+                      }
+                      className="grid size-8 cursor-pointer place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                    >
+                      <Printer className="size-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
             );
           })}
         </GroupCard>
@@ -310,6 +458,48 @@ function StaffPage() {
                     className="mt-1 h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm text-foreground"
                   />
                 </div>
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="add-staff-employee-id"
+                      className="text-xs font-semibold text-muted-foreground"
+                    >
+                      Employee ID number (for Time-in &amp; barcode badge)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEmployeeCode(
+                          suggestNextEmployeeId(state.staff.map((s) => s.employeeCode)),
+                        )
+                      }
+                      className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                    >
+                      <Sparkles className="size-3" />
+                      Auto
+                    </button>
+                  </div>
+                  <input
+                    id="add-staff-employee-id"
+                    value={employeeCode}
+                    onChange={(e) => setEmployeeCode(e.target.value)}
+                    placeholder="EMP-0001"
+                    className="mt-1 h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 font-mono text-sm font-bold tracking-wide tabular-nums text-foreground"
+                  />
+                  <StaffEmployeeIdBadgePreview
+                    employeeCode={employeeCode}
+                    staffName={name || "New staff"}
+                    role={role}
+                    existingStaff={state.staff}
+                    onPrint={() =>
+                      void printStaffBadge({
+                        name: name.trim() || "New staff",
+                        role,
+                        employeeCode,
+                      })
+                    }
+                  />
+                </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="text-xs font-semibold text-muted-foreground">Phone</label>
@@ -337,7 +527,7 @@ function StaffPage() {
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-muted-foreground">
-                    Email (optional)
+                    Work email (enables /auth/staff login)
                   </label>
                   <input
                     type="email"
@@ -458,6 +648,53 @@ function StaffPage() {
                     className="mt-1 h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm text-foreground"
                   />
                 </div>
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="edit-staff-employee-id"
+                      className="text-xs font-semibold text-muted-foreground"
+                    >
+                      Employee ID number (for Time-in &amp; barcode badge)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditEmployeeCode(
+                          suggestNextEmployeeId(
+                            state.staff
+                              .filter((s) => s.id !== editingStaff.id)
+                              .map((s) => s.employeeCode),
+                          ),
+                        )
+                      }
+                      className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                    >
+                      <Sparkles className="size-3" />
+                      Auto
+                    </button>
+                  </div>
+                  <input
+                    id="edit-staff-employee-id"
+                    value={editEmployeeCode}
+                    onChange={(e) => setEditEmployeeCode(e.target.value)}
+                    placeholder="EMP-0001"
+                    className="mt-1 h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 font-mono text-sm font-bold tracking-wide tabular-nums text-foreground"
+                  />
+                  <StaffEmployeeIdBadgePreview
+                    employeeCode={editEmployeeCode}
+                    staffName={editName || editingStaff.name}
+                    role={editRole}
+                    existingStaff={state.staff}
+                    currentEmployeeId={editingStaff.id}
+                    onPrint={() =>
+                      void printStaffBadge({
+                        name: editName.trim() || editingStaff.name,
+                        role: editRole,
+                        employeeCode: editEmployeeCode,
+                      })
+                    }
+                  />
+                </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="text-xs font-semibold text-muted-foreground">Phone</label>
@@ -485,7 +722,7 @@ function StaffPage() {
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-muted-foreground">
-                    Email (optional)
+                    Work email (enables /auth/staff login)
                   </label>
                   <input
                     type="email"
@@ -592,5 +829,103 @@ function StaffPage() {
         </div>
       )}
     </PageStage>
+  );
+}
+
+function StaffEmployeeIdBadgePreview({
+  employeeCode,
+  staffName,
+  role,
+  existingStaff,
+  currentEmployeeId,
+  onPrint,
+}: {
+  employeeCode: string;
+  staffName: string;
+  role: string;
+  existingStaff: ReadonlyArray<{ id: string; employeeCode?: string | null }>;
+  currentEmployeeId?: string;
+  onPrint: () => void;
+}) {
+  const cleanCode = normalizeEmployeeId(employeeCode);
+  if (!cleanCode) return null;
+
+  const uniquenessErr = validateEmployeeId(cleanCode, existingStaff, currentEmployeeId);
+  const barcodeCheck = normalizeAndValidateBarcode("code128", cleanCode);
+
+  if (uniquenessErr) {
+    return (
+      <span className="mt-1.5 block text-xs font-semibold text-destructive">{uniquenessErr}</span>
+    );
+  }
+  if (!barcodeCheck.valid) {
+    return (
+      <span className="mt-1.5 block text-xs font-semibold text-destructive">
+        {barcodeCheck.error}
+      </span>
+    );
+  }
+
+  async function handleDownloadPng() {
+    const rendered = buildBarcodeSvgMarkup({
+      format: "code128",
+      value: barcodeCheck.value,
+    });
+    if (!rendered) return;
+    try {
+      await downloadBarcodePng(rendered.svg, `${staffName}-${barcodeCheck.value}`);
+      toast.success("Badge barcode PNG downloaded.");
+    } catch {
+      toast.error("Could not export PNG.");
+    }
+  }
+
+  function handleDownloadSvg() {
+    const rendered = buildBarcodeSvgMarkup({
+      format: "code128",
+      value: barcodeCheck.value,
+    });
+    if (!rendered) return;
+    downloadBarcodeSvg(rendered.svg, `${staffName}-${barcodeCheck.value}`);
+    toast.success("Badge barcode SVG downloaded.");
+  }
+
+  return (
+    <div className="mt-2.5 flex flex-col gap-2.5 rounded-xl border border-border/80 bg-muted/35 p-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col items-start gap-1">
+        <span className="text-[11px] font-semibold text-muted-foreground">
+          ID badge preview · {role}
+        </span>
+        <div className="rounded-lg bg-white p-1.5 ring-1 ring-border/50">
+          <BarcodeGraphic format="code128" value={barcodeCheck.value} compact />
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={handleDownloadSvg}
+          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-foreground transition hover:bg-muted"
+        >
+          <FileCode className="size-3.5 text-primary" />
+          SVG
+        </button>
+        <button
+          type="button"
+          onClick={() => void handleDownloadPng()}
+          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-foreground transition hover:bg-muted"
+        >
+          <Download className="size-3.5 text-primary" />
+          PNG
+        </button>
+        <button
+          type="button"
+          onClick={onPrint}
+          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-bold text-primary-foreground transition hover:bg-primary/90"
+        >
+          <Printer className="size-3.5" />
+          Print badge
+        </button>
+      </div>
+    </div>
   );
 }

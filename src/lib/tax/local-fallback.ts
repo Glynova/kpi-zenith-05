@@ -1,3 +1,4 @@
+import type { AttendanceShiftRecord } from "@/lib/employee-id";
 import type { OrderFulfillmentType } from "@/lib/pos-order-details";
 import type { XReadingRecord, ZReadingRecord } from "@/lib/pos-readings";
 import { getCountryEntry, getCurrencySymbol, resolvePackCountryCode } from "../locale-catalog";
@@ -55,6 +56,7 @@ export type LocalPreviewAuthSession = {
   userId: string;
   email: string;
   name: string;
+  role?: import("@/lib/permissions").AppRole;
   onboardingCompleted: boolean;
   tourCompleted: boolean;
 };
@@ -107,6 +109,10 @@ export function readStoredPreviewAuthSession(): LocalPreviewAuthSession | null {
       email:
         typeof parsed.email === "string" && parsed.email ? parsed.email : PREVIEW_AUTH_USER.email,
       name: typeof parsed.name === "string" && parsed.name ? parsed.name : PREVIEW_AUTH_USER.name,
+      role:
+        typeof parsed.role === "string" && parsed.role
+          ? (parsed.role as LocalPreviewAuthSession["role"])
+          : undefined,
       onboardingCompleted: parsed.onboardingCompleted !== false,
       tourCompleted: parsed.tourCompleted !== false,
     };
@@ -161,6 +167,8 @@ export function signUpLocalPreviewUser(input: {
 export function signInLocalPreviewUser(input?: {
   email?: string;
   name?: string;
+  role?: LocalPreviewAuthSession["role"];
+  userId?: string;
   forceCompleted?: boolean;
 }): LocalPreviewAuthSession {
   const existing = readStoredPreviewAuthSession();
@@ -173,9 +181,10 @@ export function signInLocalPreviewUser(input?: {
     input?.name?.trim() || (matchesExisting ? existing?.name : "") || fallbackName;
   const next: LocalPreviewAuthSession = {
     signedIn: true,
-    userId: PREVIEW_AUTH_USER.id,
+    userId: input?.userId || PREVIEW_AUTH_USER.id,
     email: resolvedEmail,
     name: resolvedName,
+    role: input?.role ?? "owner",
     onboardingCompleted: input?.forceCompleted
       ? true
       : matchesExisting
@@ -1327,6 +1336,7 @@ export type LocalPreviewShop = {
   }>;
   staff?: Array<{
     id: string;
+    employeeCode?: string;
     name: string;
     role: "Owner" | "Manager" | "Cashier" | "Stock person";
     phone: string;
@@ -1338,6 +1348,7 @@ export type LocalPreviewShop = {
     salesThisPeriod: number;
     invitePending?: boolean;
   }>;
+  attendanceLogs?: AttendanceShiftRecord[];
   staffPinCredentials?: Array<{
     employeeId: string;
     pinDigest: string;

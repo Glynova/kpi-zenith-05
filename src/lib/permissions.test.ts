@@ -60,4 +60,26 @@ describe("route RBAC permissions", () => {
     expect(canApprovePurchaseOrders("cashier")).toBe(false);
     expect(canApprovePurchaseOrders(null)).toBe(false);
   });
+
+  it("allows every authenticated staff role onto the time-clock ID scanner while keeping attendance payroll restricted", () => {
+    for (const role of [
+      "owner",
+      "admin",
+      "manager",
+      "hr",
+      "cashier",
+      "warehouse_staff",
+      "inventory_staff",
+      "employee",
+      "accountant",
+      "auditor",
+    ]) {
+      expect(canAccessRoute(role, "/time-clock")).toBe(true);
+    }
+
+    expect(canAccessRoute("cashier", "/attendance")).toBe(false);
+    expect(canAccessRoute("warehouse_staff", "/attendance")).toBe(false);
+    expect(canAccessRoute("hr", "/attendance")).toBe(true);
+    expect(canAccessRoute(null, "/time-clock")).toBe(false);
+  });
 });

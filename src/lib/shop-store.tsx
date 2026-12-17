@@ -99,6 +99,16 @@ import {
   ensureUniqueSequentialSalesNumbers,
   resolveNextSequentialInvoiceNumber,
 } from "@/lib/tax/reporting";
+import {
+  computePeriodHoursForEmployee,
+  computeShiftDurationMs,
+  findStaffByEmployeeId,
+  normalizeEmployeeId,
+  validateEmployeeId,
+  type AttendanceShiftRecord,
+  type ClockToggleOutcome,
+  type EmployeeIdClockOutcome,
+} from "@/lib/employee-id";
 
 const INVOICE_SEQ_KEY_PREFIX = "daraven_invoice_hwm_";
 
@@ -200,6 +210,7 @@ import {
 import {
   appendCashierToSaleNotes,
   extractCashierFromSaleNotes,
+  isMissingStaffPinBackendError,
   loadActivePosCashier,
   normalizeStaffRole,
   saveActivePosCashier,
@@ -209,6 +220,11 @@ import {
   type ActivePosCashier,
   type StaffPinVerifyResult,
 } from "@/lib/staff-pins";
+import {
+  getStaffPinStatusesFallback,
+  setStaffPinFallback,
+  verifyStaffPinFallback,
+} from "@/lib/staff-pins.functions";
 
 export type ShopLanguage = "en" | "tl" | "ceb";
 
@@ -491,6 +507,7 @@ export type DiningTable = {
 
 export type StaffMember = {
   id: string;
+  employeeCode: string;
   name: string;
   role: "Owner" | "Manager" | "Cashier" | "Stock person";
   phone: string;
@@ -684,6 +701,7 @@ export type ShopState = {
   heldOrders: HeldOrder[];
   tables: DiningTable[];
   staff: StaffMember[];
+  attendanceLogs: AttendanceShiftRecord[];
   activePosCashier: ActivePosCashier | null;
   discountLimitPercent: number;
   expenses: ExpenseEntry[];
@@ -861,6 +879,7 @@ export const EMPTY_STATE: ShopState = {
   heldOrders: [],
   tables: [],
   staff: [],
+  attendanceLogs: [],
   activePosCashier: null,
   discountLimitPercent: 20,
   expenses: [],
@@ -1222,6 +1241,7 @@ type ShopStoreCtx = {
   switchBranch: (warehouseId: string | null) => void;
   addStaffMember: (input: {
     name: string;
+    employeeCode?: string;
     role: StaffMember["role"];
     phone?: string;
     email?: string;
@@ -1231,6 +1251,7 @@ type ShopStoreCtx = {
   updateStaffMember: (input: {
     id: string;
     name: string;
+    employeeCode?: string;
     role: StaffMember["role"];
     phone?: string;
     email?: string;
@@ -1245,7 +1266,19 @@ type ShopStoreCtx = {
   }) => Promise<StaffPinVerifyResult>;
   switchPosCashier: (pin: string) => Promise<ActivePosCashier>;
   clearPosCashier: () => void;
-  toggleClockIn: (employeeId: string) => Promise<void>;
+  toggleClockIn: (
+    employeeId: string,
+    options?: { note?: string; source?: "manual" | "scanner" | "pin" },
+  ) => Promise<ClockToggleOutcome>;
+  clockByEmployeeId: (
+    employeeCode: string,
+    source?: "manual" | "scanner",
+  ) => Promise<EmployeeIdClockOutcome<StaffMember>>;
+  undoAttendanceScan: (input: {
+    employeeId: string;
+    action: "time_in" | "time_out";
+    shiftId?: string;
+  }) => Promise<void>;
   openRegister: (openingCash: number) => Promise<void>;
   addCashTransaction: (type: "cash_in" | "cash_out", amount: number, note: string) => Promise<void>;
   generateXReading: (input?: {
@@ -1785,15 +1818,23 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             const credByEmp = new Map(
               (shop.staffPinCredentials ?? []).map((c) => [c.employeeId, c]),
             );
+            const previewLogs = shop.attendanceLogs ?? [];
             return (shop.staff ?? []).map((st) => {
               const cred = credByEmp.get(st.id);
+              const computedHours =
+                previewLogs.length > 0
+                  ? computePeriodHoursForEmployee(st.id, previewLogs)
+                  : st.hoursThisPeriod;
               return {
                 ...st,
+                employeeCode: normalizeEmployeeId(st.employeeCode),
+                hoursThisPeriod: computedHours,
                 hasPin: Boolean(cred),
                 pinUpdatedAt: cred?.updatedAt ?? null,
               };
             });
           })(),
+          attendanceLogs: shop.attendanceLogs ?? [],
           activePosCashier: loadActivePosCashier(shop.businessId),
           discountLimitPercent: 20,
           cart: localCart,
@@ -2002,7 +2043,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .from("attendance")
           .select("*")
           .eq("business_id", businessId)
-          .gte("work_date", new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10)),
+          .gte("work_date", new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10))
+          .order("time_in", { ascending: false }),
         db
           .from("payroll")
           .select("*")
@@ -2087,11 +2129,35 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .catch(() => ({ data: [] as Row[] })),
         db.from("unit_conversions").select("*").eq("business_id", businessId),
         Promise.resolve(listBusinessAccountDirectory({ data: { businessId } })).catch(() => []),
-        Promise.resolve(callRpc("get_staff_pin_statuses", { _business_id: businessId })).catch(
-          () => ({
-            data: [] as Array<{ employee_id: string; has_pin: boolean; updated_at: string | null }>,
+        Promise.resolve(callRpc("get_staff_pin_statuses", { _business_id: businessId }))
+          .then(async (res) => {
+            if (!res.error) return res;
+            if (isMissingStaffPinBackendError(res.error)) {
+              const rows = await getStaffPinStatusesFallback({ data: { businessId } });
+              return { data: rows, error: null };
+            }
+            return {
+              data: [] as Array<{
+                employee_id: string;
+                has_pin: boolean;
+                updated_at: string | null;
+              }>,
+            };
+          })
+          .catch(async () => {
+            try {
+              const rows = await getStaffPinStatusesFallback({ data: { businessId } });
+              return { data: rows, error: null };
+            } catch {
+              return {
+                data: [] as Array<{
+                  employee_id: string;
+                  has_pin: boolean;
+                  updated_at: string | null;
+                }>,
+              };
+            }
           }),
-        ),
       ]);
 
       const compliance = (complianceRes.data ?? null) as Row | null;
@@ -2952,6 +3018,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
       const todayStr = new Date().toISOString().slice(0, 10);
       const attendanceRows = (attendanceRes.data ?? []) as Row[];
+      const attendanceLogs: AttendanceShiftRecord[] = attendanceRows.map((a) => ({
+        id: String(a.id),
+        employeeId: String(a.employee_id),
+        workDate: String(a.work_date ?? ""),
+        timeIn: a.time_in ? String(a.time_in) : null,
+        timeOut: a.time_out ? String(a.time_out) : null,
+        status: String(a.status ?? "present"),
+        notes: a.notes ? String(a.notes) : null,
+      }));
       const payrollRows = (payrollRes.data ?? []) as Row[];
 
       const pinStatusByEmployeeId = new Map<
@@ -2971,25 +3046,29 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
       const staff: StaffMember[] = staffRows.map((e) => {
         const eid = String(e.id);
-        const todayAtt = attendanceRows.find(
-          (a) => String(a.employee_id) === eid && String(a.work_date) === todayStr,
+        const openShift = attendanceLogs.find(
+          (a) => a.employeeId === eid && a.timeIn && !a.timeOut,
         );
-        const attCount = attendanceRows.filter(
-          (a) => String(a.employee_id) === eid && a.time_in,
-        ).length;
+        const todayAtt =
+          openShift ?? attendanceLogs.find((a) => a.employeeId === eid && a.workDate === todayStr);
         const latestPay = payrollRows.find((p) => String(p.employee_id) === eid);
         const role = normalizeStaffRole(e.position ? String(e.position) : null);
         const pinMeta = pinStatusByEmployeeId.get(eid);
         return {
           id: eid,
+          employeeCode: normalizeEmployeeId(e.employee_code ? String(e.employee_code) : ""),
           name: String(e.full_name),
           role,
           phone: String(e.phone ?? ""),
           email: String(e.email ?? ""),
           dailyRate: Number(e.salary ?? 0),
-          clockedInAt: todayAtt?.time_in ? formatShortDate(String(todayAtt.time_in)) : undefined,
-          status: todayAtt?.time_in && !todayAtt?.time_out ? "On shift" : "Off today",
-          hoursThisPeriod: attCount * 8,
+          clockedInAt: openShift?.timeIn
+            ? formatShortDate(openShift.timeIn)
+            : todayAtt?.timeIn
+              ? formatShortDate(todayAtt.timeIn)
+              : undefined,
+          status: openShift ? "On shift" : "Off today",
+          hoursThisPeriod: computePeriodHoursForEmployee(eid, attendanceLogs),
           salesThisPeriod: Number(latestPay?.net_pay ?? 0),
           hasPin: pinMeta?.hasPin ?? false,
           pinUpdatedAt: pinMeta?.updatedAt ?? null,
@@ -3432,6 +3511,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         heldOrders,
         tables: savedTables,
         staff,
+        attendanceLogs,
         activePosCashier: loadActivePosCashier(businessId),
         discountLimitPercent: (() => {
           const configured = Number(settings?.discount_limit_percent ?? 0);
@@ -7819,6 +7899,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   const addStaffMember = useCallback(
     async (input: {
       name: string;
+      employeeCode?: string;
       role: StaffMember["role"];
       phone?: string;
       email?: string;
@@ -7826,6 +7907,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       pin?: string;
     }) => {
       if (!state.businessId) return;
+      const cleanCode = normalizeEmployeeId(input.employeeCode);
+      const idErr = validateEmployeeId(cleanCode, state.staff);
+      if (idErr) throw new Error(idErr);
+
       const cleanPin = input.pin ? input.pin.trim() : "";
       if (cleanPin) {
         const pinErr = validateStaffPin(cleanPin, { required: true });
@@ -7847,6 +7932,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           ...(curShop.staff ?? []),
           {
             id: empId,
+            employeeCode: cleanCode,
             name: input.name.trim(),
             role: input.role,
             phone: input.phone?.trim() || "",
@@ -7869,6 +7955,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         .from("employees")
         .insert({
           business_id: state.businessId,
+          employee_code: cleanCode || null,
           full_name: input.name.trim(),
           position: input.role,
           phone: input.phone?.trim() || null,
@@ -7890,18 +7977,37 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           _pin: cleanPin,
         });
         if (pinError) {
-          // Clean up newly created staff record if PIN failed uniqueness/validation so owner can retry cleanly
-          await db
-            .from("employees")
-            .delete()
-            .eq("id", String(inserted.id))
-            .eq("business_id", state.businessId);
-          throw new Error(extractErrorMessage(pinError, "Could not assign staff PIN."));
+          if (isMissingStaffPinBackendError(pinError)) {
+            try {
+              await setStaffPinFallback({
+                data: {
+                  businessId: state.businessId,
+                  employeeId: String(inserted.id),
+                  pin: cleanPin,
+                },
+              });
+            } catch (fallbackErr) {
+              await db
+                .from("employees")
+                .delete()
+                .eq("id", String(inserted.id))
+                .eq("business_id", state.businessId);
+              throw new Error(extractErrorMessage(fallbackErr, "Could not assign staff PIN."));
+            }
+          } else {
+            // Clean up newly created staff record if PIN failed uniqueness/validation so owner can retry cleanly
+            await db
+              .from("employees")
+              .delete()
+              .eq("id", String(inserted.id))
+              .eq("business_id", state.businessId);
+            throw new Error(extractErrorMessage(pinError, "Could not assign staff PIN."));
+          }
         }
       }
       refresh();
     },
-    [state.businessId, refresh],
+    [state.businessId, state.staff, refresh],
   );
 
   const setStaffPin = useCallback(
@@ -7932,7 +8038,17 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         _pin: cleanPin,
       });
       if (error) {
-        throw new Error(extractErrorMessage(error, "Could not update staff PIN."));
+        if (isMissingStaffPinBackendError(error)) {
+          await setStaffPinFallback({
+            data: {
+              businessId: state.businessId,
+              employeeId: input.employeeId,
+              pin: cleanPin || null,
+            },
+          });
+        } else {
+          throw new Error(extractErrorMessage(error, "Could not update staff PIN."));
+        }
       }
       refresh();
     },
@@ -7943,6 +8059,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     async (input: {
       id: string;
       name: string;
+      employeeCode?: string;
       role: StaffMember["role"];
       phone?: string;
       email?: string;
@@ -7950,6 +8067,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       pin?: string | null;
     }) => {
       if (!state.businessId) return;
+      const cleanCode =
+        input.employeeCode !== undefined ? normalizeEmployeeId(input.employeeCode) : undefined;
+      if (cleanCode !== undefined) {
+        const idErr = validateEmployeeId(cleanCode, state.staff, input.id);
+        if (idErr) throw new Error(idErr);
+      }
+
       if (input.pin !== undefined) {
         const cleanPin = input.pin ? input.pin.trim() : "";
         if (cleanPin) {
@@ -7973,6 +8097,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           st.id === input.id
             ? {
                 ...st,
+                ...(cleanCode !== undefined ? { employeeCode: cleanCode } : {}),
                 name: input.name.trim(),
                 role: input.role,
                 phone: input.phone?.trim() || "",
@@ -8008,15 +8133,20 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         });
       }
 
+      const updatePayload: Record<string, unknown> = {
+        full_name: input.name.trim(),
+        position: input.role,
+        phone: input.phone?.trim() || null,
+        email: input.email?.trim() || null,
+        salary: input.dailyRate,
+      };
+      if (cleanCode !== undefined) {
+        updatePayload.employee_code = cleanCode || null;
+      }
+
       const { error } = await db
         .from("employees")
-        .update({
-          full_name: input.name.trim(),
-          position: input.role,
-          phone: input.phone?.trim() || null,
-          email: input.email?.trim() || null,
-          salary: input.dailyRate,
-        })
+        .update(updatePayload)
         .eq("id", input.id)
         .eq("business_id", state.businessId);
       if (error) {
@@ -8036,7 +8166,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       }
       refresh();
     },
-    [state.businessId, state.activePosCashier, setStaffPin, refresh],
+    [state.businessId, state.staff, state.activePosCashier, setStaffPin, refresh],
   );
 
   const verifyStaffPin = useCallback(
@@ -8080,6 +8210,16 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         _employee_id: input.employeeId ?? null,
       });
       if (error) {
+        if (isMissingStaffPinBackendError(error)) {
+          return verifyStaffPinFallback({
+            data: {
+              businessId: state.businessId,
+              pin: cleanPin,
+              requiredRoles: input.requiredRoles ?? null,
+              employeeId: input.employeeId ?? null,
+            },
+          });
+        }
         throw new Error(extractErrorMessage(error, "Could not verify PIN."));
       }
       const res = (data ?? {}) as Record<string, unknown>;
@@ -8130,52 +8270,200 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   }, [state.businessId]);
 
   const toggleClockIn = useCallback(
-    async (employeeId: string) => {
-      if (!state.businessId) return;
+    async (
+      employeeId: string,
+      options?: { note?: string; source?: "manual" | "scanner" | "pin" },
+    ): Promise<ClockToggleOutcome> => {
+      if (!state.businessId) {
+        throw new Error("No active business selected.");
+      }
+      const nowIso = new Date().toISOString();
+      const todayStr = nowIso.slice(0, 10);
+
       if (!hasConfiguredSupabaseEnv()) {
         const curShop = loadLocalPreviewShop();
-        const nowTime = new Date().toLocaleTimeString("en-PH", {
+        const prevLogs = [...(curShop.attendanceLogs ?? [])];
+        const openIdx = prevLogs.findIndex((a) => a.employeeId === employeeId && !a.timeOut);
+        let outcome: ClockToggleOutcome;
+        let nextLogs: AttendanceShiftRecord[];
+
+        if (openIdx >= 0) {
+          const openRow = prevLogs[openIdx]!;
+          const durationMs = computeShiftDurationMs(openRow.timeIn, nowIso);
+          nextLogs = prevLogs.map((row, idx) =>
+            idx === openIdx ? { ...row, timeOut: nowIso } : row,
+          );
+          outcome = {
+            action: "time_out",
+            timestampIso: nowIso,
+            shiftId: openRow.id,
+            durationMs,
+          };
+        } else {
+          const newId = `preview-att-${crypto.randomUUID().slice(0, 8)}`;
+          const newRow: AttendanceShiftRecord = {
+            id: newId,
+            employeeId,
+            workDate: todayStr,
+            timeIn: nowIso,
+            timeOut: null,
+            status: "present",
+            notes: options?.note ?? (options?.source ? `Clocked via ${options.source}` : null),
+          };
+          nextLogs = [newRow, ...prevLogs];
+          outcome = {
+            action: "time_in",
+            timestampIso: nowIso,
+            shiftId: newId,
+          };
+        }
+
+        const nowTime = new Date(nowIso).toLocaleTimeString("en-PH", {
           hour: "numeric",
           minute: "2-digit",
         });
         const nextStaff = (curShop.staff ?? []).map((st) => {
           if (st.id !== employeeId) return st;
-          const clockingIn = st.status !== "On shift";
+          const clockingIn = outcome.action === "time_in";
           return {
             ...st,
             status: clockingIn ? ("On shift" as const) : ("Off today" as const),
-            clockedInAt: clockingIn ? `Today, ${nowTime}` : undefined,
-            hoursThisPeriod: clockingIn ? st.hoursThisPeriod + 8 : st.hoursThisPeriod,
+            clockedInAt: clockingIn ? `Today, ${nowTime}` : st.clockedInAt,
+            hoursThisPeriod: computePeriodHoursForEmployee(employeeId, nextLogs),
           };
         });
-        updateLocalPreviewShop({ staff: nextStaff });
+        updateLocalPreviewShop({ staff: nextStaff, attendanceLogs: nextLogs });
         refresh();
-        return;
+        return outcome;
       }
 
-      const todayStr = new Date().toISOString().slice(0, 10);
-      const { data: openAtt } = await db
+      const { data: openAtt, error: lookupError } = await db
         .from("attendance")
         .select("*")
         .eq("business_id", state.businessId)
         .eq("employee_id", employeeId)
-        .eq("work_date", todayStr)
         .is("time_out", null)
+        .order("time_in", { ascending: false })
+        .limit(1)
         .maybeSingle();
+
+      if (lookupError) {
+        throw new Error(extractErrorMessage(lookupError, "Could not load current shift status."));
+      }
+
       if (openAtt) {
-        await db
+        const { error: updateErr } = await db
           .from("attendance")
-          .update({ time_out: new Date().toISOString() })
+          .update({ time_out: nowIso })
           .eq("id", openAtt.id)
           .eq("business_id", state.businessId);
-      } else {
-        await db.from("attendance").insert({
+        if (updateErr) {
+          throw new Error(extractErrorMessage(updateErr, "Could not record time out."));
+        }
+        refresh();
+        return {
+          action: "time_out",
+          timestampIso: nowIso,
+          shiftId: String(openAtt.id),
+          durationMs: computeShiftDurationMs(
+            openAtt.time_in ? String(openAtt.time_in) : null,
+            nowIso,
+          ),
+        };
+      }
+
+      const { data: insertedAtt, error: insertErr } = await db
+        .from("attendance")
+        .insert({
           business_id: state.businessId,
           employee_id: employeeId,
           work_date: todayStr,
-          time_in: new Date().toISOString(),
+          time_in: nowIso,
           status: "present",
-        });
+          notes: options?.note ?? (options?.source ? `Clocked via ${options.source}` : null),
+        })
+        .select("id")
+        .single();
+      if (insertErr) {
+        throw new Error(extractErrorMessage(insertErr, "Could not record time in."));
+      }
+      refresh();
+      return {
+        action: "time_in",
+        timestampIso: nowIso,
+        shiftId: insertedAtt?.id ? String(insertedAtt.id) : undefined,
+      };
+    },
+    [state.businessId, refresh],
+  );
+
+  const clockByEmployeeId = useCallback(
+    async (
+      employeeCode: string,
+      source: "manual" | "scanner" = "manual",
+    ): Promise<EmployeeIdClockOutcome<StaffMember>> => {
+      const cleanCode = normalizeEmployeeId(employeeCode);
+      if (!cleanCode) {
+        throw new Error("Please scan or enter an Employee ID number.");
+      }
+      const matched = findStaffByEmployeeId(state.staff, cleanCode);
+      if (!matched) {
+        throw new Error(`No staff member found with Employee ID "${cleanCode}".`);
+      }
+      const outcome = await toggleClockIn(matched.id, { source });
+      return {
+        ...outcome,
+        staff: matched,
+      };
+    },
+    [state.staff, toggleClockIn],
+  );
+
+  const undoAttendanceScan = useCallback(
+    async (input: { employeeId: string; action: "time_in" | "time_out"; shiftId?: string }) => {
+      if (!state.businessId || !input.shiftId) return;
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const prevLogs = [...(curShop.attendanceLogs ?? [])];
+        const nextLogs =
+          input.action === "time_in"
+            ? prevLogs.filter((r) => r.id !== input.shiftId)
+            : prevLogs.map((r) => (r.id === input.shiftId ? { ...r, timeOut: null } : r));
+
+        const nowOnShift = nextLogs.some((r) => r.employeeId === input.employeeId && !r.timeOut);
+        const nextStaff = (curShop.staff ?? []).map((st) =>
+          st.id === input.employeeId
+            ? {
+                ...st,
+                status: nowOnShift ? ("On shift" as const) : ("Off today" as const),
+                hoursThisPeriod: computePeriodHoursForEmployee(input.employeeId, nextLogs),
+              }
+            : st,
+        );
+        updateLocalPreviewShop({ staff: nextStaff, attendanceLogs: nextLogs });
+        refresh();
+        return;
+      }
+
+      if (input.action === "time_in") {
+        const { error } = await db
+          .from("attendance")
+          .delete()
+          .eq("id", input.shiftId)
+          .eq("business_id", state.businessId);
+        if (error) {
+          throw new Error(extractErrorMessage(error, "Could not undo time-in entry."));
+        }
+      } else {
+        const { error } = await db
+          .from("attendance")
+          .update({ time_out: null })
+          .eq("id", input.shiftId)
+          .eq("business_id", state.businessId);
+        if (error) {
+          throw new Error(extractErrorMessage(error, "Could not undo time-out entry."));
+        }
       }
       refresh();
     },
@@ -10691,6 +10979,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       switchPosCashier: guardAsync(switchPosCashier),
       clearPosCashier: guardSync(clearPosCashier),
       toggleClockIn: guardAsync(toggleClockIn),
+      clockByEmployeeId: guardAsync(clockByEmployeeId),
+      undoAttendanceScan: guardAsync(undoAttendanceScan),
       openRegister: guardAsync(openRegister),
       addCashTransaction: guardAsync(addCashTransaction),
       generateXReading: guardAsync(generateXReading),
@@ -10785,6 +11075,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     switchPosCashier,
     clearPosCashier,
     toggleClockIn,
+    clockByEmployeeId,
+    undoAttendanceScan,
     openRegister,
     addCashTransaction,
     generateXReading,

@@ -1,0 +1,216 @@
+import { buildBarcodeSvgMarkup, normalizeAndValidateBarcode } from "@/lib/barcode";
+
+export type AttendanceShiftRecord = {
+  id: string;
+  employeeId: string;
+  workDate: string;
+  timeIn: string | null;
+  timeOut: string | null;
+  status: string;
+  notes?: string | null;
+};
+
+export type ClockToggleOutcome = {
+  action: "time_in" | "time_out";
+  timestampIso: string;
+  shiftId?: string;
+  durationMs?: number;
+};
+
+export type EmployeeIdClockOutcome<TStaff> = ClockToggleOutcome & {
+  staff: TStaff;
+};
+
+export function normalizeEmployeeId(raw: string | null | undefined): string {
+  return String(raw ?? "")
+    .replace(/[\r\n\t]+/g, "")
+    .trim();
+}
+
+export function canonicalEmployeeIdKey(raw: string | null | undefined): string {
+  return normalizeEmployeeId(raw).toLowerCase();
+}
+
+export function suggestNextEmployeeId(
+  existingCodes: Iterable<string | null | undefined>,
+  prefix = "EMP-",
+): string {
+  const taken = new Set<string>();
+  let maxNum = 0;
+
+  for (const raw of existingCodes) {
+    const clean = normalizeEmployeeId(raw);
+    if (!clean) continue;
+    taken.add(clean.toLowerCase());
+    const match = clean.match(/(\d+)\s*$/);
+    if (match) {
+      const num = Number.parseInt(match[1], 10);
+      if (Number.isFinite(num) && num > maxNum && num < 10_000_000) {
+        maxNum = num;
+      }
+    }
+  }
+
+  let candidateNum = maxNum + 1;
+  for (let i = 0; i < 500; i += 1) {
+    const candidate = `${prefix}${String(candidateNum).padStart(4, "0")}`;
+    if (!taken.has(candidate.toLowerCase())) {
+      return candidate;
+    }
+    candidateNum += 1;
+  }
+
+  return `${prefix}${String(Date.now()).slice(-6)}`;
+}
+
+export function validateEmployeeId(
+  raw: string | null | undefined,
+  existingStaff: ReadonlyArray<{ id: string; employeeCode?: string | null }>,
+  currentEmployeeId?: string | null,
+): string | null {
+  const clean = normalizeEmployeeId(raw);
+  if (!clean) return null;
+
+  if (clean.length > 32) {
+    return "Keep Employee ID within 32 characters.";
+  }
+
+  const barcodeCheck = normalizeAndValidateBarcode("code128", clean);
+  if (!barcodeCheck.valid) {
+    return barcodeCheck.error || "Employee ID uses unsupported characters for barcode badges.";
+  }
+
+  const key = clean.toLowerCase();
+  const conflict = existingStaff.find(
+    (st) => st.id !== currentEmployeeId && canonicalEmployeeIdKey(st.employeeCode) === key,
+  );
+  if (conflict) {
+    return `Employee ID "${clean}" is already assigned to another staff member.`;
+  }
+
+  return null;
+}
+
+export function findStaffByEmployeeId<T extends { id: string; employeeCode?: string | null }>(
+  staff: readonly T[],
+  rawInput: string | null | undefined,
+): T | null {
+  const key = canonicalEmployeeIdKey(rawInput);
+  if (!key) return null;
+  return staff.find((member) => canonicalEmployeeIdKey(member.employeeCode) === key) ?? null;
+}
+
+export function computeShiftDurationMs(
+  timeIn: string | null | undefined,
+  timeOut: string | null | undefined,
+  nowMs = Date.now(),
+): number {
+  if (!timeIn) return 0;
+  const startMs = Date.parse(timeIn);
+  if (!Number.isFinite(startMs)) return 0;
+  const endMs = timeOut ? Date.parse(timeOut) : nowMs;
+  if (!Number.isFinite(endMs)) return 0;
+  return Math.max(0, endMs - startMs);
+}
+
+export function formatShiftDuration(ms: number): string {
+  const safeMs = Math.max(0, Number.isFinite(ms) ? ms : 0);
+  const totalMinutes = Math.floor(safeMs / 60_000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours <= 0) {
+    return `${minutes}m`;
+  }
+  return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+}
+
+export function formatShiftClockTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return "—";
+  return dt.toLocaleTimeString("en-PH", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+export function computePeriodHoursForEmployee(
+  employeeId: string,
+  attendanceLogs: readonly AttendanceShiftRecord[],
+  nowMs = Date.now(),
+): number {
+  const todayStr = new Date(nowMs).toISOString().slice(0, 10);
+  let totalHours = 0;
+
+  for (const row of attendanceLogs) {
+    if (row.employeeId !== employeeId || !row.timeIn) continue;
+    if (row.timeOut) {
+      totalHours += computeShiftDurationMs(row.timeIn, row.timeOut, nowMs) / 3_600_000;
+    } else if (row.workDate < todayStr) {
+      // Legacy attendance rows created without time_out keep standard 8h day credit
+      totalHours += 8;
+    } else {
+      totalHours += computeShiftDurationMs(row.timeIn, null, nowMs) / 3_600_000;
+    }
+  }
+
+  return Math.round(totalHours * 100) / 100;
+}
+
+export function buildStaffBadgePrintHtml(params: {
+  shopName: string;
+  entries: ReadonlyArray<{
+    name: string;
+    role: string;
+    employeeCode: string;
+  }>;
+}): string {
+  const esc = (v: string) =>
+    v.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+  const cards = params.entries
+    .map((entry) => {
+      const cleanCode = normalizeEmployeeId(entry.employeeCode);
+      const rendered = cleanCode
+        ? buildBarcodeSvgMarkup({
+            format: "code128",
+            value: cleanCode,
+            compact: false,
+            includeText: true,
+          })
+        : null;
+
+      return `<div class="badge-card">
+        <div class="badge-top">
+          <div class="shop-name">${esc(params.shopName || "Daraven")}</div>
+          <div class="badge-tag">STAFF ID</div>
+        </div>
+        <div class="staff-name">${esc(entry.name || "Staff member")}</div>
+        <div class="staff-role">${esc(entry.role || "Staff")} · <span class="staff-id">${esc(cleanCode)}</span></div>
+        <div class="barcode-box">
+          ${rendered ? rendered.svg : `<div class="fallback-code">${esc(cleanCode)}</div>`}
+        </div>
+      </div>`;
+    })
+    .join("");
+
+  return `<!doctype html><html><head><meta charset="utf-8" />
+    <title>Staff ID Badges</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;700;800&display=swap" />
+    <style>
+      *{box-sizing:border-box}
+      body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;margin:18px;color:#0F172A;background:#FFFFFF}
+      .grid{display:flex;flex-wrap:wrap;gap:14px}
+      .badge-card{width:300px;border:1.5px solid #CBD5E1;border-radius:14px;padding:14px 16px;page-break-inside:avoid;background:#FFFFFF}
+      .badge-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid #E2E8F0}
+      .shop-name{font-size:11px;font-weight:800;color:#0B1437;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .badge-tag{font-size:10px;font-weight:800;color:#3446D4;letter-spacing:.06em;white-space:nowrap}
+      .staff-name{font-size:17px;font-weight:800;color:#0F172A;margin-top:10px;line-height:1.2}
+      .staff-role{font-size:12px;font-weight:600;color:#475569;margin-top:3px}
+      .staff-id{font-family:'Courier New',monospace;font-weight:700;color:#0F172A}
+      .barcode-box{margin-top:12px;padding:8px;border:1px solid #E2E8F0;border-radius:10px;background:#FFFFFF;display:flex;justify-content:center;align-items:center}
+      .barcode-box svg{width:100%;height:74px;display:block}
+      .fallback-code{font-family:'Courier New',monospace;font-size:14px;font-weight:700;color:#0F172A;padding:12px 0}
+      @media print{body{margin:8px}.badge-card{border-color:#94A3B8}}
+    </style></head><body><div class="grid">${cards}</div></body></html>`;
+}

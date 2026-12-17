@@ -7,12 +7,21 @@ import {
   extractCashierFromSaleNotes,
   generateRandomStaffPin,
   isManagerOrOwnerStaffRole,
+  isMissingStaffPinBackendError,
   normalizeStaffRole,
   sanitizeStaffPinInput,
+  STAFF_PIN_FALLBACK_EXTRA_KEY,
   upsertPreviewStaffPinCredential,
   validateStaffPin,
   verifyPreviewStaffPinCredential,
 } from "@/lib/staff-pins";
+import {
+  hashServerStaffPin,
+  runGetStaffPinStatusesFallback,
+  runSetStaffPinFallback,
+  runVerifyStaffPinFallback,
+  verifyServerStaffPinHash,
+} from "@/lib/staff-pins.server";
 
 describe("staff-pins validation and formatting", () => {
   it("sanitizes non-digits and enforces 6-digit cap", () => {
@@ -244,5 +253,282 @@ describe("sale notes cashier attribution", () => {
     const cashierOnly = appendCashierToSaleNotes(null, "Mina Manager");
     expect(cashierOnly).toBe("[Cashier: Mina Manager]");
     expect(extractCashierFromSaleNotes(cashierOnly)).toBe("Mina Manager");
+  });
+});
+
+function createFallbackPinMockClient(state: {
+  memberships: Array<{ business_id: string; user_id: string; role: string; status: string }>;
+  employees: Array<{
+    id: string;
+    business_id: string;
+    full_name: string;
+    position: string;
+    status: string;
+  }>;
+  settings: Array<{ business_id: string; extra: Record<string, unknown> }>;
+  auditLogs: Array<Record<string, unknown>>;
+}) {
+  return {
+    from: (table: string) => {
+      const filters: Array<{ col: string; val: unknown }> = [];
+      let mode: "select" | "insert" | "update" = "select";
+      let payload: unknown = null;
+
+      const matches = (row: Record<string, unknown>) => filters.every((f) => row[f.col] === f.val);
+
+      const exec = async () => {
+        if (table === "user_businesses") {
+          return {
+            data: state.memberships.filter((r) => matches(r as unknown as Record<string, unknown>)),
+            error: null,
+          };
+        }
+        if (table === "employees") {
+          return {
+            data: state.employees.filter((r) => matches(r as unknown as Record<string, unknown>)),
+            error: null,
+          };
+        }
+        if (table === "business_settings") {
+          if (mode === "insert" && payload && typeof payload === "object") {
+            const p = payload as { business_id: string; extra: Record<string, unknown> };
+            state.settings.push({ business_id: p.business_id, extra: p.extra });
+            return { data: null, error: null };
+          }
+          if (mode === "update" && payload && typeof payload === "object") {
+            const patch = payload as Record<string, unknown>;
+            for (const row of state.settings) {
+              if (matches(row as unknown as Record<string, unknown>)) {
+                Object.assign(row, patch);
+              }
+            }
+            return { data: null, error: null };
+          }
+          return {
+            data: state.settings.filter((r) => matches(r as unknown as Record<string, unknown>)),
+            error: null,
+          };
+        }
+        if (table === "audit_logs" && mode === "insert" && payload) {
+          state.auditLogs.push(payload as Record<string, unknown>);
+          return { data: null, error: null };
+        }
+        return { data: [], error: null };
+      };
+
+      const builder = {
+        select: () => {
+          mode = "select";
+          return builder;
+        },
+        insert: (p: unknown) => {
+          mode = "insert";
+          payload = p;
+          return exec();
+        },
+        update: (p: unknown) => {
+          mode = "update";
+          payload = p;
+          return builder;
+        },
+        eq: (col: string, val: unknown) => {
+          filters.push({ col, val });
+          return builder;
+        },
+        maybeSingle: async () => {
+          const res = await exec();
+          const first = Array.isArray(res.data) ? (res.data[0] ?? null) : res.data;
+          return { data: first, error: res.error };
+        },
+        then: (resolve: (v: unknown) => void, reject?: (e: unknown) => void) =>
+          exec().then(resolve, reject),
+      };
+      return builder;
+    },
+  };
+}
+
+describe("staff-pins server fallback engine", () => {
+  it("detects schema-cache and missing RPC errors accurately", () => {
+    expect(
+      isMissingStaffPinBackendError({
+        code: "PGRST202",
+        message:
+          "Could not find the function public.set_staff_pin(_business_id, _employee_id, _pin) in the schema cache",
+      }),
+    ).toBe(true);
+    expect(
+      isMissingStaffPinBackendError({ code: "42883", message: "function does not exist" }),
+    ).toBe(true);
+    expect(isMissingStaffPinBackendError({ code: "23505", message: "duplicate key value" })).toBe(
+      false,
+    );
+  });
+
+  it("hashes and verifies server scrypt PINs safely", () => {
+    const hash = hashServerStaffPin("4827");
+    expect(hash.startsWith("scrypt:")).toBe(true);
+    expect(hash).not.toContain("4827");
+    expect(verifyServerStaffPinHash("4827", hash)).toBe(true);
+    expect(verifyServerStaffPinHash("9999", hash)).toBe(false);
+  });
+
+  it("sets, lists, verifies, deduplicates, and clears PINs via business_settings fallback", async () => {
+    const bizId = "11111111-1111-4111-8111-111111111111";
+    const state = {
+      memberships: [
+        { business_id: bizId, user_id: "owner-1", role: "owner", status: "active" },
+        { business_id: bizId, user_id: "cashier-user", role: "cashier", status: "active" },
+      ],
+      employees: [
+        {
+          id: "emp-mgr",
+          business_id: bizId,
+          full_name: "Mina Manager",
+          position: "Manager",
+          status: "active",
+        },
+        {
+          id: "emp-cash",
+          business_id: bizId,
+          full_name: "Carlo Cashier",
+          position: "Cashier",
+          status: "active",
+        },
+      ],
+      settings: [{ business_id: bizId, extra: { unrelated_setting: "keep-me" } }],
+      auditLogs: [] as Array<Record<string, unknown>>,
+    };
+    const db = createFallbackPinMockClient(state);
+
+    // Non-manager cannot set PINs
+    await expect(
+      runSetStaffPinFallback(
+        { db, userClient: db, userId: "cashier-user", hasAdminConfig: false },
+        { businessId: bizId, employeeId: "emp-cash", pin: "2468" },
+      ),
+    ).rejects.toThrow(/Only an Owner, Admin, or Manager/i);
+
+    // Owner saves Manager PIN and Cashier PIN while preserving unrelated extra keys
+    await runSetStaffPinFallback(
+      { db, userClient: db, userId: "owner-1", hasAdminConfig: false },
+      { businessId: bizId, employeeId: "emp-mgr", pin: "5150" },
+    );
+    await runSetStaffPinFallback(
+      { db, userClient: db, userId: "owner-1", hasAdminConfig: false },
+      { businessId: bizId, employeeId: "emp-cash", pin: "2468" },
+    );
+    expect(state.settings[0]?.extra.unrelated_setting).toBe("keep-me");
+    expect(state.settings[0]?.extra[STAFF_PIN_FALLBACK_EXTRA_KEY]).toBeTruthy();
+
+    // Duplicate PIN on different staff is rejected
+    await expect(
+      runSetStaffPinFallback(
+        { db, userClient: db, userId: "owner-1", hasAdminConfig: false },
+        { businessId: bizId, employeeId: "emp-cash", pin: "5150" },
+      ),
+    ).rejects.toThrow(/already assigned/i);
+
+    // Status endpoint exposes only has_pin and timestamps
+    const statuses = await runGetStaffPinStatusesFallback(
+      { db, userClient: db, userId: "cashier-user", hasAdminConfig: false },
+      { businessId: bizId },
+    );
+    expect(statuses).toHaveLength(2);
+    expect(statuses.every((s) => s.has_pin && !("pinHash" in s))).toBe(true);
+
+    // Verify supports role restrictions & employee filtering
+    const cashierForMgrOnly = await runVerifyStaffPinFallback(
+      { db, userClient: db, userId: "cashier-user", hasAdminConfig: false },
+      { businessId: bizId, pin: "2468", requiredRoles: ["Owner", "Manager"] },
+    );
+    expect(cashierForMgrOnly.verified).toBe(false);
+    expect(cashierForMgrOnly.message).toContain("Manager or Owner PIN");
+
+    const mgrOk = await runVerifyStaffPinFallback(
+      { db, userClient: db, userId: "cashier-user", hasAdminConfig: false },
+      { businessId: bizId, pin: "5150", requiredRoles: ["Owner", "Manager"] },
+    );
+    expect(mgrOk.verified).toBe(true);
+    expect(mgrOk.employeeId).toBe("emp-mgr");
+
+    // Clear Cashier PIN cleanly
+    await runSetStaffPinFallback(
+      { db, userClient: db, userId: "owner-1", hasAdminConfig: false },
+      { businessId: bizId, employeeId: "emp-cash", pin: null },
+    );
+    const statusesAfterClear = await runGetStaffPinStatusesFallback(
+      { db, userClient: db, userId: "owner-1", hasAdminConfig: false },
+      { businessId: bizId },
+    );
+    const cashRow = statusesAfterClear.find((r) => r.employee_id === "emp-cash");
+    expect(cashRow?.has_pin).toBe(false);
+  });
+
+  it("creates business_settings when absent and locks after 5 invalid fallback checks", async () => {
+    const bizId = "22222222-2222-4222-8222-222222222222";
+    const state = {
+      memberships: [{ business_id: bizId, user_id: "owner-2", role: "owner", status: "active" }],
+      employees: [
+        {
+          id: "emp-1",
+          business_id: bizId,
+          full_name: "Alex Owner",
+          position: "Owner",
+          status: "active",
+        },
+      ],
+      settings: [] as Array<{ business_id: string; extra: Record<string, unknown> }>,
+      auditLogs: [] as Array<Record<string, unknown>>,
+    };
+    const db = createFallbackPinMockClient(state);
+
+    await runSetStaffPinFallback(
+      { db, userClient: db, userId: "owner-2", hasAdminConfig: true },
+      { businessId: bizId, employeeId: "emp-1", pin: "7391" },
+    );
+    expect(state.settings).toHaveLength(1);
+
+    const baseMs = 1_750_000_000_000;
+    let last = null;
+    for (let i = 0; i < 5; i++) {
+      last = await runVerifyStaffPinFallback(
+        {
+          db,
+          userClient: db,
+          userId: "owner-2",
+          hasAdminConfig: true,
+          nowMs: () => baseMs + i * 1000,
+        },
+        { businessId: bizId, pin: "0000" },
+      );
+      expect(last.verified).toBe(false);
+    }
+    expect(last?.message).toContain("Locked for 15 minutes");
+
+    const lockedTry = await runVerifyStaffPinFallback(
+      {
+        db,
+        userClient: db,
+        userId: "owner-2",
+        hasAdminConfig: true,
+        nowMs: () => baseMs + 60_000,
+      },
+      { businessId: bizId, pin: "7391" },
+    );
+    expect(lockedTry.verified).toBe(false);
+    expect(lockedTry.message).toContain("temporarily locked");
+
+    const unlocked = await runVerifyStaffPinFallback(
+      {
+        db,
+        userClient: db,
+        userId: "owner-2",
+        hasAdminConfig: true,
+        nowMs: () => baseMs + STAFF_PIN_LOCKOUT_MS + 10_000,
+      },
+      { businessId: bizId, pin: "7391" },
+    );
+    expect(unlocked.verified).toBe(true);
   });
 });

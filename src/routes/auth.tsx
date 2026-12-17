@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Eye, EyeOff, AlertTriangle, AlertCircle } from "lucide-react";
+import { Eye, EyeOff, AlertTriangle, AlertCircle, KeyRound } from "lucide-react";
 import { toast } from "sonner";
 
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
@@ -404,6 +404,18 @@ function AuthPage() {
             disabled={submitting}
             onClick={handleGoogle}
           />
+
+          {mode === "signin" && (
+            <div className="border-t border-border pt-3 text-center">
+              <Link
+                to="/auth/staff"
+                className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-primary hover:underline dark:text-blue-400"
+              >
+                <KeyRound className="size-3.5 shrink-0" />
+                <span>Staff member? Sign in with PIN</span>
+              </Link>
+            </div>
+          )}
 
           <span className="block text-center text-xs text-muted-foreground">
             By continuing, you agree to our{" "}

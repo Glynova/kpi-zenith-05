@@ -2,6 +2,22 @@ export const STAFF_PIN_MIN_LENGTH = 4;
 export const STAFF_PIN_MAX_LENGTH = 6;
 export const STAFF_PIN_MAX_FAILED_ATTEMPTS = 5;
 export const STAFF_PIN_LOCKOUT_MS = 15 * 60 * 1000;
+export const STAFF_PIN_FALLBACK_EXTRA_KEY = "staff_pin_credentials_v2";
+
+export function isMissingStaffPinBackendError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const code = String((error as { code?: unknown }).code ?? "");
+  const message = String((error as { message?: unknown }).message ?? "").toLowerCase();
+  return (
+    code === "42P01" ||
+    code === "42883" ||
+    code === "PGRST202" ||
+    code === "PGRST205" ||
+    message.includes("does not exist") ||
+    message.includes("could not find the function") ||
+    message.includes("schema cache")
+  );
+}
 
 export type StaffRoleLabel = "Owner" | "Manager" | "Cashier" | "Stock person";
 

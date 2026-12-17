@@ -66,6 +66,7 @@ export const ROUTE_SECTION: Record<string, Section> = {
   "/employees": "people",
   "/attendance": "people",
   "/payroll": "people",
+  "/time-clock": "system",
   "/more": "system",
   "/search": "overview",
   "/help": "system",
