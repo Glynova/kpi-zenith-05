@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Calendar, CheckSquare, Square } from "lucide-react";
+import { toast } from "sonner";
 
 import { LedgerSurface } from "@/components/financial-ui";
 import {
@@ -12,6 +13,13 @@ import {
   type PayslipAdjustmentTarget,
 } from "@/components/payslip-adjustment-dialog";
 import { ActionBar, GroupCard, IconTile, PrimaryButton } from "@/components/shop-ui";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useBusiness } from "@/lib/business-context";
 import {
   buildPayslipAdjustmentKey,
@@ -30,7 +38,9 @@ import {
   formatIsoDateDisplay,
   formatPayrollPaymentMethodLabel,
   getAttendanceDatePresets,
+  toLocalIsoDate,
   type AttendanceDatePresetId,
+  type PayrollPayoutRecord,
   type StaffPayslipData,
 } from "@/lib/payslip";
 import { canAdjustPayslipPay, canConfirmPayrollPayout } from "@/lib/permissions";
@@ -50,7 +60,7 @@ export function PayReviewPanel({
   onPeriodChange?: (next: { from: string; to: string }) => void;
 }) {
   const { role } = useBusiness();
-  const { state, fetchAttendanceHistory } = useShopStore();
+  const { state, fetchAttendanceHistory, voidPayrollPayout } = useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
   const canConfirmPay = canConfirmPayrollPayout(role);
   const canAdjustPay = canAdjustPayslipPay(role);
@@ -66,6 +76,8 @@ export function PayReviewPanel({
   const [selectedStaffIds, setSelectedStaffIds] = useState<string[]>([]);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [lastConfirmedPayoutId, setLastConfirmedPayoutId] = useState<string | null>(null);
+  const [voidTarget, setVoidTarget] = useState<PayrollPayoutRecord | null>(null);
+  const [voidBusy, setVoidBusy] = useState(false);
   const [payAdjustmentTarget, setPayAdjustmentTarget] = useState<PayslipAdjustmentTarget | null>(
     null,
   );
@@ -440,6 +452,7 @@ export function PayReviewPanel({
                         {formatPayrollPaymentMethodLabel(payout.paymentMethod)} ·{" "}
                         {payout.staffCount} {payout.staffCount === 1 ? "staff" : "staff"} ·{" "}
                         {payout.entryMode === "per_staff" ? "Per-staff entries" : "Combined entry"}
+                        {payout.cashDrawerDeducted ? " · Drawer deducted" : ""}
                       </div>
                       {payout.note ? (
                         <div className="truncate text-[11px] text-muted-foreground/85">
@@ -447,8 +460,19 @@ export function PayReviewPanel({
                         </div>
                       ) : null}
                     </div>
-                    <div className="shrink-0 font-mono font-bold tabular-nums text-foreground">
-                      {formatExactPayCurrency(payout.totalAmount, state.currency)}
+                    <div className="flex shrink-0 items-center gap-2.5">
+                      <span className="font-mono font-bold tabular-nums text-foreground">
+                        {formatExactPayCurrency(payout.totalAmount, state.currency)}
+                      </span>
+                      {canConfirmPay && !isReadOnly ? (
+                        <button
+                          type="button"
+                          onClick={() => setVoidTarget(payout)}
+                          className="rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300"
+                        >
+                          Void
+                        </button>
+                      ) : null}
                     </div>
                   </div>
                 ))}
@@ -667,6 +691,96 @@ export function PayReviewPanel({
         currency={state.currency}
         onClose={() => setPayAdjustmentTarget(null)}
       />
+
+      <Dialog
+        open={Boolean(voidTarget)}
+        onOpenChange={(next) => (!next ? setVoidTarget(null) : undefined)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display text-lg font-bold">
+              Void payroll payout
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              {voidTarget
+                ? `${formatDateRangeLabel(voidTarget.startDate, voidTarget.endDate)} · Paid ${formatIsoDateDisplay(voidTarget.payoutDate)} via ${formatPayrollPaymentMethodLabel(voidTarget.paymentMethod)}`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+
+          {voidTarget ? (
+            <div className="space-y-4 text-xs">
+              <div className="rounded-lg border border-border bg-muted/30 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">
+                    Payout to reverse ({voidTarget.staffCount} staff)
+                  </span>
+                  <span className="font-mono text-sm font-bold tabular-nums text-foreground">
+                    {formatExactPayCurrency(voidTarget.totalAmount, state.currency)}
+                  </span>
+                </div>
+                <ul className="mt-2.5 list-disc space-y-1 pl-4 text-[11px] text-muted-foreground">
+                  <li>
+                    Removes linked Payroll entries from Money &amp; Cashflow, Finance Cards, and
+                    Expenses.
+                  </li>
+                  <li>Returns affected staff to unpaid status in Pay Review.</li>
+                  {voidTarget.cashDrawerDeducted &&
+                  Number(voidTarget.cashDrawerAmount ?? 0) > 0 &&
+                  voidTarget.payoutDate === toLocalIsoDate() &&
+                  state.cashDrawerOpen ? (
+                    <li>
+                      Restores{" "}
+                      <span className="font-mono font-semibold text-foreground">
+                        {formatExactPayCurrency(
+                          Number(voidTarget.cashDrawerAmount),
+                          state.currency,
+                        )}
+                      </span>{" "}
+                      back to today’s open cash register drawer.
+                    </li>
+                  ) : null}
+                </ul>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={voidBusy}
+                  onClick={() => setVoidTarget(null)}
+                  className="h-9 rounded-lg border border-border bg-background px-3.5 text-xs font-semibold text-foreground hover:bg-muted/60"
+                >
+                  Keep payout
+                </button>
+                <button
+                  type="button"
+                  disabled={voidBusy}
+                  onClick={async () => {
+                    setVoidBusy(true);
+                    try {
+                      const voided = await voidPayrollPayout(voidTarget.id);
+                      if (lastConfirmedPayoutId === voided.id) {
+                        setLastConfirmedPayoutId(null);
+                      }
+                      toast.success(
+                        `Voided ${formatExactPayCurrency(voided.totalAmount, state.currency)} payroll payout and reversed linked entries.`,
+                      );
+                      setVoidTarget(null);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : "Could not void payout.");
+                    } finally {
+                      setVoidBusy(false);
+                    }
+                  }}
+                  className="h-9 rounded-lg bg-rose-600 px-3.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                >
+                  {voidBusy ? "Voiding..." : "Void payout"}
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

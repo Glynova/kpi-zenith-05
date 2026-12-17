@@ -74,6 +74,7 @@ export function PayrollPayoutDialog({
   const { state, confirmPayrollPayout } = useShopStore();
   const [paymentMethod, setPaymentMethod] = useState<PayrollPaymentMethod>("Cash");
   const [payoutDate, setPayoutDate] = useState(() => toLocalIsoDate());
+  const [deductFromCashDrawer, setDeductFromCashDrawer] = useState(true);
   const [entryMode, setEntryMode] = useState<PayrollEntryMode>("combined");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -86,11 +87,13 @@ export function PayrollPayoutDialog({
 
   useEffect(() => {
     if (!open) return;
+    const todayIso = toLocalIsoDate();
     setPaymentMethod("Cash");
-    setPayoutDate(toLocalIsoDate());
+    setPayoutDate(todayIso);
+    setDeductFromCashDrawer(Boolean(state.cashDrawerOpen));
     setEntryMode("combined");
     setNote("");
-  }, [open]);
+  }, [open, state.cashDrawerOpen]);
 
   const payableStaff = useMemo(
     () => selectedPayslips.filter((p) => p.netPay > 0),
@@ -117,6 +120,8 @@ export function PayrollPayoutDialog({
     return "Cash Drawer";
   }, [financeQuery.data?.cards, paymentMethod]);
 
+  const showCashDrawerOption = paymentMethod === "Cash" && state.cashDrawerOpen;
+
   async function handleConfirm(e: React.FormEvent) {
     e.preventDefault();
     if (busy || payableStaff.length === 0 || totals.netPay <= 0) return;
@@ -133,6 +138,7 @@ export function PayrollPayoutDialog({
         payoutDate,
         paymentMethod,
         entryMode,
+        deductFromCashDrawer: showCashDrawerOption ? deductFromCashDrawer : false,
         note: note.trim() || null,
         items: payableStaff.map((p) => ({
           staffId: p.staffId,
@@ -150,7 +156,9 @@ export function PayrollPayoutDialog({
         })),
       });
       toast.success(
-        `Confirmed ${formatExactPayCurrency(record.totalAmount, currency)} payroll via ${formatPayrollPaymentMethodLabel(paymentMethod)} — logged to Cashflow & Finance.`,
+        record.cashDrawerDeducted
+          ? `Confirmed ${formatExactPayCurrency(record.totalAmount, currency)} payroll via ${formatPayrollPaymentMethodLabel(paymentMethod)} — logged to Cashflow, Finance & Cash Drawer.`
+          : `Confirmed ${formatExactPayCurrency(record.totalAmount, currency)} payroll via ${formatPayrollPaymentMethodLabel(paymentMethod)} — logged to Cashflow & Finance.`,
       );
       onConfirmed?.(record);
       onClose();
@@ -240,7 +248,14 @@ export function PayrollPayoutDialog({
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => setPaymentMethod(m.id)}
+                    onClick={() => {
+                      setPaymentMethod(m.id);
+                      if (m.id === "Cash") {
+                        setDeductFromCashDrawer(
+                          Boolean(state.cashDrawerOpen) && payoutDate === toLocalIsoDate(),
+                        );
+                      }
+                    }}
                     className={cn(
                       "flex h-10 items-center justify-center gap-1.5 rounded-lg border px-2 text-xs font-semibold whitespace-nowrap transition-colors",
                       active
@@ -266,7 +281,13 @@ export function PayrollPayoutDialog({
               <input
                 type="date"
                 value={payoutDate}
-                onChange={(e) => setPayoutDate(e.target.value)}
+                onChange={(e) => {
+                  const nextDate = e.target.value;
+                  setPayoutDate(nextDate);
+                  setDeductFromCashDrawer(
+                    Boolean(state.cashDrawerOpen) && nextDate === toLocalIsoDate(),
+                  );
+                }}
                 required
                 className="h-10 w-full rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
@@ -287,6 +308,27 @@ export function PayrollPayoutDialog({
               />
             </label>
           </div>
+
+          {showCashDrawerOption ? (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-muted/25 p-3 text-xs">
+              <input
+                type="checkbox"
+                checked={deductFromCashDrawer}
+                onChange={(e) => setDeductFromCashDrawer(e.target.checked)}
+                className="mt-0.5 size-4 rounded border-border accent-primary"
+              />
+              <span className="space-y-0.5">
+                <span className="block font-semibold text-foreground">
+                  Deduct from open cash register drawer
+                </span>
+                <span className="block text-[11px] text-muted-foreground">
+                  {payoutDate === toLocalIsoDate()
+                    ? "Logs a Cash Out movement so today’s register till and Daily Close stay balanced."
+                    : "Unchecked by default for backdated payouts so today’s till count is not changed."}
+                </span>
+              </span>
+            </label>
+          ) : null}
 
           <div className="space-y-1.5">
             <span className="block text-xs font-semibold text-foreground">

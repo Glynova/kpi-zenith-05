@@ -71,6 +71,7 @@ import {
 import {
   buildPayrollExpenseNote,
   buildPayrollExpenseTitle,
+  formatDateRangeLabel,
   normalizePayrollPayoutRecord,
   toLocalIsoDate,
   type PayrollEntryMode,
@@ -1352,9 +1353,11 @@ type ShopStoreCtx = {
     payoutDate: string;
     paymentMethod: PayrollPaymentMethod;
     entryMode: PayrollEntryMode;
+    deductFromCashDrawer?: boolean;
     note?: string | null;
     items: PayrollPayoutItem[];
   }) => Promise<PayrollPayoutRecord>;
+  voidPayrollPayout: (payoutId: string) => Promise<PayrollPayoutRecord>;
   fetchAttendanceHistory: (input: {
     startDate: string;
     endDate: string;
@@ -9055,6 +9058,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       payoutDate: string;
       paymentMethod: PayrollPaymentMethod;
       entryMode: PayrollEntryMode;
+      deductFromCashDrawer?: boolean;
       note?: string | null;
       items: PayrollPayoutItem[];
     }): Promise<PayrollPayoutRecord> => {
@@ -9088,6 +9092,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const cleanNote = input.note?.trim() ? input.note.trim().slice(0, 200) : null;
       const createdAtIso = new Date().toISOString();
       const payoutId = crypto.randomUUID();
+      const shouldDeductCashDrawer =
+        input.paymentMethod === "Cash" &&
+        Boolean(input.deductFromCashDrawer) &&
+        state.cashDrawerOpen;
 
       const expenseDrafts =
         input.entryMode === "per_staff"
@@ -9144,6 +9152,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         expenseIds: expenseDrafts.map((d) => d.id),
         createdAt: createdAtIso,
         createdBy: state.userEmail || null,
+        cashDrawerDeducted: shouldDeductCashDrawer,
+        cashDrawerAmount: shouldDeductCashDrawer ? totalAmount : 0,
         items: payableItems,
       };
 
@@ -9168,6 +9178,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         updateLocalPreviewShop({
           expenses: [...newExpenseEntries, ...(curShop.expenses ?? [])],
           payrollPayouts: [payoutRecord, ...(curShop.payrollPayouts ?? [])].slice(0, 250),
+          ...(shouldDeductCashDrawer && curShop.cashDrawerOpen
+            ? { cashRemovedToday: roundCents(Number(curShop.cashRemovedToday ?? 0) + totalAmount) }
+            : {}),
         });
         refresh();
         return payoutRecord;
@@ -9182,31 +9195,81 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               ? "bank_transfer"
               : "cash";
 
-      for (const draft of expenseDrafts) {
-        const baseInsert = {
-          id: draft.id,
-          business_id: state.businessId,
-          description: draft.title,
-          category: "Payroll",
-          amount: draft.amount,
-          payment_method: dbMethod,
-          expense_date: payoutDate,
-          created_by: state.userId,
-          status: "recorded",
-        };
-        const extendedInsert = {
-          ...baseInsert,
-          vendor: draft.vendorName,
-          net_payable_amount: draft.amount,
-        };
-        let { error: expErr } = await db.from("expenses").insert(extendedInsert);
-        if (expErr && (expErr.code === "42703" || /column/i.test(expErr.message))) {
-          const retry = await db.from("expenses").insert(baseInsert);
-          expErr = retry.error;
-        }
-        if (expErr) {
-          throw new Error(extractErrorMessage(expErr, "Could not record payroll cashflow entry."));
-        }
+      const baseRows = expenseDrafts.map((draft) => ({
+        id: draft.id,
+        business_id: state.businessId!,
+        description: draft.title,
+        category: "Payroll",
+        amount: draft.amount,
+        payment_method: dbMethod,
+        expense_date: payoutDate,
+        created_by: state.userId,
+        status: "recorded",
+      }));
+      const extendedRows = expenseDrafts.map((draft, idx) => ({
+        ...baseRows[idx]!,
+        vendor: draft.vendorName,
+        net_payable_amount: draft.amount,
+      }));
+
+      let { error: expErr } = await db.from("expenses").insert(extendedRows);
+      if (expErr && (expErr.code === "42703" || /column/i.test(expErr.message))) {
+        const retry = await db.from("expenses").insert(baseRows);
+        expErr = retry.error;
+      }
+      if (expErr) {
+        throw new Error(extractErrorMessage(expErr, "Could not record payroll cashflow entry."));
+      }
+
+      const { data: currentSet, error: setErr } = await db
+        .from("business_settings")
+        .select("extra")
+        .eq("business_id", state.businessId)
+        .maybeSingle();
+      if (setErr) {
+        await db
+          .from("expenses")
+          .delete()
+          .in(
+            "id",
+            expenseDrafts.map((d) => d.id),
+          )
+          .eq("business_id", state.businessId)
+          .then(
+            () => undefined,
+            () => undefined,
+          );
+        throw new Error(extractErrorMessage(setErr, "Could not load business settings."));
+      }
+      const currentExtra = (currentSet?.extra as Record<string, any>) ?? {};
+      const existingPayouts = Array.isArray(currentExtra.payroll_payouts)
+        ? currentExtra.payroll_payouts
+        : [];
+      const nextPayouts = [payoutRecord, ...existingPayouts].slice(0, 250);
+
+      const { error: updateErr } = await db
+        .from("business_settings")
+        .update({
+          extra: {
+            ...currentExtra,
+            payroll_payouts: nextPayouts,
+          },
+        })
+        .eq("business_id", state.businessId);
+      if (updateErr) {
+        await db
+          .from("expenses")
+          .delete()
+          .in(
+            "id",
+            expenseDrafts.map((d) => d.id),
+          )
+          .eq("business_id", state.businessId)
+          .then(
+            () => undefined,
+            () => undefined,
+          );
+        throw new Error(extractErrorMessage(updateErr, "Could not save payroll payout history."));
       }
 
       // Best-effort insert into native payroll table (may be restricted for some roles via RLS)
@@ -9226,7 +9289,96 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           })),
         );
       } catch {
-        // Non-fatal; canonical payout log and cashflow expense are saved below
+        // Non-fatal; canonical payout log and cashflow expense are saved above
+      }
+
+      if (shouldDeductCashDrawer) {
+        const { error: cashErr } = await db.from("cash_transactions").insert({
+          business_id: state.businessId,
+          type: "cash_out",
+          amount: totalAmount,
+          description: `Payroll payout (${formatDateRangeLabel(startDate, endDate)})`,
+          transaction_date: new Date().toISOString().slice(0, 10),
+          created_by: state.userId,
+        });
+        if (cashErr) {
+          throw new Error(
+            extractErrorMessage(
+              cashErr,
+              "Payroll payout saved, but cash register deduction could not be recorded.",
+            ),
+          );
+        }
+      }
+
+      refresh();
+      return payoutRecord;
+    },
+    [
+      state.businessId,
+      state.businessRole,
+      state.userId,
+      state.userEmail,
+      state.cashDrawerOpen,
+      refresh,
+    ],
+  );
+
+  const voidPayrollPayout = useCallback(
+    async (payoutId: string): Promise<PayrollPayoutRecord> => {
+      if (!state.businessId) {
+        throw new Error("No active business selected.");
+      }
+      if (!canConfirmPayrollPayout(state.businessRole)) {
+        throw new Error(
+          "Only owners, admins, managers, HR, or accountants can void payroll payouts.",
+        );
+      }
+      const cleanId = payoutId.trim();
+      if (!cleanId) {
+        throw new Error("Missing payroll payout identifier.");
+      }
+
+      const roundCents = (val: number) => Math.round((val + Number.EPSILON) * 100) / 100;
+      const localToday = toLocalIsoDate();
+      const utcToday = new Date().toISOString().slice(0, 10);
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const existingList = (curShop.payrollPayouts ?? [])
+          .map((row) => normalizePayrollPayoutRecord(row))
+          .filter((row): row is PayrollPayoutRecord => Boolean(row));
+        const target = existingList.find((row) => row.id === cleanId);
+        if (!target) {
+          throw new Error("Payroll payout record not found or already voided.");
+        }
+        const expenseIdSet = new Set(target.expenseIds);
+        const nextExpenses = (curShop.expenses ?? []).filter((e) => !expenseIdSet.has(e.id));
+        const nextPayouts = existingList.filter((row) => row.id !== cleanId);
+        const paidSameDay =
+          target.payoutDate === localToday || target.createdAt.slice(0, 10) === utcToday;
+        const shouldRestoreCash =
+          Boolean(curShop.cashDrawerOpen) &&
+          Boolean(target.cashDrawerDeducted) &&
+          Number(target.cashDrawerAmount ?? 0) > 0 &&
+          paidSameDay;
+
+        updateLocalPreviewShop({
+          expenses: nextExpenses,
+          payrollPayouts: nextPayouts,
+          ...(shouldRestoreCash
+            ? {
+                cashRemovedToday: roundCents(
+                  Math.max(
+                    0,
+                    Number(curShop.cashRemovedToday ?? 0) - Number(target.cashDrawerAmount ?? 0),
+                  ),
+                ),
+              }
+            : {}),
+        });
+        refresh();
+        return target;
       }
 
       const { data: currentSet, error: setErr } = await db
@@ -9238,11 +9390,31 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         throw new Error(extractErrorMessage(setErr, "Could not load business settings."));
       }
       const currentExtra = (currentSet?.extra as Record<string, any>) ?? {};
-      const existingPayouts = Array.isArray(currentExtra.payroll_payouts)
+      const rawExisting = Array.isArray(currentExtra.payroll_payouts)
         ? currentExtra.payroll_payouts
         : [];
-      const nextPayouts = [payoutRecord, ...existingPayouts].slice(0, 250);
+      const existingNormalized = rawExisting
+        .map((row) => normalizePayrollPayoutRecord(row))
+        .filter((row): row is PayrollPayoutRecord => Boolean(row));
+      const target = existingNormalized.find((row) => row.id === cleanId);
+      if (!target) {
+        throw new Error("Payroll payout record not found or already voided.");
+      }
 
+      if (target.expenseIds.length > 0) {
+        const { error: delExpErr } = await db
+          .from("expenses")
+          .delete()
+          .in("id", target.expenseIds)
+          .eq("business_id", state.businessId);
+        if (delExpErr) {
+          throw new Error(
+            extractErrorMessage(delExpErr, "Could not remove linked payroll expense entries."),
+          );
+        }
+      }
+
+      const nextPayouts = existingNormalized.filter((row) => row.id !== cleanId);
       const { error: updateErr } = await db
         .from("business_settings")
         .update({
@@ -9253,13 +9425,51 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         })
         .eq("business_id", state.businessId);
       if (updateErr) {
-        throw new Error(extractErrorMessage(updateErr, "Could not save payroll payout history."));
+        throw new Error(extractErrorMessage(updateErr, "Could not update payroll payout history."));
+      }
+
+      // Best-effort cleanup in native payroll table
+      try {
+        const staffIds = target.items.map((it) => it.staffId).filter(Boolean);
+        if (staffIds.length > 0) {
+          await db
+            .from("payroll")
+            .delete()
+            .eq("business_id", state.businessId)
+            .eq("period_start", target.startDate)
+            .eq("period_end", target.endDate)
+            .in("employee_id", staffIds);
+        }
+      } catch {
+        // Non-fatal if RLS prevents direct delete on payroll table
+      }
+
+      const paidSameDay =
+        target.payoutDate === localToday || target.createdAt.slice(0, 10) === utcToday;
+      if (
+        state.cashDrawerOpen &&
+        target.cashDrawerDeducted &&
+        Number(target.cashDrawerAmount ?? 0) > 0 &&
+        paidSameDay
+      ) {
+        try {
+          await db.from("cash_transactions").insert({
+            business_id: state.businessId,
+            type: "cash_in",
+            amount: roundCents(Number(target.cashDrawerAmount)),
+            description: `Void payroll payout (${formatDateRangeLabel(target.startDate, target.endDate)})`,
+            transaction_date: utcToday,
+            created_by: state.userId,
+          });
+        } catch {
+          // Non-fatal
+        }
       }
 
       refresh();
-      return payoutRecord;
+      return target;
     },
-    [state.businessId, state.businessRole, state.userId, state.userEmail, refresh],
+    [state.businessId, state.businessRole, state.userId, state.cashDrawerOpen, refresh],
   );
 
   const fetchAttendanceHistory = useCallback(
@@ -11870,6 +12080,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       setShiftOvertimeOverride: guardAsync(setShiftOvertimeOverride),
       setPayslipPayAdjustment: guardAsync(setPayslipPayAdjustment),
       confirmPayrollPayout: guardAsync(confirmPayrollPayout),
+      voidPayrollPayout: guardAsync(voidPayrollPayout),
       fetchAttendanceHistory,
       openRegister: guardAsync(openRegister),
       addCashTransaction: guardAsync(addCashTransaction),
@@ -11970,6 +12181,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     setShiftOvertimeOverride,
     setPayslipPayAdjustment,
     confirmPayrollPayout,
+    voidPayrollPayout,
     fetchAttendanceHistory,
     openRegister,
     addCashTransaction,

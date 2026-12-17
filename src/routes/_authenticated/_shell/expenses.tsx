@@ -13,6 +13,7 @@ import {
 } from "@/components/shop-ui";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { PhEwtCalculatorCard, usePhTaxConfig } from "@/components/tax/ewt-calculator-card";
+import { formatIsoDateDisplay } from "@/lib/payslip";
 import { printHtmlDocument } from "@/lib/print-frame";
 import { useShopStore, type ExpenseEntry } from "@/lib/shop-store";
 import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
@@ -343,7 +344,7 @@ function ExpensesPage() {
             return (
               <LedgerRow
                 key={exp.id}
-                onClick={hasEwt ? () => setSelectedExpense(exp) : undefined}
+                onClick={() => setSelectedExpense(exp)}
                 leading={<Receipt className="size-4" />}
                 title={exp.title}
                 subtitle={subtitleParts.join(" · ")}
@@ -371,7 +372,7 @@ function ExpensesPage() {
                     </InlineStatus>
                   </div>
                 }
-                showChevron={hasEwt}
+                showChevron
               />
             );
           })}
@@ -551,100 +552,165 @@ function ExpensesPage() {
         </div>
       )}
 
-      {/* Expense EWT / Form 2307 Detail Modal */}
-      {selectedExpense && isPhilippines && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-4 backdrop-blur-xs sm:items-center sm:p-6">
-          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-lg border border-border bg-background p-5">
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <h2 className="font-display text-lg font-semibold text-foreground">
-                  {selectedExpense.title}
-                </h2>
-                <span className="block text-xs text-muted-foreground">
-                  {selectedExpense.supplierName || selectedExpense.category} ·{" "}
-                  {selectedExpense.date}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedExpense(null)}
-                className="grid size-9 place-items-center rounded-lg border border-border bg-card text-foreground hover:bg-muted"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-            <div className="space-y-4">
-              <LedgerSurface className="space-y-2.5 p-4 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Gross Amount</span>
-                  <span className="font-mono font-semibold tabular-nums text-foreground">
-                    {formatPhp(selectedExpense.amount)}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">
-                    Tax Base ({selectedExpense.vendorVatRegistered !== false ? "VAT-Ex" : "Non-VAT"}
-                    )
-                  </span>
-                  <span className="font-mono tabular-nums text-foreground">
-                    {formatPhp(Number(selectedExpense.taxBaseAmount ?? 0))}
-                  </span>
-                </div>
-                {Number(selectedExpense.inputVatAmount ?? 0) > 0 && (
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Input VAT (12%)</span>
-                    <span className="font-mono tabular-nums text-foreground">
-                      {formatPhp(Number(selectedExpense.inputVatAmount ?? 0))}
-                    </span>
-                  </div>
-                )}
-                <div className="flex justify-between font-medium text-amber-700 dark:text-amber-400">
-                  <span>
-                    Less: EWT ({selectedExpense.ewtAtcCode} - {selectedExpense.ewtRate}%)
-                  </span>
-                  <span className="font-mono tabular-nums">
-                    -{formatPhp(Number(selectedExpense.ewtAmount ?? 0))}
-                  </span>
-                </div>
-                <div className="flex justify-between border-t border-border pt-2 text-sm font-semibold text-foreground">
-                  <span>Net Cash Disbursed</span>
-                  <span className="font-mono tabular-nums text-primary">
-                    {formatPhp(Number(selectedExpense.netPayableAmount ?? selectedExpense.amount))}
-                  </span>
-                </div>
-                {selectedExpense.form2307Number && (
-                  <div className="flex items-center justify-between border-t border-border pt-2.5">
-                    <InlineStatus tone="nominal">
-                      <FileCheck2 className="size-3.5" /> BIR Form 2307 Issued
-                    </InlineStatus>
-                    <span className="font-mono font-semibold tabular-nums text-foreground">
-                      {selectedExpense.form2307Number}
-                    </span>
-                  </div>
-                )}
-              </LedgerSurface>
+      {/* Expense Detail Modal */}
+      {selectedExpense &&
+        (() => {
+          const selectedHasEwt =
+            isPhilippines &&
+            Boolean(selectedExpense.subjectToEwt) &&
+            Number(selectedExpense.ewtAmount ?? 0) > 0;
+          const paidLabel =
+            selectedExpense.paidWith === "GCash" ? "E-wallet / GCash" : selectedExpense.paidWith;
+          const displayDate = selectedExpense.expenseDate
+            ? formatIsoDateDisplay(selectedExpense.expenseDate)
+            : selectedExpense.date;
 
-              <PrimaryButton
-                type="button"
-                disabled={issuing2307 || (!selectedExpense.form2307Number && isReadOnly)}
-                title={
-                  !selectedExpense.form2307Number && isReadOnly
-                    ? SUBSCRIPTION_READ_ONLY_ERROR
-                    : undefined
-                }
-                onClick={() => handleIssueExpense2307(selectedExpense)}
-              >
-                <Printer className="size-4" />
-                {issuing2307
-                  ? "Preparing Form 2307..."
-                  : selectedExpense.form2307Number
-                    ? "Reprint BIR Form 2307"
-                    : "Issue BIR Form 2307"}
-              </PrimaryButton>
+          return (
+            <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-4 backdrop-blur-xs sm:items-center sm:p-6">
+              <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-lg border border-border bg-background p-5">
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h2 className="font-display text-lg font-semibold text-foreground">
+                      {selectedExpense.title}
+                    </h2>
+                    <span className="block text-xs text-muted-foreground">
+                      {selectedExpense.supplierName || selectedExpense.category} · {displayDate}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedExpense(null)}
+                    className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-card text-foreground hover:bg-muted"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+                <div className="space-y-4">
+                  <LedgerSurface className="space-y-2.5 p-4 text-xs">
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">
+                        {selectedHasEwt ? "Gross Amount" : "Amount"}
+                      </span>
+                      <span className="font-mono font-semibold tabular-nums text-foreground">
+                        {formatPhp(selectedExpense.amount)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Category</span>
+                      <span className="font-medium text-foreground">
+                        {selectedExpense.category}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Paid with</span>
+                      <span className="font-medium text-foreground">{paidLabel}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Date</span>
+                      <span className="font-mono tabular-nums text-foreground">{displayDate}</span>
+                    </div>
+                    {selectedExpense.supplierName ? (
+                      <div className="flex justify-between gap-3">
+                        <span className="text-muted-foreground">
+                          {selectedExpense.category === "Payroll" ? "Payee / Staff" : "Payee"}
+                        </span>
+                        <span className="text-right font-medium text-foreground">
+                          {selectedExpense.supplierName}
+                        </span>
+                      </div>
+                    ) : null}
+                    {selectedExpense.note ? (
+                      <div className="border-t border-border pt-2.5">
+                        <span className="block text-[11px] font-semibold text-muted-foreground">
+                          Notes / Details
+                        </span>
+                        <p className="mt-1 text-xs leading-relaxed text-foreground">
+                          {selectedExpense.note}
+                        </p>
+                      </div>
+                    ) : null}
+
+                    {selectedHasEwt ? (
+                      <>
+                        <div className="flex justify-between border-t border-border pt-2.5">
+                          <span className="text-muted-foreground">
+                            Tax Base (
+                            {selectedExpense.vendorVatRegistered !== false ? "VAT-Ex" : "Non-VAT"})
+                          </span>
+                          <span className="font-mono tabular-nums text-foreground">
+                            {formatPhp(Number(selectedExpense.taxBaseAmount ?? 0))}
+                          </span>
+                        </div>
+                        {Number(selectedExpense.inputVatAmount ?? 0) > 0 && (
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Input VAT (12%)</span>
+                            <span className="font-mono tabular-nums text-foreground">
+                              {formatPhp(Number(selectedExpense.inputVatAmount ?? 0))}
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex justify-between font-medium text-amber-700 dark:text-amber-400">
+                          <span>
+                            Less: EWT ({selectedExpense.ewtAtcCode} - {selectedExpense.ewtRate}%)
+                          </span>
+                          <span className="font-mono tabular-nums">
+                            -{formatPhp(Number(selectedExpense.ewtAmount ?? 0))}
+                          </span>
+                        </div>
+                        <div className="flex justify-between border-t border-border pt-2 text-sm font-semibold text-foreground">
+                          <span>Net Cash Disbursed</span>
+                          <span className="font-mono tabular-nums text-primary">
+                            {formatPhp(
+                              Number(selectedExpense.netPayableAmount ?? selectedExpense.amount),
+                            )}
+                          </span>
+                        </div>
+                        {selectedExpense.form2307Number && (
+                          <div className="flex items-center justify-between border-t border-border pt-2.5">
+                            <InlineStatus tone="nominal">
+                              <FileCheck2 className="size-3.5" /> BIR Form 2307 Issued
+                            </InlineStatus>
+                            <span className="font-mono font-semibold tabular-nums text-foreground">
+                              {selectedExpense.form2307Number}
+                            </span>
+                          </div>
+                        )}
+                      </>
+                    ) : null}
+                  </LedgerSurface>
+
+                  {selectedHasEwt ? (
+                    <PrimaryButton
+                      type="button"
+                      disabled={issuing2307 || (!selectedExpense.form2307Number && isReadOnly)}
+                      title={
+                        !selectedExpense.form2307Number && isReadOnly
+                          ? SUBSCRIPTION_READ_ONLY_ERROR
+                          : undefined
+                      }
+                      onClick={() => handleIssueExpense2307(selectedExpense)}
+                    >
+                      <Printer className="size-4" />
+                      {issuing2307
+                        ? "Preparing Form 2307..."
+                        : selectedExpense.form2307Number
+                          ? "Reprint BIR Form 2307"
+                          : "Issue BIR Form 2307"}
+                    </PrimaryButton>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedExpense(null)}
+                      className="h-10 w-full rounded-lg border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted/60"
+                    >
+                      Close
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          );
+        })()}
     </PageStage>
   );
 }

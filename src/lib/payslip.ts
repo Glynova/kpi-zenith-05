@@ -1444,6 +1444,8 @@ export type PayrollPayoutRecord = {
   expenseIds: string[];
   createdAt: string;
   createdBy: string | null;
+  cashDrawerDeducted?: boolean;
+  cashDrawerAmount?: number;
   items: PayrollPayoutItem[];
 };
 
@@ -1511,6 +1513,7 @@ export function normalizePayrollPayoutRecord(raw: unknown): PayrollPayoutRecord 
     });
   }
 
+  const paymentMethod = normalizePayrollPaymentMethod(obj.paymentMethod);
   const entryMode: PayrollEntryMode = obj.entryMode === "per_staff" ? "per_staff" : "combined";
   const expenseIds = Array.isArray(obj.expenseIds)
     ? obj.expenseIds.map((v) => String(v ?? "").trim()).filter(Boolean)
@@ -1519,13 +1522,20 @@ export function normalizePayrollPayoutRecord(raw: unknown): PayrollPayoutRecord 
   const rawTotal = Number(obj.totalAmount);
   const totalAmount =
     Number.isFinite(rawTotal) && rawTotal >= 0 ? roundToCentavos(rawTotal) : totalFromItems;
+  const cashDrawerDeducted = paymentMethod === "Cash" && Boolean(obj.cashDrawerDeducted);
+  const rawDrawerAmount = Number(obj.cashDrawerAmount);
+  const cashDrawerAmount = cashDrawerDeducted
+    ? Number.isFinite(rawDrawerAmount) && rawDrawerAmount > 0
+      ? roundToCentavos(rawDrawerAmount)
+      : totalAmount
+    : 0;
 
   return {
     id,
     startDate,
     endDate,
     payoutDate: /^\d{4}-\d{2}-\d{2}$/.test(payoutDate) ? payoutDate : toLocalIsoDate(),
-    paymentMethod: normalizePayrollPaymentMethod(obj.paymentMethod),
+    paymentMethod,
     entryMode,
     totalAmount,
     staffCount: Math.max(items.length, Math.floor(Number(obj.staffCount) || 0)),
@@ -1535,6 +1545,8 @@ export function normalizePayrollPayoutRecord(raw: unknown): PayrollPayoutRecord 
       typeof obj.createdAt === "string" && obj.createdAt ? obj.createdAt : new Date().toISOString(),
     createdBy:
       typeof obj.createdBy === "string" && obj.createdBy.trim() ? obj.createdBy.trim() : null,
+    cashDrawerDeducted,
+    cashDrawerAmount,
     items,
   };
 }

@@ -43,7 +43,7 @@ function ReportsPage() {
     const filteredSales = state.sales.filter(
       (s) => s.status !== "Refunded" && inPeriod(s.createdAt),
     );
-    const filteredExpenses = state.expenses.filter((e) => inPeriod(e.createdAt));
+    const filteredExpenses = state.expenses.filter((e) => inPeriod(e.expenseDate ?? e.createdAt));
 
     const itemTotals = new Map<string, { name: string; qty: number; total: number }>();
     for (const s of filteredSales) {

@@ -588,5 +588,38 @@ describe("time history & payslip engine", () => {
         userNote: "Ref 4401",
       }),
     ).toContain("Ref: Ref 4401");
+
+    const cashWithDrawer = normalizePayrollPayoutRecord({
+      id: "pay-cash-1",
+      startDate: "2026-12-01",
+      endDate: "2026-12-15",
+      payoutDate: "2026-12-17",
+      paymentMethod: "Cash",
+      entryMode: "combined",
+      totalAmount: 1850,
+      staffCount: 2,
+      expenseIds: ["exp-cash-1"],
+      cashDrawerDeducted: true,
+      items: [],
+    });
+    expect(cashWithDrawer?.cashDrawerDeducted).toBe(true);
+    expect(cashWithDrawer?.cashDrawerAmount).toBe(1850);
+
+    const gcashCannotDeductDrawer = normalizePayrollPayoutRecord({
+      id: "pay-gcash-1",
+      startDate: "2026-12-01",
+      endDate: "2026-12-15",
+      payoutDate: "2026-12-17",
+      paymentMethod: "GCash",
+      entryMode: "combined",
+      totalAmount: 1850,
+      staffCount: 2,
+      expenseIds: ["exp-gcash-1"],
+      cashDrawerDeducted: true,
+      cashDrawerAmount: 1850,
+      items: [],
+    });
+    expect(gcashCannotDeductDrawer?.cashDrawerDeducted).toBe(false);
+    expect(gcashCannotDeductDrawer?.cashDrawerAmount).toBe(0);
   });
 });
