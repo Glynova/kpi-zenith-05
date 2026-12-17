@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { routeFeature } from "./billing";
 import {
   canAccessRoute,
+  canAdjustShiftOvertime,
   canApprovePurchaseOrders,
   canViewTimeHistoryAndPayslips,
 } from "./permissions";
@@ -147,5 +148,20 @@ describe("route RBAC permissions", () => {
     expect(canViewTimeHistoryAndPayslips("inventory_staff")).toBe(false);
     expect(canViewTimeHistoryAndPayslips("auditor")).toBe(false);
     expect(canViewTimeHistoryAndPayslips(null)).toBe(false);
+  });
+
+  it("allows owner, admin, manager, and hr roles to adjust shift overtime", () => {
+    expect(canAdjustShiftOvertime("owner")).toBe(true);
+    expect(canAdjustShiftOvertime("admin")).toBe(true);
+    expect(canAdjustShiftOvertime("manager")).toBe(true);
+    expect(canAdjustShiftOvertime("hr")).toBe(true);
+
+    expect(canAdjustShiftOvertime("cashier")).toBe(false);
+    expect(canAdjustShiftOvertime("accountant")).toBe(false);
+    expect(canAdjustShiftOvertime("employee")).toBe(false);
+    expect(canAdjustShiftOvertime("warehouse_staff")).toBe(false);
+    expect(canAdjustShiftOvertime("inventory_staff")).toBe(false);
+    expect(canAdjustShiftOvertime("auditor")).toBe(false);
+    expect(canAdjustShiftOvertime(null)).toBe(false);
   });
 });

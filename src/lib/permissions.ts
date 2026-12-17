@@ -149,6 +149,10 @@ export function canViewTimeHistoryAndPayslips(role: AppRole | null): boolean {
   return role === "owner" || role === "admin" || role === "manager" || role === "hr";
 }
 
+export function canAdjustShiftOvertime(role: AppRole | null): boolean {
+  return role === "owner" || role === "admin" || role === "manager" || role === "hr";
+}
+
 export const APPROVAL_STATUSES = [
   "approved",
   "sent",

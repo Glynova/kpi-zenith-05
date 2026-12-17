@@ -16,6 +16,7 @@ import {
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import { ShiftOvertimeDialog, type ShiftOvertimeTarget } from "@/components/shift-overtime-dialog";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { TimeHistoryPayslipsPanel } from "@/components/time-history-payslips";
 import { useBusiness } from "@/lib/business-context";
@@ -23,12 +24,18 @@ import {
   computePayrollBreakdown,
   computeShiftDurationMs,
   formatExactPayCurrency,
+  formatOvertimeMultiplierLabel,
   formatShiftClockTime,
   formatShiftDuration,
-  resolveStaffWorkedMinutes,
+  resolveDailyShiftOvertimeAllocations,
+  resolveStaffRegularAndOvertimeMinutes,
   STANDARD_WORKDAY_HOURS,
 } from "@/lib/employee-id";
-import { canViewTimeHistoryAndPayslips, ROLE_LABEL } from "@/lib/permissions";
+import {
+  canAdjustShiftOvertime,
+  canViewTimeHistoryAndPayslips,
+  ROLE_LABEL,
+} from "@/lib/permissions";
 import { useShopStore, type StaffMember } from "@/lib/shop-store";
 import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
@@ -61,11 +68,13 @@ function TimeAndPayPage() {
   const { state, loading, toggleClockIn, verifyStaffPin } = useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
   const canViewHistory = canViewTimeHistoryAndPayslips(role);
+  const canAdjustOt = canAdjustShiftOvertime(role);
   const resolvedInitialTab: AttendanceTab =
     routeTab === "history" && !canViewHistory ? "shifts" : (routeTab ?? "shifts");
   const [tab, setTab] = useState<AttendanceTab>(resolvedInitialTab);
   const [pinTargetStaff, setPinTargetStaff] = useState<StaffMember | null>(null);
   const [quickPinOpen, setQuickPinOpen] = useState(false);
+  const [overtimeTarget, setOvertimeTarget] = useState<ShiftOvertimeTarget | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -124,22 +133,32 @@ function TimeAndPayPage() {
   }
 
   const hasAnyPin = state.staff.some((s) => s.hasPin);
+  const shiftAllocations = resolveDailyShiftOvertimeAllocations(state.attendanceLogs, nowMs);
   const rows = state.staff.map((st) => {
-    const workedMinutes = resolveStaffWorkedMinutes({
+    const { workedMinutes, overtimeMinutes } = resolveStaffRegularAndOvertimeMinutes({
       employeeId: st.id,
       attendanceLogs: state.attendanceLogs,
+      allocations: shiftAllocations,
       fallbackHours: st.hoursThisPeriod,
       nowMs,
     });
     const breakdown = computePayrollBreakdown({
       dailyRate: st.dailyRate,
       workedMinutes,
+      overtimeMinutes,
+      overtimeMode: st.overtimeMode,
+      overtimeMultiplier: st.overtimeMultiplier,
+      overtimeHourlyRate: st.overtimeHourlyRate,
     });
     return {
       ...st,
       ...breakdown,
     };
   });
+  const totalRegularPayroll =
+    Math.round((rows.reduce((sum, s) => sum + s.regularPay, 0) + Number.EPSILON) * 100) / 100;
+  const totalOvertimePayroll =
+    Math.round((rows.reduce((sum, s) => sum + s.overtimePay, 0) + Number.EPSILON) * 100) / 100;
   const totalPayroll =
     Math.round((rows.reduce((sum, s) => sum + s.pay, 0) + Number.EPSILON) * 100) / 100;
 
@@ -306,6 +325,14 @@ function TimeAndPayPage() {
                         <span className="tabular-nums">
                           {formatShiftDuration(st.workedMinutes * 60_000)} ({st.workedMinutes} min)
                         </span>
+                        {st.overtimeMinutes > 0 ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+                              {formatShiftDuration(st.overtimeMinutes * 60_000)} OT
+                            </span>
+                          </>
+                        ) : null}
                         {st.hasPin ? (
                           <>
                             <span aria-hidden="true">·</span>
@@ -339,7 +366,12 @@ function TimeAndPayPage() {
                 </div>
                 {state.attendanceLogs.slice(0, 10).map((log) => {
                   const emp = state.staff.find((s) => s.id === log.employeeId);
-                  const durMs = computeShiftDurationMs(log.timeIn, log.timeOut);
+                  const durMs = computeShiftDurationMs(log.timeIn, log.timeOut, nowMs);
+                  const alloc = shiftAllocations.get(log.id);
+                  const otMinutes = alloc?.overtimeMinutes ?? 0;
+                  const otSource = alloc?.overtimeSource ?? "auto";
+                  const workedMinutes = alloc?.workedMinutes ?? Math.floor(durMs / 60_000);
+                  const showOtMeta = otMinutes > 0 || otSource === "manual";
                   return (
                     <ListRow
                       key={log.id}
@@ -360,18 +392,60 @@ function TimeAndPayPage() {
                             In {formatShiftClockTime(log.timeIn)}
                             {log.timeOut ? ` · Out ${formatShiftClockTime(log.timeOut)}` : ""}
                           </span>
+                          {showOtMeta ? (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span
+                                className={
+                                  otMinutes > 0
+                                    ? "font-mono font-semibold text-amber-600 dark:text-amber-400"
+                                    : "font-mono font-medium text-muted-foreground"
+                                }
+                              >
+                                {otMinutes > 0
+                                  ? `${formatShiftDuration(otMinutes * 60_000)} OT`
+                                  : "0m OT"}{" "}
+                                · {otSource === "manual" ? "Manual" : "Auto"}
+                              </span>
+                            </>
+                          ) : null}
                         </span>
                       }
                       trailing={
-                        <span
-                          className={
-                            log.timeOut
-                              ? "font-mono text-xs font-bold tabular-nums text-foreground"
-                              : "font-mono text-xs font-bold tabular-nums text-[#16A34A]"
-                          }
-                        >
-                          {log.timeOut ? formatShiftDuration(durMs) : "On shift"}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={
+                              log.timeOut
+                                ? "font-mono text-xs font-bold tabular-nums text-foreground"
+                                : "font-mono text-xs font-bold tabular-nums text-[#16A34A]"
+                            }
+                          >
+                            {log.timeOut ? formatShiftDuration(durMs) : "On shift"}
+                          </span>
+                          {canAdjustOt && !isReadOnly ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOvertimeTarget({
+                                  shiftId: log.id,
+                                  employeeName: emp?.name || "Staff member",
+                                  workDate: log.workDate,
+                                  clockInLabel: formatShiftClockTime(log.timeIn),
+                                  clockOutLabel: log.timeOut
+                                    ? formatShiftClockTime(log.timeOut)
+                                    : "On shift",
+                                  workedMinutes,
+                                  currentOvertimeMinutes: otMinutes,
+                                  overtimeSource: otSource,
+                                });
+                              }}
+                              className="inline-flex h-7 shrink-0 items-center rounded-md border border-border bg-background px-2 text-[11px] font-semibold text-foreground hover:bg-muted/60"
+                            >
+                              Adjust OT
+                            </button>
+                          ) : null}
+                        </div>
                       }
                     />
                   );
@@ -390,6 +464,12 @@ function TimeAndPayPage() {
                 For {state.staff.length} {state.staff.length === 1 ? "person" : "people"} ·{" "}
                 {STANDARD_WORKDAY_HOURS}h standard workday
               </dd>
+              {totalOvertimePayroll > 0 ? (
+                <dd className="mt-1 font-mono text-[11px] text-muted-foreground tabular-nums">
+                  Reg {formatExactPayCurrency(totalRegularPayroll, state.currency)} · OT{" "}
+                  {formatExactPayCurrency(totalOvertimePayroll, state.currency)}
+                </dd>
+              ) : null}
             </dl>
 
             <PrimaryButton variant="white" onClick={() => handleTabChange("pay")}>
@@ -408,7 +488,11 @@ function TimeAndPayPage() {
                 {formatExactPayCurrency(totalPayroll, state.currency)}
               </dd>
               <dd className="mt-1 text-xs text-white/70">
-                Based on {STANDARD_WORKDAY_HOURS}h/day per-minute calculation
+                Based on {STANDARD_WORKDAY_HOURS}h/day regular + overtime calculation
+              </dd>
+              <dd className="mt-1.5 font-mono text-xs text-white/80 tabular-nums">
+                Regular {formatExactPayCurrency(totalRegularPayroll, state.currency)} · Overtime{" "}
+                {formatExactPayCurrency(totalOvertimePayroll, state.currency)}
               </dd>
             </dl>
 
@@ -434,53 +518,84 @@ function TimeAndPayPage() {
           </div>
 
           <GroupCard>
-            {rows.map((r, idx) => (
-              <ListRow
-                key={r.id}
-                leading={
-                  <IconTile tone={idx % 2 === 0 ? "blue" : "green"} rounded="full">
-                    {r.name
-                      .split(" ")
-                      .slice(0, 2)
-                      .map((w) => w[0])
-                      .join("")
-                      .toUpperCase()}
-                  </IconTile>
-                }
-                title={r.name}
-                subtitle={
-                  <span className="flex flex-col gap-0.5 text-xs text-muted-foreground tabular-nums">
-                    <span className="flex flex-wrap items-center gap-x-1.5">
-                      {r.employeeCode ? (
-                        <>
-                          <span className="font-mono font-semibold text-foreground">
-                            {r.employeeCode}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                        </>
-                      ) : null}
-                      <span>
-                        {r.workedMinutes} min ({formatShiftDuration(r.workedMinutes * 60_000)})
+            {rows.map((r, idx) => {
+              const otRule =
+                r.overtimeMode === "fixed_hourly"
+                  ? `Fixed ${formatExactPayCurrency(r.overtimeHourlyRate, state.currency)}/hr`
+                  : formatOvertimeMultiplierLabel(r.overtimeMultiplier);
+              return (
+                <ListRow
+                  key={r.id}
+                  leading={
+                    <IconTile tone={idx % 2 === 0 ? "blue" : "green"} rounded="full">
+                      {r.name
+                        .split(" ")
+                        .slice(0, 2)
+                        .map((w) => w[0])
+                        .join("")
+                        .toUpperCase()}
+                    </IconTile>
+                  }
+                  title={r.name}
+                  subtitle={
+                    <span className="flex flex-col gap-0.5 text-xs text-muted-foreground tabular-nums">
+                      <span className="flex flex-wrap items-center gap-x-1.5">
+                        {r.employeeCode ? (
+                          <>
+                            <span className="font-mono font-semibold text-foreground">
+                              {r.employeeCode}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                          </>
+                        ) : null}
+                        <span>
+                          {r.workedMinutes} min ({formatShiftDuration(r.workedMinutes * 60_000)})
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{formatExactPayCurrency(r.dailyRate, state.currency)}/day</span>
+                        {r.overtimeMinutes > 0 ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono font-semibold text-amber-600 dark:text-amber-400">
+                              {formatShiftDuration(r.overtimeMinutes * 60_000)} OT
+                            </span>
+                          </>
+                        ) : null}
                       </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{formatExactPayCurrency(r.dailyRate, state.currency)}/day</span>
+                      <span className="text-[11px] text-muted-foreground/90">
+                        Regular: {r.regularMinutes}m ×{" "}
+                        {formatExactPayCurrency(r.perMinuteRate, state.currency)}/min ={" "}
+                        {formatExactPayCurrency(r.regularPay, state.currency)}
+                      </span>
+                      {r.overtimeMinutes > 0 ? (
+                        <span className="text-[11px] text-amber-700 dark:text-amber-400">
+                          OT ({otRule}): {r.overtimeMinutes}m ×{" "}
+                          {formatExactPayCurrency(r.overtimePerMinuteRate, state.currency)}/min ={" "}
+                          {formatExactPayCurrency(r.overtimePay, state.currency)}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-muted-foreground/80">
+                          OT rate: {otRule} (
+                          {formatExactPayCurrency(r.overtimeHourlyRate, state.currency)}/hr)
+                        </span>
+                      )}
                     </span>
-                    <span className="text-[11px] text-muted-foreground/90">
-                      {formatExactPayCurrency(r.dailyRate, state.currency)} ÷{" "}
-                      {STANDARD_WORKDAY_HOURS}h ={" "}
-                      {formatExactPayCurrency(r.hourlyRate, state.currency)}/hr · ÷ 60m ={" "}
-                      {formatExactPayCurrency(r.perMinuteRate, state.currency)}/min ×{" "}
-                      {r.workedMinutes} min
-                    </span>
-                  </span>
-                }
-                trailing={
-                  <span className="font-display text-base font-bold tabular-nums text-foreground">
-                    {formatExactPayCurrency(r.pay, state.currency)}
-                  </span>
-                }
-              />
-            ))}
+                  }
+                  trailing={
+                    <div className="text-right">
+                      <span className="font-display text-base font-bold tabular-nums text-foreground">
+                        {formatExactPayCurrency(r.pay, state.currency)}
+                      </span>
+                      {r.overtimePay > 0 ? (
+                        <div className="font-mono text-[10px] tabular-nums text-muted-foreground">
+                          Reg + OT
+                        </div>
+                      ) : null}
+                    </div>
+                  }
+                />
+              );
+            })}
           </GroupCard>
         </div>
       )}
@@ -541,6 +656,8 @@ function TimeAndPayPage() {
           setQuickPinOpen(false);
         }}
       />
+
+      <ShiftOvertimeDialog target={overtimeTarget} onClose={() => setOvertimeTarget(null)} />
     </PageStage>
   );
 }

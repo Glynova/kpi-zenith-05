@@ -3,6 +3,7 @@ import { Calendar, Download, Eye, FileSpreadsheet, Printer, RotateCcw } from "lu
 import { toast } from "sonner";
 
 import { InlineStatus, LedgerSurface, SegmentedBar } from "@/components/financial-ui";
+import { ShiftOvertimeDialog, type ShiftOvertimeTarget } from "@/components/shift-overtime-dialog";
 import {
   Dialog,
   DialogContent,
@@ -10,8 +11,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useBusiness } from "@/lib/business-context";
 import {
   formatExactPayCurrency,
+  formatOvertimeMultiplierLabel,
   STANDARD_WORKDAY_HOURS,
   type AttendanceShiftRecord,
 } from "@/lib/employee-id";
@@ -23,14 +26,17 @@ import {
   buildTimeHistoryCsv,
   buildTimeHistoryReport,
   formatDateRangeLabel,
+  formatOvertimeRuleLabel,
   getAttendanceDatePresets,
   triggerFileDownload,
   type AttendanceDatePresetId,
   type PayslipBusinessInfo,
   type StaffPayslipData,
 } from "@/lib/payslip";
+import { canAdjustShiftOvertime } from "@/lib/permissions";
 import { printHtmlDocument } from "@/lib/print-frame";
 import { useShopStore } from "@/lib/shop-store";
+import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
 type PreviewDocumentState =
   | { kind: "single"; payslip: StaffPayslipData }
@@ -62,6 +68,9 @@ export function TimeHistoryPayslipsPanel({
   nowMs: number;
   onFilterChange?: (next: { from: string; to: string; staffId: string }) => void;
 }) {
+  const { role } = useBusiness();
+  const canAdjustOt = canAdjustShiftOvertime(role);
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const { state, fetchAttendanceHistory } = useShopStore();
   const presets = useMemo(() => getAttendanceDatePresets(), []);
   const defaultPreset = presets.find((p) => p.id === "last14") ?? presets[0]!;
@@ -73,6 +82,7 @@ export function TimeHistoryPayslipsPanel({
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [previewDoc, setPreviewDoc] = useState<PreviewDocumentState>(null);
+  const [overtimeTarget, setOvertimeTarget] = useState<ShiftOvertimeTarget | null>(null);
 
   const activePresetId = useMemo<AttendanceDatePresetId | null>(() => {
     const matched = presets.find((p) => p.startDate === startDate && p.endDate === endDate);
@@ -516,6 +526,15 @@ export function TimeHistoryPayslipsPanel({
           </dd>
           <dd className="mt-0.5 text-xs text-white/70 tabular-nums">
             {report.totalMinutes} completed min
+            {report.totalOvertimeMinutes > 0 ? (
+              <>
+                {" "}
+                ·{" "}
+                <span className="font-semibold text-amber-300">
+                  {report.totalOvertimeDurationLabel} OT
+                </span>
+              </>
+            ) : null}
           </dd>
         </div>
 
@@ -529,7 +548,8 @@ export function TimeHistoryPayslipsPanel({
             {formatExactPayCurrency(report.totalNetPay, businessInfo.currency)}
           </dd>
           <dd className="mt-0.5 text-xs text-white/70 tabular-nums">
-            {STANDARD_WORKDAY_HOURS}h/day per-minute rate
+            Reg {formatExactPayCurrency(report.totalRegularPay, businessInfo.currency)} · OT{" "}
+            {formatExactPayCurrency(report.totalOvertimePay, businessInfo.currency)}
           </dd>
         </div>
       </dl>
@@ -630,13 +650,32 @@ export function TimeHistoryPayslipsPanel({
                     <span>
                       {p.workedMinutes} min ({p.durationLabel})
                     </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono text-[11px]">
-                      {formatExactPayCurrency(p.dailyRate, businessInfo.currency)} ÷{" "}
-                      {STANDARD_WORKDAY_HOURS}h ={" "}
-                      {formatExactPayCurrency(p.hourlyRate, businessInfo.currency)}/hr · ÷ 60m ={" "}
+                    {p.overtimeMinutes > 0 ? (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono font-semibold text-amber-600 dark:text-amber-400">
+                          {p.regularMinutes}m reg · {p.overtimeDurationLabel} ({p.overtimeMinutes}m)
+                          OT
+                        </span>
+                      </>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-1.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                    <span>
+                      Reg {formatExactPayCurrency(p.regularPay, businessInfo.currency)} (
                       {formatExactPayCurrency(p.perMinuteRate, businessInfo.currency)}/min ×{" "}
-                      {p.workedMinutes}m
+                      {p.regularMinutes}m)
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      OT{" "}
+                      {formatOvertimeRuleLabel({
+                        overtimeMode: p.overtimeMode,
+                        overtimeMultiplier: p.overtimeMultiplier,
+                        overtimeHourlyRate: p.overtimeHourlyRate,
+                        currency: businessInfo.currency,
+                      })}{" "}
+                      = {formatExactPayCurrency(p.overtimePay, businessInfo.currency)}
                     </span>
                   </div>
                 </div>
@@ -707,7 +746,7 @@ export function TimeHistoryPayslipsPanel({
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+                <table className="w-full min-w-[760px] border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-border bg-muted/40 text-[11px] font-semibold text-muted-foreground">
                       <th className="px-4 py-2.5">Date</th>
@@ -716,57 +755,107 @@ export function TimeHistoryPayslipsPanel({
                       <th className="px-4 py-2.5">Clock out</th>
                       <th className="px-4 py-2.5">Status</th>
                       <th className="px-4 py-2.5 text-right">Duration</th>
+                      <th className="px-4 py-2.5 text-right">OT</th>
                       <th className="px-4 py-2.5 text-right">Minutes</th>
                       <th className="px-4 py-2.5 text-right">Shift pay</th>
+                      {canAdjustOt && !isReadOnly ? (
+                        <th className="px-4 py-2.5 text-right">Action</th>
+                      ) : null}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {report.shifts.map((shift) => (
-                      <tr key={shift.id} className="hover:bg-muted/30">
-                        <td className="whitespace-nowrap px-4 py-2.5 font-mono tabular-nums text-foreground">
-                          {shift.workDate}
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <div className="font-medium text-foreground">{shift.employeeName}</div>
-                          <div className="text-[11px] text-muted-foreground">
-                            {shift.employeeCode ? (
-                              <span className="font-mono tabular-nums">
-                                {shift.employeeCode} ·{" "}
+                    {report.shifts.map((shift) => {
+                      const hasOtDisplay =
+                        shift.overtimeMinutes > 0 || shift.overtimeSource === "manual";
+                      return (
+                        <tr key={shift.id} className="hover:bg-muted/30">
+                          <td className="whitespace-nowrap px-4 py-2.5 font-mono tabular-nums text-foreground">
+                            {shift.workDate}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <div className="font-medium text-foreground">{shift.employeeName}</div>
+                            <div className="text-[11px] text-muted-foreground">
+                              {shift.employeeCode ? (
+                                <span className="font-mono tabular-nums">
+                                  {shift.employeeCode} ·{" "}
+                                </span>
+                              ) : null}
+                              {shift.role}
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5 font-mono tabular-nums text-foreground">
+                            {shift.clockInLabel}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5 font-mono tabular-nums text-muted-foreground">
+                            {shift.clockOutLabel}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5">
+                            <InlineStatus
+                              tone={
+                                shift.isOpenShift
+                                  ? "nominal"
+                                  : shift.isLegacyCredit
+                                    ? "accent"
+                                    : "muted"
+                              }
+                            >
+                              {shift.statusLabel}
+                            </InlineStatus>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-foreground">
+                            {shift.durationLabel}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums">
+                            {hasOtDisplay ? (
+                              <span>
+                                <span
+                                  className={
+                                    shift.overtimeMinutes > 0
+                                      ? "font-semibold text-amber-600 dark:text-amber-400"
+                                      : "text-muted-foreground"
+                                  }
+                                >
+                                  {shift.overtimeMinutes > 0 ? shift.overtimeDurationLabel : "0m"}
+                                </span>{" "}
+                                <span className="text-[11px] text-muted-foreground">
+                                  · {shift.overtimeSource === "manual" ? "Manual" : "Auto"}
+                                </span>
                               </span>
-                            ) : null}
-                            {shift.role}
-                          </div>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-2.5 font-mono tabular-nums text-foreground">
-                          {shift.clockInLabel}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-2.5 font-mono tabular-nums text-muted-foreground">
-                          {shift.clockOutLabel}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-2.5">
-                          <InlineStatus
-                            tone={
-                              shift.isOpenShift
-                                ? "nominal"
-                                : shift.isLegacyCredit
-                                  ? "accent"
-                                  : "muted"
-                            }
-                          >
-                            {shift.statusLabel}
-                          </InlineStatus>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-foreground">
-                          {shift.durationLabel}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-foreground">
-                          {shift.workedMinutes}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-foreground">
-                          {formatExactPayCurrency(shift.shiftPay, businessInfo.currency)}
-                        </td>
-                      </tr>
-                    ))}
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-foreground">
+                            {shift.workedMinutes}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-foreground">
+                            {formatExactPayCurrency(shift.shiftPay, businessInfo.currency)}
+                          </td>
+                          {canAdjustOt && !isReadOnly ? (
+                            <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOvertimeTarget({
+                                    shiftId: shift.id,
+                                    employeeName: shift.employeeName,
+                                    workDate: shift.workDate,
+                                    clockInLabel: shift.clockInLabel,
+                                    clockOutLabel: shift.clockOutLabel,
+                                    workedMinutes: shift.workedMinutes,
+                                    currentOvertimeMinutes: shift.overtimeMinutes,
+                                    overtimeSource: shift.overtimeSource,
+                                  })
+                                }
+                                className="inline-flex h-7 items-center rounded-md border border-border bg-background px-2 text-[11px] font-semibold text-foreground hover:bg-muted/60"
+                              >
+                                Adjust OT
+                              </button>
+                            </td>
+                          ) : null}
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -886,6 +975,12 @@ export function TimeHistoryPayslipsPanel({
           </div>
         </DialogContent>
       </Dialog>
+
+      <ShiftOvertimeDialog
+        target={overtimeTarget}
+        onClose={() => setOvertimeTarget(null)}
+        onSaved={() => void loadHistory()}
+      />
     </div>
   );
 }
@@ -985,7 +1080,45 @@ function PayslipPaperCard({
         </div>
         <div className="flex items-center justify-between px-3 py-2">
           <span className="text-slate-700">
-            Worked time{" "}
+            Overtime rate{" "}
+            <span className="text-slate-500">
+              (
+              {formatOvertimeRuleLabel({
+                overtimeMode: payslip.overtimeMode,
+                overtimeMultiplier: payslip.overtimeMultiplier,
+                overtimeHourlyRate: payslip.overtimeHourlyRate,
+                currency,
+              })}
+              )
+            </span>
+          </span>
+          <span className="font-mono font-semibold tabular-nums">
+            {formatExactPayCurrency(payslip.overtimePerMinuteRate, currency)} / min
+          </span>
+        </div>
+        <div className="flex items-center justify-between px-3 py-2">
+          <span className="text-slate-700">
+            Regular pay{" "}
+            <span className="text-slate-500">({payslip.regularMinutes} regular min)</span>
+          </span>
+          <span className="font-mono font-semibold tabular-nums">
+            {formatExactPayCurrency(payslip.regularPay, currency)}
+          </span>
+        </div>
+        <div className="flex items-center justify-between px-3 py-2">
+          <span className="text-slate-700">
+            Overtime pay{" "}
+            <span className="text-slate-500">
+              ({payslip.overtimeMinutes} OT min · {payslip.overtimeDurationLabel})
+            </span>
+          </span>
+          <span className="font-mono font-semibold tabular-nums">
+            {formatExactPayCurrency(payslip.overtimePay, currency)}
+          </span>
+        </div>
+        <div className="flex items-center justify-between px-3 py-2">
+          <span className="text-slate-700">
+            Total worked time{" "}
             <span className="text-slate-500">
               ({payslip.shiftCount} {payslip.shiftCount === 1 ? "shift" : "shifts"} ·{" "}
               {payslip.durationLabel})
@@ -1001,8 +1134,9 @@ function PayslipPaperCard({
             Net Pay
           </div>
           <div className="font-mono text-[11px] text-slate-600 tabular-nums">
-            {formatExactPayCurrency(payslip.perMinuteRate, currency)}/min × {payslip.workedMinutes}{" "}
-            completed min
+            {payslip.overtimeMinutes > 0
+              ? `Regular ${formatExactPayCurrency(payslip.regularPay, currency)} (${payslip.regularMinutes}m) + Overtime ${formatExactPayCurrency(payslip.overtimePay, currency)} (${payslip.overtimeMinutes}m @ ${formatExactPayCurrency(payslip.overtimePerMinuteRate, currency)}/min)`
+              : `${formatExactPayCurrency(payslip.perMinuteRate, currency)}/min × ${payslip.regularMinutes} completed min`}
           </div>
         </div>
         <div className="font-mono text-xl font-extrabold tabular-nums text-slate-900">
@@ -1027,6 +1161,7 @@ function PayslipPaperCard({
                 <th className="px-3 py-2">Out</th>
                 <th className="px-3 py-2">Status</th>
                 <th className="px-3 py-2 text-right">Duration</th>
+                <th className="px-3 py-2 text-right">OT</th>
                 <th className="px-3 py-2 text-right">Minutes</th>
                 <th className="px-3 py-2 text-right">Shift Pay</th>
               </tr>
@@ -1046,6 +1181,20 @@ function PayslipPaperCard({
                   <td className="whitespace-nowrap px-3 py-1.5">{s.statusLabel}</td>
                   <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono tabular-nums">
                     {s.durationLabel}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono tabular-nums">
+                    {s.overtimeMinutes > 0 || s.overtimeSource === "manual" ? (
+                      <span>
+                        <span className={s.overtimeMinutes > 0 ? "font-bold text-amber-700" : ""}>
+                          {s.overtimeMinutes > 0 ? s.overtimeDurationLabel : "0m"}
+                        </span>{" "}
+                        <span className="text-[10px] text-slate-500">
+                          · {s.overtimeSource === "manual" ? "Manual" : "Auto"}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono tabular-nums">
                     {s.workedMinutes}
@@ -1134,11 +1283,20 @@ function CombinedPayrollPaperCard({
           <dd className="mt-0.5 font-mono text-sm font-extrabold tabular-nums">
             {report.totalDurationLabel}
           </dd>
+          {report.totalOvertimeMinutes > 0 ? (
+            <dd className="mt-0.5 font-mono text-[10px] text-slate-500 tabular-nums">
+              Includes {report.totalOvertimeDurationLabel} OT
+            </dd>
+          ) : null}
         </div>
         <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
           <dt className="text-[11px] font-semibold text-slate-500">Total Net Pay</dt>
           <dd className="mt-0.5 font-mono text-sm font-extrabold tabular-nums">
             {formatExactPayCurrency(report.totalNetPay, currency)}
+          </dd>
+          <dd className="mt-0.5 font-mono text-[10px] text-slate-500 tabular-nums">
+            Reg {formatExactPayCurrency(report.totalRegularPay, currency)} · OT{" "}
+            {formatExactPayCurrency(report.totalOvertimePay, currency)}
           </dd>
         </div>
       </dl>
@@ -1151,38 +1309,56 @@ function CombinedPayrollPaperCard({
               <th className="px-3 py-2">ID</th>
               <th className="px-3 py-2 text-right">Shifts</th>
               <th className="px-3 py-2 text-right">Daily</th>
-              <th className="px-3 py-2 text-right">Per Min</th>
-              <th className="px-3 py-2 text-right">Worked</th>
+              <th className="px-3 py-2 text-right">Regular</th>
+              <th className="px-3 py-2 text-right">Overtime</th>
+              <th className="px-3 py-2 text-right">Reg Pay</th>
+              <th className="px-3 py-2 text-right">OT Pay</th>
               <th className="px-3 py-2 text-right">Net Pay</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {report.payslips.map((p) => (
-              <tr key={p.staffId}>
-                <td className="px-3 py-2">
-                  <div className="font-semibold">{p.name}</div>
-                  <div className="text-[11px] text-slate-500">{p.role}</div>
-                </td>
-                <td className="whitespace-nowrap px-3 py-2 font-mono tabular-nums">
-                  {p.employeeCode || "—"}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
-                  {p.shiftCount}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
-                  {formatExactPayCurrency(p.dailyRate, currency)}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
-                  {formatExactPayCurrency(p.perMinuteRate, currency)}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
-                  {p.durationLabel} ({p.workedMinutes}m)
-                </td>
-                <td className="whitespace-nowrap px-3 py-2 text-right font-mono font-bold tabular-nums">
-                  {formatExactPayCurrency(p.netPay, currency)}
-                </td>
-              </tr>
-            ))}
+            {report.payslips.map((p) => {
+              const otRule =
+                p.overtimeMode === "fixed_hourly"
+                  ? `${formatExactPayCurrency(p.overtimeHourlyRate, currency)}/hr`
+                  : formatOvertimeMultiplierLabel(p.overtimeMultiplier);
+              return (
+                <tr key={p.staffId}>
+                  <td className="px-3 py-2">
+                    <div className="font-semibold">{p.name}</div>
+                    <div className="text-[11px] text-slate-500">
+                      {p.role} · OT {otRule}
+                    </div>
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 font-mono tabular-nums">
+                    {p.employeeCode || "—"}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
+                    {p.shiftCount}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
+                    {formatExactPayCurrency(p.dailyRate, currency)}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
+                    {p.regularMinutes}m
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
+                    {p.overtimeMinutes > 0
+                      ? `${p.overtimeDurationLabel} (${p.overtimeMinutes}m)`
+                      : "—"}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
+                    {formatExactPayCurrency(p.regularPay, currency)}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
+                    {formatExactPayCurrency(p.overtimePay, currency)}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-mono font-bold tabular-nums">
+                    {formatExactPayCurrency(p.netPay, currency)}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
           <tfoot>
             <tr className="border-t-2 border-slate-300 bg-slate-50 font-bold">
@@ -1190,9 +1366,20 @@ function CombinedPayrollPaperCard({
                 Total
               </td>
               <td className="px-3 py-2 text-right font-mono tabular-nums">{report.totalShifts}</td>
-              <td colSpan={2} />
+              <td />
               <td className="px-3 py-2 text-right font-mono tabular-nums">
-                {report.totalDurationLabel} ({report.totalMinutes}m)
+                {report.totalRegularMinutes}m
+              </td>
+              <td className="px-3 py-2 text-right font-mono tabular-nums">
+                {report.totalOvertimeMinutes > 0
+                  ? `${report.totalOvertimeDurationLabel} (${report.totalOvertimeMinutes}m)`
+                  : "—"}
+              </td>
+              <td className="px-3 py-2 text-right font-mono tabular-nums">
+                {formatExactPayCurrency(report.totalRegularPay, currency)}
+              </td>
+              <td className="px-3 py-2 text-right font-mono tabular-nums">
+                {formatExactPayCurrency(report.totalOvertimePay, currency)}
               </td>
               <td className="px-3 py-2 text-right font-mono tabular-nums">
                 {formatExactPayCurrency(report.totalNetPay, currency)}

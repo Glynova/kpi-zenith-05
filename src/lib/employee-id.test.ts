@@ -3,16 +3,22 @@ import { describe, expect, it } from "vitest";
 import {
   buildStaffBadgePrintHtml,
   canonicalEmployeeIdKey,
+  computeOvertimeRates,
   computePayrollBreakdown,
   computePeriodHoursForEmployee,
   computePeriodMinutesForEmployee,
   computeShiftDurationMs,
   findStaffByEmployeeId,
   formatExactPayCurrency,
+  formatOvertimeMultiplierLabel,
   formatShiftDuration,
+  formatStaffOvertimeSummary,
   isShiftToggleShortcutEvent,
   normalizeEmployeeId,
+  normalizeStaffOvertimeConfig,
   resolveCurrentStaffMember,
+  resolveDailyShiftOvertimeAllocations,
+  resolveStaffRegularAndOvertimeMinutes,
   resolveStaffShiftSummary,
   resolveStaffWorkedMinutes,
   suggestNextEmployeeId,
@@ -299,5 +305,194 @@ describe("employee ID helpers", () => {
         workedMinutes: 480,
       }).pay,
     ).toBe(600);
+  });
+
+  it("computes multiplier and fixed-hourly overtime rates and exact centavo breakdowns", () => {
+    const defaultConfig = normalizeStaffOvertimeConfig();
+    expect(defaultConfig).toEqual({
+      overtimeMode: "multiplier",
+      overtimeMultiplier: 1.25,
+      overtimeHourlyRate: null,
+    });
+    expect(formatOvertimeMultiplierLabel(1.25)).toBe("1.25×");
+    expect(formatOvertimeMultiplierLabel(1.5)).toBe("1.5×");
+    expect(formatOvertimeMultiplierLabel(2)).toBe("2×");
+
+    const multRates = computeOvertimeRates({
+      dailyRate: 800,
+      overtimeMode: "multiplier",
+      overtimeMultiplier: 1.5,
+    });
+    expect(multRates.hourlyRate).toBe(100);
+    expect(multRates.overtimeHourlyRate).toBe(150);
+    expect(multRates.overtimePerMinuteRate).toBe(2.5);
+
+    const fixedRates = computeOvertimeRates({
+      dailyRate: 800,
+      overtimeMode: "fixed_hourly",
+      overtimeHourlyRate: 180,
+    });
+    expect(fixedRates.overtimeHourlyRate).toBe(180);
+    expect(fixedRates.overtimePerMinuteRate).toBe(3);
+
+    expect(
+      formatStaffOvertimeSummary({
+        dailyRate: 800,
+        overtimeMode: "multiplier",
+        overtimeMultiplier: 1.25,
+      }),
+    ).toBe("OT 1.25×");
+    expect(
+      formatStaffOvertimeSummary(
+        { dailyRate: 800, overtimeMode: "fixed_hourly", overtimeHourlyRate: 180 },
+        "₱",
+      ),
+    ).toBe("OT ₱180.00/hr");
+
+    // 600/day -> 480 regular min (600.00) + 90 OT min @ 1.25x (140.63) = 740.63
+    const multBreakdown = computePayrollBreakdown({
+      dailyRate: 600,
+      workedMinutes: 570,
+      overtimeMinutes: 90,
+      overtimeMode: "multiplier",
+      overtimeMultiplier: 1.25,
+    });
+    expect(multBreakdown.regularMinutes).toBe(480);
+    expect(multBreakdown.overtimeMinutes).toBe(90);
+    expect(multBreakdown.regularPay).toBe(600);
+    expect(multBreakdown.overtimePay).toBe(140.63);
+    expect(multBreakdown.totalPay).toBe(740.63);
+    expect(multBreakdown.pay).toBe(740.63);
+
+    // Fixed hourly OT rate: 600/day -> 480 regular + 60 OT min @ 120/hr = 720.00
+    const fixedBreakdown = computePayrollBreakdown({
+      dailyRate: 600,
+      workedMinutes: 540,
+      overtimeMinutes: 60,
+      overtimeMode: "fixed_hourly",
+      overtimeHourlyRate: 120,
+    });
+    expect(fixedBreakdown.regularPay).toBe(600);
+    expect(fixedBreakdown.overtimePay).toBe(120);
+    expect(fixedBreakdown.totalPay).toBe(720);
+
+    // Clamps overtimeMinutes to workedMinutes so minutes are never double-paid
+    const clamped = computePayrollBreakdown({
+      dailyRate: 600,
+      workedMinutes: 120,
+      overtimeMinutes: 300,
+      overtimeMode: "fixed_hourly",
+      overtimeHourlyRate: 100,
+    });
+    expect(clamped.overtimeMinutes).toBe(120);
+    expect(clamped.regularMinutes).toBe(0);
+    expect(clamped.regularPay).toBe(0);
+    expect(clamped.overtimePay).toBe(200);
+  });
+
+  it("allocates automatic >8h/day overtime across split shifts and respects manual overrides & waivers", () => {
+    const nowMs = Date.parse("2026-12-17T22:00:00.000Z");
+    const logs: AttendanceShiftRecord[] = [
+      // Split day for emp-1 on 2026-12-16: 5h morning + 4h afternoon = 9h total -> 1h auto OT on second shift
+      {
+        id: "s1-pm",
+        employeeId: "emp-1",
+        workDate: "2026-12-16",
+        timeIn: "2026-12-16T14:00:00.000Z",
+        timeOut: "2026-12-16T18:00:00.000Z", // 240m
+        status: "clocked_out",
+      },
+      {
+        id: "s1-am",
+        employeeId: "emp-1",
+        workDate: "2026-12-16",
+        timeIn: "2026-12-16T08:00:00.000Z",
+        timeOut: "2026-12-16T13:00:00.000Z", // 300m
+        status: "clocked_out",
+      },
+      // Single long shift on 2026-12-17 with manual override waiving OT to 0m
+      {
+        id: "s2-waived",
+        employeeId: "emp-2",
+        workDate: "2026-12-17",
+        timeIn: "2026-12-17T08:00:00.000Z",
+        timeOut: "2026-12-17T18:00:00.000Z", // 600m
+        status: "clocked_out",
+        manualOvertimeMinutes: 0,
+      },
+      // Shift with explicit manual OT override of 45m on a 6h shift (clamped to workedMinutes if higher)
+      {
+        id: "s3-manual",
+        employeeId: "emp-3",
+        workDate: "2026-12-17",
+        timeIn: "2026-12-17T08:00:00.000Z",
+        timeOut: "2026-12-17T14:00:00.000Z", // 360m
+        status: "clocked_out",
+        manualOvertimeMinutes: 45,
+      },
+      // Legacy prior-date shift with no timeOut credits 480m regular, 0m OT
+      {
+        id: "s4-legacy",
+        employeeId: "emp-4",
+        workDate: "2026-12-10",
+        timeIn: "2026-12-10T09:00:00.000Z",
+        timeOut: null,
+        status: "present",
+      },
+    ];
+
+    const alloc = resolveDailyShiftOvertimeAllocations(logs, nowMs);
+
+    // Chronological split on 2026-12-16 regardless of input order
+    expect(alloc.get("s1-am")).toMatchObject({
+      workedMinutes: 300,
+      regularMinutes: 300,
+      overtimeMinutes: 0,
+      overtimeSource: "auto",
+    });
+    expect(alloc.get("s1-pm")).toMatchObject({
+      workedMinutes: 240,
+      regularMinutes: 180,
+      overtimeMinutes: 60,
+      overtimeSource: "auto",
+    });
+
+    // Waived OT sets 0m manual OT and all 600m regular
+    expect(alloc.get("s2-waived")).toMatchObject({
+      workedMinutes: 600,
+      regularMinutes: 600,
+      overtimeMinutes: 0,
+      overtimeSource: "manual",
+    });
+
+    // Explicit manual override on <8h shift
+    expect(alloc.get("s3-manual")).toMatchObject({
+      workedMinutes: 360,
+      regularMinutes: 315,
+      overtimeMinutes: 45,
+      overtimeSource: "manual",
+    });
+
+    // Legacy 8h row stays regular
+    expect(alloc.get("s4-legacy")).toMatchObject({
+      workedMinutes: 480,
+      regularMinutes: 480,
+      overtimeMinutes: 0,
+      overtimeSource: "auto",
+      isLegacyCredit: true,
+    });
+
+    expect(
+      resolveStaffRegularAndOvertimeMinutes({
+        employeeId: "emp-1",
+        attendanceLogs: logs,
+        allocations: alloc,
+        nowMs,
+      }),
+    ).toEqual({
+      workedMinutes: 540,
+      regularMinutes: 480,
+      overtimeMinutes: 60,
+    });
   });
 });

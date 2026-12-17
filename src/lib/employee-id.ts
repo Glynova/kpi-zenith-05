@@ -1,5 +1,16 @@
 import { buildBarcodeSvgMarkup, normalizeAndValidateBarcode } from "@/lib/barcode";
 
+export type OvertimeRateMode = "multiplier" | "fixed_hourly";
+
+export const DEFAULT_OVERTIME_MULTIPLIER = 1.25;
+export const OVERTIME_MULTIPLIER_PRESETS = [1.25, 1.3, 1.5, 2] as const;
+
+export type StaffOvertimeConfig = {
+  overtimeMode?: OvertimeRateMode;
+  overtimeMultiplier?: number;
+  overtimeHourlyRate?: number | null;
+};
+
 export type AttendanceShiftRecord = {
   id: string;
   employeeId: string;
@@ -8,6 +19,8 @@ export type AttendanceShiftRecord = {
   timeOut: string | null;
   status: string;
   notes?: string | null;
+  overtimeHours?: number;
+  manualOvertimeMinutes?: number | null;
 };
 
 export type ClockToggleOutcome = {
@@ -242,26 +255,219 @@ export function formatShiftClockTime(iso: string | null | undefined): string {
 export const STANDARD_WORKDAY_HOURS = 8;
 export const MINUTES_PER_WORKDAY = STANDARD_WORKDAY_HOURS * 60;
 
+export type NormalizedStaffOvertimeConfig = {
+  overtimeMode: OvertimeRateMode;
+  overtimeMultiplier: number;
+  overtimeHourlyRate: number | null;
+};
+
+export function normalizeStaffOvertimeConfig(
+  input?: StaffOvertimeConfig | null,
+): NormalizedStaffOvertimeConfig {
+  const overtimeMode: OvertimeRateMode =
+    input?.overtimeMode === "fixed_hourly" ? "fixed_hourly" : "multiplier";
+  const rawMult = Number(input?.overtimeMultiplier);
+  const overtimeMultiplier =
+    Number.isFinite(rawMult) && rawMult >= 0
+      ? Math.round(rawMult * 1000) / 1000
+      : DEFAULT_OVERTIME_MULTIPLIER;
+  const rawHourly =
+    input?.overtimeHourlyRate === null || input?.overtimeHourlyRate === undefined
+      ? NaN
+      : Number(input.overtimeHourlyRate);
+  const overtimeHourlyRate =
+    Number.isFinite(rawHourly) && rawHourly >= 0 ? Math.round(rawHourly * 100) / 100 : null;
+
+  return {
+    overtimeMode,
+    overtimeMultiplier,
+    overtimeHourlyRate,
+  };
+}
+
+export function formatOvertimeMultiplierLabel(multiplier: number): string {
+  const clean =
+    Number.isFinite(multiplier) && multiplier >= 0 ? multiplier : DEFAULT_OVERTIME_MULTIPLIER;
+  const fixed = Number(clean.toFixed(2));
+  return `${fixed % 1 === 0 ? fixed.toFixed(0) : clean.toFixed(2).replace(/0$/, "")}×`;
+}
+
+export function computeOvertimeRates(
+  params: {
+    dailyRate: number;
+  } & StaffOvertimeConfig,
+): {
+  hourlyRate: number;
+  perMinuteRate: number;
+  overtimeMode: OvertimeRateMode;
+  overtimeMultiplier: number;
+  overtimeHourlyRate: number;
+  overtimePerMinuteRate: number;
+} {
+  const dailyRate =
+    Number.isFinite(params.dailyRate) && params.dailyRate > 0 ? params.dailyRate : 0;
+  const config = normalizeStaffOvertimeConfig(params);
+  const hourlyRate = roundToCentavos(dailyRate / STANDARD_WORKDAY_HOURS);
+  const perMinuteRate = roundToCentavos(dailyRate / MINUTES_PER_WORKDAY);
+
+  if (config.overtimeMode === "fixed_hourly") {
+    const fixedHourly =
+      config.overtimeHourlyRate !== null && Number.isFinite(config.overtimeHourlyRate)
+        ? Math.max(0, config.overtimeHourlyRate)
+        : 0;
+    return {
+      hourlyRate,
+      perMinuteRate,
+      overtimeMode: "fixed_hourly",
+      overtimeMultiplier: config.overtimeMultiplier,
+      overtimeHourlyRate: roundToCentavos(fixedHourly),
+      overtimePerMinuteRate: roundToCentavos(fixedHourly / 60),
+    };
+  }
+
+  const rawOtHourly = (dailyRate / STANDARD_WORKDAY_HOURS) * config.overtimeMultiplier;
+  const rawOtPerMin = (dailyRate * config.overtimeMultiplier) / MINUTES_PER_WORKDAY;
+  return {
+    hourlyRate,
+    perMinuteRate,
+    overtimeMode: "multiplier",
+    overtimeMultiplier: config.overtimeMultiplier,
+    overtimeHourlyRate: roundToCentavos(rawOtHourly),
+    overtimePerMinuteRate: roundToCentavos(rawOtPerMin),
+  };
+}
+
+export function formatStaffOvertimeSummary(
+  member: { dailyRate: number } & StaffOvertimeConfig,
+  currency = "₱",
+): string {
+  const rates = computeOvertimeRates(member);
+  if (rates.overtimeMode === "fixed_hourly") {
+    return `OT ${formatExactPayCurrency(rates.overtimeHourlyRate, currency)}/hr`;
+  }
+  return `OT ${formatOvertimeMultiplierLabel(rates.overtimeMultiplier)}`;
+}
+
+export type AttendanceRowMinutesResult = {
+  workedMinutes: number;
+  isOpenShift: boolean;
+  isLegacyCredit: boolean;
+};
+
+export function resolveAttendanceShiftMinutes(
+  row: AttendanceShiftRecord,
+  nowMs = Date.now(),
+): AttendanceRowMinutesResult {
+  if (!row.timeIn) {
+    return { workedMinutes: 0, isOpenShift: false, isLegacyCredit: false };
+  }
+  const todayStr = new Date(nowMs).toISOString().slice(0, 10);
+  if (row.timeOut) {
+    const mins = Math.floor(computeShiftDurationMs(row.timeIn, row.timeOut, nowMs) / 60_000);
+    return { workedMinutes: Math.max(0, mins), isOpenShift: false, isLegacyCredit: false };
+  }
+  if (row.workDate && row.workDate < todayStr) {
+    // Legacy attendance rows created without time_out keep standard 8h day credit
+    return { workedMinutes: MINUTES_PER_WORKDAY, isOpenShift: false, isLegacyCredit: true };
+  }
+  const mins = Math.floor(computeShiftDurationMs(row.timeIn, null, nowMs) / 60_000);
+  return { workedMinutes: Math.max(0, mins), isOpenShift: true, isLegacyCredit: false };
+}
+
+export type ShiftOvertimeAllocation = {
+  shiftId: string;
+  workedMinutes: number;
+  regularMinutes: number;
+  overtimeMinutes: number;
+  overtimeSource: "auto" | "manual";
+  isOpenShift: boolean;
+  isLegacyCredit: boolean;
+};
+
+export function resolveDailyShiftOvertimeAllocations(
+  attendanceLogs: readonly AttendanceShiftRecord[],
+  nowMs = Date.now(),
+): Map<string, ShiftOvertimeAllocation> {
+  const groups = new Map<string, AttendanceShiftRecord[]>();
+
+  for (const row of attendanceLogs) {
+    const dateKey = row.workDate ? row.workDate : `__row_${row.id}`;
+    const groupKey = `${row.employeeId}::${dateKey}`;
+    const existing = groups.get(groupKey);
+    if (existing) {
+      existing.push(row);
+    } else {
+      groups.set(groupKey, [row]);
+    }
+  }
+
+  const allocations = new Map<string, ShiftOvertimeAllocation>();
+
+  for (const dayShifts of groups.values()) {
+    const chronological = [...dayShifts].sort((a, b) => {
+      const byTimeIn = (a.timeIn ?? "").localeCompare(b.timeIn ?? "");
+      if (byTimeIn !== 0) return byTimeIn;
+      return a.id.localeCompare(b.id);
+    });
+
+    let regularUsed = 0;
+
+    for (const shift of chronological) {
+      const { workedMinutes, isOpenShift, isLegacyCredit } = resolveAttendanceShiftMinutes(
+        shift,
+        nowMs,
+      );
+
+      const hasManualOverride =
+        shift.manualOvertimeMinutes !== null &&
+        shift.manualOvertimeMinutes !== undefined &&
+        Number.isFinite(shift.manualOvertimeMinutes);
+
+      let overtimeMinutes = 0;
+      let regularMinutes = workedMinutes;
+      let overtimeSource: "auto" | "manual" = "auto";
+
+      if (hasManualOverride) {
+        overtimeMinutes = Math.max(
+          0,
+          Math.min(workedMinutes, Math.floor(Number(shift.manualOvertimeMinutes))),
+        );
+        regularMinutes = Math.max(0, workedMinutes - overtimeMinutes);
+        overtimeSource = "manual";
+      } else {
+        const remainingRegular = Math.max(0, MINUTES_PER_WORKDAY - regularUsed);
+        regularMinutes = Math.min(workedMinutes, remainingRegular);
+        overtimeMinutes = Math.max(0, workedMinutes - regularMinutes);
+        overtimeSource = "auto";
+      }
+
+      regularUsed += regularMinutes;
+
+      allocations.set(shift.id, {
+        shiftId: shift.id,
+        workedMinutes,
+        regularMinutes,
+        overtimeMinutes,
+        overtimeSource,
+        isOpenShift,
+        isLegacyCredit,
+      });
+    }
+  }
+
+  return allocations;
+}
+
 export function computePeriodMinutesForEmployee(
   employeeId: string,
   attendanceLogs: readonly AttendanceShiftRecord[],
   nowMs = Date.now(),
 ): number {
-  const todayStr = new Date(nowMs).toISOString().slice(0, 10);
   let totalMinutes = 0;
-
   for (const row of attendanceLogs) {
-    if (row.employeeId !== employeeId || !row.timeIn) continue;
-    if (row.timeOut) {
-      totalMinutes += Math.floor(computeShiftDurationMs(row.timeIn, row.timeOut, nowMs) / 60_000);
-    } else if (row.workDate < todayStr) {
-      // Legacy attendance rows created without time_out keep standard 8h day credit
-      totalMinutes += MINUTES_PER_WORKDAY;
-    } else {
-      totalMinutes += Math.floor(computeShiftDurationMs(row.timeIn, null, nowMs) / 60_000);
-    }
+    if (row.employeeId !== employeeId) continue;
+    totalMinutes += resolveAttendanceShiftMinutes(row, nowMs).workedMinutes;
   }
-
   return Math.max(0, totalMinutes);
 }
 
@@ -293,12 +499,63 @@ export function resolveStaffWorkedMinutes(params: {
   return Math.round(safeHours * 60);
 }
 
+export function resolveStaffRegularAndOvertimeMinutes(params: {
+  employeeId: string;
+  attendanceLogs: readonly AttendanceShiftRecord[];
+  allocations?: Map<string, ShiftOvertimeAllocation>;
+  fallbackHours?: number;
+  nowMs?: number;
+}): {
+  workedMinutes: number;
+  regularMinutes: number;
+  overtimeMinutes: number;
+} {
+  const empLogs = params.attendanceLogs.filter(
+    (row) => row.employeeId === params.employeeId && Boolean(row.timeIn),
+  );
+  if (empLogs.length === 0) {
+    const workedMinutes = resolveStaffWorkedMinutes(params);
+    return {
+      workedMinutes,
+      regularMinutes: workedMinutes,
+      overtimeMinutes: 0,
+    };
+  }
+  const allocations =
+    params.allocations ?? resolveDailyShiftOvertimeAllocations(empLogs, params.nowMs);
+  let workedMinutes = 0;
+  let regularMinutes = 0;
+  let overtimeMinutes = 0;
+  for (const row of empLogs) {
+    const alloc = allocations.get(row.id);
+    if (alloc) {
+      workedMinutes += alloc.workedMinutes;
+      regularMinutes += alloc.regularMinutes;
+      overtimeMinutes += alloc.overtimeMinutes;
+    } else {
+      const { workedMinutes: mins } = resolveAttendanceShiftMinutes(row, params.nowMs);
+      workedMinutes += mins;
+      regularMinutes += mins;
+    }
+  }
+  return { workedMinutes, regularMinutes, overtimeMinutes };
+}
+
 export type StaffPayrollBreakdown = {
   dailyRate: number;
   workedMinutes: number;
+  regularMinutes: number;
+  overtimeMinutes: number;
   hourlyRate: number;
   perMinuteRate: number;
+  overtimeMode: OvertimeRateMode;
+  overtimeMultiplier: number;
+  overtimeHourlyRate: number;
+  overtimePerMinuteRate: number;
+  regularPay: number;
+  overtimePay: number;
   pay: number;
+  totalPay: number;
 };
 
 function roundToCentavos(value: number): number {
@@ -306,26 +563,59 @@ function roundToCentavos(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
-export function computePayrollBreakdown(params: {
-  dailyRate: number;
-  workedMinutes: number;
-}): StaffPayrollBreakdown {
+export function computePayrollBreakdown(
+  params: {
+    dailyRate: number;
+    workedMinutes: number;
+    overtimeMinutes?: number;
+  } & StaffOvertimeConfig,
+): StaffPayrollBreakdown {
   const dailyRate =
     Number.isFinite(params.dailyRate) && params.dailyRate > 0 ? params.dailyRate : 0;
   const workedMinutes =
     Number.isFinite(params.workedMinutes) && params.workedMinutes > 0
       ? Math.floor(params.workedMinutes)
       : 0;
-  const hourlyRate = roundToCentavos(dailyRate / STANDARD_WORKDAY_HOURS);
-  const perMinuteRate = roundToCentavos(dailyRate / MINUTES_PER_WORKDAY);
-  const pay = roundToCentavos((dailyRate * workedMinutes) / MINUTES_PER_WORKDAY);
+  const rawOt =
+    typeof params.overtimeMinutes === "number" && Number.isFinite(params.overtimeMinutes)
+      ? Math.floor(params.overtimeMinutes)
+      : 0;
+  const overtimeMinutes = Math.max(0, Math.min(workedMinutes, rawOt));
+  const regularMinutes = Math.max(0, workedMinutes - overtimeMinutes);
+
+  const rates = computeOvertimeRates({
+    dailyRate,
+    overtimeMode: params.overtimeMode,
+    overtimeMultiplier: params.overtimeMultiplier,
+    overtimeHourlyRate: params.overtimeHourlyRate,
+  });
+
+  const regularPay = roundToCentavos((dailyRate * regularMinutes) / MINUTES_PER_WORKDAY);
+  const overtimePay =
+    overtimeMinutes > 0
+      ? rates.overtimeMode === "fixed_hourly"
+        ? roundToCentavos((rates.overtimeHourlyRate * overtimeMinutes) / 60)
+        : roundToCentavos(
+            (dailyRate * rates.overtimeMultiplier * overtimeMinutes) / MINUTES_PER_WORKDAY,
+          )
+      : 0;
+  const totalPay = roundToCentavos(regularPay + overtimePay);
 
   return {
     dailyRate,
     workedMinutes,
-    hourlyRate,
-    perMinuteRate,
-    pay,
+    regularMinutes,
+    overtimeMinutes,
+    hourlyRate: rates.hourlyRate,
+    perMinuteRate: rates.perMinuteRate,
+    overtimeMode: rates.overtimeMode,
+    overtimeMultiplier: rates.overtimeMultiplier,
+    overtimeHourlyRate: rates.overtimeHourlyRate,
+    overtimePerMinuteRate: rates.overtimePerMinuteRate,
+    regularPay,
+    overtimePay,
+    pay: totalPay,
+    totalPay,
   };
 }
 

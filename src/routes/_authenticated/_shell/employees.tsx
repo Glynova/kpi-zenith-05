@@ -35,9 +35,16 @@ import {
 } from "@/lib/barcode";
 import {
   buildStaffBadgePrintHtml,
+  computeOvertimeRates,
+  DEFAULT_OVERTIME_MULTIPLIER,
+  formatExactPayCurrency,
+  formatOvertimeMultiplierLabel,
+  formatStaffOvertimeSummary,
   normalizeEmployeeId,
+  OVERTIME_MULTIPLIER_PRESETS,
   suggestNextEmployeeId,
   validateEmployeeId,
+  type OvertimeRateMode,
 } from "@/lib/employee-id";
 import { printHtmlDocument } from "@/lib/print-frame";
 import { useShopStore, type StaffMember } from "@/lib/shop-store";
@@ -63,6 +70,9 @@ function StaffPage() {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [dailyRate, setDailyRate] = useState("");
+  const [overtimeMode, setOvertimeMode] = useState<OvertimeRateMode>("multiplier");
+  const [overtimeMultiplier, setOvertimeMultiplier] = useState(String(DEFAULT_OVERTIME_MULTIPLIER));
+  const [overtimeHourlyRate, setOvertimeHourlyRate] = useState("");
   const [role, setRole] = useState<StaffMember["role"]>("Cashier");
   const [pin, setPin] = useState("");
   const [showPin, setShowPin] = useState(false);
@@ -75,6 +85,11 @@ function StaffPage() {
   const [editPhone, setEditPhone] = useState("");
   const [editEmail, setEditEmail] = useState("");
   const [editDailyRate, setEditDailyRate] = useState("");
+  const [editOvertimeMode, setEditOvertimeMode] = useState<OvertimeRateMode>("multiplier");
+  const [editOvertimeMultiplier, setEditOvertimeMultiplier] = useState(
+    String(DEFAULT_OVERTIME_MULTIPLIER),
+  );
+  const [editOvertimeHourlyRate, setEditOvertimeHourlyRate] = useState("");
   const [editRole, setEditRole] = useState<StaffMember["role"]>("Cashier");
   const [editPin, setEditPin] = useState("");
   const [showEditPin, setShowEditPin] = useState(false);
@@ -95,6 +110,9 @@ function StaffPage() {
     setPhone("");
     setEmail("");
     setDailyRate("");
+    setOvertimeMode("multiplier");
+    setOvertimeMultiplier(String(DEFAULT_OVERTIME_MULTIPLIER));
+    setOvertimeHourlyRate("");
     setRole("Cashier");
     setPin("");
     setShowPin(false);
@@ -107,6 +125,13 @@ function StaffPage() {
     setEditPhone(member.phone || "");
     setEditEmail(member.email || "");
     setEditDailyRate(member.dailyRate ? String(member.dailyRate) : "");
+    setEditOvertimeMode(member.overtimeMode ?? "multiplier");
+    setEditOvertimeMultiplier(String(member.overtimeMultiplier ?? DEFAULT_OVERTIME_MULTIPLIER));
+    setEditOvertimeHourlyRate(
+      member.overtimeHourlyRate !== null && member.overtimeHourlyRate !== undefined
+        ? String(member.overtimeHourlyRate)
+        : "",
+    );
     setEditRole(member.role);
     setEditPin("");
     setShowEditPin(false);
@@ -172,6 +197,24 @@ function StaffPage() {
         return;
       }
     }
+    const parsedMultiplier =
+      overtimeMultiplier.trim() === "" ? DEFAULT_OVERTIME_MULTIPLIER : Number(overtimeMultiplier);
+    if (
+      overtimeMode === "multiplier" &&
+      (!Number.isFinite(parsedMultiplier) || parsedMultiplier < 0)
+    ) {
+      toast.error("Enter a valid overtime multiplier (0 or higher).");
+      return;
+    }
+    const parsedFixedHourly = overtimeHourlyRate.trim() === "" ? NaN : Number(overtimeHourlyRate);
+    if (
+      overtimeMode === "fixed_hourly" &&
+      (!Number.isFinite(parsedFixedHourly) || parsedFixedHourly < 0)
+    ) {
+      toast.error("Enter a valid fixed overtime hourly rate.");
+      return;
+    }
+
     setBusy(true);
     try {
       await addStaffMember({
@@ -181,6 +224,14 @@ function StaffPage() {
         phone: phone.trim() || undefined,
         email: email.trim() || undefined,
         dailyRate: Math.max(0, Number(dailyRate) || 0),
+        overtimeMode,
+        overtimeMultiplier: parsedMultiplier,
+        overtimeHourlyRate:
+          overtimeMode === "fixed_hourly"
+            ? parsedFixedHourly
+            : Number.isFinite(parsedFixedHourly) && parsedFixedHourly >= 0
+              ? parsedFixedHourly
+              : null,
         ...(cleanPin ? { pin: cleanPin } : {}),
       });
       toast.success(
@@ -222,6 +273,27 @@ function StaffPage() {
         return;
       }
     }
+    const parsedEditMultiplier =
+      editOvertimeMultiplier.trim() === ""
+        ? DEFAULT_OVERTIME_MULTIPLIER
+        : Number(editOvertimeMultiplier);
+    if (
+      editOvertimeMode === "multiplier" &&
+      (!Number.isFinite(parsedEditMultiplier) || parsedEditMultiplier < 0)
+    ) {
+      toast.error("Enter a valid overtime multiplier (0 or higher).");
+      return;
+    }
+    const parsedEditFixedHourly =
+      editOvertimeHourlyRate.trim() === "" ? NaN : Number(editOvertimeHourlyRate);
+    if (
+      editOvertimeMode === "fixed_hourly" &&
+      (!Number.isFinite(parsedEditFixedHourly) || parsedEditFixedHourly < 0)
+    ) {
+      toast.error("Enter a valid fixed overtime hourly rate.");
+      return;
+    }
+
     setEditBusy(true);
     try {
       await updateStaffMember({
@@ -232,6 +304,14 @@ function StaffPage() {
         phone: editPhone.trim() || undefined,
         email: editEmail.trim() || undefined,
         dailyRate: Math.max(0, Number(editDailyRate) || 0),
+        overtimeMode: editOvertimeMode,
+        overtimeMultiplier: parsedEditMultiplier,
+        overtimeHourlyRate:
+          editOvertimeMode === "fixed_hourly"
+            ? parsedEditFixedHourly
+            : Number.isFinite(parsedEditFixedHourly) && parsedEditFixedHourly >= 0
+              ? parsedEditFixedHourly
+              : null,
         ...(cleanPin ? { pin: cleanPin } : {}),
       });
       toast.success(
@@ -385,6 +465,10 @@ function StaffPage() {
                         ) : null}
                         <span aria-hidden="true">·</span>
                         <span className="tabular-nums">{formatPhp(st.dailyRate)}/day</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">
+                          {formatStaffOvertimeSummary(st, state.currency || "₱")}
+                        </span>
                       </span>
                     </div>
                   </div>
@@ -525,6 +609,17 @@ function StaffPage() {
                     />
                   </div>
                 </div>
+                <OvertimeRateControl
+                  idPrefix="add-staff-ot"
+                  currency={state.currency || "₱"}
+                  dailyRate={dailyRate}
+                  mode={overtimeMode}
+                  multiplier={overtimeMultiplier}
+                  hourlyRate={overtimeHourlyRate}
+                  onModeChange={setOvertimeMode}
+                  onMultiplierChange={setOvertimeMultiplier}
+                  onHourlyRateChange={setOvertimeHourlyRate}
+                />
                 <div>
                   <label className="text-xs font-semibold text-muted-foreground">
                     Work email (enables /auth/staff login)
@@ -722,6 +817,17 @@ function StaffPage() {
                     />
                   </div>
                 </div>
+                <OvertimeRateControl
+                  idPrefix="edit-staff-ot"
+                  currency={state.currency || "₱"}
+                  dailyRate={editDailyRate}
+                  mode={editOvertimeMode}
+                  multiplier={editOvertimeMultiplier}
+                  hourlyRate={editOvertimeHourlyRate}
+                  onModeChange={setEditOvertimeMode}
+                  onMultiplierChange={setEditOvertimeMultiplier}
+                  onHourlyRateChange={setEditOvertimeHourlyRate}
+                />
                 <div>
                   <label className="text-xs font-semibold text-muted-foreground">
                     Work email (enables /auth/staff login)
@@ -928,6 +1034,140 @@ function StaffEmployeeIdBadgePreview({
           Print badge
         </button>
       </div>
+    </div>
+  );
+}
+
+function OvertimeRateControl({
+  idPrefix,
+  currency,
+  dailyRate,
+  mode,
+  multiplier,
+  hourlyRate,
+  onModeChange,
+  onMultiplierChange,
+  onHourlyRateChange,
+}: {
+  idPrefix: string;
+  currency: string;
+  dailyRate: string;
+  mode: OvertimeRateMode;
+  multiplier: string;
+  hourlyRate: string;
+  onModeChange: (next: OvertimeRateMode) => void;
+  onMultiplierChange: (next: string) => void;
+  onHourlyRateChange: (next: string) => void;
+}) {
+  const numericDaily = Math.max(0, Number(dailyRate) || 0);
+  const numericMultiplier =
+    multiplier.trim() === "" ? DEFAULT_OVERTIME_MULTIPLIER : Math.max(0, Number(multiplier) || 0);
+  const numericHourly = hourlyRate.trim() === "" ? 0 : Math.max(0, Number(hourlyRate) || 0);
+  const preview = computeOvertimeRates({
+    dailyRate: numericDaily,
+    overtimeMode: mode,
+    overtimeMultiplier: numericMultiplier,
+    overtimeHourlyRate: mode === "fixed_hourly" ? numericHourly : null,
+  });
+
+  return (
+    <div className="space-y-2 border-t border-divider pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="text-xs font-semibold text-muted-foreground">Overtime rate</label>
+        <div
+          role="group"
+          aria-label="Overtime rate mode"
+          className="inline-grid grid-cols-2 rounded-lg border border-border bg-muted/60 p-0.5 text-[11px] font-semibold"
+        >
+          <button
+            type="button"
+            onClick={() => onModeChange("multiplier")}
+            className={cn(
+              "rounded-md px-2.5 py-1 transition-colors",
+              mode === "multiplier"
+                ? "bg-card text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            Multiplier
+          </button>
+          <button
+            type="button"
+            onClick={() => onModeChange("fixed_hourly")}
+            className={cn(
+              "rounded-md px-2.5 py-1 transition-colors",
+              mode === "fixed_hourly"
+                ? "bg-card text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            Fixed hourly
+          </button>
+        </div>
+      </div>
+
+      {mode === "multiplier" ? (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-28 shrink-0">
+              <input
+                id={`${idPrefix}-multiplier`}
+                type="number"
+                min={0}
+                step="any"
+                value={multiplier}
+                onChange={(e) => onMultiplierChange(e.target.value)}
+                placeholder={String(DEFAULT_OVERTIME_MULTIPLIER)}
+                className="h-10 w-full rounded-xl border border-border bg-input-bg px-3 pr-7 font-mono text-sm font-bold tabular-nums text-foreground"
+              />
+              <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground">
+                ×
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {OVERTIME_MULTIPLIER_PRESETS.map((preset) => {
+                const active = Math.abs(numericMultiplier - preset) < 0.001;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => onMultiplierChange(String(preset))}
+                    className={cn(
+                      "h-8 rounded-lg border px-2 font-mono text-xs font-semibold tabular-nums transition-colors",
+                      active
+                        ? "border-primary bg-primary/10 text-primary dark:text-blue-300"
+                        : "border-border bg-card text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {formatOvertimeMultiplierLabel(preset)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div>
+          <input
+            id={`${idPrefix}-hourly`}
+            type="number"
+            min={0}
+            step="any"
+            value={hourlyRate}
+            onChange={(e) => onHourlyRateChange(e.target.value)}
+            placeholder={`Fixed ${currency}/hour rate`}
+            className="h-10 w-full rounded-xl border border-border bg-input-bg px-3.5 font-mono text-sm font-bold tabular-nums text-foreground"
+          />
+        </div>
+      )}
+
+      <p className="text-[11px] text-muted-foreground tabular-nums">
+        Base {formatExactPayCurrency(preview.hourlyRate, currency)}/hr · OT{" "}
+        <span className="font-mono font-semibold text-foreground">
+          {formatExactPayCurrency(preview.overtimeHourlyRate, currency)}/hr
+        </span>{" "}
+        ({formatExactPayCurrency(preview.overtimePerMinuteRate, currency)}/min) after 8h/day
+      </p>
     </div>
   );
 }

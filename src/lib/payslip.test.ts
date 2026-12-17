@@ -213,4 +213,119 @@ describe("time history & payslip engine", () => {
       endDate: "2026-11-30",
     });
   });
+
+  it("computes regular and overtime pay in reports, printable HTML payslips, combined sheets, and CSVs", () => {
+    const otStaff = [
+      {
+        id: "emp-ot-1",
+        name: "Carlo Reyes",
+        employeeCode: "EMP-0010",
+        role: "Cashier",
+        dailyRate: 800,
+        overtimeMode: "multiplier" as const,
+        overtimeMultiplier: 1.5,
+      },
+      {
+        id: "emp-ot-2",
+        name: "Liza Cruz",
+        employeeCode: "EMP-0011",
+        role: "Manager",
+        dailyRate: 800,
+        overtimeMode: "fixed_hourly" as const,
+        overtimeHourlyRate: 200,
+      },
+    ];
+    const otLogs: AttendanceShiftRecord[] = [
+      {
+        id: "ot-shift-1",
+        employeeId: "emp-ot-1",
+        workDate: "2026-12-12",
+        timeIn: "2026-12-12T08:00:00.000Z",
+        timeOut: "2026-12-12T18:00:00.000Z", // 600m -> 480 reg (800) + 120 OT @ 150/hr (300) = 1100
+        status: "clocked_out",
+      },
+      {
+        id: "ot-shift-2",
+        employeeId: "emp-ot-2",
+        workDate: "2026-12-12",
+        timeIn: "2026-12-12T08:00:00.000Z",
+        timeOut: "2026-12-12T17:00:00.000Z", // 540m, manual OT override 30m -> 510 reg (850) + 30 OT @ 200/hr (100) = 950
+        status: "clocked_out",
+        manualOvertimeMinutes: 30,
+      },
+    ];
+
+    const report = buildTimeHistoryReport({
+      staff: otStaff,
+      attendanceLogs: otLogs,
+      startDate: "2026-12-01",
+      endDate: "2026-12-17",
+      nowMs: Date.parse("2026-12-17T12:00:00.000Z"),
+    });
+
+    expect(report.totalMinutes).toBe(1140);
+    expect(report.totalRegularMinutes).toBe(990);
+    expect(report.totalOvertimeMinutes).toBe(150);
+    expect(report.totalRegularPay).toBe(1650);
+    expect(report.totalOvertimePay).toBe(400);
+    expect(report.totalNetPay).toBe(2050);
+
+    const carlo = report.payslips.find((p) => p.staffId === "emp-ot-1")!;
+    expect(carlo.regularMinutes).toBe(480);
+    expect(carlo.overtimeMinutes).toBe(120);
+    expect(carlo.regularPay).toBe(800);
+    expect(carlo.overtimePay).toBe(300);
+    expect(carlo.netPay).toBe(1100);
+
+    const liza = report.payslips.find((p) => p.staffId === "emp-ot-2")!;
+    expect(liza.regularMinutes).toBe(510);
+    expect(liza.overtimeMinutes).toBe(30);
+    expect(liza.regularPay).toBe(850);
+    expect(liza.overtimePay).toBe(100);
+    expect(liza.netPay).toBe(950);
+
+    const html = buildIndividualPayslipHtml({
+      payslip: carlo,
+      business: {
+        shopName: "Daraven Cafe",
+        currency: "₱",
+        generatedAtIso: "2026-12-17T08:00:00.000Z",
+      },
+      startDate: "2026-12-01",
+      endDate: "2026-12-17",
+    });
+    expect(html).toContain("Overtime Rate");
+    expect(html).toContain("1.5×");
+    expect(html).toContain("₱300.00");
+    expect(html).toContain("2h 00m");
+    expect(html).toContain("· Auto");
+
+    const combinedHtml = buildCombinedPayrollSheetHtml({
+      report,
+      business: {
+        shopName: "Daraven Cafe",
+        currency: "₱",
+        generatedAtIso: "2026-12-17T08:00:00.000Z",
+      },
+    });
+    expect(combinedHtml).toContain("₱1,650.00");
+    expect(combinedHtml).toContain("₱400.00");
+    expect(combinedHtml).toContain("₱2,050.00");
+
+    const historyCsv = buildTimeHistoryCsv({ report, currency: "₱" });
+    expect(historyCsv).toContain(`"Overtime Minutes"`);
+    expect(historyCsv).toContain(`"300.00"`);
+    expect(historyCsv).toContain(`"manual"`);
+
+    const payslipCsv = buildStaffPayslipCsv({
+      payslip: liza,
+      businessName: "Daraven Cafe",
+      currency: "₱",
+      startDate: "2026-12-01",
+      endDate: "2026-12-17",
+    });
+    expect(payslipCsv).toContain(`"Fixed hourly"`);
+    expect(payslipCsv).toContain(`"200.00"`);
+    expect(payslipCsv).toContain(`"100.00"`);
+  });
 });

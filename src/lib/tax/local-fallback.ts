@@ -1,4 +1,4 @@
-import type { AttendanceShiftRecord } from "@/lib/employee-id";
+import type { AttendanceShiftRecord, OvertimeRateMode } from "@/lib/employee-id";
 import type { OrderFulfillmentType } from "@/lib/pos-order-details";
 import type { XReadingRecord, ZReadingRecord } from "@/lib/pos-readings";
 import { getCountryEntry, getCurrencySymbol, resolvePackCountryCode } from "../locale-catalog";
@@ -1343,6 +1343,9 @@ export type LocalPreviewShop = {
     phone: string;
     email: string;
     dailyRate: number;
+    overtimeMode?: OvertimeRateMode;
+    overtimeMultiplier?: number;
+    overtimeHourlyRate?: number | null;
     clockedInAt?: string;
     status: "On shift" | "Off today";
     hoursThisPeriod: number;
