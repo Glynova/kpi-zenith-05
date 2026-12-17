@@ -8,9 +8,11 @@ import {
   isBusinessSubscriptionWriteAllowed,
 } from "@/lib/subscription-guard";
 import {
+  isLikelyOfflineError,
   isNavigatorOnline,
   loadOfflineTaxWorkspace,
   saveOfflineTaxWorkspace,
+  withOfflineTimeout,
 } from "@/lib/offline-store";
 import { buildTaxPostingArtifacts, formatManilaTimestamp } from "./engine";
 import {
@@ -301,10 +303,127 @@ export async function loadBusinessTaxWorkspace(
     return loadLocalTaxWorkspace(businessId);
   }
   if (!clientOverride && !isNavigatorOnline()) {
-    const cached = await loadOfflineTaxWorkspace<TaxWorkspaceData>(businessId);
-    if (cached) return cached;
+    return (
+      (await loadOfflineTaxWorkspace<TaxWorkspaceData>(businessId)) ??
+      loadLocalTaxWorkspace(businessId)
+    );
   }
   const client = clientOverride ?? db;
+  let queryResults: any[];
+  try {
+    queryResults = await withOfflineTimeout(
+      Promise.all([
+        safeSelect(client.from(TAX_TABLES.countryPackConfigs).select("*").order("country_code")),
+        safeSelect(client.from(TAX_TABLES.taxRegimes).select("*").order("country_code")),
+        safeSelect(client.from(TAX_TABLES.taxRules).select("*").order("code")),
+        safeSelect(client.from(TAX_TABLES.withholdingCategories).select("*").order("atc_code")),
+        safeSelect(
+          client.from(TAX_TABLES.businessTaxProfiles).select("*").eq("business_id", businessId),
+        ),
+        safeSelect(client.from("business_compliance").select("*").eq("business_id", businessId)),
+        safeSelect(
+          client.from("businesses").select("country, currency, timezone").eq("id", businessId),
+        ),
+        safeSelect(
+          client
+            .from(TAX_TABLES.businessTaxCodes)
+            .select("*")
+            .eq("business_id", businessId)
+            .order("code"),
+        ),
+        safeSelect(
+          client
+            .from(TAX_TABLES.taxOverrides)
+            .select("*")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false }),
+        ),
+        safeSelect(
+          client
+            .from(TAX_TABLES.documentTaxSnapshots)
+            .select("*")
+            .eq("business_id", businessId)
+            .order("computed_at", { ascending: false })
+            .limit(1000),
+        ),
+        safeSelect(
+          client
+            .from(TAX_TABLES.settingsAuditLogs)
+            .select("*")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .limit(200),
+        ),
+        safeSelect(
+          client
+            .from(TAX_TABLES.accountingPeriods)
+            .select("*")
+            .eq("business_id", businessId)
+            .order("period_end", { ascending: false }),
+        ),
+        safeSelect(
+          client
+            .from(TAX_TABLES.documentVoidLogs)
+            .select("*")
+            .eq("business_id", businessId)
+            .order("voided_at", { ascending: false })
+            .limit(200),
+        ),
+        safeSelect(
+          client
+            .from(TAX_TABLES.eisTransmissions)
+            .select("*")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .limit(100),
+        ),
+        safeSelect(
+          client
+            .from(TAX_TABLES.journalEntries)
+            .select("*")
+            .eq("business_id", businessId)
+            .order("entry_date", { ascending: false })
+            .limit(200),
+        ),
+        safeSelect(
+          client
+            .from(TAX_TABLES.journalLines)
+            .select("*")
+            .eq("business_id", businessId)
+            .limit(1000),
+        ),
+        safeSelect(
+          client.from("platform_settings").select("*").eq("key", "rmc_110_2026_hosted_eis"),
+        ),
+        safeSelect(
+          client
+            .from(TAX_TABLES.businessWithholdingAtcs)
+            .select("*")
+            .eq("business_id", businessId)
+            .order("atc_code"),
+        ),
+        safeSelect(
+          client
+            .from(TAX_TABLES.withholdingCwtCollections)
+            .select("*")
+            .eq("business_id", businessId)
+            .order("collection_date", { ascending: false })
+            .limit(500),
+        ),
+      ]),
+      6500,
+      "Tax workspace fetch timed out",
+    );
+  } catch (err) {
+    if (!clientOverride && isLikelyOfflineError(err)) {
+      return (
+        (await loadOfflineTaxWorkspace<TaxWorkspaceData>(businessId)) ??
+        loadLocalTaxWorkspace(businessId)
+      );
+    }
+    throw err;
+  }
+
   const [
     packRows,
     regimeRows,
@@ -325,99 +444,7 @@ export async function loadBusinessTaxWorkspace(
     hostedEisRows,
     businessAtcRows,
     cwtCollectionRows,
-  ] = await Promise.all([
-    safeSelect(client.from(TAX_TABLES.countryPackConfigs).select("*").order("country_code")),
-    safeSelect(client.from(TAX_TABLES.taxRegimes).select("*").order("country_code")),
-    safeSelect(client.from(TAX_TABLES.taxRules).select("*").order("code")),
-    safeSelect(client.from(TAX_TABLES.withholdingCategories).select("*").order("atc_code")),
-    safeSelect(
-      client.from(TAX_TABLES.businessTaxProfiles).select("*").eq("business_id", businessId),
-    ),
-    safeSelect(client.from("business_compliance").select("*").eq("business_id", businessId)),
-    safeSelect(
-      client.from("businesses").select("country, currency, timezone").eq("id", businessId),
-    ),
-    safeSelect(
-      client
-        .from(TAX_TABLES.businessTaxCodes)
-        .select("*")
-        .eq("business_id", businessId)
-        .order("code"),
-    ),
-    safeSelect(
-      client
-        .from(TAX_TABLES.taxOverrides)
-        .select("*")
-        .eq("business_id", businessId)
-        .order("created_at", { ascending: false }),
-    ),
-    safeSelect(
-      client
-        .from(TAX_TABLES.documentTaxSnapshots)
-        .select("*")
-        .eq("business_id", businessId)
-        .order("computed_at", { ascending: false })
-        .limit(1000),
-    ),
-    safeSelect(
-      client
-        .from(TAX_TABLES.settingsAuditLogs)
-        .select("*")
-        .eq("business_id", businessId)
-        .order("created_at", { ascending: false })
-        .limit(200),
-    ),
-    safeSelect(
-      client
-        .from(TAX_TABLES.accountingPeriods)
-        .select("*")
-        .eq("business_id", businessId)
-        .order("period_end", { ascending: false }),
-    ),
-    safeSelect(
-      client
-        .from(TAX_TABLES.documentVoidLogs)
-        .select("*")
-        .eq("business_id", businessId)
-        .order("voided_at", { ascending: false })
-        .limit(200),
-    ),
-    safeSelect(
-      client
-        .from(TAX_TABLES.eisTransmissions)
-        .select("*")
-        .eq("business_id", businessId)
-        .order("created_at", { ascending: false })
-        .limit(100),
-    ),
-    safeSelect(
-      client
-        .from(TAX_TABLES.journalEntries)
-        .select("*")
-        .eq("business_id", businessId)
-        .order("entry_date", { ascending: false })
-        .limit(200),
-    ),
-    safeSelect(
-      client.from(TAX_TABLES.journalLines).select("*").eq("business_id", businessId).limit(1000),
-    ),
-    safeSelect(client.from("platform_settings").select("*").eq("key", "rmc_110_2026_hosted_eis")),
-    safeSelect(
-      client
-        .from(TAX_TABLES.businessWithholdingAtcs)
-        .select("*")
-        .eq("business_id", businessId)
-        .order("atc_code"),
-    ),
-    safeSelect(
-      client
-        .from(TAX_TABLES.withholdingCwtCollections)
-        .select("*")
-        .eq("business_id", businessId)
-        .order("collection_date", { ascending: false })
-        .limit(500),
-    ),
-  ]);
+  ] = queryResults;
 
   const rawCountryPacks =
     packRows.length > 0 ? packRows.map(mapCountryPack) : Object.values(COUNTRY_PACKS);

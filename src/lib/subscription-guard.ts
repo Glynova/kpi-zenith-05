@@ -2,12 +2,20 @@ import { useBusiness } from "@/lib/business-context";
 import { db } from "@/lib/db";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import {
+  isLikelyOfflineError,
+  isNavigatorOnline,
+  loadOfflineAuthUser,
+  loadOfflineWorkspaceSnapshot,
+  withOfflineTimeout,
+} from "@/lib/offline-store";
+import {
   SUBSCRIPTION_READ_ONLY_ERROR,
   SubscriptionReadOnlyError,
   assertSubscriptionWritable,
   describeExpiredSubscription,
   isSubscriptionReadOnlyError,
   isSubscriptionWriteAllowed,
+  type SubscriptionLike,
 } from "@/lib/subscription-guard-core";
 import { useSubscription } from "@/lib/use-subscription";
 
@@ -20,18 +28,49 @@ export {
   isSubscriptionWriteAllowed,
 };
 
+async function checkCachedOfflineSubscriptionAllowed(businessId: string): Promise<boolean> {
+  const cachedUser = await loadOfflineAuthUser().catch(() => null);
+  if (!cachedUser?.id) return true;
+  const snap = await loadOfflineWorkspaceSnapshot(cachedUser.id, businessId).catch(() => null);
+  if (snap && snap.subscription !== undefined) {
+    return isSubscriptionWriteAllowed(snap.subscription as SubscriptionLike | null);
+  }
+  return true;
+}
+
 export async function isBusinessSubscriptionWriteAllowed(businessId: string): Promise<boolean> {
   if (!businessId) return false;
   if (!hasConfiguredSupabaseEnv()) return true;
-  const { data, error } = await db
-    .from("subscriptions")
-    .select(
-      "status, trial_ends_at, current_period_end, cancel_at_period_end, paymongo_subscription_id",
-    )
-    .eq("business_id", businessId)
-    .maybeSingle();
-  if (error) return false;
-  return isSubscriptionWriteAllowed(data);
+  if (!isNavigatorOnline()) {
+    return checkCachedOfflineSubscriptionAllowed(businessId);
+  }
+  try {
+    const { data, error } = await withOfflineTimeout(
+      Promise.resolve(
+        db
+          .from("subscriptions")
+          .select(
+            "status, trial_ends_at, current_period_end, cancel_at_period_end, paymongo_subscription_id",
+          )
+          .eq("business_id", businessId)
+          .maybeSingle(),
+      ),
+      4500,
+      "Subscription check timed out",
+    );
+    if (error) {
+      if (isLikelyOfflineError(error)) {
+        return checkCachedOfflineSubscriptionAllowed(businessId);
+      }
+      return false;
+    }
+    return isSubscriptionWriteAllowed(data);
+  } catch (err) {
+    if (isLikelyOfflineError(err)) {
+      return checkCachedOfflineSubscriptionAllowed(businessId);
+    }
+    return false;
+  }
 }
 
 export async function assertActiveBusinessSubscription(businessId: string): Promise<void> {

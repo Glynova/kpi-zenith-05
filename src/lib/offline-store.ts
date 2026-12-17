@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import type { OfflineSaleRecord } from "@/lib/pos-queue";
 
 export const OFFLINE_QUEUE_CHANGED_EVENT = "daraven-offline-queue-changed";
@@ -10,7 +11,21 @@ export type OfflineAuthUser = {
 };
 
 export type OfflineMutationKind =
-  "expense_create" | "stock_count" | "stock_wastage" | "customer_create" | "customer_collect";
+  | "expense_create"
+  | "stock_count"
+  | "stock_wastage"
+  | "customer_create"
+  | "customer_collect"
+  | "category_create"
+  | "supplier_create"
+  | "item_create"
+  | "item_bulk_create"
+  | "item_update"
+  | "item_bulk_barcode"
+  | "item_delete"
+  | "register_open"
+  | "cash_txn"
+  | "x_reading_create";
 
 export type OfflineMutationStatus = "queued" | "syncing" | "failed";
 
@@ -35,6 +50,7 @@ export type OfflineSnapshotRecord = {
   memberships?: unknown[];
   settingsRow?: unknown;
   onboardingRow?: unknown;
+  subscription?: unknown;
   syncedAt: string;
 };
 
@@ -44,17 +60,27 @@ type OfflineTaxRecord = {
   syncedAt: string;
 };
 
+type PersistedQueryRecord = {
+  queryHash: string;
+  queryKey: unknown[];
+  data: unknown;
+  dataUpdatedAt: number;
+  savedAt: string;
+};
+
 const DB_NAME = "daraven-offline-workspace-v1";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_AUTH = "auth";
 const STORE_SNAPSHOTS = "snapshots";
 const STORE_OUTBOX = "outbox";
 const STORE_TAX = "tax";
+const STORE_QUERIES = "queries";
 
 const memoryAuth = new Map<string, OfflineAuthUser>();
 const memorySnapshots = new Map<string, OfflineSnapshotRecord>();
 const memoryOutbox = new Map<string, OfflineMutationRecord>();
 const memoryTax = new Map<string, OfflineTaxRecord>();
+const memoryQueries = new Map<string, PersistedQueryRecord>();
 
 export function emitOfflineQueueChanged(): void {
   if (typeof window === "undefined") return;
@@ -72,6 +98,16 @@ export function isNavigatorOnline(): boolean {
 
 export function isLikelyOfflineError(error: unknown): boolean {
   if (!isNavigatorOnline()) return true;
+  if (error instanceof DOMException && error.name === "AbortError") return true;
+  if (error && typeof error === "object") {
+    const obj = error as { name?: unknown; status?: unknown; code?: unknown };
+    const name = typeof obj.name === "string" ? obj.name : "";
+    const status = typeof obj.status === "number" ? obj.status : null;
+    const code = typeof obj.code === "string" ? obj.code : "";
+    if (/AbortError|AuthRetryableFetchError/i.test(name)) return true;
+    if (status === 0 || status === 502 || status === 503 || status === 504) return true;
+    if (code === "PGRST000" || code === "ECONNABORTED" || code === "ETIMEDOUT") return true;
+  }
   const message =
     error instanceof Error
       ? error.message
@@ -80,9 +116,34 @@ export function isLikelyOfflineError(error: unknown): boolean {
         : typeof error === "string"
           ? error
           : "";
-  return /Failed to fetch|NetworkError|Load failed|ERR_INTERNET_DISCONNECTED|ERR_NETWORK|fetch failed|network request failed|The Internet connection appears to be offline|timeout/i.test(
+  return /Failed to fetch|NetworkError|Load failed|ERR_INTERNET_DISCONNECTED|ERR_NETWORK|fetch failed|network request failed|The Internet connection appears to be offline|timeout|timed out|AbortError|AuthRetryableFetchError|503 Service Unavailable|504 Gateway/i.test(
     message,
   );
+}
+
+/**
+ * Bounds async network calls during "lie-fi" cellular/captive-portal conditions so offline UI
+ * recovers immediately rather than hanging indefinitely on a stalled socket.
+ */
+export async function withOfflineTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs = 6500,
+  label = "Request timed out",
+): Promise<T> {
+  if (!isNavigatorOnline()) {
+    throw new Error("Offline mode active");
+  }
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(label)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
 }
 
 function hasIndexedDb(): boolean {
@@ -107,6 +168,9 @@ function openOfflineDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_TAX)) {
         db.createObjectStore(STORE_TAX, { keyPath: "businessId" });
+      }
+      if (!db.objectStoreNames.contains(STORE_QUERIES)) {
+        db.createObjectStore(STORE_QUERIES, { keyPath: "queryHash" });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -218,6 +282,7 @@ export async function loadOfflineAuthUser(): Promise<OfflineAuthUser | null> {
 
 export async function clearOfflineAuthUser(): Promise<void> {
   memoryAuth.delete("current");
+  await clearPersistedQueryCache();
   if (!hasIndexedDb()) return;
   try {
     await idbDelete(STORE_AUTH, "current");
@@ -239,6 +304,7 @@ export async function patchOfflineWorkspaceSnapshot(input: {
   memberships?: unknown[];
   settingsRow?: unknown;
   onboardingRow?: unknown;
+  subscription?: unknown;
 }): Promise<void> {
   const key = snapshotKey(input.userId, input.businessId);
   const existing = await loadOfflineWorkspaceSnapshot(input.userId, input.businessId);
@@ -251,6 +317,7 @@ export async function patchOfflineWorkspaceSnapshot(input: {
     settingsRow: input.settingsRow !== undefined ? input.settingsRow : existing?.settingsRow,
     onboardingRow:
       input.onboardingRow !== undefined ? input.onboardingRow : existing?.onboardingRow,
+    subscription: input.subscription !== undefined ? input.subscription : existing?.subscription,
     syncedAt: new Date().toISOString(),
   };
   memorySnapshots.set(key, next);
@@ -409,6 +476,159 @@ export async function clearOfflineStoreForTest(): Promise<void> {
   memorySnapshots.clear();
   memoryOutbox.clear();
   memoryTax.clear();
+  memoryQueries.clear();
+}
+
+/* ---------------- Persistent TanStack Query Cache ---------------- */
+
+const QUERY_CACHE_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+
+export function shouldPersistQueryKey(queryKey: unknown): boolean {
+  if (!Array.isArray(queryKey) || queryKey.length === 0) return false;
+  const head = String(queryKey[0] ?? "");
+  if (!head) return false;
+  if (
+    head === "admin" ||
+    head === "platform-admin" ||
+    head === "affiliate-status" ||
+    head === "partner-dashboard" ||
+    head.startsWith("admin-") ||
+    head.startsWith("affiliate-") ||
+    head.startsWith("paymongo") ||
+    head.startsWith("paypal") ||
+    head.startsWith("auth")
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function cloneJsonSafe<T>(value: T): T | undefined {
+  if (value === undefined) return undefined;
+  try {
+    return JSON.parse(JSON.stringify(value)) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function savePersistedQueryRecord(input: {
+  queryHash: string;
+  queryKey: unknown[];
+  data: unknown;
+  dataUpdatedAt: number;
+}): Promise<void> {
+  if (!input.queryHash || !shouldPersistQueryKey(input.queryKey)) return;
+  const clonedKey = cloneJsonSafe(input.queryKey);
+  const clonedData = cloneJsonSafe(input.data);
+  if (!clonedKey || clonedData === undefined) return;
+  const record: PersistedQueryRecord = {
+    queryHash: input.queryHash,
+    queryKey: clonedKey,
+    data: clonedData,
+    dataUpdatedAt: Number(input.dataUpdatedAt) || Date.now(),
+    savedAt: new Date().toISOString(),
+  };
+  memoryQueries.set(input.queryHash, record);
+  if (!hasIndexedDb()) return;
+  try {
+    await idbPut(STORE_QUERIES, record);
+  } catch {
+    // ignore IndexedDB quota/serialization errors
+  }
+}
+
+export async function loadAllPersistedQueryRecords(): Promise<PersistedQueryRecord[]> {
+  const cutoff = Date.now() - QUERY_CACHE_MAX_AGE_MS;
+  let records: PersistedQueryRecord[];
+  if (!hasIndexedDb()) {
+    records = [...memoryQueries.values()];
+  } else {
+    try {
+      const db = await openOfflineDb();
+      try {
+        records = await new Promise<PersistedQueryRecord[]>((resolve, reject) => {
+          const tx = db.transaction(STORE_QUERIES, "readonly");
+          const req = tx.objectStore(STORE_QUERIES).getAll();
+          req.onsuccess = () => resolve((req.result as PersistedQueryRecord[]) ?? []);
+          req.onerror = () => reject(req.error ?? new Error("IndexedDB getAll failed"));
+        });
+      } finally {
+        db.close();
+      }
+    } catch {
+      records = [...memoryQueries.values()];
+    }
+  }
+  return records.filter((r) => (Number(r.dataUpdatedAt) || 0) >= cutoff);
+}
+
+export async function clearPersistedQueryCache(): Promise<void> {
+  memoryQueries.clear();
+  if (!hasIndexedDb()) return;
+  try {
+    const db = await openOfflineDb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_QUERIES, "readwrite");
+        tx.objectStore(STORE_QUERIES).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error("IndexedDB clear failed"));
+      });
+    } finally {
+      db.close();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export async function hydrateQueryClientFromOfflineStore(
+  queryClient: QueryClient,
+): Promise<number> {
+  const records = await loadAllPersistedQueryRecords();
+  let hydrated = 0;
+  for (const rec of records) {
+    if (!shouldPersistQueryKey(rec.queryKey)) continue;
+    const existing = queryClient.getQueryData(rec.queryKey);
+    if (existing !== undefined) continue;
+    queryClient.setQueryData(rec.queryKey, rec.data, { updatedAt: rec.dataUpdatedAt });
+    hydrated += 1;
+  }
+  return hydrated;
+}
+
+export function subscribeQueryClientOfflinePersistence(queryClient: QueryClient): () => void {
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated") return;
+    if (event.action.type !== "success") return;
+    const q = event.query;
+    if (q.state.status !== "success" || q.state.data === undefined) return;
+    if (!shouldPersistQueryKey(q.queryKey)) return;
+
+    const hash = q.queryHash;
+    const prevTimer = timers.get(hash);
+    if (prevTimer) clearTimeout(prevTimer);
+    timers.set(
+      hash,
+      setTimeout(() => {
+        timers.delete(hash);
+        void savePersistedQueryRecord({
+          queryHash: hash,
+          queryKey: [...q.queryKey],
+          data: q.state.data,
+          dataUpdatedAt: q.state.dataUpdatedAt,
+        });
+      }, 250),
+    );
+  });
+
+  return () => {
+    unsubscribe();
+    for (const timer of timers.values()) clearTimeout(timer);
+    timers.clear();
+  };
 }
 
 /* ---------------- Optimistic Workspace Overlay ---------------- */
@@ -416,9 +636,88 @@ export async function clearOfflineStoreForTest(): Promise<void> {
 type OverlayItem = {
   id: string;
   name: string;
-  stock: number;
-  trackStock?: boolean;
+  category?: string;
+  categoryId?: string | null;
   sellBy?: string;
+  price?: number;
+  cost?: number;
+  stock: number;
+  lowStockAlert?: number;
+  barcode?: string;
+  hasDedicatedBarcode?: boolean;
+  sku?: string;
+  imageUrl?: string | null;
+  trackSerials?: boolean;
+  trackStock?: boolean;
+  isIngredientOnly?: boolean;
+  sellOnline?: boolean;
+  taxRate?: number | null;
+  defaultTaxType?: string | null;
+  tone?: "blue" | "amber" | "green" | "pink" | "violet";
+};
+
+type OverlayCategory = {
+  id: string;
+  name: string;
+  color: string;
+  count: number;
+};
+
+type OverlaySupplier = {
+  id: string;
+  name: string;
+  contact: string;
+  phone: string;
+  email?: string;
+  balanceOwed: number;
+  lastOrder: string;
+  tin?: string;
+  address?: string;
+  vatRegistered?: boolean;
+  taxpayerClassification?: "individual" | "corporate";
+  defaultEwtAtc?: string | null;
+};
+
+type OverlayRegister = {
+  id: string;
+  name: string;
+  status: string;
+  openingCash: number;
+  openedAt: string;
+};
+
+type OverlayXReading = {
+  id: string;
+  xNumber: number;
+  readingDate: string;
+  registerId: string | null;
+  registerName: string;
+  periodStart: string;
+  periodEnd: string;
+  beginningInvoice: string | null;
+  endingInvoice: string | null;
+  transactionCount: number;
+  beginningGrandTotal: number;
+  endingGrandTotal: number;
+  grossSales: number;
+  vatableSales: number;
+  vatAmount: number;
+  vatExemptSales: number;
+  zeroRatedSales: number;
+  nonVatSales: number;
+  discounts: number;
+  statutoryDiscounts: Record<string, number>;
+  voids: number;
+  voidCount: number;
+  refunds: number;
+  netSales: number;
+  paymentTotals: Record<string, number>;
+  openingCash: number;
+  cashAdded: number;
+  cashRemoved: number;
+  expectedCash: number;
+  generatedByName: string;
+  createdAt: string;
 };
 
 type OverlayCustomer = {
@@ -491,10 +790,22 @@ export type OverlayCompatibleShopState = {
   userName?: string;
   lastGrandTotal?: number;
   items: OverlayItem[];
+  categories?: OverlayCategory[];
+  suppliers?: OverlaySupplier[];
   customers: OverlayCustomer[];
   expenses: OverlayExpense[];
   sales: OverlaySale[];
+  cashDrawerOpen?: boolean;
+  activeRegisterId?: string | null;
+  cashRegisters?: OverlayRegister[];
+  openingCash?: number;
+  cashAddedToday?: number;
+  cashRemovedToday?: number;
+  xReadings?: OverlayXReading[];
 };
+
+const OVERLAY_CAT_COLORS = ["blue", "amber", "pink", "violet", "green"] as const;
+const OVERLAY_ITEM_TONES = ["blue", "amber", "green", "pink", "violet"] as const;
 
 function mapOfflinePayMethodLabel(raw?: string | null): OverlaySale["method"] {
   const s = String(raw ?? "cash").toLowerCase();
@@ -515,18 +826,195 @@ export function applyOfflinePendingToShopState<T extends OverlayCompatibleShopSt
   }
 
   let items = baseState.items.map((it) => ({ ...it }));
+  let categories = baseState.categories ? baseState.categories.map((c) => ({ ...c })) : undefined;
+  let suppliers = baseState.suppliers ? baseState.suppliers.map((s) => ({ ...s })) : undefined;
   let customers = baseState.customers.map((c) => ({ ...c }));
   let expenses = [...baseState.expenses];
   let sales = [...baseState.sales];
   let lastGrandTotal = Number(baseState.lastGrandTotal ?? 0);
+  let cashDrawerOpen = baseState.cashDrawerOpen;
+  let activeRegisterId = baseState.activeRegisterId;
+  let cashRegisters = baseState.cashRegisters ? [...baseState.cashRegisters] : undefined;
+  let openingCash = baseState.openingCash;
+  let cashAddedToday = Number(baseState.cashAddedToday ?? 0);
+  let cashRemovedToday = Number(baseState.cashRemovedToday ?? 0);
+  let xReadings = baseState.xReadings ? [...baseState.xReadings] : undefined;
 
+  const existingCategoryIds = new Set((categories ?? []).map((c) => c.id));
+  const existingSupplierIds = new Set((suppliers ?? []).map((s) => s.id));
+  const existingItemIds = new Set(items.map((it) => it.id));
   const existingCustomerIds = new Set(customers.map((c) => c.id));
   const existingExpenseIds = new Set(expenses.map((e) => e.id));
   const existingSaleIds = new Set(sales.map((s) => s.id));
+  const existingXIds = new Set((xReadings ?? []).map((x) => x.id));
 
   for (const mut of [...queuedMutations].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
     const p = mut.payload;
-    if (mut.kind === "customer_create") {
+    if (mut.kind === "category_create") {
+      const catId = String(p.id ?? mut.id);
+      const catName = String(p.name ?? mut.title).trim();
+      if (categories && catName && !existingCategoryIds.has(catId)) {
+        existingCategoryIds.add(catId);
+        categories.push({
+          id: catId,
+          name: catName,
+          color: OVERLAY_CAT_COLORS[categories.length % OVERLAY_CAT_COLORS.length],
+          count: 0,
+        });
+        categories = categories.sort((a, b) => a.name.localeCompare(b.name));
+      }
+    } else if (mut.kind === "supplier_create") {
+      const supId = String(p.id ?? mut.id);
+      if (suppliers && !existingSupplierIds.has(supId)) {
+        existingSupplierIds.add(supId);
+        suppliers.push({
+          id: supId,
+          name: String(p.name ?? mut.title),
+          contact: String(p.contact ?? ""),
+          phone: String(p.phone ?? ""),
+          email: p.email ? String(p.email) : undefined,
+          balanceOwed: 0,
+          lastOrder: "No orders yet",
+          tin: p.tin ? String(p.tin) : undefined,
+          address: p.address ? String(p.address) : undefined,
+          vatRegistered: p.vatRegistered !== false,
+          taxpayerClassification:
+            p.taxpayerClassification === "individual" ? "individual" : "corporate",
+          defaultEwtAtc: p.defaultEwtAtc ? String(p.defaultEwtAtc) : null,
+        });
+        suppliers = suppliers.sort((a, b) => a.name.localeCompare(b.name));
+      }
+    } else if (mut.kind === "item_create") {
+      const itemId = String(p.id ?? mut.id);
+      if (!existingItemIds.has(itemId)) {
+        existingItemIds.add(itemId);
+        const categoryId = p.categoryId ? String(p.categoryId) : null;
+        const categoryName =
+          String(p.categoryName ?? "").trim() ||
+          categories?.find((c) => c.id === categoryId)?.name ||
+          "General";
+        const barcode = String(p.barcode ?? "").trim();
+        items.push({
+          id: itemId,
+          name: String(p.name ?? mut.title),
+          category: categoryName,
+          categoryId,
+          sellBy: String(p.sellBy ?? "pc"),
+          price: Math.max(0, Number(p.price ?? 0)),
+          cost: Math.max(0, Number(p.cost ?? 0)),
+          stock: Math.max(0, Number(p.stock ?? 0)),
+          lowStockAlert: Math.max(0, Number(p.lowStockAlert ?? 0)),
+          barcode,
+          hasDedicatedBarcode: Boolean(barcode),
+          sku: p.sku ? String(p.sku) : undefined,
+          imageUrl: p.imageUrl ? String(p.imageUrl) : null,
+          trackSerials: !!p.trackSerials,
+          trackStock: true,
+          isIngredientOnly: !!p.isIngredientOnly,
+          sellOnline: p.sellOnline !== false,
+          taxRate: p.taxRate !== undefined ? Number(p.taxRate) : undefined,
+          defaultTaxType: p.defaultTaxType ? String(p.defaultTaxType) : undefined,
+          tone: OVERLAY_ITEM_TONES[items.length % OVERLAY_ITEM_TONES.length],
+        });
+        items = items.sort((a, b) => a.name.localeCompare(b.name));
+      }
+    } else if (mut.kind === "item_bulk_create") {
+      const bulkList = Array.isArray(p.items) ? (p.items as Record<string, unknown>[]) : [];
+      for (const entry of bulkList) {
+        const itemId = String(entry.id ?? "");
+        if (!itemId || existingItemIds.has(itemId)) continue;
+        existingItemIds.add(itemId);
+        const categoryId = entry.categoryId ? String(entry.categoryId) : null;
+        const categoryName =
+          String(entry.categoryName ?? "").trim() ||
+          categories?.find((c) => c.id === categoryId)?.name ||
+          "General";
+        const barcode = String(entry.barcode ?? "").trim();
+        items.push({
+          id: itemId,
+          name: String(entry.name ?? "Item"),
+          category: categoryName,
+          categoryId,
+          sellBy: String(entry.sellBy ?? "pc"),
+          price: Math.max(0, Number(entry.price ?? 0)),
+          cost: Math.max(0, Number(entry.cost ?? 0)),
+          stock: Math.max(0, Number(entry.stock ?? 0)),
+          lowStockAlert: Math.max(0, Number(entry.lowStockAlert ?? 0)),
+          barcode,
+          hasDedicatedBarcode: Boolean(barcode),
+          sku: entry.sku ? String(entry.sku) : undefined,
+          trackStock: true,
+          sellOnline: true,
+          taxRate: entry.taxRate !== undefined ? Number(entry.taxRate) : undefined,
+          defaultTaxType: entry.defaultTaxType ? String(entry.defaultTaxType) : undefined,
+          tone: OVERLAY_ITEM_TONES[items.length % OVERLAY_ITEM_TONES.length],
+        });
+      }
+      items = items.sort((a, b) => a.name.localeCompare(b.name));
+    } else if (mut.kind === "item_update") {
+      const itemId = String(p.itemId ?? "");
+      const patch = (p.patch as Record<string, unknown> | undefined) ?? {};
+      items = items.map((it) => {
+        if (it.id !== itemId) return it;
+        const nextCatId =
+          patch.categoryId !== undefined
+            ? patch.categoryId
+              ? String(patch.categoryId)
+              : null
+            : it.categoryId;
+        const nextCatName =
+          patch.categoryName !== undefined
+            ? String(patch.categoryName)
+            : patch.categoryId !== undefined
+              ? (categories?.find((c) => c.id === nextCatId)?.name ?? it.category)
+              : it.category;
+        const nextBarcode =
+          patch.barcode !== undefined ? String(patch.barcode ?? "").trim() : it.barcode;
+        return {
+          ...it,
+          ...(patch.name !== undefined ? { name: String(patch.name) } : {}),
+          ...(patch.price !== undefined ? { price: Math.max(0, Number(patch.price)) } : {}),
+          ...(patch.cost !== undefined ? { cost: Math.max(0, Number(patch.cost)) } : {}),
+          ...(patch.stock !== undefined ? { stock: Math.max(0, Number(patch.stock)) } : {}),
+          ...(patch.lowStockAlert !== undefined
+            ? { lowStockAlert: Math.max(0, Number(patch.lowStockAlert)) }
+            : {}),
+          ...(patch.sellBy !== undefined ? { sellBy: String(patch.sellBy) } : {}),
+          ...(patch.sellOnline !== undefined ? { sellOnline: Boolean(patch.sellOnline) } : {}),
+          ...(patch.trackSerials !== undefined
+            ? { trackSerials: Boolean(patch.trackSerials) }
+            : {}),
+          ...(patch.categoryId !== undefined || patch.categoryName !== undefined
+            ? { categoryId: nextCatId, category: nextCatName }
+            : {}),
+          ...(patch.barcode !== undefined
+            ? { barcode: nextBarcode, hasDedicatedBarcode: Boolean(nextBarcode) }
+            : {}),
+        };
+      });
+    } else if (mut.kind === "item_bulk_barcode") {
+      const assignments = Array.isArray(p.assignments)
+        ? (p.assignments as Array<{ itemId?: unknown; barcode?: unknown }>)
+        : [];
+      const byId = new Map<string, string>();
+      for (const a of assignments) {
+        const iid = String(a.itemId ?? "");
+        const bc = String(a.barcode ?? "").trim();
+        if (iid && bc) byId.set(iid, bc);
+      }
+      if (byId.size > 0) {
+        items = items.map((it) => {
+          const assigned = byId.get(it.id);
+          return assigned ? { ...it, barcode: assigned, hasDedicatedBarcode: true } : it;
+        });
+      }
+    } else if (mut.kind === "item_delete") {
+      const itemId = String(p.itemId ?? "");
+      if (itemId) {
+        items = items.filter((it) => it.id !== itemId);
+        existingItemIds.delete(itemId);
+      }
+    } else if (mut.kind === "customer_create") {
       const custId = String(p.id ?? mut.id);
       if (!existingCustomerIds.has(custId)) {
         existingCustomerIds.add(custId);
@@ -602,6 +1090,40 @@ export function applyOfflinePendingToShopState<T extends OverlayCompatibleShopSt
           ? { ...it, stock: Math.max(0, Number(it.stock ?? 0) - qty) }
           : it,
       );
+    } else if (mut.kind === "register_open") {
+      const regId = String(p.id ?? mut.id);
+      const openCashVal = Math.max(0, Number(p.openingCash ?? 0));
+      const regName = String(p.name ?? "Main till");
+      const openedAt = String(p.openedAt ?? mut.createdAt);
+      cashDrawerOpen = true;
+      openingCash = openCashVal;
+      activeRegisterId = regId;
+      if (cashRegisters && !cashRegisters.some((r) => r.id === regId)) {
+        cashRegisters = [
+          {
+            id: regId,
+            name: regName,
+            status: "open",
+            openingCash: openCashVal,
+            openedAt,
+          },
+          ...cashRegisters,
+        ];
+      }
+    } else if (mut.kind === "cash_txn") {
+      const txnType = String(p.type ?? "cash_in");
+      const amt = Math.max(0, Number(p.amount ?? 0));
+      if (txnType === "cash_in") {
+        cashAddedToday += amt;
+      } else if (txnType === "cash_out") {
+        cashRemovedToday += amt;
+      }
+    } else if (mut.kind === "x_reading_create") {
+      const rec = p.record as OverlayXReading | undefined;
+      if (xReadings && rec?.id && !existingXIds.has(rec.id)) {
+        existingXIds.add(rec.id);
+        xReadings = [rec, ...xReadings];
+      }
     }
   }
 
@@ -675,10 +1197,19 @@ export function applyOfflinePendingToShopState<T extends OverlayCompatibleShopSt
   return {
     ...baseState,
     items,
+    ...(categories !== undefined ? { categories } : {}),
+    ...(suppliers !== undefined ? { suppliers } : {}),
     customers,
     expenses,
     sales,
     lastGrandTotal,
+    ...(cashDrawerOpen !== undefined ? { cashDrawerOpen } : {}),
+    ...(activeRegisterId !== undefined ? { activeRegisterId } : {}),
+    ...(cashRegisters !== undefined ? { cashRegisters } : {}),
+    ...(openingCash !== undefined ? { openingCash } : {}),
+    ...(baseState.cashAddedToday !== undefined ? { cashAddedToday } : {}),
+    ...(baseState.cashRemovedToday !== undefined ? { cashRemovedToday } : {}),
+    ...(xReadings !== undefined ? { xReadings } : {}),
   };
 }
 
@@ -692,21 +1223,39 @@ export type SyncMutationsResult = {
   customerIdMap: Map<string, string>;
 };
 
+const MUTATION_SYNC_PRIORITY: Record<OfflineMutationKind, number> = {
+  category_create: 0,
+  supplier_create: 1,
+  item_create: 2,
+  item_bulk_create: 2,
+  item_update: 3,
+  item_bulk_barcode: 3,
+  customer_create: 4,
+  register_open: 4,
+  stock_count: 5,
+  stock_wastage: 5,
+  expense_create: 5,
+  customer_collect: 5,
+  cash_txn: 5,
+  x_reading_create: 6,
+  item_delete: 7,
+};
+
 export async function syncOfflineMutationsQueue(input: {
   businessId: string;
   onlyIds?: string[];
   customerIdMap?: Map<string, string>;
-  replay: (record: OfflineMutationRecord, customerIdMap: Map<string, string>) => Promise<void>;
+  replay: (record: OfflineMutationRecord, idMap: Map<string, string>) => Promise<void>;
   onProgress?: () => void;
 }): Promise<SyncMutationsResult> {
   const all = await listOfflineMutations(input.businessId);
   const targets = input.onlyIds ? all.filter((m) => input.onlyIds!.includes(m.id)) : all;
   const customerIdMap = input.customerIdMap ?? new Map<string, string>();
 
-  // Prioritize customer creations so downstream collections or sales resolve real IDs
+  // Causal ordering: categories -> suppliers -> items -> item edits -> customers/register -> stock/financials -> X-readings -> archives
   const ordered = [...targets].sort((a, b) => {
-    if (a.kind === "customer_create" && b.kind !== "customer_create") return -1;
-    if (a.kind !== "customer_create" && b.kind === "customer_create") return 1;
+    const pDiff = (MUTATION_SYNC_PRIORITY[a.kind] ?? 99) - (MUTATION_SYNC_PRIORITY[b.kind] ?? 99);
+    if (pDiff !== 0) return pDiff;
     return a.createdAt.localeCompare(b.createdAt);
   });
 

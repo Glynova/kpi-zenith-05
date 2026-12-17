@@ -1,10 +1,64 @@
 import { supabase } from "@/integrations/supabase/client";
 import { db } from "@/lib/db";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
+import { resolveAuthUserWithOfflineFallback } from "@/lib/offline-resilience";
+import {
+  isLikelyOfflineError,
+  isNavigatorOnline,
+  loadLatestOfflineSnapshotForUser,
+  loadOfflineAuthUser,
+  saveOfflineAuthUser,
+  withOfflineTimeout,
+} from "@/lib/offline-store";
 import type { AppRole } from "@/lib/permissions";
 import { isRegularTimeClockOnly } from "@/lib/staff-auth";
 import { getLocalPreviewAuthSession, loadLocalPreviewShop } from "@/lib/tax/local-fallback";
 import { BUSINESS_STORAGE_KEY } from "@/lib/tenant-isolation";
+
+type MembershipPreview = {
+  business_id: string;
+  role?: string | null;
+  businesses?: { id?: string; status?: string | null } | null;
+};
+
+function resolveSavedBusinessId(): string | null {
+  try {
+    return typeof window !== "undefined" ? window.localStorage.getItem(BUSINESS_STORAGE_KEY) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveDestinationFromOfflineSnapshot(
+  userId: string,
+): Promise<"/cashier-home" | "/time-clock" | "/dashboard" | null> {
+  const snap = await loadLatestOfflineSnapshotForUser(userId).catch(() => null);
+  const memberships = ((snap?.memberships ?? []) as MembershipPreview[]).filter(
+    (m) => m.businesses?.id && m.businesses?.status !== "deactivated",
+  );
+  const savedId = resolveSavedBusinessId();
+  const activeMembership =
+    (savedId ? memberships.find((m) => m.business_id === savedId) : null) ?? memberships[0];
+
+  if (activeMembership?.role === "cashier") {
+    return "/cashier-home";
+  }
+
+  const shopState =
+    snap?.shopState && typeof snap.shopState === "object"
+      ? (snap.shopState as { role?: string | null; isRegularStaff?: boolean })
+      : null;
+  if (shopState?.isRegularStaff) {
+    return "/time-clock";
+  }
+  if (shopState?.role === "cashier") {
+    return "/cashier-home";
+  }
+  if (activeMembership || shopState) {
+    return "/dashboard";
+  }
+  return null;
+}
 
 /**
  * Where a signed-in user should land:
@@ -39,43 +93,81 @@ export async function postAuthDestination(): Promise<
     return previewAuth.role === "cashier" ? "/cashier-home" : "/dashboard";
   }
 
+  let cachedUserId: string | null = null;
   try {
-    let userId: string | null = null;
-    let userEmail: string | null = null;
-    const { data, error } = await supabase.auth.getUser();
-    if (!error && data.user?.id) {
-      userId = data.user.id;
-      userEmail = data.user.email ?? null;
-    } else if (typeof supabase.auth.getSession === "function") {
-      const sessionRes = await supabase.auth
-        .getSession()
-        .catch(() => ({ data: { session: null } }));
-      userId = sessionRes.data.session?.user?.id ?? null;
-      userEmail = sessionRes.data.session?.user?.email ?? null;
-    }
+    const authRes = await resolveAuthUserWithOfflineFallback({
+      isOnline: isNavigatorOnline(),
+      fetchUser: async () => {
+        const { data, error } = await withOfflineTimeout(
+          supabase.auth.getUser(),
+          5000,
+          "Auth check timed out",
+        );
+        if (error) throw error;
+        return data.user
+          ? {
+              id: data.user.id,
+              email: data.user.email ?? "",
+              name: String((data.user.user_metadata?.full_name ?? data.user.email ?? "").trim()),
+            }
+          : null;
+      },
+      fetchSessionUser: async () => {
+        const sessionRes = await withOfflineTimeout(
+          supabase.auth.getSession(),
+          3000,
+          "Session check timed out",
+        );
+        const u = sessionRes.data.session?.user;
+        return u
+          ? {
+              id: u.id,
+              email: u.email ?? "",
+              name: String((u.user_metadata?.full_name ?? u.email ?? "").trim()),
+            }
+          : null;
+      },
+      loadCachedUser: loadOfflineAuthUser,
+      saveCachedUser: saveOfflineAuthUser,
+      isOfflineError: isLikelyOfflineError,
+    });
+
+    const userId = authRes.user?.id ?? null;
+    const userEmail = authRes.user?.email ?? null;
+    cachedUserId = userId;
     if (!userId) return "/onboarding";
 
-    const { data: memberships, error: memberErr } = await db
-      .from("user_businesses")
-      .select("business_id, role, businesses(*)")
-      .eq("user_id", userId)
-      .eq("status", "active");
-    const activeMemberships = (
-      (memberships ?? []) as Array<{
-        business_id: string;
-        role?: string | null;
-        businesses?: { id?: string; status?: string | null } | null;
-      }>
-    ).filter((m) => m.businesses?.id && m.businesses?.status !== "deactivated");
-    if (memberErr || !activeMemberships.length) return "/onboarding";
-
-    let savedId: string | null = null;
-    try {
-      savedId =
-        typeof window !== "undefined" ? window.localStorage.getItem(BUSINESS_STORAGE_KEY) : null;
-    } catch {
-      savedId = null;
+    if (!isNavigatorOnline() || authRes.fromOfflineCache) {
+      const offlineDest = await resolveDestinationFromOfflineSnapshot(userId);
+      return offlineDest ?? "/dashboard";
     }
+
+    const { data: memberships, error: memberErr } = await withOfflineTimeout(
+      Promise.resolve(
+        db
+          .from("user_businesses")
+          .select("business_id, role, businesses(*)")
+          .eq("user_id", userId)
+          .eq("status", "active"),
+      ),
+      5000,
+      "Workspace lookup timed out",
+    );
+
+    if (memberErr) {
+      if (isLikelyOfflineError(memberErr)) {
+        const offlineDest = await resolveDestinationFromOfflineSnapshot(userId);
+        return offlineDest ?? "/dashboard";
+      }
+      return "/onboarding";
+    }
+
+    const activeMemberships = ((memberships ?? []) as MembershipPreview[]).filter(
+      (m) => m.businesses?.id && m.businesses?.status !== "deactivated",
+    );
+    if (!activeMemberships.length) return "/onboarding";
+
+    const savedId = resolveSavedBusinessId();
     const activeMembership =
       (savedId ? activeMemberships.find((m) => m.business_id === savedId) : null) ??
       activeMemberships[0];
@@ -86,20 +178,32 @@ export async function postAuthDestination(): Promise<
 
     if (activeMembership?.business_id) {
       try {
-        const { data: empRow } = await db
-          .from("employees")
-          .select("position")
-          .eq("business_id", activeMembership.business_id)
-          .eq("user_id", userId)
-          .maybeSingle();
+        const { data: empRow } = await withOfflineTimeout(
+          Promise.resolve(
+            db
+              .from("employees")
+              .select("position")
+              .eq("business_id", activeMembership.business_id)
+              .eq("user_id", userId)
+              .maybeSingle(),
+          ),
+          3500,
+          "Staff role lookup timed out",
+        );
         let position = empRow?.position ? String(empRow.position) : null;
         if (!position && userEmail) {
-          const { data: empByEmail } = await db
-            .from("employees")
-            .select("position")
-            .eq("business_id", activeMembership.business_id)
-            .ilike("email", userEmail.trim())
-            .maybeSingle();
+          const { data: empByEmail } = await withOfflineTimeout(
+            Promise.resolve(
+              db
+                .from("employees")
+                .select("position")
+                .eq("business_id", activeMembership.business_id)
+                .ilike("email", userEmail.trim())
+                .maybeSingle(),
+            ),
+            3500,
+            "Staff email role lookup timed out",
+          );
           position = empByEmail?.position ? String(empByEmail.position) : null;
         }
         if (
@@ -116,7 +220,16 @@ export async function postAuthDestination(): Promise<
     }
 
     return "/dashboard";
-  } catch {
+  } catch (err) {
+    if (cachedUserId && (!isNavigatorOnline() || isLikelyOfflineError(err))) {
+      const offlineDest = await resolveDestinationFromOfflineSnapshot(cachedUserId);
+      return offlineDest ?? "/dashboard";
+    }
+    const fallbackUser = await loadOfflineAuthUser().catch(() => null);
+    if (fallbackUser?.id && (!isNavigatorOnline() || isLikelyOfflineError(err))) {
+      const offlineDest = await resolveDestinationFromOfflineSnapshot(fallbackUser.id);
+      return offlineDest ?? "/dashboard";
+    }
     return "/onboarding";
   }
 }

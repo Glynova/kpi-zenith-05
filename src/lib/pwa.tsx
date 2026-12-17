@@ -19,16 +19,31 @@ export interface BeforeInstallPromptEvent extends Event {
 
 const CORE_ROUTES_TO_WARM = [
   "/",
+  "/pricing",
   "/auth",
   "/auth/staff",
+  "/cashier-home",
   "/dashboard",
   "/pos",
   "/stock",
+  "/stock/add",
+  "/stock/bulk",
+  "/stock/barcodes",
+  "/stock/count",
   "/money",
   "/more",
   "/customers",
   "/sales",
   "/expenses",
+  "/invoices",
+  "/tables",
+  "/time-clock",
+  "/attendance",
+  "/employees",
+  "/suppliers",
+  "/purchase-orders",
+  "/reports",
+  "/daily-close",
   "/offline-queue",
   "/settings",
 ];
@@ -117,6 +132,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       const routes = currentPath
         ? Array.from(new Set([currentPath, ...CORE_ROUTES_TO_WARM]))
         : CORE_ROUTES_TO_WARM;
+      postToActiveWorker({ type: "WARM_MANIFEST" }, worker);
       postToActiveWorker({ type: "WARM_ROUTES", routes }, worker);
 
       if (

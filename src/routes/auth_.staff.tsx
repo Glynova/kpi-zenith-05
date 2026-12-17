@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { BackHeader, PrimaryButton } from "@/components/shop-ui";
 import { supabase } from "@/integrations/supabase/client";
 import { loadOfflineAuthUser, type OfflineAuthUser } from "@/lib/offline-store";
+import { postAuthDestination } from "@/lib/post-auth";
 import { useOnlineStatus } from "@/lib/pwa";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 import { buildPublicPageHead } from "@/lib/seo";
@@ -87,13 +88,20 @@ function StaffLoginPage() {
 
   useEffect(() => {
     let active = true;
-    void loadOfflineAuthUser().then((u) => {
-      if (active) setCachedUser(u);
+    void loadOfflineAuthUser().then(async (u) => {
+      if (!active) return;
+      setCachedUser(u);
+      if (u?.id && configured && !isOnline) {
+        const dest = await postAuthDestination();
+        if (active) {
+          void navigate({ to: dest, replace: true });
+        }
+      }
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [configured, isOnline, navigate]);
 
   async function finalizeStaffSession(
     result: Extract<StaffLoginResult, { status: "authenticated" }>,
@@ -252,7 +260,11 @@ function StaffLoginPage() {
             {cachedUser && (
               <PrimaryButton
                 type="button"
-                onClick={() => void navigate({ to: "/dashboard", replace: true })}
+                onClick={() => {
+                  void postAuthDestination().then((dest) => {
+                    void navigate({ to: dest, replace: true });
+                  });
+                }}
               >
                 Open saved workspace offline
               </PrimaryButton>

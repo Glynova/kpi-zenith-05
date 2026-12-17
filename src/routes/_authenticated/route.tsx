@@ -7,11 +7,16 @@ import { isAdminRoutePathname } from "@/lib/admin-route-security";
 import { BusinessProvider } from "@/lib/business-context";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import {
+  resolveAuthUserWithOfflineFallback,
+  shouldClearAuthOnStateChange,
+} from "@/lib/offline-resilience";
+import {
   clearOfflineAuthUser,
   isLikelyOfflineError,
   isNavigatorOnline,
   loadOfflineAuthUser,
   saveOfflineAuthUser,
+  withOfflineTimeout,
 } from "@/lib/offline-store";
 import {
   isLocalPreviewAuthenticated,
@@ -25,6 +30,18 @@ export const Route = createFileRoute("/_authenticated")({
   }),
   component: AuthenticatedLayout,
 });
+
+function toMinimalAuthUser(u: {
+  id: string;
+  email?: string | null;
+  user_metadata?: Record<string, unknown>;
+}) {
+  return {
+    id: u.id,
+    email: u.email ?? "",
+    name: String((u.user_metadata?.full_name ?? u.email ?? "").trim()),
+  };
+}
 
 function AuthenticatedLayout() {
   const navigate = useNavigate();
@@ -79,53 +96,38 @@ function AuthenticatedLayout() {
         if (active) setAuthState("authorized");
         return;
       }
-      try {
-        if (isNavigatorOnline()) {
-          const { data, error } = await supabase.auth.getUser();
-          if (!active) return;
-          if (!error && data.user) {
-            const u = data.user;
-            const metaName = String((u.user_metadata?.full_name ?? u.email ?? "").trim());
-            void saveOfflineAuthUser({ id: u.id, email: u.email ?? "", name: metaName });
-            redirectingRef.current = false;
-            setAuthState("authorized");
-            return;
-          }
-        }
-        const { data: sessionRes } = await supabase.auth
-          .getSession()
-          .catch(() => ({ data: { session: null } }));
-        if (!active) return;
-        if (sessionRes.session?.user) {
-          const u = sessionRes.session.user;
-          const metaName = String((u.user_metadata?.full_name ?? u.email ?? "").trim());
-          void saveOfflineAuthUser({ id: u.id, email: u.email ?? "", name: metaName });
-          redirectingRef.current = false;
-          setAuthState("authorized");
-          return;
-        }
-        if (!isNavigatorOnline()) {
-          const cachedUser = await loadOfflineAuthUser();
-          if (!active) return;
-          if (cachedUser?.id) {
-            redirectingRef.current = false;
-            setAuthState("authorized");
-            return;
-          }
-        }
-        redirectToLogin();
-      } catch (err) {
-        if (isLikelyOfflineError(err)) {
-          const cachedUser = await loadOfflineAuthUser();
-          if (!active) return;
-          if (cachedUser?.id) {
-            redirectingRef.current = false;
-            setAuthState("authorized");
-            return;
-          }
-        }
-        redirectToLogin();
+
+      const resolved = await resolveAuthUserWithOfflineFallback({
+        isOnline: isNavigatorOnline(),
+        fetchUser: async () => {
+          const { data, error } = await withOfflineTimeout(
+            supabase.auth.getUser(),
+            5500,
+            "Auth user check timed out",
+          );
+          if (error) throw error;
+          return data.user ? toMinimalAuthUser(data.user) : null;
+        },
+        fetchSessionUser: async () => {
+          const { data } = await withOfflineTimeout(
+            supabase.auth.getSession(),
+            3000,
+            "Auth session check timed out",
+          );
+          return data.session?.user ? toMinimalAuthUser(data.session.user) : null;
+        },
+        loadCachedUser: loadOfflineAuthUser,
+        saveCachedUser: saveOfflineAuthUser,
+        isOfflineError: isLikelyOfflineError,
+      });
+
+      if (!active) return;
+      if (resolved.user?.id) {
+        redirectingRef.current = false;
+        setAuthState("authorized");
+        return;
       }
+      redirectToLogin();
     };
 
     void verify();
@@ -150,15 +152,17 @@ function AuthenticatedLayout() {
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return;
-      if (event === "SIGNED_OUT") {
+      if (
+        shouldClearAuthOnStateChange({
+          event,
+          hasSessionUser: Boolean(session?.user),
+          isOnline: isNavigatorOnline(),
+        })
+      ) {
         void clearOfflineAuthUser();
         redirectToLogin();
-      } else if (!session && hasConfiguredSupabaseEnv() && isNavigatorOnline()) {
-        redirectToLogin();
-      } else if (session) {
-        const u = session.user;
-        const metaName = String((u.user_metadata?.full_name ?? u.email ?? "").trim());
-        void saveOfflineAuthUser({ id: u.id, email: u.email ?? "", name: metaName });
+      } else if (session?.user) {
+        void saveOfflineAuthUser(toMinimalAuthUser(session.user));
         redirectingRef.current = false;
         setAuthState("authorized");
       }

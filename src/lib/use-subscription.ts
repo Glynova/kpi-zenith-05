@@ -4,6 +4,13 @@ import { db } from "@/lib/db";
 import { useBusiness } from "@/lib/business-context";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import {
+  isLikelyOfflineError,
+  isNavigatorOnline,
+  loadOfflineWorkspaceSnapshot,
+  patchOfflineWorkspaceSnapshot,
+  withOfflineTimeout,
+} from "@/lib/offline-store";
+import {
   ALL_ACCESS_TRIAL_DAYS,
   buildPreviewAllAccessCatalog,
   DEFAULT_USD_TO_PHP_FALLBACK,
@@ -50,35 +57,47 @@ export function usePlanCatalog() {
     queryKey: ["billing-plans"],
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
-      if (!hasConfiguredSupabaseEnv()) {
+      if (!hasConfiguredSupabaseEnv() || !isNavigatorOnline()) {
         return PREVIEW_CATALOG;
       }
-      const [{ data: plans, error: pErr }, { data: ents, error: eErr }] = await Promise.all([
-        db.from("subscription_plans").select("*").eq("status", "active").order("sort_order"),
-        // Direct table reads are platform-admin only; signed-in users get the
-        // shared plan feature list through this function.
-        db.rpc("get_plan_entitlements"),
-      ]);
-      if (pErr) throw pErr;
-      // Feature lists are only readable when signed in; public pages still show plans.
-      if (eErr && !(plans ?? []).length) throw eErr;
-      const resolvedPlans = (plans ?? []) as Plan[];
-      const resolvedEnts = (ents ?? []) as Entitlement[];
-      if (resolvedPlans.length === 0 || !resolvedPlans.some((p) => isAllAccessSlug(p.slug))) {
-        try {
-          const healed = await ensurePublicAllAccessPlans();
-          if (healed.seeded && healed.plans.length > 0) {
-            return {
-              plans: healed.plans as Plan[],
-              entitlements: healed.entitlements as Entitlement[],
-            };
+      try {
+        const [{ data: plans, error: pErr }, { data: ents, error: eErr }] =
+          await withOfflineTimeout(
+            Promise.all([
+              db.from("subscription_plans").select("*").eq("status", "active").order("sort_order"),
+              // Direct table reads are platform-admin only; signed-in users get the
+              // shared plan feature list through this function.
+              db.rpc("get_plan_entitlements"),
+            ]),
+            5500,
+            "Plan catalog timed out",
+          );
+        if (pErr) throw pErr;
+        // Feature lists are only readable when signed in; public pages still show plans.
+        if (eErr && !(plans ?? []).length) throw eErr;
+        const resolvedPlans = (plans ?? []) as Plan[];
+        const resolvedEnts = (ents ?? []) as Entitlement[];
+        if (resolvedPlans.length === 0 || !resolvedPlans.some((p) => isAllAccessSlug(p.slug))) {
+          try {
+            const healed = await ensurePublicAllAccessPlans();
+            if (healed.seeded && healed.plans.length > 0) {
+              return {
+                plans: healed.plans as Plan[],
+                entitlements: healed.entitlements as Entitlement[],
+              };
+            }
+          } catch {
+            // Fall back to canonical All-Access preview catalog if server healing fails.
           }
-        } catch {
-          // Fall back to canonical All-Access preview catalog if server healing fails.
+          return PREVIEW_CATALOG;
         }
-        return PREVIEW_CATALOG;
+        return { plans: resolvedPlans, entitlements: resolvedEnts };
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          return PREVIEW_CATALOG;
+        }
+        throw err;
       }
-      return { plans: resolvedPlans, entitlements: resolvedEnts };
     },
   });
 }
@@ -89,7 +108,10 @@ export function useUsdToPhpRate() {
     staleTime: 15 * 60 * 1000,
     queryFn: async () => {
       try {
-        return await getPublicUsdToPhpRate();
+        if (!isNavigatorOnline()) {
+          throw new Error("Offline mode active");
+        }
+        return await withOfflineTimeout(getPublicUsdToPhpRate(), 4500, "FX lookup timed out");
       } catch {
         return {
           rate: DEFAULT_USD_TO_PHP_FALLBACK,
@@ -103,7 +125,7 @@ export function useUsdToPhpRate() {
 
 /** Live subscription snapshot + resolved entitlements for the active business. */
 export function useSubscription() {
-  const { businessId } = useBusiness();
+  const { businessId, userId } = useBusiness();
   const queryClient = useQueryClient();
   const catalog = usePlanCatalog();
 
@@ -114,13 +136,39 @@ export function useSubscription() {
       if (!hasConfiguredSupabaseEnv()) {
         return businessId ? buildPreviewTrialSubscription(businessId) : null;
       }
-      const { data, error } = await db
-        .from("subscriptions")
-        .select("*")
-        .eq("business_id", businessId)
-        .maybeSingle();
-      if (error) throw error;
-      return (data ?? null) as Subscription | null;
+      if (!isNavigatorOnline() && userId && businessId) {
+        const snap = await loadOfflineWorkspaceSnapshot(userId, businessId);
+        if (snap && snap.subscription !== undefined) {
+          return (snap.subscription ?? null) as Subscription | null;
+        }
+        return buildPreviewTrialSubscription(businessId);
+      }
+      try {
+        const { data, error } = await withOfflineTimeout(
+          Promise.resolve(
+            db.from("subscriptions").select("*").eq("business_id", businessId).maybeSingle(),
+          ),
+          5500,
+          "Subscription lookup timed out",
+        );
+        if (error) throw error;
+        const row = (data ?? null) as Subscription | null;
+        if (userId && businessId) {
+          void patchOfflineWorkspaceSnapshot({ userId, businessId, subscription: row });
+        }
+        return row;
+      } catch (err) {
+        if (isLikelyOfflineError(err) && businessId) {
+          if (userId) {
+            const snap = await loadOfflineWorkspaceSnapshot(userId, businessId);
+            if (snap && snap.subscription !== undefined) {
+              return (snap.subscription ?? null) as Subscription | null;
+            }
+          }
+          return buildPreviewTrialSubscription(businessId);
+        }
+        throw err;
+      }
     },
   });
 

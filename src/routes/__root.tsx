@@ -16,6 +16,12 @@ import { PwaInstallGuideDialog } from "@/components/pwa-controls";
 import { PwaProvider } from "@/lib/pwa";
 import { ThemeProvider } from "@/lib/theme";
 import { ShopStoreProvider } from "@/lib/shop-store";
+import {
+  clearPersistedQueryCache,
+  hydrateQueryClientFromOfflineStore,
+  isNavigatorOnline,
+  subscribeQueryClientOfflinePersistence,
+} from "@/lib/offline-store";
 import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -31,6 +37,7 @@ function isDynamicImportError(error: unknown): boolean {
 
 function tryGuardedChunkReload(): boolean {
   if (typeof window === "undefined") return false;
+  if (!isNavigatorOnline()) return false;
   try {
     const raw = window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY);
     const last = raw ? Number(raw) : 0;
@@ -49,13 +56,14 @@ function ErrorComponent({ error, reset }: import("@tanstack/react-router").Error
   console.error(error);
   const router = useRouter();
   const isChunkFailure = isDynamicImportError(error);
+  const online = isNavigatorOnline();
 
   useEffect(() => {
-    if (isChunkFailure) {
+    if (isChunkFailure && online) {
       if (tryGuardedChunkReload()) return;
     }
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
-  }, [error, isChunkFailure]);
+  }, [error, isChunkFailure, online]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -64,27 +72,42 @@ function ErrorComponent({ error, reset }: import("@tanstack/react-router").Error
           <AlertCircle className="size-6" />
         </div>
         <h1 className="font-display text-2xl font-bold text-foreground">
-          {isChunkFailure ? "App update ready" : "Something went wrong"}
+          {!online && isChunkFailure
+            ? "Screen not saved offline yet"
+            : isChunkFailure
+              ? "App update ready"
+              : "Something went wrong"}
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          {isChunkFailure
-            ? "A new app version is available. Reload to continue."
-            : "Could not load this page. Try again or go home."}
+          {!online && isChunkFailure
+            ? "You're offline. Open your saved workspace or try again once connected."
+            : isChunkFailure
+              ? "A new app version is available. Reload to continue."
+              : "Could not load this page. Try again or go home."}
         </p>
         <div className="mt-6 flex flex-col gap-2.5">
-          <button
-            onClick={() => {
-              if (isChunkFailure) {
-                window.location.reload();
-                return;
-              }
-              router.invalidate();
-              reset();
-            }}
-            className="inline-flex h-12 w-full items-center justify-center rounded-[10px] bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
-          >
-            {isChunkFailure ? "Reload app" : "Try again"}
-          </button>
+          {!online && isChunkFailure ? (
+            <a
+              href="/dashboard"
+              className="inline-flex h-12 w-full items-center justify-center rounded-[10px] bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
+            >
+              Open saved workspace
+            </a>
+          ) : (
+            <button
+              onClick={() => {
+                if (isChunkFailure) {
+                  window.location.reload();
+                  return;
+                }
+                router.invalidate();
+                reset();
+              }}
+              className="inline-flex h-12 w-full items-center justify-center rounded-[10px] bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
+            >
+              {isChunkFailure ? "Reload app" : "Try again"}
+            </button>
+          )}
           <a
             href="/"
             className="inline-flex h-12 w-full items-center justify-center rounded-[10px] border border-border bg-card px-5 text-sm font-semibold text-foreground transition hover:bg-muted/60"
@@ -266,6 +289,14 @@ function RootComponent() {
   }, []);
 
   useEffect(() => {
+    void hydrateQueryClientFromOfflineStore(queryClient);
+    const stopPersisting = subscribeQueryClientOfflinePersistence(queryClient);
+    return () => {
+      stopPersisting();
+    };
+  }, [queryClient]);
+
+  useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
       if (event === "SIGNED_IN" && session) {
@@ -275,7 +306,11 @@ function RootComponent() {
           void supabase.rpc("log_auth_event" as never, { _action: "LOGIN" } as never);
         }
       }
-      if (event === "SIGNED_OUT") window.localStorage.removeItem("daraven-login-logged");
+      if (event === "SIGNED_OUT") {
+        window.localStorage.removeItem("daraven-login-logged");
+        queryClient.clear();
+        void clearPersistedQueryCache();
+      }
       router.invalidate();
       if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
     });

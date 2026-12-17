@@ -9,9 +9,9 @@ import { db, type Row } from "@/lib/db";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import { supabase } from "@/integrations/supabase/client";
 import { useBusiness } from "@/lib/business-context";
-import { resolvePackCountryCode } from "@/lib/locale-catalog";
+import { isLikelyOfflineError, isNavigatorOnline, withOfflineTimeout } from "@/lib/offline-store";
 import { extractErrorMessage } from "@/lib/setup-helpers";
-import { resolveConcreteWarehouseId, useShopStore } from "@/lib/shop-store";
+import { useShopStore } from "@/lib/shop-store";
 import {
   assertActiveBusinessSubscription,
   useWorkspaceWriteAccess,
@@ -73,7 +73,7 @@ function AddItemPage() {
   const { businessId, currency, canWrite: roleCanWrite } = useBusiness();
   const { isReadOnly: subReadOnly } = useWorkspaceWriteAccess();
   const canWrite = roleCanWrite && !subReadOnly;
-  const { state, refresh, createItem } = useShopStore();
+  const { state, refresh, createItem, createCategory: createShopCategory } = useShopStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [imagePath, setImagePath] = useState<string | null>(null);
@@ -108,25 +108,54 @@ function AddItemPage() {
     queryKey: ["stock-add-categories", businessId],
     enabled: !!businessId && hasConfiguredSupabaseEnv(),
     queryFn: async () => {
-      const { data, error } = await db
-        .from("categories")
-        .select("id,name")
-        .eq("business_id", businessId)
-        .order("name");
-      if (error) throw error;
-      return (data ?? []) as Row[];
+      if (!isNavigatorOnline()) {
+        return state.categories.map((c) => ({ id: c.id, name: c.name }) as Row);
+      }
+      try {
+        const { data, error } = await withOfflineTimeout(
+          Promise.resolve(
+            db.from("categories").select("id,name").eq("business_id", businessId).order("name"),
+          ),
+          5000,
+          "Categories fetch timed out",
+        );
+        if (error) throw error;
+        return (data ?? []) as Row[];
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          return state.categories.map((c) => ({ id: c.id, name: c.name }) as Row);
+        }
+        throw err;
+      }
     },
   });
 
-  const categories = hasConfiguredSupabaseEnv()
-    ? (categoriesQuery.data ?? [])
-    : state.categories.map((c) => ({ id: c.id, name: c.name }) as Row);
+  const categories = useMemo(() => {
+    const byId = new Map<string, Row>();
+    for (const c of categoriesQuery.data ?? []) {
+      if (c?.id) byId.set(String(c.id), c);
+    }
+    for (const c of state.categories) {
+      if (!byId.has(c.id)) {
+        byId.set(c.id, { id: c.id, name: c.name } as Row);
+      }
+    }
+    return [...byId.values()].sort((a, b) =>
+      String(a.name ?? "").localeCompare(String(b.name ?? "")),
+    );
+  }, [categoriesQuery.data, state.categories]);
 
   async function handleFilePick(file?: File | null) {
     if (!file) return;
     if (!canWrite) {
       toast.error(
         subReadOnly ? "Renew in Billing to upload photos" : "Your role has view-only access",
+      );
+      return;
+    }
+    if (!isNavigatorOnline()) {
+      toast.error(
+        "Photo uploads require an internet connection — save the item details now and add a photo once back online.",
       );
       return;
     }
@@ -167,13 +196,9 @@ function AddItemPage() {
     mutationFn: async (catName: string) => {
       if (!businessId) throw new Error("Select a shop first");
       await assertActiveBusinessSubscription(businessId);
-      const { data, error } = await db
-        .from("categories")
-        .insert({ business_id: businessId, name: catName })
-        .select("id,name")
-        .single();
-      if (error) throw error;
-      return data as Row;
+      const created = await createShopCategory(catName);
+      if (!created) throw new Error("Could not add category");
+      return created as unknown as Row;
     },
     onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ["stock-add-categories", businessId] });
@@ -182,7 +207,11 @@ function AddItemPage() {
       setCategoryId(String(created.id));
       setNewCategoryName("");
       setAddingCategory(false);
-      toast.success(`Added ${String(created.name)}`);
+      toast.success(
+        isNavigatorOnline()
+          ? `Added ${String(created.name)}`
+          : `Saved ${String(created.name)} offline — will sync when online`,
+      );
     },
     onError: (err: Error) => toast.error(err.message ?? "Could not add category"),
   });
@@ -207,100 +236,25 @@ function AddItemPage() {
       }
 
       const alertLevel = warnLow ? DEFAULT_LOW_STOCK_THRESHOLD : 0;
-      if (!hasConfiguredSupabaseEnv()) {
-        const selectedCategory = categories.find((c) => String(c.id) === categoryId);
-        await createItem({
-          name: trimmedName,
-          categoryId,
-          categoryName: selectedCategory ? String(selectedCategory.name) : "General",
-          sellBy: "pcs",
-          price: parsedPrice,
-          cost: 0,
-          stock: parsedQty,
-          lowStockAlert: alertLevel,
-          barcode: barcode.trim(),
-          trackSerials,
-        });
-        return "";
-      }
-
+      const selectedCategory = categories.find((c) => String(c.id) === categoryId);
       const sku = `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-      const packCode = resolvePackCountryCode(state.country || "PH");
-      const isNonVatPh = packCode === "PH" && !state.vatRegistered;
-      const warehouseId = await resolveConcreteWarehouseId(
-        businessId,
-        state.activeWarehouseId ?? state.defaultWarehouseId,
-      );
 
-      const { data: created, error } = await db
-        .from("products")
-        .insert({
-          business_id: businessId,
-          name: trimmedName,
-          sku,
-          barcode: barcode.trim() || null,
-          category_id: categoryId,
-          unit: "pcs",
-          selling_price: parsedPrice,
-          cost_price: 0,
-          reorder_level: alertLevel,
-          min_stock: alertLevel,
-          track_stock: true,
-          track_serial: trackSerials,
-          tax_rate: isNonVatPh ? 0 : packCode === "PH" ? 12 : 0,
-          default_tax_type: isNonVatPh ? "VAT_EXEMPT" : "VAT",
-          negative_stock_mode: "inherit",
-          inventory_model: "stocked_item",
-          product_type: "standard",
-          item_type: "product",
-          item_subtype: "standard_product",
-          consumption_mode: "on_sale",
-          default_location_id: warehouseId,
-          status: "active",
-          is_sellable: true,
-          is_purchasable: true,
-          image_url: imagePath,
-          image_urls: imagePath ? [imagePath] : [],
-        })
-        .select("id")
-        .single();
+      const res = await createItem({
+        name: trimmedName,
+        categoryId,
+        categoryName: selectedCategory ? String(selectedCategory.name) : "General",
+        sellBy: "pcs",
+        price: parsedPrice,
+        cost: 0,
+        stock: parsedQty,
+        lowStockAlert: alertLevel,
+        barcode: barcode.trim(),
+        sku,
+        imagePath,
+        trackSerials,
+      });
 
-      if (error) throw error;
-      const productId = String(created.id);
-
-      if (parsedQty > 0) {
-        const { error: moveError } = await db.from("inventory_movements").insert({
-          business_id: businessId,
-          product_id: productId,
-          warehouse_id: warehouseId,
-          type: "opening_balance",
-          quantity: parsedQty,
-          base_quantity: parsedQty,
-          unit_cost: 0,
-          total_cost: 0,
-          reference: "Opening stock",
-          reference_type: "opening",
-          reason: "Opening stock",
-          movement_date: new Date().toISOString().slice(0, 10),
-          created_by: state.userId ?? null,
-        });
-        if (moveError) {
-          await db
-            .from("products")
-            .delete()
-            .eq("id", productId)
-            .eq("business_id", businessId)
-            .then(
-              () => undefined,
-              () => undefined,
-            );
-          throw new Error(
-            extractErrorMessage(moveError, "Could not record opening stock for item."),
-          );
-        }
-      }
-
-      return productId;
+      return res?.id ?? "";
     },
     onSuccess: () => {
       setSaveError(null);
@@ -309,7 +263,11 @@ function AddItemPage() {
       queryClient.invalidateQueries({ queryKey: ["dashboard-data"] });
       queryClient.invalidateQueries({ queryKey: ["resource", "products"] });
       refresh();
-      toast.success("Item saved");
+      toast.success(
+        isNavigatorOnline()
+          ? "Item saved"
+          : "Item saved offline — ready in Stock & POS and will sync when online",
+      );
       navigate({ to: "/stock" });
     },
     onError: (err: unknown) => {

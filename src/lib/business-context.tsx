@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { db, type Row } from "@/lib/db";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
+import { resolveAuthUserWithOfflineFallback } from "@/lib/offline-resilience";
 import {
   isLikelyOfflineError,
   isNavigatorOnline,
@@ -12,6 +13,7 @@ import {
   loadOfflineWorkspaceSnapshot,
   patchOfflineWorkspaceSnapshot,
   saveOfflineAuthUser,
+  withOfflineTimeout,
 } from "@/lib/offline-store";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -121,31 +123,44 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     }
     let active = true;
     const resolveUser = async () => {
-      if (isNavigatorOnline()) {
-        const { data } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
-        if (!active) return;
-        if (data.user) {
-          const u = data.user;
-          setUserId(u.id);
-          void saveOfflineAuthUser({
-            id: u.id,
-            email: u.email ?? "",
-            name: String((u.user_metadata?.full_name ?? u.email ?? "").trim()),
-          });
-          return;
-        }
-      }
-      const { data: sessionRes } = await supabase.auth
-        .getSession()
-        .catch(() => ({ data: { session: null } }));
+      const resolved = await resolveAuthUserWithOfflineFallback({
+        isOnline: isNavigatorOnline(),
+        fetchUser: async () => {
+          const { data, error } = await withOfflineTimeout(
+            supabase.auth.getUser(),
+            5500,
+            "Business user check timed out",
+          );
+          if (error) throw error;
+          return data.user
+            ? {
+                id: data.user.id,
+                email: data.user.email ?? "",
+                name: String((data.user.user_metadata?.full_name ?? data.user.email ?? "").trim()),
+              }
+            : null;
+        },
+        fetchSessionUser: async () => {
+          const { data } = await withOfflineTimeout(
+            supabase.auth.getSession(),
+            3000,
+            "Business session check timed out",
+          );
+          const u = data.session?.user;
+          return u
+            ? {
+                id: u.id,
+                email: u.email ?? "",
+                name: String((u.user_metadata?.full_name ?? u.email ?? "").trim()),
+              }
+            : null;
+        },
+        loadCachedUser: loadOfflineAuthUser,
+        saveCachedUser: saveOfflineAuthUser,
+        isOfflineError: isLikelyOfflineError,
+      });
       if (!active) return;
-      if (sessionRes.session?.user) {
-        setUserId(sessionRes.session.user.id);
-        return;
-      }
-      const cached = await loadOfflineAuthUser();
-      if (!active) return;
-      setUserId(cached?.id ?? null);
+      setUserId(resolved.user?.id ?? null);
     };
     void resolveUser();
     setSelected(window.localStorage.getItem(BUSINESS_STORAGE_KEY));
@@ -199,11 +214,17 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
         if (snap?.memberships) return snap.memberships as Membership[];
       }
       try {
-        const { data, error } = await db
-          .from("user_businesses")
-          .select("id, role, business_id, businesses(*)")
-          .eq("user_id", userId)
-          .eq("status", "active");
+        const { data, error } = await withOfflineTimeout(
+          Promise.resolve(
+            db
+              .from("user_businesses")
+              .select("id, role, business_id, businesses(*)")
+              .eq("user_id", userId)
+              .eq("status", "active"),
+          ),
+          6000,
+          "Memberships query timed out",
+        );
         if (error) throw error;
         const clean = ((data ?? []) as Membership[]).filter(
           (m) => m.businesses?.id && m.businesses?.status !== "deactivated",
@@ -245,11 +266,13 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
         if (snap && snap.settingsRow !== undefined) return (snap.settingsRow ?? null) as Row | null;
       }
       try {
-        const { data, error } = await db
-          .from("business_settings")
-          .select("*")
-          .eq("business_id", businessId)
-          .maybeSingle();
+        const { data, error } = await withOfflineTimeout(
+          Promise.resolve(
+            db.from("business_settings").select("*").eq("business_id", businessId).maybeSingle(),
+          ),
+          5500,
+          "Settings query timed out",
+        );
         if (error) throw error;
         const row = (data ?? null) as Row | null;
         if (userId && businessId) {
@@ -299,11 +322,13 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
         }
       }
       try {
-        const { data, error } = await db
-          .from("business_onboarding")
-          .select("*")
-          .eq("business_id", businessId)
-          .maybeSingle();
+        const { data, error } = await withOfflineTimeout(
+          Promise.resolve(
+            db.from("business_onboarding").select("*").eq("business_id", businessId).maybeSingle(),
+          ),
+          5500,
+          "Onboarding query timed out",
+        );
         if (error) throw error;
         const row = (data ?? null) as Row | null;
         if (userId && businessId) {

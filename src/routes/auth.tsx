@@ -69,13 +69,20 @@ function AuthPage() {
 
   useEffect(() => {
     let active = true;
-    void loadOfflineAuthUser().then((u) => {
-      if (active) setCachedUser(u);
+    void loadOfflineAuthUser().then(async (u) => {
+      if (!active) return;
+      setCachedUser(u);
+      if (u?.id && configured && !isOnline) {
+        const dest = await postAuthDestination();
+        if (active) {
+          void navigate({ to: dest, replace: true });
+        }
+      }
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [configured, isOnline, navigate]);
 
   useEffect(() => {
     if (searchMode === "signup" || searchMode === "signin") {
@@ -297,7 +304,11 @@ function AuthPage() {
             {cachedUser && (
               <PrimaryButton
                 type="button"
-                onClick={() => void navigate({ to: "/dashboard", replace: true })}
+                onClick={() => {
+                  void postAuthDestination().then((dest) => {
+                    void navigate({ to: dest, replace: true });
+                  });
+                }}
               >
                 Open saved workspace offline
               </PrimaryButton>

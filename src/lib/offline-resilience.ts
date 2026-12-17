@@ -57,6 +57,7 @@ export function shouldClearAuthOnStateChange(options: {
   const { event, hasSessionUser, isOnline } = options;
   if (hasSessionUser) return false;
   if (event === "SIGNED_OUT") return true;
+  if (event === "TOKEN_REFRESHED") return false;
   // Never wipe an active cached session just because Supabase token refresh failed offline
   return isOnline;
 }

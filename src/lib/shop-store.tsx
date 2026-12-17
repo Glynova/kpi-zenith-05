@@ -37,6 +37,7 @@ import {
   removeOfflineMutation,
   saveOfflineAuthUser,
   syncOfflineMutationsQueue,
+  withOfflineTimeout,
   type OfflineMutationRecord,
 } from "@/lib/offline-store";
 import {
@@ -1189,10 +1190,12 @@ type ShopStoreCtx = {
     stock: number;
     lowStockAlert: number;
     barcode?: string;
+    sku?: string;
+    imagePath?: string | null;
     trackSerials?: boolean;
     isIngredientOnly?: boolean;
     sellOnline?: boolean;
-  }) => Promise<void>;
+  }) => Promise<{ id: string } | undefined>;
   bulkCreateItems: (
     items: BulkImportItemInput[],
     onProgress?: (progress: { processed: number; total: number }) => void,
@@ -1215,7 +1218,7 @@ type ShopStoreCtx = {
   ) => Promise<void>;
   removeOptionChoice: (itemId: string, groupId: string, choiceId: string) => Promise<void>;
   removeOptionGroupFromItem: (itemId: string, groupId: string) => Promise<void>;
-  createCategory: (name: string) => Promise<void>;
+  createCategory: (name: string) => Promise<{ id: string; name: string } | undefined>;
   createUnit: (name: string, short: string) => Promise<void>;
   createCustomer: (input: {
     name: string;
@@ -1694,12 +1697,20 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     void resolveAuthUserWithOfflineFallback({
       isOnline: isNavigatorOnline(),
       fetchUser: async () => {
-        const { data, error } = await supabase.auth.getUser();
+        const { data, error } = await withOfflineTimeout(
+          supabase.auth.getUser(),
+          4500,
+          "Auth check timed out",
+        );
         if (error) throw error;
         return toMinimalUser(data.user);
       },
       fetchSessionUser: async () => {
-        const { data } = await supabase.auth.getSession();
+        const { data } = await withOfflineTimeout(
+          supabase.auth.getSession(),
+          4500,
+          "Session check timed out",
+        );
         return toMinimalUser(data.session?.user);
       },
       loadCachedUser: loadOfflineAuthUser,
@@ -2095,8 +2106,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         };
       }
       const uid = authUser!.id;
+      const offlineSnap = await loadOfflineWorkspaceSnapshot(uid, selectedBusinessId);
       if (!isNavigatorOnline()) {
-        const offlineSnap = await loadOfflineWorkspaceSnapshot(uid, selectedBusinessId);
         if (offlineSnap?.shopState) {
           setOfflineLastSyncedAt(offlineSnap.syncedAt);
           return {
@@ -2108,14 +2119,18 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         }
       }
       try {
-        const [{ data: profile }, { data: memberships }] = await Promise.all([
-          db.from("profiles").select("*").eq("id", uid).maybeSingle(),
-          db
-            .from("user_businesses")
-            .select("id, role, business_id, businesses(*)")
-            .eq("user_id", uid)
-            .eq("status", "active"),
-        ]);
+        const [{ data: profile }, { data: memberships }] = await withOfflineTimeout(
+          Promise.all([
+            db.from("profiles").select("*").eq("id", uid).maybeSingle(),
+            db
+              .from("user_businesses")
+              .select("id, role, business_id, businesses(*)")
+              .eq("user_id", uid)
+              .eq("status", "active"),
+          ]),
+          6500,
+          "Profile fetch timed out",
+        );
 
         const memberList = ((memberships ?? []) as any[]).filter(
           (m) => m.businesses?.id && m.businesses?.status !== "deactivated",
@@ -2209,212 +2224,200 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           unitConversionsRes,
           accountDirectoryRes,
           staffPinStatusesRes,
-        ] = await Promise.all([
-          db.from("business_compliance").select("*").eq("business_id", businessId).maybeSingle(),
-          Promise.resolve(
-            db
-              .from(TAX_TABLES.businessTaxProfiles)
-              .select("country_code, tax_status, eis_config, updated_at")
-              .eq("business_id", businessId)
-              .maybeSingle(),
-          ).catch(() => ({ data: null })),
-          db.from("business_settings").select("*").eq("business_id", businessId).maybeSingle(),
-          db.from("business_onboarding").select("*").eq("business_id", businessId).maybeSingle(),
-          db.from("subscriptions").select("*").eq("business_id", businessId).maybeSingle(),
-          db.from("subscription_plans").select("*").eq("status", "active").order("sort_order"),
-          db
-            .from("warehouses")
-            .select("*")
-            .eq("business_id", businessId)
-            .or(ACTIVE_WAREHOUSE_FILTER)
-            .order("created_at"),
-          db.from("categories").select("*").eq("business_id", businessId).order("name"),
-          db.from("units_of_measure").select("*").eq("business_id", businessId).order("name"),
-          fetchAllQueryRows<Row>(
-            (from, to) =>
+        ] = await withOfflineTimeout(
+          Promise.all([
+            db.from("business_compliance").select("*").eq("business_id", businessId).maybeSingle(),
+            Promise.resolve(
               db
-                .from("products")
-                .select("*")
+                .from(TAX_TABLES.businessTaxProfiles)
+                .select("country_code, tax_status, eis_config, updated_at")
                 .eq("business_id", businessId)
-                .or(ACTIVE_NON_ARCHIVED_FILTER)
-                .order("name")
-                .order("id")
-                .range(from, to),
-            { chunkSize: 500 },
-          ).then((data) => ({ data })),
-          fetchAllQueryRows<Row>(
-            (from, to) =>
-              db
-                .from("inventory_balances")
-                .select("*")
-                .eq("business_id", businessId)
-                .order("id")
-                .range(from, to),
-            { chunkSize: 500 },
-          ).then((data) => ({ data })),
-          db.from("bundle_components").select("*").eq("business_id", businessId),
-          db
-            .from("serial_numbers")
-            .select("*")
-            .eq("business_id", businessId)
-            .order("created_at", { ascending: false })
-            .limit(1000),
-          db.from("batches").select("*").eq("business_id", businessId).order("expiry_date"),
-          db.from("customers").select("*").eq("business_id", businessId).order("name"),
-          db.from("accounts_receivable").select("*").eq("business_id", businessId),
-          db.from("suppliers").select("*").eq("business_id", businessId).order("name"),
-          db
-            .from("purchase_orders")
-            .select("*")
-            .eq("business_id", businessId)
-            .order("created_at", { ascending: false })
-            .limit(100),
-          db.from("purchase_order_items").select("*").eq("business_id", businessId),
-          db.from("accounts_payable").select("*").eq("business_id", businessId).order("due_date"),
-          db
-            .from("invoices")
-            .select("*")
-            .eq("business_id", businessId)
-            .order("created_at", { ascending: false })
-            .limit(100),
-          db
-            .from("sales")
-            .select("*")
-            .eq("business_id", businessId)
-            .order("created_at", { ascending: false })
-            .limit(500),
-          db
-            .from("sale_items")
-            .select("*")
-            .eq("business_id", businessId)
-            .order("created_at", { ascending: false })
-            .limit(500),
-          Promise.resolve(
+                .maybeSingle(),
+            ).catch(() => ({ data: null })),
+            db.from("business_settings").select("*").eq("business_id", businessId).maybeSingle(),
+            db.from("business_onboarding").select("*").eq("business_id", businessId).maybeSingle(),
+            db.from("subscriptions").select("*").eq("business_id", businessId).maybeSingle(),
+            db.from("subscription_plans").select("*").eq("status", "active").order("sort_order"),
             db
-              .from("sale_payments")
-              .select("sale_id,method,amount,reference,is_refund")
+              .from("warehouses")
+              .select("*")
               .eq("business_id", businessId)
-              .eq("is_refund", false)
-              .order("created_at", { ascending: true })
-              .limit(1500),
-          ).catch(() => ({ data: [] })),
-          db
-            .from("held_orders")
-            .select("*")
-            .eq("business_id", businessId)
-            .eq("status", "held")
-            .order("created_at", { ascending: false }),
-          db.from("employees").select("*").eq("business_id", businessId).order("full_name"),
-          db
-            .from("attendance")
-            .select("*")
-            .eq("business_id", businessId)
-            .gte("work_date", new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10))
-            .order("time_in", { ascending: false }),
-          db
-            .from("payroll")
-            .select("*")
-            .eq("business_id", businessId)
-            .order("period_end", { ascending: false })
-            .limit(100),
-          db
-            .from("expenses")
-            .select("*")
-            .eq("business_id", businessId)
-            .order("created_at", { ascending: false })
-            .limit(150),
-          db
-            .from("notifications")
-            .select("*")
-            .eq("business_id", businessId)
-            .order("created_at", { ascending: false })
-            .limit(60),
-          db
-            .from("audit_logs")
-            .select("*")
-            .eq("business_id", businessId)
-            .order("created_at", { ascending: false })
-            .limit(100),
-          db
-            .from("inventory_movements")
-            .select("*")
-            .eq("business_id", businessId)
-            .order("created_at", { ascending: false })
-            .limit(200),
-          db.from("commerce_connections").select("*").eq("business_id", businessId),
-          db
-            .from("cash_registers")
-            .select("*")
-            .eq("business_id", businessId)
-            .order("opened_at", { ascending: false })
-            .limit(20),
-          db
-            .from("cash_transactions")
-            .select("*")
-            .eq("business_id", businessId)
-            .gte("transaction_date", new Date().toISOString().slice(0, 10)),
-          Promise.resolve(
+              .or(ACTIVE_WAREHOUSE_FILTER)
+              .order("created_at"),
+            db.from("categories").select("*").eq("business_id", businessId).order("name"),
+            db.from("units_of_measure").select("*").eq("business_id", businessId).order("name"),
+            fetchAllQueryRows<Row>(
+              (from, to) =>
+                db
+                  .from("products")
+                  .select("*")
+                  .eq("business_id", businessId)
+                  .or(ACTIVE_NON_ARCHIVED_FILTER)
+                  .order("name")
+                  .order("id")
+                  .range(from, to),
+              { chunkSize: 500 },
+            ).then((data) => ({ data })),
+            fetchAllQueryRows<Row>(
+              (from, to) =>
+                db
+                  .from("inventory_balances")
+                  .select("*")
+                  .eq("business_id", businessId)
+                  .order("id")
+                  .range(from, to),
+              { chunkSize: 500 },
+            ).then((data) => ({ data })),
+            db.from("bundle_components").select("*").eq("business_id", businessId),
             db
-              .from(POS_READING_TABLES.xReadings)
+              .from("serial_numbers")
+              .select("*")
+              .eq("business_id", businessId)
+              .order("created_at", { ascending: false })
+              .limit(1000),
+            db.from("batches").select("*").eq("business_id", businessId).order("expiry_date"),
+            db.from("customers").select("*").eq("business_id", businessId).order("name"),
+            db.from("accounts_receivable").select("*").eq("business_id", businessId),
+            db.from("suppliers").select("*").eq("business_id", businessId).order("name"),
+            db
+              .from("purchase_orders")
               .select("*")
               .eq("business_id", businessId)
               .order("created_at", { ascending: false })
               .limit(100),
-          ).catch(() => ({ data: [] })),
-          db
-            .from("z_readings")
-            .select("*")
-            .eq("business_id", businessId)
-            .order("reading_date", { ascending: false })
-            .limit(100),
-          fetchAddonGroups(businessId).catch(() => []),
-          fetchAddonLinks(businessId).catch(() => ({}) as Record<string, string[]>),
-          listOfflineSales(businessId).catch(() => []),
-          Promise.resolve(
+            db.from("purchase_order_items").select("*").eq("business_id", businessId),
+            db.from("accounts_payable").select("*").eq("business_id", businessId).order("due_date"),
             db
-              .from(TAX_TABLES.documentTaxSnapshots)
-              .select("document_id, inputs_json")
+              .from("invoices")
+              .select("*")
               .eq("business_id", businessId)
-              .in("document_type", ["sale", "pos_sale"])
-              .order("computed_at", { ascending: false })
+              .order("created_at", { ascending: false })
+              .limit(100),
+            db
+              .from("sales")
+              .select("*")
+              .eq("business_id", businessId)
+              .order("created_at", { ascending: false })
               .limit(500),
-          ).catch(() => ({ data: [] })),
-          fetchAllQueryRows<Row>(
-            (from, to) =>
+            db
+              .from("sale_items")
+              .select("*")
+              .eq("business_id", businessId)
+              .order("created_at", { ascending: false })
+              .limit(500),
+            Promise.resolve(
               db
-                .from("product_variants")
+                .from("sale_payments")
+                .select("sale_id,method,amount,reference,is_refund")
+                .eq("business_id", businessId)
+                .eq("is_refund", false)
+                .order("created_at", { ascending: true })
+                .limit(1500),
+            ).catch(() => ({ data: [] })),
+            db
+              .from("held_orders")
+              .select("*")
+              .eq("business_id", businessId)
+              .eq("status", "held")
+              .order("created_at", { ascending: false }),
+            db.from("employees").select("*").eq("business_id", businessId).order("full_name"),
+            db
+              .from("attendance")
+              .select("*")
+              .eq("business_id", businessId)
+              .gte("work_date", new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10))
+              .order("time_in", { ascending: false }),
+            db
+              .from("payroll")
+              .select("*")
+              .eq("business_id", businessId)
+              .order("period_end", { ascending: false })
+              .limit(100),
+            db
+              .from("expenses")
+              .select("*")
+              .eq("business_id", businessId)
+              .order("created_at", { ascending: false })
+              .limit(150),
+            db
+              .from("notifications")
+              .select("*")
+              .eq("business_id", businessId)
+              .order("created_at", { ascending: false })
+              .limit(60),
+            db
+              .from("audit_logs")
+              .select("*")
+              .eq("business_id", businessId)
+              .order("created_at", { ascending: false })
+              .limit(100),
+            db
+              .from("inventory_movements")
+              .select("*")
+              .eq("business_id", businessId)
+              .order("created_at", { ascending: false })
+              .limit(200),
+            db.from("commerce_connections").select("*").eq("business_id", businessId),
+            db
+              .from("cash_registers")
+              .select("*")
+              .eq("business_id", businessId)
+              .order("opened_at", { ascending: false })
+              .limit(20),
+            db
+              .from("cash_transactions")
+              .select("*")
+              .eq("business_id", businessId)
+              .gte("transaction_date", new Date().toISOString().slice(0, 10)),
+            Promise.resolve(
+              db
+                .from(POS_READING_TABLES.xReadings)
                 .select("*")
                 .eq("business_id", businessId)
-                .or(ACTIVE_NON_ARCHIVED_FILTER)
-                .order("name")
-                .order("id")
-                .range(from, to),
-            { chunkSize: 500 },
-          )
-            .then((data) => ({ data }))
-            .catch(() => ({ data: [] as Row[] })),
-          db.from("unit_conversions").select("*").eq("business_id", businessId),
-          Promise.resolve(listBusinessAccountDirectory({ data: { businessId } })).catch(() => []),
-          Promise.resolve(callRpc("get_staff_pin_statuses", { _business_id: businessId }))
-            .then(async (res) => {
-              if (!res.error) return res;
-              if (isMissingStaffPinBackendError(res.error)) {
-                const rows = await getStaffPinStatusesFallback({ data: { businessId } });
-                return { data: rows, error: null };
-              }
-              return {
-                data: [] as Array<{
-                  employee_id: string;
-                  has_pin: boolean;
-                  updated_at: string | null;
-                }>,
-              };
-            })
-            .catch(async () => {
-              try {
-                const rows = await getStaffPinStatusesFallback({ data: { businessId } });
-                return { data: rows, error: null };
-              } catch {
+                .order("created_at", { ascending: false })
+                .limit(100),
+            ).catch(() => ({ data: [] })),
+            db
+              .from("z_readings")
+              .select("*")
+              .eq("business_id", businessId)
+              .order("reading_date", { ascending: false })
+              .limit(100),
+            fetchAddonGroups(businessId).catch(() => []),
+            fetchAddonLinks(businessId).catch(() => ({}) as Record<string, string[]>),
+            listOfflineSales(businessId).catch(() => []),
+            Promise.resolve(
+              db
+                .from(TAX_TABLES.documentTaxSnapshots)
+                .select("document_id, inputs_json")
+                .eq("business_id", businessId)
+                .in("document_type", ["sale", "pos_sale"])
+                .order("computed_at", { ascending: false })
+                .limit(500),
+            ).catch(() => ({ data: [] })),
+            fetchAllQueryRows<Row>(
+              (from, to) =>
+                db
+                  .from("product_variants")
+                  .select("*")
+                  .eq("business_id", businessId)
+                  .or(ACTIVE_NON_ARCHIVED_FILTER)
+                  .order("name")
+                  .order("id")
+                  .range(from, to),
+              { chunkSize: 500 },
+            )
+              .then((data) => ({ data }))
+              .catch(() => ({ data: [] as Row[] })),
+            db.from("unit_conversions").select("*").eq("business_id", businessId),
+            Promise.resolve(listBusinessAccountDirectory({ data: { businessId } })).catch(() => []),
+            Promise.resolve(callRpc("get_staff_pin_statuses", { _business_id: businessId }))
+              .then(async (res) => {
+                if (!res.error) return res;
+                if (isMissingStaffPinBackendError(res.error)) {
+                  const rows = await getStaffPinStatusesFallback({ data: { businessId } });
+                  return { data: rows, error: null };
+                }
                 return {
                   data: [] as Array<{
                     employee_id: string;
@@ -2422,9 +2425,25 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                     updated_at: string | null;
                   }>,
                 };
-              }
-            }),
-        ]);
+              })
+              .catch(async () => {
+                try {
+                  const rows = await getStaffPinStatusesFallback({ data: { businessId } });
+                  return { data: rows, error: null };
+                } catch {
+                  return {
+                    data: [] as Array<{
+                      employee_id: string;
+                      has_pin: boolean;
+                      updated_at: string | null;
+                    }>,
+                  };
+                }
+              }),
+          ]),
+          8000,
+          "Workspace fetch timed out",
+        );
 
         const compliance = (complianceRes.data ?? null) as Row | null;
         const taxProfileRow = (taxProfileRes?.data ?? null) as Row | null;
@@ -3961,17 +3980,19 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           memberships: memberList,
           settingsRow: settings,
           onboardingRow: onboarding,
+          subscription: sub,
         });
         setOfflineLastSyncedAt(new Date().toISOString());
         return hydratedState;
       } catch (err) {
         if (isLikelyOfflineError(err)) {
-          const offlineSnap = await loadOfflineWorkspaceSnapshot(uid, selectedBusinessId);
-          if (offlineSnap?.shopState) {
-            setOfflineLastSyncedAt(offlineSnap.syncedAt);
+          const fallbackSnap =
+            offlineSnap ?? (await loadOfflineWorkspaceSnapshot(uid, selectedBusinessId));
+          if (fallbackSnap?.shopState) {
+            setOfflineLastSyncedAt(fallbackSnap.syncedAt);
             return {
               ...EMPTY_STATE,
-              ...(offlineSnap.shopState as ShopState),
+              ...(fallbackSnap.shopState as ShopState),
               cart: localCart,
               activeDiscount: localDiscount,
             };
@@ -4302,9 +4323,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           ? opts.kitchenNote?.trim() || undefined
           : undefined;
 
-      if (!hasConfiguredSupabaseEnv()) {
+      const saveHeldLocally = () => {
         const nextHeld: HeldOrder = {
-          id: `preview-hold-${crypto.randomUUID().slice(0, 8)}`,
+          id: `offline-hold-${crypto.randomUUID().slice(0, 8)}`,
           label: cleanLabel,
           savedAt: "Just now",
           items: [...localCart],
@@ -4329,42 +4350,60 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         }));
         setLocalCart([]);
         setLocalDiscount(null);
+      };
+
+      if (!hasConfiguredSupabaseEnv() || !isNavigatorOnline()) {
+        saveHeldLocally();
         return;
       }
 
-      const heldLocationId = await resolveConcreteWarehouseId(
-        state.businessId,
-        state.activeWarehouseId ?? state.defaultWarehouseId,
-      );
-      const { error } = await db.from("held_orders").insert({
-        business_id: state.businessId,
-        location_id: heldLocationId,
-        register_id: state.activeRegisterId,
-        held_by: state.userId,
-        label: cleanLabel,
-        cart: localCart,
-        meta: {
-          discountPct: localDiscount?.pct ?? 0,
-          ...(localDiscount?.amount != null ? { discountAmount: localDiscount.amount } : {}),
-          discountLabel: localDiscount?.label ?? null,
-          ...(localDiscount?.promoId ? { discountPromoId: localDiscount.promoId } : {}),
-          ...(localDiscount?.source ? { discountSource: localDiscount.source } : {}),
-          ...(localDiscount?.sourceMaxAmount != null
-            ? { discountSourceMaxAmount: localDiscount.sourceMaxAmount }
-            : {}),
-          ...(cleanCustomerId ? { customerId: cleanCustomerId } : {}),
-          ...(cleanCustomerName ? { customerName: cleanCustomerName } : {}),
-          ...(cleanOrderType ? { orderType: cleanOrderType } : {}),
-          ...(cleanTableId ? { tableId: cleanTableId } : {}),
-          ...(cleanFulfillmentNote ? { fulfillmentNote: cleanFulfillmentNote } : {}),
-          ...(cleanKitchenNote ? { kitchenNote: cleanKitchenNote } : {}),
-        },
-        status: "held",
-      });
-      if (error) throw error;
-      setLocalCart([]);
-      setLocalDiscount(null);
-      refresh();
+      try {
+        await withOfflineTimeout(
+          (async () => {
+            const heldLocationId = await resolveConcreteWarehouseId(
+              state.businessId!,
+              state.activeWarehouseId ?? state.defaultWarehouseId,
+            );
+            const { error } = await db.from("held_orders").insert({
+              business_id: state.businessId,
+              location_id: heldLocationId,
+              register_id: state.activeRegisterId,
+              held_by: state.userId,
+              label: cleanLabel,
+              cart: localCart,
+              meta: {
+                discountPct: localDiscount?.pct ?? 0,
+                ...(localDiscount?.amount != null ? { discountAmount: localDiscount.amount } : {}),
+                discountLabel: localDiscount?.label ?? null,
+                ...(localDiscount?.promoId ? { discountPromoId: localDiscount.promoId } : {}),
+                ...(localDiscount?.source ? { discountSource: localDiscount.source } : {}),
+                ...(localDiscount?.sourceMaxAmount != null
+                  ? { discountSourceMaxAmount: localDiscount.sourceMaxAmount }
+                  : {}),
+                ...(cleanCustomerId ? { customerId: cleanCustomerId } : {}),
+                ...(cleanCustomerName ? { customerName: cleanCustomerName } : {}),
+                ...(cleanOrderType ? { orderType: cleanOrderType } : {}),
+                ...(cleanTableId ? { tableId: cleanTableId } : {}),
+                ...(cleanFulfillmentNote ? { fulfillmentNote: cleanFulfillmentNote } : {}),
+                ...(cleanKitchenNote ? { kitchenNote: cleanKitchenNote } : {}),
+              },
+              status: "held",
+            });
+            if (error) throw error;
+          })(),
+          6500,
+          "Hold order timed out",
+        );
+        setLocalCart([]);
+        setLocalDiscount(null);
+        refresh();
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          saveHeldLocally();
+          return;
+        }
+        throw err;
+      }
     },
     [
       state.businessId,
@@ -4399,19 +4438,40 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             }
           : null,
       );
-      if (!hasConfiguredSupabaseEnv()) {
+      if (
+        !hasConfiguredSupabaseEnv() ||
+        !isNavigatorOnline() ||
+        holdId.startsWith("offline-hold-")
+      ) {
         setLocalUiOverrides((prev) => ({
           ...prev,
           heldOrders: (prev.heldOrders ?? state.heldOrders).filter((h) => h.id !== holdId),
         }));
         return found;
       }
-      await db
-        .from("held_orders")
-        .update({ status: "resumed" })
-        .eq("id", holdId)
-        .eq("business_id", state.businessId);
-      refresh();
+      try {
+        await withOfflineTimeout(
+          Promise.resolve(
+            db
+              .from("held_orders")
+              .update({ status: "resumed" })
+              .eq("id", holdId)
+              .eq("business_id", state.businessId),
+          ),
+          5000,
+          "Resume order timed out",
+        );
+        refresh();
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          setLocalUiOverrides((prev) => ({
+            ...prev,
+            heldOrders: (prev.heldOrders ?? state.heldOrders).filter((h) => h.id !== holdId),
+          }));
+          return found;
+        }
+        throw err;
+      }
       return found;
     },
     [state.businessId, state.heldOrders, refresh],
@@ -4491,7 +4551,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         queryClient.getQueryData<TaxWorkspaceData>(["tax-workspace", state.businessId]) ?? null;
       if (!shouldQueue) {
         try {
-          loadedTaxWs = await loadBusinessTaxWorkspace(state.businessId);
+          loadedTaxWs = await withOfflineTimeout(
+            loadBusinessTaxWorkspace(state.businessId),
+            3500,
+            "Tax workspace fetch timed out",
+          );
         } catch {
           // Use cached query or shop-state fallback when workspace fetch is unavailable
         }
@@ -4668,269 +4732,283 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         await reloadOfflineQueues();
       } else if (!isLocalPreview) {
         try {
-          // Verify active register is still open to avoid stale closed-register errors
-          let resolvedRegisterId = state.activeRegisterId;
-          if (resolvedRegisterId) {
-            const { data: regRow } = await db
-              .from("cash_registers")
-              .select("id,status")
-              .eq("id", resolvedRegisterId)
-              .eq("business_id", state.businessId)
-              .maybeSingle();
-            if (!regRow || regRow.status !== "open") {
-              const { data: fallbackReg } = await db
-                .from("cash_registers")
-                .select("id")
-                .eq("business_id", state.businessId)
-                .eq("status", "open")
-                .order("opened_at", { ascending: false })
-                .limit(1)
-                .maybeSingle();
-              resolvedRegisterId = fallbackReg?.id ? String(fallbackReg.id) : null;
-            }
-          }
+          await withOfflineTimeout(
+            (async () => {
+              // Verify active register is still open to avoid stale closed-register errors
+              let resolvedRegisterId = state.activeRegisterId;
+              if (resolvedRegisterId) {
+                const { data: regRow } = await db
+                  .from("cash_registers")
+                  .select("id,status")
+                  .eq("id", resolvedRegisterId)
+                  .eq("business_id", state.businessId)
+                  .maybeSingle();
+                if (!regRow || regRow.status !== "open") {
+                  const { data: fallbackReg } = await db
+                    .from("cash_registers")
+                    .select("id")
+                    .eq("business_id", state.businessId)
+                    .eq("status", "open")
+                    .order("opened_at", { ascending: false })
+                    .limit(1)
+                    .maybeSingle();
+                  resolvedRegisterId = fallbackReg?.id ? String(fallbackReg.id) : null;
+                }
+              }
 
-          // Resolve active warehouse id reliably, preferring stocked warehouse when "All locations" is active
-          let resolvedLocationId = await resolveConcreteWarehouseId(
-            state.businessId,
-            state.activeWarehouseId ?? state.defaultWarehouseId,
-          );
-
-          const cartProductIds = Array.from(new Set(lines.map((l) => l.itemId).filter(Boolean)));
-          const serializedProductIds = Array.from(
-            new Set(
-              lines
-                .filter((l) => {
-                  const it = state.items.find((x) => x.id === l.itemId);
-                  return (
-                    (Boolean(it?.trackSerials) || (l.serialIds?.length ?? 0) > 0) &&
-                    it?.trackStock !== false
-                  );
-                })
-                .map((l) => l.itemId),
-            ),
-          );
-
-          let dbAllocationLines = lines;
-          let dbSubmissionLinesToSend = cartLines;
-
-          if (cartProductIds.length > 0) {
-            const qtyNeededByProduct = new Map<string, number>();
-            for (const l of lines) {
-              qtyNeededByProduct.set(
-                l.itemId,
-                (qtyNeededByProduct.get(l.itemId) ?? 0) + Math.max(0, Number(l.qty) || 0),
+              // Resolve active warehouse id reliably, preferring stocked warehouse when "All locations" is active
+              let resolvedLocationId = await resolveConcreteWarehouseId(
+                state.businessId,
+                state.activeWarehouseId ?? state.defaultWarehouseId,
               );
-            }
 
-            const [{ data: balRows }, { data: prodStockRows }, { data: snRows }] =
-              await Promise.all([
-                db
-                  .from("inventory_balances")
-                  .select("product_id,warehouse_id,quantity")
-                  .eq("business_id", state.businessId)
-                  .in("product_id", cartProductIds),
-                db
-                  .from("products")
-                  .select("id,stock,track_stock,track_serial")
-                  .eq("business_id", state.businessId)
-                  .in("id", cartProductIds),
-                serializedProductIds.length > 0
-                  ? db
-                      .from("serial_numbers")
-                      .select("id,product_id,serial_number,warehouse_id,status,created_at")
-                      .eq("business_id", state.businessId)
-                      .in("product_id", serializedProductIds)
-                      .eq("status", "in_stock")
-                      .order("created_at", { ascending: true })
-                  : Promise.resolve({ data: [] as Row[] }),
-              ]);
-
-            const totalAllWhBalByProd = new Map<string, number>();
-            const whBalByProdWh = new Map<string, Map<string, number>>();
-            for (const b of (balRows ?? []) as Row[]) {
-              const pid = String(b.product_id ?? "");
-              if (!pid) continue;
-              const qty = Number(b.quantity ?? 0);
-              totalAllWhBalByProd.set(pid, (totalAllWhBalByProd.get(pid) ?? 0) + qty);
-              const whId = b.warehouse_id ? String(b.warehouse_id) : "";
-              if (whId) {
-                const byWh = whBalByProdWh.get(pid) ?? new Map<string, number>();
-                byWh.set(whId, (byWh.get(whId) ?? 0) + qty);
-                whBalByProdWh.set(pid, byWh);
-              }
-            }
-
-            const prodStockByProd = new Map<
-              string,
-              { stock: number; trackStock: boolean; trackSerial: boolean }
-            >();
-            for (const pr of (prodStockRows ?? []) as Row[]) {
-              prodStockByProd.set(String(pr.id), {
-                stock: Number(pr.stock ?? 0),
-                trackStock: pr.track_stock !== false,
-                trackSerial: Boolean(pr.track_serial),
-              });
-            }
-
-            // When "All locations" is active and default warehouse lacks balance for cart items,
-            // target the warehouse that actually holds stock so sale deductions hit real inventory_balances.
-            if (!state.activeWarehouseId) {
-              const candidateWhScores = new Map<string, number>();
-              for (const [pid, neededQty] of qtyNeededByProduct.entries()) {
-                const byWh = whBalByProdWh.get(pid);
-                if (!byWh) continue;
-                const defaultBal = resolvedLocationId ? (byWh.get(resolvedLocationId) ?? 0) : 0;
-                if (defaultBal >= neededQty) continue;
-                for (const [whId, qty] of byWh.entries()) {
-                  if (qty > 0) {
-                    candidateWhScores.set(
-                      whId,
-                      (candidateWhScores.get(whId) ?? 0) + Math.min(qty, neededQty),
-                    );
-                  }
-                }
-              }
-              let bestAltWh: string | null = null;
-              let bestScore = 0;
-              for (const [whId, score] of candidateWhScores.entries()) {
-                if (score > bestScore) {
-                  bestScore = score;
-                  bestAltWh = whId;
-                }
-              }
-              if (bestAltWh) {
-                resolvedLocationId = bestAltWh;
-              }
-            }
-
-            // Refresh serial FIFO allocation against live database rows if any tracked item still needs serials
-            const liveSnCandidates = ((snRows ?? []) as Row[]).map((s) => ({
-              id: String(s.id),
-              productId: String(s.product_id),
-              serialNumber: String(s.serial_number ?? ""),
-              status: String(s.status ?? "in_stock"),
-              warehouseId: s.warehouse_id ? String(s.warehouse_id) : null,
-              createdAtIso: s.created_at ? String(s.created_at) : null,
-            }));
-            if (liveSnCandidates.length > 0) {
-              const liveAlloc = allocateSaleSerials({
-                lines,
-                items: state.items,
-                serials: liveSnCandidates,
-                preferredWarehouseId: resolvedLocationId,
-              });
-              dbAllocationLines = liveAlloc.lines;
-              resolvedCheckoutLines = dbAllocationLines;
-              if (frozenReceiptSnapshot) {
-                const liveItemSerials = resolvedCheckoutLines.map((l) =>
-                  normalizeReceiptSerialNumbers(l.serialNumbers),
-                );
-                if (liveItemSerials.some((arr) => arr.length > 0)) {
-                  frozenReceiptSnapshot.itemSerialNumbers = liveItemSerials;
-                }
-              }
-              dbSubmissionLinesToSend = cartLines.map((cl, idx) => {
-                const allocLine = dbAllocationLines[idx];
-                const ids = allocLine?.serialIds?.length ? allocLine.serialIds : cl.serial_ids;
-                return ids?.length ? { ...cl, serial_ids: ids } : cl;
-              });
-            }
-
-            // Only seed missing stock from in_stock serials when BOTH inventory_balances across all warehouses
-            // AND legacy products.stock are empty (<= 0) — never fabricate +delta when stock already exists!
-            if (serializedProductIds.length > 0) {
-              const matchingWhSerialsByProd = new Map<string, number>();
-              for (const s of liveSnCandidates) {
-                if (resolvedLocationId && s.warehouseId && s.warehouseId !== resolvedLocationId) {
-                  continue;
-                }
-                matchingWhSerialsByProd.set(
-                  s.productId,
-                  (matchingWhSerialsByProd.get(s.productId) ?? 0) + 1,
-                );
-              }
-              for (const pid of serializedProductIds) {
-                const neededQty = qtyNeededByProduct.get(pid) ?? 0;
-                const totalAllWhBal = totalAllWhBalByProd.get(pid) ?? 0;
-                const legacyProductStock = prodStockByProd.get(pid)?.stock ?? 0;
-                const matchingSerialCount = matchingWhSerialsByProd.get(pid) ?? 0;
-                if (
-                  neededQty > 0 &&
-                  totalAllWhBal <= 0 &&
-                  legacyProductStock <= 0 &&
-                  matchingSerialCount > 0
-                ) {
-                  const syncDelta = Math.min(neededQty, matchingSerialCount);
-                  const it = state.items.find((x) => x.id === pid);
-                  const { error: syncMoveErr } = await db.from("inventory_movements").insert({
-                    business_id: state.businessId,
-                    product_id: pid,
-                    warehouse_id: resolvedLocationId,
-                    type: "adjustment_in",
-                    quantity: syncDelta,
-                    base_quantity: syncDelta,
-                    unit_cost: it?.cost ?? 0,
-                    total_cost: syncDelta * (it?.cost ?? 0),
-                    reference: "Serial sync",
-                    reference_type: "serial",
-                    reason: "Matched in-stock serial numbers",
-                    movement_date: saleDate,
-                    created_by: state.userId ?? null,
-                  });
-                  if (syncMoveErr) {
-                    throw new Error(
-                      extractErrorMessage(
-                        syncMoveErr,
-                        "Could not sync warehouse stock for serial numbers.",
-                      ),
-                    );
-                  }
-                }
-              }
-            }
-          }
-
-          await createAndCompletePosSale({
-            saleId,
-            businessId: state.businessId,
-            customerId: input.customerId ?? null,
-            locationId: resolvedLocationId,
-            registerId: resolvedRegisterId,
-            currency: state.currencyCode,
-            taxInclusive: taxEval.priceIncludesTax,
-            saleDate,
-            orderDiscount,
-            orderDiscountType,
-            statutoryDiscountType,
-            statutoryDiscountAmount: taxEval.dbStatutoryDiscountAmount,
-            statutoryBuyerName,
-            statutoryBuyerId,
-            statutoryBuyerTin: taxEval.buyerTaxId,
-            statutoryEligibilityConfirmed: !!statutoryDiscountType,
-            lines: dbSubmissionLinesToSend,
-            paymentMethod: dbMethod,
-            payments,
-            pin: input.pin ?? null,
-            notes: saleNotes,
-          });
-          const soldSerialIds = dbAllocationLines.flatMap((l) => l.serialIds ?? []).filter(Boolean);
-          if (soldSerialIds.length > 0) {
-            const { error: serialErr } = await db
-              .from("serial_numbers")
-              .update({ status: "sold" })
-              .in("id", soldSerialIds)
-              .eq("business_id", state.businessId)
-              .neq("status", "sold");
-            if (serialErr) {
-              throw new Error(
-                extractErrorMessage(
-                  serialErr,
-                  "Sale completed, but failed to update serial number status.",
+              const cartProductIds = Array.from(
+                new Set(lines.map((l) => l.itemId).filter(Boolean)),
+              );
+              const serializedProductIds = Array.from(
+                new Set(
+                  lines
+                    .filter((l) => {
+                      const it = state.items.find((x) => x.id === l.itemId);
+                      return (
+                        (Boolean(it?.trackSerials) || (l.serialIds?.length ?? 0) > 0) &&
+                        it?.trackStock !== false
+                      );
+                    })
+                    .map((l) => l.itemId),
                 ),
               );
-            }
-          }
+
+              let dbAllocationLines = lines;
+              let dbSubmissionLinesToSend = cartLines;
+
+              if (cartProductIds.length > 0) {
+                const qtyNeededByProduct = new Map<string, number>();
+                for (const l of lines) {
+                  qtyNeededByProduct.set(
+                    l.itemId,
+                    (qtyNeededByProduct.get(l.itemId) ?? 0) + Math.max(0, Number(l.qty) || 0),
+                  );
+                }
+
+                const [{ data: balRows }, { data: prodStockRows }, { data: snRows }] =
+                  await Promise.all([
+                    db
+                      .from("inventory_balances")
+                      .select("product_id,warehouse_id,quantity")
+                      .eq("business_id", state.businessId)
+                      .in("product_id", cartProductIds),
+                    db
+                      .from("products")
+                      .select("id,stock,track_stock,track_serial")
+                      .eq("business_id", state.businessId)
+                      .in("id", cartProductIds),
+                    serializedProductIds.length > 0
+                      ? db
+                          .from("serial_numbers")
+                          .select("id,product_id,serial_number,warehouse_id,status,created_at")
+                          .eq("business_id", state.businessId)
+                          .in("product_id", serializedProductIds)
+                          .eq("status", "in_stock")
+                          .order("created_at", { ascending: true })
+                      : Promise.resolve({ data: [] as Row[] }),
+                  ]);
+
+                const totalAllWhBalByProd = new Map<string, number>();
+                const whBalByProdWh = new Map<string, Map<string, number>>();
+                for (const b of (balRows ?? []) as Row[]) {
+                  const pid = String(b.product_id ?? "");
+                  if (!pid) continue;
+                  const qty = Number(b.quantity ?? 0);
+                  totalAllWhBalByProd.set(pid, (totalAllWhBalByProd.get(pid) ?? 0) + qty);
+                  const whId = b.warehouse_id ? String(b.warehouse_id) : "";
+                  if (whId) {
+                    const byWh = whBalByProdWh.get(pid) ?? new Map<string, number>();
+                    byWh.set(whId, (byWh.get(whId) ?? 0) + qty);
+                    whBalByProdWh.set(pid, byWh);
+                  }
+                }
+
+                const prodStockByProd = new Map<
+                  string,
+                  { stock: number; trackStock: boolean; trackSerial: boolean }
+                >();
+                for (const pr of (prodStockRows ?? []) as Row[]) {
+                  prodStockByProd.set(String(pr.id), {
+                    stock: Number(pr.stock ?? 0),
+                    trackStock: pr.track_stock !== false,
+                    trackSerial: Boolean(pr.track_serial),
+                  });
+                }
+
+                // When "All locations" is active and default warehouse lacks balance for cart items,
+                // target the warehouse that actually holds stock so sale deductions hit real inventory_balances.
+                if (!state.activeWarehouseId) {
+                  const candidateWhScores = new Map<string, number>();
+                  for (const [pid, neededQty] of qtyNeededByProduct.entries()) {
+                    const byWh = whBalByProdWh.get(pid);
+                    if (!byWh) continue;
+                    const defaultBal = resolvedLocationId ? (byWh.get(resolvedLocationId) ?? 0) : 0;
+                    if (defaultBal >= neededQty) continue;
+                    for (const [whId, qty] of byWh.entries()) {
+                      if (qty > 0) {
+                        candidateWhScores.set(
+                          whId,
+                          (candidateWhScores.get(whId) ?? 0) + Math.min(qty, neededQty),
+                        );
+                      }
+                    }
+                  }
+                  let bestAltWh: string | null = null;
+                  let bestScore = 0;
+                  for (const [whId, score] of candidateWhScores.entries()) {
+                    if (score > bestScore) {
+                      bestScore = score;
+                      bestAltWh = whId;
+                    }
+                  }
+                  if (bestAltWh) {
+                    resolvedLocationId = bestAltWh;
+                  }
+                }
+
+                // Refresh serial FIFO allocation against live database rows if any tracked item still needs serials
+                const liveSnCandidates = ((snRows ?? []) as Row[]).map((s) => ({
+                  id: String(s.id),
+                  productId: String(s.product_id),
+                  serialNumber: String(s.serial_number ?? ""),
+                  status: String(s.status ?? "in_stock"),
+                  warehouseId: s.warehouse_id ? String(s.warehouse_id) : null,
+                  createdAtIso: s.created_at ? String(s.created_at) : null,
+                }));
+                if (liveSnCandidates.length > 0) {
+                  const liveAlloc = allocateSaleSerials({
+                    lines,
+                    items: state.items,
+                    serials: liveSnCandidates,
+                    preferredWarehouseId: resolvedLocationId,
+                  });
+                  dbAllocationLines = liveAlloc.lines;
+                  resolvedCheckoutLines = dbAllocationLines;
+                  if (frozenReceiptSnapshot) {
+                    const liveItemSerials = resolvedCheckoutLines.map((l) =>
+                      normalizeReceiptSerialNumbers(l.serialNumbers),
+                    );
+                    if (liveItemSerials.some((arr) => arr.length > 0)) {
+                      frozenReceiptSnapshot.itemSerialNumbers = liveItemSerials;
+                    }
+                  }
+                  dbSubmissionLinesToSend = cartLines.map((cl, idx) => {
+                    const allocLine = dbAllocationLines[idx];
+                    const ids = allocLine?.serialIds?.length ? allocLine.serialIds : cl.serial_ids;
+                    return ids?.length ? { ...cl, serial_ids: ids } : cl;
+                  });
+                }
+
+                // Only seed missing stock from in_stock serials when BOTH inventory_balances across all warehouses
+                // AND legacy products.stock are empty (<= 0) — never fabricate +delta when stock already exists!
+                if (serializedProductIds.length > 0) {
+                  const matchingWhSerialsByProd = new Map<string, number>();
+                  for (const s of liveSnCandidates) {
+                    if (
+                      resolvedLocationId &&
+                      s.warehouseId &&
+                      s.warehouseId !== resolvedLocationId
+                    ) {
+                      continue;
+                    }
+                    matchingWhSerialsByProd.set(
+                      s.productId,
+                      (matchingWhSerialsByProd.get(s.productId) ?? 0) + 1,
+                    );
+                  }
+                  for (const pid of serializedProductIds) {
+                    const neededQty = qtyNeededByProduct.get(pid) ?? 0;
+                    const totalAllWhBal = totalAllWhBalByProd.get(pid) ?? 0;
+                    const legacyProductStock = prodStockByProd.get(pid)?.stock ?? 0;
+                    const matchingSerialCount = matchingWhSerialsByProd.get(pid) ?? 0;
+                    if (
+                      neededQty > 0 &&
+                      totalAllWhBal <= 0 &&
+                      legacyProductStock <= 0 &&
+                      matchingSerialCount > 0
+                    ) {
+                      const syncDelta = Math.min(neededQty, matchingSerialCount);
+                      const it = state.items.find((x) => x.id === pid);
+                      const { error: syncMoveErr } = await db.from("inventory_movements").insert({
+                        business_id: state.businessId,
+                        product_id: pid,
+                        warehouse_id: resolvedLocationId,
+                        type: "adjustment_in",
+                        quantity: syncDelta,
+                        base_quantity: syncDelta,
+                        unit_cost: it?.cost ?? 0,
+                        total_cost: syncDelta * (it?.cost ?? 0),
+                        reference: "Serial sync",
+                        reference_type: "serial",
+                        reason: "Matched in-stock serial numbers",
+                        movement_date: saleDate,
+                        created_by: state.userId ?? null,
+                      });
+                      if (syncMoveErr) {
+                        throw new Error(
+                          extractErrorMessage(
+                            syncMoveErr,
+                            "Could not sync warehouse stock for serial numbers.",
+                          ),
+                        );
+                      }
+                    }
+                  }
+                }
+              }
+
+              await createAndCompletePosSale({
+                saleId,
+                businessId: state.businessId,
+                customerId: input.customerId ?? null,
+                locationId: resolvedLocationId,
+                registerId: resolvedRegisterId,
+                currency: state.currencyCode,
+                taxInclusive: taxEval.priceIncludesTax,
+                saleDate,
+                orderDiscount,
+                orderDiscountType,
+                statutoryDiscountType,
+                statutoryDiscountAmount: taxEval.dbStatutoryDiscountAmount,
+                statutoryBuyerName,
+                statutoryBuyerId,
+                statutoryBuyerTin: taxEval.buyerTaxId,
+                statutoryEligibilityConfirmed: !!statutoryDiscountType,
+                lines: dbSubmissionLinesToSend,
+                paymentMethod: dbMethod,
+                payments,
+                pin: input.pin ?? null,
+                notes: saleNotes,
+              });
+              const soldSerialIds = dbAllocationLines
+                .flatMap((l) => l.serialIds ?? [])
+                .filter(Boolean);
+              if (soldSerialIds.length > 0) {
+                const { error: serialErr } = await db
+                  .from("serial_numbers")
+                  .update({ status: "sold" })
+                  .in("id", soldSerialIds)
+                  .eq("business_id", state.businessId)
+                  .neq("status", "sold");
+                if (serialErr) {
+                  throw new Error(
+                    extractErrorMessage(
+                      serialErr,
+                      "Sale completed, but failed to update serial number status.",
+                    ),
+                  );
+                }
+              }
+            })(),
+            12000,
+            "POS checkout timed out",
+          );
         } catch (err) {
           if (isLikelyOfflineError(err)) {
             shouldQueue = true;
@@ -5559,7 +5637,428 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             },
             replay: async (record, idMap) => {
               const p = record.payload;
-              if (record.kind === "customer_create") {
+              if (record.kind === "category_create") {
+                const localId = String(p.id ?? record.id);
+                const catName = String(p.name ?? record.title).trim();
+                if (!catName) return;
+                const { data: existingCat } = await db
+                  .from("categories")
+                  .select("id")
+                  .eq("business_id", bizId)
+                  .ilike("name", catName)
+                  .limit(1)
+                  .maybeSingle();
+                if (existingCat?.id) {
+                  idMap.set(localId, String(existingCat.id));
+                  return;
+                }
+                const { data: insertedCat, error } = await db
+                  .from("categories")
+                  .insert({ id: localId, business_id: bizId, name: catName })
+                  .select("id")
+                  .single();
+                if (error && !/duplicate key/i.test(error.message)) throw error;
+                idMap.set(localId, String(insertedCat?.id ?? localId));
+              } else if (record.kind === "supplier_create") {
+                const localId = String(p.id ?? record.id);
+                const baseInsert = {
+                  id: localId,
+                  business_id: bizId,
+                  name: String(p.name ?? record.title),
+                  contact_person: p.contact ? String(p.contact) : null,
+                  phone: p.phone ? String(p.phone) : null,
+                  email: p.email ? String(p.email) : null,
+                  status: "active",
+                };
+                const extendedInsert = {
+                  ...baseInsert,
+                  tax_number: p.tin ? String(p.tin) : null,
+                  address: p.address ? String(p.address) : null,
+                  vat_registered: p.vatRegistered !== false,
+                  taxpayer_classification:
+                    p.taxpayerClassification === "individual" ? "individual" : "corporate",
+                  default_ewt_atc: p.defaultEwtAtc ? String(p.defaultEwtAtc) : null,
+                };
+                let { error } = await db.from("suppliers").insert(extendedInsert);
+                if (error && (error.code === "42703" || /column/i.test(error.message))) {
+                  const retry = await db.from("suppliers").insert({
+                    ...baseInsert,
+                    tax_number: p.tin ? String(p.tin) : null,
+                    address: p.address ? String(p.address) : null,
+                  });
+                  error = retry.error;
+                }
+                if (error && !/duplicate key/i.test(error.message)) throw error;
+                idMap.set(localId, localId);
+              } else if (record.kind === "item_create") {
+                const localId = String(p.id ?? record.id);
+                const rawCatId = p.categoryId ? String(p.categoryId) : null;
+                let catId = rawCatId ? (idMap.get(rawCatId) ?? rawCatId) : null;
+                if (!catId && p.categoryName) {
+                  const catName = String(p.categoryName).trim();
+                  if (catName) {
+                    const { data: catRow } = await db
+                      .from("categories")
+                      .select("id")
+                      .eq("business_id", bizId)
+                      .ilike("name", catName)
+                      .limit(1)
+                      .maybeSingle();
+                    catId = catRow?.id ? String(catRow.id) : null;
+                  }
+                }
+                const warehouseId = await resolveConcreteWarehouseId(
+                  bizId,
+                  state.activeWarehouseId ?? state.defaultWarehouseId,
+                );
+                const imagePath = p.imagePath
+                  ? String(p.imagePath)
+                  : p.imageUrl
+                    ? String(p.imageUrl)
+                    : null;
+                const { error } = await db.from("products").insert({
+                  id: localId,
+                  business_id: bizId,
+                  name: String(p.name ?? record.title).trim(),
+                  sku: p.sku ? String(p.sku) : `ITM-${localId.slice(0, 8).toUpperCase()}`,
+                  category_id: catId,
+                  unit: String(p.sellBy ?? "pc"),
+                  selling_price: Math.max(0, Number(p.price ?? 0)),
+                  cost_price: Math.max(0, Number(p.cost ?? 0)),
+                  average_cost: Math.max(0, Number(p.cost ?? 0)),
+                  reorder_level: Math.max(0, Number(p.lowStockAlert ?? 0)),
+                  min_stock: Math.max(0, Number(p.lowStockAlert ?? 0)),
+                  barcode: p.barcode ? String(p.barcode).trim() || null : null,
+                  track_serial: !!p.trackSerials,
+                  track_stock: true,
+                  tax_rate: Number(p.taxRate ?? 0),
+                  default_tax_type: String(p.defaultTaxType ?? "VAT"),
+                  is_sellable: p.isIngredientOnly ? false : p.sellOnline !== false,
+                  is_purchasable: true,
+                  inventory_model: p.isIngredientOnly ? "raw_material" : "stocked_item",
+                  product_type: "standard",
+                  item_type: "product",
+                  item_subtype: "standard_product",
+                  consumption_mode: "on_sale",
+                  default_location_id: warehouseId,
+                  status: "active",
+                  ...(imagePath ? { image_url: imagePath, image_urls: [imagePath] } : {}),
+                });
+                const isDup = Boolean(error && /duplicate key/i.test(error.message));
+                if (error && !isDup) throw error;
+                idMap.set(localId, localId);
+                const stock = Math.max(0, Number(p.stock ?? 0));
+                const cost = Math.max(0, Number(p.cost ?? 0));
+                if (stock > 0) {
+                  const { data: existingOpening } = await db
+                    .from("inventory_movements")
+                    .select("id")
+                    .eq("business_id", bizId)
+                    .eq("product_id", localId)
+                    .eq("type", "opening_balance")
+                    .limit(1);
+                  if (!existingOpening || existingOpening.length === 0) {
+                    const { error: moveError } = await db.from("inventory_movements").insert({
+                      business_id: bizId,
+                      product_id: localId,
+                      warehouse_id: warehouseId,
+                      type: "opening_balance",
+                      quantity: stock,
+                      base_quantity: stock,
+                      unit_cost: cost,
+                      total_cost: stock * cost,
+                      reference: "Opening stock",
+                      reference_type: "opening",
+                      reason: "Initial stock",
+                      movement_date: record.createdAt.slice(0, 10) || toLocalIsoDate(),
+                      notes: "Initial stock",
+                      created_by: state.userId,
+                    });
+                    if (moveError) throw moveError;
+                  }
+                }
+              } else if (record.kind === "item_bulk_create") {
+                const entries = Array.isArray(p.items)
+                  ? (p.items as Array<Record<string, unknown>>)
+                  : [];
+                if (entries.length === 0) return;
+                const { data: existingCats } = await db
+                  .from("categories")
+                  .select("id,name")
+                  .eq("business_id", bizId);
+                const catIdByName = new Map<string, string>(
+                  ((existingCats ?? []) as Row[]).map((c) => [
+                    String(c.name ?? "")
+                      .trim()
+                      .toLowerCase(),
+                    String(c.id),
+                  ]),
+                );
+                const missingCatNames: string[] = [];
+                const seenMissing = new Set<string>();
+                for (const entry of entries) {
+                  const cname = String(entry.categoryName ?? "").trim();
+                  const key = cname.toLowerCase();
+                  if (cname && !catIdByName.has(key) && !seenMissing.has(key)) {
+                    seenMissing.add(key);
+                    missingCatNames.push(cname);
+                  }
+                }
+                for (let i = 0; i < missingCatNames.length; i += 100) {
+                  const slice = missingCatNames.slice(i, i + 100);
+                  const { data: insertedCats } = await db
+                    .from("categories")
+                    .insert(slice.map((name) => ({ business_id: bizId, name })))
+                    .select("id,name");
+                  for (const c of (insertedCats ?? []) as Row[]) {
+                    catIdByName.set(
+                      String(c.name ?? "")
+                        .trim()
+                        .toLowerCase(),
+                      String(c.id),
+                    );
+                  }
+                }
+                const warehouseId = await resolveConcreteWarehouseId(
+                  bizId,
+                  state.activeWarehouseId ?? state.defaultWarehouseId,
+                );
+                const moveDate = record.createdAt.slice(0, 10) || toLocalIsoDate();
+                for (const entry of entries) {
+                  const localId = String(entry.id ?? crypto.randomUUID());
+                  const rawCatId = entry.categoryId ? String(entry.categoryId) : null;
+                  const cname = String(entry.categoryName ?? "").trim();
+                  const catId =
+                    (rawCatId ? (idMap.get(rawCatId) ?? rawCatId) : null) ??
+                    (cname ? (catIdByName.get(cname.toLowerCase()) ?? null) : null);
+                  const price = Math.max(0, Number(entry.price ?? 0));
+                  const cost = Math.max(0, Number(entry.cost ?? 0));
+                  const stock = Math.max(0, Number(entry.stock ?? 0));
+                  const lowAlert = Math.max(0, Number(entry.lowStockAlert ?? 0));
+                  const { error: prodErr } = await db.from("products").insert({
+                    id: localId,
+                    business_id: bizId,
+                    name: String(entry.name ?? "Item").trim(),
+                    sku: entry.sku ? String(entry.sku) : `ITM-${localId.slice(0, 8).toUpperCase()}`,
+                    barcode: entry.barcode ? String(entry.barcode).trim() || null : null,
+                    category_id: catId,
+                    unit: String(entry.sellBy ?? "pc"),
+                    selling_price: price,
+                    cost_price: cost,
+                    average_cost: cost,
+                    reorder_level: lowAlert,
+                    min_stock: lowAlert,
+                    track_stock: true,
+                    tax_rate: Number(entry.taxRate ?? p.taxRate ?? 0),
+                    default_tax_type: String(entry.defaultTaxType ?? p.defaultTaxType ?? "VAT"),
+                    negative_stock_mode: "inherit",
+                    inventory_model: "stocked_item",
+                    product_type: "standard",
+                    item_type: "product",
+                    item_subtype: "standard_product",
+                    consumption_mode: "on_sale",
+                    default_location_id: warehouseId,
+                    is_sellable: true,
+                    is_purchasable: true,
+                    status: "active",
+                  });
+                  const isDup = Boolean(prodErr && /duplicate key/i.test(prodErr.message));
+                  if (prodErr && !isDup) throw prodErr;
+                  idMap.set(localId, localId);
+                  if (stock > 0 && !isDup) {
+                    const { error: moveErr } = await db.from("inventory_movements").insert({
+                      business_id: bizId,
+                      product_id: localId,
+                      warehouse_id: warehouseId,
+                      type: "opening_balance",
+                      quantity: stock,
+                      base_quantity: stock,
+                      unit_cost: cost,
+                      total_cost: stock * cost,
+                      reference: "Opening stock",
+                      reference_type: "opening",
+                      reason: "Bulk import",
+                      movement_date: moveDate,
+                      created_by: state.userId,
+                    });
+                    if (moveErr) throw moveErr;
+                  }
+                }
+              } else if (record.kind === "item_update") {
+                const rawItemId = String(p.itemId ?? "");
+                const itemId = idMap.get(rawItemId) ?? rawItemId;
+                const patch = (p.patch as Record<string, unknown> | undefined) ?? {};
+                const dbPatch: Record<string, any> = {};
+                if (patch.name !== undefined) dbPatch.name = String(patch.name);
+                if (patch.price !== undefined) dbPatch.selling_price = Number(patch.price);
+                if (patch.cost !== undefined) dbPatch.cost_price = Number(patch.cost);
+                if (patch.lowStockAlert !== undefined) {
+                  dbPatch.reorder_level = Number(patch.lowStockAlert);
+                  dbPatch.min_stock = Number(patch.lowStockAlert);
+                }
+                if (patch.barcode !== undefined) {
+                  dbPatch.barcode = String(patch.barcode ?? "").trim() || null;
+                }
+                if (patch.sellBy !== undefined) dbPatch.unit = String(patch.sellBy);
+                if (patch.sellOnline !== undefined) dbPatch.is_sellable = Boolean(patch.sellOnline);
+                if (patch.categoryId !== undefined) {
+                  const cid = patch.categoryId ? String(patch.categoryId) : null;
+                  dbPatch.category_id = cid ? (idMap.get(cid) ?? cid) : null;
+                }
+                if (patch.trackSerials !== undefined) {
+                  dbPatch.track_serial = Boolean(patch.trackSerials);
+                  if (patch.trackSerials) dbPatch.track_stock = true;
+                }
+                if (Object.keys(dbPatch).length > 0) {
+                  const { error } = await db
+                    .from("products")
+                    .update(dbPatch)
+                    .eq("id", itemId)
+                    .eq("business_id", bizId);
+                  if (error) throw error;
+                }
+                if (patch.stock !== undefined) {
+                  const { data: liveProd } = await db
+                    .from("products")
+                    .select("stock")
+                    .eq("id", itemId)
+                    .eq("business_id", bizId)
+                    .maybeSingle();
+                  const curStock = Math.max(0, Number(liveProd?.stock ?? p.previousStock ?? 0));
+                  const desiredStock = Math.max(0, Number(patch.stock) || 0);
+                  const delta = desiredStock - curStock;
+                  if (delta !== 0) {
+                    const whId = await resolveConcreteWarehouseId(
+                      bizId,
+                      state.activeWarehouseId ?? state.defaultWarehouseId,
+                    );
+                    const unitCost = Number(patch.cost ?? p.unitCost ?? 0);
+                    const { error: moveError } = await db.from("inventory_movements").insert({
+                      business_id: bizId,
+                      product_id: itemId,
+                      warehouse_id: whId,
+                      type: delta > 0 ? "adjustment_in" : "adjustment_out",
+                      quantity: Math.abs(delta),
+                      base_quantity: Math.abs(delta),
+                      unit_cost: unitCost,
+                      total_cost: Math.abs(delta) * unitCost,
+                      movement_date: record.createdAt.slice(0, 10) || toLocalIsoDate(),
+                      notes: "Stock update",
+                      created_by: state.userId,
+                    });
+                    if (moveError) throw moveError;
+                  }
+                }
+              } else if (record.kind === "item_bulk_barcode") {
+                const assignments = Array.isArray(p.assignments)
+                  ? (p.assignments as Array<{ itemId?: unknown; barcode?: unknown }>)
+                  : [];
+                for (const entry of assignments) {
+                  const rawId = String(entry.itemId ?? "");
+                  const bc = String(entry.barcode ?? "").trim();
+                  if (!rawId || !bc) continue;
+                  const itemId = idMap.get(rawId) ?? rawId;
+                  const { error } = await db
+                    .from("products")
+                    .update({ barcode: bc })
+                    .eq("id", itemId)
+                    .eq("business_id", bizId);
+                  if (error) throw error;
+                }
+              } else if (record.kind === "item_delete") {
+                const rawId = String(p.itemId ?? "");
+                if (!rawId) return;
+                const itemId = idMap.get(rawId) ?? rawId;
+                const { error } = await db
+                  .from("products")
+                  .update({ status: "archived" })
+                  .eq("id", itemId)
+                  .eq("business_id", bizId);
+                if (error) throw error;
+              } else if (record.kind === "register_open") {
+                const localId = String(p.id ?? record.id);
+                const registerLocationId = await resolveConcreteWarehouseId(
+                  bizId,
+                  state.activeWarehouseId ?? state.defaultWarehouseId,
+                );
+                const { error } = await db.from("cash_registers").insert({
+                  id: localId,
+                  business_id: bizId,
+                  location_id: registerLocationId,
+                  name: String(p.name ?? "Main till"),
+                  opening_cash: Number(p.openingCash ?? 0),
+                  opened_at: String(p.openedAt ?? record.createdAt),
+                  status: "open",
+                  assigned_user: state.userId,
+                  created_by: state.userId,
+                });
+                if (error && !/duplicate key/i.test(error.message)) throw error;
+                idMap.set(localId, localId);
+                await db
+                  .from("business_settings")
+                  .update({ enable_cash_register: true })
+                  .eq("business_id", bizId)
+                  .then(
+                    () => undefined,
+                    () => undefined,
+                  );
+              } else if (record.kind === "cash_txn") {
+                const localId = String(p.id ?? record.id);
+                const { error } = await db.from("cash_transactions").insert({
+                  id: localId,
+                  business_id: bizId,
+                  type: p.type === "cash_out" ? "cash_out" : "cash_in",
+                  amount: Number(p.amount ?? 0),
+                  description: String(p.note ?? record.title),
+                  transaction_date: String(
+                    p.transactionDate ?? record.createdAt.slice(0, 10) ?? toLocalIsoDate(),
+                  ),
+                  created_by: state.userId,
+                });
+                if (error && !/duplicate key/i.test(error.message)) throw error;
+              } else if (record.kind === "x_reading_create") {
+                const rawRegId = p.registerId ? String(p.registerId) : null;
+                const mappedRegId = rawRegId ? (idMap.get(rawRegId) ?? rawRegId) : null;
+                const { error: rpcError } = await db.rpc(POS_READING_RPCS.generateXReading, {
+                  _business_id: bizId,
+                  _date: String(p.businessDate ?? record.createdAt.slice(0, 10)),
+                  _register_id: mappedRegId,
+                  _since: String(p.periodStart ?? record.createdAt),
+                  _opening_cash: Number(p.openingCash ?? 0),
+                  _cash_added: Number(p.cashAdded ?? 0),
+                  _cash_removed: Number(p.cashRemoved ?? 0),
+                  _expected_cash: Number(p.expectedCash ?? 0),
+                  _generated_by_name: String(p.generatedByName ?? "Staff"),
+                });
+                if (rpcError) {
+                  if (!isMissingReadingBackendError(rpcError)) throw rpcError;
+                  const rec = p.record as XReadingRecord | undefined;
+                  if (rec?.id) {
+                    const { data: bsRow } = await db
+                      .from("business_settings")
+                      .select("extra")
+                      .eq("business_id", bizId)
+                      .maybeSingle();
+                    const curExtra = ((bsRow?.extra ?? {}) as Record<string, any>) ?? {};
+                    const prevList = Array.isArray(curExtra.x_readings_fallback)
+                      ? (curExtra.x_readings_fallback as XReadingRecord[])
+                      : [];
+                    if (!prevList.some((x) => x.id === rec.id)) {
+                      const { error: upErr } = await db.from("business_settings").upsert(
+                        {
+                          business_id: bizId,
+                          extra: {
+                            ...curExtra,
+                            x_readings_fallback: [{ ...rec, registerId: mappedRegId }, ...prevList],
+                          },
+                        },
+                        { onConflict: "business_id" },
+                      );
+                      if (upErr) throw upErr;
+                    }
+                  }
+                }
+              } else if (record.kind === "customer_create") {
                 const localId = String(p.id ?? record.id);
                 const baseInsert = {
                   id: localId,
@@ -5653,7 +6152,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 const extendedInsert = {
                   ...baseInsert,
                   vendor: p.supplierName ?? null,
-                  supplier_id: p.supplierId ?? null,
+                  supplier_id: p.supplierId
+                    ? (idMap.get(String(p.supplierId)) ?? String(p.supplierId))
+                    : null,
                   supplier_tin: p.supplierTin ?? null,
                   subject_to_ewt: !!p.subjectToEwt,
                   vendor_vat_registered: p.vendorVatRegistered !== false,
@@ -5673,7 +6174,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 if (error && !/duplicate key/i.test(error.message)) throw error;
               } else if (record.kind === "stock_count") {
                 const counts = (p.counts as Record<string, number> | undefined) ?? {};
-                const entries = Object.entries(counts);
+                const entries = Object.entries(counts).map(
+                  ([pid, qty]) => [idMap.get(pid) ?? pid, qty] as const,
+                );
                 if (entries.length === 0) return;
                 const defaultWhId = await resolveConcreteWarehouseId(
                   bizId,
@@ -5725,12 +6228,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 const { error: mvErr } = await db.from("inventory_movements").insert(moves);
                 if (mvErr) throw mvErr;
               } else if (record.kind === "stock_wastage") {
+                const rawItemId = String(p.itemId ?? "");
+                const itemId = idMap.get(rawItemId) ?? rawItemId;
                 const whId = await resolveConcreteWarehouseId(
                   bizId,
                   state.activeWarehouseId ?? state.defaultWarehouseId,
                 );
                 const { error } = await callRpc("record_wastage", {
-                  _product_id: String(p.itemId ?? ""),
+                  _product_id: itemId,
                   _quantity: Number(p.qty ?? 0),
                   _reason: String(p.reason ?? "Expired"),
                   _variant_id: "",
@@ -5752,10 +6257,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               void reloadOfflineQueues();
             },
             postSale: async (rec) => {
-              let linesToPost = rec.lines;
+              let linesToPost = rec.lines.map((l) => ({
+                ...l,
+                product_id: customerIdMap.get(l.product_id) ?? l.product_id,
+              }));
               const missingSerialProdIds = Array.from(
                 new Set(
-                  rec.lines
+                  linesToPost
                     .filter((l) => {
                       const it = state.items.find((x) => x.id === l.product_id);
                       return (
@@ -5784,7 +6292,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 }));
                 if (liveCandidates.length > 0) {
                   const alloc = allocateSaleSerials({
-                    lines: rec.lines.map((l) => ({
+                    lines: linesToPost.map((l) => ({
                       itemId: l.product_id,
                       qty: l.quantity,
                       serialIds: l.serial_ids ?? undefined,
@@ -5793,7 +6301,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                     serials: liveCandidates,
                     preferredWarehouseId: rec.locationId ?? state.defaultWarehouseId,
                   });
-                  linesToPost = rec.lines.map((l, idx) => {
+                  linesToPost = linesToPost.map((l, idx) => {
                     const ids = alloc.lines[idx]?.serialIds;
                     return ids?.length ? { ...l, serial_ids: ids } : l;
                   });
@@ -5802,12 +6310,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               const mappedCustomerId = rec.customerId
                 ? (customerIdMap.get(rec.customerId) ?? rec.customerId)
                 : null;
+              const mappedRegisterId = rec.registerId
+                ? (customerIdMap.get(rec.registerId) ?? rec.registerId)
+                : null;
               const result = await createAndCompletePosSale({
                 saleId: rec.id,
                 businessId: rec.businessId,
                 customerId: mappedCustomerId,
                 locationId: rec.locationId,
-                registerId: rec.registerId,
+                registerId: mappedRegisterId,
                 currency: state.currencyCode,
                 taxInclusive: rec.taxInclusive ?? true,
                 saleDate: rec.saleDate,
@@ -6651,20 +7162,30 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       stock: number;
       lowStockAlert: number;
       barcode?: string;
+      sku?: string;
+      imagePath?: string | null;
       trackSerials?: boolean;
       isIngredientOnly?: boolean;
       sellOnline?: boolean;
     }) => {
       if (!state.businessId) throw new Error("Complete shop setup first.");
+      const cleanName = input.name.trim();
       const packCode = resolvePackCountryCode(state.country || "PH");
       const isNonVatPh = packCode === "PH" && !state.vatRegistered;
       const itemTaxRate = isNonVatPh ? 0 : packCode === "PH" ? 12 : 0;
       const itemDefaultTaxType = isNonVatPh ? "VAT_EXEMPT" : "VAT";
+      const resolvedDefaultTaxType = isNonVatPh
+        ? state.taxStatus === "exempt"
+          ? "VAT_EXEMPT"
+          : "NON_VAT"
+        : itemDefaultTaxType;
+
       if (!hasConfiguredSupabaseEnv()) {
         const curShop = loadLocalPreviewShop();
+        const itemId = `preview-item-${crypto.randomUUID().slice(0, 8)}`;
         const nextItem = {
-          id: `preview-item-${crypto.randomUUID().slice(0, 8)}`,
-          name: input.name.trim(),
+          id: itemId,
+          name: cleanName,
           category: input.categoryName || "General",
           categoryId: input.categoryId || "preview-cat-1",
           sellBy: input.sellBy || "pc",
@@ -6673,14 +7194,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           stock: input.stock,
           lowStockAlert: input.lowStockAlert,
           barcode: input.barcode?.trim() || "",
-          sku: `ITM-${Date.now().toString().slice(-4)}`,
+          sku: input.sku?.trim() || `ITM-${Date.now().toString().slice(-4)}`,
+          imageUrl: input.imagePath ?? null,
           trackSerials: !!input.trackSerials,
           taxRate: itemTaxRate,
-          defaultTaxType: isNonVatPh
-            ? state.taxStatus === "exempt"
-              ? "VAT_EXEMPT"
-              : "NON_VAT"
-            : itemDefaultTaxType,
+          defaultTaxType: resolvedDefaultTaxType,
           tone: "blue" as const,
         };
         const nowIso = new Date().toISOString();
@@ -6716,8 +7234,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           stockMovements: [...openingMove, ...(curShop.stockMovements ?? [])],
         });
         refresh();
-        return;
+        return { id: itemId };
       }
+
       let catId = input.categoryId ?? null;
       if (!catId && input.categoryName) {
         const match = state.categories.find(
@@ -6725,67 +7244,134 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         );
         catId = match?.id ?? null;
       }
-      const warehouseId = await resolveConcreteWarehouseId(
-        state.businessId,
-        state.activeWarehouseId ?? state.defaultWarehouseId,
-      );
-      const { data: prod, error } = await db
-        .from("products")
-        .insert({
-          business_id: state.businessId,
-          name: input.name.trim(),
-          category_id: catId,
-          unit: input.sellBy || "pc",
-          selling_price: input.price,
-          cost_price: input.cost,
-          average_cost: input.cost,
-          reorder_level: input.lowStockAlert,
-          min_stock: input.lowStockAlert,
-          barcode: input.barcode?.trim() || null,
-          track_serial: !!input.trackSerials,
-          track_stock: true,
-          tax_rate: itemTaxRate,
-          default_tax_type: itemDefaultTaxType,
-          is_sellable: input.isIngredientOnly ? false : input.sellOnline !== false,
-          inventory_model: input.isIngredientOnly ? "raw_material" : "stocked_item",
-          default_location_id: warehouseId,
-          status: "active",
-        })
-        .select("id")
-        .single();
-      if (error) throw error;
+      const resolvedCatName =
+        input.categoryName?.trim() ||
+        state.categories.find((c) => c.id === catId)?.name ||
+        "General";
+      const itemId = crypto.randomUUID();
+      const cleanSku = input.sku?.trim() || `ITM-${itemId.slice(0, 8).toUpperCase()}`;
+      const cleanImagePath = input.imagePath?.trim() || null;
 
-      if (input.stock > 0 && prod?.id) {
-        const { error: moveError } = await db.from("inventory_movements").insert({
-          business_id: state.businessId,
-          product_id: prod.id,
-          warehouse_id: warehouseId,
-          type: "opening_balance",
-          quantity: input.stock,
-          base_quantity: input.stock,
-          unit_cost: input.cost,
-          total_cost: input.stock * input.cost,
-          reference: "Opening stock",
-          reference_type: "opening",
-          reason: "Initial stock",
-          movement_date: new Date().toISOString().slice(0, 10),
-          notes: "Initial stock",
-          created_by: state.userId,
+      const queueNewItem = async () => {
+        await enqueueOfflineMutation({
+          businessId: state.businessId!,
+          kind: "item_create",
+          title: cleanName,
+          summary: `${input.stock} ${input.sellBy || "pc"} · ${resolvedCatName}`,
+          payload: {
+            id: itemId,
+            name: cleanName,
+            categoryId: catId,
+            categoryName: resolvedCatName,
+            sellBy: input.sellBy || "pc",
+            price: input.price,
+            cost: input.cost,
+            stock: input.stock,
+            lowStockAlert: input.lowStockAlert,
+            barcode: input.barcode?.trim() || "",
+            sku: cleanSku,
+            imageUrl: cleanImagePath,
+            imagePath: cleanImagePath,
+            trackSerials: !!input.trackSerials,
+            isIngredientOnly: !!input.isIngredientOnly,
+            sellOnline: input.sellOnline !== false,
+            taxRate: itemTaxRate,
+            defaultTaxType: itemDefaultTaxType,
+          },
         });
-        if (moveError) {
-          await db
-            .from("products")
-            .delete()
-            .eq("id", prod.id)
-            .eq("business_id", state.businessId)
-            .then(
-              () => undefined,
-              () => undefined,
-            );
-          throw new Error(extractErrorMessage(moveError, "Could not record opening stock."));
-        }
+        await reloadOfflineQueues();
+        return { id: itemId };
+      };
+
+      if (!isNavigatorOnline()) {
+        return queueNewItem();
       }
-      refresh();
+
+      try {
+        await withOfflineTimeout(
+          (async () => {
+            const warehouseId = await resolveConcreteWarehouseId(
+              state.businessId!,
+              state.activeWarehouseId ?? state.defaultWarehouseId,
+            );
+            const { data: prod, error } = await db
+              .from("products")
+              .insert({
+                id: itemId,
+                business_id: state.businessId,
+                name: cleanName,
+                sku: cleanSku,
+                category_id: catId,
+                unit: input.sellBy || "pc",
+                selling_price: input.price,
+                cost_price: input.cost,
+                average_cost: input.cost,
+                reorder_level: input.lowStockAlert,
+                min_stock: input.lowStockAlert,
+                barcode: input.barcode?.trim() || null,
+                track_serial: !!input.trackSerials,
+                track_stock: true,
+                tax_rate: itemTaxRate,
+                default_tax_type: itemDefaultTaxType,
+                is_sellable: input.isIngredientOnly ? false : input.sellOnline !== false,
+                is_purchasable: true,
+                inventory_model: input.isIngredientOnly ? "raw_material" : "stocked_item",
+                product_type: "standard",
+                item_type: "product",
+                item_subtype: "standard_product",
+                consumption_mode: "on_sale",
+                default_location_id: warehouseId,
+                status: "active",
+                ...(cleanImagePath
+                  ? { image_url: cleanImagePath, image_urls: [cleanImagePath] }
+                  : {}),
+              })
+              .select("id")
+              .single();
+            if (error) throw error;
+
+            if (input.stock > 0 && prod?.id) {
+              const { error: moveError } = await db.from("inventory_movements").insert({
+                business_id: state.businessId,
+                product_id: prod.id,
+                warehouse_id: warehouseId,
+                type: "opening_balance",
+                quantity: input.stock,
+                base_quantity: input.stock,
+                unit_cost: input.cost,
+                total_cost: input.stock * input.cost,
+                reference: "Opening stock",
+                reference_type: "opening",
+                reason: "Initial stock",
+                movement_date: new Date().toISOString().slice(0, 10),
+                notes: "Initial stock",
+                created_by: state.userId,
+              });
+              if (moveError) {
+                await db
+                  .from("products")
+                  .delete()
+                  .eq("id", prod.id)
+                  .eq("business_id", state.businessId)
+                  .then(
+                    () => undefined,
+                    () => undefined,
+                  );
+                throw new Error(extractErrorMessage(moveError, "Could not record opening stock."));
+              }
+            }
+          })(),
+          8000,
+          "Save item timed out",
+        );
+        refresh();
+        return { id: itemId };
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          return queueNewItem();
+        }
+        throw err;
+      }
     },
     [
       state.businessId,
@@ -6799,6 +7385,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       state.vatRegistered,
       state.taxStatus,
       refresh,
+      reloadOfflineQueues,
     ],
   );
 
@@ -6935,244 +7522,320 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       }
 
       const businessId = state.businessId;
-      const [{ data: existingCats }, existingProdSkus] = await Promise.all([
-        db.from("categories").select("id,name").eq("business_id", businessId),
-        fetchAllQueryRows<Row>((from, to) =>
-          db
-            .from("products")
-            .select("sku")
-            .eq("business_id", businessId)
-            .not("sku", "is", null)
-            .range(from, to),
-        ),
-      ]);
-
-      const catIdByName = new Map<string, string>(
-        ((existingCats ?? []) as Row[]).map((c) => [
-          String(c.name ?? "")
-            .trim()
-            .toLowerCase(),
-          String(c.id),
-        ]),
-      );
-      const usedSkus = new Set(
-        existingProdSkus
-          .map((p) =>
-            String(p.sku ?? "")
-              .trim()
-              .toLowerCase(),
-          )
-          .filter(Boolean),
-      );
-
-      // Resolve or batch-create any missing categories
-      const missingCatNames: string[] = [];
-      const seenMissingCat = new Set<string>();
-      for (const item of itemsInput) {
-        const cleanCat = item.categoryName.trim();
-        if (!cleanCat) continue;
-        const key = cleanCat.toLowerCase();
-        if (!catIdByName.has(key) && !seenMissingCat.has(key)) {
-          seenMissingCat.add(key);
-          missingCatNames.push(cleanCat);
-        }
-      }
-
-      const createdCategories: string[] = [];
-      const CAT_CHUNK = 100;
-      for (let i = 0; i < missingCatNames.length; i += CAT_CHUNK) {
-        const batchNames = missingCatNames.slice(i, i + CAT_CHUNK);
-        const { data: insertedCats, error: catErr } = await db
-          .from("categories")
-          .insert(batchNames.map((name) => ({ business_id: businessId, name })))
-          .select("id,name");
-        if (!catErr && Array.isArray(insertedCats)) {
-          for (const c of insertedCats as Row[]) {
-            const cname = String(c.name ?? "").trim();
-            catIdByName.set(cname.toLowerCase(), String(c.id));
-            createdCategories.push(cname);
-          }
-        }
-      }
-
-      const warehouseId = await resolveConcreteWarehouseId(
-        businessId,
-        state.activeWarehouseId ?? state.defaultWarehouseId,
-      );
-
-      const today = new Date().toISOString().slice(0, 10);
-      const CHUNK_SIZE = 150;
-      let importedCount = 0;
-      let failedCount = 0;
-      let autoSkuCount = 0;
-      let duplicateSkuAdjustedCount = 0;
-      const errors: string[] = [];
-
       const bulkPackCode = resolvePackCountryCode(state.country || "PH");
       const bulkIsNonVatPh = bulkPackCode === "PH" && !state.vatRegistered;
       const bulkTaxRate = bulkIsNonVatPh ? 0 : bulkPackCode === "PH" ? 12 : 0;
       const bulkDefaultTaxType = bulkIsNonVatPh ? "VAT_EXEMPT" : "VAT";
 
-      for (let start = 0; start < itemsInput.length; start += CHUNK_SIZE) {
-        const slice = itemsInput.slice(start, start + CHUNK_SIZE);
-        const prepared = slice.map((item) => {
-          const catKey = item.categoryName.trim().toLowerCase();
-          const categoryId = catKey ? (catIdByName.get(catKey) ?? null) : null;
+      const queueBulkImport = async () => {
+        const usedSkus = new Set(
+          state.items.map((it) => (it.sku ?? "").trim().toLowerCase()).filter(Boolean),
+        );
+        const catByName = new Map(state.categories.map((c) => [c.name.trim().toLowerCase(), c.id]));
+        const createdCategories: string[] = [];
+        const seenMissing = new Set<string>();
+        let autoSkuCount = 0;
+        let duplicateSkuAdjustedCount = 0;
+
+        const queuedEntries = itemsInput.map((item) => {
+          const cname = item.categoryName.trim() || "General";
+          const ckey = cname.toLowerCase();
+          if (cname !== "General" && !catByName.has(ckey) && !seenMissing.has(ckey)) {
+            seenMissing.add(ckey);
+            createdCategories.push(cname);
+          }
           const skuRes = ensureUniqueSku(item.sku, usedSkus);
           if (skuRes.auto || item.skuWasAutoGenerated) autoSkuCount += 1;
           if (skuRes.adjusted || item.skuWasDeduplicated) duplicateSkuAdjustedCount += 1;
-
-          const price = Math.max(0, Number(item.price) || 0);
-          const cost = Math.max(0, Number(item.cost) || 0);
-          const stock = Math.max(0, Number(item.stock) || 0);
-          const lowAlert = Math.max(0, Number(item.lowStockAlert) || 0);
-
           return {
-            stock,
-            cost,
-            payload: {
-              business_id: businessId,
-              name: item.name.trim(),
-              sku: skuRes.sku,
-              barcode: item.barcode.trim() || null,
-              category_id: categoryId,
-              unit: item.sellBy || "pc",
-              selling_price: price,
-              cost_price: cost,
-              average_cost: cost,
-              reorder_level: lowAlert,
-              min_stock: lowAlert,
-              track_stock: true,
-              tax_rate: bulkTaxRate,
-              default_tax_type: bulkDefaultTaxType,
-              negative_stock_mode: "inherit",
-              inventory_model: "stocked_item",
-              product_type: "standard",
-              item_type: "product",
-              item_subtype: "standard_product",
-              consumption_mode: "on_sale",
-              default_location_id: warehouseId,
-              is_sellable: true,
-              is_purchasable: true,
-              status: "active",
-            },
+            id: crypto.randomUUID(),
+            name: item.name.trim(),
+            categoryId: catByName.get(ckey) ?? null,
+            categoryName: cname,
+            sellBy: item.sellBy || "pc",
+            price: Math.max(0, Number(item.price) || 0),
+            cost: Math.max(0, Number(item.cost) || 0),
+            stock: Math.max(0, Number(item.stock) || 0),
+            lowStockAlert: Math.max(0, Number(item.lowStockAlert) || 0),
+            barcode: item.barcode.trim(),
+            sku: skuRes.sku,
+            taxRate: bulkTaxRate,
+            defaultTaxType: bulkDefaultTaxType,
           };
         });
 
-        const { data: insertedProds, error: prodErr } = await db
-          .from("products")
-          .insert(prepared.map((p) => p.payload))
-          .select("id");
+        await enqueueOfflineMutation({
+          businessId,
+          kind: "item_bulk_create",
+          title: `Import ${queuedEntries.length} items`,
+          summary: `${queuedEntries.length} queued offline`,
+          payload: {
+            items: queuedEntries,
+            taxRate: bulkTaxRate,
+            defaultTaxType: bulkDefaultTaxType,
+          },
+        });
+        await reloadOfflineQueues();
+        onProgress?.({ processed: total, total });
+        return {
+          importedCount: queuedEntries.length,
+          failedCount: 0,
+          createdCategories,
+          autoSkuCount,
+          duplicateSkuAdjustedCount,
+          errors: [],
+        };
+      };
 
-        const openingMovements: Record<string, any>[] = [];
+      if (!isNavigatorOnline()) {
+        return queueBulkImport();
+      }
 
-        const productNameById = new Map<string, string>();
-        if (!prodErr && Array.isArray(insertedProds)) {
-          importedCount += insertedProds.length;
-          insertedProds.forEach((row: Row, idx: number) => {
-            const meta = prepared[idx];
-            if (row?.id && meta) {
-              productNameById.set(String(row.id), meta.payload.name);
-            }
-            if (meta && meta.stock > 0 && warehouseId && row?.id) {
-              openingMovements.push({
-                business_id: businessId,
-                product_id: String(row.id),
-                warehouse_id: warehouseId,
-                type: "opening_balance",
-                quantity: meta.stock,
-                base_quantity: meta.stock,
-                unit_cost: meta.cost,
-                total_cost: meta.stock * meta.cost,
-                reference: "Opening stock",
-                reference_type: "opening",
-                reason: "Bulk import",
-                movement_date: today,
-                created_by: state.userId,
-              });
-            }
-          });
-        } else {
-          // Chunk fallback: isolate any failing row without blocking valid rows
-          for (const entry of prepared) {
-            const { data: singleProd, error: singleErr } = await db
-              .from("products")
-              .insert(entry.payload)
-              .select("id")
-              .single();
-            if (singleErr || !singleProd?.id) {
-              failedCount += 1;
-              if (errors.length < 10) {
-                errors.push(`${entry.payload.name}: ${singleErr?.message ?? "insert failed"}`);
-              }
-              continue;
-            }
-            importedCount += 1;
-            productNameById.set(String(singleProd.id), entry.payload.name);
-            if (entry.stock > 0 && warehouseId) {
-              openingMovements.push({
-                business_id: businessId,
-                product_id: String(singleProd.id),
-                warehouse_id: warehouseId,
-                type: "opening_balance",
-                quantity: entry.stock,
-                base_quantity: entry.stock,
-                unit_cost: entry.cost,
-                total_cost: entry.stock * entry.cost,
-                reference: "Opening stock",
-                reference_type: "opening",
-                reason: "Bulk import",
-                movement_date: today,
-                created_by: state.userId,
-              });
+      try {
+        const [{ data: existingCats }, existingProdSkus] = await withOfflineTimeout(
+          Promise.all([
+            db.from("categories").select("id,name").eq("business_id", businessId),
+            fetchAllQueryRows<Row>((from, to) =>
+              db
+                .from("products")
+                .select("sku")
+                .eq("business_id", businessId)
+                .not("sku", "is", null)
+                .range(from, to),
+            ),
+          ]),
+          7000,
+          "Bulk import preparation timed out",
+        );
+
+        const catIdByName = new Map<string, string>(
+          ((existingCats ?? []) as Row[]).map((c) => [
+            String(c.name ?? "")
+              .trim()
+              .toLowerCase(),
+            String(c.id),
+          ]),
+        );
+        const usedSkus = new Set(
+          existingProdSkus
+            .map((p) =>
+              String(p.sku ?? "")
+                .trim()
+                .toLowerCase(),
+            )
+            .filter(Boolean),
+        );
+
+        // Resolve or batch-create any missing categories
+        const missingCatNames: string[] = [];
+        const seenMissingCat = new Set<string>();
+        for (const item of itemsInput) {
+          const cleanCat = item.categoryName.trim();
+          if (!cleanCat) continue;
+          const key = cleanCat.toLowerCase();
+          if (!catIdByName.has(key) && !seenMissingCat.has(key)) {
+            seenMissingCat.add(key);
+            missingCatNames.push(cleanCat);
+          }
+        }
+
+        const createdCategories: string[] = [];
+        const CAT_CHUNK = 100;
+        for (let i = 0; i < missingCatNames.length; i += CAT_CHUNK) {
+          const batchNames = missingCatNames.slice(i, i + CAT_CHUNK);
+          const { data: insertedCats, error: catErr } = await db
+            .from("categories")
+            .insert(batchNames.map((name) => ({ business_id: businessId, name })))
+            .select("id,name");
+          if (!catErr && Array.isArray(insertedCats)) {
+            for (const c of insertedCats as Row[]) {
+              const cname = String(c.name ?? "").trim();
+              catIdByName.set(cname.toLowerCase(), String(c.id));
+              createdCategories.push(cname);
             }
           }
         }
 
-        if (openingMovements.length > 0) {
-          for (let mStart = 0; mStart < openingMovements.length; mStart += 100) {
-            const moveChunk = openingMovements.slice(mStart, mStart + 100);
-            const { error: moveErr } = await db.from("inventory_movements").insert(moveChunk);
-            if (moveErr) {
-              for (const m of moveChunk) {
-                const { error: singleMoveErr } = await db.from("inventory_movements").insert(m);
-                if (singleMoveErr) {
-                  failedCount += 1;
-                  importedCount = Math.max(0, importedCount - 1);
-                  if (errors.length < 10) {
-                    const label = productNameById.get(String(m.product_id)) ?? String(m.product_id);
-                    errors.push(
-                      `${label} (opening stock): ${extractErrorMessage(singleMoveErr, "Could not record opening stock.")}`,
-                    );
+        const warehouseId = await resolveConcreteWarehouseId(
+          businessId,
+          state.activeWarehouseId ?? state.defaultWarehouseId,
+        );
+
+        const today = new Date().toISOString().slice(0, 10);
+        const CHUNK_SIZE = 150;
+        let importedCount = 0;
+        let failedCount = 0;
+        let autoSkuCount = 0;
+        let duplicateSkuAdjustedCount = 0;
+        const errors: string[] = [];
+
+        for (let start = 0; start < itemsInput.length; start += CHUNK_SIZE) {
+          const slice = itemsInput.slice(start, start + CHUNK_SIZE);
+          const prepared = slice.map((item) => {
+            const catKey = item.categoryName.trim().toLowerCase();
+            const categoryId = catKey ? (catIdByName.get(catKey) ?? null) : null;
+            const skuRes = ensureUniqueSku(item.sku, usedSkus);
+            if (skuRes.auto || item.skuWasAutoGenerated) autoSkuCount += 1;
+            if (skuRes.adjusted || item.skuWasDeduplicated) duplicateSkuAdjustedCount += 1;
+
+            const price = Math.max(0, Number(item.price) || 0);
+            const cost = Math.max(0, Number(item.cost) || 0);
+            const stock = Math.max(0, Number(item.stock) || 0);
+            const lowAlert = Math.max(0, Number(item.lowStockAlert) || 0);
+
+            return {
+              stock,
+              cost,
+              payload: {
+                business_id: businessId,
+                name: item.name.trim(),
+                sku: skuRes.sku,
+                barcode: item.barcode.trim() || null,
+                category_id: categoryId,
+                unit: item.sellBy || "pc",
+                selling_price: price,
+                cost_price: cost,
+                average_cost: cost,
+                reorder_level: lowAlert,
+                min_stock: lowAlert,
+                track_stock: true,
+                tax_rate: bulkTaxRate,
+                default_tax_type: bulkDefaultTaxType,
+                negative_stock_mode: "inherit",
+                inventory_model: "stocked_item",
+                product_type: "standard",
+                item_type: "product",
+                item_subtype: "standard_product",
+                consumption_mode: "on_sale",
+                default_location_id: warehouseId,
+                is_sellable: true,
+                is_purchasable: true,
+                status: "active",
+              },
+            };
+          });
+
+          const { data: insertedProds, error: prodErr } = await db
+            .from("products")
+            .insert(prepared.map((p) => p.payload))
+            .select("id");
+
+          const openingMovements: Record<string, any>[] = [];
+
+          const productNameById = new Map<string, string>();
+          if (!prodErr && Array.isArray(insertedProds)) {
+            importedCount += insertedProds.length;
+            insertedProds.forEach((row: Row, idx: number) => {
+              const meta = prepared[idx];
+              if (row?.id && meta) {
+                productNameById.set(String(row.id), meta.payload.name);
+              }
+              if (meta && meta.stock > 0 && warehouseId && row?.id) {
+                openingMovements.push({
+                  business_id: businessId,
+                  product_id: String(row.id),
+                  warehouse_id: warehouseId,
+                  type: "opening_balance",
+                  quantity: meta.stock,
+                  base_quantity: meta.stock,
+                  unit_cost: meta.cost,
+                  total_cost: meta.stock * meta.cost,
+                  reference: "Opening stock",
+                  reference_type: "opening",
+                  reason: "Bulk import",
+                  movement_date: today,
+                  created_by: state.userId,
+                });
+              }
+            });
+          } else {
+            // Chunk fallback: isolate any failing row without blocking valid rows
+            for (const entry of prepared) {
+              const { data: singleProd, error: singleErr } = await db
+                .from("products")
+                .insert(entry.payload)
+                .select("id")
+                .single();
+              if (singleErr || !singleProd?.id) {
+                failedCount += 1;
+                if (errors.length < 10) {
+                  errors.push(`${entry.payload.name}: ${singleErr?.message ?? "insert failed"}`);
+                }
+                continue;
+              }
+              importedCount += 1;
+              productNameById.set(String(singleProd.id), entry.payload.name);
+              if (entry.stock > 0 && warehouseId) {
+                openingMovements.push({
+                  business_id: businessId,
+                  product_id: String(singleProd.id),
+                  warehouse_id: warehouseId,
+                  type: "opening_balance",
+                  quantity: entry.stock,
+                  base_quantity: entry.stock,
+                  unit_cost: entry.cost,
+                  total_cost: entry.stock * entry.cost,
+                  reference: "Opening stock",
+                  reference_type: "opening",
+                  reason: "Bulk import",
+                  movement_date: today,
+                  created_by: state.userId,
+                });
+              }
+            }
+          }
+
+          if (openingMovements.length > 0) {
+            for (let mStart = 0; mStart < openingMovements.length; mStart += 100) {
+              const moveChunk = openingMovements.slice(mStart, mStart + 100);
+              const { error: moveErr } = await db.from("inventory_movements").insert(moveChunk);
+              if (moveErr) {
+                for (const m of moveChunk) {
+                  const { error: singleMoveErr } = await db.from("inventory_movements").insert(m);
+                  if (singleMoveErr) {
+                    failedCount += 1;
+                    importedCount = Math.max(0, importedCount - 1);
+                    if (errors.length < 10) {
+                      const label =
+                        productNameById.get(String(m.product_id)) ?? String(m.product_id);
+                      errors.push(
+                        `${label} (opening stock): ${extractErrorMessage(singleMoveErr, "Could not record opening stock.")}`,
+                      );
+                    }
                   }
                 }
               }
             }
           }
+
+          onProgress?.({
+            processed: Math.min(start + slice.length, total),
+            total,
+          });
         }
 
-        onProgress?.({
-          processed: Math.min(start + slice.length, total),
-          total,
-        });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["stock-hub"] }),
+          queryClient.invalidateQueries({ queryKey: ["pos-products"] }),
+          queryClient.invalidateQueries({ queryKey: ["dashboard-data"] }),
+          queryClient.invalidateQueries({ queryKey: ["resource", "products"] }),
+        ]);
+        refresh();
+
+        return {
+          importedCount,
+          failedCount,
+          createdCategories,
+          autoSkuCount,
+          duplicateSkuAdjustedCount,
+          errors,
+        };
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          return queueBulkImport();
+        }
+        throw err;
       }
-
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["stock-hub"] }),
-        queryClient.invalidateQueries({ queryKey: ["pos-products"] }),
-        queryClient.invalidateQueries({ queryKey: ["dashboard-data"] }),
-        queryClient.invalidateQueries({ queryKey: ["resource", "products"] }),
-      ]);
-      refresh();
-
-      return {
-        importedCount,
-        failedCount,
-        createdCategories,
-        autoSkuCount,
-        duplicateSkuAdjustedCount,
-        errors,
-      };
     },
     [
       state.businessId,
@@ -7183,8 +7846,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       state.userEmail,
       state.country,
       state.vatRegistered,
+      state.items,
+      state.categories,
       queryClient,
       refresh,
+      reloadOfflineQueues,
     ],
   );
 
@@ -7220,76 +7886,126 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         refresh();
         return;
       }
-      const dbPatch: Record<string, any> = {};
-      if (patch.name !== undefined) dbPatch.name = patch.name;
-      if (patch.price !== undefined) dbPatch.selling_price = patch.price;
-      if (patch.cost !== undefined) dbPatch.cost_price = patch.cost;
-      if (patch.lowStockAlert !== undefined) {
-        dbPatch.reorder_level = patch.lowStockAlert;
-        dbPatch.min_stock = patch.lowStockAlert;
+
+      const cur = state.items.find((i) => i.id === itemId);
+      const resolvedCatName =
+        patch.categoryName ??
+        (patch.categoryId !== undefined
+          ? state.categories.find((c) => c.id === patch.categoryId)?.name
+          : undefined);
+
+      const queueUpdate = async () => {
+        await enqueueOfflineMutation({
+          businessId: state.businessId!,
+          kind: "item_update",
+          title: `Update ${patch.name ?? cur?.name ?? "item"}`,
+          summary:
+            patch.stock !== undefined
+              ? `Stock -> ${Math.max(0, Number(patch.stock) || 0)}`
+              : patch.price !== undefined
+                ? `Price -> ${patch.price}`
+                : "Item changes queued",
+          payload: {
+            itemId,
+            patch: {
+              ...patch,
+              ...(resolvedCatName ? { categoryName: resolvedCatName } : {}),
+            },
+            previousStock: cur?.stock ?? 0,
+            unitCost: patch.cost ?? cur?.cost ?? 0,
+          },
+        });
+        await reloadOfflineQueues();
+      };
+
+      if (!isNavigatorOnline()) {
+        await queueUpdate();
+        return;
       }
-      if (patch.barcode !== undefined) dbPatch.barcode = patch.barcode.trim() || null;
-      if (patch.sellBy !== undefined) dbPatch.unit = patch.sellBy;
-      if (patch.sellOnline !== undefined) dbPatch.is_sellable = patch.sellOnline;
-      if (patch.categoryId !== undefined) dbPatch.category_id = patch.categoryId;
-      if (patch.trackSerials !== undefined) {
-        dbPatch.track_serial = patch.trackSerials;
-        if (patch.trackSerials) dbPatch.track_stock = true;
-      }
-      if (Object.keys(dbPatch).length > 0) {
-        const { error } = await db
-          .from("products")
-          .update(dbPatch)
-          .eq("id", itemId)
-          .eq("business_id", state.businessId);
-        if (error) throw error;
-      }
-      if (patch.stock !== undefined && state.businessId) {
-        const cur = state.items.find((i) => i.id === itemId);
-        const currentTotal = Math.max(0, Number(cur?.stock ?? 0));
-        const desiredTotal = Math.max(0, Number(patch.stock) || 0);
-        if (desiredTotal !== currentTotal) {
-          const defaultWarehouseId = await resolveConcreteWarehouseId(
-            state.businessId,
-            state.activeWarehouseId ?? state.defaultWarehouseId,
-          );
-          const rawBreakdown = state.productWarehouseStock[itemId];
-          const warehouseBreakdown = rawBreakdown
-            ? new Map<string, number>(
-                Object.entries(rawBreakdown).map(([k, v]) => [k, Number(v) || 0]),
-              )
-            : undefined;
-          const adjustments = planWarehouseStockTargets({
-            desiredTotal,
-            currentTotal,
-            activeWarehouseId: state.activeWarehouseId,
-            defaultWarehouseId,
-            warehouseBreakdown,
-          });
-          const moveDate = new Date().toISOString().slice(0, 10);
-          const unitCost = patch.cost ?? cur?.cost ?? 0;
-          for (const adj of adjustments) {
-            if (adj.delta === 0) continue;
-            const { error: moveError } = await db.from("inventory_movements").insert({
-              business_id: state.businessId,
-              product_id: itemId,
-              warehouse_id: adj.warehouseId,
-              type: adj.delta > 0 ? "adjustment_in" : "adjustment_out",
-              quantity: Math.abs(adj.delta),
-              base_quantity: Math.abs(adj.delta),
-              unit_cost: unitCost,
-              total_cost: Math.abs(adj.delta) * unitCost,
-              movement_date: moveDate,
-              notes: "Stock update",
-              created_by: state.userId,
-            });
-            if (moveError) {
-              throw new Error(extractErrorMessage(moveError, "Could not update item stock."));
+
+      try {
+        await withOfflineTimeout(
+          (async () => {
+            const dbPatch: Record<string, any> = {};
+            if (patch.name !== undefined) dbPatch.name = patch.name;
+            if (patch.price !== undefined) dbPatch.selling_price = patch.price;
+            if (patch.cost !== undefined) dbPatch.cost_price = patch.cost;
+            if (patch.lowStockAlert !== undefined) {
+              dbPatch.reorder_level = patch.lowStockAlert;
+              dbPatch.min_stock = patch.lowStockAlert;
             }
-          }
+            if (patch.barcode !== undefined) dbPatch.barcode = patch.barcode.trim() || null;
+            if (patch.sellBy !== undefined) dbPatch.unit = patch.sellBy;
+            if (patch.sellOnline !== undefined) dbPatch.is_sellable = patch.sellOnline;
+            if (patch.categoryId !== undefined) dbPatch.category_id = patch.categoryId;
+            if (patch.trackSerials !== undefined) {
+              dbPatch.track_serial = patch.trackSerials;
+              if (patch.trackSerials) dbPatch.track_stock = true;
+            }
+            if (Object.keys(dbPatch).length > 0) {
+              const { error } = await db
+                .from("products")
+                .update(dbPatch)
+                .eq("id", itemId)
+                .eq("business_id", state.businessId);
+              if (error) throw error;
+            }
+            if (patch.stock !== undefined && state.businessId) {
+              const currentTotal = Math.max(0, Number(cur?.stock ?? 0));
+              const desiredTotal = Math.max(0, Number(patch.stock) || 0);
+              if (desiredTotal !== currentTotal) {
+                const defaultWarehouseId = await resolveConcreteWarehouseId(
+                  state.businessId,
+                  state.activeWarehouseId ?? state.defaultWarehouseId,
+                );
+                const rawBreakdown = state.productWarehouseStock[itemId];
+                const warehouseBreakdown = rawBreakdown
+                  ? new Map<string, number>(
+                      Object.entries(rawBreakdown).map(([k, v]) => [k, Number(v) || 0]),
+                    )
+                  : undefined;
+                const adjustments = planWarehouseStockTargets({
+                  desiredTotal,
+                  currentTotal,
+                  activeWarehouseId: state.activeWarehouseId,
+                  defaultWarehouseId,
+                  warehouseBreakdown,
+                });
+                const moveDate = new Date().toISOString().slice(0, 10);
+                const unitCost = patch.cost ?? cur?.cost ?? 0;
+                for (const adj of adjustments) {
+                  if (adj.delta === 0) continue;
+                  const { error: moveError } = await db.from("inventory_movements").insert({
+                    business_id: state.businessId,
+                    product_id: itemId,
+                    warehouse_id: adj.warehouseId,
+                    type: adj.delta > 0 ? "adjustment_in" : "adjustment_out",
+                    quantity: Math.abs(adj.delta),
+                    base_quantity: Math.abs(adj.delta),
+                    unit_cost: unitCost,
+                    total_cost: Math.abs(adj.delta) * unitCost,
+                    movement_date: moveDate,
+                    notes: "Stock update",
+                    created_by: state.userId,
+                  });
+                  if (moveError) {
+                    throw new Error(extractErrorMessage(moveError, "Could not update item stock."));
+                  }
+                }
+              }
+            }
+          })(),
+          7500,
+          "Update item timed out",
+        );
+        refresh();
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          await queueUpdate();
+          return;
         }
+        throw err;
       }
-      refresh();
     },
     [
       state.businessId,
@@ -7298,7 +8014,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       state.productWarehouseStock,
       state.userId,
       state.items,
+      state.categories,
       refresh,
+      reloadOfflineQueues,
     ],
   );
 
@@ -7329,39 +8047,105 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         return clean.length;
       }
 
-      const businessId = state.businessId;
-      for (let i = 0; i < clean.length; i += 25) {
-        const batch = clean.slice(i, i + 25);
-        await Promise.all(
-          batch.map(async (entry) => {
-            const { error } = await db
-              .from("products")
-              .update({ barcode: entry.barcode })
-              .eq("id", entry.itemId)
-              .eq("business_id", businessId);
-            if (error) throw error;
-          }),
-        );
+      const queueBarcodes = async () => {
+        await enqueueOfflineMutation({
+          businessId: state.businessId!,
+          kind: "item_bulk_barcode",
+          title: `Assign ${clean.length} barcodes`,
+          summary: `${clean.length} item barcode updates`,
+          payload: { assignments: clean },
+        });
+        await reloadOfflineQueues();
+        return clean.length;
+      };
+
+      if (!isNavigatorOnline()) {
+        return queueBarcodes();
       }
 
-      refresh();
-      return clean.length;
+      try {
+        await withOfflineTimeout(
+          (async () => {
+            const businessId = state.businessId!;
+            for (let i = 0; i < clean.length; i += 25) {
+              const batch = clean.slice(i, i + 25);
+              await Promise.all(
+                batch.map(async (entry) => {
+                  const { error } = await db
+                    .from("products")
+                    .update({ barcode: entry.barcode })
+                    .eq("id", entry.itemId)
+                    .eq("business_id", businessId);
+                  if (error) throw error;
+                }),
+              );
+            }
+          })(),
+          7500,
+          "Barcode assignment timed out",
+        );
+
+        refresh();
+        return clean.length;
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          return queueBarcodes();
+        }
+        throw err;
+      }
     },
-    [state.businessId, refresh],
+    [state.businessId, refresh, reloadOfflineQueues],
   );
 
   const deleteItem = useCallback(
     async (itemId: string) => {
       if (!state.businessId) return;
-      const { error } = await db
-        .from("products")
-        .update({ status: "archived" })
-        .eq("id", itemId)
-        .eq("business_id", state.businessId);
-      if (error) throw error;
-      refresh();
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          items: curShop.items.filter((it) => it.id !== itemId),
+        });
+        refresh();
+        return;
+      }
+      const cur = state.items.find((i) => i.id === itemId);
+      const queueDelete = async () => {
+        await enqueueOfflineMutation({
+          businessId: state.businessId!,
+          kind: "item_delete",
+          title: `Remove ${cur?.name ?? "item"}`,
+          summary: "Archive product",
+          payload: { itemId },
+        });
+        await reloadOfflineQueues();
+      };
+      if (!isNavigatorOnline()) {
+        await queueDelete();
+        return;
+      }
+      try {
+        const { error } = await withOfflineTimeout(
+          Promise.resolve(
+            db
+              .from("products")
+              .update({ status: "archived" })
+              .eq("id", itemId)
+              .eq("business_id", state.businessId),
+          ),
+          6500,
+          "Archive item timed out",
+        );
+        if (error) throw error;
+        refresh();
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          await queueDelete();
+          return;
+        }
+        throw err;
+      }
     },
-    [state.businessId, refresh],
+    [state.businessId, state.items, refresh, reloadOfflineQueues],
   );
 
   const addOptionToItem = useCallback(
@@ -7438,14 +8222,72 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
   const createCategory = useCallback(
     async (name: string) => {
-      if (!state.businessId) return;
-      const { error } = await db
-        .from("categories")
-        .insert({ business_id: state.businessId, name: name.trim() });
-      if (error) throw error;
-      refresh();
+      if (!state.businessId) return undefined;
+      const cleanName = name.trim();
+      if (!cleanName) return undefined;
+      const existing = state.categories.find(
+        (c) => c.name.toLowerCase() === cleanName.toLowerCase(),
+      );
+      if (existing) {
+        return { id: existing.id, name: existing.name };
+      }
+      if (!hasConfiguredSupabaseEnv()) {
+        const id = `preview-cat-${crypto.randomUUID().slice(0, 8)}`;
+        const nextCat = {
+          id,
+          name: cleanName,
+          color: CAT_COLORS[state.categories.length % CAT_COLORS.length],
+          count: 0,
+        };
+        setLocalUiOverrides((prev) => ({
+          ...prev,
+          categories: [...(prev.categories ?? state.categories), nextCat].sort((a, b) =>
+            a.name.localeCompare(b.name),
+          ),
+        }));
+        return { id, name: cleanName };
+      }
+      const id = crypto.randomUUID();
+      const queueCategory = async () => {
+        await enqueueOfflineMutation({
+          businessId: state.businessId!,
+          kind: "category_create",
+          title: cleanName,
+          summary: "New category",
+          payload: { id, name: cleanName },
+        });
+        await reloadOfflineQueues();
+        return { id, name: cleanName };
+      };
+      if (!isNavigatorOnline()) {
+        return queueCategory();
+      }
+      try {
+        const { data: created, error } = await withOfflineTimeout(
+          Promise.resolve(
+            db
+              .from("categories")
+              .insert({ id, business_id: state.businessId, name: cleanName })
+              .select("id,name")
+              .single(),
+          ),
+          6500,
+          "Save category timed out",
+        );
+        if (error) throw error;
+        refresh();
+        return {
+          id: String(created?.id ?? id),
+          name: String(created?.name ?? cleanName),
+        };
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          return queueCategory();
+        }
+        throw err;
+      }
     },
-    [state.businessId, refresh],
+    [state.businessId, state.categories, refresh, reloadOfflineQueues],
   );
 
   const createUnit = useCallback(
@@ -7732,35 +8574,76 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         refresh();
         return;
       }
-      const baseInsert = {
-        business_id: state.businessId,
-        name: cleanName,
-        contact_person: input.contact?.trim() || null,
-        phone: input.phone?.trim() || null,
-        email: cleanEmail || null,
-        status: "active",
-      };
-      const extendedInsert = {
-        ...baseInsert,
-        tax_number: cleanTin || null,
-        address: cleanAddress || null,
-        vat_registered: input.vatRegistered !== false,
-        taxpayer_classification: input.taxpayerClassification ?? "corporate",
-        default_ewt_atc: input.defaultEwtAtc || null,
-      };
-      let { error } = await db.from("suppliers").insert(extendedInsert);
-      if (error && (error.code === "42703" || /column/i.test(error.message))) {
-        const retry = await db.from("suppliers").insert({
-          ...baseInsert,
-          tax_number: cleanTin || null,
-          address: cleanAddress || null,
+      const id = crypto.randomUUID();
+      const queueSupplier = async () => {
+        await enqueueOfflineMutation({
+          businessId: state.businessId!,
+          kind: "supplier_create",
+          title: cleanName,
+          summary: input.contact?.trim() || input.phone?.trim() || "New supplier",
+          payload: {
+            id,
+            name: cleanName,
+            contact: input.contact?.trim() || "",
+            phone: input.phone?.trim() || "",
+            email: cleanEmail,
+            tin: cleanTin,
+            address: cleanAddress,
+            vatRegistered: input.vatRegistered !== false,
+            taxpayerClassification: input.taxpayerClassification ?? "corporate",
+            defaultEwtAtc: input.defaultEwtAtc ?? null,
+          },
         });
-        error = retry.error;
+        await reloadOfflineQueues();
+      };
+      if (!isNavigatorOnline()) {
+        await queueSupplier();
+        return;
       }
-      if (error) throw error;
-      refresh();
+      try {
+        await withOfflineTimeout(
+          (async () => {
+            const baseInsert = {
+              id,
+              business_id: state.businessId,
+              name: cleanName,
+              contact_person: input.contact?.trim() || null,
+              phone: input.phone?.trim() || null,
+              email: cleanEmail || null,
+              status: "active",
+            };
+            const extendedInsert = {
+              ...baseInsert,
+              tax_number: cleanTin || null,
+              address: cleanAddress || null,
+              vat_registered: input.vatRegistered !== false,
+              taxpayer_classification: input.taxpayerClassification ?? "corporate",
+              default_ewt_atc: input.defaultEwtAtc || null,
+            };
+            let { error } = await db.from("suppliers").insert(extendedInsert);
+            if (error && (error.code === "42703" || /column/i.test(error.message))) {
+              const retry = await db.from("suppliers").insert({
+                ...baseInsert,
+                tax_number: cleanTin || null,
+                address: cleanAddress || null,
+              });
+              error = retry.error;
+            }
+            if (error) throw error;
+          })(),
+          6500,
+          "Save supplier timed out",
+        );
+        refresh();
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          await queueSupplier();
+          return;
+        }
+        throw err;
+      }
     },
-    [state.businessId, refresh],
+    [state.businessId, refresh, reloadOfflineQueues],
   );
 
   const updateSupplier = useCallback(
@@ -10969,32 +11852,70 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         refresh();
         return;
       }
-      const registerLocationId = await resolveConcreteWarehouseId(
-        state.businessId,
-        state.activeWarehouseId ?? state.defaultWarehouseId,
-      );
-      const { error } = await db.from("cash_registers").insert({
-        business_id: state.businessId,
-        location_id: registerLocationId,
-        name: "Main till",
-        opening_cash: openingCash,
-        opened_at: new Date().toISOString(),
-        status: "open",
-        assigned_user: state.userId,
-        created_by: state.userId,
-      });
-      if (error) throw error;
-      await db
-        .from("business_settings")
-        .update({ enable_cash_register: true })
-        .eq("business_id", state.businessId)
-        .then(
-          () => undefined,
-          () => undefined,
+      const id = crypto.randomUUID();
+      const openedAt = new Date().toISOString();
+      const queueOpenRegister = async () => {
+        await enqueueOfflineMutation({
+          businessId: state.businessId!,
+          kind: "register_open",
+          title: "Open register",
+          summary: `Opening cash ${openingCash.toFixed(2)}`,
+          payload: { id, name: "Main till", openingCash, openedAt },
+        });
+        await reloadOfflineQueues();
+      };
+      if (!isNavigatorOnline()) {
+        await queueOpenRegister();
+        return;
+      }
+      try {
+        await withOfflineTimeout(
+          (async () => {
+            const registerLocationId = await resolveConcreteWarehouseId(
+              state.businessId!,
+              state.activeWarehouseId ?? state.defaultWarehouseId,
+            );
+            const { error } = await db.from("cash_registers").insert({
+              id,
+              business_id: state.businessId,
+              location_id: registerLocationId,
+              name: "Main till",
+              opening_cash: openingCash,
+              opened_at: openedAt,
+              status: "open",
+              assigned_user: state.userId,
+              created_by: state.userId,
+            });
+            if (error) throw error;
+            await db
+              .from("business_settings")
+              .update({ enable_cash_register: true })
+              .eq("business_id", state.businessId)
+              .then(
+                () => undefined,
+                () => undefined,
+              );
+          })(),
+          6500,
+          "Open register timed out",
         );
-      refresh();
+        refresh();
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          await queueOpenRegister();
+          return;
+        }
+        throw err;
+      }
     },
-    [state.businessId, state.activeWarehouseId, state.defaultWarehouseId, state.userId, refresh],
+    [
+      state.businessId,
+      state.activeWarehouseId,
+      state.defaultWarehouseId,
+      state.userId,
+      refresh,
+      reloadOfflineQueues,
+    ],
   );
 
   const addCashTransaction = useCallback(
@@ -11015,18 +11936,50 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         refresh();
         return;
       }
-      const { error } = await db.from("cash_transactions").insert({
-        business_id: state.businessId,
-        type,
-        amount,
-        description: note.trim(),
-        transaction_date: new Date().toISOString().slice(0, 10),
-        created_by: state.userId,
-      });
-      if (error) throw error;
-      refresh();
+      const id = crypto.randomUUID();
+      const transactionDate = new Date().toISOString().slice(0, 10);
+      const cleanNote = note.trim();
+      const queueCashTxn = async () => {
+        await enqueueOfflineMutation({
+          businessId: state.businessId!,
+          kind: "cash_txn",
+          title: type === "cash_in" ? "Cash added" : "Cash removed",
+          summary: cleanNote ? `${amount.toFixed(2)} · ${cleanNote}` : `${amount.toFixed(2)}`,
+          payload: { id, type, amount, note: cleanNote, transactionDate },
+        });
+        await reloadOfflineQueues();
+      };
+      if (!isNavigatorOnline()) {
+        await queueCashTxn();
+        return;
+      }
+      try {
+        const { error } = await withOfflineTimeout(
+          Promise.resolve(
+            db.from("cash_transactions").insert({
+              id,
+              business_id: state.businessId,
+              type,
+              amount,
+              description: cleanNote,
+              transaction_date: transactionDate,
+              created_by: state.userId,
+            }),
+          ),
+          6500,
+          "Cash transaction timed out",
+        );
+        if (error) throw error;
+        refresh();
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          await queueCashTxn();
+          return;
+        }
+        throw err;
+      }
     },
-    [state.businessId, state.userId, refresh],
+    [state.businessId, state.userId, refresh, reloadOfflineQueues],
   );
 
   const logReadingAudit = useCallback(
@@ -11106,123 +12059,171 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         state.openingCash + cashSales + state.cashAddedToday - state.cashRemovedToday,
       );
 
-      if (hasConfiguredSupabaseEnv()) {
-        const { data: rpcData, error: rpcError } = await db.rpc(POS_READING_RPCS.generateXReading, {
-          _business_id: state.businessId,
-          _date: businessDate,
-          _register_id: targetRegisterId ?? null,
-          _since: periodStart,
-          _opening_cash: state.openingCash,
-          _cash_added: state.cashAddedToday,
-          _cash_removed: state.cashRemovedToday,
-          _expected_cash: expectedCash,
-          _generated_by_name: state.userName || state.userEmail || "Staff",
+      const buildFallbackXRecord = (): XReadingRecord => {
+        const nextXNumber =
+          state.xReadings
+            .filter((x) =>
+              !targetRegisterId ? true : !x.registerId || x.registerId === targetRegisterId,
+            )
+            .reduce((max, x) => Math.max(max, x.xNumber), 0) + 1;
+
+        const preview = buildReadingPreviewFromSales({
+          kind: "x",
+          readingDate: businessDate,
+          periodStart,
+          periodEnd: nowIso,
+          nextCounter: nextXNumber,
+          beginningGrandTotal: gtSummary.dayOpeningGrandTotal,
+          registerId: targetRegisterId ?? null,
+          registerName,
+          generatedBy: state.userName || state.userEmail || "Staff",
+          sales: shiftSales,
+          openingCash: state.openingCash,
+          cashAdded: state.cashAddedToday,
+          cashRemoved: state.cashRemovedToday,
+          vatRegistered: state.vatRegistered,
         });
 
-        if (!rpcError && rpcData) {
-          const xRow = rpcData as Row;
-          const record: XReadingRecord = {
-            id: String(xRow.id),
-            xNumber: Number(xRow.x_number ?? 1),
-            readingDate: String(xRow.reading_date ?? businessDate),
-            registerId: xRow.register_id ? String(xRow.register_id) : (targetRegisterId ?? null),
-            registerName,
-            periodStart: String(xRow.period_start ?? periodStart),
-            periodEnd: String(xRow.period_end ?? nowIso),
-            beginningInvoice: xRow.beginning_invoice ? String(xRow.beginning_invoice) : null,
-            endingInvoice: xRow.ending_invoice ? String(xRow.ending_invoice) : null,
-            transactionCount: Number(xRow.transaction_count ?? 0),
-            beginningGrandTotal: Number(xRow.beginning_grand_total ?? gtSummary.currentGrandTotal),
-            endingGrandTotal: Number(xRow.ending_grand_total ?? gtSummary.currentGrandTotal),
-            grossSales: Number(xRow.gross_sales ?? 0),
-            vatableSales: Number(xRow.vatable_sales ?? 0),
-            vatAmount: Number(xRow.vat_amount ?? 0),
-            vatExemptSales: Number(xRow.vat_exempt_sales ?? 0),
-            zeroRatedSales: Number(xRow.zero_rated_sales ?? 0),
-            nonVatSales: Number(xRow.non_vat_sales ?? 0),
-            discounts: Number(xRow.discounts ?? 0),
-            statutoryDiscounts: parseNumericRecord(xRow.statutory_discounts),
-            voids: Number(xRow.voids ?? 0),
-            voidCount: Number(xRow.void_count ?? 0),
-            refunds: Number(xRow.refunds ?? 0),
-            netSales: Number(xRow.net_sales ?? 0),
-            paymentTotals: parseNumericRecord(xRow.payment_totals),
-            openingCash: Number(xRow.opening_cash ?? state.openingCash),
-            cashAdded: Number(xRow.cash_added ?? state.cashAddedToday),
-            cashRemoved: Number(xRow.cash_removed ?? state.cashRemovedToday),
-            expectedCash: Number(xRow.expected_cash ?? expectedCash),
-            generatedByName:
-              (typeof xRow.generated_by_name === "string" && xRow.generated_by_name.trim()) ||
-              state.userName ||
-              "Staff",
-            createdAt: String(xRow.created_at ?? nowIso),
-          };
-          refresh();
-          return record;
+        return {
+          id: crypto.randomUUID(),
+          xNumber: preview.counter,
+          readingDate: businessDate,
+          registerId: preview.registerId,
+          registerName: preview.registerName,
+          periodStart,
+          periodEnd: nowIso,
+          beginningInvoice: preview.beginningInvoice,
+          endingInvoice: preview.endingInvoice,
+          transactionCount: preview.transactionCount,
+          beginningGrandTotal: preview.beginningGrandTotal,
+          endingGrandTotal: Math.max(preview.endingGrandTotal, gtSummary.currentGrandTotal),
+          grossSales: preview.grossSales,
+          vatableSales: preview.vatableSales,
+          vatAmount: preview.vatAmount,
+          vatExemptSales: preview.vatExemptSales,
+          zeroRatedSales: preview.zeroRatedSales,
+          nonVatSales: preview.nonVatSales,
+          discounts: preview.discounts,
+          statutoryDiscounts: preview.statutoryDiscounts,
+          voids: preview.voids,
+          voidCount: preview.voidCount,
+          refunds: preview.refunds,
+          netSales: preview.netSales,
+          paymentTotals: preview.paymentTotals,
+          openingCash: preview.openingCash,
+          cashAdded: preview.cashAdded,
+          cashRemoved: preview.cashRemoved,
+          expectedCash: preview.expectedCash,
+          generatedByName: preview.generatedBy,
+          createdAt: nowIso,
+        };
+      };
+
+      const queueOfflineXReading = async () => {
+        const createdRecord = buildFallbackXRecord();
+        await enqueueOfflineMutation({
+          businessId: state.businessId!,
+          kind: "x_reading_create",
+          title: `X-Reading #${createdRecord.xNumber}`,
+          summary: `${createdRecord.registerName} · ${createdRecord.transactionCount} sales`,
+          payload: {
+            record: createdRecord,
+            businessDate,
+            registerId: targetRegisterId ?? null,
+            periodStart,
+            openingCash: state.openingCash,
+            cashAdded: state.cashAddedToday,
+            cashRemoved: state.cashRemovedToday,
+            expectedCash,
+            generatedByName: state.userName || state.userEmail || "Staff",
+          },
+        });
+        await reloadOfflineQueues();
+        return createdRecord;
+      };
+
+      if (hasConfiguredSupabaseEnv()) {
+        if (!isNavigatorOnline()) {
+          return queueOfflineXReading();
         }
-        if (rpcError && !isMissingReadingBackendError(rpcError)) {
-          throw rpcError;
+        try {
+          const { data: rpcData, error: rpcError } = await withOfflineTimeout(
+            Promise.resolve(
+              db.rpc(POS_READING_RPCS.generateXReading, {
+                _business_id: state.businessId,
+                _date: businessDate,
+                _register_id: targetRegisterId ?? null,
+                _since: periodStart,
+                _opening_cash: state.openingCash,
+                _cash_added: state.cashAddedToday,
+                _cash_removed: state.cashRemovedToday,
+                _expected_cash: expectedCash,
+                _generated_by_name: state.userName || state.userEmail || "Staff",
+              }),
+            ),
+            6500,
+            "Generate X-Reading timed out",
+          );
+
+          if (!rpcError && rpcData) {
+            const xRow = rpcData as Row;
+            const record: XReadingRecord = {
+              id: String(xRow.id),
+              xNumber: Number(xRow.x_number ?? 1),
+              readingDate: String(xRow.reading_date ?? businessDate),
+              registerId: xRow.register_id ? String(xRow.register_id) : (targetRegisterId ?? null),
+              registerName,
+              periodStart: String(xRow.period_start ?? periodStart),
+              periodEnd: String(xRow.period_end ?? nowIso),
+              beginningInvoice: xRow.beginning_invoice ? String(xRow.beginning_invoice) : null,
+              endingInvoice: xRow.ending_invoice ? String(xRow.ending_invoice) : null,
+              transactionCount: Number(xRow.transaction_count ?? 0),
+              beginningGrandTotal: Number(
+                xRow.beginning_grand_total ?? gtSummary.currentGrandTotal,
+              ),
+              endingGrandTotal: Number(xRow.ending_grand_total ?? gtSummary.currentGrandTotal),
+              grossSales: Number(xRow.gross_sales ?? 0),
+              vatableSales: Number(xRow.vatable_sales ?? 0),
+              vatAmount: Number(xRow.vat_amount ?? 0),
+              vatExemptSales: Number(xRow.vat_exempt_sales ?? 0),
+              zeroRatedSales: Number(xRow.zero_rated_sales ?? 0),
+              nonVatSales: Number(xRow.non_vat_sales ?? 0),
+              discounts: Number(xRow.discounts ?? 0),
+              statutoryDiscounts: parseNumericRecord(xRow.statutory_discounts),
+              voids: Number(xRow.voids ?? 0),
+              voidCount: Number(xRow.void_count ?? 0),
+              refunds: Number(xRow.refunds ?? 0),
+              netSales: Number(xRow.net_sales ?? 0),
+              paymentTotals: parseNumericRecord(xRow.payment_totals),
+              openingCash: Number(xRow.opening_cash ?? state.openingCash),
+              cashAdded: Number(xRow.cash_added ?? state.cashAddedToday),
+              cashRemoved: Number(xRow.cash_removed ?? state.cashRemovedToday),
+              expectedCash: Number(xRow.expected_cash ?? expectedCash),
+              generatedByName:
+                (typeof xRow.generated_by_name === "string" && xRow.generated_by_name.trim()) ||
+                state.userName ||
+                "Staff",
+              createdAt: String(xRow.created_at ?? nowIso),
+            };
+            refresh();
+            return record;
+          }
+          if (rpcError && !isMissingReadingBackendError(rpcError)) {
+            if (isLikelyOfflineError(rpcError)) {
+              return queueOfflineXReading();
+            }
+            throw rpcError;
+          }
+        } catch (err) {
+          if (isLikelyOfflineError(err)) {
+            return queueOfflineXReading();
+          }
+          throw err;
         }
       }
 
       // Fallback (unmigrated DB or local preview): compute immutable X-Reading snapshot without resetting
-      const nextXNumber =
-        state.xReadings
-          .filter((x) =>
-            !targetRegisterId ? true : !x.registerId || x.registerId === targetRegisterId,
-          )
-          .reduce((max, x) => Math.max(max, x.xNumber), 0) + 1;
-
-      const preview = buildReadingPreviewFromSales({
-        kind: "x",
-        readingDate: businessDate,
-        periodStart,
-        periodEnd: nowIso,
-        nextCounter: nextXNumber,
-        beginningGrandTotal: gtSummary.dayOpeningGrandTotal,
-        registerId: targetRegisterId ?? null,
-        registerName,
-        generatedBy: state.userName || state.userEmail || "Staff",
-        sales: shiftSales,
-        openingCash: state.openingCash,
-        cashAdded: state.cashAddedToday,
-        cashRemoved: state.cashRemovedToday,
-        vatRegistered: state.vatRegistered,
-      });
-
-      const createdRecord: XReadingRecord = {
-        id: crypto.randomUUID(),
-        xNumber: preview.counter,
-        readingDate: businessDate,
-        registerId: preview.registerId,
-        registerName: preview.registerName,
-        periodStart,
-        periodEnd: nowIso,
-        beginningInvoice: preview.beginningInvoice,
-        endingInvoice: preview.endingInvoice,
-        transactionCount: preview.transactionCount,
-        beginningGrandTotal: preview.beginningGrandTotal,
-        endingGrandTotal: Math.max(preview.endingGrandTotal, gtSummary.currentGrandTotal),
-        grossSales: preview.grossSales,
-        vatableSales: preview.vatableSales,
-        vatAmount: preview.vatAmount,
-        vatExemptSales: preview.vatExemptSales,
-        zeroRatedSales: preview.zeroRatedSales,
-        nonVatSales: preview.nonVatSales,
-        discounts: preview.discounts,
-        statutoryDiscounts: preview.statutoryDiscounts,
-        voids: preview.voids,
-        voidCount: preview.voidCount,
-        refunds: preview.refunds,
-        netSales: preview.netSales,
-        paymentTotals: preview.paymentTotals,
-        openingCash: preview.openingCash,
-        cashAdded: preview.cashAdded,
-        cashRemoved: preview.cashRemoved,
-        expectedCash: preview.expectedCash,
-        generatedByName: preview.generatedBy,
-        createdAt: nowIso,
-      };
+      const createdRecord = buildFallbackXRecord();
 
       if (!hasConfiguredSupabaseEnv()) {
         const curShop = loadLocalPreviewShop();
@@ -11230,22 +12231,53 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           xReadings: [createdRecord, ...(curShop.xReadings ?? [])],
         });
       } else {
-        const { data: bsRow } = await db
-          .from("business_settings")
-          .select("extra")
-          .eq("business_id", state.businessId)
-          .maybeSingle();
-        const curExtra = ((bsRow?.extra ?? {}) as Record<string, any>) ?? {};
-        const prevList = Array.isArray(curExtra.x_readings_fallback)
-          ? (curExtra.x_readings_fallback as XReadingRecord[])
-          : [];
-        await db.from("business_settings").upsert(
-          {
-            business_id: state.businessId,
-            extra: { ...curExtra, x_readings_fallback: [createdRecord, ...prevList] },
-          },
-          { onConflict: "business_id" },
-        );
+        try {
+          await withOfflineTimeout(
+            (async () => {
+              const { data: bsRow } = await db
+                .from("business_settings")
+                .select("extra")
+                .eq("business_id", state.businessId)
+                .maybeSingle();
+              const curExtra = ((bsRow?.extra ?? {}) as Record<string, any>) ?? {};
+              const prevList = Array.isArray(curExtra.x_readings_fallback)
+                ? (curExtra.x_readings_fallback as XReadingRecord[])
+                : [];
+              await db.from("business_settings").upsert(
+                {
+                  business_id: state.businessId,
+                  extra: { ...curExtra, x_readings_fallback: [createdRecord, ...prevList] },
+                },
+                { onConflict: "business_id" },
+              );
+            })(),
+            6500,
+            "Save X-Reading fallback timed out",
+          );
+        } catch (err) {
+          if (isLikelyOfflineError(err)) {
+            await enqueueOfflineMutation({
+              businessId: state.businessId,
+              kind: "x_reading_create",
+              title: `X-Reading #${createdRecord.xNumber}`,
+              summary: `${createdRecord.registerName} · ${createdRecord.transactionCount} sales`,
+              payload: {
+                record: createdRecord,
+                businessDate,
+                registerId: targetRegisterId ?? null,
+                periodStart,
+                openingCash: state.openingCash,
+                cashAdded: state.cashAddedToday,
+                cashRemoved: state.cashRemovedToday,
+                expectedCash,
+                generatedByName: state.userName || state.userEmail || "Staff",
+              },
+            });
+            await reloadOfflineQueues();
+            return createdRecord;
+          }
+          throw err;
+        }
       }
 
       refresh();
@@ -11267,6 +12299,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       state.userName,
       state.userEmail,
       refresh,
+      reloadOfflineQueues,
     ],
   );
 

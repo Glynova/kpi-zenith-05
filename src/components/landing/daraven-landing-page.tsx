@@ -10,7 +10,8 @@ import { PublicPromoBanner } from "@/components/public-promo-banner";
 import { PWAInstallButton } from "@/components/pwa-controls";
 import { PublicSupportLinks } from "@/components/support-channels";
 import { supabase } from "@/integrations/supabase/client";
-import { useOnlineStatus } from "@/lib/pwa";
+import { loadOfflineAuthUser } from "@/lib/offline-store";
+import { detectIsStandalone, useOnlineStatus } from "@/lib/pwa";
 import { ALL_ACCESS_TERMS, DEFAULT_ALL_ACCESS_SLUG, type AllAccessSlug } from "@/lib/billing";
 import { appendPreviewDemoRequest } from "@/lib/demo-requests";
 import { submitDemoRequest } from "@/lib/demo-requests.functions";
@@ -119,14 +120,30 @@ export function DaravenLandingPage({
       };
     }
     let active = true;
-    void supabase.auth
-      .getUser()
-      .then(({ data }) => {
-        if (active) {
-          setSignedInEmail(data.user?.email ?? null);
+    const syncAuthAndOfflineResume = async () => {
+      try {
+        if (isOnline) {
+          const { data } = await supabase.auth.getUser();
+          if (!active) return;
+          if (data.user?.email) {
+            setSignedInEmail(data.user.email);
+            return;
+          }
         }
-      })
-      .catch(() => {});
+      } catch {
+        // Ignore network errors and inspect local offline session
+      }
+      const cached = await loadOfflineAuthUser().catch(() => null);
+      if (!active) return;
+      setSignedInEmail(cached?.email ?? null);
+      if (cached?.id && !isOnline && detectIsStandalone()) {
+        const dest = await postAuthDestination();
+        if (active) {
+          void navigate({ to: dest, replace: true });
+        }
+      }
+    };
+    void syncAuthAndOfflineResume();
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       if (active) {
@@ -138,7 +155,7 @@ export function DaravenLandingPage({
       active = false;
       listener.subscription.unsubscribe();
     };
-  }, [configured]);
+  }, [configured, isOnline, navigate]);
 
   useEffect(() => {
     const el = statsContainerRef.current;

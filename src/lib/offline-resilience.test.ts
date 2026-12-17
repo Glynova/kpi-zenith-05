@@ -45,6 +45,29 @@ test("resolveAuthUserWithOfflineFallback falls back to cached user when fetchUse
   assert.deepEqual(result, { user: cached, fromOfflineCache: true });
 });
 
+test("resolveAuthUserWithOfflineFallback recovers cached user on AuthRetryableFetchError under lie-fi", async () => {
+  const cached = { id: "u-liefi", email: "cashier@shop.test", name: "Marco" };
+  const retryableErr = Object.assign(new Error("Request timed out"), {
+    name: "AuthRetryableFetchError",
+    status: 0,
+  });
+
+  const result = await resolveAuthUserWithOfflineFallback({
+    isOnline: true,
+    fetchUser: async () => {
+      throw retryableErr;
+    },
+    fetchSessionUser: async () => null,
+    loadCachedUser: async () => cached,
+    saveCachedUser: () => {},
+    isOfflineError: (err) =>
+      err instanceof Error &&
+      (err.name === "AuthRetryableFetchError" || /timed out/i.test(err.message)),
+  });
+
+  assert.deepEqual(result, { user: cached, fromOfflineCache: true });
+});
+
 test("resolveAuthUserWithOfflineFallback saves fresh live user when online", async () => {
   const live = { id: "u-3", email: "live@example.com", name: "Carla" };
   let savedId = "";
@@ -64,12 +87,20 @@ test("resolveAuthUserWithOfflineFallback saves fresh live user when online", asy
   assert.deepEqual(result, { user: live, fromOfflineCache: false });
 });
 
-test("shouldClearAuthOnStateChange preserves session while offline unless SIGNED_OUT", () => {
+test("shouldClearAuthOnStateChange preserves session while offline or on failed TOKEN_REFRESHED unless SIGNED_OUT", () => {
   assert.equal(
     shouldClearAuthOnStateChange({
       event: "TOKEN_REFRESHED",
       hasSessionUser: false,
       isOnline: false,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldClearAuthOnStateChange({
+      event: "TOKEN_REFRESHED",
+      hasSessionUser: false,
+      isOnline: true,
     }),
     false,
   );

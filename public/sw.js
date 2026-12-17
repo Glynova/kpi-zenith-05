@@ -1,21 +1,36 @@
 /* Daraven Offline-First Service Worker */
-const SHELL_CACHE = "daraven-shell-v3";
-const STATIC_CACHE = "daraven-static-v3";
-const PAGE_CACHE = "daraven-pages-v3";
+const SHELL_CACHE = "daraven-shell-v4";
+const STATIC_CACHE = "daraven-static-v4";
+const PAGE_CACHE = "daraven-pages-v4";
 const EXPECTED_CACHES = new Set([SHELL_CACHE, STATIC_CACHE, PAGE_CACHE]);
 
 const PRECACHE_URLS = [
   "/",
+  "/pricing",
   "/auth",
   "/auth/staff",
+  "/cashier-home",
   "/dashboard",
   "/pos",
   "/stock",
+  "/stock/add",
+  "/stock/bulk",
+  "/stock/barcodes",
+  "/stock/count",
   "/money",
   "/more",
   "/customers",
   "/sales",
   "/expenses",
+  "/invoices",
+  "/tables",
+  "/time-clock",
+  "/attendance",
+  "/employees",
+  "/suppliers",
+  "/purchase-orders",
+  "/reports",
+  "/daily-close",
   "/offline-queue",
   "/settings",
   "/site.webmanifest",
@@ -37,6 +52,19 @@ function isCacheableResponse(response) {
 
 function normalizedPageKey(url) {
   return new Request(`${url.origin}${url.pathname}`, { method: "GET" });
+}
+
+async function fetchWithTimeout(resource, timeoutMs, extraInit) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(resource, {
+      ...(extraInit || {}),
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function normalizeAssetCandidate(raw, cleanOrigin) {
@@ -115,23 +143,34 @@ function extractAssetUrlsFromHtml(html, origin) {
 async function warmStaticAssetList(assetPaths) {
   if (!Array.isArray(assetPaths) || assetPaths.length === 0) return;
   const staticCache = await caches.open(STATIC_CACHE);
+  const unique = [];
+  const seen = new Set();
+  for (const rawPath of assetPaths) {
+    const normalized = normalizeAssetCandidate(rawPath, self.location.origin);
+    if (normalized && !seen.has(normalized)) {
+      seen.add(normalized);
+      unique.push(normalized);
+    }
+  }
 
-  await Promise.allSettled(
-    assetPaths.map(async (rawPath) => {
-      const assetPath = normalizeAssetCandidate(rawPath, self.location.origin);
-      if (!assetPath) return;
-      try {
-        const existing = await staticCache.match(assetPath, { ignoreVary: true });
-        if (existing) return;
-        const res = await fetch(assetPath, { credentials: "same-origin" });
-        if (isCacheableResponse(res)) {
-          await staticCache.put(assetPath, res.clone());
+  const BATCH_SIZE = 8;
+  for (let i = 0; i < unique.length; i += BATCH_SIZE) {
+    const slice = unique.slice(i, i + BATCH_SIZE);
+    await Promise.allSettled(
+      slice.map(async (assetPath) => {
+        try {
+          const existing = await staticCache.match(assetPath, { ignoreVary: true });
+          if (existing) return;
+          const res = await fetchWithTimeout(assetPath, 4500, { credentials: "same-origin" });
+          if (isCacheableResponse(res)) {
+            await staticCache.put(assetPath, res.clone());
+          }
+        } catch {
+          // Ignore individual asset misses
         }
-      } catch {
-        // Ignore individual asset misses
-      }
-    }),
-  );
+      }),
+    );
+  }
 }
 
 async function cacheAssetsFromHtmlResponse(response, origin) {
@@ -146,6 +185,63 @@ async function cacheAssetsFromHtmlResponse(response, origin) {
   }
 }
 
+async function warmRouteList(routes) {
+  if (!Array.isArray(routes) || routes.length === 0) return;
+  const cleanRoutes = routes.filter((r) => typeof r === "string" && r.startsWith("/"));
+  if (cleanRoutes.length === 0) return;
+  const cache = await caches.open(PAGE_CACHE);
+  const BATCH_SIZE = 4;
+  for (let i = 0; i < cleanRoutes.length; i += BATCH_SIZE) {
+    const slice = cleanRoutes.slice(i, i + BATCH_SIZE);
+    await Promise.allSettled(
+      slice.map(async (route) => {
+        try {
+          const routeUrl = new URL(route, self.location.origin);
+          const cacheKey = normalizedPageKey(routeUrl);
+          const existing = await cache.match(cacheKey, { ignoreVary: true });
+          if (existing) return;
+          const res = await fetchWithTimeout(routeUrl.pathname, 4500, {
+            credentials: "same-origin",
+          });
+          if (isCacheableResponse(res)) {
+            await cache.put(cacheKey, res.clone());
+            await cacheAssetsFromHtmlResponse(res.clone(), self.location.origin);
+          }
+        } catch {
+          // Ignore route warming error when offline
+        }
+      }),
+    );
+  }
+}
+
+let manifestWarmInFlight = null;
+
+async function warmFromManifest() {
+  if (manifestWarmInFlight) return manifestWarmInFlight;
+  manifestWarmInFlight = (async () => {
+    try {
+      const res = await fetchWithTimeout("/pwa-assets.json", 4000, {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!res || !res.ok) return;
+      const manifest = await res.json();
+      if (Array.isArray(manifest?.assets)) {
+        await warmStaticAssetList(manifest.assets);
+      }
+      if (Array.isArray(manifest?.routes)) {
+        await warmRouteList(manifest.routes);
+      }
+    } catch {
+      // Manifest may be absent or device offline
+    } finally {
+      manifestWarmInFlight = null;
+    }
+  })();
+  return manifestWarmInFlight;
+}
+
 function shouldBypassRequest(request, url) {
   if (request.method !== "GET") return true;
   if (url.protocol !== "http:" && url.protocol !== "https:") return true;
@@ -157,7 +253,8 @@ function shouldBypassRequest(request, url) {
   if (
     url.pathname.startsWith("/_serverFn/") ||
     url.pathname.startsWith("/api/") ||
-    url.pathname.startsWith("/auth/callback")
+    url.pathname.startsWith("/auth/callback") ||
+    url.pathname === "/pwa-assets.json"
   ) {
     return true;
   }
@@ -172,10 +269,10 @@ self.addEventListener("install", (event) => {
         await Promise.allSettled(
           PRECACHE_URLS.map(async (path) => {
             try {
-              const res = await fetch(path, { credentials: "same-origin" });
+              const res = await fetchWithTimeout(path, 5000, { credentials: "same-origin" });
               if (res && res.ok) {
                 await cache.put(path, res.clone());
-                if (path === "/" || path === "/auth" || path === "/dashboard") {
+                if (path === "/" || path === "/auth" || path === "/dashboard" || path === "/pos") {
                   await cacheAssetsFromHtmlResponse(res.clone(), self.location.origin);
                 }
               }
@@ -184,6 +281,7 @@ self.addEventListener("install", (event) => {
             }
           }),
         );
+        await warmFromManifest();
       })
       .then(() => self.skipWaiting()),
   );
@@ -210,31 +308,16 @@ self.addEventListener("message", (event) => {
     self.skipWaiting();
     return;
   }
+  if (event.data.type === "WARM_MANIFEST") {
+    event.waitUntil(warmFromManifest());
+    return;
+  }
   if (event.data.type === "WARM_ASSETS" && Array.isArray(event.data.assets)) {
     event.waitUntil(warmStaticAssetList(event.data.assets));
     return;
   }
   if (event.data.type === "WARM_ROUTES" && Array.isArray(event.data.routes)) {
-    const routes = event.data.routes.filter((r) => typeof r === "string" && r.startsWith("/"));
-    event.waitUntil(
-      caches.open(PAGE_CACHE).then((cache) =>
-        Promise.allSettled(
-          routes.map(async (route) => {
-            try {
-              const routeUrl = new URL(route, self.location.origin);
-              const cacheKey = normalizedPageKey(routeUrl);
-              const res = await fetch(routeUrl.pathname, { credentials: "same-origin" });
-              if (res && res.ok) {
-                await cache.put(cacheKey, res.clone());
-                await cacheAssetsFromHtmlResponse(res.clone(), self.location.origin);
-              }
-            } catch {
-              // Ignore route warming error when offline
-            }
-          }),
-        ),
-      ),
-    );
+    event.waitUntil(warmRouteList(event.data.routes));
   }
 });
 
@@ -244,27 +327,66 @@ function buildOfflineFallbackResponse() {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Daraven — Offline</title>
+  <title>Daraven — Saved Workspace</title>
   <style>
     body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#f8fafc;color:#0f172a;font-family:system-ui,-apple-system,sans-serif;padding:24px;}
     .card{max-width:380px;width:100%;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:28px;text-align:center;box-shadow:0 6px 24px rgba(15,23,42,.06);}
     h1{margin:0 0 8px;font-size:20px;font-weight:800;}
     p{margin:0 0 20px;font-size:14px;line-height:1.5;color:#475569;}
+    .actions{display:grid;gap:10px;}
     a,button{display:inline-flex;align-items:center;justify-content:center;width:100%;height:44px;border-radius:10px;border:0;background:#2563eb;color:#fff;font-size:14px;font-weight:700;text-decoration:none;cursor:pointer;}
+    a.secondary{background:#f1f5f9;color:#0f172a;}
   </style>
 </head>
 <body>
   <div class="card">
-    <h1>You're offline</h1>
-    <p>This screen has not been saved for offline use yet. Open your saved shop workspace or try again once connected.</p>
-    <a href="/dashboard">Open saved workspace</a>
+    <h1>Working offline</h1>
+    <p>Open your saved workspace below or reconnect briefly to finish syncing new pages onto this device.</p>
+    <div class="actions">
+      <a href="/dashboard">Open saved workspace</a>
+      <a href="/pos" class="secondary">Open POS register</a>
+      <button type="button" onclick="window.location.reload()">Try again</button>
+    </div>
   </div>
 </body>
 </html>`;
   return new Response(html, {
-    status: 503,
+    status: 200,
     headers: { "Content-Type": "text/html; charset=utf-8" },
   });
+}
+
+async function resolveCachedNavigationResponse(request, url) {
+  const pageCache = await caches.open(PAGE_CACHE);
+  const cacheKey = normalizedPageKey(url);
+
+  const cachedExact = await pageCache.match(cacheKey, { ignoreVary: true });
+  if (cachedExact) return cachedExact;
+
+  const cachedRaw = await pageCache.match(request, { ignoreVary: true });
+  if (cachedRaw) return cachedRaw;
+
+  const shellCache = await caches.open(SHELL_CACHE);
+  const shellExact = await shellCache.match(url.pathname, { ignoreVary: true });
+  if (shellExact) return shellExact;
+
+  const shellCandidates = [
+    `${url.origin}/dashboard`,
+    `${url.origin}/pos`,
+    `${url.origin}/`,
+    `${url.origin}/auth`,
+  ];
+  for (const candidate of shellCandidates) {
+    const pageHit = await pageCache.match(candidate, { ignoreVary: true });
+    if (pageHit) return pageHit;
+  }
+
+  for (const candidate of ["/dashboard", "/pos", "/", "/auth"]) {
+    const shellHit = await shellCache.match(candidate, { ignoreVary: true });
+    if (shellHit) return shellHit;
+  }
+
+  return buildOfflineFallbackResponse();
 }
 
 async function handleNavigationRequest(request, url) {
@@ -272,31 +394,19 @@ async function handleNavigationRequest(request, url) {
   const cacheKey = normalizedPageKey(url);
 
   try {
-    const networkRes = await fetch(request);
+    const networkRes = await fetchWithTimeout(request, 4500);
     if (isCacheableResponse(networkRes)) {
       await pageCache.put(cacheKey, networkRes.clone());
       void cacheAssetsFromHtmlResponse(networkRes.clone(), url.origin);
+      return networkRes;
+    }
+    // Never overwrite or replace offline-capable cached UI with server 5xx pages while flaky
+    if (networkRes && networkRes.status >= 500) {
+      return resolveCachedNavigationResponse(request, url);
     }
     return networkRes;
   } catch {
-    const cachedExact = await pageCache.match(cacheKey, { ignoreVary: true });
-    if (cachedExact) return cachedExact;
-
-    const cachedRaw = await pageCache.match(request, { ignoreVary: true });
-    if (cachedRaw) return cachedRaw;
-
-    const shellCache = await caches.open(SHELL_CACHE);
-    const shellExact = await shellCache.match(url.pathname, { ignoreVary: true });
-    if (shellExact) return shellExact;
-
-    const dashboardFallback =
-      (await pageCache.match(`${url.origin}/dashboard`, { ignoreVary: true })) ||
-      (await shellCache.match("/dashboard", { ignoreVary: true })) ||
-      (await pageCache.match(`${url.origin}/`, { ignoreVary: true })) ||
-      (await shellCache.match("/", { ignoreVary: true }));
-    if (dashboardFallback) return dashboardFallback;
-
-    return buildOfflineFallbackResponse();
+    return resolveCachedNavigationResponse(request, url);
   }
 }
 
@@ -310,7 +420,7 @@ async function cacheFirstStatic(request) {
   if (shellMatch) return shellMatch;
 
   try {
-    const networkRes = await fetch(request);
+    const networkRes = await fetchWithTimeout(request, 3500);
     if (isCacheableResponse(networkRes)) {
       await cache.put(request, networkRes.clone());
     }
@@ -323,7 +433,7 @@ async function cacheFirstStatic(request) {
 async function staleWhileRevalidateAsset(request) {
   const cache = await caches.open(STATIC_CACHE);
   const cached = await cache.match(request, { ignoreVary: true });
-  const fetchPromise = fetch(request)
+  const fetchPromise = fetchWithTimeout(request, 3500)
     .then(async (networkRes) => {
       if (isCacheableResponse(networkRes)) {
         await cache.put(request, networkRes.clone());
@@ -340,7 +450,7 @@ async function staleWhileRevalidateAsset(request) {
 async function networkFirstModule(request, url) {
   const cache = await caches.open(STATIC_CACHE);
   try {
-    const networkRes = await fetch(request);
+    const networkRes = await fetchWithTimeout(request, 3500);
     if (isCacheableResponse(networkRes)) {
       await cache.put(request, networkRes.clone());
     }
@@ -348,7 +458,6 @@ async function networkFirstModule(request, url) {
   } catch {
     const cached = await cache.match(request, { ignoreVary: true });
     if (cached) return cached;
-    // Allow Vite dev client ping/refresh modules to fail cleanly when testing offline
     if (url.pathname.startsWith("/__vite_ping")) {
       return new Response("{}", {
         status: 200,

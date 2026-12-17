@@ -3,9 +3,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   AlertCircle,
   CloudOff,
+  Package,
   Receipt,
   RefreshCw,
+  Tags,
   Trash2,
+  Truck,
   UserPlus,
   Wallet,
   Warehouse,
@@ -36,9 +39,23 @@ export const Route = createFileRoute("/_authenticated/_shell/offline-queue")({
 });
 
 function formatMutationIcon(kind: string) {
-  if (kind === "expense_create") return <Receipt className="size-5" />;
+  if (kind === "expense_create" || kind === "x_reading_create")
+    return <Receipt className="size-5" />;
   if (kind === "customer_create") return <UserPlus className="size-5" />;
-  if (kind === "customer_collect") return <Wallet className="size-5" />;
+  if (kind === "customer_collect" || kind === "register_open" || kind === "cash_txn") {
+    return <Wallet className="size-5" />;
+  }
+  if (
+    kind === "item_create" ||
+    kind === "item_bulk_create" ||
+    kind === "item_update" ||
+    kind === "item_bulk_barcode" ||
+    kind === "item_delete"
+  ) {
+    return <Package className="size-5" />;
+  }
+  if (kind === "category_create") return <Tags className="size-5" />;
+  if (kind === "supplier_create") return <Truck className="size-5" />;
   return <Warehouse className="size-5" />;
 }
 
@@ -98,7 +115,7 @@ function WaitingToSendPage() {
             </span>
             <span className="block truncate text-xs text-muted-foreground">
               {!isOnline
-                ? "New sales, expenses, counts, wastage, and customers save on this device and auto-sync when online."
+                ? "New sales, items, stock edits, counts, wastage, expenses, and till updates save on this device and auto-sync when online."
                 : offlineLastSyncedAt
                   ? `Last synced ${new Date(offlineLastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
                   : "Auto-sync sends queued items automatically when online."}
