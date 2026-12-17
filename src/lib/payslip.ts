@@ -85,6 +85,7 @@ export type StaffPayslipData = {
   durationLabel: string;
   overtimeDurationLabel: string;
   shiftCount: number;
+  workingDays: number;
   openShiftCount: number;
   regularPay: number;
   overtimePay: number;
@@ -383,6 +384,7 @@ export function buildTimeHistoryReport(params: {
       durationLabel: formatShiftDuration(breakdown.workedMinutes * 60_000),
       overtimeDurationLabel: formatShiftDuration(breakdown.overtimeMinutes * 60_000),
       shiftCount: staffShifts.length,
+      workingDays: new Set(staffShifts.map((s) => s.workDate)).size,
       openShiftCount: staffShifts.filter((s) => s.isOpenShift).length,
       regularPay: breakdown.regularPay,
       overtimePay: breakdown.overtimePay,
@@ -1187,7 +1189,7 @@ function renderSinglePayslipCardHtml(params: {
       ${deductionRowHtml}
       ${noteRowHtml}
       <div class="breakdown-row">
-        <div class="breakdown-label">Total Worked Time <span class="breakdown-sub">(${payslip.shiftCount} ${payslip.shiftCount === 1 ? "shift" : "shifts"} · ${escapeHtml(payslip.durationLabel)})</span></div>
+        <div class="breakdown-label">Total Worked Time <span class="breakdown-sub">(${payslip.workingDays} ${payslip.workingDays === 1 ? "working day" : "working days"} · ${payslip.shiftCount} ${payslip.shiftCount === 1 ? "shift" : "shifts"} · ${escapeHtml(payslip.durationLabel)})</span></div>
         <div class="mono num">${payslip.workedMinutes} min</div>
       </div>
     </div>

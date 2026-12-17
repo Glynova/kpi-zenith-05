@@ -190,6 +190,7 @@ export function PayReviewPanel({
         durationLabel: "0m",
         overtimeDurationLabel: "0m",
         shiftCount: 0,
+        workingDays: 0,
         openShiftCount: 0,
         regularPay: 0,
         overtimePay: 0,
@@ -586,6 +587,7 @@ export function PayReviewPanel({
                           </>
                         ) : null}
                         <span>
+                          {r.workingDays} {r.workingDays === 1 ? "working day" : "working days"} ·{" "}
                           {r.shiftCount} {r.shiftCount === 1 ? "shift" : "shifts"} ·{" "}
                           {formatShiftDuration(r.workedMinutes * 60_000)} ({r.workedMinutes}m)
                         </span>

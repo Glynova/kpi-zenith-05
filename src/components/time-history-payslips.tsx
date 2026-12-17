@@ -666,6 +666,7 @@ export function TimeHistoryPayslipsPanel({
                   </div>
                   <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground tabular-nums">
                     <span>
+                      {p.workingDays} {p.workingDays === 1 ? "working day" : "working days"} ·{" "}
                       {p.shiftCount} {p.shiftCount === 1 ? "shift" : "shifts"}
                     </span>
                     <span aria-hidden="true">·</span>
