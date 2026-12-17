@@ -34,9 +34,14 @@ import {
   formatShiftDuration,
   normalizeEmployeeId,
 } from "@/lib/employee-id";
+import { useBusiness } from "@/lib/business-context";
 import { canAccessRoute } from "@/lib/permissions";
 import { useShopStore, type StaffMember } from "@/lib/shop-store";
-import { resolveStaffHomeRoute } from "@/lib/staff-auth";
+import {
+  isManagementWorkspaceRole,
+  resolveStaffHomeRoute,
+  shouldAutoRedirectAfterTimeIn,
+} from "@/lib/staff-auth";
 import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { cn } from "@/lib/utils";
 
@@ -84,8 +89,12 @@ export const Route = createFileRoute("/_authenticated/_shell/time-clock")({
 function TimeClockPage() {
   const navigate = useNavigate();
   const { next: requestedNext } = Route.useSearch();
+  const { role: bizRole } = useBusiness();
   const { state, loading, clockByEmployeeId, undoAttendanceScan } = useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
+
+  const activeRole = bizRole ?? state.businessRole;
+  const showManagementControls = isManagementWorkspaceRole(activeRole);
 
   const [employeeIdInput, setEmployeeIdInput] = useState("");
   const [scannerEnabled, setScannerEnabled] = useState(true);
@@ -100,6 +109,7 @@ function TimeClockPage() {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const busyRef = useRef(false);
   const lastInputKeyMsRef = useRef<number | null>(null);
+  const redirectTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -108,13 +118,22 @@ function TimeClockPage() {
     return () => window.clearInterval(id);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current !== null) {
+        window.clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const continueRoute = useMemo(() => {
-    const role = state.businessRole ?? "employee";
+    const role = activeRole ?? "employee";
     if (requestedNext && canAccessRoute(role, requestedNext)) {
       return requestedNext;
     }
     return resolveStaffHomeRoute(role);
-  }, [requestedNext, state.businessRole]);
+  }, [activeRole, requestedNext]);
 
   const workspaceLabel = useMemo(() => labelForWorkspaceRoute(continueRoute), [continueRoute]);
 
@@ -153,6 +172,7 @@ function TimeClockPage() {
       busyRef.current = true;
       setBusy(true);
       setScanError(null);
+      let redirectingToCashierHome = false;
       try {
         const res = await clockByEmployeeId(cleanCode, source);
         if (soundEnabled) playScanTone("success");
@@ -173,6 +193,18 @@ function TimeClockPage() {
             ? `${res.staff.name} timed in at ${formatShiftClockTime(res.timestampIso)}`
             : `${res.staff.name} timed out (${formatShiftDuration(res.durationMs ?? 0)})`,
         );
+
+        if (shouldAutoRedirectAfterTimeIn(activeRole, res.action)) {
+          redirectingToCashierHome = true;
+          if (redirectTimerRef.current !== null) {
+            window.clearTimeout(redirectTimerRef.current);
+          }
+          const cashierHome = resolveStaffHomeRoute("cashier");
+          redirectTimerRef.current = window.setTimeout(() => {
+            redirectTimerRef.current = null;
+            void navigate({ to: cashierHome as never, replace: true });
+          }, 600);
+        }
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Could not record Employee ID scan.";
         setScanError(msg);
@@ -181,12 +213,14 @@ function TimeClockPage() {
       } finally {
         busyRef.current = false;
         setBusy(false);
-        window.setTimeout(() => {
-          inputRef.current?.focus();
-        }, 40);
+        if (!redirectingToCashierHome) {
+          window.setTimeout(() => {
+            inputRef.current?.focus();
+          }, 40);
+        }
       }
     },
-    [clockByEmployeeId, isReadOnly, soundEnabled],
+    [activeRole, clockByEmployeeId, isReadOnly, navigate, soundEnabled],
   );
 
   useHardwareBarcodeScanner({
@@ -348,16 +382,18 @@ function TimeClockPage() {
         subtitle={state.shopName || "Staff shift terminal"}
         backTo={continueRoute}
         right={
-          <PrimaryButton inline onClick={() => void navigate({ to: continueRoute as never })}>
-            <span>Continue to {workspaceLabel}</span>
-            <ArrowRight className="ml-1.5 size-4" />
-          </PrimaryButton>
+          showManagementControls ? (
+            <PrimaryButton inline onClick={() => void navigate({ to: continueRoute as never })}>
+              <span>Continue to {workspaceLabel}</span>
+              <ArrowRight className="ml-1.5 size-4" />
+            </PrimaryButton>
+          ) : undefined
         }
       />
 
       <ReadOnlyUpgradeNotice actionLabel="record staff time in or time out" />
 
-      {signedInStaff && (
+      {showManagementControls && signedInStaff && (
         <GroupCard className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <IconTile tone={signedInStaff.status === "On shift" ? "green" : "blue"} rounded="full">

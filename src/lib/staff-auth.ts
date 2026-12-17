@@ -162,6 +162,17 @@ export function resolveStaffHomeRoute(role: AppRole): string {
   return "/settings";
 }
 
+export function isManagementWorkspaceRole(role: AppRole | null | undefined): boolean {
+  return role === "owner" || role === "admin" || role === "manager";
+}
+
+export function shouldAutoRedirectAfterTimeIn(
+  role: AppRole | null | undefined,
+  action: "time_in" | "time_out",
+): boolean {
+  return role === "cashier" && action === "time_in";
+}
+
 export interface PreviewStaffLoginShopInput {
   businessId: string;
   shopName: string;

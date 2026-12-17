@@ -5,8 +5,10 @@ import { canAccessRoute } from "@/lib/permissions";
 import {
   APP_ROLE_VALUES,
   formatAppRoleLabel,
+  isManagementWorkspaceRole,
   normalizeStaffLoginEmail,
   resolveStaffHomeRoute,
+  shouldAutoRedirectAfterTimeIn,
   staffPositionToAppRole,
   verifyPreviewStaffEmailPin,
   type PreviewStaffLoginShopInput,
@@ -321,6 +323,22 @@ describe("staff-auth role resolution and routing", () => {
       expect(canAccessRoute(role, home)).toBe(true);
       expect(formatAppRoleLabel(role).length).toBeGreaterThan(0);
     }
+  });
+
+  it("limits Time Clock self-status and workspace continue controls to owners, admins, and managers", () => {
+    expect(isManagementWorkspaceRole("owner")).toBe(true);
+    expect(isManagementWorkspaceRole("admin")).toBe(true);
+    expect(isManagementWorkspaceRole("manager")).toBe(true);
+    expect(isManagementWorkspaceRole("cashier")).toBe(false);
+    expect(isManagementWorkspaceRole("employee")).toBe(false);
+    expect(isManagementWorkspaceRole(null)).toBe(false);
+  });
+
+  it("auto-redirects only cashiers after time_in so time_out stays visible", () => {
+    expect(shouldAutoRedirectAfterTimeIn("cashier", "time_in")).toBe(true);
+    expect(shouldAutoRedirectAfterTimeIn("cashier", "time_out")).toBe(false);
+    expect(shouldAutoRedirectAfterTimeIn("owner", "time_in")).toBe(false);
+    expect(shouldAutoRedirectAfterTimeIn("manager", "time_in")).toBe(false);
   });
 });
 
