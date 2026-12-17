@@ -4,7 +4,36 @@
 let lastCapturedError: { error: unknown; at: number } | undefined;
 const TTL_MS = 5_000;
 
+const ABORT_MESSAGE_RE = /^(?:(?:the\s+(?:request|operation)\s+was|request)\s+)?aborted\.?$/i;
+
+function isAbortErrorNode(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { name?: unknown; message?: unknown; code?: unknown };
+  const name = typeof candidate.name === "string" ? candidate.name : "";
+  const message = typeof candidate.message === "string" ? candidate.message.trim() : "";
+  const code = typeof candidate.code === "string" ? candidate.code : "";
+
+  if (code === "ERR_STREAM_PREMATURE_CLOSE" || code === "ABORT_ERR") return true;
+  if (ABORT_MESSAGE_RE.test(message)) return true;
+  if (name === "AbortError" && (!message || /abort/i.test(message))) return true;
+  return false;
+}
+
+export function isRequestAbortError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  for (let depth = 0; depth < CAUSE_DEPTH_LIMIT && current != null; depth++) {
+    if (seen.has(current)) break;
+    seen.add(current);
+    if (isAbortErrorNode(current)) return true;
+    if (typeof current !== "object" || !("cause" in current)) break;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 function record(error: unknown) {
+  if (isRequestAbortError(error)) return;
   lastCapturedError = { error, at: Date.now() };
 }
 
@@ -54,6 +83,9 @@ function isErrorLike(value: unknown): value is Error {
 // recorded for consumeLastCapturedError and expanded before serialization.
 const originalConsoleError = console.error.bind(console);
 console.error = (...args: unknown[]) => {
+  if (args.length > 0 && isRequestAbortError(args[0])) {
+    return;
+  }
   const expanded = args.map((arg) => {
     if (!isErrorLike(arg)) return arg;
     record(arg);

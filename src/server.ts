@@ -1,7 +1,7 @@
 import "./lib/error-capture";
 
 import { applyAdminSecurityHeaders } from "./lib/admin-route-security";
-import { consumeLastCapturedError } from "./lib/error-capture";
+import { consumeLastCapturedError, isRequestAbortError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 
 type ServerEntry = {
@@ -58,7 +58,14 @@ async function normalizeCatastrophicSsrResponse(
   const body = await response.clone().text();
   if (!isH3SwallowedErrorBody(body)) return response;
 
-  console.error(consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`));
+  if (request.signal?.aborted) {
+    return new Response(null, { status: 499, headers: { "cache-control": "no-store" } });
+  }
+  const captured = consumeLastCapturedError();
+  if (captured && isRequestAbortError(captured)) {
+    return new Response(null, { status: 499, headers: { "cache-control": "no-store" } });
+  }
+  console.error(captured ?? new Error(`h3 swallowed SSR error: ${body}`));
   return buildCatastrophicErrorResponse(request);
 }
 
@@ -88,11 +95,17 @@ export default {
           { status: 200, headers: { "cache-control": "no-store" } },
         );
       }
+      if (request.signal?.aborted) {
+        return new Response(null, { status: 499, headers: { "cache-control": "no-store" } });
+      }
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       const normalized = await normalizeCatastrophicSsrResponse(request, response);
       return applyAdminSecurityHeaders(normalized, pathname);
     } catch (error) {
+      if (request.signal?.aborted || isRequestAbortError(error)) {
+        return new Response(null, { status: 499, headers: { "cache-control": "no-store" } });
+      }
       console.error(error);
       return applyAdminSecurityHeaders(buildCatastrophicErrorResponse(request), pathname);
     }
