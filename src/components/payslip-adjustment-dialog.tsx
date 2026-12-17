@@ -177,7 +177,7 @@ export function PayslipAdjustmentDialog({
     <Dialog open={Boolean(target)} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-lg p-5 sm:p-6">
         <DialogHeader>
-          <DialogTitle className="font-display text-lg font-bold">Adjust payslip pay</DialogTitle>
+          <DialogTitle className="font-display text-lg font-bold">Adjust pay</DialogTitle>
           <DialogDescription>
             {target
               ? `${target.staffName} · ${formatDateRangeLabel(target.startDate, target.endDate)}`
@@ -189,14 +189,14 @@ export function PayslipAdjustmentDialog({
           <form onSubmit={handleSave} className="space-y-4">
             <div className="rounded-lg border border-border bg-muted/35 px-3.5 py-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">Calculated shift pay (Reg + OT)</span>
+                <span className="text-muted-foreground">Calculated shift pay</span>
                 <span className="font-mono font-bold tabular-nums text-foreground">
                   {formatExactPayCurrency(target.calculatedPay, currency)}
                 </span>
               </div>
               {target.defaultAddition > 0 || target.defaultDeduction > 0 ? (
                 <div className="mt-1 flex items-center justify-between gap-2 text-muted-foreground">
-                  <span>Staff recurring defaults</span>
+                  <span>Recurring defaults</span>
                   <span className="font-mono tabular-nums text-foreground">
                     +{formatExactPayCurrency(target.defaultAddition, currency)} / -
                     {formatExactPayCurrency(target.defaultDeduction, currency)}
@@ -208,9 +208,7 @@ export function PayslipAdjustmentDialog({
             {/* Base Pay Override Toggle & Input */}
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-muted-foreground">
-                  Base pay for this period
-                </span>
+                <span className="text-xs font-semibold text-muted-foreground">Base pay</span>
                 <div
                   role="group"
                   aria-label="Base pay mode"
@@ -225,7 +223,7 @@ export function PayslipAdjustmentDialog({
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    Calculated pay
+                    Calculated
                   </button>
                   <button
                     type="button"
@@ -236,7 +234,7 @@ export function PayslipAdjustmentDialog({
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    Override pay
+                    Override
                   </button>
                 </div>
               </div>
@@ -247,7 +245,7 @@ export function PayslipAdjustmentDialog({
                     htmlFor="payslip-override-base"
                     className="text-xs font-semibold text-muted-foreground"
                   >
-                    Override base pay ({currency}) — applied before additions &amp; deductions
+                    Override base pay ({currency})
                   </label>
                   <input
                     id="payslip-override-base"
@@ -271,7 +269,7 @@ export function PayslipAdjustmentDialog({
                     htmlFor="payslip-addition"
                     className="text-xs font-semibold text-muted-foreground"
                   >
-                    Addition / increase ({currency})
+                    Addition ({currency})
                   </label>
                   {target.defaultAddition > 0 ? (
                     <button
@@ -331,7 +329,7 @@ export function PayslipAdjustmentDialog({
                 htmlFor="payslip-adj-note"
                 className="text-xs font-semibold text-muted-foreground"
               >
-                Adjustment note (optional)
+                Note (optional)
               </label>
               <input
                 id="payslip-adj-note"
@@ -339,7 +337,7 @@ export function PayslipAdjustmentDialog({
                 maxLength={200}
                 value={noteStr}
                 onChange={(e) => setNoteStr(e.target.value)}
-                placeholder="e.g. Performance bonus, holiday allowance, or cash advance"
+                placeholder="e.g. Performance bonus or allowance"
                 className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 text-sm text-foreground"
               />
             </div>
@@ -351,9 +349,7 @@ export function PayslipAdjustmentDialog({
                 onChange={(e) => setSaveAsDefault(e.target.checked)}
                 className="size-4 rounded border-border accent-primary"
               />
-              <span>
-                Save this addition &amp; deduction as {target.staffName}&rsquo;s recurring default
-              </span>
+              <span>Save as {target.staffName}&rsquo;s recurring default</span>
             </label>
 
             {validationError ? (
@@ -370,7 +366,7 @@ export function PayslipAdjustmentDialog({
                   </span>
                 </div>
                 <div className="mt-1 flex items-center justify-between gap-2 text-muted-foreground">
-                  <span>Addition / increase</span>
+                  <span>Addition</span>
                   <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
                     +{formatExactPayCurrency(previewResolution.additionAmount, currency)}
                   </span>
@@ -382,18 +378,11 @@ export function PayslipAdjustmentDialog({
                   </span>
                 </div>
                 <div className="mt-2 flex items-center justify-between gap-2 border-t border-border pt-2">
-                  <span className="font-semibold text-foreground">Resulting net pay</span>
+                  <span className="font-semibold text-foreground">Net pay</span>
                   <span className="font-mono text-sm font-extrabold text-foreground">
                     {formatExactPayCurrency(previewResolution.netPay, currency)}
                   </span>
                 </div>
-                {previewResolution.netPayBeforeClamp < 0 ? (
-                  <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
-                    Deductions exceed pay (
-                    {formatExactPayCurrency(previewResolution.netPayBeforeClamp, currency)}); net
-                    pay is clamped at {formatExactPayCurrency(0, currency)}.
-                  </p>
-                ) : null}
               </div>
             )}
 
@@ -406,7 +395,7 @@ export function PayslipAdjustmentDialog({
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-semibold text-foreground hover:bg-muted/60 disabled:opacity-50"
                 >
                   <RotateCcw className="size-3.5" />
-                  Clear period overrides
+                  Clear overrides
                 </button>
               ) : (
                 <span />
@@ -426,7 +415,7 @@ export function PayslipAdjustmentDialog({
                   disabled={busy || Boolean(validationError)}
                   className="inline-flex h-9 items-center rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {busy ? "Saving..." : "Save pay adjustment"}
+                  {busy ? "Saving..." : "Save"}
                 </button>
               </div>
             </div>

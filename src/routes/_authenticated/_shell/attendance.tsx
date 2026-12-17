@@ -264,12 +264,9 @@ function TimeAndPayPage() {
           />
         ) : (
           <LedgerSurface className="p-6 text-center">
-            <h3 className="font-display text-base font-bold text-foreground">
-              Time history &amp; payslips are restricted
-            </h3>
+            <h3 className="font-display text-base font-bold text-foreground">Restricted access</h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Only business owners, admins, managers, HR, and accountants can access custom-date
-              time history and payslips.
+              Time history &amp; payslips require management access.
             </p>
           </LedgerSurface>
         )
@@ -279,10 +276,10 @@ function TimeAndPayPage() {
             <GroupCard>
               <div className="border-b border-divider px-4 py-2.5 text-xs font-semibold text-muted-foreground">
                 {isReadOnly
-                  ? "Today · View-only mode"
+                  ? "Today · View-only"
                   : hasAnyPin
-                    ? "Today · Staff with a PIN must verify their 4–6 digit passcode"
-                    : "Today · Tap a person to clock in or out"}
+                    ? "Today · Verify staff PIN"
+                    : "Today · Tap staff to clock in/out"}
               </div>
               {rows.map((st, idx) => {
                 const initials = st.name
@@ -534,9 +531,9 @@ function TimeAndPayPage() {
       {/* Quick PIN clock-in/out across any team member */}
       <ManagerPinModal
         open={quickPinOpen}
-        title="Quick PIN clock-in / out"
-        reason="Enter any team member's unique 4 to 6 digit PIN"
-        confirmLabel="Clock in / out"
+        title="Quick PIN"
+        reason="Enter staff PIN"
+        confirmLabel="Confirm"
         onClose={() => setQuickPinOpen(false)}
         onVerifyPin={async (enteredPin) => {
           const res = await verifyStaffPin({ pin: enteredPin });

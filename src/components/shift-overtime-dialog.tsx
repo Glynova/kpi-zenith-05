@@ -111,9 +111,7 @@ export function ShiftOvertimeDialog({
     <Dialog open={Boolean(target)} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-md p-5 sm:p-6">
         <DialogHeader>
-          <DialogTitle className="font-display text-lg font-bold">
-            Adjust shift overtime
-          </DialogTitle>
+          <DialogTitle className="font-display text-lg font-bold">Adjust overtime</DialogTitle>
           <DialogDescription>
             {target
               ? `${target.employeeName} · ${target.workDate} (${target.clockInLabel} – ${target.clockOutLabel})`
@@ -125,13 +123,13 @@ export function ShiftOvertimeDialog({
           <form onSubmit={handleSave} className="space-y-4">
             <div className="rounded-lg border border-border bg-muted/35 px-3.5 py-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">Total worked</span>
+                <span className="text-muted-foreground">Worked</span>
                 <span className="font-mono font-bold tabular-nums text-foreground">
                   {formatShiftDuration(maxMinutes * 60_000)} ({maxMinutes}m)
                 </span>
               </div>
               <div className="mt-1 flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">Current calculation</span>
+                <span className="text-muted-foreground">Current</span>
                 <span className="font-mono font-semibold tabular-nums text-foreground">
                   {formatShiftDuration(target.currentOvertimeMinutes * 60_000)} OT ·{" "}
                   {target.overtimeSource === "manual" ? "Manual" : "Auto"}
@@ -145,7 +143,7 @@ export function ShiftOvertimeDialog({
                   htmlFor="ot-override-hours"
                   className="text-xs font-semibold text-muted-foreground"
                 >
-                  OT hours
+                  Hours
                 </label>
                 <input
                   id="ot-override-hours"
@@ -162,7 +160,7 @@ export function ShiftOvertimeDialog({
                   htmlFor="ot-override-minutes"
                   className="text-xs font-semibold text-muted-foreground"
                 >
-                  OT minutes (0–59)
+                  Minutes (0–59)
                 </label>
                 <input
                   id="ot-override-minutes"
@@ -182,13 +180,13 @@ export function ShiftOvertimeDialog({
             ) : (
               <div className="rounded-lg border border-border/80 bg-background px-3.5 py-2.5 text-xs tabular-nums">
                 <div className="flex items-center justify-between gap-2 text-muted-foreground">
-                  <span>Resulting regular time</span>
+                  <span>Regular time</span>
                   <span className="font-mono font-semibold text-foreground">
                     {formatShiftDuration(previewRegular * 60_000)} ({previewRegular}m)
                   </span>
                 </div>
                 <div className="mt-1 flex items-center justify-between gap-2 text-muted-foreground">
-                  <span>Resulting overtime</span>
+                  <span>Overtime</span>
                   <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
                     {formatShiftDuration(previewOt * 60_000)} ({previewOt}m)
                   </span>
@@ -204,7 +202,7 @@ export function ShiftOvertimeDialog({
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-semibold text-foreground hover:bg-muted/60 disabled:opacity-50"
               >
                 <RotateCcw className="size-3.5" />
-                Reset to Auto (&gt;8h/day)
+                Reset to auto
               </button>
 
               <div className="flex items-center gap-2">
@@ -221,7 +219,7 @@ export function ShiftOvertimeDialog({
                   disabled={busy || Boolean(validationError)}
                   className="inline-flex h-9 items-center rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {busy ? "Saving..." : "Save OT override"}
+                  {busy ? "Saving..." : "Save"}
                 </button>
               </div>
             </div>

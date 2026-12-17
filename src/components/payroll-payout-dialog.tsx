@@ -173,9 +173,7 @@ export function PayrollPayoutDialog({
     <Dialog open={open} onOpenChange={(next) => (!next ? onClose() : undefined)}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle className="font-display text-lg font-bold">
-            Confirm payroll payout
-          </DialogTitle>
+          <DialogTitle className="font-display text-lg font-bold">Confirm payroll</DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
             {formatDateRangeLabel(startDate, endDate)} · {payableStaff.length}{" "}
             {payableStaff.length === 1 ? "staff member" : "staff members"} selected
@@ -189,18 +187,12 @@ export function PayrollPayoutDialog({
                 <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
                 <div className="space-y-1">
                   <p className="font-semibold text-amber-900 dark:text-amber-200">
-                    Duplicate or overlapping payout period detected
+                    Overlapping payout detected
                   </p>
                   <p className="text-amber-800/90 dark:text-amber-300/90">
                     {duplicateMatches.length === 1
-                      ? `${duplicateMatches[0]!.staffName} was already paid (${duplicateMatches[0]!.priorPeriodLabel} via ${duplicateMatches[0]!.priorMethod}).`
-                      : `${duplicateMatches.length} selected staff already have payouts overlapping this range (${duplicateMatches
-                          .slice(0, 2)
-                          .map((d) => `${d.staffName}: ${d.priorPeriodLabel}`)
-                          .join(
-                            "; ",
-                          )}${duplicateMatches.length > 2 ? ` +${duplicateMatches.length - 2} more` : ""}).`}{" "}
-                    Confirm only if you intend to issue an additional payout.
+                      ? `${duplicateMatches[0]!.staffName} was already paid (${duplicateMatches[0]!.priorPeriodLabel}).`
+                      : `${duplicateMatches.length} selected staff have overlapping payouts.`}
                   </p>
                 </div>
               </div>
@@ -216,7 +208,7 @@ export function PayrollPayoutDialog({
             </div>
             {totals.additions > 0 ? (
               <div className="mt-1 flex items-center justify-between text-emerald-700 dark:text-emerald-400">
-                <span>Additions / increases</span>
+                <span>Additions</span>
                 <span className="font-mono font-semibold tabular-nums">
                   +{formatExactPayCurrency(totals.additions, currency)}
                 </span>
@@ -269,10 +261,6 @@ export function PayrollPayoutDialog({
                 );
               })}
             </div>
-            <p className="text-[11px] text-muted-foreground">
-              Debits <span className="font-semibold text-foreground">{linkedCardName}</span> in
-              Money &amp; Finance tracking and records in Expenses.
-            </p>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -295,15 +283,14 @@ export function PayrollPayoutDialog({
 
             <label className="block space-y-1">
               <span className="text-xs font-semibold text-foreground">
-                Reference / note{" "}
-                <span className="font-normal text-muted-foreground">(optional)</span>
+                Note <span className="font-normal text-muted-foreground">(optional)</span>
               </span>
               <input
                 type="text"
                 maxLength={200}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="e.g. Dec 15 cutoff · Bank ref 1042"
+                placeholder="e.g. Cutoff #12"
                 className="h-10 w-full rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
             </label>
@@ -319,21 +306,17 @@ export function PayrollPayoutDialog({
               />
               <span className="space-y-0.5">
                 <span className="block font-semibold text-foreground">
-                  Deduct from open cash register drawer
+                  Deduct from register drawer
                 </span>
                 <span className="block text-[11px] text-muted-foreground">
-                  {payoutDate === toLocalIsoDate()
-                    ? "Logs a Cash Out movement so today’s register till and Daily Close stay balanced."
-                    : "Unchecked by default for backdated payouts so today’s till count is not changed."}
+                  Logs a cash out movement for today&rsquo;s till count.
                 </span>
               </span>
             </label>
           ) : null}
 
           <div className="space-y-1.5">
-            <span className="block text-xs font-semibold text-foreground">
-              Cashflow &amp; expense ledger mode
-            </span>
+            <span className="block text-xs font-semibold text-foreground">Ledger mode</span>
             <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
               <button
                 type="button"
@@ -345,7 +328,7 @@ export function PayrollPayoutDialog({
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                Combined payroll entry
+                Combined
               </button>
               <button
                 type="button"
@@ -357,14 +340,9 @@ export function PayrollPayoutDialog({
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                Per-staff entries ({payableStaff.length})
+                Per staff ({payableStaff.length})
               </button>
             </div>
-            <p className="text-[11px] text-muted-foreground">
-              {entryMode === "combined"
-                ? "Logs 1 combined Payroll disbursement row in Cashflow & Expenses."
-                : `Logs ${payableStaff.length} individual Payroll expense ${payableStaff.length === 1 ? "row" : "rows"} (one per staff member).`}
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
@@ -383,8 +361,8 @@ export function PayrollPayoutDialog({
             >
               <CheckCircle2 className="size-3.5" />
               {busy
-                ? "Recording payout..."
-                : `Confirm & pay · ${formatExactPayCurrency(totals.netPay, currency)}`}
+                ? "Confirming..."
+                : `Confirm · ${formatExactPayCurrency(totals.netPay, currency)}`}
             </button>
           </div>
         </form>
