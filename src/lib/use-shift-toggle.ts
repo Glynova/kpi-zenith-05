@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 
 import { playScanTone } from "@/lib/barcode-scanner";
+import { useBusiness } from "@/lib/business-context";
 import {
   formatShiftClockTime,
   formatShiftDuration,
@@ -14,6 +15,7 @@ import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/sub
 
 export function useStaffShiftToggle() {
   const navigate = useNavigate();
+  const { userId } = useBusiness();
   const { state, loading, toggleClockIn } = useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
   const [busy, setBusy] = useState(false);
@@ -25,8 +27,9 @@ export function useStaffShiftToggle() {
         staff: state.staff,
         activeCashierEmployeeId: state.activePosCashier?.employeeId,
         userEmail: state.userEmail,
+        userId,
       }),
-    [state.activePosCashier?.employeeId, state.staff, state.userEmail],
+    [state.activePosCashier?.employeeId, state.staff, state.userEmail, userId],
   );
 
   const shiftSummary = useMemo(

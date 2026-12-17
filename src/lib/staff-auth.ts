@@ -125,8 +125,20 @@ export function staffPositionToAppRole(
   if (pos.includes("warehouse")) return "warehouse_staff";
   if (pos.includes("stock") || pos.includes("inventory")) return "inventory_staff";
   if (pos.includes("auditor")) return "auditor";
-  if (pos === "employee" || pos === "staff") return "employee";
+  if (pos === "employee" || pos === "staff" || pos.includes("regular")) return "employee";
   return "cashier";
+}
+
+export function isRegularTimeClockOnly(params: {
+  workspaceRole?: AppRole | null;
+  staffRole?: string | null;
+}): boolean {
+  if (isManagementWorkspaceRole(params.workspaceRole)) return false;
+  const raw = String(params.staffRole ?? "")
+    .trim()
+    .toLowerCase();
+  if (!raw) return false;
+  return raw === "regular" || raw.includes("regular");
 }
 
 /**
@@ -134,7 +146,10 @@ export function staffPositionToAppRole(
  * by the business owner, verified against route RBAC permissions so no role lands
  * on a blocked page.
  */
-export function resolveStaffHomeRoute(role: AppRole): string {
+export function resolveStaffHomeRoute(role: AppRole, staffRole?: string | null): string {
+  if (isRegularTimeClockOnly({ workspaceRole: role, staffRole })) {
+    return "/time-clock";
+  }
   let candidate: string;
   switch (role) {
     case "cashier":
@@ -316,7 +331,7 @@ export function verifyPreviewStaffEmailPin(args: {
       fullName: selected.fullName,
       role: selected.role,
       staffRole: selected.staffRole,
-      redirectTo: resolveStaffHomeRoute(selected.role),
+      redirectTo: resolveStaffHomeRoute(selected.role, selected.staffRole),
     },
     nextAttempt: { failedAttempts: 0, lockedUntil: null },
   };

@@ -103,6 +103,7 @@ export function findStaffByEmployeeId<T extends { id: string; employeeCode?: str
 export function resolveCurrentStaffMember<
   T extends {
     id: string;
+    userId?: string | null;
     email?: string | null;
     status?: string;
     clockedInAt?: string | null;
@@ -111,10 +112,15 @@ export function resolveCurrentStaffMember<
   staff: readonly T[];
   activeCashierEmployeeId?: string | null;
   userEmail?: string | null;
+  userId?: string | null;
 }): T | null {
   if (params.activeCashierEmployeeId) {
     const byCashier = params.staff.find((member) => member.id === params.activeCashierEmployeeId);
     if (byCashier) return byCashier;
+  }
+  if (params.userId) {
+    const byUserId = params.staff.find((member) => member.userId === params.userId);
+    if (byUserId) return byUserId;
   }
   const emailKey = String(params.userEmail ?? "")
     .trim()
@@ -233,27 +239,105 @@ export function formatShiftClockTime(iso: string | null | undefined): string {
   });
 }
 
-export function computePeriodHoursForEmployee(
+export const STANDARD_WORKDAY_HOURS = 8;
+export const MINUTES_PER_WORKDAY = STANDARD_WORKDAY_HOURS * 60;
+
+export function computePeriodMinutesForEmployee(
   employeeId: string,
   attendanceLogs: readonly AttendanceShiftRecord[],
   nowMs = Date.now(),
 ): number {
   const todayStr = new Date(nowMs).toISOString().slice(0, 10);
-  let totalHours = 0;
+  let totalMinutes = 0;
 
   for (const row of attendanceLogs) {
     if (row.employeeId !== employeeId || !row.timeIn) continue;
     if (row.timeOut) {
-      totalHours += computeShiftDurationMs(row.timeIn, row.timeOut, nowMs) / 3_600_000;
+      totalMinutes += Math.floor(computeShiftDurationMs(row.timeIn, row.timeOut, nowMs) / 60_000);
     } else if (row.workDate < todayStr) {
       // Legacy attendance rows created without time_out keep standard 8h day credit
-      totalHours += 8;
+      totalMinutes += MINUTES_PER_WORKDAY;
     } else {
-      totalHours += computeShiftDurationMs(row.timeIn, null, nowMs) / 3_600_000;
+      totalMinutes += Math.floor(computeShiftDurationMs(row.timeIn, null, nowMs) / 60_000);
     }
   }
 
-  return Math.round(totalHours * 100) / 100;
+  return Math.max(0, totalMinutes);
+}
+
+export function computePeriodHoursForEmployee(
+  employeeId: string,
+  attendanceLogs: readonly AttendanceShiftRecord[],
+  nowMs = Date.now(),
+): number {
+  const totalMinutes = computePeriodMinutesForEmployee(employeeId, attendanceLogs, nowMs);
+  return Math.round((totalMinutes / 60) * 100) / 100;
+}
+
+export function resolveStaffWorkedMinutes(params: {
+  employeeId: string;
+  attendanceLogs: readonly AttendanceShiftRecord[];
+  fallbackHours?: number;
+  nowMs?: number;
+}): number {
+  const hasLogs = params.attendanceLogs.some(
+    (row) => row.employeeId === params.employeeId && Boolean(row.timeIn),
+  );
+  if (hasLogs) {
+    return computePeriodMinutesForEmployee(params.employeeId, params.attendanceLogs, params.nowMs);
+  }
+  const safeHours =
+    typeof params.fallbackHours === "number" && Number.isFinite(params.fallbackHours)
+      ? Math.max(0, params.fallbackHours)
+      : 0;
+  return Math.round(safeHours * 60);
+}
+
+export type StaffPayrollBreakdown = {
+  dailyRate: number;
+  workedMinutes: number;
+  hourlyRate: number;
+  perMinuteRate: number;
+  pay: number;
+};
+
+function roundToCentavos(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+export function computePayrollBreakdown(params: {
+  dailyRate: number;
+  workedMinutes: number;
+}): StaffPayrollBreakdown {
+  const dailyRate =
+    Number.isFinite(params.dailyRate) && params.dailyRate > 0 ? params.dailyRate : 0;
+  const workedMinutes =
+    Number.isFinite(params.workedMinutes) && params.workedMinutes > 0
+      ? Math.floor(params.workedMinutes)
+      : 0;
+  const hourlyRate = roundToCentavos(dailyRate / STANDARD_WORKDAY_HOURS);
+  const perMinuteRate = roundToCentavos(dailyRate / MINUTES_PER_WORKDAY);
+  const pay = roundToCentavos((dailyRate * workedMinutes) / MINUTES_PER_WORKDAY);
+
+  return {
+    dailyRate,
+    workedMinutes,
+    hourlyRate,
+    perMinuteRate,
+    pay,
+  };
+}
+
+export function formatExactPayCurrency(amount: number, currency = "₱"): string {
+  const safe = roundToCentavos(amount);
+  const formatted = safe.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  if (!currency) return formatted;
+  if (/^[A-Z]{2,}$/.test(currency)) return `${currency} ${formatted}`;
+  return `${currency}${formatted}`;
 }
 
 export function buildStaffBadgePrintHtml(params: {

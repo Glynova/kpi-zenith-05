@@ -116,6 +116,15 @@ function StaffLoginPage() {
     broadcastBusinessSwitch(result.businessId);
     await queryClient.invalidateQueries({ queryKey: ["memberships"] });
 
+    if (result.redirectTo === "/time-clock") {
+      toast.success(`Signed in as ${result.fullName}. Ready to clock in or out.`);
+      await navigate({
+        to: "/time-clock",
+        replace: true,
+      });
+      return;
+    }
+
     toast.success(`Signed in as ${result.fullName}. Ready for Time-in.`);
     await navigate({
       to: "/time-clock",

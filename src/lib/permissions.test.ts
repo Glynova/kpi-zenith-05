@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { routeFeature } from "./billing";
-import { canAccessRoute, canApprovePurchaseOrders } from "./permissions";
+import {
+  canAccessRoute,
+  canApprovePurchaseOrders,
+  canViewTimeHistoryAndPayslips,
+} from "./permissions";
 
 describe("route RBAC permissions", () => {
   it("denies unknown routes by default (fail-closed)", () => {
@@ -128,5 +132,20 @@ describe("route RBAC permissions", () => {
 
     expect(canAccessRoute("owner", "/barcode-generator")).toBe(true);
     expect(canAccessRoute("inventory_staff", "/barcode-generator")).toBe(true);
+  });
+
+  it("allows owner, admin, manager, and hr roles to view custom-date time history and payslips", () => {
+    expect(canViewTimeHistoryAndPayslips("owner")).toBe(true);
+    expect(canViewTimeHistoryAndPayslips("admin")).toBe(true);
+    expect(canViewTimeHistoryAndPayslips("manager")).toBe(true);
+    expect(canViewTimeHistoryAndPayslips("hr")).toBe(true);
+
+    expect(canViewTimeHistoryAndPayslips("cashier")).toBe(false);
+    expect(canViewTimeHistoryAndPayslips("accountant")).toBe(false);
+    expect(canViewTimeHistoryAndPayslips("employee")).toBe(false);
+    expect(canViewTimeHistoryAndPayslips("warehouse_staff")).toBe(false);
+    expect(canViewTimeHistoryAndPayslips("inventory_staff")).toBe(false);
+    expect(canViewTimeHistoryAndPayslips("auditor")).toBe(false);
+    expect(canViewTimeHistoryAndPayslips(null)).toBe(false);
   });
 });

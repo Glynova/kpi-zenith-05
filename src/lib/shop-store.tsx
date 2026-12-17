@@ -507,9 +507,10 @@ export type DiningTable = {
 
 export type StaffMember = {
   id: string;
+  userId?: string | null;
   employeeCode: string;
   name: string;
-  role: "Owner" | "Manager" | "Cashier" | "Stock person";
+  role: "Owner" | "Manager" | "Cashier" | "Stock person" | "Regular";
   phone: string;
   email: string;
   dailyRate: number;
@@ -1279,6 +1280,11 @@ type ShopStoreCtx = {
     action: "time_in" | "time_out";
     shiftId?: string;
   }) => Promise<void>;
+  fetchAttendanceHistory: (input: {
+    startDate: string;
+    endDate: string;
+    employeeId?: string | null;
+  }) => Promise<AttendanceShiftRecord[]>;
   openRegister: (openingCash: number) => Promise<void>;
   addCashTransaction: (type: "cash_in" | "cash_out", amount: number, note: string) => Promise<void>;
   generateXReading: (input?: {
@@ -3056,6 +3062,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         const pinMeta = pinStatusByEmployeeId.get(eid);
         return {
           id: eid,
+          userId: e.user_id ? String(e.user_id) : null,
           employeeCode: normalizeEmployeeId(e.employee_code ? String(e.employee_code) : ""),
           name: String(e.full_name),
           role,
@@ -8470,6 +8477,71 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [state.businessId, refresh],
   );
 
+  const fetchAttendanceHistory = useCallback(
+    async (input: {
+      startDate: string;
+      endDate: string;
+      employeeId?: string | null;
+    }): Promise<AttendanceShiftRecord[]> => {
+      const startDate = input.startDate.trim();
+      const endDate = input.endDate.trim();
+      if (!startDate || !endDate || !state.businessId) return [];
+
+      const filterByRangeAndStaff = (rows: readonly AttendanceShiftRecord[]) =>
+        rows
+          .filter((row) => {
+            if (!row.workDate) return false;
+            if (row.workDate < startDate || row.workDate > endDate) return false;
+            if (input.employeeId && input.employeeId !== "all") {
+              return row.employeeId === input.employeeId;
+            }
+            return true;
+          })
+          .sort((a, b) => {
+            const byDate = b.workDate.localeCompare(a.workDate);
+            if (byDate !== 0) return byDate;
+            return (b.timeIn ?? "").localeCompare(a.timeIn ?? "");
+          });
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const previewRows = (curShop.attendanceLogs ?? []) as AttendanceShiftRecord[];
+        return filterByRangeAndStaff(previewRows);
+      }
+
+      let query = db
+        .from("attendance")
+        .select("*")
+        .eq("business_id", state.businessId)
+        .gte("work_date", startDate)
+        .lte("work_date", endDate)
+        .order("work_date", { ascending: false })
+        .order("time_in", { ascending: false })
+        .limit(2000);
+
+      if (input.employeeId && input.employeeId !== "all") {
+        query = query.eq("employee_id", input.employeeId);
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        throw new Error(extractErrorMessage(error, "Could not load attendance history."));
+      }
+
+      const mapped: AttendanceShiftRecord[] = ((data ?? []) as Row[]).map((a) => ({
+        id: String(a.id),
+        employeeId: String(a.employee_id),
+        workDate: String(a.work_date ?? ""),
+        timeIn: a.time_in ? String(a.time_in) : null,
+        timeOut: a.time_out ? String(a.time_out) : null,
+        status: String(a.status ?? "present"),
+        notes: a.notes ? String(a.notes) : null,
+      }));
+      return filterByRangeAndStaff(mapped);
+    },
+    [state.businessId],
+  );
+
   const openRegister = useCallback(
     async (openingCash: number) => {
       if (!state.businessId) return;
@@ -10981,6 +11053,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       toggleClockIn: guardAsync(toggleClockIn),
       clockByEmployeeId: guardAsync(clockByEmployeeId),
       undoAttendanceScan: guardAsync(undoAttendanceScan),
+      fetchAttendanceHistory,
       openRegister: guardAsync(openRegister),
       addCashTransaction: guardAsync(addCashTransaction),
       generateXReading: guardAsync(generateXReading),
@@ -11077,6 +11150,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     toggleClockIn,
     clockByEmployeeId,
     undoAttendanceScan,
+    fetchAttendanceHistory,
     openRegister,
     addCashTransaction,
     generateXReading,

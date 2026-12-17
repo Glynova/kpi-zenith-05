@@ -6,6 +6,7 @@ import {
   APP_ROLE_VALUES,
   formatAppRoleLabel,
   isManagementWorkspaceRole,
+  isRegularTimeClockOnly,
   normalizeStaffLoginEmail,
   resolveStaffHomeRoute,
   shouldAutoRedirectAfterTimeIn,
@@ -306,17 +307,27 @@ describe("staff-auth role resolution and routing", () => {
     expect(staffPositionToAppRole("Bookkeeper")).toBe("accountant");
     expect(staffPositionToAppRole("Auditor")).toBe("auditor");
     expect(staffPositionToAppRole("Staff")).toBe("employee");
+    expect(staffPositionToAppRole("Regular")).toBe("employee");
     // Owner-assigned membership role overrides position text
     expect(staffPositionToAppRole("Cashier", "manager")).toBe("manager");
   });
 
-  it("routes every AppRole only to a route permitted by RBAC", () => {
+  it("routes every AppRole only to a route permitted by RBAC and locks Regular staff to /time-clock", () => {
     expect(resolveStaffHomeRoute("cashier")).toBe("/cashier-home");
     expect(resolveStaffHomeRoute("warehouse_staff")).toBe("/stock");
     expect(resolveStaffHomeRoute("inventory_staff")).toBe("/stock");
     expect(resolveStaffHomeRoute("hr")).toBe("/employees");
     expect(resolveStaffHomeRoute("manager")).toBe("/dashboard");
     expect(resolveStaffHomeRoute("accountant")).toBe("/dashboard");
+    expect(resolveStaffHomeRoute("employee")).toBe("/dashboard");
+    expect(resolveStaffHomeRoute("employee", "Regular")).toBe("/time-clock");
+
+    expect(isRegularTimeClockOnly({ workspaceRole: "employee", staffRole: "Regular" })).toBe(true);
+    expect(isRegularTimeClockOnly({ workspaceRole: "cashier", staffRole: "Regular" })).toBe(true);
+    expect(isRegularTimeClockOnly({ workspaceRole: "employee", staffRole: "Cashier" })).toBe(false);
+    expect(isRegularTimeClockOnly({ workspaceRole: "employee", staffRole: null })).toBe(false);
+    expect(isRegularTimeClockOnly({ workspaceRole: "owner", staffRole: "Regular" })).toBe(false);
+    expect(isRegularTimeClockOnly({ workspaceRole: "manager", staffRole: "Regular" })).toBe(false);
 
     for (const role of APP_ROLE_VALUES) {
       const home = resolveStaffHomeRoute(role);
@@ -350,6 +361,7 @@ describe("verifyPreviewStaffEmailPin", () => {
       staff: [
         { id: "emp-1", name: "Ana Cruz", email: "ana@bakery.com", role: "Cashier" },
         { id: "emp-2", name: "Ben Santos", email: "ben@bakery.com", role: "Warehouse Staff" },
+        { id: "emp-reg", name: "Leo Reyes", email: "leo@bakery.com", role: "Regular" },
       ],
       credentials: [
         {
@@ -360,6 +372,11 @@ describe("verifyPreviewStaffEmailPin", () => {
         {
           employeeId: "emp-2",
           pinDigest: hashPreviewStaffPin("biz-1", "5591"),
+          updatedAt: "2026-12-17T00:00:00.000Z",
+        },
+        {
+          employeeId: "emp-reg",
+          pinDigest: hashPreviewStaffPin("biz-1", "7744"),
           updatedAt: "2026-12-17T00:00:00.000Z",
         },
       ],
@@ -389,6 +406,19 @@ describe("verifyPreviewStaffEmailPin", () => {
       expect(out.result.businessId).toBe("biz-1");
       expect(out.result.role).toBe("warehouse_staff");
       expect(out.result.redirectTo).toBe("/stock");
+    }
+
+    const regularOut = verifyPreviewStaffEmailPin({
+      email: "leo@bakery.com",
+      pin: "7744",
+      shops,
+    });
+    expect(regularOut.result.status).toBe("authenticated");
+    if (regularOut.result.status === "authenticated") {
+      expect(regularOut.result.businessId).toBe("biz-1");
+      expect(regularOut.result.role).toBe("employee");
+      expect(regularOut.result.staffRole).toBe("Regular");
+      expect(regularOut.result.redirectTo).toBe("/time-clock");
     }
   });
 
@@ -840,5 +870,36 @@ describe("performStaffPinSignIn server flow", () => {
       expect(res.role).toBe("cashier");
       expect(res.redirectTo).toBe("/cashier-home");
     }
+  });
+
+  it("routes Regular staff PIN sign-in strictly to /time-clock with employee membership", async () => {
+    const { deps, state } = makeMockDeps({
+      rpcRows: [
+        {
+          employee_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          business_id: BIZ_A,
+          business_name: "Downtown Store",
+          business_type: "retail",
+          full_name: "Leo Regular",
+          position: "Regular",
+          user_id: null,
+          member_role: null,
+          member_status: null,
+        },
+      ],
+    });
+
+    const res = await performStaffPinSignIn(deps, {
+      email: "leo@shop.com",
+      pin: "7744",
+    });
+    expect(res.status).toBe("authenticated");
+    if (res.status === "authenticated") {
+      expect(res.businessId).toBe(BIZ_A);
+      expect(res.role).toBe("employee");
+      expect(res.staffRole).toBe("Regular");
+      expect(res.redirectTo).toBe("/time-clock");
+    }
+    expect(state.memberships[0]?.role).toBe("employee");
   });
 });

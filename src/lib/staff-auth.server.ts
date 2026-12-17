@@ -645,6 +645,7 @@ export async function performStaffPinSignIn(
     // audit logging must never break login
   }
 
+  const resolvedStaffRole = normalizeStaffRole(targetCandidate.position);
   return {
     status: "authenticated",
     businessId: targetCandidate.businessId,
@@ -652,8 +653,8 @@ export async function performStaffPinSignIn(
     employeeId: targetCandidate.employeeId,
     fullName: targetCandidate.fullName,
     role: effectiveRole,
-    staffRole: normalizeStaffRole(targetCandidate.position),
-    redirectTo: resolveStaffHomeRoute(effectiveRole),
+    staffRole: resolvedStaffRole,
+    redirectTo: resolveStaffHomeRoute(effectiveRole, resolvedStaffRole),
     session: {
       access_token: otpData.session.access_token,
       refresh_token: otpData.session.refresh_token,

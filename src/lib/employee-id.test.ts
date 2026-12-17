@@ -3,14 +3,18 @@ import { describe, expect, it } from "vitest";
 import {
   buildStaffBadgePrintHtml,
   canonicalEmployeeIdKey,
+  computePayrollBreakdown,
   computePeriodHoursForEmployee,
+  computePeriodMinutesForEmployee,
   computeShiftDurationMs,
   findStaffByEmployeeId,
+  formatExactPayCurrency,
   formatShiftDuration,
   isShiftToggleShortcutEvent,
   normalizeEmployeeId,
   resolveCurrentStaffMember,
   resolveStaffShiftSummary,
+  resolveStaffWorkedMinutes,
   suggestNextEmployeeId,
   validateEmployeeId,
   type AttendanceShiftRecord,
@@ -125,12 +129,14 @@ describe("employee ID helpers", () => {
     const staff = [
       {
         id: "s1",
+        userId: "auth-u1",
         email: "cashier1@shop.com",
         status: "Off today",
         clockedInAt: null,
       },
       {
         id: "s2",
+        userId: "auth-u2",
         email: "cashier2@shop.com",
         status: "On shift",
         clockedInAt: "Today, 8:15 AM",
@@ -142,6 +148,15 @@ describe("employee ID helpers", () => {
         staff,
         activeCashierEmployeeId: "s2",
         userEmail: "cashier1@shop.com",
+      })?.id,
+    ).toBe("s2");
+
+    expect(
+      resolveCurrentStaffMember({
+        staff,
+        activeCashierEmployeeId: null,
+        userId: "auth-u2",
+        userEmail: "unrelated@shop.com",
       })?.id,
     ).toBe("s2");
 
@@ -232,5 +247,57 @@ describe("employee ID helpers", () => {
         target: { tagName: "INPUT" },
       }),
     ).toBe(false);
+  });
+
+  it("computes exact 8-hour per-minute pay using completed whole minutes and preserves centavos", () => {
+    const breakdown = computePayrollBreakdown({
+      dailyRate: 600,
+      workedMinutes: 43,
+    });
+    expect(breakdown.hourlyRate).toBe(75);
+    expect(breakdown.perMinuteRate).toBe(1.25);
+    expect(breakdown.pay).toBe(53.75);
+
+    expect(formatExactPayCurrency(breakdown.hourlyRate, "₱")).toBe("₱75.00");
+    expect(formatExactPayCurrency(breakdown.perMinuteRate, "₱")).toBe("₱1.25");
+    expect(formatExactPayCurrency(breakdown.pay, "₱")).toBe("₱53.75");
+    expect(formatExactPayCurrency(53.75, "USD")).toBe("USD 53.75");
+
+    // 43m 45s completed shift counts as 43 whole minutes matching displayed 43m
+    const nowMs = Date.parse("2026-12-17T09:00:00.000Z");
+    const logs: AttendanceShiftRecord[] = [
+      {
+        id: "shift-43",
+        employeeId: "emp-1",
+        workDate: "2026-12-17",
+        timeIn: "2026-12-17T08:00:00.000Z",
+        timeOut: "2026-12-17T08:43:45.000Z",
+        status: "clocked_out",
+      },
+    ];
+    const workedMinutes = computePeriodMinutesForEmployee("emp-1", logs, nowMs);
+    expect(workedMinutes).toBe(43);
+    expect(
+      computePayrollBreakdown({
+        dailyRate: 600,
+        workedMinutes,
+      }).pay,
+    ).toBe(53.75);
+
+    // Fallback when no attendance logs exist uses hours * 60
+    expect(
+      resolveStaffWorkedMinutes({
+        employeeId: "emp-2",
+        attendanceLogs: logs,
+        fallbackHours: 8,
+        nowMs,
+      }),
+    ).toBe(480);
+    expect(
+      computePayrollBreakdown({
+        dailyRate: 600,
+        workedMinutes: 480,
+      }).pay,
+    ).toBe(600);
   });
 });

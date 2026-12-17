@@ -49,7 +49,7 @@ export const Route = createFileRoute("/_authenticated/_shell/employees")({
   component: StaffPage,
 });
 
-const ROLES: StaffMember["role"][] = ["Cashier", "Manager", "Stock person", "Owner"];
+const ROLES: StaffMember["role"][] = ["Cashier", "Manager", "Stock person", "Regular", "Owner"];
 
 function StaffPage() {
   const { state, loading, addStaffMember, updateStaffMember, setStaffPin, formatPhp } =
@@ -599,10 +599,12 @@ function StaffPage() {
                     </button>
                   </div>
                   <p className="mt-1 text-[11px] text-muted-foreground">
-                    Unique per team member. Used for shift clock-in, POS cashier switch, and{" "}
-                    {role === "Owner" || role === "Manager"
-                      ? "manager approvals."
-                      : "counter access."}
+                    Unique per team member. Used for{" "}
+                    {role === "Regular"
+                      ? "personal Time Clock access only."
+                      : role === "Owner" || role === "Manager"
+                        ? "shift clock-in, POS cashier switch, and manager approvals."
+                        : "shift clock-in, POS cashier switch, and counter access."}
                   </p>
                 </div>
               </GroupCard>

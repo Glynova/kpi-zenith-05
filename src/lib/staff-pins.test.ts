@@ -46,6 +46,8 @@ describe("staff-pins validation and formatting", () => {
     expect(normalizeStaffRole("Shop Admin")).toBe("Manager");
     expect(normalizeStaffRole("Stock person")).toBe("Stock person");
     expect(normalizeStaffRole("Inventory clerk")).toBe("Stock person");
+    expect(normalizeStaffRole("Regular")).toBe("Regular");
+    expect(normalizeStaffRole("Regular Staff")).toBe("Regular");
     expect(normalizeStaffRole("Cashier")).toBe("Cashier");
 
     expect(isManagerOrOwnerStaffRole("Owner")).toBe(true);
@@ -53,6 +55,7 @@ describe("staff-pins validation and formatting", () => {
     expect(isManagerOrOwnerStaffRole("admin")).toBe(true);
     expect(isManagerOrOwnerStaffRole("Cashier")).toBe(false);
     expect(isManagerOrOwnerStaffRole("Stock person")).toBe(false);
+    expect(isManagerOrOwnerStaffRole("Regular")).toBe(false);
   });
 
   it("generates non-sequential 4 to 6 digit PINs", () => {

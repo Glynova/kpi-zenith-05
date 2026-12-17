@@ -160,6 +160,43 @@ describe("postAuthDestination", () => {
     await expect(postAuthDestination()).resolves.toBe("/cashier-home");
   });
 
+  it("routes Regular staff strictly to /time-clock", async () => {
+    hasConfiguredSupabaseEnvMock.mockReturnValue(true);
+    getSessionMock.mockResolvedValue({ data: { session: null } });
+    getUserMock.mockResolvedValue({
+      data: { user: { id: "user-regular", email: "leo@shop.com" } },
+      error: null,
+    });
+    fromMock.mockImplementation((table: string) => {
+      if (table === "employees") {
+        const chain: any = {
+          select: () => chain,
+          eq: () => chain,
+          ilike: () => chain,
+          maybeSingle: () => Promise.resolve({ data: { position: "Regular" }, error: null }),
+        };
+        return chain;
+      }
+      const chain: any = {
+        select: () => chain,
+        eq: () => chain,
+        then: (resolve: any) =>
+          resolve({
+            data: [
+              {
+                business_id: "biz-1",
+                role: "employee",
+                businesses: { id: "biz-1", status: "active" },
+              },
+            ],
+            error: null,
+          }),
+      };
+      return chain;
+    });
+    await expect(postAuthDestination()).resolves.toBe("/time-clock");
+  });
+
   it("supports full local preview signup, setup, tour, sign-out, and sign-in end-to-end when cloud env is unconfigured", async () => {
     hasConfiguredSupabaseEnvMock.mockReturnValue(false);
     clearLocalPreviewTaxStorage();

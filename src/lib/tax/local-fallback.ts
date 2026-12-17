@@ -1336,9 +1336,10 @@ export type LocalPreviewShop = {
   }>;
   staff?: Array<{
     id: string;
+    userId?: string | null;
     employeeCode?: string;
     name: string;
-    role: "Owner" | "Manager" | "Cashier" | "Stock person";
+    role: "Owner" | "Manager" | "Cashier" | "Stock person" | "Regular";
     phone: string;
     email: string;
     dailyRate: number;

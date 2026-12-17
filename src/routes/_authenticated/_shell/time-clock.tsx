@@ -29,16 +29,19 @@ import {
 } from "@/lib/barcode-scanner";
 import {
   type AttendanceShiftRecord,
+  canonicalEmployeeIdKey,
   computeShiftDurationMs,
   formatShiftClockTime,
   formatShiftDuration,
   normalizeEmployeeId,
+  resolveCurrentStaffMember,
 } from "@/lib/employee-id";
 import { useBusiness } from "@/lib/business-context";
 import { canAccessRoute } from "@/lib/permissions";
 import { useShopStore, type StaffMember } from "@/lib/shop-store";
 import {
   isManagementWorkspaceRole,
+  isRegularTimeClockOnly,
   resolveStaffHomeRoute,
   shouldAutoRedirectAfterTimeIn,
 } from "@/lib/staff-auth";
@@ -89,8 +92,8 @@ export const Route = createFileRoute("/_authenticated/_shell/time-clock")({
 function TimeClockPage() {
   const navigate = useNavigate();
   const { next: requestedNext } = Route.useSearch();
-  const { role: bizRole } = useBusiness();
-  const { state, loading, clockByEmployeeId, undoAttendanceScan } = useShopStore();
+  const { role: bizRole, userId } = useBusiness();
+  const { state, loading, clockByEmployeeId, toggleClockIn, undoAttendanceScan } = useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
 
   const activeRole = bizRole ?? state.businessRole;
@@ -137,19 +140,21 @@ function TimeClockPage() {
 
   const workspaceLabel = useMemo(() => labelForWorkspaceRoute(continueRoute), [continueRoute]);
 
-  const signedInStaff = useMemo(() => {
-    const activeId = state.activePosCashier?.employeeId;
-    if (activeId) {
-      const byCashier = state.staff.find((s) => s.id === activeId);
-      if (byCashier) return byCashier;
-    }
-    const emailLower = state.userEmail.trim().toLowerCase();
-    if (emailLower) {
-      const byEmail = state.staff.find((s) => s.email.trim().toLowerCase() === emailLower);
-      if (byEmail) return byEmail;
-    }
-    return null;
-  }, [state.activePosCashier?.employeeId, state.staff, state.userEmail]);
+  const signedInStaff = useMemo(
+    () =>
+      resolveCurrentStaffMember({
+        staff: state.staff,
+        activeCashierEmployeeId: state.activePosCashier?.employeeId,
+        userEmail: state.userEmail,
+        userId,
+      }),
+    [state.activePosCashier?.employeeId, state.staff, state.userEmail, userId],
+  );
+
+  const isRegularOnly = isRegularTimeClockOnly({
+    workspaceRole: activeRole,
+    staffRole: signedInStaff?.role ?? state.activePosCashier?.role,
+  });
 
   const handleClockSubmission = useCallback(
     async (rawCode: string, source: "manual" | "scanner") => {
@@ -167,6 +172,17 @@ function TimeClockPage() {
         setScanError(msg);
         if (soundEnabled) playScanTone("error");
         return;
+      }
+
+      if (isRegularOnly) {
+        const ownKey = canonicalEmployeeIdKey(signedInStaff?.employeeCode);
+        if (!signedInStaff || !ownKey || canonicalEmployeeIdKey(cleanCode) !== ownKey) {
+          const msg = "Regular accounts can only clock in or out for their own profile.";
+          setScanError(msg);
+          if (soundEnabled) playScanTone("error");
+          toast.error(msg);
+          return;
+        }
       }
 
       busyRef.current = true;
@@ -220,8 +236,58 @@ function TimeClockPage() {
         }
       }
     },
-    [activeRole, clockByEmployeeId, isReadOnly, navigate, soundEnabled],
+    [
+      activeRole,
+      clockByEmployeeId,
+      isReadOnly,
+      isRegularOnly,
+      navigate,
+      signedInStaff,
+      soundEnabled,
+    ],
   );
+
+  const handleOwnAccountToggle = useCallback(async () => {
+    if (busyRef.current || !signedInStaff) return;
+    if (isReadOnly) {
+      setScanError(SUBSCRIPTION_READ_ONLY_ERROR);
+      if (soundEnabled) playScanTone("error");
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
+
+    busyRef.current = true;
+    setBusy(true);
+    setScanError(null);
+    try {
+      const outcome = await toggleClockIn(signedInStaff.id, { source: "manual" });
+      if (soundEnabled) playScanTone("success");
+      setLastScan({
+        employeeId: signedInStaff.id,
+        employeeCode: signedInStaff.employeeCode || "Self",
+        fullName: signedInStaff.name,
+        role: signedInStaff.role,
+        action: outcome.action,
+        timestampIso: outcome.timestampIso,
+        shiftId: outcome.shiftId,
+        durationMs: outcome.durationMs,
+        source: "manual",
+      });
+      toast.success(
+        outcome.action === "time_in"
+          ? `${signedInStaff.name} timed in at ${formatShiftClockTime(outcome.timestampIso)}`
+          : `${signedInStaff.name} timed out (${formatShiftDuration(outcome.durationMs ?? 0)})`,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not update your shift.";
+      setScanError(msg);
+      if (soundEnabled) playScanTone("error");
+      toast.error(msg);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }, [isReadOnly, signedInStaff, soundEnabled, toggleClockIn]);
 
   useHardwareBarcodeScanner({
     enabled: scannerEnabled && !loading,
@@ -375,12 +441,19 @@ function TimeClockPage() {
     );
   }
 
+  const signedInSummary = signedInStaff ? shiftSummaries.get(signedInStaff.id) : undefined;
+  const signedInActiveStart = signedInSummary?.openShift?.timeIn ?? null;
+  const signedInElapsedMs = signedInActiveStart
+    ? computeShiftDurationMs(signedInActiveStart, null, nowMs)
+    : 0;
+
   return (
-    <PageStage size="wide">
+    <PageStage size={isRegularOnly ? "balanced" : "wide"}>
       <BackHeader
         title="Time clock"
         subtitle={state.shopName || "Staff shift terminal"}
-        backTo={continueRoute}
+        backTo={isRegularOnly ? undefined : continueRoute}
+        hideBack={isRegularOnly}
         right={
           showManagementControls ? (
             <PrimaryButton inline onClick={() => void navigate({ to: continueRoute as never })}>
@@ -393,7 +466,7 @@ function TimeClockPage() {
 
       <ReadOnlyUpgradeNotice actionLabel="record staff time in or time out" />
 
-      {showManagementControls && signedInStaff && (
+      {(showManagementControls || isRegularOnly) && signedInStaff && (
         <GroupCard className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <IconTile tone={signedInStaff.status === "On shift" ? "green" : "blue"} rounded="full">
@@ -422,16 +495,32 @@ function TimeClockPage() {
                 >
                   {signedInStaff.status === "On shift" ? "Currently on shift" : "Off shift"}
                 </span>
+                {signedInStaff.status === "On shift" && signedInActiveStart ? (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums text-foreground">
+                      In {formatShiftClockTime(signedInActiveStart)} (
+                      {formatShiftDuration(signedInElapsedMs)})
+                    </span>
+                  </>
+                ) : signedInSummary?.todayCompletedMs ? (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">
+                      Today {formatShiftDuration(signedInSummary.todayCompletedMs)}
+                    </span>
+                  </>
+                ) : null}
               </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {signedInStaff.employeeCode && !isReadOnly && (
+            {!isReadOnly && (
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void handleClockSubmission(signedInStaff.employeeCode, "manual")}
+                onClick={() => void handleOwnAccountToggle()}
                 className={cn(
                   "inline-flex h-10 shrink-0 items-center justify-center rounded-xl px-4 text-xs font-bold whitespace-nowrap transition disabled:opacity-50",
                   signedInStaff.status === "On shift"
@@ -442,19 +531,26 @@ function TimeClockPage() {
                 {signedInStaff.status === "On shift" ? "Time out my shift" : "Time in my shift"}
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => void navigate({ to: continueRoute as never })}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-4 text-xs font-bold text-foreground whitespace-nowrap transition hover:bg-muted"
-            >
-              <span>Open {workspaceLabel}</span>
-              <ArrowRight className="size-3.5" />
-            </button>
+            {showManagementControls && (
+              <button
+                type="button"
+                onClick={() => void navigate({ to: continueRoute as never })}
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-4 text-xs font-bold text-foreground whitespace-nowrap transition hover:bg-muted"
+              >
+                <span>Open {workspaceLabel}</span>
+                <ArrowRight className="size-3.5" />
+              </button>
+            )}
           </div>
         </GroupCard>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-[1.05fr_0.95fr] lg:items-start">
+      <div
+        className={cn(
+          "grid gap-5 lg:items-start",
+          !isRegularOnly && "lg:grid-cols-[1.05fr_0.95fr]",
+        )}
+      >
         {/* Left: ID & Barcode Scanner Terminal */}
         <div className="space-y-4">
           <GroupCard className="p-5 sm:p-6">
@@ -633,7 +729,7 @@ function TimeClockPage() {
             )}
           </GroupCard>
 
-          {staffWithIdCount === 0 && state.staff.length > 0 && (
+          {!isRegularOnly && staffWithIdCount === 0 && state.staff.length > 0 && (
             <GroupCard className="p-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span>
@@ -653,115 +749,119 @@ function TimeClockPage() {
           )}
         </div>
 
-        {/* Right: Today's Shift Board */}
-        <GroupCard className="overflow-hidden">
-          <div className="grid grid-cols-3 divide-x divide-divider border-b border-divider">
-            <div className="p-3.5">
-              <div className="text-[11px] font-semibold text-muted-foreground">On shift</div>
-              <div className="mt-0.5 font-display text-xl font-extrabold tabular-nums text-[#16A34A]">
-                {onShiftCount}
+        {/* Right: Today's Shift Board (hidden for Regular self-only staff) */}
+        {!isRegularOnly && (
+          <GroupCard className="overflow-hidden">
+            <div className="grid grid-cols-3 divide-x divide-divider border-b border-divider">
+              <div className="p-3.5">
+                <div className="text-[11px] font-semibold text-muted-foreground">On shift</div>
+                <div className="mt-0.5 font-display text-xl font-extrabold tabular-nums text-[#16A34A]">
+                  {onShiftCount}
+                </div>
+              </div>
+              <div className="p-3.5">
+                <div className="text-[11px] font-semibold text-muted-foreground">Completed</div>
+                <div className="mt-0.5 font-display text-xl font-extrabold tabular-nums text-foreground">
+                  {completedTodayCount}
+                </div>
+              </div>
+              <div className="p-3.5">
+                <div className="text-[11px] font-semibold text-muted-foreground">Total staff</div>
+                <div className="mt-0.5 font-display text-xl font-extrabold tabular-nums text-foreground">
+                  {state.staff.length}
+                </div>
               </div>
             </div>
-            <div className="p-3.5">
-              <div className="text-[11px] font-semibold text-muted-foreground">Completed</div>
-              <div className="mt-0.5 font-display text-xl font-extrabold tabular-nums text-foreground">
-                {completedTodayCount}
-              </div>
-            </div>
-            <div className="p-3.5">
-              <div className="text-[11px] font-semibold text-muted-foreground">Total staff</div>
-              <div className="mt-0.5 font-display text-xl font-extrabold tabular-nums text-foreground">
-                {state.staff.length}
-              </div>
-            </div>
-          </div>
 
-          <div className="flex items-center justify-between gap-2 border-b border-divider px-4 py-2.5">
-            <span className="text-xs font-bold text-foreground">Today&apos;s shifts</span>
-            <div className="flex items-center gap-1 rounded-lg bg-muted p-1">
-              {(
-                [
-                  { id: "all", label: "All" },
-                  { id: "on_shift", label: "On shift" },
-                  { id: "off_today", label: "Off today" },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setShiftFilter(opt.id)}
-                  className={cn(
-                    "rounded-md px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors",
-                    shiftFilter === opt.id
-                      ? "bg-card text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {opt.label}
-                </button>
-              ))}
+            <div className="flex items-center justify-between gap-2 border-b border-divider px-4 py-2.5">
+              <span className="text-xs font-bold text-foreground">Today&apos;s shifts</span>
+              <div className="flex items-center gap-1 rounded-lg bg-muted p-1">
+                {(
+                  [
+                    { id: "all", label: "All" },
+                    { id: "on_shift", label: "On shift" },
+                    { id: "off_today", label: "Off today" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setShiftFilter(opt.id)}
+                    className={cn(
+                      "rounded-md px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors",
+                      shiftFilter === opt.id
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
 
-          {filteredStaff.length === 0 ? (
-            <div className="p-6 text-center text-xs text-muted-foreground">
-              <Clock className="mx-auto mb-2 size-5 opacity-60" />
-              {state.staff.length === 0
-                ? "No staff members added to this workspace yet."
-                : "No staff members match this shift filter."}
-            </div>
-          ) : (
-            <div className="divide-y divide-divider">
-              {filteredStaff.map((st, idx) => {
-                const initials = st.name
-                  .split(" ")
-                  .slice(0, 2)
-                  .map((w) => w[0])
-                  .join("")
-                  .toUpperCase();
-                return (
-                  <div key={st.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <IconTile tone={idx % 2 === 0 ? "blue" : "green"} rounded="full">
-                        {initials || "ST"}
-                      </IconTile>
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-bold text-foreground">{st.name}</div>
-                        {renderShiftSubtitle(st)}
+            {filteredStaff.length === 0 ? (
+              <div className="p-6 text-center text-xs text-muted-foreground">
+                <Clock className="mx-auto mb-2 size-5 opacity-60" />
+                {state.staff.length === 0
+                  ? "No staff members added to this workspace yet."
+                  : "No staff members match this shift filter."}
+              </div>
+            ) : (
+              <div className="divide-y divide-divider">
+                {filteredStaff.map((st, idx) => {
+                  const initials = st.name
+                    .split(" ")
+                    .slice(0, 2)
+                    .map((w) => w[0])
+                    .join("")
+                    .toUpperCase();
+                  return (
+                    <div key={st.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <IconTile tone={idx % 2 === 0 ? "blue" : "green"} rounded="full">
+                          {initials || "ST"}
+                        </IconTile>
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-bold text-foreground">
+                            {st.name}
+                          </div>
+                          {renderShiftSubtitle(st)}
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span
-                        className={cn(
-                          "text-xs font-bold whitespace-nowrap",
-                          st.status === "On shift" ? "text-[#16A34A]" : "text-muted-foreground",
-                        )}
-                      >
-                        {st.status === "On shift" ? "On shift" : "Off shift"}
-                      </span>
-                      {st.employeeCode && !isReadOnly && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleClockSubmission(st.employeeCode, "manual")}
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span
                           className={cn(
-                            "inline-flex h-8 shrink-0 items-center rounded-lg border px-2.5 text-[11px] font-bold whitespace-nowrap transition disabled:opacity-50",
-                            st.status === "On shift"
-                              ? "border-border bg-card text-foreground hover:bg-muted"
-                              : "border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 dark:text-blue-300",
+                            "text-xs font-bold whitespace-nowrap",
+                            st.status === "On shift" ? "text-[#16A34A]" : "text-muted-foreground",
                           )}
                         >
-                          {st.status === "On shift" ? "Time out" : "Time in"}
-                        </button>
-                      )}
+                          {st.status === "On shift" ? "On shift" : "Off shift"}
+                        </span>
+                        {st.employeeCode && !isReadOnly && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleClockSubmission(st.employeeCode, "manual")}
+                            className={cn(
+                              "inline-flex h-8 shrink-0 items-center rounded-lg border px-2.5 text-[11px] font-bold whitespace-nowrap transition disabled:opacity-50",
+                              st.status === "On shift"
+                                ? "border-border bg-card text-foreground hover:bg-muted"
+                                : "border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 dark:text-blue-300",
+                            )}
+                          >
+                            {st.status === "On shift" ? "Time out" : "Time in"}
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </GroupCard>
+                  );
+                })}
+              </div>
+            )}
+          </GroupCard>
+        )}
       </div>
     </PageStage>
   );

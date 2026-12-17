@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { KeyRound, ScanBarcode } from "lucide-react";
 import { toast } from "sonner";
 
-import { SegmentedBar } from "@/components/financial-ui";
+import { LedgerSurface, SegmentedBar } from "@/components/financial-ui";
 import {
   ActionBar,
   BackHeader,
@@ -17,45 +17,102 @@ import {
   StatusPill,
 } from "@/components/shop-ui";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
+import { TimeHistoryPayslipsPanel } from "@/components/time-history-payslips";
+import { useBusiness } from "@/lib/business-context";
 import {
+  computePayrollBreakdown,
   computeShiftDurationMs,
+  formatExactPayCurrency,
   formatShiftClockTime,
   formatShiftDuration,
+  resolveStaffWorkedMinutes,
+  STANDARD_WORKDAY_HOURS,
 } from "@/lib/employee-id";
+import { canViewTimeHistoryAndPayslips, ROLE_LABEL } from "@/lib/permissions";
 import { useShopStore, type StaffMember } from "@/lib/shop-store";
 import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
-type AttendanceTab = "shifts" | "pay";
+type AttendanceTab = "shifts" | "pay" | "history";
 
 export const Route = createFileRoute("/_authenticated/_shell/attendance")({
-  validateSearch: (search: Record<string, unknown>): { tab?: AttendanceTab } =>
-    search.tab === "shifts" || search.tab === "pay" ? { tab: search.tab } : {},
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { tab?: AttendanceTab; from?: string; to?: string; staffId?: string } => ({
+    ...(search.tab === "shifts" || search.tab === "pay" || search.tab === "history"
+      ? { tab: search.tab }
+      : {}),
+    ...(typeof search.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(search.from)
+      ? { from: search.from }
+      : {}),
+    ...(typeof search.to === "string" && /^\d{4}-\d{2}-\d{2}$/.test(search.to)
+      ? { to: search.to }
+      : {}),
+    ...(typeof search.staffId === "string" && search.staffId.trim()
+      ? { staffId: search.staffId.trim() }
+      : {}),
+  }),
   component: TimeAndPayPage,
 });
 
 function TimeAndPayPage() {
   const navigate = useNavigate();
-  const { tab: routeTab } = Route.useSearch();
-  const { state, loading, toggleClockIn, verifyStaffPin, formatPhp } = useShopStore();
+  const { tab: routeTab, from: routeFrom, to: routeTo, staffId: routeStaffId } = Route.useSearch();
+  const { role } = useBusiness();
+  const { state, loading, toggleClockIn, verifyStaffPin } = useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
-  const [tab, setTab] = useState<AttendanceTab>(routeTab ?? "shifts");
+  const canViewHistory = canViewTimeHistoryAndPayslips(role);
+  const resolvedInitialTab: AttendanceTab =
+    routeTab === "history" && !canViewHistory ? "shifts" : (routeTab ?? "shifts");
+  const [tab, setTab] = useState<AttendanceTab>(resolvedInitialTab);
   const [pinTargetStaff, setPinTargetStaff] = useState<StaffMember | null>(null);
   const [quickPinOpen, setQuickPinOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
     if (routeTab) {
-      setTab(routeTab);
+      if (routeTab === "history" && !canViewHistory) {
+        setTab("shifts");
+      } else {
+        setTab(routeTab);
+      }
     }
-  }, [routeTab]);
+  }, [routeTab, canViewHistory]);
+
+  const hasOpenShift = state.staff.some((s) => s.status === "On shift");
+  useEffect(() => {
+    if (!hasOpenShift) return;
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 15_000);
+    return () => window.clearInterval(id);
+  }, [hasOpenShift]);
 
   function handleTabChange(next: AttendanceTab) {
+    if (next === "history" && !canViewHistory) return;
     setTab(next);
     navigate({
       to: "/attendance",
-      search: next === "pay" ? { tab: "pay" } : {},
+      search: next === "shifts" ? {} : { tab: next },
       replace: true,
     });
   }
+
+  const handleHistoryFilterChange = useCallback(
+    (next: { from: string; to: string; staffId: string }) => {
+      if (tab !== "history") return;
+      navigate({
+        to: "/attendance",
+        search: {
+          tab: "history",
+          from: next.from,
+          to: next.to,
+          ...(next.staffId !== "all" ? { staffId: next.staffId } : {}),
+        },
+        replace: true,
+      });
+    },
+    [navigate, tab],
+  );
 
   if (loading) {
     return (
@@ -67,23 +124,49 @@ function TimeAndPayPage() {
   }
 
   const hasAnyPin = state.staff.some((s) => s.hasPin);
-  const rows = state.staff.map((st) => ({
-    ...st,
-    pay: Math.round((st.hoursThisPeriod / 8) * st.dailyRate),
-  }));
-  const totalPayroll = rows.reduce((sum, s) => sum + s.pay, 0);
+  const rows = state.staff.map((st) => {
+    const workedMinutes = resolveStaffWorkedMinutes({
+      employeeId: st.id,
+      attendanceLogs: state.attendanceLogs,
+      fallbackHours: st.hoursThisPeriod,
+      nowMs,
+    });
+    const breakdown = computePayrollBreakdown({
+      dailyRate: st.dailyRate,
+      workedMinutes,
+    });
+    return {
+      ...st,
+      ...breakdown,
+    };
+  });
+  const totalPayroll =
+    Math.round((rows.reduce((sum, s) => sum + s.pay, 0) + Number.EPSILON) * 100) / 100;
 
   async function performClockToggle(st: StaffMember) {
     try {
-      await toggleClockIn(st.id);
-      toast.success(st.status === "On shift" ? `Clocked out ${st.name}` : `Clocked in ${st.name}`);
+      const outcome = await toggleClockIn(st.id);
+      toast.success(
+        outcome.action === "time_out" ? `Clocked out ${st.name}` : `Clocked in ${st.name}`,
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not update shift.");
     }
   }
 
+  const tabOptions: Array<{ id: AttendanceTab; label: string }> = canViewHistory
+    ? [
+        { id: "shifts", label: "Shifts" },
+        { id: "pay", label: "Pay Review" },
+        { id: "history", label: "History & Payslips" },
+      ]
+    : [
+        { id: "shifts", label: "Shifts" },
+        { id: "pay", label: "Pay Review" },
+      ];
+
   return (
-    <PageStage size="balanced">
+    <PageStage size={tab === "history" ? "wide" : "balanced"}>
       <BackHeader
         title="Time and pay"
         backTo="/more"
@@ -108,7 +191,7 @@ function TimeAndPayPage() {
                 Clock in with PIN
               </button>
             )}
-            <StatusPill tone="blue">Current period</StatusPill>
+            {tab !== "history" && <StatusPill tone="blue">Current period</StatusPill>}
           </div>
         }
       />
@@ -119,10 +202,7 @@ function TimeAndPayPage() {
         variant="underline"
         value={tab}
         onChange={handleTabChange}
-        options={[
-          { id: "shifts", label: "Shifts" },
-          { id: "pay", label: "Pay Review" },
-        ]}
+        options={tabOptions}
       />
 
       {state.staff.length === 0 ? (
@@ -136,6 +216,27 @@ function TimeAndPayPage() {
             </PrimaryButton>
           </div>
         </GroupCard>
+      ) : tab === "history" ? (
+        canViewHistory ? (
+          <TimeHistoryPayslipsPanel
+            initialStartDate={routeFrom}
+            initialEndDate={routeTo}
+            initialStaffId={routeStaffId}
+            preparedByRoleLabel={(role && ROLE_LABEL[role]) || "Management"}
+            nowMs={nowMs}
+            onFilterChange={handleHistoryFilterChange}
+          />
+        ) : (
+          <LedgerSurface className="p-6 text-center">
+            <h3 className="font-display text-base font-bold text-foreground">
+              Time history &amp; payslips are restricted
+            </h3>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Only business owners, admins, managers, and HR staff can access custom-date time
+              history and payslips.
+            </p>
+          </LedgerSurface>
+        )
       ) : tab === "shifts" ? (
         <div className="grid gap-5 md:grid-cols-[1.15fr_0.85fr] md:items-start">
           <div className="space-y-4">
@@ -147,7 +248,7 @@ function TimeAndPayPage() {
                     ? "Today · Staff with a PIN must verify their 4–6 digit passcode"
                     : "Today · Tap a person to clock in or out"}
               </div>
-              {state.staff.map((st, idx) => {
+              {rows.map((st, idx) => {
                 const initials = st.name
                   .split(" ")
                   .slice(0, 2)
@@ -157,7 +258,7 @@ function TimeAndPayPage() {
                 const latestShift = state.attendanceLogs.find((a) => a.employeeId === st.id);
                 const latestDuration = latestShift?.timeIn
                   ? formatShiftDuration(
-                      computeShiftDurationMs(latestShift.timeIn, latestShift.timeOut),
+                      computeShiftDurationMs(latestShift.timeIn, latestShift.timeOut, nowMs),
                     )
                   : null;
                 return (
@@ -202,7 +303,9 @@ function TimeAndPayPage() {
                               : "Off shift"}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span className="tabular-nums">{st.hoursThisPeriod.toFixed(1)} hrs</span>
+                        <span className="tabular-nums">
+                          {formatShiftDuration(st.workedMinutes * 60_000)} ({st.workedMinutes} min)
+                        </span>
                         {st.hasPin ? (
                           <>
                             <span aria-hidden="true">·</span>
@@ -281,10 +384,11 @@ function TimeAndPayPage() {
             <dl>
               <dt className="text-xs font-medium text-muted-foreground">Current pay period</dt>
               <dd className="mt-1 font-display text-3xl font-extrabold tabular-nums text-foreground">
-                {formatPhp(totalPayroll)}
+                {formatExactPayCurrency(totalPayroll, state.currency)}
               </dd>
               <dd className="text-xs text-muted-foreground">
-                For {state.staff.length} {state.staff.length === 1 ? "person" : "people"}
+                For {state.staff.length} {state.staff.length === 1 ? "person" : "people"} ·{" "}
+                {STANDARD_WORKDAY_HOURS}h standard workday
               </dd>
             </dl>
 
@@ -301,7 +405,10 @@ function TimeAndPayPage() {
                 Total pay for {rows.length} {rows.length === 1 ? "person" : "people"}
               </dt>
               <dd className="mt-1 font-display text-3xl font-extrabold tabular-nums">
-                {formatPhp(totalPayroll)}
+                {formatExactPayCurrency(totalPayroll, state.currency)}
+              </dd>
+              <dd className="mt-1 text-xs text-white/70">
+                Based on {STANDARD_WORKDAY_HOURS}h/day per-minute calculation
               </dd>
             </dl>
 
@@ -316,12 +423,12 @@ function TimeAndPayPage() {
                     return;
                   }
                   toast.success(
-                    `Pay reviewed for ${rows.length} staff (${formatPhp(totalPayroll)}).`,
+                    `Pay reviewed for ${rows.length} staff (${formatExactPayCurrency(totalPayroll, state.currency)}).`,
                   );
                   handleTabChange("shifts");
                 }}
               >
-                Confirm pay · {formatPhp(totalPayroll)}
+                Confirm pay · {formatExactPayCurrency(totalPayroll, state.currency)}
               </PrimaryButton>
             </ActionBar>
           </div>
@@ -341,10 +448,35 @@ function TimeAndPayPage() {
                   </IconTile>
                 }
                 title={r.name}
-                subtitle={`${r.employeeCode ? `${r.employeeCode} · ` : ""}${r.hoursThisPeriod.toFixed(1)} hrs · ${formatPhp(r.dailyRate)}/day`}
+                subtitle={
+                  <span className="flex flex-col gap-0.5 text-xs text-muted-foreground tabular-nums">
+                    <span className="flex flex-wrap items-center gap-x-1.5">
+                      {r.employeeCode ? (
+                        <>
+                          <span className="font-mono font-semibold text-foreground">
+                            {r.employeeCode}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                        </>
+                      ) : null}
+                      <span>
+                        {r.workedMinutes} min ({formatShiftDuration(r.workedMinutes * 60_000)})
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{formatExactPayCurrency(r.dailyRate, state.currency)}/day</span>
+                    </span>
+                    <span className="text-[11px] text-muted-foreground/90">
+                      {formatExactPayCurrency(r.dailyRate, state.currency)} ÷{" "}
+                      {STANDARD_WORKDAY_HOURS}h ={" "}
+                      {formatExactPayCurrency(r.hourlyRate, state.currency)}/hr · ÷ 60m ={" "}
+                      {formatExactPayCurrency(r.perMinuteRate, state.currency)}/min ×{" "}
+                      {r.workedMinutes} min
+                    </span>
+                  </span>
+                }
                 trailing={
                   <span className="font-display text-base font-bold tabular-nums text-foreground">
-                    {formatPhp(r.pay)}
+                    {formatExactPayCurrency(r.pay, state.currency)}
                   </span>
                 }
               />

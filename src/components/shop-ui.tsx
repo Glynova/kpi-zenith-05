@@ -43,6 +43,7 @@ import { isShiftToggleShortcutEvent } from "@/lib/employee-id";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { useShopStore } from "@/lib/shop-store";
+import { isRegularTimeClockOnly } from "@/lib/staff-auth";
 import { SUBSCRIPTION_READ_ONLY_ERROR } from "@/lib/subscription-guard";
 import { useStaffShiftToggle } from "@/lib/use-shift-toggle";
 import { useSubscription } from "@/lib/use-subscription";
@@ -169,12 +170,14 @@ export function BackHeader({
   subtitle,
   backTo,
   onBack,
+  hideBack = false,
   right,
 }: {
   title: string;
   subtitle?: string;
   backTo?: string;
   onBack?: () => void;
+  hideBack?: boolean;
   right?: ReactNode;
 }) {
   const navigate = useNavigate();
@@ -199,14 +202,16 @@ export function BackHeader({
     <header className="mb-4 min-w-0 max-w-full space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
         <div className="flex min-w-[min(100%,9.5rem)] flex-1 items-center gap-2.5 sm:gap-3">
-          <button
-            type="button"
-            onClick={handleBack}
-            aria-label="Go back"
-            className="grid size-11 shrink-0 place-items-center rounded-[10px] border border-border bg-card text-foreground shadow-[var(--shadow-card)] hover:bg-muted/60"
-          >
-            <ChevronLeft className="size-5 stroke-[2.2]" />
-          </button>
+          {!hideBack && (
+            <button
+              type="button"
+              onClick={handleBack}
+              aria-label="Go back"
+              className="grid size-11 shrink-0 place-items-center rounded-[10px] border border-border bg-card text-foreground shadow-[var(--shadow-card)] hover:bg-muted/60"
+            >
+              <ChevronLeft className="size-5 stroke-[2.2]" />
+            </button>
+          )}
           <h1 className="shop-title-fluid min-w-0 flex-1 font-display font-extrabold leading-tight tracking-tight text-foreground">
             {title}
           </h1>
@@ -1051,6 +1056,10 @@ export function AppNavShell({ children }: { children: ReactNode }) {
   const onBillingRoute = isBillingRoutePath(pathname);
   const { theme, toggle: toggleTheme, simpleMode, sidebarMode, setSidebarMode } = useTheme();
   const { currentStaff, shiftSummary, busy: shiftBusy, toggleShift } = useStaffShiftToggle();
+  const isRegularOnly = isRegularTimeClockOnly({
+    workspaceRole: effectiveRole,
+    staffRole: currentStaff?.role ?? state.activePosCashier?.role,
+  });
   const isCompact = sidebarMode === "compact";
 
   useEffect(() => {
@@ -1192,6 +1201,112 @@ export function AppNavShell({ children }: { children: ReactNode }) {
         </Link>
       );
     });
+  }
+
+  if (isRegularOnly) {
+    const staffLabel =
+      currentStaff?.name || state.activePosCashier?.name || state.userName || "Staff";
+
+    return (
+      <div className="min-h-screen w-full max-w-full overflow-x-clip bg-background text-foreground">
+        <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur-sm">
+          <div className="mx-auto flex max-w-[1080px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-8 lg:px-10">
+            <Link
+              to="/time-clock"
+              className="flex min-w-0 items-center gap-2.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <ShopLogoBadge
+                logoUrl={state.businessLogoUrl}
+                name={state.shopName || "My Shop"}
+                size="sm"
+              />
+              <span className="min-w-0">
+                <span className="block truncate font-display text-sm font-extrabold text-foreground">
+                  {state.shopName || "My Shop"}
+                </span>
+                <span className="block truncate text-[11px] font-medium text-muted-foreground">
+                  {staffLabel} · Regular
+                  {currentStaff ? (
+                    <>
+                      {" "}
+                      ·{" "}
+                      <span
+                        className={cn(
+                          "font-bold",
+                          shiftSummary.isOnShift
+                            ? "text-[#16A34A] dark:text-[#4ADE80]"
+                            : "text-[#D97706] dark:text-amber-300",
+                        )}
+                      >
+                        {shiftSummary.label}
+                      </span>
+                    </>
+                  ) : null}
+                </span>
+              </span>
+            </Link>
+
+            <div className="flex shrink-0 items-center gap-2">
+              {currentStaff && (
+                <button
+                  type="button"
+                  disabled={shiftBusy || workspaceReadOnly}
+                  aria-pressed={shiftSummary.isOnShift}
+                  title={
+                    workspaceReadOnly
+                      ? SUBSCRIPTION_READ_ONLY_ERROR
+                      : `${shiftSummary.label}${shiftSummary.startedAtLabel ? ` · In ${shiftSummary.startedAtLabel}` : ""} · Click or press Alt+T to ${shiftSummary.isOnShift ? "time out" : "time in"}`
+                  }
+                  onClick={() => void toggleShift()}
+                  className={cn(
+                    "inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-[10px] border px-2.5 text-xs font-bold whitespace-nowrap transition disabled:cursor-not-allowed disabled:opacity-50",
+                    shiftSummary.isOnShift
+                      ? "border-[#16A34A]/35 bg-[#16A34A]/10 text-[#15803D] hover:bg-[#16A34A]/15 dark:border-[#4ADE80]/30 dark:bg-[#16A34A]/15 dark:text-[#4ADE80]"
+                      : "border-warning/35 bg-warning/10 text-warning hover:bg-warning/15",
+                  )}
+                >
+                  <Clock className="size-3.5 shrink-0" />
+                  <span>{shiftBusy ? "Saving..." : shiftSummary.label}</span>
+                  <kbd className="hidden rounded border border-current/25 px-1 py-0.5 font-mono text-[10px] font-bold leading-none opacity-85 sm:inline">
+                    Alt+T
+                  </kbd>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={toggleTheme}
+                title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+                aria-label="Toggle theme"
+                className="grid size-9 place-items-center rounded-[10px] border border-border bg-background text-muted-foreground transition hover:bg-muted hover:text-foreground"
+              >
+                {theme === "dark" ? (
+                  <Sun className="size-4 text-gold" />
+                ) : (
+                  <Moon className="size-4" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await signOut();
+                  void navigate({ to: "/auth/staff", replace: true });
+                }}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] border border-border bg-background px-3 text-xs font-bold text-foreground whitespace-nowrap transition hover:bg-muted"
+              >
+                <LogOut className="size-3.5 text-muted-foreground" />
+                <span>Sign out</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <div className="min-w-0">
+          <main className="mx-auto w-full max-w-[1080px] min-w-0 px-5 pt-5 pb-10 sm:px-8 sm:pt-7 md:px-8 md:pt-7 lg:px-10 lg:py-8">
+            {children}
+          </main>
+        </div>
+      </div>
+    );
   }
 
   if (isCashier) {

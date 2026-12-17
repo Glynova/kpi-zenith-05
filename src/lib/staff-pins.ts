@@ -19,7 +19,7 @@ export function isMissingStaffPinBackendError(error: unknown): boolean {
   );
 }
 
-export type StaffRoleLabel = "Owner" | "Manager" | "Cashier" | "Stock person";
+export type StaffRoleLabel = "Owner" | "Manager" | "Cashier" | "Stock person" | "Regular";
 
 export interface ActivePosCashier {
   employeeId: string | null;
@@ -75,6 +75,9 @@ export function normalizeStaffRole(position: string | null | undefined): StaffRo
   }
   if (pos.includes("stock") || pos.includes("warehouse") || pos.includes("inventory")) {
     return "Stock person";
+  }
+  if (pos.includes("regular")) {
+    return "Regular";
   }
   return "Cashier";
 }
