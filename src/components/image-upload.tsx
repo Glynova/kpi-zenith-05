@@ -3,6 +3,7 @@ import { ImagePlus, Loader2, Trash2, UploadCloud } from "lucide-react";
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
+import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import {
   extractBucketObjectPath,
   resolveImageSrc,
@@ -11,6 +12,39 @@ import {
 import { Button } from "@/components/ui/button";
 
 const BUCKET = "product-images";
+
+function encodeImageFileToDataUrl(file: File, maxEdge = 720): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width || maxEdge;
+        const h = img.naturalHeight || img.height || maxEdge;
+        const scale = Math.max(w, h) > maxEdge ? maxEdge / Math.max(w, h) : 1;
+        const width = Math.max(1, Math.round(w * scale));
+        const height = Math.max(1, Math.round(h * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("Canvas context unavailable");
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL("image/png");
+        URL.revokeObjectURL(objectUrl);
+        resolve(dataUrl);
+      } catch (err) {
+        URL.revokeObjectURL(objectUrl);
+        reject(err);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("Could not load selected image"));
+    };
+    img.src = objectUrl;
+  });
+}
 
 export function useImageSrc(value?: string | null, retry = 0) {
   const [src, setSrc] = useState<string | null>(null);
@@ -121,10 +155,6 @@ export function ImageUpload({
 
   const pick = async (file?: File | null) => {
     if (!file) return;
-    if (!businessId) {
-      toast.error("Select a business first");
-      return;
-    }
     if (!ACCEPTED.includes(file.type.toLowerCase())) {
       toast.error("Please choose a PNG, JPG or WEBP image");
       return;
@@ -133,8 +163,19 @@ export function ImageUpload({
       toast.error(`Image must be smaller than ${maxSizeMB}MB`);
       return;
     }
+    if (hasConfiguredSupabaseEnv() && !businessId) {
+      toast.error("Select a business first");
+      return;
+    }
     setUploading(true);
     try {
+      if (!hasConfiguredSupabaseEnv()) {
+        const dataUrl = await encodeImageFileToDataUrl(file);
+        onChange(dataUrl);
+        setFileName(file.name);
+        toast.success("Image attached");
+        return;
+      }
       const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
       const safePrefix = pathPrefix ? `${pathPrefix.replace(/[^a-zA-Z0-9_-]/g, "")}-` : "";
       const path = `${businessId}/${safePrefix}${crypto.randomUUID()}.${ext}`;
@@ -168,7 +209,9 @@ export function ImageUpload({
   );
 
   if (variant === "dropzone") {
-    const displayName = fileName ?? (value ? value.split("/").pop() : null);
+    const displayName =
+      fileName ??
+      (value?.startsWith("data:") ? "Uploaded image" : value ? value.split("/").pop() : null);
     return (
       <div>
         {input}

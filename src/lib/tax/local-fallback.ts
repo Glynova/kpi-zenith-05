@@ -1108,6 +1108,7 @@ export type LocalPreviewShop = {
     barcode: string;
     sku: string;
     trackSerials?: boolean;
+    trackStock?: boolean;
     expirationDate?: string | null;
     tone: "blue" | "amber" | "green" | "pink" | "violet";
     consumptionMode?: "on_sale" | "on_production";

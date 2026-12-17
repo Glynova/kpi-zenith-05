@@ -17,7 +17,45 @@ export type FinanceCard = {
   openingBalance: number;
   finish: MetallicFinish;
   isDefault?: boolean;
+  qrCodeUrl?: string;
 };
+
+export function cardSupportsQrCode(kind: FinanceCardKind): boolean {
+  return kind === "ewallet" || kind === "bank";
+}
+
+export function sanitizeCardQrCodeUrl(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^https?:\/\/\S+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  // Tenant-scoped Supabase Storage object path (no whitespace or protocol injection)
+  if (
+    !/[:\s\\]/.test(trimmed) &&
+    !trimmed.startsWith("/") &&
+    !trimmed.includes("..") &&
+    /^[a-zA-Z0-9._/-]+$/.test(trimmed) &&
+    trimmed.includes("/")
+  ) {
+    return trimmed;
+  }
+  return undefined;
+}
+
+export function getPosWalletQrCards(cards: FinanceCard[]): FinanceCard[] {
+  const eligible = cards.filter(
+    (card) => cardSupportsQrCode(card.kind) && Boolean(sanitizeCardQrCodeUrl(card.qrCodeUrl)),
+  );
+  return [
+    ...eligible.filter((card) => card.kind === "ewallet"),
+    ...eligible.filter((card) => card.kind === "bank"),
+  ];
+}
 
 export type RecurringFrequency = "weekly" | "monthly" | "quarterly";
 
@@ -244,6 +282,9 @@ export function normalizeFinanceSettings(raw: unknown): FinanceTrackerSettings {
               linkedRaw === "cash" || linkedRaw === "ewallet" || linkedRaw === "bank"
                 ? linkedRaw
                 : null;
+            const qrCodeUrl = cardSupportsQrCode(kind)
+              ? sanitizeCardQrCodeUrl(c.qrCodeUrl)
+              : undefined;
             return {
               id: String(c.id || `card-${idx + 1}`),
               name: String(c.name || "Account"),
@@ -257,6 +298,7 @@ export function normalizeFinanceSettings(raw: unknown): FinanceTrackerSettings {
                 : 0,
               finish,
               isDefault: Boolean(c.isDefault),
+              ...(qrCodeUrl ? { qrCodeUrl } : {}),
             };
           })
       : DEFAULT_FINANCE_CARDS;

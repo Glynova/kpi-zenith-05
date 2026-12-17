@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight } from "lucide-react";
 import { toast } from "sonner";
 
@@ -16,15 +17,16 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { supabase } from "@/integrations/supabase/client";
+import {
+  financeTrackerQueryKey,
+  loadFinanceTrackerSettings,
+  saveFinanceTrackerSettings,
+} from "@/lib/finance-settings";
 import {
   buildCashProjection,
   classifyPaymentChannel,
   DEFAULT_FINANCE_CARDS,
   deriveCardBalances,
-  normalizeFinanceSettings,
-  readLocalFinanceSettings,
-  writeLocalFinanceSettings,
   type FinanceCard,
   type FinanceTrackerSettings,
   type RecurringCashItem,
@@ -85,6 +87,7 @@ function MoneyLoadingSkeleton() {
 
 function MoneyPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { view } = Route.useSearch();
   const { state, loading, formatPhp } = useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
@@ -96,76 +99,28 @@ function MoneyPage() {
   const [horizonDays, setHorizonDays] = useState<30 | 60 | 90>(30);
   const [cardDialogOpen, setCardDialogOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<FinanceCard | null>(null);
-  const [financeSettings, setFinanceSettings] = useState<FinanceTrackerSettings>({
-    cards: DEFAULT_FINANCE_CARDS,
-    recurring: [],
+
+  const financeQuery = useQuery({
+    queryKey: financeTrackerQueryKey(state.businessId),
+    enabled: !!state.businessId,
+    queryFn: () => loadFinanceTrackerSettings(state.businessId!),
   });
 
-  useEffect(() => {
-    if (!state.businessId) return;
-    const local = readLocalFinanceSettings(state.businessId);
-    if (local) {
-      setFinanceSettings(local);
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        const { data } = await supabase
-          .from("business_settings")
-          .select("extra")
-          .eq("business_id", state.businessId)
-          .maybeSingle();
-        if (cancelled) return;
-        const extraObj =
-          data && "extra" in data && data.extra && typeof data.extra === "object"
-            ? (data.extra as Record<string, unknown>)
-            : null;
-        const remote = extraObj?.finance_tracker;
-        if (remote) {
-          const normalized = normalizeFinanceSettings(remote);
-          setFinanceSettings(normalized);
-          writeLocalFinanceSettings(state.businessId, normalized);
-        }
-      } catch {
-        // Keep local/default settings if remote read fails
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [state.businessId]);
+  const financeSettings: FinanceTrackerSettings = financeQuery.data ?? {
+    cards: DEFAULT_FINANCE_CARDS,
+    recurring: [],
+  };
 
   function persistFinanceSettings(next: FinanceTrackerSettings) {
     if (isReadOnly) {
       toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
       return;
     }
-    setFinanceSettings(next);
     if (!state.businessId) return;
-    writeLocalFinanceSettings(state.businessId, next);
-    (async () => {
-      try {
-        const { data } = await supabase
-          .from("business_settings")
-          .select("extra")
-          .eq("business_id", state.businessId)
-          .maybeSingle();
-        const existingExtra =
-          data && "extra" in data && data.extra && typeof data.extra === "object"
-            ? (data.extra as Record<string, unknown>)
-            : {};
-        const mergedExtra = {
-          ...existingExtra,
-          finance_tracker: next,
-        };
-        await supabase
-          .from("business_settings")
-          .update({ extra: mergedExtra } as never)
-          .eq("business_id", state.businessId);
-      } catch {
-        // Local copy already saved
-      }
-    })();
+    queryClient.setQueryData(financeTrackerQueryKey(state.businessId), next);
+    void saveFinanceTrackerSettings(state.businessId, next).then((saved) => {
+      queryClient.setQueryData(financeTrackerQueryKey(state.businessId), saved);
+    });
   }
 
   function handleSaveCard(card: FinanceCard) {
@@ -563,6 +518,7 @@ function MoneyPage() {
         open={cardDialogOpen}
         onOpenChange={setCardDialogOpen}
         initialCard={editingCard}
+        businessId={state.businessId}
         onSave={handleSaveCard}
         onDelete={handleDeleteCard}
         formatMoney={formatPhp}

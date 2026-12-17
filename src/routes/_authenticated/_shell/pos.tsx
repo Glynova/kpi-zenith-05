@@ -6,6 +6,7 @@ import {
   BadgePercent,
   Banknote,
   Bell,
+  Camera,
   Check,
   ChefHat,
   ChevronDown,
@@ -13,11 +14,13 @@ import {
   Coins,
   CreditCard,
   Gift,
+  ImagePlus,
   MapPin,
   Minus,
   PauseCircle,
   Plus,
   Printer,
+  QrCode,
   Receipt as ReceiptIcon,
   RotateCcw,
   ScanBarcode,
@@ -72,8 +75,12 @@ import {
   type ScanLookupOutcome,
 } from "@/components/pos-barcode-modals";
 import { CashInOutDialog, OpenRegisterDialog } from "@/components/cash-drawer-dialog";
+import { PosPaymentReferenceCapture } from "@/components/pos-payment-reference-capture";
+import { PosWalletQrDisplay } from "@/components/pos-wallet-qr-display";
 import { SendReceiptModal } from "@/components/pos-receipt-modal";
 import { TablesProductionWorkspace } from "@/components/tables-production-workspace";
+import { financeTrackerQueryKey, loadFinanceTrackerSettings } from "@/lib/finance-settings";
+import { getPosWalletQrCards } from "@/lib/money-projection";
 import {
   loadScannerConfig,
   playScanTone,
@@ -83,11 +90,6 @@ import {
 } from "@/lib/barcode-scanner";
 import type { Row } from "@/lib/db";
 import { buildPosAvailabilityMap } from "@/lib/pos-availability";
-import {
-  checkPosQrPhPayment,
-  createPosQrPhPayment,
-  type PosQrPhResult,
-} from "@/lib/qrph.functions";
 import {
   appendLoyaltyEntry,
   computePromoMatch,
@@ -306,20 +308,44 @@ function SellPosPage() {
   const [printingReceipt, setPrintingReceipt] = useState(false);
   const [sendReceiptOpen, setSendReceiptOpen] = useState(false);
 
-  // Real PayMongo QR Ph / manual GCash verification state
-  const [qrState, setQrState] = useState<{
-    loading: boolean;
-    error: string | null;
-    result: PosQrPhResult | null;
-  }>({ loading: false, error: null, result: null });
+  // Manual / extracted GCash & e-wallet reference verification state
   const [manualGcashRef, setManualGcashRef] = useState("");
-  const [checkingQr, setCheckingQr] = useState(false);
+  const [walletPayMode, setWalletPayMode] = useState<"store-qr" | "upload" | "camera">("upload");
+  const [walletPayModeTouched, setWalletPayModeTouched] = useState(false);
+  const [selectedWalletQrCardId, setSelectedWalletQrCardId] = useState("");
 
   const retailQuery = useQuery({
     queryKey: ["retail-modules", state.businessId],
     enabled: !!state.businessId,
     queryFn: () => fetchRetailModules(state.businessId!),
   });
+
+  const financeQuery = useQuery({
+    queryKey: financeTrackerQueryKey(state.businessId),
+    enabled: !!state.businessId,
+    queryFn: () => loadFinanceTrackerSettings(state.businessId!),
+  });
+
+  const walletQrCards = useMemo(
+    () => getPosWalletQrCards(financeQuery.data?.cards ?? []),
+    [financeQuery.data?.cards],
+  );
+
+  useEffect(() => {
+    if (walletQrCards.length > 0) {
+      setSelectedWalletQrCardId((prev) =>
+        walletQrCards.some((card) => card.id === prev) ? prev : walletQrCards[0].id,
+      );
+      if (!walletPayModeTouched) {
+        setWalletPayMode("store-qr");
+      }
+    } else {
+      setSelectedWalletQrCardId("");
+      if (!walletPayModeTouched) {
+        setWalletPayMode("upload");
+      }
+    }
+  }, [walletQrCards, walletPayModeTouched]);
 
   const { data: taxWorkspace } = useQuery({
     queryKey: ["tax-workspace", state.businessId],
@@ -737,7 +763,7 @@ function SellPosPage() {
         setManualGcashRef("");
         setSplitFirstRef("");
         setSplitSecondRef("");
-        setQrState({ loading: false, error: null, result: null });
+        setWalletPayModeTouched(false);
         setView("complete");
       } catch (err) {
         const details = extractErrorDetails(err, "Could not complete sale.");
@@ -775,54 +801,6 @@ function SellPosPage() {
       isReadOnly,
     ],
   );
-
-  const startPosQrPh = useCallback(async () => {
-    if (isReadOnly || !state.businessId || totalDue <= 0) return;
-    setQrState({ loading: true, error: null, result: null });
-    try {
-      const res = await createPosQrPhPayment({
-        data: {
-          businessId: state.businessId,
-          amountPhp: totalDue,
-          description: `${state.shopName || "Daraven"} POS checkout`,
-        },
-      });
-      setQrState({ loading: false, error: null, result: res });
-    } catch (err) {
-      setQrState({
-        loading: false,
-        error: extractErrorMessage(err, "Could not check PayMongo QR Ph status."),
-        result: null,
-      });
-    }
-  }, [isReadOnly, state.businessId, state.shopName, totalDue]);
-
-  useEffect(() => {
-    if (isReadOnly || view !== "gcash" || !state.businessId) return;
-    if (!qrState.result || !qrState.result.configured) return;
-    const intentId = qrState.result.payment_intent_id;
-    let active = true;
-    const timer = window.setInterval(async () => {
-      if (!active || busy) return;
-      try {
-        const res = await checkPosQrPhPayment({
-          data: { businessId: state.businessId!, paymentIntentId: intentId },
-        });
-        if (active && res.paid) {
-          window.clearInterval(timer);
-          await finalizePayment("GCash", {
-            gcashRef: res.paymentId || intentId,
-          });
-        }
-      } catch {
-        // Keep silent during background polling; manual check surfaces any error
-      }
-    }, 3500);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, [isReadOnly, view, qrState.result, state.businessId, busy, finalizePayment]);
 
   if (loading) {
     return <ShopLoadingState label="Loading register..." />;
@@ -1836,109 +1814,118 @@ function SellPosPage() {
     );
   };
 
-  /* Y3 Pay with GCash (QR Ph) */
+  /* Y3 Pay with GCash / E-wallet */
   if (view === "gcash") {
-    const qrResult = qrState.result;
     return (
       <PageStage size="narrow">
         <BackHeader
-          title="Pay with GCash"
+          title="Pay with wallet"
           onBack={() => {
             setCheckoutError(null);
             setView("charge");
           }}
         />
 
-        <ReadOnlyUpgradeNotice actionLabel="complete GCash or QR Ph payments" />
+        <ReadOnlyUpgradeNotice actionLabel="complete e-wallet payments" />
         {renderCheckoutErrorAlert()}
 
-        <GroupCard className="space-y-4 p-6 text-center">
+        <GroupCard className="space-y-4 p-5 text-center sm:p-6">
           <dl>
-            <dt className="text-sm font-medium text-muted-foreground">
-              Amount due via QR Ph / GCash
-            </dt>
+            <dt className="text-sm font-medium text-muted-foreground">Amount due via e-wallet</dt>
             <dd className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums text-foreground">
               {formatPhp(totalDue)}
             </dd>
           </dl>
 
-          {qrState.loading ? (
-            <div className="py-8">
-              <ShopLoadingState label="Generating live PayMongo QR Ph..." />
-            </div>
-          ) : qrResult && qrResult.configured ? (
-            <div className="space-y-3">
-              <div className="mx-auto flex size-52 items-center justify-center rounded-2xl border border-border bg-white p-3">
-                <img
-                  src={qrResult.qr_image}
-                  alt="Live QR Ph payment code"
-                  className="size-full object-contain"
-                />
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <StatusPill tone="green">Live PayMongo QR Ph ({qrResult.mode})</StatusPill>
-              </div>
-              <button
-                type="button"
-                disabled={isReadOnly || checkingQr || busy}
-                title={readOnlyTitle}
-                onClick={async () => {
-                  if (isReadOnly || !state.businessId) return;
-                  setCheckingQr(true);
-                  try {
-                    const res = await checkPosQrPhPayment({
-                      data: {
-                        businessId: state.businessId,
-                        paymentIntentId: qrResult.payment_intent_id,
-                      },
-                    });
-                    if (res.paid) {
-                      await finalizePayment("GCash", {
-                        gcashRef: res.paymentId || qrResult.payment_intent_id,
-                      });
-                    } else {
-                      toast("Payment is still pending. Ask the customer to complete the scan.");
-                    }
-                  } catch (err) {
-                    toast.error(extractErrorMessage(err, "Could not check payment."));
-                  } finally {
-                    setCheckingQr(false);
-                  }
-                }}
-                className="inline-flex h-10 items-center justify-center rounded-full bg-secondary px-4 text-xs font-semibold text-primary hover:bg-secondary/80 dark:text-blue-300"
-              >
-                {checkingQr ? "Checking..." : "Check payment status"}
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-2 rounded-2xl bg-muted/50 p-4 text-left">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-sm font-bold text-foreground">
-                  Automated PayMongo QR Ph is not configured
-                </h3>
-                <StatusPill tone="amber">Setup needed</StatusPill>
-              </div>
-              {qrState.error && (
-                <>
-                  <span className="block text-xs leading-relaxed text-muted-foreground">
-                    {qrState.error}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void startPosQrPh()}
-                    className="text-xs font-semibold text-primary hover:underline dark:text-blue-300"
-                  >
-                    Retry PayMongo check
-                  </button>
-                </>
+          <div
+            role="tablist"
+            aria-label="Choose e-wallet checkout action"
+            className="grid grid-cols-1 gap-1.5 rounded-xl bg-muted/60 p-1 sm:grid-cols-3"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={walletPayMode === "store-qr"}
+              onClick={() => {
+                setWalletPayModeTouched(true);
+                setWalletPayMode("store-qr");
+              }}
+              className={cn(
+                "inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                walletPayMode === "store-qr"
+                  ? "bg-card text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
               )}
-            </div>
+            >
+              <QrCode className="size-4 shrink-0" />
+              <span className="truncate">Scan store QR</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={walletPayMode === "upload"}
+              onClick={() => {
+                setWalletPayModeTouched(true);
+                setWalletPayMode("upload");
+              }}
+              className={cn(
+                "inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                walletPayMode === "upload"
+                  ? "bg-card text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <ImagePlus className="size-4 shrink-0" />
+              <span className="truncate">Upload payment screenshot</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={walletPayMode === "camera"}
+              onClick={() => {
+                setWalletPayModeTouched(true);
+                setWalletPayMode("camera");
+              }}
+              className={cn(
+                "inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                walletPayMode === "camera"
+                  ? "bg-card text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Camera className="size-4 shrink-0" />
+              <span className="truncate">Capture via camera</span>
+            </button>
+          </div>
+
+          {walletPayMode === "store-qr" ? (
+            <PosWalletQrDisplay
+              cards={walletQrCards}
+              selectedCardId={selectedWalletQrCardId}
+              onSelectCard={setSelectedWalletQrCardId}
+              loading={financeQuery.isLoading}
+              onSwitchToCaptureRef={() => {
+                setWalletPayModeTouched(true);
+                setWalletPayMode("upload");
+              }}
+            />
+          ) : (
+            <PosPaymentReferenceCapture
+              mode={walletPayMode}
+              businessId={state.businessId}
+              expectedAmountPhp={totalDue}
+              disabled={isReadOnly || busy}
+              onReferenceDetected={({ referenceNumber }) => {
+                setCheckoutError(null);
+                setManualGcashRef(referenceNumber);
+              }}
+            />
           )}
         </GroupCard>
 
         <GroupCard className="space-y-3 p-4">
           <label htmlFor="pos-gcash-ref" className="text-xs font-semibold text-muted-foreground">
-            Direct GCash / wallet reference number
+            E-wallet reference number
           </label>
           <input
             id="pos-gcash-ref"
@@ -1947,7 +1934,7 @@ function SellPosPage() {
               setCheckoutError(null);
               setManualGcashRef(e.target.value);
             }}
-            placeholder="Enter customer GCash reference number"
+            placeholder="Enter customer e-wallet reference number"
             className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 font-mono text-sm text-foreground focus:border-primary focus:outline-none"
           />
           <PrimaryButton
@@ -1959,7 +1946,7 @@ function SellPosPage() {
               })
             }
           >
-            {busy ? "Recording..." : `Record verified GCash · ${formatPhp(totalDue)}`}
+            {busy ? "Recording..." : `Record verified e-wallet · ${formatPhp(totalDue)}`}
           </PrimaryButton>
         </GroupCard>
 
@@ -2355,7 +2342,7 @@ function SellPosPage() {
         )}
 
         {/* Payment Method Selector */}
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {[
             { id: "Cash" as const, icon: Banknote, label: "Cash" },
             { id: "GCash" as const, icon: Smartphone, label: "E-wallet" },
@@ -2372,8 +2359,10 @@ function SellPosPage() {
                 onClick={() => {
                   setCheckoutError(null);
                   if (m.id === "GCash") {
+                    setWalletPayModeTouched(false);
+                    setWalletPayMode(walletQrCards.length > 0 ? "store-qr" : "upload");
+                    setSelectedWalletQrCardId(walletQrCards[0]?.id ?? "");
                     setView("gcash");
-                    void startPosQrPh();
                     return;
                   }
                   if (m.id === "Split") {
@@ -2388,17 +2377,31 @@ function SellPosPage() {
                   setPayMethod(m.id);
                 }}
                 className={cn(
-                  "flex h-16 flex-col items-center justify-center gap-1 rounded-2xl text-xs font-semibold transition",
+                  "flex min-h-[4.75rem] flex-col items-center justify-center gap-1 rounded-2xl px-3 py-2 text-xs font-semibold whitespace-nowrap transition",
                   active
                     ? "bg-pill-active text-pill-active-foreground shadow-sm"
                     : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
                 )}
               >
-                <Icon className="size-4.5" />
-                {m.label}
+                <Icon className="size-4.5 shrink-0" aria-hidden="true" />
+                <span>{m.label}</span>
               </button>
             );
           })}
+          <button
+            type="button"
+            disabled
+            aria-disabled="true"
+            title="Daraven Wallet customer payments are coming soon"
+            className="flex min-h-[4.75rem] cursor-not-allowed flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-border bg-muted/40 px-3 py-2 text-xs font-semibold text-muted-foreground"
+          >
+            <Wallet className="size-4.5 shrink-0 opacity-75" aria-hidden="true" />
+            <span className="whitespace-nowrap">Daraven Wallet</span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-semibold leading-none text-amber-700 dark:text-warning">
+              <Clock className="size-3 shrink-0" aria-hidden="true" />
+              <span>Coming soon</span>
+            </span>
+          </button>
         </div>
 
         {payMethod === "Cash" && (

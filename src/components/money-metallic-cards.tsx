@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2, Wifi } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pencil, Plus, QrCode, Trash2, Wifi } from "lucide-react";
 
+import { ImageUpload } from "@/components/image-upload";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,6 +15,8 @@ import { Label } from "@/components/ui/label";
 import {
   METALLIC_FINISH_KEYS,
   METALLIC_FINISHES,
+  cardSupportsQrCode,
+  sanitizeCardQrCodeUrl,
   type CardBalanceSummary,
   type FinanceCard,
   type FinanceCardKind,
@@ -62,6 +65,7 @@ function MetallicCardFace({
   onEdit,
   editDisabled,
   badgeText,
+  hasQrCode,
 }: {
   name: string;
   subtitle: string;
@@ -75,6 +79,7 @@ function MetallicCardFace({
   onEdit?: () => void;
   editDisabled?: boolean;
   badgeText?: string;
+  hasQrCode?: boolean;
 }) {
   const theme = METALLIC_FINISHES[finish];
   return (
@@ -116,6 +121,15 @@ function MetallicCardFace({
           <p className="mt-0.5 truncate font-display text-[15px] font-bold leading-tight">{name}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          {hasQrCode && (
+            <span
+              title="Store payment QR uploaded"
+              aria-label="Store payment QR uploaded"
+              className="grid size-6 place-items-center rounded-md bg-black/15 text-current backdrop-blur-sm"
+            >
+              <QrCode className="size-3.5" />
+            </span>
+          )}
           {badgeText ? (
             <span className={cn("text-[11px] font-semibold tracking-wide", theme.mutedTextClass)}>
               {badgeText}
@@ -263,6 +277,7 @@ export function MetallicCardDeck({
             last4={card.last4}
             holderName={card.holderName}
             finish={card.finish}
+            hasQrCode={cardSupportsQrCode(card.kind) && Boolean(card.qrCodeUrl)}
             selected={selectedCardId === card.id}
             onSelect={() => onSelectCard(card.id)}
             onEdit={() => onEditCard(card)}
@@ -291,6 +306,7 @@ export function FinanceCardDialog({
   open,
   onOpenChange,
   initialCard,
+  businessId,
   onSave,
   onDelete,
   formatMoney,
@@ -298,6 +314,7 @@ export function FinanceCardDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialCard: FinanceCard | null;
+  businessId?: string | null;
   onSave: (card: FinanceCard) => void;
   onDelete?: (cardId: string) => void;
   formatMoney: (amount: number) => string;
@@ -309,6 +326,7 @@ export function FinanceCardDialog({
   const [holderName, setHolderName] = useState("");
   const [openingBalance, setOpeningBalance] = useState("0");
   const [finish, setFinish] = useState<MetallicFinish>("slate");
+  const [qrCodeUrl, setQrCodeUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -320,6 +338,7 @@ export function FinanceCardDialog({
       setHolderName(initialCard.holderName ?? "");
       setOpeningBalance(String(initialCard.openingBalance ?? 0));
       setFinish(initialCard.finish);
+      setQrCodeUrl(initialCard.qrCodeUrl ?? null);
     } else {
       setName("");
       setKind("bank");
@@ -328,6 +347,7 @@ export function FinanceCardDialog({
       setHolderName("");
       setOpeningBalance("0");
       setFinish("gold");
+      setQrCodeUrl(null);
     }
   }, [open, initialCard]);
 
@@ -339,6 +359,7 @@ export function FinanceCardDialog({
     const parsedOpening = Number(openingBalance);
     const linkedChannel =
       initialCard?.linkedChannel !== undefined ? initialCard.linkedChannel : null;
+    const sanitizedQr = cardSupportsQrCode(kind) ? sanitizeCardQrCodeUrl(qrCodeUrl) : undefined;
 
     onSave({
       id: initialCard?.id ?? `card-${Date.now()}`,
@@ -351,15 +372,17 @@ export function FinanceCardDialog({
       openingBalance: Number.isFinite(parsedOpening) ? parsedOpening : 0,
       finish,
       isDefault: initialCard?.isDefault,
+      ...(sanitizedQr ? { qrCodeUrl: sanitizedQr } : {}),
     });
     onOpenChange(false);
   }
 
   const previewTheme = METALLIC_FINISHES[finish];
+  const supportsQr = cardSupportsQrCode(kind);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[460px]">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[460px]">
         <DialogHeader>
           <DialogTitle className="font-display">
             {initialCard ? "Edit card & finish" : "Add bank card"}
@@ -506,6 +529,22 @@ export function FinanceCardDialog({
               />
             </div>
           </div>
+
+          {supportsQr && (
+            <div className="space-y-1.5">
+              <Label htmlFor="finance-card-qr">Payment QR code (optional)</Label>
+              <ImageUpload
+                id="finance-card-qr"
+                variant="dropzone"
+                businessId={businessId}
+                value={qrCodeUrl}
+                onChange={setQrCodeUrl}
+                pathPrefix="card-qr"
+                hint="Upload payment QR code"
+                subHint="Shown at POS E-wallet checkout for customer scanning · PNG, JPG, or WEBP"
+              />
+            </div>
+          )}
 
           <DialogFooter className="flex-row items-center justify-between gap-2 pt-2 sm:justify-between">
             {initialCard && !initialCard.isDefault && onDelete ? (

@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   buildCashProjection,
+  cardSupportsQrCode,
   DEFAULT_FINANCE_CARDS,
   deriveCardBalances,
   expandRecurringOccurrences,
+  getPosWalletQrCards,
+  normalizeFinanceSettings,
+  sanitizeCardQrCodeUrl,
 } from "@/lib/money-projection";
 import type { ExpenseEntry, ShopBill, ShopCustomer, ShopSale } from "@/lib/shop-store";
 
@@ -159,5 +163,53 @@ describe("money-projection", () => {
     expect(result30.endingBalance).toBe(41000);
     expect(result30.points).toHaveLength(31);
     expect(result30.points.find((p) => p.date === "2026-12-25")?.events).toContain("Store Rent");
+  });
+
+  it("validates, normalizes, and prioritizes E-Wallet and Bank card QR codes for POS checkout", () => {
+    expect(cardSupportsQrCode("ewallet")).toBe(true);
+    expect(cardSupportsQrCode("bank")).toBe(true);
+    expect(cardSupportsQrCode("cash")).toBe(false);
+    expect(cardSupportsQrCode("credit")).toBe(false);
+
+    expect(sanitizeCardQrCodeUrl("biz-1/card-qr-123.png")).toBe("biz-1/card-qr-123.png");
+    expect(sanitizeCardQrCodeUrl("data:image/png;base64,AAAA")).toBe("data:image/png;base64,AAAA");
+    expect(sanitizeCardQrCodeUrl("javascript:alert(1)")).toBeUndefined();
+    expect(sanitizeCardQrCodeUrl("../secret/path.png")).toBeUndefined();
+
+    const normalized = normalizeFinanceSettings({
+      cards: [
+        {
+          id: "c-cash",
+          name: "Till",
+          kind: "cash",
+          qrCodeUrl: "biz-1/ignored.png",
+        },
+        {
+          id: "c-bank",
+          name: "BPI QR",
+          kind: "bank",
+          qrCodeUrl: "biz-1/card-qr-bpi.png",
+        },
+        {
+          id: "c-ewallet",
+          name: "My GCash",
+          kind: "ewallet",
+          qrCodeUrl: "biz-1/card-qr-gcash.png",
+        },
+        {
+          id: "c-bank-empty",
+          name: "UnionBank",
+          kind: "bank",
+        },
+      ],
+    });
+
+    expect(normalized.cards[0].qrCodeUrl).toBeUndefined();
+    expect(normalized.cards[1].qrCodeUrl).toBe("biz-1/card-qr-bpi.png");
+    expect(normalized.cards[2].qrCodeUrl).toBe("biz-1/card-qr-gcash.png");
+
+    // E-wallet QR cards are ordered before bank QR cards, and empty/cash cards are excluded
+    const posQrCards = getPosWalletQrCards(normalized.cards);
+    expect(posQrCards.map((c) => c.id)).toEqual(["c-ewallet", "c-bank"]);
   });
 });

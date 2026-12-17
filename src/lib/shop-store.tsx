@@ -186,6 +186,10 @@ import {
   type SalePaymentBreakdownEntry,
   type SplitPaymentLeg,
 } from "@/lib/pos-split-payment";
+import {
+  applyPreviewSaleRefundStockRestore,
+  applyPreviewSaleStockDeduction,
+} from "@/lib/preview-sale-stock";
 
 export type ShopLanguage = "en" | "tl" | "ceb";
 
@@ -4267,26 +4271,28 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             fullName: state.userName || PREVIEW_AUTH_USER.name,
             email: state.userEmail || PREVIEW_AUTH_USER.email,
           }) ?? "System";
-        const previewSaleMovements = completedSale.items.map((line) => {
-          const matchedItem = state.items.find((it) => it.id === line.itemId);
-          return {
-            id: `preview-move-${crypto.randomUUID().slice(0, 8)}`,
-            itemId: line.itemId,
-            itemName: line.name,
-            unit: matchedItem?.sellBy || "pc",
-            rawType: "sale",
-            typeLabel: "Sold",
-            direction: "out" as const,
-            quantity: Math.abs(line.qty),
-            signedQuantity: -Math.abs(line.qty),
-            reason: "",
-            reference: completedSale.receiptNo,
-            date: formatShortDate(completedSale.createdAt),
-            createdAt: completedSale.createdAt,
-            createdById: state.userId ?? PREVIEW_AUTH_USER.id,
-            initiatedBy: previewActor,
-          };
+        const { nextItems, movements: deductedMovements } = applyPreviewSaleStockDeduction({
+          items: curShop.items,
+          recipes: curShop.recipes,
+          lines: completedSale.items,
         });
+        const previewSaleMovements = deductedMovements.map((m) => ({
+          id: `preview-move-${crypto.randomUUID().slice(0, 8)}`,
+          itemId: m.itemId,
+          itemName: m.itemName,
+          unit: m.unit,
+          rawType: m.rawType,
+          typeLabel: m.typeLabel,
+          direction: m.direction,
+          quantity: m.quantity,
+          signedQuantity: m.signedQuantity,
+          reason: m.reason,
+          reference: completedSale.receiptNo,
+          date: formatShortDate(completedSale.createdAt),
+          createdAt: completedSale.createdAt,
+          createdById: state.userId ?? PREVIEW_AUTH_USER.id,
+          initiatedBy: previewActor,
+        }));
         const soldSerialIdSet = new Set(lines.flatMap((l) => l.serialIds ?? []).filter(Boolean));
         const nextPreviewSerials =
           soldSerialIdSet.size > 0
@@ -4296,6 +4302,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             : curShop.serials;
         updateLocalPreviewShop({
           lastGrandTotal: nextGrand,
+          items: nextItems,
           sales: [
             {
               ...completedSale,
@@ -4314,6 +4321,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         void queryClient.invalidateQueries({ queryKey: ["tax-workspace"] });
       }
 
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["stock-hub"] }),
+        queryClient.invalidateQueries({ queryKey: ["pos-products"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-data"] }),
+        queryClient.invalidateQueries({ queryKey: ["resource", "products"] }),
+      ]);
       refresh();
 
       return completedSale;
@@ -4326,6 +4339,60 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (hasConfiguredSupabaseEnv()) {
         const { error } = await callRpc("void_sale", { _sale_id: saleId, _reason: reason });
         if (error) throw error;
+      } else {
+        const curShop = loadLocalPreviewShop();
+        const targetSale = curShop.sales.find((s) => s.id === saleId);
+        if (targetSale && targetSale.status !== "Refunded") {
+          const matchedMoves = (curShop.stockMovements ?? []).filter(
+            (m) => m.reference === targetSale.receiptNo,
+          );
+          const { nextItems, returnMovements } = applyPreviewSaleRefundStockRestore({
+            items: curShop.items,
+            saleLines: targetSale.items,
+            recordedSaleMovements: matchedMoves,
+            reason,
+          });
+          const nowIso = new Date().toISOString();
+          const previewActor =
+            resolveAccountDisplayName({
+              fullName: state.userName || PREVIEW_AUTH_USER.name,
+              email: state.userEmail || PREVIEW_AUTH_USER.email,
+            }) ?? "System";
+          const previewReturnMoves = returnMovements.map((m) => ({
+            id: `preview-ret-${crypto.randomUUID().slice(0, 8)}`,
+            itemId: m.itemId,
+            itemName: m.itemName,
+            unit: m.unit,
+            rawType: m.rawType,
+            typeLabel: m.typeLabel,
+            direction: m.direction,
+            quantity: m.quantity,
+            signedQuantity: m.signedQuantity,
+            reason: m.reason,
+            reference: targetSale.receiptNo,
+            date: formatShortDate(nowIso),
+            createdAt: nowIso,
+            createdById: state.userId ?? PREVIEW_AUTH_USER.id,
+            initiatedBy: previewActor,
+          }));
+          const refundedSerialIds = new Set(
+            targetSale.items.flatMap((l) => l.serialIds ?? []).filter(Boolean),
+          );
+          const nextPreviewSerials =
+            refundedSerialIds.size > 0
+              ? (curShop.serials ?? []).map((s) =>
+                  refundedSerialIds.has(s.id) ? { ...s, status: "returned" as const } : s,
+                )
+              : curShop.serials;
+          updateLocalPreviewShop({
+            items: nextItems,
+            sales: curShop.sales.map((s) =>
+              s.id === saleId ? { ...s, status: "Refunded" as const } : s,
+            ),
+            stockMovements: [...previewReturnMoves, ...(curShop.stockMovements ?? [])],
+            ...(nextPreviewSerials ? { serials: nextPreviewSerials } : {}),
+          });
+        }
       }
       if (state.businessId) {
         const matched = state.sales.find((s) => s.id === saleId);
@@ -4340,9 +4407,23 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (!hasConfiguredSupabaseEnv()) {
         void queryClient.invalidateQueries({ queryKey: ["tax-workspace"] });
       }
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["stock-hub"] }),
+        queryClient.invalidateQueries({ queryKey: ["pos-products"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-data"] }),
+        queryClient.invalidateQueries({ queryKey: ["resource", "products"] }),
+      ]);
       refresh();
     },
-    [refresh, state.businessId, state.sales, queryClient],
+    [
+      refresh,
+      state.businessId,
+      state.sales,
+      state.userId,
+      state.userName,
+      state.userEmail,
+      queryClient,
+    ],
   );
 
   const collectCustomerBalance = useCallback(
