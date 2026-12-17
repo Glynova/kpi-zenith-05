@@ -3,6 +3,7 @@ import type {
   OvertimeRateMode,
   PayslipPeriodAdjustment,
 } from "@/lib/employee-id";
+import type { PayrollPayoutRecord } from "@/lib/payslip";
 import type { OrderFulfillmentType } from "@/lib/pos-order-details";
 import type { XReadingRecord, ZReadingRecord } from "@/lib/pos-readings";
 import { getCountryEntry, getCurrencySymbol, resolvePackCountryCode } from "../locale-catalog";
@@ -1282,6 +1283,7 @@ export type LocalPreviewShop = {
     amount: number;
     paidWith: "Cash" | "GCash" | "Bank" | "Credit card";
     date: string;
+    expenseDate?: string;
     createdAt?: string;
     note?: string;
     supplierId?: string | null;
@@ -1361,6 +1363,7 @@ export type LocalPreviewShop = {
   }>;
   attendanceLogs?: AttendanceShiftRecord[];
   payslipAdjustments?: Record<string, PayslipPeriodAdjustment>;
+  payrollPayouts?: PayrollPayoutRecord[];
   staffPinCredentials?: Array<{
     employeeId: string;
     pinDigest: string;

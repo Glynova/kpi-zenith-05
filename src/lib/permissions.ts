@@ -171,6 +171,16 @@ export function canAdjustPayslipPay(role: AppRole | null): boolean {
   );
 }
 
+export function canConfirmPayrollPayout(role: AppRole | null): boolean {
+  return (
+    role === "owner" ||
+    role === "admin" ||
+    role === "manager" ||
+    role === "hr" ||
+    role === "accountant"
+  );
+}
+
 export const APPROVAL_STATUSES = [
   "approved",
   "sent",

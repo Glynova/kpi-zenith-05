@@ -4,8 +4,8 @@ import { KeyRound, ScanBarcode } from "lucide-react";
 import { toast } from "sonner";
 
 import { LedgerSurface, SegmentedBar } from "@/components/financial-ui";
+import { PayReviewPanel } from "@/components/pay-review-panel";
 import {
-  ActionBar,
   BackHeader,
   GroupCard,
   IconTile,
@@ -24,7 +24,6 @@ import {
   computePayrollBreakdown,
   computeShiftDurationMs,
   formatExactPayCurrency,
-  formatOvertimeMultiplierLabel,
   formatShiftClockTime,
   formatShiftDuration,
   resolveDailyShiftOvertimeAllocations,
@@ -125,6 +124,22 @@ function TimeAndPayPage() {
     [navigate, tab],
   );
 
+  const handlePayPeriodChange = useCallback(
+    (next: { from: string; to: string }) => {
+      if (tab !== "pay") return;
+      navigate({
+        to: "/attendance",
+        search: {
+          tab: "pay",
+          from: next.from,
+          to: next.to,
+        },
+        replace: true,
+      });
+    },
+    [navigate, tab],
+  );
+
   if (loading) {
     return (
       <PageStage size="balanced">
@@ -187,7 +202,7 @@ function TimeAndPayPage() {
       ];
 
   return (
-    <PageStage size={tab === "history" ? "wide" : "balanced"}>
+    <PageStage size={tab === "history" || tab === "pay" ? "wide" : "balanced"}>
       <BackHeader
         title="Time and pay"
         backTo="/more"
@@ -212,7 +227,7 @@ function TimeAndPayPage() {
                 Clock in with PIN
               </button>
             )}
-            {tab !== "history" && <StatusPill tone="blue">Current period</StatusPill>}
+            {tab === "shifts" && <StatusPill tone="blue">Current period</StatusPill>}
           </div>
         }
       />
@@ -480,126 +495,12 @@ function TimeAndPayPage() {
           </GroupCard>
         </div>
       ) : (
-        <div className="grid gap-5 md:grid-cols-[0.82fr_1.18fr] md:items-start">
-          <div className="space-y-4">
-            <dl className="shop-navy-card p-6">
-              <dt className="text-xs text-white/75">
-                Total pay for {rows.length} {rows.length === 1 ? "person" : "people"}
-              </dt>
-              <dd className="mt-1 font-display text-3xl font-extrabold tabular-nums">
-                {formatExactPayCurrency(totalPayroll, state.currency)}
-              </dd>
-              <dd className="mt-1 text-xs text-white/70">
-                Based on {STANDARD_WORKDAY_HOURS}h/day regular + overtime calculation
-              </dd>
-              <dd className="mt-1.5 font-mono text-xs text-white/80 tabular-nums">
-                Regular {formatExactPayCurrency(totalRegularPayroll, state.currency)} · Overtime{" "}
-                {formatExactPayCurrency(totalOvertimePayroll, state.currency)}
-              </dd>
-            </dl>
-
-            <ActionBar align="start">
-              <PrimaryButton
-                inline
-                disabled={isReadOnly}
-                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
-                onClick={() => {
-                  if (isReadOnly) {
-                    toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
-                    return;
-                  }
-                  toast.success(
-                    `Pay reviewed for ${rows.length} staff (${formatExactPayCurrency(totalPayroll, state.currency)}).`,
-                  );
-                  handleTabChange("shifts");
-                }}
-              >
-                Confirm pay · {formatExactPayCurrency(totalPayroll, state.currency)}
-              </PrimaryButton>
-            </ActionBar>
-          </div>
-
-          <GroupCard>
-            {rows.map((r, idx) => {
-              const otRule =
-                r.overtimeMode === "fixed_hourly"
-                  ? `Fixed ${formatExactPayCurrency(r.overtimeHourlyRate, state.currency)}/hr`
-                  : formatOvertimeMultiplierLabel(r.overtimeMultiplier);
-              return (
-                <ListRow
-                  key={r.id}
-                  leading={
-                    <IconTile tone={idx % 2 === 0 ? "blue" : "green"} rounded="full">
-                      {r.name
-                        .split(" ")
-                        .slice(0, 2)
-                        .map((w) => w[0])
-                        .join("")
-                        .toUpperCase()}
-                    </IconTile>
-                  }
-                  title={r.name}
-                  subtitle={
-                    <span className="flex flex-col gap-0.5 text-xs text-muted-foreground tabular-nums">
-                      <span className="flex flex-wrap items-center gap-x-1.5">
-                        {r.employeeCode ? (
-                          <>
-                            <span className="font-mono font-semibold text-foreground">
-                              {r.employeeCode}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                          </>
-                        ) : null}
-                        <span>
-                          {r.workedMinutes} min ({formatShiftDuration(r.workedMinutes * 60_000)})
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span>{formatExactPayCurrency(r.dailyRate, state.currency)}/day</span>
-                        {r.overtimeMinutes > 0 ? (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono font-semibold text-amber-600 dark:text-amber-400">
-                              {formatShiftDuration(r.overtimeMinutes * 60_000)} OT
-                            </span>
-                          </>
-                        ) : null}
-                      </span>
-                      <span className="text-[11px] text-muted-foreground/90">
-                        Regular: {r.regularMinutes}m ×{" "}
-                        {formatExactPayCurrency(r.perMinuteRate, state.currency)}/min ={" "}
-                        {formatExactPayCurrency(r.regularPay, state.currency)}
-                      </span>
-                      {r.overtimeMinutes > 0 ? (
-                        <span className="text-[11px] text-amber-700 dark:text-amber-400">
-                          OT ({otRule}): {r.overtimeMinutes}m ×{" "}
-                          {formatExactPayCurrency(r.overtimePerMinuteRate, state.currency)}/min ={" "}
-                          {formatExactPayCurrency(r.overtimePay, state.currency)}
-                        </span>
-                      ) : (
-                        <span className="text-[11px] text-muted-foreground/80">
-                          OT rate: {otRule} (
-                          {formatExactPayCurrency(r.overtimeHourlyRate, state.currency)}/hr)
-                        </span>
-                      )}
-                    </span>
-                  }
-                  trailing={
-                    <div className="text-right">
-                      <span className="font-display text-base font-bold tabular-nums text-foreground">
-                        {formatExactPayCurrency(r.pay, state.currency)}
-                      </span>
-                      {r.overtimePay > 0 ? (
-                        <div className="font-mono text-[10px] tabular-nums text-muted-foreground">
-                          Reg + OT
-                        </div>
-                      ) : null}
-                    </div>
-                  }
-                />
-              );
-            })}
-          </GroupCard>
-        </div>
+        <PayReviewPanel
+          initialStartDate={routeFrom}
+          initialEndDate={routeTo}
+          nowMs={nowMs}
+          onPeriodChange={handlePayPeriodChange}
+        />
       )}
 
       {/* Individual staff PIN verification for row tap */}

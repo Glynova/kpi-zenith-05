@@ -1411,3 +1411,191 @@ export function triggerFileDownload(params: {
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export type PayrollPaymentMethod = "Cash" | "GCash" | "Bank" | "Credit card";
+
+export type PayrollEntryMode = "combined" | "per_staff";
+
+export type PayrollPayoutItem = {
+  staffId: string;
+  staffName: string;
+  employeeCode: string;
+  workedMinutes: number;
+  regularMinutes: number;
+  overtimeMinutes: number;
+  regularPay: number;
+  overtimePay: number;
+  effectiveBasePay: number;
+  additionAmount: number;
+  deductionAmount: number;
+  netPay: number;
+};
+
+export type PayrollPayoutRecord = {
+  id: string;
+  startDate: string;
+  endDate: string;
+  payoutDate: string;
+  paymentMethod: PayrollPaymentMethod;
+  entryMode: PayrollEntryMode;
+  totalAmount: number;
+  staffCount: number;
+  note: string | null;
+  expenseIds: string[];
+  createdAt: string;
+  createdBy: string | null;
+  items: PayrollPayoutItem[];
+};
+
+export function normalizePayrollPaymentMethod(raw: unknown): PayrollPaymentMethod {
+  const s = String(raw ?? "")
+    .trim()
+    .toLowerCase();
+  if (s === "gcash" || s === "digital_wallet" || s === "e-wallet" || s === "ewallet") {
+    return "GCash";
+  }
+  if (s === "bank" || s === "bank_transfer" || s === "bank transfer") {
+    return "Bank";
+  }
+  if (s === "credit card" || s === "card" || s === "credit_card") {
+    return "Credit card";
+  }
+  return "Cash";
+}
+
+export function getPayrollPaymentMethodChannel(
+  method: PayrollPaymentMethod,
+): "cash" | "ewallet" | "bank" {
+  if (method === "GCash") return "ewallet";
+  if (method === "Bank" || method === "Credit card") return "bank";
+  return "cash";
+}
+
+export function formatPayrollPaymentMethodLabel(method: PayrollPaymentMethod): string {
+  if (method === "GCash") return "E-wallet / GCash";
+  if (method === "Bank") return "Bank transfer";
+  return method;
+}
+
+export function normalizePayrollPayoutRecord(raw: unknown): PayrollPayoutRecord | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const id = String(obj.id ?? "").trim();
+  const startDate = String(obj.startDate ?? "").trim();
+  const endDate = String(obj.endDate ?? "").trim();
+  const payoutDate = String(obj.payoutDate ?? "").trim() || toLocalIsoDate();
+  if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+    return null;
+  }
+
+  const rawItems = Array.isArray(obj.items) ? obj.items : [];
+  const items: PayrollPayoutItem[] = [];
+  for (const item of rawItems) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    const staffId = String(row.staffId ?? "").trim();
+    if (!staffId) continue;
+    items.push({
+      staffId,
+      staffName: String(row.staffName ?? "Staff member").trim() || "Staff member",
+      employeeCode: String(row.employeeCode ?? "").trim(),
+      workedMinutes: Math.max(0, Math.floor(Number(row.workedMinutes) || 0)),
+      regularMinutes: Math.max(0, Math.floor(Number(row.regularMinutes) || 0)),
+      overtimeMinutes: Math.max(0, Math.floor(Number(row.overtimeMinutes) || 0)),
+      regularPay: roundToCentavos(Math.max(0, Number(row.regularPay) || 0)),
+      overtimePay: roundToCentavos(Math.max(0, Number(row.overtimePay) || 0)),
+      effectiveBasePay: roundToCentavos(Math.max(0, Number(row.effectiveBasePay) || 0)),
+      additionAmount: roundToCentavos(Math.max(0, Number(row.additionAmount) || 0)),
+      deductionAmount: roundToCentavos(Math.max(0, Number(row.deductionAmount) || 0)),
+      netPay: roundToCentavos(Math.max(0, Number(row.netPay) || 0)),
+    });
+  }
+
+  const entryMode: PayrollEntryMode = obj.entryMode === "per_staff" ? "per_staff" : "combined";
+  const expenseIds = Array.isArray(obj.expenseIds)
+    ? obj.expenseIds.map((v) => String(v ?? "").trim()).filter(Boolean)
+    : [];
+  const totalFromItems = roundToCentavos(items.reduce((sum, it) => sum + it.netPay, 0));
+  const rawTotal = Number(obj.totalAmount);
+  const totalAmount =
+    Number.isFinite(rawTotal) && rawTotal >= 0 ? roundToCentavos(rawTotal) : totalFromItems;
+
+  return {
+    id,
+    startDate,
+    endDate,
+    payoutDate: /^\d{4}-\d{2}-\d{2}$/.test(payoutDate) ? payoutDate : toLocalIsoDate(),
+    paymentMethod: normalizePayrollPaymentMethod(obj.paymentMethod),
+    entryMode,
+    totalAmount,
+    staffCount: Math.max(items.length, Math.floor(Number(obj.staffCount) || 0)),
+    note: typeof obj.note === "string" && obj.note.trim() ? obj.note.trim().slice(0, 200) : null,
+    expenseIds,
+    createdAt:
+      typeof obj.createdAt === "string" && obj.createdAt ? obj.createdAt : new Date().toISOString(),
+    createdBy:
+      typeof obj.createdBy === "string" && obj.createdBy.trim() ? obj.createdBy.trim() : null,
+    items,
+  };
+}
+
+export function findOverlappingPayrollPayouts(params: {
+  payouts: readonly PayrollPayoutRecord[];
+  staffId: string;
+  startDate: string;
+  endDate: string;
+}): Array<{ payout: PayrollPayoutRecord; isExactMatch: boolean }> {
+  const { payouts, staffId, startDate, endDate } = params;
+  if (!staffId || !startDate || !endDate || startDate > endDate) return [];
+
+  const matches: Array<{ payout: PayrollPayoutRecord; isExactMatch: boolean }> = [];
+  for (const payout of payouts) {
+    const hasStaff = payout.items.some((item) => item.staffId === staffId && item.netPay > 0);
+    if (!hasStaff) continue;
+    const overlaps = payout.startDate <= endDate && payout.endDate >= startDate;
+    if (!overlaps) continue;
+    matches.push({
+      payout,
+      isExactMatch: payout.startDate === startDate && payout.endDate === endDate,
+    });
+  }
+  return matches.sort((a, b) => b.payout.createdAt.localeCompare(a.payout.createdAt));
+}
+
+export function buildPayrollExpenseTitle(params: {
+  entryMode: PayrollEntryMode;
+  startDate: string;
+  endDate: string;
+  staffCount: number;
+  staffName?: string;
+}): string {
+  const rangeLabel = formatDateRangeLabel(params.startDate, params.endDate);
+  if (params.entryMode === "per_staff") {
+    const name = (params.staffName ?? "Staff member").trim() || "Staff member";
+    return `Payroll — ${name} (${rangeLabel})`;
+  }
+  const count = Math.max(1, Math.floor(params.staffCount));
+  return `Payroll (${rangeLabel}) · ${count} ${count === 1 ? "staff" : "staff"}`;
+}
+
+export function buildPayrollExpenseNote(params: {
+  startDate: string;
+  endDate: string;
+  payoutDate: string;
+  staffNames: readonly string[];
+  userNote?: string | null;
+}): string {
+  const rangeLabel = formatDateRangeLabel(params.startDate, params.endDate);
+  const cleanNames = params.staffNames.map((n) => n.trim()).filter(Boolean);
+  const namesSummary =
+    cleanNames.length <= 3
+      ? cleanNames.join(", ")
+      : `${cleanNames.slice(0, 3).join(", ")} +${cleanNames.length - 3} more`;
+  const parts = [
+    `Pay period: ${rangeLabel}`,
+    `Paid: ${formatIsoDateDisplay(params.payoutDate)}`,
+    ...(namesSummary ? [`Staff: ${namesSummary}`] : []),
+    ...(params.userNote?.trim() ? [`Ref: ${params.userNote.trim()}`] : []),
+  ];
+  return parts.join(" · ");
+}

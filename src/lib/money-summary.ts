@@ -101,7 +101,13 @@ export function computeMoneySummary({
     .reduce((sum, s) => sum + s.total, 0);
 
   const expensesOutToday = expenses
-    .filter((e) => (e.createdAt ? e.createdAt.slice(0, 10) === todayStr : e.date.includes("Today")))
+    .filter((e) =>
+      e.expenseDate
+        ? e.expenseDate === todayStr
+        : e.createdAt
+          ? e.createdAt.slice(0, 10) === todayStr
+          : e.date.includes("Today"),
+    )
     .reduce((sum, e) => sum + e.amount, 0);
 
   const billsOutToday = bills

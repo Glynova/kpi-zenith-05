@@ -5,10 +5,16 @@ import {
   buildBatchPayslipsHtml,
   buildCombinedPayrollSheetHtml,
   buildIndividualPayslipHtml,
+  buildPayrollExpenseNote,
+  buildPayrollExpenseTitle,
   buildStaffPayslipCsv,
   buildTimeHistoryCsv,
   buildTimeHistoryReport,
+  findOverlappingPayrollPayouts,
   getAttendanceDatePresets,
+  getPayrollPaymentMethodChannel,
+  normalizePayrollPaymentMethod,
+  normalizePayrollPayoutRecord,
 } from "./payslip";
 
 describe("time history & payslip engine", () => {
@@ -466,5 +472,121 @@ describe("time history & payslip engine", () => {
     const historyCsv = buildTimeHistoryCsv({ report, currency: "₱" });
     expect(historyCsv).toContain(`"Period Base Override"`);
     expect(historyCsv).toContain(`"'=Retainer override"`);
+  });
+
+  it("normalizes payroll payouts, detects overlapping periods, and formats cashflow entries", () => {
+    expect(normalizePayrollPaymentMethod("digital_wallet")).toBe("GCash");
+    expect(normalizePayrollPaymentMethod("bank_transfer")).toBe("Bank");
+    expect(normalizePayrollPaymentMethod("Credit card")).toBe("Credit card");
+    expect(normalizePayrollPaymentMethod("cash")).toBe("Cash");
+
+    expect(getPayrollPaymentMethodChannel("Cash")).toBe("cash");
+    expect(getPayrollPaymentMethodChannel("GCash")).toBe("ewallet");
+    expect(getPayrollPaymentMethodChannel("Bank")).toBe("bank");
+    expect(getPayrollPaymentMethodChannel("Credit card")).toBe("bank");
+
+    const normalized = normalizePayrollPayoutRecord({
+      id: "pay-1",
+      startDate: "2026-12-01",
+      endDate: "2026-12-15",
+      payoutDate: "2026-12-16",
+      paymentMethod: "GCash",
+      entryMode: "combined",
+      totalAmount: 1850,
+      note: "Mid-month cutoff",
+      expenseIds: ["exp-10"],
+      createdAt: "2026-12-16T09:00:00.000Z",
+      items: [
+        {
+          staffId: "emp-1",
+          staffName: "Jose Abad",
+          employeeCode: "EMP-0001",
+          workedMinutes: 960,
+          regularMinutes: 960,
+          overtimeMinutes: 0,
+          regularPay: 1200,
+          overtimePay: 0,
+          effectiveBasePay: 1200,
+          additionAmount: 50,
+          deductionAmount: 0,
+          netPay: 1250,
+        },
+        {
+          staffId: "emp-2",
+          staffName: "Maria Santos",
+          employeeCode: "EMP-0002",
+          workedMinutes: 480,
+          regularMinutes: 480,
+          overtimeMinutes: 0,
+          regularPay: 600,
+          overtimePay: 0,
+          effectiveBasePay: 600,
+          additionAmount: 0,
+          deductionAmount: 0,
+          netPay: 600,
+        },
+      ],
+    });
+    expect(normalized).not.toBeNull();
+    expect(normalized?.staffCount).toBe(2);
+
+    // Exact match
+    const exact = findOverlappingPayrollPayouts({
+      payouts: [normalized!],
+      staffId: "emp-1",
+      startDate: "2026-12-01",
+      endDate: "2026-12-15",
+    });
+    expect(exact).toHaveLength(1);
+    expect(exact[0]?.isExactMatch).toBe(true);
+
+    // Partial overlap
+    const partial = findOverlappingPayrollPayouts({
+      payouts: [normalized!],
+      staffId: "emp-2",
+      startDate: "2026-12-10",
+      endDate: "2026-12-20",
+    });
+    expect(partial).toHaveLength(1);
+    expect(partial[0]?.isExactMatch).toBe(false);
+
+    // Disjoint range -> no overlap
+    expect(
+      findOverlappingPayrollPayouts({
+        payouts: [normalized!],
+        staffId: "emp-1",
+        startDate: "2026-12-16",
+        endDate: "2026-12-31",
+      }),
+    ).toHaveLength(0);
+
+    expect(
+      buildPayrollExpenseTitle({
+        entryMode: "combined",
+        startDate: "2026-12-01",
+        endDate: "2026-12-15",
+        staffCount: 2,
+      }),
+    ).toContain("· 2 staff");
+
+    expect(
+      buildPayrollExpenseTitle({
+        entryMode: "per_staff",
+        startDate: "2026-12-01",
+        endDate: "2026-12-15",
+        staffCount: 1,
+        staffName: "Jose Abad",
+      }),
+    ).toContain("Payroll — Jose Abad");
+
+    expect(
+      buildPayrollExpenseNote({
+        startDate: "2026-12-01",
+        endDate: "2026-12-15",
+        payoutDate: "2026-12-16",
+        staffNames: ["Jose Abad", "Maria Santos"],
+        userNote: "Ref 4401",
+      }),
+    ).toContain("Ref: Ref 4401");
   });
 });

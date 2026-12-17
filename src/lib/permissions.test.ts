@@ -6,6 +6,7 @@ import {
   canAdjustPayslipPay,
   canAdjustShiftOvertime,
   canApprovePurchaseOrders,
+  canConfirmPayrollPayout,
   canViewTimeHistoryAndPayslips,
 } from "./permissions";
 
@@ -181,5 +182,20 @@ describe("route RBAC permissions", () => {
     expect(canAdjustPayslipPay("inventory_staff")).toBe(false);
     expect(canAdjustPayslipPay("auditor")).toBe(false);
     expect(canAdjustPayslipPay(null)).toBe(false);
+  });
+
+  it("allows owner, admin, manager, hr, and accountant roles to confirm payroll payouts", () => {
+    expect(canConfirmPayrollPayout("owner")).toBe(true);
+    expect(canConfirmPayrollPayout("admin")).toBe(true);
+    expect(canConfirmPayrollPayout("manager")).toBe(true);
+    expect(canConfirmPayrollPayout("hr")).toBe(true);
+    expect(canConfirmPayrollPayout("accountant")).toBe(true);
+
+    expect(canConfirmPayrollPayout("cashier")).toBe(false);
+    expect(canConfirmPayrollPayout("employee")).toBe(false);
+    expect(canConfirmPayrollPayout("warehouse_staff")).toBe(false);
+    expect(canConfirmPayrollPayout("inventory_staff")).toBe(false);
+    expect(canConfirmPayrollPayout("auditor")).toBe(false);
+    expect(canConfirmPayrollPayout(null)).toBe(false);
   });
 });

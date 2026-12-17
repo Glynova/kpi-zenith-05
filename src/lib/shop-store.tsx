@@ -65,8 +65,19 @@ import {
   canAdjustPayslipPay,
   canAdjustShiftOvertime,
   canApprovePurchaseOrders,
+  canConfirmPayrollPayout,
   type AppRole,
 } from "@/lib/permissions";
+import {
+  buildPayrollExpenseNote,
+  buildPayrollExpenseTitle,
+  normalizePayrollPayoutRecord,
+  toLocalIsoDate,
+  type PayrollEntryMode,
+  type PayrollPaymentMethod,
+  type PayrollPayoutItem,
+  type PayrollPayoutRecord,
+} from "@/lib/payslip";
 import {
   computeReceivingLineInspection,
   computeReceivingSummary,
@@ -553,6 +564,7 @@ export type ExpenseEntry = {
   amount: number;
   paidWith: "Cash" | "GCash" | "Bank" | "Credit card";
   date: string;
+  expenseDate?: string;
   createdAt?: string;
   note?: string;
   supplierId?: string | null;
@@ -727,6 +739,7 @@ export type ShopState = {
   staff: StaffMember[];
   attendanceLogs: AttendanceShiftRecord[];
   payslipAdjustments: Record<string, PayslipPeriodAdjustment>;
+  payrollPayouts: PayrollPayoutRecord[];
   activePosCashier: ActivePosCashier | null;
   discountLimitPercent: number;
   expenses: ExpenseEntry[];
@@ -906,6 +919,7 @@ export const EMPTY_STATE: ShopState = {
   staff: [],
   attendanceLogs: [],
   payslipAdjustments: {},
+  payrollPayouts: [],
   activePosCashier: null,
   discountLimitPercent: 20,
   expenses: [],
@@ -1233,6 +1247,7 @@ type ShopStoreCtx = {
     category: string;
     amount: number;
     paidWith: "Cash" | "GCash" | "Bank" | "Credit card";
+    expenseDate?: string;
     note?: string;
     supplierId?: string | null;
     supplierName?: string | null;
@@ -1331,6 +1346,15 @@ type ShopStoreCtx = {
     note?: string | null;
     saveAsRecurringDefault?: boolean;
   }) => Promise<void>;
+  confirmPayrollPayout: (input: {
+    startDate: string;
+    endDate: string;
+    payoutDate: string;
+    paymentMethod: PayrollPaymentMethod;
+    entryMode: PayrollEntryMode;
+    note?: string | null;
+    items: PayrollPayoutItem[];
+  }) => Promise<PayrollPayoutRecord>;
   fetchAttendanceHistory: (input: {
     startDate: string;
     endDate: string;
@@ -1909,6 +1933,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             }
             return normalized;
           })(),
+          payrollPayouts: (shop.payrollPayouts ?? [])
+            .map((p) => normalizePayrollPayoutRecord(p))
+            .filter((p): p is PayrollPayoutRecord => Boolean(p))
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
           activePosCashier: loadActivePosCashier(shop.businessId),
           discountLimitPercent: 20,
           cart: localCart,
@@ -3173,6 +3201,26 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      const rawPayrollPayouts = Array.isArray(extra.payroll_payouts) ? extra.payroll_payouts : [];
+      const payrollPayouts: PayrollPayoutRecord[] = rawPayrollPayouts
+        .map((row) => normalizePayrollPayoutRecord(row))
+        .filter((row): row is PayrollPayoutRecord => Boolean(row))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+      const payrollNoteByExpenseId = new Map<string, string>();
+      for (const payout of payrollPayouts) {
+        const noteText = buildPayrollExpenseNote({
+          startDate: payout.startDate,
+          endDate: payout.endDate,
+          payoutDate: payout.payoutDate,
+          staffNames: payout.items.map((it) => it.staffName),
+          userNote: payout.note,
+        });
+        for (const eid of payout.expenseIds) {
+          if (eid) payrollNoteByExpenseId.set(eid, noteText);
+        }
+      }
+
       const staff: StaffMember[] = staffRows.map((e) => {
         const eid = String(e.id);
         const openShift = attendanceLogs.find(
@@ -3226,8 +3274,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           category: String(exp.category || "General"),
           amount: Number(exp.amount ?? 0),
           paidWith,
+          expenseDate: String(exp.expense_date || exp.created_at || "").slice(0, 10) || undefined,
           date: formatShortDate(String(exp.expense_date || exp.created_at)),
           createdAt: String(exp.created_at),
+          note: payrollNoteByExpenseId.get(String(exp.id)),
           supplierId: exp.supplier_id ? String(exp.supplier_id) : null,
           supplierName: sup?.name ? String(sup.name) : exp.vendor ? String(exp.vendor) : null,
           supplierTin: exp.supplier_tin
@@ -3647,6 +3697,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         staff,
         attendanceLogs,
         payslipAdjustments,
+        payrollPayouts,
         activePosCashier: loadActivePosCashier(businessId),
         discountLimitPercent: (() => {
           const configured = Number(settings?.discount_limit_percent ?? 0);
@@ -7807,6 +7858,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       category: string;
       amount: number;
       paidWith: "Cash" | "GCash" | "Bank" | "Credit card";
+      expenseDate?: string;
       note?: string;
       supplierId?: string | null;
       supplierName?: string | null;
@@ -7822,7 +7874,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       journalEntryId?: string | null;
     }) => {
       if (!state.businessId) return undefined;
-      const todayIso = new Date().toISOString().slice(0, 10);
+      const targetDateIso =
+        input.expenseDate && /^\d{4}-\d{2}-\d{2}$/.test(input.expenseDate.trim())
+          ? input.expenseDate.trim()
+          : toLocalIsoDate();
       const id = crypto.randomUUID();
       if (!hasConfiguredSupabaseEnv()) {
         const curShop = loadLocalPreviewShop();
@@ -7837,7 +7892,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               category: input.category,
               amount: input.amount,
               paidWith: input.paidWith,
-              date: formatShortDate(todayIso),
+              expenseDate: targetDateIso,
+              date: formatShortDate(targetDateIso),
               createdAt: new Date().toISOString(),
               note: input.note,
               supplierId: input.supplierId ?? null,
@@ -7874,7 +7930,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               : input.paidWith === "Bank"
                 ? "bank_transfer"
                 : "cash",
-        expense_date: todayIso,
+        expense_date: targetDateIso,
         created_by: state.userId,
         status: "recorded",
       };
@@ -8990,6 +9046,220 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       refresh();
     },
     [state.businessId, state.businessRole, state.staff, refresh],
+  );
+
+  const confirmPayrollPayout = useCallback(
+    async (input: {
+      startDate: string;
+      endDate: string;
+      payoutDate: string;
+      paymentMethod: PayrollPaymentMethod;
+      entryMode: PayrollEntryMode;
+      note?: string | null;
+      items: PayrollPayoutItem[];
+    }): Promise<PayrollPayoutRecord> => {
+      if (!state.businessId) {
+        throw new Error("No active business selected.");
+      }
+      if (!canConfirmPayrollPayout(state.businessRole)) {
+        throw new Error(
+          "Only owners, admins, managers, HR, or accountants can confirm payroll payouts.",
+        );
+      }
+      const startDate = input.startDate.trim();
+      const endDate = input.endDate.trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+        throw new Error("Select a valid pay period start and end date.");
+      }
+      if (startDate > endDate) {
+        throw new Error("Pay period start date cannot be after end date.");
+      }
+      const payoutDate = /^\d{4}-\d{2}-\d{2}$/.test(input.payoutDate.trim())
+        ? input.payoutDate.trim()
+        : toLocalIsoDate();
+
+      const payableItems = input.items.filter((it) => Number(it.netPay) > 0);
+      if (payableItems.length === 0) {
+        throw new Error("Select at least one staff member with net pay greater than zero.");
+      }
+
+      const roundCents = (val: number) => Math.round((val + Number.EPSILON) * 100) / 100;
+      const totalAmount = roundCents(payableItems.reduce((sum, it) => sum + it.netPay, 0));
+      const cleanNote = input.note?.trim() ? input.note.trim().slice(0, 200) : null;
+      const createdAtIso = new Date().toISOString();
+      const payoutId = crypto.randomUUID();
+
+      const expenseDrafts =
+        input.entryMode === "per_staff"
+          ? payableItems.map((it) => ({
+              id: crypto.randomUUID(),
+              title: buildPayrollExpenseTitle({
+                entryMode: "per_staff",
+                startDate,
+                endDate,
+                staffCount: 1,
+                staffName: it.staffName,
+              }),
+              amount: roundCents(it.netPay),
+              vendorName: it.staffName,
+              note: buildPayrollExpenseNote({
+                startDate,
+                endDate,
+                payoutDate,
+                staffNames: [it.staffName],
+                userNote: cleanNote,
+              }),
+            }))
+          : [
+              {
+                id: crypto.randomUUID(),
+                title: buildPayrollExpenseTitle({
+                  entryMode: "combined",
+                  startDate,
+                  endDate,
+                  staffCount: payableItems.length,
+                }),
+                amount: totalAmount,
+                vendorName: `Staff payroll (${payableItems.length})`,
+                note: buildPayrollExpenseNote({
+                  startDate,
+                  endDate,
+                  payoutDate,
+                  staffNames: payableItems.map((it) => it.staffName),
+                  userNote: cleanNote,
+                }),
+              },
+            ];
+
+      const payoutRecord: PayrollPayoutRecord = {
+        id: payoutId,
+        startDate,
+        endDate,
+        payoutDate,
+        paymentMethod: input.paymentMethod,
+        entryMode: input.entryMode,
+        totalAmount,
+        staffCount: payableItems.length,
+        note: cleanNote,
+        expenseIds: expenseDrafts.map((d) => d.id),
+        createdAt: createdAtIso,
+        createdBy: state.userEmail || null,
+        items: payableItems,
+      };
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const newExpenseEntries: NonNullable<LocalPreviewShop["expenses"]> = expenseDrafts.map(
+          (d) => ({
+            id: d.id,
+            title: d.title,
+            category: "Payroll",
+            amount: d.amount,
+            paidWith: input.paymentMethod,
+            expenseDate: payoutDate,
+            date: formatShortDate(payoutDate),
+            createdAt: createdAtIso,
+            note: d.note,
+            supplierId: null,
+            supplierName: d.vendorName,
+            netPayableAmount: d.amount,
+          }),
+        );
+        updateLocalPreviewShop({
+          expenses: [...newExpenseEntries, ...(curShop.expenses ?? [])],
+          payrollPayouts: [payoutRecord, ...(curShop.payrollPayouts ?? [])].slice(0, 250),
+        });
+        refresh();
+        return payoutRecord;
+      }
+
+      const dbMethod =
+        input.paymentMethod === "GCash"
+          ? "digital_wallet"
+          : input.paymentMethod === "Credit card"
+            ? "card"
+            : input.paymentMethod === "Bank"
+              ? "bank_transfer"
+              : "cash";
+
+      for (const draft of expenseDrafts) {
+        const baseInsert = {
+          id: draft.id,
+          business_id: state.businessId,
+          description: draft.title,
+          category: "Payroll",
+          amount: draft.amount,
+          payment_method: dbMethod,
+          expense_date: payoutDate,
+          created_by: state.userId,
+          status: "recorded",
+        };
+        const extendedInsert = {
+          ...baseInsert,
+          vendor: draft.vendorName,
+          net_payable_amount: draft.amount,
+        };
+        let { error: expErr } = await db.from("expenses").insert(extendedInsert);
+        if (expErr && (expErr.code === "42703" || /column/i.test(expErr.message))) {
+          const retry = await db.from("expenses").insert(baseInsert);
+          expErr = retry.error;
+        }
+        if (expErr) {
+          throw new Error(extractErrorMessage(expErr, "Could not record payroll cashflow entry."));
+        }
+      }
+
+      // Best-effort insert into native payroll table (may be restricted for some roles via RLS)
+      try {
+        await db.from("payroll").insert(
+          payableItems.map((it) => ({
+            business_id: state.businessId!,
+            employee_id: it.staffId,
+            period_start: startDate,
+            period_end: endDate,
+            basic_pay: it.effectiveBasePay,
+            overtime_pay: it.overtimePay,
+            allowances: it.additionAmount,
+            deductions: it.deductionAmount,
+            net_pay: it.netPay,
+            status: "paid",
+          })),
+        );
+      } catch {
+        // Non-fatal; canonical payout log and cashflow expense are saved below
+      }
+
+      const { data: currentSet, error: setErr } = await db
+        .from("business_settings")
+        .select("extra")
+        .eq("business_id", state.businessId)
+        .maybeSingle();
+      if (setErr) {
+        throw new Error(extractErrorMessage(setErr, "Could not load business settings."));
+      }
+      const currentExtra = (currentSet?.extra as Record<string, any>) ?? {};
+      const existingPayouts = Array.isArray(currentExtra.payroll_payouts)
+        ? currentExtra.payroll_payouts
+        : [];
+      const nextPayouts = [payoutRecord, ...existingPayouts].slice(0, 250);
+
+      const { error: updateErr } = await db
+        .from("business_settings")
+        .update({
+          extra: {
+            ...currentExtra,
+            payroll_payouts: nextPayouts,
+          },
+        })
+        .eq("business_id", state.businessId);
+      if (updateErr) {
+        throw new Error(extractErrorMessage(updateErr, "Could not save payroll payout history."));
+      }
+
+      refresh();
+      return payoutRecord;
+    },
+    [state.businessId, state.businessRole, state.userId, state.userEmail, refresh],
   );
 
   const fetchAttendanceHistory = useCallback(
@@ -11599,6 +11869,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       undoAttendanceScan: guardAsync(undoAttendanceScan),
       setShiftOvertimeOverride: guardAsync(setShiftOvertimeOverride),
       setPayslipPayAdjustment: guardAsync(setPayslipPayAdjustment),
+      confirmPayrollPayout: guardAsync(confirmPayrollPayout),
       fetchAttendanceHistory,
       openRegister: guardAsync(openRegister),
       addCashTransaction: guardAsync(addCashTransaction),
@@ -11698,6 +11969,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     undoAttendanceScan,
     setShiftOvertimeOverride,
     setPayslipPayAdjustment,
+    confirmPayrollPayout,
     fetchAttendanceHistory,
     openRegister,
     addCashTransaction,

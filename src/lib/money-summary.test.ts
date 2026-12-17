@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_FINANCE_CARDS, deriveCardBalances } from "@/lib/money-projection";
 import {
   buildLatestMoneyMovements,
   computeCashFlowTotals,
@@ -206,5 +207,61 @@ describe("money-summary helpers", () => {
 
     const movements = buildLatestMoneyMovements({ sales, expenses, bills, limit: 120 });
     expect(movements.length).toBe(27);
+  });
+
+  it("wires payroll expenses with explicit payout dates into cashflow totals and linked finance cards", () => {
+    const payrollExpenses: ExpenseEntry[] = [
+      baseExpense({
+        id: "exp-pay-cash",
+        title: "Payroll (Dec 1 – Dec 15, 2026) · 2 staff",
+        category: "Payroll",
+        amount: 2400,
+        paidWith: "Cash",
+        expenseDate: "2026-12-17",
+        createdAt: "2026-12-17T08:00:00.000Z",
+      }),
+      baseExpense({
+        id: "exp-pay-gcash",
+        title: "Payroll — Jose Abad (Dec 1 – Dec 15, 2026)",
+        category: "Payroll",
+        amount: 1250,
+        paidWith: "GCash",
+        expenseDate: "2026-12-16",
+        createdAt: "2026-12-17T08:05:00.000Z",
+      }),
+      baseExpense({
+        id: "exp-pay-bank",
+        title: "Payroll — Maria Santos (Dec 1 – Dec 15, 2026)",
+        category: "Payroll",
+        amount: 1800,
+        paidWith: "Bank",
+        expenseDate: "2026-12-17",
+        createdAt: "2026-12-17T08:10:00.000Z",
+      }),
+    ];
+
+    const summary = computeMoneySummary({
+      todayStr: "2026-12-17",
+      sales: [],
+      expenses: payrollExpenses,
+      bills: [],
+      customers: [],
+    });
+    // Respects expenseDate: Dec 16 payout is excluded from today (Dec 17) moneyOutToday
+    expect(summary.moneyOutToday).toBe(4200);
+
+    const totals = computeCashFlowTotals({ sales: [], expenses: payrollExpenses, bills: [] });
+    expect(totals.totalOut).toBe(5450);
+    expect(totals.netBalance).toBe(-5450);
+
+    const cardBalances = deriveCardBalances({
+      cards: DEFAULT_FINANCE_CARDS,
+      sales: [],
+      expenses: payrollExpenses,
+      bills: [],
+    });
+    expect(cardBalances.find((c) => c.linkedChannel === "cash")?.outflowTotal).toBe(2400);
+    expect(cardBalances.find((c) => c.linkedChannel === "ewallet")?.outflowTotal).toBe(1250);
+    expect(cardBalances.find((c) => c.linkedChannel === "bank")?.outflowTotal).toBe(1800);
   });
 });

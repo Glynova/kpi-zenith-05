@@ -512,7 +512,10 @@ export function buildCashProjection({
 
   let recentExpenseTotal = 0;
   for (const e of expenses) {
-    const day = parseIsoDaySafe(e.createdAt, e.date?.includes("Today") ? todayStr : "");
+    const day = parseIsoDaySafe(
+      e.expenseDate ?? e.createdAt,
+      e.date?.includes("Today") ? todayStr : "",
+    );
     if (!day || day < windowStart30 || day > todayStr) continue;
     const ch = classifyPaymentChannel(e.paidWith) ?? "cash";
     if (channelFilter !== undefined && channelFilter !== ch) continue;
