@@ -99,6 +99,8 @@ const ROLE_SECTIONS: Record<AppRole, Section[]> = {
 const ROLE_EXTRA_ROUTES: Partial<Record<AppRole, string[]>> = {
   // Encoders may open Stock and raise purchase orders for owner approval.
   inventory_staff: ["/purchase-orders", "/stock"],
+  // Accountants may review Time History & Payslips and manage payslip pay adjustments.
+  accountant: ["/attendance", "/payroll"],
   // Cashier staff are confined strictly to Cashier Home and front-counter operations.
   cashier: ["/cashier-home", "/pos", "/tables", "/time-clock"],
 };
@@ -146,11 +148,27 @@ export function canManageTaxSettings(role: AppRole | null): boolean {
 }
 
 export function canViewTimeHistoryAndPayslips(role: AppRole | null): boolean {
-  return role === "owner" || role === "admin" || role === "manager" || role === "hr";
+  return (
+    role === "owner" ||
+    role === "admin" ||
+    role === "manager" ||
+    role === "hr" ||
+    role === "accountant"
+  );
 }
 
 export function canAdjustShiftOvertime(role: AppRole | null): boolean {
   return role === "owner" || role === "admin" || role === "manager" || role === "hr";
+}
+
+export function canAdjustPayslipPay(role: AppRole | null): boolean {
+  return (
+    role === "owner" ||
+    role === "admin" ||
+    role === "manager" ||
+    role === "hr" ||
+    role === "accountant"
+  );
 }
 
 export const APPROVAL_STATUSES = [

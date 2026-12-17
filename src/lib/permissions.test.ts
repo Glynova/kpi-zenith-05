@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { routeFeature } from "./billing";
 import {
   canAccessRoute,
+  canAdjustPayslipPay,
   canAdjustShiftOvertime,
   canApprovePurchaseOrders,
   canViewTimeHistoryAndPayslips,
@@ -85,6 +86,8 @@ describe("route RBAC permissions", () => {
     expect(canAccessRoute("cashier", "/attendance")).toBe(false);
     expect(canAccessRoute("warehouse_staff", "/attendance")).toBe(false);
     expect(canAccessRoute("hr", "/attendance")).toBe(true);
+    expect(canAccessRoute("accountant", "/attendance")).toBe(true);
+    expect(canAccessRoute("accountant", "/payroll")).toBe(true);
     expect(canAccessRoute(null, "/time-clock")).toBe(false);
   });
 
@@ -135,14 +138,14 @@ describe("route RBAC permissions", () => {
     expect(canAccessRoute("inventory_staff", "/barcode-generator")).toBe(true);
   });
 
-  it("allows owner, admin, manager, and hr roles to view custom-date time history and payslips", () => {
+  it("allows owner, admin, manager, hr, and accountant roles to view custom-date time history and payslips", () => {
     expect(canViewTimeHistoryAndPayslips("owner")).toBe(true);
     expect(canViewTimeHistoryAndPayslips("admin")).toBe(true);
     expect(canViewTimeHistoryAndPayslips("manager")).toBe(true);
     expect(canViewTimeHistoryAndPayslips("hr")).toBe(true);
+    expect(canViewTimeHistoryAndPayslips("accountant")).toBe(true);
 
     expect(canViewTimeHistoryAndPayslips("cashier")).toBe(false);
-    expect(canViewTimeHistoryAndPayslips("accountant")).toBe(false);
     expect(canViewTimeHistoryAndPayslips("employee")).toBe(false);
     expect(canViewTimeHistoryAndPayslips("warehouse_staff")).toBe(false);
     expect(canViewTimeHistoryAndPayslips("inventory_staff")).toBe(false);
@@ -163,5 +166,20 @@ describe("route RBAC permissions", () => {
     expect(canAdjustShiftOvertime("inventory_staff")).toBe(false);
     expect(canAdjustShiftOvertime("auditor")).toBe(false);
     expect(canAdjustShiftOvertime(null)).toBe(false);
+  });
+
+  it("allows owner, admin, manager, hr, and accountant roles to adjust payslip overrides, additions, and deductions", () => {
+    expect(canAdjustPayslipPay("owner")).toBe(true);
+    expect(canAdjustPayslipPay("admin")).toBe(true);
+    expect(canAdjustPayslipPay("manager")).toBe(true);
+    expect(canAdjustPayslipPay("hr")).toBe(true);
+    expect(canAdjustPayslipPay("accountant")).toBe(true);
+
+    expect(canAdjustPayslipPay("cashier")).toBe(false);
+    expect(canAdjustPayslipPay("employee")).toBe(false);
+    expect(canAdjustPayslipPay("warehouse_staff")).toBe(false);
+    expect(canAdjustPayslipPay("inventory_staff")).toBe(false);
+    expect(canAdjustPayslipPay("auditor")).toBe(false);
+    expect(canAdjustPayslipPay(null)).toBe(false);
   });
 });

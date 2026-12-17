@@ -3,6 +3,10 @@ import { Calendar, Download, Eye, FileSpreadsheet, Printer, RotateCcw } from "lu
 import { toast } from "sonner";
 
 import { InlineStatus, LedgerSurface, SegmentedBar } from "@/components/financial-ui";
+import {
+  PayslipAdjustmentDialog,
+  type PayslipAdjustmentTarget,
+} from "@/components/payslip-adjustment-dialog";
 import { ShiftOvertimeDialog, type ShiftOvertimeTarget } from "@/components/shift-overtime-dialog";
 import {
   Dialog,
@@ -13,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { useBusiness } from "@/lib/business-context";
 import {
+  buildPayslipAdjustmentKey,
   formatExactPayCurrency,
   formatOvertimeMultiplierLabel,
   STANDARD_WORKDAY_HOURS,
@@ -33,7 +38,7 @@ import {
   type PayslipBusinessInfo,
   type StaffPayslipData,
 } from "@/lib/payslip";
-import { canAdjustShiftOvertime } from "@/lib/permissions";
+import { canAdjustPayslipPay, canAdjustShiftOvertime } from "@/lib/permissions";
 import { printHtmlDocument } from "@/lib/print-frame";
 import { useShopStore } from "@/lib/shop-store";
 import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
@@ -70,6 +75,7 @@ export function TimeHistoryPayslipsPanel({
 }) {
   const { role } = useBusiness();
   const canAdjustOt = canAdjustShiftOvertime(role);
+  const canAdjustPay = canAdjustPayslipPay(role);
   const { isReadOnly } = useWorkspaceWriteAccess();
   const { state, fetchAttendanceHistory } = useShopStore();
   const presets = useMemo(() => getAttendanceDatePresets(), []);
@@ -83,6 +89,9 @@ export function TimeHistoryPayslipsPanel({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [previewDoc, setPreviewDoc] = useState<PreviewDocumentState>(null);
   const [overtimeTarget, setOvertimeTarget] = useState<ShiftOvertimeTarget | null>(null);
+  const [payAdjustmentTarget, setPayAdjustmentTarget] = useState<PayslipAdjustmentTarget | null>(
+    null,
+  );
 
   const activePresetId = useMemo<AttendanceDatePresetId | null>(() => {
     const matched = presets.find((p) => p.startDate === startDate && p.endDate === endDate);
@@ -141,12 +150,13 @@ export function TimeHistoryPayslipsPanel({
       buildTimeHistoryReport({
         staff: state.staff,
         attendanceLogs: mergedLogs,
+        payslipAdjustments: state.payslipAdjustments,
         startDate,
         endDate,
         employeeId: selectedStaffId,
         nowMs,
       }),
-    [state.staff, mergedLogs, startDate, endDate, selectedStaffId, nowMs],
+    [state.staff, mergedLogs, state.payslipAdjustments, startDate, endDate, selectedStaffId, nowMs],
   );
 
   const businessInfo = useMemo<PayslipBusinessInfo>(
@@ -548,8 +558,20 @@ export function TimeHistoryPayslipsPanel({
             {formatExactPayCurrency(report.totalNetPay, businessInfo.currency)}
           </dd>
           <dd className="mt-0.5 text-xs text-white/70 tabular-nums">
-            Reg {formatExactPayCurrency(report.totalRegularPay, businessInfo.currency)} · OT{" "}
-            {formatExactPayCurrency(report.totalOvertimePay, businessInfo.currency)}
+            {report.totalAdditions > 0 ||
+            report.totalDeductions > 0 ||
+            report.payslips.some((p) => p.isBasePayOverridden) ? (
+              <>
+                Base {formatExactPayCurrency(report.totalEffectiveBasePay, businessInfo.currency)} ·{" "}
+                +{formatExactPayCurrency(report.totalAdditions, businessInfo.currency)} · -
+                {formatExactPayCurrency(report.totalDeductions, businessInfo.currency)}
+              </>
+            ) : (
+              <>
+                Reg {formatExactPayCurrency(report.totalRegularPay, businessInfo.currency)} · OT{" "}
+                {formatExactPayCurrency(report.totalOvertimePay, businessInfo.currency)}
+              </>
+            )}
           </dd>
         </div>
       </dl>
@@ -678,6 +700,52 @@ export function TimeHistoryPayslipsPanel({
                       = {formatExactPayCurrency(p.overtimePay, businessInfo.currency)}
                     </span>
                   </div>
+                  {p.isBasePayOverridden ||
+                  p.additionAmount > 0 ||
+                  p.deductionAmount > 0 ||
+                  p.adjustmentNote ? (
+                    <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground tabular-nums">
+                      {p.isBasePayOverridden ? (
+                        <span className="font-mono font-semibold text-foreground">
+                          Base override{" "}
+                          {formatExactPayCurrency(p.effectiveBasePay, businessInfo.currency)}{" "}
+                          <span className="font-normal text-muted-foreground">
+                            (calc {formatExactPayCurrency(p.calculatedPay, businessInfo.currency)})
+                          </span>
+                        </span>
+                      ) : null}
+                      {p.additionAmount > 0 ? (
+                        <>
+                          {p.isBasePayOverridden ? <span aria-hidden="true">·</span> : null}
+                          <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                            +{formatExactPayCurrency(p.additionAmount, businessInfo.currency)} add
+                            {p.additionSource === "default" ? " (recurring)" : ""}
+                          </span>
+                        </>
+                      ) : null}
+                      {p.deductionAmount > 0 ? (
+                        <>
+                          {p.isBasePayOverridden || p.additionAmount > 0 ? (
+                            <span aria-hidden="true">·</span>
+                          ) : null}
+                          <span className="font-mono font-semibold text-rose-600 dark:text-rose-400">
+                            -{formatExactPayCurrency(p.deductionAmount, businessInfo.currency)} ded
+                            {p.deductionSource === "default" ? " (recurring)" : ""}
+                          </span>
+                        </>
+                      ) : null}
+                      {p.adjustmentNote ? (
+                        <>
+                          {p.isBasePayOverridden ||
+                          p.additionAmount > 0 ||
+                          p.deductionAmount > 0 ? (
+                            <span aria-hidden="true">·</span>
+                          ) : null}
+                          <span className="truncate">{p.adjustmentNote}</span>
+                        </>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
@@ -688,6 +756,36 @@ export function TimeHistoryPayslipsPanel({
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {canAdjustPay && !isReadOnly ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const member = state.staff.find((s) => s.id === p.staffId);
+                          const periodKey = buildPayslipAdjustmentKey({
+                            staffId: p.staffId,
+                            startDate,
+                            endDate,
+                          });
+                          setPayAdjustmentTarget({
+                            staffId: p.staffId,
+                            staffName: p.name,
+                            startDate,
+                            endDate,
+                            regularPay: p.regularPay,
+                            overtimePay: p.overtimePay,
+                            calculatedPay: p.calculatedPay,
+                            defaultAddition: member?.defaultAddition ?? p.defaultAddition,
+                            defaultDeduction: member?.defaultDeduction ?? p.defaultDeduction,
+                            defaultAdjustmentNote:
+                              member?.defaultAdjustmentNote ?? p.adjustmentNote,
+                            periodAdjustment: state.payslipAdjustments[periodKey] ?? null,
+                          });
+                        }}
+                        className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-md border border-border bg-background px-2.5 text-xs font-semibold text-foreground hover:bg-muted/60"
+                      >
+                        Adjust pay
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       onClick={() => setPreviewDoc({ kind: "single", payslip: p })}
@@ -981,6 +1079,12 @@ export function TimeHistoryPayslipsPanel({
         onClose={() => setOvertimeTarget(null)}
         onSaved={() => void loadHistory()}
       />
+
+      <PayslipAdjustmentDialog
+        target={payAdjustmentTarget}
+        currency={businessInfo.currency}
+        onClose={() => setPayAdjustmentTarget(null)}
+      />
     </div>
   );
 }
@@ -1116,6 +1220,61 @@ function PayslipPaperCard({
             {formatExactPayCurrency(payslip.overtimePay, currency)}
           </span>
         </div>
+        {payslip.isBasePayOverridden ? (
+          <>
+            <div className="flex items-center justify-between px-3 py-2">
+              <span className="text-slate-700">
+                Calculated shift pay{" "}
+                <span className="text-slate-500">(Regular + Overtime before override)</span>
+              </span>
+              <span className="font-mono font-semibold tabular-nums">
+                {formatExactPayCurrency(payslip.calculatedPay, currency)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between px-3 py-2">
+              <span className="text-slate-700">
+                Base pay override{" "}
+                <span className="text-slate-500">(Replaces calculated shift pay)</span>
+              </span>
+              <span className="font-mono font-bold tabular-nums text-slate-900">
+                {formatExactPayCurrency(payslip.effectiveBasePay, currency)}
+              </span>
+            </div>
+          </>
+        ) : null}
+        {payslip.additionAmount > 0 || payslip.additionSource === "period" ? (
+          <div className="flex items-center justify-between px-3 py-2">
+            <span className="text-slate-700">
+              Addition / increase{" "}
+              <span className="text-slate-500">
+                ({payslip.additionSource === "default" ? "Recurring default" : "Period adjustment"})
+              </span>
+            </span>
+            <span className="font-mono font-bold tabular-nums text-emerald-700">
+              +{formatExactPayCurrency(payslip.additionAmount, currency)}
+            </span>
+          </div>
+        ) : null}
+        {payslip.deductionAmount > 0 || payslip.deductionSource === "period" ? (
+          <div className="flex items-center justify-between px-3 py-2">
+            <span className="text-slate-700">
+              Deduction{" "}
+              <span className="text-slate-500">
+                ({payslip.deductionSource === "default" ? "Recurring default" : "Period adjustment"}
+                )
+              </span>
+            </span>
+            <span className="font-mono font-bold tabular-nums text-rose-700">
+              -{formatExactPayCurrency(payslip.deductionAmount, currency)}
+            </span>
+          </div>
+        ) : null}
+        {payslip.adjustmentNote ? (
+          <div className="flex items-center justify-between gap-4 px-3 py-2">
+            <span className="shrink-0 text-slate-700">Adjustment note</span>
+            <span className="text-right text-slate-900">{payslip.adjustmentNote}</span>
+          </div>
+        ) : null}
         <div className="flex items-center justify-between px-3 py-2">
           <span className="text-slate-700">
             Total worked time{" "}
@@ -1134,9 +1293,20 @@ function PayslipPaperCard({
             Net Pay
           </div>
           <div className="font-mono text-[11px] text-slate-600 tabular-nums">
-            {payslip.overtimeMinutes > 0
-              ? `Regular ${formatExactPayCurrency(payslip.regularPay, currency)} (${payslip.regularMinutes}m) + Overtime ${formatExactPayCurrency(payslip.overtimePay, currency)} (${payslip.overtimeMinutes}m @ ${formatExactPayCurrency(payslip.overtimePerMinuteRate, currency)}/min)`
-              : `${formatExactPayCurrency(payslip.perMinuteRate, currency)}/min × ${payslip.regularMinutes} completed min`}
+            {payslip.isBasePayOverridden
+              ? `Override Base ${formatExactPayCurrency(payslip.effectiveBasePay, currency)}`
+              : payslip.overtimeMinutes > 0
+                ? `Regular ${formatExactPayCurrency(payslip.regularPay, currency)} (${payslip.regularMinutes}m) + Overtime ${formatExactPayCurrency(payslip.overtimePay, currency)} (${payslip.overtimeMinutes}m @ ${formatExactPayCurrency(payslip.overtimePerMinuteRate, currency)}/min)`
+                : `${formatExactPayCurrency(payslip.perMinuteRate, currency)}/min × ${payslip.regularMinutes} completed min`}
+            {payslip.additionAmount > 0
+              ? ` + ${formatExactPayCurrency(payslip.additionAmount, currency)} add`
+              : ""}
+            {payslip.deductionAmount > 0
+              ? ` - ${formatExactPayCurrency(payslip.deductionAmount, currency)} ded`
+              : ""}
+            {payslip.netPayBeforeClamp < 0
+              ? ` (clamped at ${formatExactPayCurrency(0, currency)})`
+              : ""}
           </div>
         </div>
         <div className="font-mono text-xl font-extrabold tabular-nums text-slate-900">
@@ -1295,8 +1465,20 @@ function CombinedPayrollPaperCard({
             {formatExactPayCurrency(report.totalNetPay, currency)}
           </dd>
           <dd className="mt-0.5 font-mono text-[10px] text-slate-500 tabular-nums">
-            Reg {formatExactPayCurrency(report.totalRegularPay, currency)} · OT{" "}
-            {formatExactPayCurrency(report.totalOvertimePay, currency)}
+            {report.totalAdditions > 0 ||
+            report.totalDeductions > 0 ||
+            report.payslips.some((p) => p.isBasePayOverridden) ? (
+              <>
+                Base {formatExactPayCurrency(report.totalEffectiveBasePay, currency)} · +
+                {formatExactPayCurrency(report.totalAdditions, currency)} · -
+                {formatExactPayCurrency(report.totalDeductions, currency)}
+              </>
+            ) : (
+              <>
+                Reg {formatExactPayCurrency(report.totalRegularPay, currency)} · OT{" "}
+                {formatExactPayCurrency(report.totalOvertimePay, currency)}
+              </>
+            )}
           </dd>
         </div>
       </dl>
@@ -1308,11 +1490,11 @@ function CombinedPayrollPaperCard({
               <th className="px-3 py-2">Staff</th>
               <th className="px-3 py-2">ID</th>
               <th className="px-3 py-2 text-right">Shifts</th>
-              <th className="px-3 py-2 text-right">Daily</th>
               <th className="px-3 py-2 text-right">Regular</th>
               <th className="px-3 py-2 text-right">Overtime</th>
-              <th className="px-3 py-2 text-right">Reg Pay</th>
-              <th className="px-3 py-2 text-right">OT Pay</th>
+              <th className="px-3 py-2 text-right">Base Pay</th>
+              <th className="px-3 py-2 text-right">Additions</th>
+              <th className="px-3 py-2 text-right">Deductions</th>
               <th className="px-3 py-2 text-right">Net Pay</th>
             </tr>
           </thead>
@@ -1327,17 +1509,17 @@ function CombinedPayrollPaperCard({
                   <td className="px-3 py-2">
                     <div className="font-semibold">{p.name}</div>
                     <div className="text-[11px] text-slate-500">
-                      {p.role} · OT {otRule}
+                      {p.role} · {formatExactPayCurrency(p.dailyRate, currency)}/day · OT {otRule}
                     </div>
+                    {p.adjustmentNote ? (
+                      <div className="text-[10px] text-slate-500">Note: {p.adjustmentNote}</div>
+                    ) : null}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 font-mono tabular-nums">
                     {p.employeeCode || "—"}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
                     {p.shiftCount}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
-                    {formatExactPayCurrency(p.dailyRate, currency)}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
                     {p.regularMinutes}m
@@ -1348,10 +1530,30 @@ function CombinedPayrollPaperCard({
                       : "—"}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
-                    {formatExactPayCurrency(p.regularPay, currency)}
+                    <div>{formatExactPayCurrency(p.effectiveBasePay, currency)}</div>
+                    <div className="text-[10px] text-slate-500">
+                      {p.isBasePayOverridden
+                        ? `Override (calc ${formatExactPayCurrency(p.calculatedPay, currency)})`
+                        : `Reg ${formatExactPayCurrency(p.regularPay, currency)} · OT ${formatExactPayCurrency(p.overtimePay, currency)}`}
+                    </div>
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
-                    {formatExactPayCurrency(p.overtimePay, currency)}
+                    {p.additionAmount > 0 ? (
+                      <span className="font-bold text-emerald-700">
+                        +{formatExactPayCurrency(p.additionAmount, currency)}
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
+                    {p.deductionAmount > 0 ? (
+                      <span className="font-bold text-rose-700">
+                        -{formatExactPayCurrency(p.deductionAmount, currency)}
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-right font-mono font-bold tabular-nums">
                     {formatExactPayCurrency(p.netPay, currency)}
@@ -1366,7 +1568,6 @@ function CombinedPayrollPaperCard({
                 Total
               </td>
               <td className="px-3 py-2 text-right font-mono tabular-nums">{report.totalShifts}</td>
-              <td />
               <td className="px-3 py-2 text-right font-mono tabular-nums">
                 {report.totalRegularMinutes}m
               </td>
@@ -1376,10 +1577,17 @@ function CombinedPayrollPaperCard({
                   : "—"}
               </td>
               <td className="px-3 py-2 text-right font-mono tabular-nums">
-                {formatExactPayCurrency(report.totalRegularPay, currency)}
+                {formatExactPayCurrency(report.totalEffectiveBasePay, currency)}
               </td>
-              <td className="px-3 py-2 text-right font-mono tabular-nums">
-                {formatExactPayCurrency(report.totalOvertimePay, currency)}
+              <td className="px-3 py-2 text-right font-mono tabular-nums text-emerald-700">
+                {report.totalAdditions > 0
+                  ? `+${formatExactPayCurrency(report.totalAdditions, currency)}`
+                  : "—"}
+              </td>
+              <td className="px-3 py-2 text-right font-mono tabular-nums text-rose-700">
+                {report.totalDeductions > 0
+                  ? `-${formatExactPayCurrency(report.totalDeductions, currency)}`
+                  : "—"}
               </td>
               <td className="px-3 py-2 text-right font-mono tabular-nums">
                 {formatExactPayCurrency(report.totalNetPay, currency)}

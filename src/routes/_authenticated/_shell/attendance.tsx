@@ -70,7 +70,9 @@ function TimeAndPayPage() {
   const canViewHistory = canViewTimeHistoryAndPayslips(role);
   const canAdjustOt = canAdjustShiftOvertime(role);
   const resolvedInitialTab: AttendanceTab =
-    routeTab === "history" && !canViewHistory ? "shifts" : (routeTab ?? "shifts");
+    routeTab === "history" && !canViewHistory
+      ? "shifts"
+      : (routeTab ?? (role === "accountant" ? "history" : "shifts"));
   const [tab, setTab] = useState<AttendanceTab>(resolvedInitialTab);
   const [pinTargetStaff, setPinTargetStaff] = useState<StaffMember | null>(null);
   const [quickPinOpen, setQuickPinOpen] = useState(false);
@@ -251,8 +253,8 @@ function TimeAndPayPage() {
               Time history &amp; payslips are restricted
             </h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Only business owners, admins, managers, and HR staff can access custom-date time
-              history and payslips.
+              Only business owners, admins, managers, HR, and accountants can access custom-date
+              time history and payslips.
             </p>
           </LedgerSurface>
         )

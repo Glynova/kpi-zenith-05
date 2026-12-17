@@ -40,6 +40,7 @@ import {
   formatExactPayCurrency,
   formatOvertimeMultiplierLabel,
   formatStaffOvertimeSummary,
+  formatStaffPayAdjustmentSummary,
   normalizeEmployeeId,
   OVERTIME_MULTIPLIER_PRESETS,
   suggestNextEmployeeId,
@@ -73,6 +74,9 @@ function StaffPage() {
   const [overtimeMode, setOvertimeMode] = useState<OvertimeRateMode>("multiplier");
   const [overtimeMultiplier, setOvertimeMultiplier] = useState(String(DEFAULT_OVERTIME_MULTIPLIER));
   const [overtimeHourlyRate, setOvertimeHourlyRate] = useState("");
+  const [defaultAddition, setDefaultAddition] = useState("");
+  const [defaultDeduction, setDefaultDeduction] = useState("");
+  const [defaultAdjustmentNote, setDefaultAdjustmentNote] = useState("");
   const [role, setRole] = useState<StaffMember["role"]>("Cashier");
   const [pin, setPin] = useState("");
   const [showPin, setShowPin] = useState(false);
@@ -90,6 +94,9 @@ function StaffPage() {
     String(DEFAULT_OVERTIME_MULTIPLIER),
   );
   const [editOvertimeHourlyRate, setEditOvertimeHourlyRate] = useState("");
+  const [editDefaultAddition, setEditDefaultAddition] = useState("");
+  const [editDefaultDeduction, setEditDefaultDeduction] = useState("");
+  const [editDefaultAdjustmentNote, setEditDefaultAdjustmentNote] = useState("");
   const [editRole, setEditRole] = useState<StaffMember["role"]>("Cashier");
   const [editPin, setEditPin] = useState("");
   const [showEditPin, setShowEditPin] = useState(false);
@@ -113,6 +120,9 @@ function StaffPage() {
     setOvertimeMode("multiplier");
     setOvertimeMultiplier(String(DEFAULT_OVERTIME_MULTIPLIER));
     setOvertimeHourlyRate("");
+    setDefaultAddition("");
+    setDefaultDeduction("");
+    setDefaultAdjustmentNote("");
     setRole("Cashier");
     setPin("");
     setShowPin(false);
@@ -132,6 +142,9 @@ function StaffPage() {
         ? String(member.overtimeHourlyRate)
         : "",
     );
+    setEditDefaultAddition(member.defaultAddition > 0 ? String(member.defaultAddition) : "");
+    setEditDefaultDeduction(member.defaultDeduction > 0 ? String(member.defaultDeduction) : "");
+    setEditDefaultAdjustmentNote(member.defaultAdjustmentNote || "");
     setEditRole(member.role);
     setEditPin("");
     setShowEditPin(false);
@@ -214,6 +227,17 @@ function StaffPage() {
       toast.error("Enter a valid fixed overtime hourly rate.");
       return;
     }
+    const parsedDefaultAddition = defaultAddition.trim() === "" ? 0 : Number(defaultAddition);
+    const parsedDefaultDeduction = defaultDeduction.trim() === "" ? 0 : Number(defaultDeduction);
+    if (
+      !Number.isFinite(parsedDefaultAddition) ||
+      parsedDefaultAddition < 0 ||
+      !Number.isFinite(parsedDefaultDeduction) ||
+      parsedDefaultDeduction < 0
+    ) {
+      toast.error("Enter valid recurring addition and deduction amounts (0 or higher).");
+      return;
+    }
 
     setBusy(true);
     try {
@@ -232,6 +256,9 @@ function StaffPage() {
             : Number.isFinite(parsedFixedHourly) && parsedFixedHourly >= 0
               ? parsedFixedHourly
               : null,
+        defaultAddition: parsedDefaultAddition,
+        defaultDeduction: parsedDefaultDeduction,
+        defaultAdjustmentNote: defaultAdjustmentNote.trim() || null,
         ...(cleanPin ? { pin: cleanPin } : {}),
       });
       toast.success(
@@ -293,6 +320,19 @@ function StaffPage() {
       toast.error("Enter a valid fixed overtime hourly rate.");
       return;
     }
+    const parsedEditDefaultAddition =
+      editDefaultAddition.trim() === "" ? 0 : Number(editDefaultAddition);
+    const parsedEditDefaultDeduction =
+      editDefaultDeduction.trim() === "" ? 0 : Number(editDefaultDeduction);
+    if (
+      !Number.isFinite(parsedEditDefaultAddition) ||
+      parsedEditDefaultAddition < 0 ||
+      !Number.isFinite(parsedEditDefaultDeduction) ||
+      parsedEditDefaultDeduction < 0
+    ) {
+      toast.error("Enter valid recurring addition and deduction amounts (0 or higher).");
+      return;
+    }
 
     setEditBusy(true);
     try {
@@ -312,6 +352,9 @@ function StaffPage() {
             : Number.isFinite(parsedEditFixedHourly) && parsedEditFixedHourly >= 0
               ? parsedEditFixedHourly
               : null,
+        defaultAddition: parsedEditDefaultAddition,
+        defaultDeduction: parsedEditDefaultDeduction,
+        defaultAdjustmentNote: editDefaultAdjustmentNote.trim() || null,
         ...(cleanPin ? { pin: cleanPin } : {}),
       });
       toast.success(
@@ -469,6 +512,18 @@ function StaffPage() {
                         <span className="tabular-nums">
                           {formatStaffOvertimeSummary(st, state.currency || "₱")}
                         </span>
+                        {(() => {
+                          const recurringSummary = formatStaffPayAdjustmentSummary(
+                            st,
+                            state.currency || "₱",
+                          );
+                          return recurringSummary ? (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="tabular-nums">{recurringSummary}</span>
+                            </>
+                          ) : null;
+                        })()}
                       </span>
                     </div>
                   </div>
@@ -619,6 +674,16 @@ function StaffPage() {
                   onModeChange={setOvertimeMode}
                   onMultiplierChange={setOvertimeMultiplier}
                   onHourlyRateChange={setOvertimeHourlyRate}
+                />
+                <RecurringPayDefaultsControl
+                  idPrefix="add-staff-pay"
+                  currency={state.currency || "₱"}
+                  addition={defaultAddition}
+                  deduction={defaultDeduction}
+                  note={defaultAdjustmentNote}
+                  onAdditionChange={setDefaultAddition}
+                  onDeductionChange={setDefaultDeduction}
+                  onNoteChange={setDefaultAdjustmentNote}
                 />
                 <div>
                   <label className="text-xs font-semibold text-muted-foreground">
@@ -827,6 +892,16 @@ function StaffPage() {
                   onModeChange={setEditOvertimeMode}
                   onMultiplierChange={setEditOvertimeMultiplier}
                   onHourlyRateChange={setEditOvertimeHourlyRate}
+                />
+                <RecurringPayDefaultsControl
+                  idPrefix="edit-staff-pay"
+                  currency={state.currency || "₱"}
+                  addition={editDefaultAddition}
+                  deduction={editDefaultDeduction}
+                  note={editDefaultAdjustmentNote}
+                  onAdditionChange={setEditDefaultAddition}
+                  onDeductionChange={setEditDefaultDeduction}
+                  onNoteChange={setEditDefaultAdjustmentNote}
                 />
                 <div>
                   <label className="text-xs font-semibold text-muted-foreground">
@@ -1168,6 +1243,91 @@ function OvertimeRateControl({
         </span>{" "}
         ({formatExactPayCurrency(preview.overtimePerMinuteRate, currency)}/min) after 8h/day
       </p>
+    </div>
+  );
+}
+
+function RecurringPayDefaultsControl({
+  idPrefix,
+  currency,
+  addition,
+  deduction,
+  note,
+  onAdditionChange,
+  onDeductionChange,
+  onNoteChange,
+}: {
+  idPrefix: string;
+  currency: string;
+  addition: string;
+  deduction: string;
+  note: string;
+  onAdditionChange: (next: string) => void;
+  onDeductionChange: (next: string) => void;
+  onNoteChange: (next: string) => void;
+}) {
+  return (
+    <div className="space-y-2 border-t border-divider pt-3">
+      <div>
+        <span className="text-xs font-semibold text-muted-foreground">
+          Recurring payslip defaults (optional)
+        </span>
+        <span className="block text-[11px] text-muted-foreground">
+          Applied automatically to each payslip period unless overridden
+        </span>
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div>
+          <label
+            htmlFor={`${idPrefix}-add`}
+            className="text-xs font-semibold text-muted-foreground"
+          >
+            Default addition ({currency})
+          </label>
+          <input
+            id={`${idPrefix}-add`}
+            type="number"
+            min={0}
+            step="any"
+            value={addition}
+            onChange={(e) => onAdditionChange(e.target.value)}
+            placeholder="0.00"
+            className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 font-mono text-sm font-bold tabular-nums text-foreground"
+          />
+        </div>
+        <div>
+          <label
+            htmlFor={`${idPrefix}-ded`}
+            className="text-xs font-semibold text-muted-foreground"
+          >
+            Default deduction ({currency})
+          </label>
+          <input
+            id={`${idPrefix}-ded`}
+            type="number"
+            min={0}
+            step="any"
+            value={deduction}
+            onChange={(e) => onDeductionChange(e.target.value)}
+            placeholder="0.00"
+            className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 font-mono text-sm font-bold tabular-nums text-foreground"
+          />
+        </div>
+      </div>
+      <div>
+        <label htmlFor={`${idPrefix}-note`} className="text-xs font-semibold text-muted-foreground">
+          Default adjustment note
+        </label>
+        <input
+          id={`${idPrefix}-note`}
+          type="text"
+          maxLength={200}
+          value={note}
+          onChange={(e) => onNoteChange(e.target.value)}
+          placeholder="e.g. Meal allowance / Cash advance"
+          className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-sm text-foreground"
+        />
+      </div>
     </div>
   );
 }

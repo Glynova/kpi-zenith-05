@@ -619,6 +619,177 @@ export function computePayrollBreakdown(
   };
 }
 
+export type StaffRecurringPayConfig = {
+  defaultAddition?: number;
+  defaultDeduction?: number;
+  defaultAdjustmentNote?: string | null;
+};
+
+export type NormalizedStaffRecurringPayConfig = {
+  defaultAddition: number;
+  defaultDeduction: number;
+  defaultAdjustmentNote: string | null;
+};
+
+export function normalizeStaffRecurringPayConfig(
+  input?: StaffRecurringPayConfig | null,
+): NormalizedStaffRecurringPayConfig {
+  const rawAdd = Number(input?.defaultAddition);
+  const rawDed = Number(input?.defaultDeduction);
+  const defaultAddition = Number.isFinite(rawAdd) && rawAdd > 0 ? roundToCentavos(rawAdd) : 0;
+  const defaultDeduction = Number.isFinite(rawDed) && rawDed > 0 ? roundToCentavos(rawDed) : 0;
+  const rawNote =
+    typeof input?.defaultAdjustmentNote === "string" ? input.defaultAdjustmentNote.trim() : "";
+  return {
+    defaultAddition,
+    defaultDeduction,
+    defaultAdjustmentNote: rawNote ? rawNote.slice(0, 200) : null,
+  };
+}
+
+export function formatStaffPayAdjustmentSummary(
+  member: StaffRecurringPayConfig,
+  currency = "₱",
+): string | null {
+  const cfg = normalizeStaffRecurringPayConfig(member);
+  if (cfg.defaultAddition <= 0 && cfg.defaultDeduction <= 0) return null;
+  if (cfg.defaultAddition > 0 && cfg.defaultDeduction > 0) {
+    return `+${formatExactPayCurrency(cfg.defaultAddition, currency)} / -${formatExactPayCurrency(cfg.defaultDeduction, currency)} recurring`;
+  }
+  if (cfg.defaultAddition > 0) {
+    return `+${formatExactPayCurrency(cfg.defaultAddition, currency)} add recurring`;
+  }
+  return `-${formatExactPayCurrency(cfg.defaultDeduction, currency)} ded recurring`;
+}
+
+export type PayslipPeriodAdjustment = {
+  overrideBasePay: number | null;
+  addition: number | null;
+  deduction: number | null;
+  note: string | null;
+  updatedAt?: string | null;
+};
+
+export function buildPayslipAdjustmentKey(params: {
+  staffId: string;
+  startDate: string;
+  endDate: string;
+}): string {
+  return `${params.staffId.trim()}::${params.startDate.trim()}::${params.endDate.trim()}`;
+}
+
+export function normalizePayslipPeriodAdjustment(
+  input?: Partial<PayslipPeriodAdjustment> | null,
+): PayslipPeriodAdjustment {
+  const rawOverride =
+    input?.overrideBasePay === null || input?.overrideBasePay === undefined
+      ? NaN
+      : Number(input.overrideBasePay);
+  const rawAdd =
+    input?.addition === null || input?.addition === undefined ? NaN : Number(input.addition);
+  const rawDed =
+    input?.deduction === null || input?.deduction === undefined ? NaN : Number(input.deduction);
+
+  const overrideBasePay =
+    Number.isFinite(rawOverride) && rawOverride >= 0 ? roundToCentavos(rawOverride) : null;
+  const addition = Number.isFinite(rawAdd) && rawAdd >= 0 ? roundToCentavos(rawAdd) : null;
+  const deduction = Number.isFinite(rawDed) && rawDed >= 0 ? roundToCentavos(rawDed) : null;
+  const rawNote = typeof input?.note === "string" ? input.note.trim() : "";
+
+  return {
+    overrideBasePay,
+    addition,
+    deduction,
+    note: rawNote ? rawNote.slice(0, 200) : null,
+    updatedAt: typeof input?.updatedAt === "string" && input.updatedAt ? input.updatedAt : null,
+  };
+}
+
+export function isPayslipPeriodAdjustmentEmpty(
+  adj: PayslipPeriodAdjustment | null | undefined,
+): boolean {
+  if (!adj) return true;
+  return (
+    adj.overrideBasePay === null && adj.addition === null && adj.deduction === null && !adj.note
+  );
+}
+
+export type PayslipAdjustmentResolution = {
+  calculatedPay: number;
+  basePayOverride: number | null;
+  effectiveBasePay: number;
+  isBasePayOverridden: boolean;
+  defaultAddition: number;
+  defaultDeduction: number;
+  periodAdditionOverride: number | null;
+  periodDeductionOverride: number | null;
+  additionAmount: number;
+  additionSource: "period" | "default" | "none";
+  deductionAmount: number;
+  deductionSource: "period" | "default" | "none";
+  adjustmentNote: string | null;
+  netPayBeforeClamp: number;
+  netPay: number;
+};
+
+export function resolvePayslipPayAdjustments(params: {
+  regularPay: number;
+  overtimePay: number;
+  recurring?: StaffRecurringPayConfig | null;
+  periodAdjustment?: PayslipPeriodAdjustment | null;
+}): PayslipAdjustmentResolution {
+  const calculatedPay = roundToCentavos(
+    (Number.isFinite(params.regularPay) ? params.regularPay : 0) +
+      (Number.isFinite(params.overtimePay) ? params.overtimePay : 0),
+  );
+  const recurring = normalizeStaffRecurringPayConfig(params.recurring);
+  const period = params.periodAdjustment
+    ? normalizePayslipPeriodAdjustment(params.periodAdjustment)
+    : null;
+
+  const basePayOverride = period?.overrideBasePay ?? null;
+  const isBasePayOverridden = basePayOverride !== null;
+  const effectiveBasePay = basePayOverride !== null ? basePayOverride : calculatedPay;
+
+  const periodAdditionOverride = period?.addition ?? null;
+  const additionAmount =
+    periodAdditionOverride !== null ? periodAdditionOverride : recurring.defaultAddition;
+  const additionSource: "period" | "default" | "none" =
+    periodAdditionOverride !== null ? "period" : recurring.defaultAddition > 0 ? "default" : "none";
+
+  const periodDeductionOverride = period?.deduction ?? null;
+  const deductionAmount =
+    periodDeductionOverride !== null ? periodDeductionOverride : recurring.defaultDeduction;
+  const deductionSource: "period" | "default" | "none" =
+    periodDeductionOverride !== null
+      ? "period"
+      : recurring.defaultDeduction > 0
+        ? "default"
+        : "none";
+
+  const adjustmentNote = period?.note || recurring.defaultAdjustmentNote || null;
+  const netPayBeforeClamp = roundToCentavos(effectiveBasePay + additionAmount - deductionAmount);
+  const netPay = Math.max(0, netPayBeforeClamp);
+
+  return {
+    calculatedPay,
+    basePayOverride,
+    effectiveBasePay,
+    isBasePayOverridden,
+    defaultAddition: recurring.defaultAddition,
+    defaultDeduction: recurring.defaultDeduction,
+    periodAdditionOverride,
+    periodDeductionOverride,
+    additionAmount,
+    additionSource,
+    deductionAmount,
+    deductionSource,
+    adjustmentNote,
+    netPayBeforeClamp,
+    netPay,
+  };
+}
+
 export function formatExactPayCurrency(amount: number, currency = "₱"): string {
   const safe = roundToCentavos(amount);
   const formatted = safe.toLocaleString("en-US", {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildPayslipAdjustmentKey,
   buildStaffBadgePrintHtml,
   canonicalEmployeeIdKey,
   computeOvertimeRates,
@@ -13,11 +14,16 @@ import {
   formatOvertimeMultiplierLabel,
   formatShiftDuration,
   formatStaffOvertimeSummary,
+  formatStaffPayAdjustmentSummary,
+  isPayslipPeriodAdjustmentEmpty,
   isShiftToggleShortcutEvent,
   normalizeEmployeeId,
+  normalizePayslipPeriodAdjustment,
   normalizeStaffOvertimeConfig,
+  normalizeStaffRecurringPayConfig,
   resolveCurrentStaffMember,
   resolveDailyShiftOvertimeAllocations,
+  resolvePayslipPayAdjustments,
   resolveStaffRegularAndOvertimeMinutes,
   resolveStaffShiftSummary,
   resolveStaffWorkedMinutes,
@@ -494,5 +500,115 @@ describe("employee ID helpers", () => {
       regularMinutes: 480,
       overtimeMinutes: 60,
     });
+  });
+
+  it("normalizes recurring defaults and resolves payslip overrides before additions and deductions", () => {
+    expect(normalizeStaffRecurringPayConfig()).toEqual({
+      defaultAddition: 0,
+      defaultDeduction: 0,
+      defaultAdjustmentNote: null,
+    });
+    expect(
+      normalizeStaffRecurringPayConfig({
+        defaultAddition: 250.555,
+        defaultDeduction: -20,
+        defaultAdjustmentNote: "  Meal allowance  ",
+      }),
+    ).toEqual({
+      defaultAddition: 250.56,
+      defaultDeduction: 0,
+      defaultAdjustmentNote: "Meal allowance",
+    });
+
+    expect(
+      formatStaffPayAdjustmentSummary({ defaultAddition: 300, defaultDeduction: 100 }, "₱"),
+    ).toBe("+₱300.00 / -₱100.00 recurring");
+    expect(formatStaffPayAdjustmentSummary({ defaultAddition: 0, defaultDeduction: 0 }, "₱")).toBe(
+      null,
+    );
+
+    expect(
+      buildPayslipAdjustmentKey({
+        staffId: " emp-1 ",
+        startDate: "2026-12-01",
+        endDate: "2026-12-15",
+      }),
+    ).toBe("emp-1::2026-12-01::2026-12-15");
+
+    const emptyPeriod = normalizePayslipPeriodAdjustment({
+      overrideBasePay: null,
+      addition: null,
+      deduction: null,
+      note: "   ",
+    });
+    expect(isPayslipPeriodAdjustmentEmpty(emptyPeriod)).toBe(true);
+
+    // Recurring defaults apply when period fields are null
+    const withDefaults = resolvePayslipPayAdjustments({
+      regularPay: 800,
+      overtimePay: 150,
+      recurring: {
+        defaultAddition: 200,
+        defaultDeduction: 75,
+        defaultAdjustmentNote: "Meal & SSS",
+      },
+    });
+    expect(withDefaults).toMatchObject({
+      calculatedPay: 950,
+      basePayOverride: null,
+      effectiveBasePay: 950,
+      isBasePayOverridden: false,
+      additionAmount: 200,
+      additionSource: "default",
+      deductionAmount: 75,
+      deductionSource: "default",
+      adjustmentNote: "Meal & SSS",
+      netPay: 1075,
+    });
+
+    // Base pay override replaces calculated shift pay BEFORE additions and deductions,
+    // and explicit period 0 waives recurring defaults
+    const withOverrideAndWaiver = resolvePayslipPayAdjustments({
+      regularPay: 800,
+      overtimePay: 150,
+      recurring: {
+        defaultAddition: 200,
+        defaultDeduction: 75,
+        defaultAdjustmentNote: "Meal & SSS",
+      },
+      periodAdjustment: {
+        overrideBasePay: 1000,
+        addition: 300,
+        deduction: 0,
+        note: "Holiday flat guarantee, SSS waived",
+      },
+    });
+    expect(withOverrideAndWaiver).toMatchObject({
+      calculatedPay: 950,
+      basePayOverride: 1000,
+      effectiveBasePay: 1000,
+      isBasePayOverridden: true,
+      additionAmount: 300,
+      additionSource: "period",
+      deductionAmount: 0,
+      deductionSource: "period",
+      adjustmentNote: "Holiday flat guarantee, SSS waived",
+      netPayBeforeClamp: 1300,
+      netPay: 1300,
+    });
+
+    // Clamps net pay at 0 when deductions exceed base + additions
+    const clamped = resolvePayslipPayAdjustments({
+      regularPay: 300,
+      overtimePay: 0,
+      periodAdjustment: {
+        overrideBasePay: 200,
+        addition: 50,
+        deduction: 500,
+        note: "Cash advance recovery",
+      },
+    });
+    expect(clamped.netPayBeforeClamp).toBe(-250);
+    expect(clamped.netPay).toBe(0);
   });
 });

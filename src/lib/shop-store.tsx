@@ -61,7 +61,12 @@ import {
   resolveMovementInitiatedBy,
 } from "@/lib/stock-history";
 import { listBusinessAccountDirectory } from "@/lib/team.functions";
-import { canAdjustShiftOvertime, canApprovePurchaseOrders, type AppRole } from "@/lib/permissions";
+import {
+  canAdjustPayslipPay,
+  canAdjustShiftOvertime,
+  canApprovePurchaseOrders,
+  type AppRole,
+} from "@/lib/permissions";
 import {
   computeReceivingLineInspection,
   computeReceivingSummary,
@@ -100,19 +105,26 @@ import {
   resolveNextSequentialInvoiceNumber,
 } from "@/lib/tax/reporting";
 import {
+  buildPayslipAdjustmentKey,
   computePeriodHoursForEmployee,
   computeShiftDurationMs,
   findStaffByEmployeeId,
+  isPayslipPeriodAdjustmentEmpty,
   normalizeEmployeeId,
+  normalizePayslipPeriodAdjustment,
   normalizeStaffOvertimeConfig,
+  normalizeStaffRecurringPayConfig,
   resolveAttendanceShiftMinutes,
   validateEmployeeId,
   type AttendanceShiftRecord,
   type ClockToggleOutcome,
   type EmployeeIdClockOutcome,
   type NormalizedStaffOvertimeConfig,
+  type NormalizedStaffRecurringPayConfig,
   type OvertimeRateMode,
+  type PayslipPeriodAdjustment,
   type StaffOvertimeConfig,
+  type StaffRecurringPayConfig,
 } from "@/lib/employee-id";
 
 const INVOICE_SEQ_KEY_PREFIX = "daraven_invoice_hwm_";
@@ -522,6 +534,9 @@ export type StaffMember = {
   overtimeMode: OvertimeRateMode;
   overtimeMultiplier: number;
   overtimeHourlyRate: number | null;
+  defaultAddition: number;
+  defaultDeduction: number;
+  defaultAdjustmentNote: string | null;
   clockedInAt?: string;
   status: "On shift" | "Off today";
   hoursThisPeriod: number;
@@ -711,6 +726,7 @@ export type ShopState = {
   tables: DiningTable[];
   staff: StaffMember[];
   attendanceLogs: AttendanceShiftRecord[];
+  payslipAdjustments: Record<string, PayslipPeriodAdjustment>;
   activePosCashier: ActivePosCashier | null;
   discountLimitPercent: number;
   expenses: ExpenseEntry[];
@@ -889,6 +905,7 @@ export const EMPTY_STATE: ShopState = {
   tables: [],
   staff: [],
   attendanceLogs: [],
+  payslipAdjustments: {},
   activePosCashier: null,
   discountLimitPercent: 20,
   expenses: [],
@@ -1258,6 +1275,9 @@ type ShopStoreCtx = {
     overtimeMode?: OvertimeRateMode;
     overtimeMultiplier?: number;
     overtimeHourlyRate?: number | null;
+    defaultAddition?: number;
+    defaultDeduction?: number;
+    defaultAdjustmentNote?: string | null;
     pin?: string;
   }) => Promise<void>;
   updateStaffMember: (input: {
@@ -1271,6 +1291,9 @@ type ShopStoreCtx = {
     overtimeMode?: OvertimeRateMode;
     overtimeMultiplier?: number;
     overtimeHourlyRate?: number | null;
+    defaultAddition?: number;
+    defaultDeduction?: number;
+    defaultAdjustmentNote?: string | null;
     pin?: string | null;
   }) => Promise<void>;
   setStaffPin: (input: { employeeId: string; pin: string | null }) => Promise<void>;
@@ -1297,6 +1320,16 @@ type ShopStoreCtx = {
   setShiftOvertimeOverride: (input: {
     shiftId: string;
     manualOvertimeMinutes: number | null;
+  }) => Promise<void>;
+  setPayslipPayAdjustment: (input: {
+    staffId: string;
+    startDate: string;
+    endDate: string;
+    overrideBasePay: number | null;
+    addition: number | null;
+    deduction: number | null;
+    note?: string | null;
+    saveAsRecurringDefault?: boolean;
   }) => Promise<void>;
   fetchAttendanceHistory: (input: {
     startDate: string;
@@ -1847,6 +1880,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             return (shop.staff ?? []).map((st) => {
               const cred = credByEmp.get(st.id);
               const otConfig = normalizeStaffOvertimeConfig(st);
+              const payDefaults = normalizeStaffRecurringPayConfig(st);
               const computedHours =
                 previewLogs.length > 0
                   ? computePeriodHoursForEmployee(st.id, previewLogs)
@@ -1854,6 +1888,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               return {
                 ...st,
                 ...otConfig,
+                ...payDefaults,
                 employeeCode: normalizeEmployeeId(st.employeeCode),
                 hoursThisPeriod: computedHours,
                 hasPin: Boolean(cred),
@@ -1862,6 +1897,18 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             });
           })(),
           attendanceLogs: shop.attendanceLogs ?? [],
+          payslipAdjustments: (() => {
+            const rawMap = shop.payslipAdjustments ?? {};
+            const normalized: Record<string, PayslipPeriodAdjustment> = {};
+            for (const [key, val] of Object.entries(rawMap)) {
+              if (!key || !val || typeof val !== "object") continue;
+              const clean = normalizePayslipPeriodAdjustment(val);
+              if (!isPayslipPeriodAdjustmentEmpty(clean)) {
+                normalized[key] = clean;
+              }
+            }
+            return normalized;
+          })(),
           activePosCashier: loadActivePosCashier(shop.businessId),
           discountLimitPercent: 20,
           cart: localCart,
@@ -3100,6 +3147,32 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         });
       }
 
+      const rawStaffPayDefaults =
+        extra.staff_pay_defaults && typeof extra.staff_pay_defaults === "object"
+          ? (extra.staff_pay_defaults as Record<string, StaffRecurringPayConfig | undefined>)
+          : {};
+      const staffPayDefaults = new Map<string, NormalizedStaffRecurringPayConfig>();
+      for (const [empId, rawCfg] of Object.entries(rawStaffPayDefaults)) {
+        if (!empId || !rawCfg || typeof rawCfg !== "object") continue;
+        staffPayDefaults.set(empId, normalizeStaffRecurringPayConfig(rawCfg));
+      }
+
+      const rawPayslipAdjustments =
+        extra.payslip_adjustments && typeof extra.payslip_adjustments === "object"
+          ? (extra.payslip_adjustments as Record<
+              string,
+              Partial<PayslipPeriodAdjustment> | undefined
+            >)
+          : {};
+      const payslipAdjustments: Record<string, PayslipPeriodAdjustment> = {};
+      for (const [key, rawAdj] of Object.entries(rawPayslipAdjustments)) {
+        if (!key || !rawAdj || typeof rawAdj !== "object") continue;
+        const clean = normalizePayslipPeriodAdjustment(rawAdj);
+        if (!isPayslipPeriodAdjustmentEmpty(clean)) {
+          payslipAdjustments[key] = clean;
+        }
+      }
+
       const staff: StaffMember[] = staffRows.map((e) => {
         const eid = String(e.id);
         const openShift = attendanceLogs.find(
@@ -3111,6 +3184,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         const role = normalizeStaffRole(e.position ? String(e.position) : null);
         const pinMeta = pinStatusByEmployeeId.get(eid);
         const otConfig = normalizeStaffOvertimeConfig(staffOtRates.get(eid));
+        const payDefaults = normalizeStaffRecurringPayConfig(staffPayDefaults.get(eid));
         return {
           id: eid,
           userId: e.user_id ? String(e.user_id) : null,
@@ -3121,6 +3195,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           email: String(e.email ?? ""),
           dailyRate: Number(e.salary ?? 0),
           ...otConfig,
+          ...payDefaults,
           clockedInAt: openShift?.timeIn
             ? formatShortDate(openShift.timeIn)
             : todayAtt?.timeIn
@@ -3571,6 +3646,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         tables: savedTables,
         staff,
         attendanceLogs,
+        payslipAdjustments,
         activePosCashier: loadActivePosCashier(businessId),
         discountLimitPercent: (() => {
           const configured = Number(settings?.discount_limit_percent ?? 0);
@@ -7966,6 +8042,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       overtimeMode?: OvertimeRateMode;
       overtimeMultiplier?: number;
       overtimeHourlyRate?: number | null;
+      defaultAddition?: number;
+      defaultDeduction?: number;
+      defaultAdjustmentNote?: string | null;
       pin?: string;
     }) => {
       if (!state.businessId) return;
@@ -7977,6 +8056,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         overtimeMode: input.overtimeMode,
         overtimeMultiplier: input.overtimeMultiplier,
         overtimeHourlyRate: input.overtimeHourlyRate,
+      });
+      const payDefaults = normalizeStaffRecurringPayConfig({
+        defaultAddition: input.defaultAddition,
+        defaultDeduction: input.defaultDeduction,
+        defaultAdjustmentNote: input.defaultAdjustmentNote,
       });
 
       const cleanPin = input.pin ? input.pin.trim() : "";
@@ -8007,6 +8091,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             email: input.email?.trim() || "",
             dailyRate: input.dailyRate,
             ...otConfig,
+            ...payDefaults,
             status: "Off today" as const,
             hoursThisPeriod: 0,
             salesThisPeriod: 0,
@@ -8085,6 +8170,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         currentExtra.staff_overtime_rates && typeof currentExtra.staff_overtime_rates === "object"
           ? (currentExtra.staff_overtime_rates as Record<string, unknown>)
           : {};
+      const currentPayDefaults =
+        currentExtra.staff_pay_defaults && typeof currentExtra.staff_pay_defaults === "object"
+          ? (currentExtra.staff_pay_defaults as Record<string, unknown>)
+          : {};
       const { error: settingsErr } = await db
         .from("business_settings")
         .update({
@@ -8094,12 +8183,16 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               ...currentRates,
               [String(inserted.id)]: otConfig,
             },
+            staff_pay_defaults: {
+              ...currentPayDefaults,
+              [String(inserted.id)]: payDefaults,
+            },
           },
         })
         .eq("business_id", state.businessId);
       if (settingsErr) {
         throw new Error(
-          extractErrorMessage(settingsErr, "Could not save staff overtime configuration."),
+          extractErrorMessage(settingsErr, "Could not save staff pay configuration."),
         );
       }
       refresh();
@@ -8164,6 +8257,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       overtimeMode?: OvertimeRateMode;
       overtimeMultiplier?: number;
       overtimeHourlyRate?: number | null;
+      defaultAddition?: number;
+      defaultDeduction?: number;
+      defaultAdjustmentNote?: string | null;
       pin?: string | null;
     }) => {
       if (!state.businessId) return;
@@ -8178,6 +8274,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         input.overtimeMode !== undefined ||
         input.overtimeMultiplier !== undefined ||
         input.overtimeHourlyRate !== undefined;
+      const hasPayDefaultsPatch =
+        input.defaultAddition !== undefined ||
+        input.defaultDeduction !== undefined ||
+        input.defaultAdjustmentNote !== undefined;
       const existingMember = state.staff.find((s) => s.id === input.id);
       const otConfig = hasOtPatch
         ? normalizeStaffOvertimeConfig({
@@ -8187,6 +8287,16 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               input.overtimeHourlyRate !== undefined
                 ? input.overtimeHourlyRate
                 : existingMember?.overtimeHourlyRate,
+          })
+        : null;
+      const payDefaults = hasPayDefaultsPatch
+        ? normalizeStaffRecurringPayConfig({
+            defaultAddition: input.defaultAddition ?? existingMember?.defaultAddition,
+            defaultDeduction: input.defaultDeduction ?? existingMember?.defaultDeduction,
+            defaultAdjustmentNote:
+              input.defaultAdjustmentNote !== undefined
+                ? input.defaultAdjustmentNote
+                : existingMember?.defaultAdjustmentNote,
           })
         : null;
 
@@ -8220,6 +8330,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 email: input.email?.trim() || "",
                 dailyRate: input.dailyRate,
                 ...(otConfig ?? {}),
+                ...(payDefaults ?? {}),
               }
             : st,
         );
@@ -8270,7 +8381,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         throw new Error(extractErrorMessage(error, "Could not update staff member."));
       }
 
-      if (otConfig) {
+      if (otConfig || payDefaults) {
         const { data: currentSet } = await db
           .from("business_settings")
           .select("extra")
@@ -8281,21 +8392,37 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           currentExtra.staff_overtime_rates && typeof currentExtra.staff_overtime_rates === "object"
             ? (currentExtra.staff_overtime_rates as Record<string, unknown>)
             : {};
+        const currentPayDefaults =
+          currentExtra.staff_pay_defaults && typeof currentExtra.staff_pay_defaults === "object"
+            ? (currentExtra.staff_pay_defaults as Record<string, unknown>)
+            : {};
         const { error: settingsErr } = await db
           .from("business_settings")
           .update({
             extra: {
               ...currentExtra,
-              staff_overtime_rates: {
-                ...currentRates,
-                [input.id]: otConfig,
-              },
+              ...(otConfig
+                ? {
+                    staff_overtime_rates: {
+                      ...currentRates,
+                      [input.id]: otConfig,
+                    },
+                  }
+                : {}),
+              ...(payDefaults
+                ? {
+                    staff_pay_defaults: {
+                      ...currentPayDefaults,
+                      [input.id]: payDefaults,
+                    },
+                  }
+                : {}),
             },
           })
           .eq("business_id", state.businessId);
         if (settingsErr) {
           throw new Error(
-            extractErrorMessage(settingsErr, "Could not save staff overtime configuration."),
+            extractErrorMessage(settingsErr, "Could not save staff pay configuration."),
           );
         }
       }
@@ -8751,6 +8878,118 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       refresh();
     },
     [state.businessId, state.businessRole, state.attendanceLogs, refresh],
+  );
+
+  const setPayslipPayAdjustment = useCallback(
+    async (input: {
+      staffId: string;
+      startDate: string;
+      endDate: string;
+      overrideBasePay: number | null;
+      addition: number | null;
+      deduction: number | null;
+      note?: string | null;
+      saveAsRecurringDefault?: boolean;
+    }) => {
+      if (!state.businessId) return;
+      if (!canAdjustPayslipPay(state.businessRole)) {
+        throw new Error(
+          "Only owners, admins, managers, HR, or accountants can adjust payslip pay.",
+        );
+      }
+      const key = buildPayslipAdjustmentKey({
+        staffId: input.staffId,
+        startDate: input.startDate,
+        endDate: input.endDate,
+      });
+      const normalized = normalizePayslipPeriodAdjustment({
+        overrideBasePay: input.overrideBasePay,
+        addition: input.addition,
+        deduction: input.deduction,
+        note: input.note ?? null,
+        updatedAt: new Date().toISOString(),
+      });
+      const existingMember = state.staff.find((s) => s.id === input.staffId);
+      const nextRecurring = input.saveAsRecurringDefault
+        ? normalizeStaffRecurringPayConfig({
+            defaultAddition: normalized.addition ?? existingMember?.defaultAddition ?? 0,
+            defaultDeduction: normalized.deduction ?? existingMember?.defaultDeduction ?? 0,
+            defaultAdjustmentNote:
+              normalized.note !== null
+                ? normalized.note
+                : (existingMember?.defaultAdjustmentNote ?? null),
+          })
+        : null;
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const nextAdjustments = { ...(curShop.payslipAdjustments ?? {}) };
+        if (isPayslipPeriodAdjustmentEmpty(normalized)) {
+          delete nextAdjustments[key];
+        } else {
+          nextAdjustments[key] = normalized;
+        }
+        const nextStaff = nextRecurring
+          ? (curShop.staff ?? []).map((st) =>
+              st.id === input.staffId
+                ? {
+                    ...st,
+                    ...nextRecurring,
+                  }
+                : st,
+            )
+          : curShop.staff;
+        updateLocalPreviewShop({
+          payslipAdjustments: nextAdjustments,
+          ...(nextStaff ? { staff: nextStaff } : {}),
+        });
+        refresh();
+        return;
+      }
+
+      const { data: currentSet, error: setErr } = await db
+        .from("business_settings")
+        .select("extra")
+        .eq("business_id", state.businessId)
+        .maybeSingle();
+      if (setErr) {
+        throw new Error(extractErrorMessage(setErr, "Could not load business settings."));
+      }
+      const currentExtra = (currentSet?.extra as Record<string, any>) ?? {};
+      const currentAdjustments =
+        currentExtra.payslip_adjustments && typeof currentExtra.payslip_adjustments === "object"
+          ? { ...(currentExtra.payslip_adjustments as Record<string, unknown>) }
+          : {};
+      if (isPayslipPeriodAdjustmentEmpty(normalized)) {
+        delete currentAdjustments[key];
+      } else {
+        currentAdjustments[key] = normalized;
+      }
+
+      const currentPayDefaults =
+        currentExtra.staff_pay_defaults && typeof currentExtra.staff_pay_defaults === "object"
+          ? { ...(currentExtra.staff_pay_defaults as Record<string, unknown>) }
+          : {};
+      if (nextRecurring) {
+        currentPayDefaults[input.staffId] = nextRecurring;
+      }
+
+      const { error: updateErr } = await db
+        .from("business_settings")
+        .update({
+          extra: {
+            ...currentExtra,
+            payslip_adjustments: currentAdjustments,
+            ...(nextRecurring ? { staff_pay_defaults: currentPayDefaults } : {}),
+          },
+        })
+        .eq("business_id", state.businessId);
+      if (updateErr) {
+        throw new Error(extractErrorMessage(updateErr, "Could not save payslip pay adjustment."));
+      }
+      refresh();
+    },
+    [state.businessId, state.businessRole, state.staff, refresh],
   );
 
   const fetchAttendanceHistory = useCallback(
@@ -11359,6 +11598,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       clockByEmployeeId: guardAsync(clockByEmployeeId),
       undoAttendanceScan: guardAsync(undoAttendanceScan),
       setShiftOvertimeOverride: guardAsync(setShiftOvertimeOverride),
+      setPayslipPayAdjustment: guardAsync(setPayslipPayAdjustment),
       fetchAttendanceHistory,
       openRegister: guardAsync(openRegister),
       addCashTransaction: guardAsync(addCashTransaction),
@@ -11457,6 +11697,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     clockByEmployeeId,
     undoAttendanceScan,
     setShiftOvertimeOverride,
+    setPayslipPayAdjustment,
     fetchAttendanceHistory,
     openRegister,
     addCashTransaction,

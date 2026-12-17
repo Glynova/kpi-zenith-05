@@ -1,5 +1,6 @@
 import { csvCell } from "@/lib/csv";
 import {
+  buildPayslipAdjustmentKey,
   computePayrollBreakdown,
   computeShiftDurationMs,
   formatExactPayCurrency,
@@ -9,10 +10,13 @@ import {
   MINUTES_PER_WORKDAY,
   resolveAttendanceShiftMinutes,
   resolveDailyShiftOvertimeAllocations,
+  resolvePayslipPayAdjustments,
   STANDARD_WORKDAY_HOURS,
   type AttendanceShiftRecord,
   type OvertimeRateMode,
+  type PayslipPeriodAdjustment,
   type StaffOvertimeConfig,
+  type StaffRecurringPayConfig,
 } from "@/lib/employee-id";
 
 export type PayslipStaffInput = {
@@ -21,7 +25,8 @@ export type PayslipStaffInput = {
   employeeCode?: string | null;
   role: string;
   dailyRate: number;
-} & StaffOvertimeConfig;
+} & StaffOvertimeConfig &
+  StaffRecurringPayConfig;
 
 export type AttendanceDatePresetId = "today" | "last7" | "last14" | "thisMonth" | "lastMonth";
 
@@ -83,6 +88,20 @@ export type StaffPayslipData = {
   openShiftCount: number;
   regularPay: number;
   overtimePay: number;
+  calculatedPay: number;
+  basePayOverride: number | null;
+  effectiveBasePay: number;
+  isBasePayOverridden: boolean;
+  defaultAddition: number;
+  defaultDeduction: number;
+  periodAdditionOverride: number | null;
+  periodDeductionOverride: number | null;
+  additionAmount: number;
+  additionSource: "period" | "default" | "none";
+  deductionAmount: number;
+  deductionSource: "period" | "default" | "none";
+  adjustmentNote: string | null;
+  netPayBeforeClamp: number;
   netPay: number;
   shifts: TimeHistoryShiftItem[];
 };
@@ -99,6 +118,10 @@ export type TimeHistoryReport = {
   totalOvertimeDurationLabel: string;
   totalRegularPay: number;
   totalOvertimePay: number;
+  totalCalculatedPay: number;
+  totalEffectiveBasePay: number;
+  totalAdditions: number;
+  totalDeductions: number;
   totalNetPay: number;
   payslips: StaffPayslipData[];
   shifts: TimeHistoryShiftItem[];
@@ -204,6 +227,7 @@ export function computeAttendanceRowMinutes(
 export function buildTimeHistoryReport(params: {
   staff: readonly PayslipStaffInput[];
   attendanceLogs: readonly AttendanceShiftRecord[];
+  payslipAdjustments?: Record<string, PayslipPeriodAdjustment>;
   startDate: string;
   endDate: string;
   employeeId?: string | null;
@@ -214,6 +238,7 @@ export function buildTimeHistoryReport(params: {
   const nowMs = params.nowMs ?? Date.now();
   const targetEmployeeId =
     params.employeeId && params.employeeId !== "all" ? params.employeeId : null;
+  const adjustmentsMap = params.payslipAdjustments ?? {};
 
   const staffById = new Map(params.staff.map((member) => [member.id, member]));
 
@@ -327,6 +352,19 @@ export function buildTimeHistoryReport(params: {
       overtimeMultiplier: member?.overtimeMultiplier,
       overtimeHourlyRate: member?.overtimeHourlyRate,
     });
+    const periodKey = buildPayslipAdjustmentKey({
+      staffId,
+      startDate,
+      endDate,
+    });
+    const periodAdjustment = adjustmentsMap[periodKey] ?? null;
+    const adj = resolvePayslipPayAdjustments({
+      regularPay: breakdown.regularPay,
+      overtimePay: breakdown.overtimePay,
+      recurring: member,
+      periodAdjustment,
+    });
+
     return {
       staffId,
       name: member?.name ?? staffShifts[0]?.employeeName ?? "Staff member",
@@ -348,7 +386,21 @@ export function buildTimeHistoryReport(params: {
       openShiftCount: staffShifts.filter((s) => s.isOpenShift).length,
       regularPay: breakdown.regularPay,
       overtimePay: breakdown.overtimePay,
-      netPay: breakdown.pay,
+      calculatedPay: adj.calculatedPay,
+      basePayOverride: adj.basePayOverride,
+      effectiveBasePay: adj.effectiveBasePay,
+      isBasePayOverridden: adj.isBasePayOverridden,
+      defaultAddition: adj.defaultAddition,
+      defaultDeduction: adj.defaultDeduction,
+      periodAdditionOverride: adj.periodAdditionOverride,
+      periodDeductionOverride: adj.periodDeductionOverride,
+      additionAmount: adj.additionAmount,
+      additionSource: adj.additionSource,
+      deductionAmount: adj.deductionAmount,
+      deductionSource: adj.deductionSource,
+      adjustmentNote: adj.adjustmentNote,
+      netPayBeforeClamp: adj.netPayBeforeClamp,
+      netPay: adj.netPay,
       shifts: staffShifts,
     };
   };
@@ -362,7 +414,12 @@ export function buildTimeHistoryReport(params: {
   } else {
     for (const member of params.staff) {
       const staffShifts = shiftsByStaff.get(member.id) ?? [];
-      if (staffShifts.length === 0) continue;
+      const periodKey = buildPayslipAdjustmentKey({
+        staffId: member.id,
+        startDate,
+        endDate,
+      });
+      if (staffShifts.length === 0 && !adjustmentsMap[periodKey]) continue;
       includedStaffIds.add(member.id);
       payslips.push(buildPayslipForStaff(member.id, member, staffShifts));
     }
@@ -378,6 +435,12 @@ export function buildTimeHistoryReport(params: {
   const totalOvertimeMinutes = payslips.reduce((sum, p) => sum + p.overtimeMinutes, 0);
   const totalRegularPay = roundToCentavos(payslips.reduce((sum, p) => sum + p.regularPay, 0));
   const totalOvertimePay = roundToCentavos(payslips.reduce((sum, p) => sum + p.overtimePay, 0));
+  const totalCalculatedPay = roundToCentavos(payslips.reduce((sum, p) => sum + p.calculatedPay, 0));
+  const totalEffectiveBasePay = roundToCentavos(
+    payslips.reduce((sum, p) => sum + p.effectiveBasePay, 0),
+  );
+  const totalAdditions = roundToCentavos(payslips.reduce((sum, p) => sum + p.additionAmount, 0));
+  const totalDeductions = roundToCentavos(payslips.reduce((sum, p) => sum + p.deductionAmount, 0));
   const totalNetPay = roundToCentavos(payslips.reduce((sum, p) => sum + p.netPay, 0));
 
   return {
@@ -392,6 +455,10 @@ export function buildTimeHistoryReport(params: {
     totalOvertimeDurationLabel: formatShiftDuration(totalOvertimeMinutes * 60_000),
     totalRegularPay,
     totalOvertimePay,
+    totalCalculatedPay,
+    totalEffectiveBasePay,
+    totalAdditions,
+    totalDeductions,
     totalNetPay,
     payslips,
     shifts: allShifts,
@@ -428,6 +495,11 @@ export function buildTimeHistoryCsv(params: {
     "Regular Pay",
     "Overtime Pay",
     "Shift Pay",
+    "Period Calculated Pay",
+    "Period Base Override",
+    "Period Additions",
+    "Period Deductions",
+    "Adjustment Note",
     "Period Net Pay",
     "Currency",
   ];
@@ -464,6 +536,11 @@ export function buildTimeHistoryCsv(params: {
           p.regularPay.toFixed(2),
           p.overtimePay.toFixed(2),
           "0.00",
+          p.calculatedPay.toFixed(2),
+          p.basePayOverride !== null ? p.basePayOverride.toFixed(2) : "",
+          p.additionAmount.toFixed(2),
+          p.deductionAmount.toFixed(2),
+          p.adjustmentNote ?? "",
           p.netPay.toFixed(2),
           currency,
         ]
@@ -512,6 +589,11 @@ export function buildTimeHistoryCsv(params: {
         shift.regularPay.toFixed(2),
         shift.overtimePay.toFixed(2),
         shift.shiftPay.toFixed(2),
+        (payslip?.calculatedPay ?? shift.shiftPay).toFixed(2),
+        payslip && payslip.basePayOverride !== null ? payslip.basePayOverride.toFixed(2) : "",
+        (payslip?.additionAmount ?? 0).toFixed(2),
+        (payslip?.deductionAmount ?? 0).toFixed(2),
+        payslip?.adjustmentNote ?? "",
         (payslip?.netPay ?? shift.shiftPay).toFixed(2),
         currency,
       ]
@@ -556,6 +638,14 @@ export function buildStaffPayslipCsv(params: {
       "Total Duration",
       "Regular Pay",
       "Overtime Pay",
+      "Calculated Shift Pay",
+      "Base Pay Override",
+      "Effective Base Pay",
+      "Addition / Increase",
+      "Addition Source",
+      "Deduction",
+      "Deduction Source",
+      "Adjustment Note",
       "Net Pay",
       "Currency",
     ]
@@ -580,6 +670,14 @@ export function buildStaffPayslipCsv(params: {
       payslip.durationLabel,
       payslip.regularPay.toFixed(2),
       payslip.overtimePay.toFixed(2),
+      payslip.calculatedPay.toFixed(2),
+      payslip.basePayOverride !== null ? payslip.basePayOverride.toFixed(2) : "",
+      payslip.effectiveBasePay.toFixed(2),
+      payslip.additionAmount.toFixed(2),
+      payslip.additionSource,
+      payslip.deductionAmount.toFixed(2),
+      payslip.deductionSource,
+      payslip.adjustmentNote ?? "",
       payslip.netPay.toFixed(2),
       currency,
     ]
@@ -968,16 +1066,62 @@ function renderSinglePayslipCardHtml(params: {
               <td class="mono num">${escapeHtml(payslip.durationLabel)}</td>
               <td class="mono num">${payslip.overtimeMinutes > 0 ? escapeHtml(payslip.overtimeDurationLabel) : "—"}</td>
               <td class="mono num">${payslip.workedMinutes}</td>
-              <td class="mono num">${escapeHtml(formatExactPayCurrency(payslip.netPay, currency))}</td>
+              <td class="mono num">${escapeHtml(formatExactPayCurrency(payslip.calculatedPay, currency))}</td>
             </tr>
           </tfoot>
         </table>`
       : `<div class="empty-note">No attendance shifts recorded for this employee between ${escapeHtml(periodLabel)}.</div>`;
 
-  const formulaHtml =
-    payslip.overtimeMinutes > 0
+  const baseFormulaPart = payslip.isBasePayOverridden
+    ? `Override Base ${escapeHtml(formatExactPayCurrency(payslip.effectiveBasePay, currency))}`
+    : payslip.overtimeMinutes > 0
       ? `Regular ${escapeHtml(formatExactPayCurrency(payslip.regularPay, currency))} (${payslip.regularMinutes}m) + Overtime ${escapeHtml(formatExactPayCurrency(payslip.overtimePay, currency))} (${payslip.overtimeMinutes}m @ ${escapeHtml(formatExactPayCurrency(payslip.overtimePerMinuteRate, currency))}/min)`
       : `${escapeHtml(formatExactPayCurrency(payslip.perMinuteRate, currency))}/min × ${payslip.regularMinutes} completed min`;
+  const adjParts: string[] = [baseFormulaPart];
+  if (payslip.additionAmount > 0) {
+    adjParts.push(`+ ${escapeHtml(formatExactPayCurrency(payslip.additionAmount, currency))} add`);
+  }
+  if (payslip.deductionAmount > 0) {
+    adjParts.push(`- ${escapeHtml(formatExactPayCurrency(payslip.deductionAmount, currency))} ded`);
+  }
+  const formulaHtml =
+    payslip.netPayBeforeClamp < 0
+      ? `${adjParts.join(" ")} (clamped at ${escapeHtml(formatExactPayCurrency(0, currency))})`
+      : adjParts.join(" ");
+
+  const overrideRowHtml = payslip.isBasePayOverridden
+    ? `<div class="breakdown-row">
+        <div class="breakdown-label">Calculated Shift Pay <span class="breakdown-sub">(Regular + Overtime before override)</span></div>
+        <div class="mono num">${escapeHtml(formatExactPayCurrency(payslip.calculatedPay, currency))}</div>
+      </div>
+      <div class="breakdown-row">
+        <div class="breakdown-label">Base Pay Override <span class="breakdown-sub">(Replaces calculated shift pay)</span></div>
+        <div class="mono num" style="font-weight:700;">${escapeHtml(formatExactPayCurrency(payslip.effectiveBasePay, currency))}</div>
+      </div>`
+    : "";
+
+  const additionRowHtml =
+    payslip.additionAmount > 0 || payslip.additionSource === "period"
+      ? `<div class="breakdown-row">
+          <div class="breakdown-label">Addition / Increase <span class="breakdown-sub">(${payslip.additionSource === "default" ? "Recurring default" : "Period adjustment"})</span></div>
+          <div class="mono num" style="color:#15803D;font-weight:700;">+${escapeHtml(formatExactPayCurrency(payslip.additionAmount, currency))}</div>
+        </div>`
+      : "";
+
+  const deductionRowHtml =
+    payslip.deductionAmount > 0 || payslip.deductionSource === "period"
+      ? `<div class="breakdown-row">
+          <div class="breakdown-label">Deduction <span class="breakdown-sub">(${payslip.deductionSource === "default" ? "Recurring default" : "Period adjustment"})</span></div>
+          <div class="mono num" style="color:#BE123C;font-weight:700;">-${escapeHtml(formatExactPayCurrency(payslip.deductionAmount, currency))}</div>
+        </div>`
+      : "";
+
+  const noteRowHtml = payslip.adjustmentNote
+    ? `<div class="breakdown-row">
+        <div class="breakdown-label">Adjustment Note</div>
+        <div class="num">${escapeHtml(payslip.adjustmentNote)}</div>
+      </div>`
+    : "";
 
   return `<section class="sheet${addPageBreak ? " page-break" : ""}">
     <header class="header">
@@ -1038,6 +1182,10 @@ function renderSinglePayslipCardHtml(params: {
         <div class="breakdown-label">Overtime Pay <span class="breakdown-sub">(${payslip.overtimeMinutes} OT min · ${escapeHtml(payslip.overtimeDurationLabel)})</span></div>
         <div class="mono num">${escapeHtml(formatExactPayCurrency(payslip.overtimePay, currency))}</div>
       </div>
+      ${overrideRowHtml}
+      ${additionRowHtml}
+      ${deductionRowHtml}
+      ${noteRowHtml}
       <div class="breakdown-row">
         <div class="breakdown-label">Total Worked Time <span class="breakdown-sub">(${payslip.shiftCount} ${payslip.shiftCount === 1 ? "shift" : "shifts"} · ${escapeHtml(payslip.durationLabel)})</span></div>
         <div class="mono num">${payslip.workedMinutes} min</div>
@@ -1129,6 +1277,11 @@ export function buildCombinedPayrollSheetHtml(params: {
   const preparedName = business.preparedByName?.trim() || "Authorized Signatory";
   const preparedRole = business.preparedByRole?.trim() || "Management";
 
+  const hasAnyPayAdjustment =
+    report.totalAdditions > 0 ||
+    report.totalDeductions > 0 ||
+    report.payslips.some((p) => p.isBasePayOverridden);
+
   const rowsHtml =
     report.payslips.length > 0
       ? report.payslips
@@ -1137,20 +1290,27 @@ export function buildCombinedPayrollSheetHtml(params: {
               p.overtimeMode === "fixed_hourly"
                 ? `${formatExactPayCurrency(p.overtimeHourlyRate, currency)}/hr`
                 : formatOvertimeMultiplierLabel(p.overtimeMultiplier);
+            const baseSub = p.isBasePayOverridden
+              ? `Override (calc ${escapeHtml(formatExactPayCurrency(p.calculatedPay, currency))})`
+              : `Reg ${escapeHtml(formatExactPayCurrency(p.regularPay, currency))} · OT ${escapeHtml(formatExactPayCurrency(p.overtimePay, currency))}`;
             return `<tr>
-              <td><strong>${escapeHtml(p.name)}</strong><div style="font-size:11px;color:#64748B;">${escapeHtml(p.role)} · OT ${escapeHtml(otRule)}</div></td>
+              <td><strong>${escapeHtml(p.name)}</strong><div style="font-size:11px;color:#64748B;">${escapeHtml(p.role)} · ${escapeHtml(formatExactPayCurrency(p.dailyRate, currency))}/day · OT ${escapeHtml(otRule)}</div>${p.adjustmentNote ? `<div style="font-size:10px;color:#475569;">Note: ${escapeHtml(p.adjustmentNote)}</div>` : ""}</td>
               <td class="mono">${escapeHtml(p.employeeCode || "—")}</td>
               <td class="mono num">${p.shiftCount}</td>
-              <td class="mono num">${escapeHtml(formatExactPayCurrency(p.dailyRate, currency))}</td>
               <td class="mono num">${p.regularMinutes}m</td>
               <td class="mono num">${p.overtimeMinutes > 0 ? `${escapeHtml(p.overtimeDurationLabel)} (${p.overtimeMinutes}m)` : "—"}</td>
-              <td class="mono num">${escapeHtml(formatExactPayCurrency(p.regularPay, currency))}</td>
-              <td class="mono num">${escapeHtml(formatExactPayCurrency(p.overtimePay, currency))}</td>
+              <td class="mono num">${escapeHtml(formatExactPayCurrency(p.effectiveBasePay, currency))}<div style="font-size:10px;color:#64748B;">${baseSub}</div></td>
+              <td class="mono num" style="${p.additionAmount > 0 ? "color:#15803D;font-weight:700;" : "color:#64748B;"}">${p.additionAmount > 0 ? `+${escapeHtml(formatExactPayCurrency(p.additionAmount, currency))}` : "—"}</td>
+              <td class="mono num" style="${p.deductionAmount > 0 ? "color:#BE123C;font-weight:700;" : "color:#64748B;"}">${p.deductionAmount > 0 ? `-${escapeHtml(formatExactPayCurrency(p.deductionAmount, currency))}` : "—"}</td>
               <td class="mono num" style="font-weight:800;">${escapeHtml(formatExactPayCurrency(p.netPay, currency))}</td>
             </tr>`;
           })
           .join("")
       : `<tr><td colspan="9" style="text-align:center;color:#64748B;padding:18px;">No shifts found in this date range.</td></tr>`;
+
+  const netPayKpiSub = hasAnyPayAdjustment
+    ? `Base ${escapeHtml(formatExactPayCurrency(report.totalEffectiveBasePay, currency))} · +${escapeHtml(formatExactPayCurrency(report.totalAdditions, currency))} · -${escapeHtml(formatExactPayCurrency(report.totalDeductions, currency))}`
+    : `Reg ${escapeHtml(formatExactPayCurrency(report.totalRegularPay, currency))} · OT ${escapeHtml(formatExactPayCurrency(report.totalOvertimePay, currency))}`;
 
   const body = `<section class="sheet">
     <header class="header">
@@ -1183,7 +1343,7 @@ export function buildCombinedPayrollSheetHtml(params: {
       <div class="kpi-box">
         <div class="kpi-label">Total Net Pay</div>
         <div class="kpi-value mono">${escapeHtml(formatExactPayCurrency(report.totalNetPay, currency))}</div>
-        <div class="kpi-sub mono">Reg ${escapeHtml(formatExactPayCurrency(report.totalRegularPay, currency))} · OT ${escapeHtml(formatExactPayCurrency(report.totalOvertimePay, currency))}</div>
+        <div class="kpi-sub mono">${netPayKpiSub}</div>
       </div>
     </div>
 
@@ -1194,11 +1354,11 @@ export function buildCombinedPayrollSheetHtml(params: {
           <th>Staff</th>
           <th>ID</th>
           <th class="num">Shifts</th>
-          <th class="num">Daily</th>
           <th class="num">Regular</th>
           <th class="num">Overtime</th>
-          <th class="num">Reg Pay</th>
-          <th class="num">OT Pay</th>
+          <th class="num">Base Pay</th>
+          <th class="num">Additions</th>
+          <th class="num">Deductions</th>
           <th class="num">Net Pay</th>
         </tr>
       </thead>
@@ -1207,11 +1367,11 @@ export function buildCombinedPayrollSheetHtml(params: {
         <tr>
           <td colspan="2">Total</td>
           <td class="mono num">${report.totalShifts}</td>
-          <td></td>
           <td class="mono num">${report.totalRegularMinutes}m</td>
           <td class="mono num">${report.totalOvertimeMinutes > 0 ? `${escapeHtml(report.totalOvertimeDurationLabel)} (${report.totalOvertimeMinutes}m)` : "—"}</td>
-          <td class="mono num">${escapeHtml(formatExactPayCurrency(report.totalRegularPay, currency))}</td>
-          <td class="mono num">${escapeHtml(formatExactPayCurrency(report.totalOvertimePay, currency))}</td>
+          <td class="mono num">${escapeHtml(formatExactPayCurrency(report.totalEffectiveBasePay, currency))}</td>
+          <td class="mono num" style="${report.totalAdditions > 0 ? "color:#15803D;" : ""}">${report.totalAdditions > 0 ? `+${escapeHtml(formatExactPayCurrency(report.totalAdditions, currency))}` : "—"}</td>
+          <td class="mono num" style="${report.totalDeductions > 0 ? "color:#BE123C;" : ""}">${report.totalDeductions > 0 ? `-${escapeHtml(formatExactPayCurrency(report.totalDeductions, currency))}` : "—"}</td>
           <td class="mono num">${escapeHtml(formatExactPayCurrency(report.totalNetPay, currency))}</td>
         </tr>
       </tfoot>

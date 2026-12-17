@@ -328,4 +328,143 @@ describe("time history & payslip engine", () => {
     expect(payslipCsv).toContain(`"200.00"`);
     expect(payslipCsv).toContain(`"100.00"`);
   });
+
+  it("applies base pay overrides, additions, and deductions across reports, HTML payslips, combined sheets, and CSVs", () => {
+    const adjustedStaff = [
+      {
+        id: "emp-adj-1",
+        name: "Ramon Diaz",
+        employeeCode: "EMP-0021",
+        role: "Accountant",
+        dailyRate: 800,
+        defaultAddition: 150,
+        defaultDeduction: 50,
+        defaultAdjustmentNote: "Recurring meal + tax",
+      },
+      {
+        id: "emp-adj-2",
+        name: "Nina Lopez",
+        employeeCode: "EMP-0022",
+        role: "Cashier",
+        dailyRate: 600,
+        defaultAddition: 100,
+        defaultDeduction: 25,
+        defaultAdjustmentNote: "Default bonus",
+      },
+    ];
+    const adjLogs: AttendanceShiftRecord[] = [
+      {
+        id: "adj-shift-1",
+        employeeId: "emp-adj-1",
+        workDate: "2026-12-10",
+        timeIn: "2026-12-10T08:00:00.000Z",
+        timeOut: "2026-12-10T16:00:00.000Z", // 480m -> 800.00 calculated shift pay
+        status: "clocked_out",
+      },
+    ];
+
+    const report = buildTimeHistoryReport({
+      staff: adjustedStaff,
+      attendanceLogs: adjLogs,
+      payslipAdjustments: {
+        // Override calculated 800 -> 1000, keep recurring addition 150, waive deduction to 0
+        "emp-adj-1::2026-12-01::2026-12-17": {
+          overrideBasePay: 1000,
+          addition: null,
+          deduction: 0,
+          note: "=Retainer override",
+          updatedAt: "2026-12-17T08:00:00.000Z",
+        },
+        // Include Nina even with 0 shifts because she has a period adjustment
+        "emp-adj-2::2026-12-01::2026-12-17": {
+          overrideBasePay: 500,
+          addition: 50,
+          deduction: 100,
+          note: "Period stipend",
+          updatedAt: "2026-12-17T08:00:00.000Z",
+        },
+      },
+      startDate: "2026-12-01",
+      endDate: "2026-12-17",
+      nowMs: Date.parse("2026-12-17T12:00:00.000Z"),
+    });
+
+    expect(report.staffCount).toBe(2);
+    expect(report.totalCalculatedPay).toBe(800);
+    expect(report.totalEffectiveBasePay).toBe(1500);
+    expect(report.totalAdditions).toBe(200);
+    expect(report.totalDeductions).toBe(100);
+    expect(report.totalNetPay).toBe(1600);
+
+    const ramon = report.payslips.find((p) => p.staffId === "emp-adj-1")!;
+    expect(ramon).toMatchObject({
+      calculatedPay: 800,
+      basePayOverride: 1000,
+      effectiveBasePay: 1000,
+      isBasePayOverridden: true,
+      additionAmount: 150,
+      additionSource: "default",
+      deductionAmount: 0,
+      deductionSource: "period",
+      adjustmentNote: "=Retainer override",
+      netPay: 1150,
+    });
+
+    const nina = report.payslips.find((p) => p.staffId === "emp-adj-2")!;
+    expect(nina).toMatchObject({
+      shiftCount: 0,
+      calculatedPay: 0,
+      effectiveBasePay: 500,
+      additionAmount: 50,
+      deductionAmount: 100,
+      netPay: 450,
+    });
+
+    const ramonHtml = buildIndividualPayslipHtml({
+      payslip: ramon,
+      business: {
+        shopName: "Daraven Cafe",
+        currency: "₱",
+        generatedAtIso: "2026-12-17T08:00:00.000Z",
+      },
+      startDate: "2026-12-01",
+      endDate: "2026-12-17",
+    });
+    expect(ramonHtml).toContain("Calculated Shift Pay");
+    expect(ramonHtml).toContain("Base Pay Override");
+    expect(ramonHtml).toContain("Addition / Increase");
+    expect(ramonHtml).toContain("+₱150.00");
+    expect(ramonHtml).toContain("₱1,150.00");
+    expect(ramonHtml).toContain("Override Base ₱1,000.00 + ₱150.00 add");
+
+    const combinedHtml = buildCombinedPayrollSheetHtml({
+      report,
+      business: {
+        shopName: "Daraven Cafe",
+        currency: "₱",
+        generatedAtIso: "2026-12-17T08:00:00.000Z",
+      },
+    });
+    expect(combinedHtml).toContain("Base Pay");
+    expect(combinedHtml).toContain("Additions");
+    expect(combinedHtml).toContain("Deductions");
+    expect(combinedHtml).toContain("₱1,600.00");
+
+    const payslipCsv = buildStaffPayslipCsv({
+      payslip: ramon,
+      businessName: "Daraven Cafe",
+      currency: "₱",
+      startDate: "2026-12-01",
+      endDate: "2026-12-17",
+    });
+    expect(payslipCsv).toContain(`"Base Pay Override"`);
+    expect(payslipCsv).toContain(`"1000.00"`);
+    expect(payslipCsv).toContain(`"150.00"`);
+    expect(payslipCsv).toContain(`"'=Retainer override"`);
+    expect(payslipCsv).toContain(`"1150.00"`);
+
+    const historyCsv = buildTimeHistoryCsv({ report, currency: "₱" });
+    expect(historyCsv).toContain(`"Period Base Override"`);
+    expect(historyCsv).toContain(`"'=Retainer override"`);
+  });
 });

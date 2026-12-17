@@ -1,4 +1,8 @@
-import type { AttendanceShiftRecord, OvertimeRateMode } from "@/lib/employee-id";
+import type {
+  AttendanceShiftRecord,
+  OvertimeRateMode,
+  PayslipPeriodAdjustment,
+} from "@/lib/employee-id";
 import type { OrderFulfillmentType } from "@/lib/pos-order-details";
 import type { XReadingRecord, ZReadingRecord } from "@/lib/pos-readings";
 import { getCountryEntry, getCurrencySymbol, resolvePackCountryCode } from "../locale-catalog";
@@ -1346,6 +1350,9 @@ export type LocalPreviewShop = {
     overtimeMode?: OvertimeRateMode;
     overtimeMultiplier?: number;
     overtimeHourlyRate?: number | null;
+    defaultAddition?: number;
+    defaultDeduction?: number;
+    defaultAdjustmentNote?: string | null;
     clockedInAt?: string;
     status: "On shift" | "Off today";
     hoursThisPeriod: number;
@@ -1353,6 +1360,7 @@ export type LocalPreviewShop = {
     invitePending?: boolean;
   }>;
   attendanceLogs?: AttendanceShiftRecord[];
+  payslipAdjustments?: Record<string, PayslipPeriodAdjustment>;
   staffPinCredentials?: Array<{
     employeeId: string;
     pinDigest: string;
