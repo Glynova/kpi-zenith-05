@@ -399,7 +399,9 @@ describe("staff-pins server fallback engine", () => {
           status: "active",
         },
       ],
-      settings: [{ business_id: bizId, extra: { unrelated_setting: "keep-me" } }],
+      settings: [
+        { business_id: bizId, extra: { unrelated_setting: "keep-me" } as Record<string, unknown> },
+      ],
       auditLogs: [] as Array<Record<string, unknown>>,
     };
     const db = createFallbackPinMockClient(state);

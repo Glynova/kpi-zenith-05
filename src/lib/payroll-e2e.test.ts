@@ -188,8 +188,7 @@ describe("end-to-end payroll payout & financial reconciliation", () => {
       expenses,
       bills: [],
       customers: [],
-      todayIso: payoutDate,
-      timezone: "Asia/Manila",
+      todayStr: payoutDate,
     });
     expect(summaryBeforeVoid.moneyOutToday).toBe(1675);
 

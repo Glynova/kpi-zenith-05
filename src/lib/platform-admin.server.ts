@@ -810,7 +810,7 @@ export async function resolveAdminOverview(
   const { summariseCommissionsByCurrency } = await import("@/lib/affiliate");
   const commissionSummary = summariseCommissionsByCurrency(
     commissions,
-    ledger.revenueSummary.usdToPhpRate,
+    ledger.revenueSummary.fxRate,
   );
   const pendingCommissions = commissionSummary.unpaid.phpEquivalent;
 

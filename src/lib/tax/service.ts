@@ -7,6 +7,11 @@ import {
   assertActiveBusinessSubscription,
   isBusinessSubscriptionWriteAllowed,
 } from "@/lib/subscription-guard";
+import {
+  isNavigatorOnline,
+  loadOfflineTaxWorkspace,
+  saveOfflineTaxWorkspace,
+} from "@/lib/offline-store";
 import { buildTaxPostingArtifacts, formatManilaTimestamp } from "./engine";
 import {
   mapInvoiceToEisAdapterPayload,
@@ -294,6 +299,10 @@ export async function loadBusinessTaxWorkspace(
 ): Promise<TaxWorkspaceData> {
   if (!clientOverride && !hasConfiguredSupabaseEnv()) {
     return loadLocalTaxWorkspace(businessId);
+  }
+  if (!clientOverride && !isNavigatorOnline()) {
+    const cached = await loadOfflineTaxWorkspace<TaxWorkspaceData>(businessId);
+    if (cached) return cached;
   }
   const client = clientOverride ?? db;
   const [
@@ -770,7 +779,7 @@ export async function loadBusinessTaxWorkspace(
       "Verify against BIR RMC 110-2026 accreditation requirements before offering hosted e-invoicing.",
   };
 
-  return {
+  const result: TaxWorkspaceData = {
     countryPacks,
     regimes,
     rules,
@@ -788,6 +797,10 @@ export async function loadBusinessTaxWorkspace(
     journalRows,
     hostedEisFlag: hostedSetting,
   };
+  if (!clientOverride && isNavigatorOnline()) {
+    void saveOfflineTaxWorkspace(businessId, result);
+  }
+  return result;
 }
 
 async function appendSettingsAuditLogWithClient(

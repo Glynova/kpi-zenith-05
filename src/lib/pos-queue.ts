@@ -46,6 +46,15 @@ const DB_NAME = "daraven-pos-offline-v1";
 const DB_VERSION = 1;
 const STORE_NAME = "sales";
 
+function notifyOfflineSaleQueueChanged(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.dispatchEvent(new CustomEvent("daraven-offline-queue-changed"));
+  } catch {
+    // ignore in test/non-DOM environments
+  }
+}
+
 const memoryStore = new Map<string, OfflineSaleRecord>();
 
 function hasIndexedDb(): boolean {
@@ -210,6 +219,7 @@ export async function enqueueOfflineSale(sale: OfflineSalePayload): Promise<Offl
     status: "queued",
   };
   await idbPut(record);
+  notifyOfflineSaleQueueChanged();
   return record;
 }
 
@@ -228,6 +238,7 @@ export async function listOfflineSales(
 
 export async function removeOfflineSale(id: string): Promise<void> {
   await idbDelete(id);
+  notifyOfflineSaleQueueChanged();
 }
 
 export async function updateOfflineSaleStatus(
@@ -237,6 +248,7 @@ export async function updateOfflineSaleStatus(
   const current = await idbGet(id);
   if (!current) return;
   await idbPut({ ...current, ...patch });
+  notifyOfflineSaleQueueChanged();
 }
 
 export async function clearOfflineSalesForTest(): Promise<void> {

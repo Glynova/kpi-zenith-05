@@ -340,7 +340,10 @@ export function summarizeStockCountDraft<T extends Pick<ShopItem, "id" | "stock"
       if (counted > item.stock) increaseCount += 1;
       else decreaseCount += 1;
     }
-    if ("lowStockAlert" in item && Number(item.stock) <= Number((item as ShopItem).lowStockAlert)) {
+    if (
+      "lowStockAlert" in item &&
+      Number(item.stock) <= Number((item as unknown as ShopItem).lowStockAlert)
+    ) {
       lowCount += 1;
     }
   }

@@ -589,9 +589,19 @@ function HomeDashboardPage() {
                       </IconTile>
                     }
                     title={`${inv.invoiceNumber} · ${inv.customerName}`}
-                    subtitle={`Invoice · Issued ${inv.issuedDate}`}
+                    subtitle={`${inv.status === "Quotation" ? "Quotation" : "Invoice"} · ${inv.status} · Issued ${inv.issuedDate}`}
                     trailing={
-                      <StatusPill tone={inv.status === "Paid" ? "green" : "amber"}>
+                      <StatusPill
+                        tone={
+                          inv.status === "Paid"
+                            ? "green"
+                            : inv.status === "Void" || inv.status === "Quotation"
+                              ? "slate"
+                              : inv.status === "Late"
+                                ? "red"
+                                : "amber"
+                        }
+                      >
                         {formatPhp(inv.amount)}
                       </StatusPill>
                     }

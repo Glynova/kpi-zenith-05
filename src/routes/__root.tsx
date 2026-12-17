@@ -12,6 +12,7 @@ import { AlertCircle } from "lucide-react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { NotFoundView } from "@/components/not-found-view";
+import { PwaProvider } from "@/lib/pwa";
 import { ThemeProvider } from "@/lib/theme";
 import { ShopStoreProvider } from "@/lib/shop-store";
 import { Toaster } from "@/components/ui/sonner";
@@ -107,6 +108,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           "Sell fast, track your stock, count your cash and stay ready for tax with Daraven.",
       },
       { name: "application-name", content: "Daraven" },
+      { name: "theme-color", content: "#0f172a" },
+      { name: "mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "default" },
       { name: "apple-mobile-web-app-title", content: "Daraven" },
       { property: "og:type", content: "website" },
       { property: "og:site_name", content: "Daraven" },
@@ -268,10 +273,12 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <ShopStoreProvider>
-          <Outlet />
-          <Toaster position="top-center" />
-        </ShopStoreProvider>
+        <PwaProvider>
+          <ShopStoreProvider>
+            <Outlet />
+            <Toaster position="top-center" />
+          </ShopStoreProvider>
+        </PwaProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );

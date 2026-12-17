@@ -870,7 +870,10 @@ function resolveReceiptItemSerialNumbers(
   if (Array.isArray(item.serialIds) && item.serialIds.length > 0 && serialLookupById) {
     const resolved = item.serialIds
       .map((id) =>
-        serialLookupById instanceof Map ? serialLookupById.get(id) : serialLookupById[id],
+        serialLookupById instanceof Map ||
+        ("get" in serialLookupById && typeof serialLookupById.get === "function")
+          ? (serialLookupById as ReadonlyMap<string, string>).get(id)
+          : (serialLookupById as Record<string, string>)[id],
       )
       .filter((sn): sn is string => typeof sn === "string" && sn.trim().length > 0);
     const normalized = normalizeReceiptSerialNumbers(resolved);

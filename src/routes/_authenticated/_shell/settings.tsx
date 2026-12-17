@@ -21,6 +21,9 @@ import {
   ExternalLink,
   AlertTriangle,
   Users,
+  Wifi,
+  WifiOff,
+  CloudOff,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -65,6 +68,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useBusiness } from "@/lib/business-context";
 import { db } from "@/lib/db";
 import { ROLE_LABEL } from "@/lib/permissions";
+import { usePWAInstall, usePwa } from "@/lib/pwa";
 import { useShopStore, type ShopLanguage } from "@/lib/shop-store";
 import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { useTheme } from "@/lib/theme";
@@ -92,7 +96,12 @@ function SettingsPage() {
     syncBusinessLogo,
     signOut,
     refresh,
+    offlinePendingCount,
+    offlineSyncing,
+    offlineLastSyncedAt,
   } = useShopStore();
+  const { isOnline } = usePwa();
+  const { isStandalone, isIos, hasNativePrompt, promptInstall } = usePWAInstall();
   const { isReadOnly } = useWorkspaceWriteAccess();
   const { theme, toggle: toggleTheme } = useTheme();
   const [sub, setSub] = useState<SettingsSubView>(
@@ -1306,6 +1315,84 @@ function SettingsPage() {
               }
               title="Terms and privacy"
               showChevron
+            />
+          </GroupCard>
+        </section>
+
+        <section className="space-y-2 md:col-span-2">
+          <h2 className="px-1 text-xs font-bold uppercase tracking-[0.06em] text-muted-foreground">
+            App &amp; offline
+          </h2>
+          <GroupCard>
+            <ListRow
+              onClick={() => navigate({ to: "/offline-queue" as never })}
+              leading={
+                <IconTile tone={isOnline && offlinePendingCount === 0 ? "green" : "amber"}>
+                  {!isOnline ? (
+                    <WifiOff className="size-5" />
+                  ) : offlinePendingCount > 0 ? (
+                    <CloudOff className="size-5" />
+                  ) : (
+                    <Wifi className="size-5" />
+                  )}
+                </IconTile>
+              }
+              title="Offline queue & sync"
+              subtitle={
+                !isOnline
+                  ? `Offline · Saving locally on this device${offlinePendingCount > 0 ? ` (${offlinePendingCount} waiting)` : ""}`
+                  : offlineSyncing
+                    ? "Syncing saved updates..."
+                    : offlinePendingCount > 0
+                      ? `${offlinePendingCount} saved update${offlinePendingCount === 1 ? "" : "s"} waiting to send`
+                      : offlineLastSyncedAt
+                        ? `Online · Last synced ${new Date(offlineLastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                        : "Online · Ready for offline use"
+              }
+              trailing={
+                <StatusPill
+                  tone={
+                    offlineSyncing
+                      ? "blue"
+                      : !isOnline || offlinePendingCount > 0
+                        ? "amber"
+                        : "green"
+                  }
+                >
+                  {offlineSyncing
+                    ? "Syncing"
+                    : !isOnline
+                      ? "Offline"
+                      : offlinePendingCount > 0
+                        ? `${offlinePendingCount} waiting`
+                        : "Online"}
+                </StatusPill>
+              }
+              showChevron
+            />
+            <ListRow
+              onClick={isStandalone ? undefined : () => void promptInstall()}
+              leading={
+                <IconTile tone="blue">
+                  <Download className="size-5" />
+                </IconTile>
+              }
+              title="Install Daraven app"
+              subtitle={
+                isStandalone
+                  ? "Installed on this device"
+                  : hasNativePrompt
+                    ? "Install on this device for quick offline access"
+                    : isIos
+                      ? "Add to Home Screen from Safari Share menu"
+                      : "Install app for faster launch and offline selling"
+              }
+              trailing={
+                <StatusPill tone={isStandalone ? "green" : "blue"}>
+                  {isStandalone ? "Installed" : "Install"}
+                </StatusPill>
+              }
+              showChevron={!isStandalone}
             />
           </GroupCard>
         </section>

@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type Context,
   type ReactNode,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,7 +16,26 @@ import { supabase } from "@/integrations/supabase/client";
 import { db, callRpc, type Row } from "@/lib/db";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import { createAndCompletePosSale, orderTotals } from "@/lib/sales";
-import { enqueueOfflineSale, listOfflineSales, syncOfflineSalesQueue } from "@/lib/pos-queue";
+import {
+  enqueueOfflineSale,
+  listOfflineSales,
+  removeOfflineSale,
+  syncOfflineSalesQueue,
+  type OfflineSaleRecord,
+} from "@/lib/pos-queue";
+import {
+  applyOfflinePendingToShopState,
+  enqueueOfflineMutation,
+  isLikelyOfflineError,
+  isNavigatorOnline,
+  listOfflineMutations,
+  loadOfflineWorkspaceSnapshot,
+  OFFLINE_QUEUE_CHANGED_EVENT,
+  patchOfflineWorkspaceSnapshot,
+  removeOfflineMutation,
+  syncOfflineMutationsQueue,
+  type OfflineMutationRecord,
+} from "@/lib/offline-store";
 import {
   computeDiscountAmount,
   type ActiveDiscount,
@@ -116,6 +136,21 @@ import {
   ensureUniqueSequentialSalesNumbers,
   resolveNextSequentialInvoiceNumber,
 } from "@/lib/tax/reporting";
+import {
+  computeInvoiceLineTotal,
+  computeInvoiceSubtotal,
+  decodeInvoiceTermsMeta,
+  DEFAULT_INVOICE_PAYMENT_METHODS,
+  encodeInvoiceTermsMeta,
+  mergeShopPaymentMethods,
+  normalizePaymentMethodName,
+  resolveInvoiceLifecycleStatus,
+  roundInvoiceMoney,
+  summarizeInvoiceItems,
+  type CreateInvoiceStatus,
+  type InvoiceLifecycleStatus,
+  type InvoiceLineItem,
+} from "@/lib/invoices";
 import {
   buildPayslipAdjustmentKey,
   computePeriodHoursForEmployee,
@@ -434,13 +469,18 @@ export type ShopInvoice = {
   dueDate: string;
   amount: number;
   paid?: number;
-  status: "Unpaid" | "Late" | "Paid";
+  status: InvoiceLifecycleStatus;
+  paymentMethod?: string | null;
+  paidAt?: string | null;
+  voidReason?: string | null;
+  voidedAt?: string | null;
+  note?: string | null;
   showEstimatedCwt?: boolean;
   estimatedCwtAtc?: string | null;
   estimatedCwtRate?: number;
   estimatedCwtAmount?: number;
   vatRegisteredSnapshot?: boolean;
-  items: { name: string; qty: number; price: number }[];
+  items: InvoiceLineItem[];
 };
 
 export type SaleItemLine = {
@@ -583,6 +623,7 @@ export type ExpenseEntry = {
   form2307Number?: string | null;
   form2307IssuedAt?: string | null;
   journalEntryId?: string | null;
+  queuedOffline?: boolean;
 };
 
 export type ShopBranch = {
@@ -734,6 +775,7 @@ export type ShopState = {
   purchaseOrders: ShopPurchaseOrder[];
   bills: ShopBill[];
   invoices: ShopInvoice[];
+  paymentMethods: string[];
   sales: ShopSale[];
   heldOrders: HeldOrder[];
   tables: DiningTable[];
@@ -914,6 +956,7 @@ export const EMPTY_STATE: ShopState = {
   purchaseOrders: [],
   bills: [],
   invoices: [],
+  paymentMethods: [...DEFAULT_INVOICE_PAYMENT_METHODS],
   sales: [],
   heldOrders: [],
   tables: [],
@@ -1095,7 +1138,17 @@ type ShopStoreCtx = {
   markBill2307Issued: (billId: string, form2307Number: string) => Promise<void>;
   markExpense2307Issued: (expenseId: string, form2307Number: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
-  syncOfflineQueue: () => Promise<number>;
+  offlineSales: OfflineSaleRecord[];
+  offlineMutations: OfflineMutationRecord[];
+  offlinePendingCount: number;
+  offlineSyncing: boolean;
+  offlineLastSyncedAt: string | null;
+  syncOfflineQueue: (opts?: {
+    onlySaleIds?: string[];
+    onlyMutationIds?: string[];
+  }) => Promise<number>;
+  discardOfflineSaleItem: (saleId: string) => Promise<void>;
+  discardOfflineMutationItem: (mutationId: string) => Promise<void>;
   adjustStockCount: (counts: Record<string, number>) => Promise<void>;
   recordWastage: (itemId: string, qty: number, reason: string, note?: string) => Promise<void>;
   upsertExpiryEntry: (input: {
@@ -1233,16 +1286,30 @@ type ShopStoreCtx = {
   ) => Promise<void>;
   createInvoice: (input: {
     customerId: string;
-    title: string;
+    title?: string;
+    items?: InvoiceLineItem[];
     amount: number;
     dueDate?: string;
+    note?: string;
+    initialStatus?: CreateInvoiceStatus;
+    paymentMethod?: string | null;
     showEstimatedCwt?: boolean;
     estimatedCwtAtc?: string | null;
     estimatedCwtRate?: number;
     estimatedCwtAmount?: number;
     vatRegisteredSnapshot?: boolean;
   }) => Promise<void>;
-  markInvoicePaid: (invoiceId: string, paidAmount?: number) => Promise<void>;
+  markInvoicePaid: (
+    invoiceId: string,
+    paidAmount?: number,
+    paymentMethod?: string | null,
+  ) => Promise<void>;
+  convertQuotationToInvoice: (
+    invoiceId: string,
+    options?: { initialStatus?: "Unpaid" | "Paid"; paymentMethod?: string | null },
+  ) => Promise<void>;
+  voidInvoice: (invoiceId: string, reason?: string) => Promise<void>;
+  addCustomPaymentMethod: (methodName: string) => Promise<string[]>;
   createExpense: (input: {
     title: string;
     category: string;
@@ -1504,7 +1571,12 @@ export async function resolveConcreteWarehouseId(
   return String(createdWh.id);
 }
 
-const ShopStoreContext = createContext<ShopStoreCtx | null>(null);
+const GLOBAL_SHOP_STORE_CTX_KEY = "__daraven_shop_store_ctx__" as const;
+const ShopStoreContext: Context<ShopStoreCtx | null> =
+  ((globalThis as Record<string, unknown>)[GLOBAL_SHOP_STORE_CTX_KEY] as
+    Context<ShopStoreCtx | null> | undefined) ??
+  (((globalThis as Record<string, unknown>)[GLOBAL_SHOP_STORE_CTX_KEY] =
+    createContext<ShopStoreCtx | null>(null)) as Context<ShopStoreCtx | null>);
 
 export function ShopStoreProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
@@ -1525,6 +1597,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   const [sessionCashierByBiz, setSessionCashierByBiz] = useState<
     Record<string, ActivePosCashier | null>
   >({});
+  const [offlineSales, setOfflineSales] = useState<OfflineSaleRecord[]>([]);
+  const [offlineMutations, setOfflineMutations] = useState<OfflineMutationRecord[]>([]);
+  const [offlineSyncing, setOfflineSyncing] = useState(false);
+  const [offlineLastSyncedAt, setOfflineLastSyncedAt] = useState<string | null>(null);
+  const syncInFlightRef = useRef(false);
 
   // Purge legacy fake localStorage blob and obsolete warehouse key on boot & keep BusinessProvider in sync
   useEffect(() => {
@@ -1845,7 +1922,45 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           }),
           bills: shop.bills ?? [],
           expenses: shop.expenses ?? [],
-          invoices: shop.invoices ?? [],
+          invoices: (shop.invoices ?? []).map((inv) => {
+            const normalizedItems: InvoiceLineItem[] = (inv.items ?? []).map((line, idx) => ({
+              id: line.id ?? `inv-line-${idx}`,
+              productId: line.productId ?? null,
+              name: line.name,
+              qty: Number(line.qty ?? 1),
+              price: Number(line.price ?? 0),
+              lineTotal:
+                line.lineTotal !== undefined
+                  ? Number(line.lineTotal)
+                  : computeInvoiceLineTotal(Number(line.qty ?? 1), Number(line.price ?? 0)),
+              unit: line.unit,
+              sku: line.sku,
+              isCustom: line.isCustom ?? !line.productId,
+              stockDeducted: line.stockDeducted,
+            }));
+            return {
+              ...inv,
+              status: resolveInvoiceLifecycleStatus({
+                rawStatus: inv.status,
+                paid: inv.paid ?? 0,
+                total: inv.amount,
+                dueDate: inv.dueDate && inv.dueDate !== "—" ? inv.dueDate : null,
+                meta: {
+                  v: 1,
+                  documentKind: inv.status === "Quotation" ? "quotation" : "invoice",
+                  voidedAt: inv.voidedAt ?? null,
+                  voidReason: inv.voidReason ?? null,
+                },
+              }),
+              paymentMethod: inv.paymentMethod ?? null,
+              paidAt: inv.paidAt ?? null,
+              voidReason: inv.voidReason ?? null,
+              voidedAt: inv.voidedAt ?? null,
+              note: inv.note ?? null,
+              items: normalizedItems,
+            };
+          }),
+          paymentMethods: mergeShopPaymentMethods(shop.customPaymentMethods),
           cashDrawerOpen: Boolean(shop.cashDrawerOpen),
           activeRegisterId: shop.cashDrawerOpen ? "preview-reg-1" : null,
           cashRegisters: [
@@ -1947,313 +2062,313 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         };
       }
       const uid = authUser!.id;
-      const [{ data: profile }, { data: memberships }] = await Promise.all([
-        db.from("profiles").select("*").eq("id", uid).maybeSingle(),
-        db
-          .from("user_businesses")
-          .select("id, role, business_id, businesses(*)")
-          .eq("user_id", uid)
-          .eq("status", "active"),
-      ]);
-
-      const memberList = ((memberships ?? []) as any[]).filter(
-        (m) => m.businesses?.id && m.businesses?.status !== "deactivated",
-      );
-      const businessesList: ShopBusinessSummary[] = memberList.map((m) => {
-        const b = m.businesses as Row;
-        const rawLogo = typeof b.logo_url === "string" ? b.logo_url.trim() : "";
-        const cleanLogo = extractBucketObjectPath(rawLogo) ?? (rawLogo || null);
-        const code = String(b.currency ?? "PHP");
-        return {
-          id: String(b.id),
-          name: String(b.name ?? "My shop"),
-          role: (m.role as AppRole) ?? "employee",
-          logoUrl: cleanLogo,
-          currencyCode: code,
-          currency: currencySymbol(code),
-          businessType: mapBusinessTypeToLabel(String(b.type ?? "")),
-        };
-      });
-
-      const activeMember =
-        memberList.find((m) => m.business_id === selectedBusinessId) ?? memberList[0] ?? null;
-      const business = activeMember?.businesses as Row | null;
-      const businessId = (business?.id as string | undefined) ?? null;
-
-      if (businessId && selectedBusinessId && selectedBusinessId !== businessId) {
-        try {
-          window.localStorage.setItem(BUSINESS_STORAGE_KEY, businessId);
-          window.localStorage.removeItem(WAREHOUSE_STORAGE_KEY);
-        } catch {
-          // ignore
+      if (!isNavigatorOnline()) {
+        const offlineSnap = await loadOfflineWorkspaceSnapshot(uid, selectedBusinessId);
+        if (offlineSnap?.shopState) {
+          setOfflineLastSyncedAt(offlineSnap.syncedAt);
+          return {
+            ...EMPTY_STATE,
+            ...(offlineSnap.shopState as ShopState),
+            cart: localCart,
+            activeDiscount: localDiscount,
+          };
         }
       }
+      try {
+        const [{ data: profile }, { data: memberships }] = await Promise.all([
+          db.from("profiles").select("*").eq("id", uid).maybeSingle(),
+          db
+            .from("user_businesses")
+            .select("id, role, business_id, businesses(*)")
+            .eq("user_id", uid)
+            .eq("status", "active"),
+        ]);
 
-      if (!businessId) {
-        return {
-          ...EMPTY_STATE,
-          signedIn: true,
-          userId: uid,
-          userName: String(profile?.full_name ?? authUser?.name ?? ""),
-          userEmail: String(profile?.email ?? authUser?.email ?? ""),
-          businesses: businessesList,
-          subscriptionAccessActive: true,
-          onboardingCompleted: false,
-        };
-      }
+        const memberList = ((memberships ?? []) as any[]).filter(
+          (m) => m.businesses?.id && m.businesses?.status !== "deactivated",
+        );
+        const businessesList: ShopBusinessSummary[] = memberList.map((m) => {
+          const b = m.businesses as Row;
+          const rawLogo = typeof b.logo_url === "string" ? b.logo_url.trim() : "";
+          const cleanLogo = extractBucketObjectPath(rawLogo) ?? (rawLogo || null);
+          const code = String(b.currency ?? "PHP");
+          return {
+            id: String(b.id),
+            name: String(b.name ?? "My shop"),
+            role: (m.role as AppRole) ?? "employee",
+            logoUrl: cleanLogo,
+            currencyCode: code,
+            currency: currencySymbol(code),
+            businessType: mapBusinessTypeToLabel(String(b.type ?? "")),
+          };
+        });
 
-      const [
-        complianceRes,
-        taxProfileRes,
-        settingsRes,
-        onboardingRes,
-        subRes,
-        plansRes,
-        warehousesRes,
-        categoriesRes,
-        unitsRes,
-        productsRes,
-        balancesRes,
-        bundlesRes,
-        serialsRes,
-        batchesRes,
-        customersRes,
-        arRes,
-        suppliersRes,
-        poRes,
-        poItemsRes,
-        apRes,
-        invoicesRes,
-        salesRes,
-        saleItemsRes,
-        salePaymentsRes,
-        heldRes,
-        employeesRes,
-        attendanceRes,
-        payrollRes,
-        expensesRes,
-        notificationsRes,
-        auditRes,
-        stockMovementsRes,
-        connectionsRes,
-        registersRes,
-        cashTxnRes,
-        xReadingsRes,
-        zReadingsRes,
-        addonGroups,
-        addonLinks,
-        offlineQueue,
-        taxSnapshotsRes,
-        variantsRes,
-        unitConversionsRes,
-        accountDirectoryRes,
-        staffPinStatusesRes,
-      ] = await Promise.all([
-        db.from("business_compliance").select("*").eq("business_id", businessId).maybeSingle(),
-        Promise.resolve(
-          db
-            .from(TAX_TABLES.businessTaxProfiles)
-            .select("country_code, tax_status, eis_config, updated_at")
-            .eq("business_id", businessId)
-            .maybeSingle(),
-        ).catch(() => ({ data: null })),
-        db.from("business_settings").select("*").eq("business_id", businessId).maybeSingle(),
-        db.from("business_onboarding").select("*").eq("business_id", businessId).maybeSingle(),
-        db.from("subscriptions").select("*").eq("business_id", businessId).maybeSingle(),
-        db.from("subscription_plans").select("*").eq("status", "active").order("sort_order"),
-        db
-          .from("warehouses")
-          .select("*")
-          .eq("business_id", businessId)
-          .or(ACTIVE_WAREHOUSE_FILTER)
-          .order("created_at"),
-        db.from("categories").select("*").eq("business_id", businessId).order("name"),
-        db.from("units_of_measure").select("*").eq("business_id", businessId).order("name"),
-        fetchAllQueryRows<Row>(
-          (from, to) =>
+        const activeMember =
+          memberList.find((m) => m.business_id === selectedBusinessId) ?? memberList[0] ?? null;
+        const business = activeMember?.businesses as Row | null;
+        const businessId = (business?.id as string | undefined) ?? null;
+
+        if (businessId && selectedBusinessId && selectedBusinessId !== businessId) {
+          try {
+            window.localStorage.setItem(BUSINESS_STORAGE_KEY, businessId);
+            window.localStorage.removeItem(WAREHOUSE_STORAGE_KEY);
+          } catch {
+            // ignore
+          }
+        }
+
+        if (!businessId) {
+          return {
+            ...EMPTY_STATE,
+            signedIn: true,
+            userId: uid,
+            userName: String(profile?.full_name ?? authUser?.name ?? ""),
+            userEmail: String(profile?.email ?? authUser?.email ?? ""),
+            businesses: businessesList,
+            subscriptionAccessActive: true,
+            onboardingCompleted: false,
+          };
+        }
+
+        const [
+          complianceRes,
+          taxProfileRes,
+          settingsRes,
+          onboardingRes,
+          subRes,
+          plansRes,
+          warehousesRes,
+          categoriesRes,
+          unitsRes,
+          productsRes,
+          balancesRes,
+          bundlesRes,
+          serialsRes,
+          batchesRes,
+          customersRes,
+          arRes,
+          suppliersRes,
+          poRes,
+          poItemsRes,
+          apRes,
+          invoicesRes,
+          salesRes,
+          saleItemsRes,
+          salePaymentsRes,
+          heldRes,
+          employeesRes,
+          attendanceRes,
+          payrollRes,
+          expensesRes,
+          notificationsRes,
+          auditRes,
+          stockMovementsRes,
+          connectionsRes,
+          registersRes,
+          cashTxnRes,
+          xReadingsRes,
+          zReadingsRes,
+          addonGroups,
+          addonLinks,
+          offlineQueue,
+          taxSnapshotsRes,
+          variantsRes,
+          unitConversionsRes,
+          accountDirectoryRes,
+          staffPinStatusesRes,
+        ] = await Promise.all([
+          db.from("business_compliance").select("*").eq("business_id", businessId).maybeSingle(),
+          Promise.resolve(
             db
-              .from("products")
-              .select("*")
+              .from(TAX_TABLES.businessTaxProfiles)
+              .select("country_code, tax_status, eis_config, updated_at")
               .eq("business_id", businessId)
-              .or(ACTIVE_NON_ARCHIVED_FILTER)
-              .order("name")
-              .order("id")
-              .range(from, to),
-          { chunkSize: 500 },
-        ).then((data) => ({ data })),
-        fetchAllQueryRows<Row>(
-          (from, to) =>
-            db
-              .from("inventory_balances")
-              .select("*")
-              .eq("business_id", businessId)
-              .order("id")
-              .range(from, to),
-          { chunkSize: 500 },
-        ).then((data) => ({ data })),
-        db.from("bundle_components").select("*").eq("business_id", businessId),
-        db
-          .from("serial_numbers")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .limit(1000),
-        db.from("batches").select("*").eq("business_id", businessId).order("expiry_date"),
-        db.from("customers").select("*").eq("business_id", businessId).order("name"),
-        db.from("accounts_receivable").select("*").eq("business_id", businessId),
-        db.from("suppliers").select("*").eq("business_id", businessId).order("name"),
-        db
-          .from("purchase_orders")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .limit(100),
-        db.from("purchase_order_items").select("*").eq("business_id", businessId),
-        db.from("accounts_payable").select("*").eq("business_id", businessId).order("due_date"),
-        db
-          .from("invoices")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .limit(100),
-        db
-          .from("sales")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .limit(500),
-        db
-          .from("sale_items")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .limit(500),
-        Promise.resolve(
+              .maybeSingle(),
+          ).catch(() => ({ data: null })),
+          db.from("business_settings").select("*").eq("business_id", businessId).maybeSingle(),
+          db.from("business_onboarding").select("*").eq("business_id", businessId).maybeSingle(),
+          db.from("subscriptions").select("*").eq("business_id", businessId).maybeSingle(),
+          db.from("subscription_plans").select("*").eq("status", "active").order("sort_order"),
           db
-            .from("sale_payments")
-            .select("sale_id,method,amount,reference,is_refund")
+            .from("warehouses")
+            .select("*")
             .eq("business_id", businessId)
-            .eq("is_refund", false)
-            .order("created_at", { ascending: true })
-            .limit(1500),
-        ).catch(() => ({ data: [] })),
-        db
-          .from("held_orders")
-          .select("*")
-          .eq("business_id", businessId)
-          .eq("status", "held")
-          .order("created_at", { ascending: false }),
-        db.from("employees").select("*").eq("business_id", businessId).order("full_name"),
-        db
-          .from("attendance")
-          .select("*")
-          .eq("business_id", businessId)
-          .gte("work_date", new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10))
-          .order("time_in", { ascending: false }),
-        db
-          .from("payroll")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("period_end", { ascending: false })
-          .limit(100),
-        db
-          .from("expenses")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .limit(150),
-        db
-          .from("notifications")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .limit(60),
-        db
-          .from("audit_logs")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .limit(100),
-        db
-          .from("inventory_movements")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .limit(200),
-        db.from("commerce_connections").select("*").eq("business_id", businessId),
-        db
-          .from("cash_registers")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("opened_at", { ascending: false })
-          .limit(20),
-        db
-          .from("cash_transactions")
-          .select("*")
-          .eq("business_id", businessId)
-          .gte("transaction_date", new Date().toISOString().slice(0, 10)),
-        Promise.resolve(
+            .or(ACTIVE_WAREHOUSE_FILTER)
+            .order("created_at"),
+          db.from("categories").select("*").eq("business_id", businessId).order("name"),
+          db.from("units_of_measure").select("*").eq("business_id", businessId).order("name"),
+          fetchAllQueryRows<Row>(
+            (from, to) =>
+              db
+                .from("products")
+                .select("*")
+                .eq("business_id", businessId)
+                .or(ACTIVE_NON_ARCHIVED_FILTER)
+                .order("name")
+                .order("id")
+                .range(from, to),
+            { chunkSize: 500 },
+          ).then((data) => ({ data })),
+          fetchAllQueryRows<Row>(
+            (from, to) =>
+              db
+                .from("inventory_balances")
+                .select("*")
+                .eq("business_id", businessId)
+                .order("id")
+                .range(from, to),
+            { chunkSize: 500 },
+          ).then((data) => ({ data })),
+          db.from("bundle_components").select("*").eq("business_id", businessId),
           db
-            .from(POS_READING_TABLES.xReadings)
+            .from("serial_numbers")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .limit(1000),
+          db.from("batches").select("*").eq("business_id", businessId).order("expiry_date"),
+          db.from("customers").select("*").eq("business_id", businessId).order("name"),
+          db.from("accounts_receivable").select("*").eq("business_id", businessId),
+          db.from("suppliers").select("*").eq("business_id", businessId).order("name"),
+          db
+            .from("purchase_orders")
             .select("*")
             .eq("business_id", businessId)
             .order("created_at", { ascending: false })
             .limit(100),
-        ).catch(() => ({ data: [] })),
-        db
-          .from("z_readings")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("reading_date", { ascending: false })
-          .limit(100),
-        fetchAddonGroups(businessId).catch(() => []),
-        fetchAddonLinks(businessId).catch(() => ({}) as Record<string, string[]>),
-        listOfflineSales(businessId).catch(() => []),
-        Promise.resolve(
+          db.from("purchase_order_items").select("*").eq("business_id", businessId),
+          db.from("accounts_payable").select("*").eq("business_id", businessId).order("due_date"),
           db
-            .from(TAX_TABLES.documentTaxSnapshots)
-            .select("document_id, inputs_json")
+            .from("invoices")
+            .select("*")
             .eq("business_id", businessId)
-            .in("document_type", ["sale", "pos_sale"])
-            .order("computed_at", { ascending: false })
+            .order("created_at", { ascending: false })
+            .limit(100),
+          db
+            .from("sales")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
             .limit(500),
-        ).catch(() => ({ data: [] })),
-        fetchAllQueryRows<Row>(
-          (from, to) =>
+          db
+            .from("sale_items")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .limit(500),
+          Promise.resolve(
             db
-              .from("product_variants")
+              .from("sale_payments")
+              .select("sale_id,method,amount,reference,is_refund")
+              .eq("business_id", businessId)
+              .eq("is_refund", false)
+              .order("created_at", { ascending: true })
+              .limit(1500),
+          ).catch(() => ({ data: [] })),
+          db
+            .from("held_orders")
+            .select("*")
+            .eq("business_id", businessId)
+            .eq("status", "held")
+            .order("created_at", { ascending: false }),
+          db.from("employees").select("*").eq("business_id", businessId).order("full_name"),
+          db
+            .from("attendance")
+            .select("*")
+            .eq("business_id", businessId)
+            .gte("work_date", new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10))
+            .order("time_in", { ascending: false }),
+          db
+            .from("payroll")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("period_end", { ascending: false })
+            .limit(100),
+          db
+            .from("expenses")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .limit(150),
+          db
+            .from("notifications")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .limit(60),
+          db
+            .from("audit_logs")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .limit(100),
+          db
+            .from("inventory_movements")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .limit(200),
+          db.from("commerce_connections").select("*").eq("business_id", businessId),
+          db
+            .from("cash_registers")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("opened_at", { ascending: false })
+            .limit(20),
+          db
+            .from("cash_transactions")
+            .select("*")
+            .eq("business_id", businessId)
+            .gte("transaction_date", new Date().toISOString().slice(0, 10)),
+          Promise.resolve(
+            db
+              .from(POS_READING_TABLES.xReadings)
               .select("*")
               .eq("business_id", businessId)
-              .or(ACTIVE_NON_ARCHIVED_FILTER)
-              .order("name")
-              .order("id")
-              .range(from, to),
-          { chunkSize: 500 },
-        )
-          .then((data) => ({ data }))
-          .catch(() => ({ data: [] as Row[] })),
-        db.from("unit_conversions").select("*").eq("business_id", businessId),
-        Promise.resolve(listBusinessAccountDirectory({ data: { businessId } })).catch(() => []),
-        Promise.resolve(callRpc("get_staff_pin_statuses", { _business_id: businessId }))
-          .then(async (res) => {
-            if (!res.error) return res;
-            if (isMissingStaffPinBackendError(res.error)) {
-              const rows = await getStaffPinStatusesFallback({ data: { businessId } });
-              return { data: rows, error: null };
-            }
-            return {
-              data: [] as Array<{
-                employee_id: string;
-                has_pin: boolean;
-                updated_at: string | null;
-              }>,
-            };
-          })
-          .catch(async () => {
-            try {
-              const rows = await getStaffPinStatusesFallback({ data: { businessId } });
-              return { data: rows, error: null };
-            } catch {
+              .order("created_at", { ascending: false })
+              .limit(100),
+          ).catch(() => ({ data: [] })),
+          db
+            .from("z_readings")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("reading_date", { ascending: false })
+            .limit(100),
+          fetchAddonGroups(businessId).catch(() => []),
+          fetchAddonLinks(businessId).catch(() => ({}) as Record<string, string[]>),
+          listOfflineSales(businessId).catch(() => []),
+          Promise.resolve(
+            db
+              .from(TAX_TABLES.documentTaxSnapshots)
+              .select("document_id, inputs_json")
+              .eq("business_id", businessId)
+              .in("document_type", ["sale", "pos_sale"])
+              .order("computed_at", { ascending: false })
+              .limit(500),
+          ).catch(() => ({ data: [] })),
+          fetchAllQueryRows<Row>(
+            (from, to) =>
+              db
+                .from("product_variants")
+                .select("*")
+                .eq("business_id", businessId)
+                .or(ACTIVE_NON_ARCHIVED_FILTER)
+                .order("name")
+                .order("id")
+                .range(from, to),
+            { chunkSize: 500 },
+          )
+            .then((data) => ({ data }))
+            .catch(() => ({ data: [] as Row[] })),
+          db.from("unit_conversions").select("*").eq("business_id", businessId),
+          Promise.resolve(listBusinessAccountDirectory({ data: { businessId } })).catch(() => []),
+          Promise.resolve(callRpc("get_staff_pin_statuses", { _business_id: businessId }))
+            .then(async (res) => {
+              if (!res.error) return res;
+              if (isMissingStaffPinBackendError(res.error)) {
+                const rows = await getStaffPinStatusesFallback({ data: { businessId } });
+                return { data: rows, error: null };
+              }
               return {
                 data: [] as Array<{
                   employee_id: string;
@@ -2261,1463 +2376,1576 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                   updated_at: string | null;
                 }>,
               };
-            }
-          }),
-      ]);
-
-      const compliance = (complianceRes.data ?? null) as Row | null;
-      const taxProfileRow = (taxProfileRes?.data ?? null) as Row | null;
-      const settings = (settingsRes.data ?? null) as Row | null;
-      const onboarding = (onboardingRes.data ?? null) as Row | null;
-      const extra = (settings?.extra as Record<string, any>) ?? {};
-
-      const resolvedCountry = String(
-        business?.country ?? taxProfileRow?.country_code ?? compliance?.jurisdiction ?? "",
-      );
-      const resolvedPackCode = resolvedCountry
-        ? resolvePackCountryCode(resolvedCountry)
-        : resolvePackCountryCode(String(compliance?.jurisdiction ?? "PH"));
-      const resolvedPack = getCountryPack(resolvedPackCode);
-      const resolvedCurrencyCode = String(
-        business?.currency ?? compliance?.base_currency ?? resolvedPack.currencyCode,
-      );
-      const resolvedTimezone = String(
-        business?.timezone ?? compliance?.timezone ?? resolvedPack.timezone,
-      );
-      const resolvedTaxStatus: TaxStatus | "" =
-        taxProfileRow || compliance
-          ? reconcileTaxStatusWithCompliance({
-              countryCode: resolvedPackCode,
-              profileRow: taxProfileRow,
-              complianceRow: compliance,
             })
-          : "";
-      const resolvedVatRegistered =
-        resolvedPackCode === "PH"
-          ? resolvedTaxStatus === "vat_registered"
-          : !!compliance?.is_vat_registered;
-      const forceNonVatItems = resolvedPackCode === "PH" && !resolvedVatRegistered;
+            .catch(async () => {
+              try {
+                const rows = await getStaffPinStatusesFallback({ data: { businessId } });
+                return { data: rows, error: null };
+              } catch {
+                return {
+                  data: [] as Array<{
+                    employee_id: string;
+                    has_pin: boolean;
+                    updated_at: string | null;
+                  }>,
+                };
+              }
+            }),
+        ]);
 
-      const sub = (subRes.data ?? null) as Row | null;
-      const plans = (plansRes.data ?? []) as Row[];
-      const subPlan = plans.find((p) => p.id === sub?.plan_id);
-      const warehouses = (warehousesRes.data ?? []) as Row[];
-      const defaultWarehouseId = pickDefaultWarehouseId(warehouses);
-      // Single-location model: always aggregate across any residual balance rows (activeWhId = null)
-      // while targeting the single primary location for all writes.
-      const activeWhId: string | null = null;
-      const currentWarehouse =
-        (defaultWarehouseId
-          ? warehouses.find((w) => String(w.id) === defaultWarehouseId)
-          : undefined) ??
-        warehouses[0] ??
-        null;
+        const compliance = (complianceRes.data ?? null) as Row | null;
+        const taxProfileRow = (taxProfileRes?.data ?? null) as Row | null;
+        const settings = (settingsRes.data ?? null) as Row | null;
+        const onboarding = (onboardingRes.data ?? null) as Row | null;
+        const extra = (settings?.extra as Record<string, any>) ?? {};
 
-      const balanceRows = (balancesRes.data ?? []) as Row[];
-      const productRows = (productsRes.data ?? []) as Row[];
-      const variantRows = (variantsRes?.data ?? []) as Row[];
-
-      // Pre-compute balances and verify whether any 0-quantity balance rows on legacy positive-stock
-      // items actually have reducing or count movements behind them.
-      const preResolution = resolveWarehouseStockMaps({
-        balances: balanceRows,
-        warehouses,
-        activeWarehouseId: activeWhId,
-      });
-      const zeroBalanceProductIds = new Set<string>();
-      for (const b of balanceRows) {
-        if (!b.product_id) continue;
-        if (Number(b.quantity ?? 0) === 0) {
-          zeroBalanceProductIds.add(String(b.product_id));
-        }
-      }
-      const candidateMovementProductIds = new Set<string>();
-      for (const p of productRows) {
-        const pid = String(p.id);
-        if (Number(p.stock ?? 0) > 0 && zeroBalanceProductIds.has(pid)) {
-          candidateMovementProductIds.add(pid);
-        }
-      }
-      for (const v of variantRows) {
-        const pid = String(v.product_id);
-        if (Number(v.stock ?? 0) > 0 && zeroBalanceProductIds.has(pid)) {
-          candidateMovementProductIds.add(pid);
-        }
-      }
-
-      let verificationMovements: Row[] = [];
-      if (candidateMovementProductIds.size > 0) {
-        const pidList = Array.from(candidateMovementProductIds);
-        const chunks: string[][] = [];
-        for (let i = 0; i < pidList.length; i += 100) {
-          chunks.push(pidList.slice(i, i + 100));
-        }
-        const chunkResults = await Promise.all(
-          chunks.map((chunk) =>
-            db
-              .from("inventory_movements")
-              .select(
-                "product_id,variant_id,warehouse_id,type,quantity,base_quantity,reference_type",
-              )
-              .eq("business_id", businessId)
-              .in("product_id", chunk),
-          ),
+        const resolvedCountry = String(
+          business?.country ?? taxProfileRow?.country_code ?? compliance?.jurisdiction ?? "",
         );
-        verificationMovements = chunkResults.flatMap((res) => (res.data ?? []) as Row[]);
-      }
+        const resolvedPackCode = resolvedCountry
+          ? resolvePackCountryCode(resolvedCountry)
+          : resolvePackCountryCode(String(compliance?.jurisdiction ?? "PH"));
+        const resolvedPack = getCountryPack(resolvedPackCode);
+        const resolvedCurrencyCode = String(
+          business?.currency ?? compliance?.base_currency ?? resolvedPack.currencyCode,
+        );
+        const resolvedTimezone = String(
+          business?.timezone ?? compliance?.timezone ?? resolvedPack.timezone,
+        );
+        const resolvedTaxStatus: TaxStatus | "" =
+          taxProfileRow || compliance
+            ? reconcileTaxStatusWithCompliance({
+                countryCode: resolvedPackCode,
+                profileRow: taxProfileRow,
+                complianceRow: compliance,
+              })
+            : "";
+        const resolvedVatRegistered =
+          resolvedPackCode === "PH"
+            ? resolvedTaxStatus === "vat_registered"
+            : !!compliance?.is_vat_registered;
+        const forceNonVatItems = resolvedPackCode === "PH" && !resolvedVatRegistered;
 
-      const stockResolution =
-        verificationMovements.length > 0
-          ? resolveWarehouseStockMaps({
-              balances: balanceRows,
-              warehouses,
-              activeWarehouseId: activeWhId,
-              movements: verificationMovements,
-            })
-          : preResolution;
+        const sub = (subRes.data ?? null) as Row | null;
+        const plans = (plansRes.data ?? []) as Row[];
+        const subPlan = plans.find((p) => p.id === sub?.plan_id);
+        const warehouses = (warehousesRes.data ?? []) as Row[];
+        const defaultWarehouseId = pickDefaultWarehouseId(warehouses);
+        // Single-location model: always aggregate across any residual balance rows (activeWhId = null)
+        // while targeting the single primary location for all writes.
+        const activeWhId: string | null = null;
+        const currentWarehouse =
+          (defaultWarehouseId
+            ? warehouses.find((w) => String(w.id) === defaultWarehouseId)
+            : undefined) ??
+          warehouses[0] ??
+          null;
 
-      const productWarehouseStock: Record<string, Record<string, number>> = {};
-      for (const p of productRows) {
-        const pid = String(p.id);
-        const breakdown = stockResolution.getProductWarehouseBreakdown(pid);
-        if (breakdown.size > 0) {
-          productWarehouseStock[pid] = Object.fromEntries(breakdown.entries());
-        }
-      }
+        const balanceRows = (balancesRes.data ?? []) as Row[];
+        const productRows = (productsRes.data ?? []) as Row[];
+        const variantRows = (variantsRes?.data ?? []) as Row[];
 
-      // Batches earliest expiry per product + normalized batch list
-      const batchExpiryIsoMap = new Map<string, string>();
-      const batchRows = (batchesRes.data ?? []) as Row[];
-      for (const batch of batchRows) {
-        const statusStr = String(batch.status ?? "active").toLowerCase();
-        if (
-          statusStr !== "cleared" &&
-          statusStr !== "depleted" &&
-          Number(batch.remaining_quantity ?? 0) > 0 &&
-          batch.expiry_date
-        ) {
-          const pid = String(batch.product_id);
-          const iso = toIsoDateString(String(batch.expiry_date));
-          if (iso && !batchExpiryIsoMap.has(pid)) {
-            batchExpiryIsoMap.set(pid, iso);
+        // Pre-compute balances and verify whether any 0-quantity balance rows on legacy positive-stock
+        // items actually have reducing or count movements behind them.
+        const preResolution = resolveWarehouseStockMaps({
+          balances: balanceRows,
+          warehouses,
+          activeWarehouseId: activeWhId,
+        });
+        const zeroBalanceProductIds = new Set<string>();
+        for (const b of balanceRows) {
+          if (!b.product_id) continue;
+          if (Number(b.quantity ?? 0) === 0) {
+            zeroBalanceProductIds.add(String(b.product_id));
           }
         }
-      }
+        const candidateMovementProductIds = new Set<string>();
+        for (const p of productRows) {
+          const pid = String(p.id);
+          if (Number(p.stock ?? 0) > 0 && zeroBalanceProductIds.has(pid)) {
+            candidateMovementProductIds.add(pid);
+          }
+        }
+        for (const v of variantRows) {
+          const pid = String(v.product_id);
+          if (Number(v.stock ?? 0) > 0 && zeroBalanceProductIds.has(pid)) {
+            candidateMovementProductIds.add(pid);
+          }
+        }
 
-      const variantsById = new Map<string, Row>();
-      const variantsByProduct = new Map<string, BomItemVariant[]>();
-      for (const v of variantRows) {
-        const vid = String(v.id);
-        const pid = String(v.product_id);
-        variantsById.set(vid, v);
-        const list = variantsByProduct.get(pid) ?? [];
-        list.push({
-          id: vid,
-          name: String(v.name),
-          sku: v.sku ? String(v.sku) : undefined,
-          cost: Number(v.cost_price ?? 0),
-          stock: stockResolution.getVariantStock(vid, v.stock),
-        });
-        variantsByProduct.set(pid, list);
-      }
+        let verificationMovements: Row[] = [];
+        if (candidateMovementProductIds.size > 0) {
+          const pidList = Array.from(candidateMovementProductIds);
+          const chunks: string[][] = [];
+          for (let i = 0; i < pidList.length; i += 100) {
+            chunks.push(pidList.slice(i, i + 100));
+          }
+          const chunkResults = await Promise.all(
+            chunks.map((chunk) =>
+              db
+                .from("inventory_movements")
+                .select(
+                  "product_id,variant_id,warehouse_id,type,quantity,base_quantity,reference_type",
+                )
+                .eq("business_id", businessId)
+                .in("product_id", chunk),
+            ),
+          );
+          verificationMovements = chunkResults.flatMap((res) => (res.data ?? []) as Row[]);
+        }
 
-      const unitConversions: UnitConversionRule[] = ((unitConversionsRes?.data ?? []) as Row[]).map(
-        (u) => ({
+        const stockResolution =
+          verificationMovements.length > 0
+            ? resolveWarehouseStockMaps({
+                balances: balanceRows,
+                warehouses,
+                activeWarehouseId: activeWhId,
+                movements: verificationMovements,
+              })
+            : preResolution;
+
+        const productWarehouseStock: Record<string, Record<string, number>> = {};
+        for (const p of productRows) {
+          const pid = String(p.id);
+          const breakdown = stockResolution.getProductWarehouseBreakdown(pid);
+          if (breakdown.size > 0) {
+            productWarehouseStock[pid] = Object.fromEntries(breakdown.entries());
+          }
+        }
+
+        // Batches earliest expiry per product + normalized batch list
+        const batchExpiryIsoMap = new Map<string, string>();
+        const batchRows = (batchesRes.data ?? []) as Row[];
+        for (const batch of batchRows) {
+          const statusStr = String(batch.status ?? "active").toLowerCase();
+          if (
+            statusStr !== "cleared" &&
+            statusStr !== "depleted" &&
+            Number(batch.remaining_quantity ?? 0) > 0 &&
+            batch.expiry_date
+          ) {
+            const pid = String(batch.product_id);
+            const iso = toIsoDateString(String(batch.expiry_date));
+            if (iso && !batchExpiryIsoMap.has(pid)) {
+              batchExpiryIsoMap.set(pid, iso);
+            }
+          }
+        }
+
+        const variantsById = new Map<string, Row>();
+        const variantsByProduct = new Map<string, BomItemVariant[]>();
+        for (const v of variantRows) {
+          const vid = String(v.id);
+          const pid = String(v.product_id);
+          variantsById.set(vid, v);
+          const list = variantsByProduct.get(pid) ?? [];
+          list.push({
+            id: vid,
+            name: String(v.name),
+            sku: v.sku ? String(v.sku) : undefined,
+            cost: Number(v.cost_price ?? 0),
+            stock: stockResolution.getVariantStock(vid, v.stock),
+          });
+          variantsByProduct.set(pid, list);
+        }
+
+        const unitConversions: UnitConversionRule[] = (
+          (unitConversionsRes?.data ?? []) as Row[]
+        ).map((u) => ({
           product_id: u.product_id ? String(u.product_id) : null,
           variant_id: u.variant_id ? String(u.variant_id) : null,
           from_unit: String(u.from_unit),
           to_unit: String(u.to_unit),
           factor: Number(u.factor ?? 1),
-        }),
-      );
+        }));
 
-      const categoryRows = (categoriesRes.data ?? []) as Row[];
-      const catById = new Map<string, string>(
-        categoryRows.map((c) => [String(c.id), String(c.name)]),
-      );
-      const addonGroupById = new Map(addonGroups.map((g) => [g.id, g]));
+        const categoryRows = (categoriesRes.data ?? []) as Row[];
+        const catById = new Map<string, string>(
+          categoryRows.map((c) => [String(c.id), String(c.name)]),
+        );
+        const addonGroupById = new Map(addonGroups.map((g) => [g.id, g]));
 
-      const productById = new Map<string, Row>(productRows.map((p) => [String(p.id), p]));
+        const productById = new Map<string, Row>(productRows.map((p) => [String(p.id), p]));
 
-      const items: ShopItem[] = productRows.map((p, idx) => {
-        const pid = String(p.id);
-        const catName =
-          (p.category_id ? catById.get(String(p.category_id)) : undefined) ?? "General";
-        const linkedGroupIds = addonLinks[pid] ?? [];
-        const optionGroups: ShopItemOptionGroup[] = linkedGroupIds
-          .map((gid) => addonGroupById.get(gid))
-          .filter((g): g is NonNullable<typeof g> => !!g)
-          .map((g) => ({
-            id: g.id,
-            name: g.name,
-            required: g.rule === "pick1_required",
-            choices: g.options.map((o) => ({
-              id: o.id ?? o.key,
-              label: o.name,
-              priceDelta: Number(o.extra_price ?? 0),
-            })),
-          }));
-        const itemVariants = variantsByProduct.get(pid) ?? [];
-
-        return {
-          id: pid,
-          name: String(p.name),
-          category: catName,
-          categoryId: p.category_id ? String(p.category_id) : null,
-          sellBy: String(p.unit || "pc"),
-          price: Number(p.selling_price ?? 0),
-          cost: Number(p.average_cost ?? p.cost_price ?? 0),
-          stock: stockResolution.getProductStock(pid, p.stock),
-          lowStockAlert: Number(p.reorder_level ?? p.min_stock ?? 0),
-          barcode: String(p.barcode ?? p.sku ?? ""),
-          hasDedicatedBarcode: Boolean(String(p.barcode ?? "").trim()),
-          sku: String(p.sku ?? ""),
-          imageUrl: p.image_url ? String(p.image_url) : null,
-          expiryDate: p.expiration_date
-            ? formatShortDate(String(p.expiration_date))
-            : batchExpiryIsoMap.has(pid)
-              ? formatShortDate(batchExpiryIsoMap.get(pid)!)
-              : undefined,
-          expiryDateIso: p.expiration_date
-            ? toIsoDateString(String(p.expiration_date))
-            : (batchExpiryIsoMap.get(pid) ?? null),
-          ownExpiryDateIso: p.expiration_date ? toIsoDateString(String(p.expiration_date)) : null,
-          trackSerials: !!p.track_serial,
-          trackStock: p.track_stock !== false,
-          isIngredientOnly: p.inventory_model === "raw_material" || p.is_sellable === false,
-          sellOnline: p.is_sellable !== false,
-          consumptionMode: p.consumption_mode === "on_production" ? "on_production" : "on_sale",
-          hasVariants: Boolean(p.has_variants || itemVariants.length > 0),
-          variants: itemVariants,
-          taxRate: forceNonVatItems ? 0 : p.tax_rate != null ? Number(p.tax_rate) : null,
-          defaultTaxType: forceNonVatItems
-            ? resolvedTaxStatus === "exempt"
-              ? "VAT_EXEMPT"
-              : "NON_VAT"
-            : p.default_tax_type
-              ? String(p.default_tax_type)
-              : null,
-          tone: TONES[idx % TONES.length],
-          optionGroups: optionGroups.length > 0 ? optionGroups : undefined,
-        };
-      });
-
-      const categories = categoryRows.map((c, idx) => {
-        const cid = String(c.id);
-        const count = productRows.filter((p) => String(p.category_id ?? "") === cid).length;
-        return {
-          id: cid,
-          name: String(c.name),
-          color: CAT_COLORS[idx % CAT_COLORS.length],
-          count,
-        };
-      });
-
-      const units: UnitWay[] = ((unitsRes.data ?? []) as Row[]).map((u) => ({
-        id: String(u.id),
-        name: String(u.name),
-        short: String(u.code),
-        example: u.is_base ? `Base ${u.category} unit` : `${u.category} unit`,
-      }));
-
-      // Bundle recipes
-      const bundleRows = (bundlesRes.data ?? []) as Row[];
-      const bundlesByProduct = new Map<string, Row[]>();
-      for (const b of bundleRows) {
-        const key = String(b.bundle_product_id);
-        const arr = bundlesByProduct.get(key) ?? [];
-        arr.push(b);
-        bundlesByProduct.set(key, arr);
-      }
-      const batches: ShopBatch[] = batchRows
-        .map((b) => {
-          const pid = String(b.product_id ?? "");
-          const prod = productById.get(pid);
+        const items: ShopItem[] = productRows.map((p, idx) => {
+          const pid = String(p.id);
           const catName =
-            (prod?.category_id ? catById.get(String(prod.category_id)) : undefined) ?? "General";
-          const expiryIso = toIsoDateString(b.expiry_date ? String(b.expiry_date) : null);
-          if (!expiryIso) return null;
+            (p.category_id ? catById.get(String(p.category_id)) : undefined) ?? "General";
+          const linkedGroupIds = addonLinks[pid] ?? [];
+          const optionGroups: ShopItemOptionGroup[] = linkedGroupIds
+            .map((gid) => addonGroupById.get(gid))
+            .filter((g): g is NonNullable<typeof g> => !!g)
+            .map((g) => ({
+              id: g.id,
+              name: g.name,
+              required: g.rule === "pick1_required",
+              choices: g.options.map((o) => ({
+                id: o.id ?? o.key,
+                label: o.name,
+                priceDelta: Number(o.extra_price ?? 0),
+              })),
+            }));
+          const itemVariants = variantsByProduct.get(pid) ?? [];
+
           return {
-            id: String(b.id),
-            productId: pid,
-            productName: String(prod?.name ?? "Item"),
-            sellBy: String(prod?.unit ?? "pc"),
+            id: pid,
+            name: String(p.name),
             category: catName,
-            warehouseId: b.warehouse_id ? String(b.warehouse_id) : null,
-            batchNumber: String(b.batch_number ?? b.lot_number ?? "LOT"),
-            expiryDateIso: expiryIso,
-            quantity: Number(b.quantity ?? b.remaining_quantity ?? 0),
-            remainingQuantity: Number(b.remaining_quantity ?? 0),
-            status: String(b.status ?? "active"),
+            categoryId: p.category_id ? String(p.category_id) : null,
+            sellBy: String(p.unit || "pc"),
+            price: Number(p.selling_price ?? 0),
+            cost: Number(p.average_cost ?? p.cost_price ?? 0),
+            stock: stockResolution.getProductStock(pid, p.stock),
+            lowStockAlert: Number(p.reorder_level ?? p.min_stock ?? 0),
+            barcode: String(p.barcode ?? p.sku ?? ""),
+            hasDedicatedBarcode: Boolean(String(p.barcode ?? "").trim()),
+            sku: String(p.sku ?? ""),
+            imageUrl: p.image_url ? String(p.image_url) : null,
+            expiryDate: p.expiration_date
+              ? formatShortDate(String(p.expiration_date))
+              : batchExpiryIsoMap.has(pid)
+                ? formatShortDate(batchExpiryIsoMap.get(pid)!)
+                : undefined,
+            expiryDateIso: p.expiration_date
+              ? toIsoDateString(String(p.expiration_date))
+              : (batchExpiryIsoMap.get(pid) ?? null),
+            ownExpiryDateIso: p.expiration_date ? toIsoDateString(String(p.expiration_date)) : null,
+            trackSerials: !!p.track_serial,
+            trackStock: p.track_stock !== false,
+            isIngredientOnly: p.inventory_model === "raw_material" || p.is_sellable === false,
+            sellOnline: p.is_sellable !== false,
+            consumptionMode: p.consumption_mode === "on_production" ? "on_production" : "on_sale",
+            hasVariants: Boolean(p.has_variants || itemVariants.length > 0),
+            variants: itemVariants,
+            taxRate: forceNonVatItems ? 0 : p.tax_rate != null ? Number(p.tax_rate) : null,
+            defaultTaxType: forceNonVatItems
+              ? resolvedTaxStatus === "exempt"
+                ? "VAT_EXEMPT"
+                : "NON_VAT"
+              : p.default_tax_type
+                ? String(p.default_tax_type)
+                : null,
+            tone: TONES[idx % TONES.length],
+            optionGroups: optionGroups.length > 0 ? optionGroups : undefined,
           };
-        })
-        .filter((b): b is ShopBatch => b !== null);
+        });
 
-      const recipes: ShopRecipe[] = Array.from(bundlesByProduct.entries()).map(
-        ([bundlePid, rows]) => {
-          const parent = productById.get(bundlePid);
-          const ingredients: RecipeIngredient[] = rows.map((r) => {
-            const comp = productById.get(String(r.component_product_id));
-            const variantId = r.variant_id ? String(r.variant_id) : null;
-            const variant = variantId ? variantsById.get(variantId) : undefined;
-            const qtyVal = Number(r.entered_quantity ?? r.quantity ?? 0);
-            const unitStr = String(r.entered_unit ?? comp?.unit ?? "");
-            const stockQtyVal = Number(r.quantity ?? 0);
-            const unitCostVal = Number(
-              r.unit_cost ??
-                (variant && Number(variant.cost_price ?? 0) > 0 ? variant.cost_price : undefined) ??
-                comp?.average_cost ??
-                comp?.cost_price ??
-                0,
-            );
-            return {
-              id: String(r.id),
-              componentProductId: String(r.component_product_id),
-              variantId,
-              variantName: variant ? String(variant.name) : null,
-              name: String(comp?.name ?? "Ingredient"),
-              qty: `${qtyVal}${unitStr ? ` ${unitStr}` : ""}`,
-              numericQty: qtyVal,
-              unit: unitStr,
-              stockQty: stockQtyVal,
-              unitCost: unitCostVal,
-              cost: roundMoney2(unitCostVal * stockQtyVal),
-            };
-          });
-          return {
-            id: `rec-${bundlePid}`,
-            productId: bundlePid,
-            name: String(parent?.name ?? "Recipe"),
-            sellingPrice: Number(parent?.selling_price ?? 0),
-            consumptionMode:
-              parent?.consumption_mode === "on_production" ? "on_production" : "on_sale",
-            totalCost: roundMoney2(ingredients.reduce((sum, ing) => sum + ing.cost, 0)),
-            ingredients,
-          };
-        },
-      );
-
-      const supplierNameLookup = new Map<string, string>(
-        ((suppliersRes.data ?? []) as Row[]).map((sup) => [String(sup.id), String(sup.name ?? "")]),
-      );
-
-      const serials: SerialEntry[] = ((serialsRes.data ?? []) as Row[]).map((s) => {
-        const prod = productById.get(String(s.product_id));
-        const info = getSerialStatusInfo(s.status ? String(s.status) : "in_stock");
-        const supId = s.supplier_id ? String(s.supplier_id) : null;
-        return {
-          id: String(s.id),
-          productId: String(s.product_id),
-          itemName: String(prod?.name ?? "Item"),
-          sellBy: String(prod?.unit ?? "pc"),
-          serialNumber: String(s.serial_number),
-          status: info.status,
-          statusLabel: info.label,
-          supplierId: supId,
-          supplierName: supId ? (supplierNameLookup.get(supId) ?? null) : null,
-          purchaseDateIso: toIsoDateString(s.purchase_date ? String(s.purchase_date) : null),
-          warrantyExpiryIso: toIsoDateString(s.warranty_expiry ? String(s.warranty_expiry) : null),
-          notes: s.notes ? String(s.notes) : null,
-          warehouseId: s.warehouse_id ? String(s.warehouse_id) : null,
-          createdAtIso: s.created_at ? String(s.created_at) : null,
-        };
-      });
-      const serialNumberById = new Map<string, string>();
-      for (const s of serials) {
-        if (s.id && s.serialNumber) {
-          serialNumberById.set(s.id, s.serialNumber);
-        }
-      }
-
-      // Customers & overdue AR calculation
-      const arRows = (arRes.data ?? []) as Row[];
-      const nowMs = Date.now();
-      const customers: ShopCustomer[] = ((customersRes.data ?? []) as Row[])
-        .filter((c) => !c.is_walk_in)
-        .map((c) => {
+        const categories = categoryRows.map((c, idx) => {
           const cid = String(c.id);
-          const openAr = arRows.filter(
-            (r) =>
-              String(r.customer_id ?? "") === cid &&
-              r.status !== "paid" &&
-              Number(r.amount) > Number(r.paid ?? 0),
-          );
-          const arOwed = openAr.reduce(
-            (s, r) => s + Math.max(0, Number(r.amount) - Number(r.paid ?? 0)),
-            0,
-          );
-          const balanceOwed = Math.max(Number(c.balance ?? 0), arOwed);
-          let maxDays = 0;
-          for (const r of openAr) {
-            if (r.due_date) {
-              const diff = Math.floor((nowMs - new Date(String(r.due_date)).getTime()) / 86400000);
-              if (diff > maxDays) maxDays = diff;
-            }
-          }
+          const count = productRows.filter((p) => String(p.category_id ?? "") === cid).length;
           return {
             id: cid,
             name: String(c.name),
-            phone: String(c.phone ?? ""),
-            email: String(c.email ?? ""),
-            notes: c.notes ? String(c.notes) : undefined,
-            lastVisit: formatShortDate(c.updated_at ? String(c.updated_at) : String(c.created_at)),
-            balanceOwed,
-            daysOverdue: maxDays,
-            tin: c.tax_id ? String(c.tax_id) : undefined,
-            address: c.address ? String(c.address) : undefined,
-            isWithholdingAgent: !!c.is_withholding_agent,
-            defaultCwtAtc: c.default_cwt_atc ? String(c.default_cwt_atc) : null,
+            color: CAT_COLORS[idx % CAT_COLORS.length],
+            count,
           };
         });
 
-      const supplierRows = (suppliersRes.data ?? []) as Row[];
-      const supById = new Map<string, Row>(supplierRows.map((s) => [String(s.id), s]));
-      const poRows = (poRes.data ?? []) as Row[];
-      const poItemRows = (poItemsRes.data ?? []) as Row[];
+        const units: UnitWay[] = ((unitsRes.data ?? []) as Row[]).map((u) => ({
+          id: String(u.id),
+          name: String(u.name),
+          short: String(u.code),
+          example: u.is_base ? `Base ${u.category} unit` : `${u.category} unit`,
+        }));
 
-      const suppliers: ShopSupplier[] = supplierRows.map((s) => {
-        const sid = String(s.id);
-        const latestPo = poRows.find((p) => String(p.supplier_id ?? "") === sid);
-        return {
-          id: sid,
-          name: String(s.name),
-          contact: String(s.contact_person ?? ""),
-          phone: String(s.phone ?? ""),
-          email: s.email ? String(s.email) : undefined,
-          balanceOwed: Number(s.balance ?? 0),
-          lastOrder: latestPo ? formatShortDate(String(latestPo.order_date)) : "No orders yet",
-          tin: s.tax_number ? String(s.tax_number) : undefined,
-          address: s.address ? String(s.address) : undefined,
-          vatRegistered: s.vat_registered !== false,
-          taxpayerClassification:
-            s.taxpayer_classification === "individual" ? "individual" : "corporate",
-          defaultEwtAtc: s.default_ewt_atc ? String(s.default_ewt_atc) : null,
-        };
-      });
-
-      const purchaseOrders: ShopPurchaseOrder[] = poRows.map((po) => {
-        const pid = String(po.id);
-        const lines = poItemRows.filter((i) => String(i.purchase_order_id) === pid);
-        const sup = supById.get(String(po.supplier_id ?? ""));
-        const rawStatus = normalizePoStatus(po.status ? String(po.status) : "pending_approval");
-        return {
-          id: pid,
-          poNumber: String(po.po_number),
-          supplierId: String(po.supplier_id ?? ""),
-          supplierName: String(sup?.name ?? "Supplier"),
-          supplierPhone: sup?.phone ? String(sup.phone) : undefined,
-          supplierEmail: sup?.email ? String(sup.email) : undefined,
-          supplierContact: sup?.contact_person ? String(sup.contact_person) : undefined,
-          supplierAddress: sup?.address ? String(sup.address) : undefined,
-          date: formatShortDate(String(po.order_date)),
-          rawDate: String(po.order_date ?? ""),
-          expectedDate: po.expected_date ? String(po.expected_date) : null,
-          notes: po.notes ? String(po.notes) : null,
-          total: Number(po.total ?? 0),
-          status: rawStatus === "received" || rawStatus === "closed" ? "Received" : "On the way",
-          rawStatus,
-          approvedAt: po.approved_at ? String(po.approved_at) : null,
-          approvedBy: po.approved_by ? String(po.approved_by) : null,
-          sentAt: po.sent_at ? String(po.sent_at) : null,
-          closedAt: po.closed_at ? String(po.closed_at) : null,
-          cancelReason: po.cancel_reason ? String(po.cancel_reason) : null,
-          items: lines.map((l) => {
-            const productId = String(l.product_id ?? "");
-            const prod = productById.get(productId);
-            const stockUnit = String(prod?.unit ?? l.unit ?? "pcs");
-            const orderedUnit = String(l.entered_unit ?? l.unit ?? stockUnit);
-            const orderedQty = Number(l.entered_quantity ?? l.quantity ?? 0);
-            const stockOrdered = Number(l.quantity ?? orderedQty);
-            const lineTotal = Number(l.total ?? 0);
-            const expectedUnitCost =
-              orderedUnit !== stockUnit && orderedQty > 0 && lineTotal > 0
-                ? roundMoney2(lineTotal / orderedQty)
-                : Number(l.unit_cost ?? 0);
+        // Bundle recipes
+        const bundleRows = (bundlesRes.data ?? []) as Row[];
+        const bundlesByProduct = new Map<string, Row[]>();
+        for (const b of bundleRows) {
+          const key = String(b.bundle_product_id);
+          const arr = bundlesByProduct.get(key) ?? [];
+          arr.push(b);
+          bundlesByProduct.set(key, arr);
+        }
+        const batches: ShopBatch[] = batchRows
+          .map((b) => {
+            const pid = String(b.product_id ?? "");
+            const prod = productById.get(pid);
+            const catName =
+              (prod?.category_id ? catById.get(String(prod.category_id)) : undefined) ?? "General";
+            const expiryIso = toIsoDateString(b.expiry_date ? String(b.expiry_date) : null);
+            if (!expiryIso) return null;
             return {
-              poItemId: String(l.id),
-              itemId: productId,
-              name: String(prod?.name ?? "Item"),
-              unit: orderedUnit,
-              stockUnit,
-              ordered: orderedQty,
-              stockOrdered,
-              received: Number(l.received_quantity ?? 0),
-              damaged: Number(l.damaged_quantity ?? 0),
-              rejected: Number(l.rejected_quantity ?? 0),
-              unitCost: expectedUnitCost,
+              id: String(b.id),
+              productId: pid,
+              productName: String(prod?.name ?? "Item"),
+              sellBy: String(prod?.unit ?? "pc"),
+              category: catName,
+              warehouseId: b.warehouse_id ? String(b.warehouse_id) : null,
+              batchNumber: String(b.batch_number ?? b.lot_number ?? "LOT"),
+              expiryDateIso: expiryIso,
+              quantity: Number(b.quantity ?? b.remaining_quantity ?? 0),
+              remainingQuantity: Number(b.remaining_quantity ?? 0),
+              status: String(b.status ?? "active"),
             };
-          }),
-        };
-      });
+          })
+          .filter((b): b is ShopBatch => b !== null);
 
-      const bills: ShopBill[] = ((apRes.data ?? []) as Row[]).map((ap) => {
-        const sup = supById.get(String(ap.supplier_id ?? ""));
-        const noteText = String(ap.notes ?? "");
-        const [noteVendor, noteCategory] = noteText.includes(" · ")
-          ? noteText.split(" · ", 2)
-          : [noteText, "Payable"];
-        const isPaid = ap.status === "paid" || Number(ap.paid ?? 0) >= Number(ap.amount ?? 0);
-        const dueMs = ap.due_date ? new Date(String(ap.due_date)).getTime() : nowMs;
-        const isLate = !isPaid && ap.due_date && dueMs < nowMs;
-        const grossAmt = Number(ap.amount ?? 0);
-        return {
-          id: String(ap.id),
-          supplierId: ap.supplier_id ? String(ap.supplier_id) : undefined,
-          supplierName: String(sup?.name ?? (noteVendor || "Vendor")),
-          supplierTin: sup?.tax_number ? String(sup.tax_number) : undefined,
-          supplierAddress: sup?.address ? String(sup.address) : undefined,
-          category: String(noteCategory || "Payable"),
-          rawDueDate: ap.due_date ? String(ap.due_date).slice(0, 10) : undefined,
-          dueDate: ap.due_date
-            ? `${isPaid ? "Paid" : "Due"} ${formatShortDate(String(ap.due_date))}`
-            : isPaid
-              ? "Paid"
-              : "No due date",
-          amount: isPaid ? grossAmt : Math.max(0, grossAmt - Number(ap.paid ?? 0)),
-          grossAmount: grossAmt,
-          status: isPaid ? "Paid" : isLate ? "Late" : "Due soon",
-          subjectToEwt: !!ap.subject_to_ewt,
-          vendorVatRegistered: ap.vendor_vat_registered !== false,
-          ewtAtcCode: ap.ewt_atc_code ? String(ap.ewt_atc_code) : null,
-          ewtRate: Number(ap.ewt_rate ?? 0),
-          taxBaseAmount: Number(ap.tax_base_amount ?? 0),
-          inputVatAmount: Number(ap.input_vat_amount ?? 0),
-          ewtAmount: Number(ap.ewt_amount ?? 0),
-          netPayableAmount: Number(ap.net_payable_amount ?? 0),
-          form2307Number: ap.form_2307_number ? String(ap.form_2307_number) : null,
-          form2307IssuedAt: ap.form_2307_issued_at ? String(ap.form_2307_issued_at) : null,
-          paidAt: ap.paid_at ? String(ap.paid_at) : null,
-          paymentMethod: ap.payment_method ? String(ap.payment_method) : null,
-          journalEntryId: ap.journal_entry_id ? String(ap.journal_entry_id) : null,
-        };
-      });
-
-      const custById = new Map<string, ShopCustomer>(customers.map((c) => [c.id, c]));
-      const invoices: ShopInvoice[] = ((invoicesRes.data ?? []) as Row[]).map((inv) => {
-        const cid = String(inv.customer_id ?? "");
-        const matchedCust = custById.get(cid);
-        const cname = String(inv.customer_name_snapshot ?? matchedCust?.name ?? "Customer");
-        const isPaid = inv.status === "paid" || Number(inv.paid ?? 0) >= Number(inv.total ?? 0);
-        const dueMs = inv.due_date ? new Date(String(inv.due_date)).getTime() : nowMs;
-        const isLate = !isPaid && inv.due_date && dueMs < nowMs;
-        return {
-          id: String(inv.id),
-          invoiceNumber: String(inv.invoice_number),
-          customerId: cid,
-          customerName: cname,
-          customerTin: inv.customer_tin_snapshot
-            ? String(inv.customer_tin_snapshot)
-            : matchedCust?.tin,
-          customerAddress: matchedCust?.address,
-          issuedDate: formatShortDate(String(inv.issue_date)),
-          rawIssuedDate: String(inv.issue_date ?? "").slice(0, 10),
-          dueDate: inv.due_date ? formatShortDate(String(inv.due_date)) : "—",
-          amount: Number(inv.total ?? 0),
-          paid: Number(inv.paid ?? 0),
-          status: isPaid ? "Paid" : isLate ? "Late" : "Unpaid",
-          showEstimatedCwt: !!inv.show_estimated_cwt,
-          estimatedCwtAtc: inv.estimated_cwt_atc ? String(inv.estimated_cwt_atc) : null,
-          estimatedCwtRate: Number(inv.estimated_cwt_rate ?? 0),
-          estimatedCwtAmount: Number(inv.estimated_cwt_amount ?? 0),
-          vatRegisteredSnapshot:
-            inv.vat_registered_snapshot != null ? Boolean(inv.vat_registered_snapshot) : undefined,
-          items: [
-            { name: String(inv.notes || "Invoice items"), qty: 1, price: Number(inv.total ?? 0) },
-          ],
-        };
-      });
-
-      // Sales & sale items & offline queue
-      const saleItemsBySale = new Map<string, SaleItemLine[]>();
-      for (const si of (saleItemsRes.data ?? []) as Row[]) {
-        const sid = String(si.sale_id);
-        const arr = saleItemsBySale.get(sid) ?? [];
-        const lineSerialIds =
-          Array.isArray(si.serial_ids) && si.serial_ids.length > 0
-            ? si.serial_ids.map(String).filter(Boolean)
-            : [];
-        const lineSerialNumbers = normalizeReceiptSerialNumbers(
-          lineSerialIds
-            .map((id) => serialNumberById.get(id))
-            .filter((sn): sn is string => typeof sn === "string" && sn.trim().length > 0),
-        );
-        arr.push({
-          itemId: String(si.product_id ?? ""),
-          name: String(si.product_name ?? "Item"),
-          qty: Number(si.quantity ?? 1),
-          price: Number(si.unit_price ?? 0),
-          note: si.notes ? String(si.notes) : undefined,
-          ...(lineSerialIds.length > 0 ? { serialIds: lineSerialIds } : {}),
-          ...(lineSerialNumbers.length > 0 ? { serialNumbers: lineSerialNumbers } : {}),
-        });
-        saleItemsBySale.set(sid, arr);
-      }
-
-      const salePaymentsBySale = new Map<string, SalePaymentBreakdownEntry[]>();
-      for (const sp of (salePaymentsRes?.data ?? []) as Row[]) {
-        if (sp.is_refund) continue;
-        const sid = String(sp.sale_id ?? "");
-        if (!sid) continue;
-        const amt = roundSplitMoney(Number(sp.amount ?? 0));
-        if (amt <= 0) continue;
-        const ref =
-          typeof sp.reference === "string" && sp.reference.trim() ? sp.reference.trim() : undefined;
-        const arr = salePaymentsBySale.get(sid) ?? [];
-        arr.push({
-          method: mapSaleMethod(sp.method ? String(sp.method) : null),
-          amount: amt,
-          ...(ref ? { reference: ref } : {}),
-        });
-        salePaymentsBySale.set(sid, arr);
-      }
-
-      const staffRows = (employeesRes.data ?? []) as Row[];
-      const staffByUserId = new Map<string, string>(
-        staffRows.filter((e) => e.user_id).map((e) => [String(e.user_id), String(e.full_name)]),
-      );
-      const accountByUserId = buildAccountNameLookup({
-        directory: accountDirectoryRes,
-        employees: staffRows.map((e) => ({
-          user_id: e.user_id ? String(e.user_id) : null,
-          full_name: e.full_name ? String(e.full_name) : null,
-          email: e.email ? String(e.email) : null,
-        })),
-        currentUser: {
-          userId: uid,
-          fullName: profile?.full_name ? String(profile.full_name) : (authUser?.name ?? null),
-          email: profile?.email ? String(profile.email) : (authUser?.email ?? null),
-        },
-      });
-      const ownerName = String(profile?.full_name ?? authUser?.name ?? "Owner");
-
-      const receiptSnapshotByDocId = new Map<string, ReceiptPresentationSnapshot>();
-      for (const snap of (taxSnapshotsRes?.data ?? []) as Row[]) {
-        const docId = String(snap.document_id ?? "");
-        if (!docId || receiptSnapshotByDocId.has(docId)) continue;
-        const inputs = (snap.inputs_json ?? {}) as Record<string, unknown>;
-        const parsed = parseReceiptPresentationSnapshot(inputs.receiptPresentation);
-        if (parsed) receiptSnapshotByDocId.set(docId, parsed);
-      }
-
-      const onlineSales: ShopSale[] = ((salesRes.data ?? []) as Row[]).map((s) => {
-        const sid = String(s.id);
-        const isRefund =
-          s.status === "voided" || s.payment_status === "refunded" || s.document_type === "return";
-        const isPayLater =
-          !isRefund && (s.payment_method === "credit" || s.payment_status === "unpaid");
-        const linkedCust = s.customer_id ? custById.get(String(s.customer_id)) : undefined;
-        const parsedFulfillment = parseSaleFulfillmentNotes(
-          typeof s.notes === "string" ? s.notes : null,
-        );
-        const snap = receiptSnapshotByDocId.get(sid) ?? null;
-        const extractedTin =
-          linkedCust?.notes
-            ?.match(/(?:TIN|UEN|EIN|VAT|GST|TAX ID)[:\s#]*([A-Z0-9-]{4,})/i)?.[1]
-            ?.trim() ?? undefined;
-        const rawItems = saleItemsBySale.get(sid) ?? [];
-        const itemsWithTaxCode = rawItems.map((it, idx) => {
-          const code = snap?.itemTaxCodes?.[idx]?.trim();
-          const serialNumbers =
-            it.serialNumbers && it.serialNumbers.length > 0
-              ? it.serialNumbers
-              : snap?.itemSerialNumbers?.[idx]?.length
-                ? snap.itemSerialNumbers[idx]
-                : undefined;
-          return {
-            ...it,
-            ...(code && !it.taxCode ? { taxCode: code } : {}),
-            ...(serialNumbers ? { serialNumbers } : {}),
-          };
-        });
-        const sidPayments = salePaymentsBySale.get(sid);
-        const resolvedMethod: ShopSale["method"] =
-          sidPayments && sidPayments.length > 1 ? "Split" : mapSaleMethod(s.payment_method);
-        const singleNonCashRef =
-          sidPayments && sidPayments.length === 1 ? sidPayments[0]?.reference : undefined;
-        return {
-          id: sid,
-          receiptNo: String(s.sale_number || `#${sid.slice(0, 6)}`),
-          createdAt: String(s.created_at),
-          timeLabel: formatShortDate(String(s.created_at)),
-          customerId: s.customer_id ? String(s.customer_id) : undefined,
-          customerName: String(s.customer_name_snapshot ?? linkedCust?.name ?? "Walk-in"),
-          customerEmail: linkedCust?.email || undefined,
-          cashierName:
-            extractCashierFromSaleNotes(typeof s.notes === "string" ? s.notes : null) ??
-            staffByUserId.get(String(s.created_by ?? "")) ??
-            ownerName,
-          method: resolvedMethod,
-          ...(sidPayments && sidPayments.length > 0 ? { paymentBreakdown: sidPayments } : {}),
-          ...(singleNonCashRef ? { gcashRef: singleNonCashRef } : {}),
-          items: itemsWithTaxCode,
-          subtotal: Number(s.subtotal ?? s.total ?? 0),
-          discountLabel: s.statutory_discount_type ? String(s.statutory_discount_type) : undefined,
-          discountAmount: Number(s.discount ?? 0),
-          discountIdNumber: s.statutory_buyer_id
-            ? String(s.statutory_buyer_id)
-            : snap?.statutoryBuyerId || undefined,
-          buyerTaxId: s.statutory_buyer_tin
-            ? String(s.statutory_buyer_tin)
-            : snap?.buyerTaxId || extractedTin,
-          total: Number(s.total ?? 0),
-          status: isRefund ? "Refunded" : isPayLater ? "Pay later" : "Paid",
-          queuedOffline: false,
-          orderType: parsedFulfillment.orderType,
-          tableLabel: parsedFulfillment.tableLabel,
-          fulfillmentNote: parsedFulfillment.fulfillmentNote,
-          registerId: s.register_id ? String(s.register_id) : null,
-          tax: s.tax != null ? Number(s.tax) : undefined,
-          vatableAmount: s.vatable_amount != null ? Number(s.vatable_amount) : undefined,
-          vatAmount: s.vat_amount != null ? Number(s.vat_amount) : undefined,
-          vatExemptAmount: s.vat_exempt_amount != null ? Number(s.vat_exempt_amount) : undefined,
-          zeroRatedAmount: s.zero_rated_amount != null ? Number(s.zero_rated_amount) : undefined,
-          nonVatAmount: s.non_vat_amount != null ? Number(s.non_vat_amount) : undefined,
-          grandTotalBefore: s.grand_total_before != null ? Number(s.grand_total_before) : undefined,
-          grandTotalAfter: s.grand_total_after != null ? Number(s.grand_total_after) : undefined,
-          receiptSnapshot: snap,
-        };
-      });
-
-      const queuedSales: ShopSale[] = offlineQueue.map((q) => {
-        const parsedFulfillment = parseSaleFulfillmentNotes(q.notes ?? null);
-        const parsedSnap = parseReceiptPresentationSnapshot(q.receiptSnapshot);
-        const qLineSubtotal = q.lines.reduce(
-          (sum, l) => sum + Number(l.quantity ?? 0) * Number(l.unit_price ?? 0),
-          0,
-        );
-        const qDiscount = q.lines.reduce((sum, l) => sum + Number(l.discount ?? 0), 0);
-        const qPaymentBreakdown: SalePaymentBreakdownEntry[] = (q.payments ?? [])
-          .filter((p) => Number(p.amount ?? 0) > 0)
-          .map((p) => ({
-            method: mapSaleMethod(p.method),
-            amount: roundSplitMoney(Number(p.amount ?? 0)),
-            ...(typeof p.reference === "string" && p.reference.trim()
-              ? { reference: p.reference.trim() }
-              : {}),
-          }));
-        const qMethod: ShopSale["method"] =
-          qPaymentBreakdown.length > 1 ? "Split" : mapSaleMethod(q.payments[0]?.method);
-        return {
-          id: q.id,
-          receiptNo: `QUEUED-${q.id.slice(0, 4).toUpperCase()}`,
-          createdAt: q.createdAt,
-          timeLabel: formatShortDate(q.createdAt),
-          customerId: q.customerId ?? undefined,
-          customerName: q.customerName || "Walk-in",
-          cashierName: ownerName,
-          method: qMethod,
-          ...(qPaymentBreakdown.length > 0 ? { paymentBreakdown: qPaymentBreakdown } : {}),
-          items: q.lines.map((l, idx) => {
-            const code = parsedSnap?.itemTaxCodes?.[idx]?.trim();
-            const qSerialIds =
-              Array.isArray(l.serial_ids) && l.serial_ids.length > 0
-                ? l.serial_ids.map(String).filter(Boolean)
-                : [];
-            const qSerialNumbers = normalizeReceiptSerialNumbers(
-              qSerialIds
-                .map((id) => serialNumberById.get(id))
-                .filter((sn): sn is string => typeof sn === "string" && sn.trim().length > 0),
-            );
-            const resolvedSerialNumbers =
-              qSerialNumbers.length > 0
-                ? qSerialNumbers
-                : parsedSnap?.itemSerialNumbers?.[idx]?.length
-                  ? parsedSnap.itemSerialNumbers[idx]
-                  : undefined;
+        const recipes: ShopRecipe[] = Array.from(bundlesByProduct.entries()).map(
+          ([bundlePid, rows]) => {
+            const parent = productById.get(bundlePid);
+            const ingredients: RecipeIngredient[] = rows.map((r) => {
+              const comp = productById.get(String(r.component_product_id));
+              const variantId = r.variant_id ? String(r.variant_id) : null;
+              const variant = variantId ? variantsById.get(variantId) : undefined;
+              const qtyVal = Number(r.entered_quantity ?? r.quantity ?? 0);
+              const unitStr = String(r.entered_unit ?? comp?.unit ?? "");
+              const stockQtyVal = Number(r.quantity ?? 0);
+              const unitCostVal = Number(
+                r.unit_cost ??
+                  (variant && Number(variant.cost_price ?? 0) > 0
+                    ? variant.cost_price
+                    : undefined) ??
+                  comp?.average_cost ??
+                  comp?.cost_price ??
+                  0,
+              );
+              return {
+                id: String(r.id),
+                componentProductId: String(r.component_product_id),
+                variantId,
+                variantName: variant ? String(variant.name) : null,
+                name: String(comp?.name ?? "Ingredient"),
+                qty: `${qtyVal}${unitStr ? ` ${unitStr}` : ""}`,
+                numericQty: qtyVal,
+                unit: unitStr,
+                stockQty: stockQtyVal,
+                unitCost: unitCostVal,
+                cost: roundMoney2(unitCostVal * stockQtyVal),
+              };
+            });
             return {
-              itemId: l.product_id,
-              name: l.product_name,
-              qty: l.quantity,
-              price: l.unit_price,
-              note: l.notes ?? undefined,
-              ...(qSerialIds.length > 0 ? { serialIds: qSerialIds } : {}),
-              ...(resolvedSerialNumbers ? { serialNumbers: resolvedSerialNumbers } : {}),
-              ...(code ? { taxCode: code } : {}),
+              id: `rec-${bundlePid}`,
+              productId: bundlePid,
+              name: String(parent?.name ?? "Recipe"),
+              sellingPrice: Number(parent?.selling_price ?? 0),
+              consumptionMode:
+                parent?.consumption_mode === "on_production" ? "on_production" : "on_sale",
+              totalCost: roundMoney2(ingredients.reduce((sum, ing) => sum + ing.cost, 0)),
+              ingredients,
             };
-          }),
-          subtotal: qLineSubtotal > 0 ? qLineSubtotal : q.total,
-          discountLabel: q.statutoryDiscountType ?? undefined,
-          discountAmount: qDiscount,
-          discountIdNumber: q.statutoryBuyerId ?? parsedSnap?.statutoryBuyerId ?? undefined,
-          buyerTaxId: q.statutoryBuyerTin ?? parsedSnap?.buyerTaxId ?? undefined,
-          total: q.total,
-          status: "Paid",
-          queuedOffline: true,
-          orderType: q.orderType ?? parsedFulfillment.orderType,
-          tableLabel: q.tableLabel ?? parsedFulfillment.tableLabel,
-          fulfillmentNote: q.fulfillmentNote ?? parsedFulfillment.fulfillmentNote,
-          receiptSnapshot: parsedSnap,
-        };
-      });
-
-      const { sales: normalizedOnlineSales, highestSeq: loadedHighestSeq } =
-        ensureUniqueSequentialSalesNumbers(onlineSales, { countryCode: "PH" });
-      if (loadedHighestSeq > 0) {
-        writeInvoiceHighWaterMark(businessId, loadedHighestSeq);
-      }
-      const sales = [...queuedSales, ...normalizedOnlineSales];
-
-      // Compute weekly sales from real transactions over the last 7 days
-      const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-      const weeklyMap = new Map<string, number>();
-      const orderedKeys: string[] = [];
-      for (let i = 6; i >= 0; i--) {
-        const d = new Date();
-        d.setDate(d.getDate() - i);
-        const key = d.toISOString().slice(0, 10);
-        orderedKeys.push(key);
-        weeklyMap.set(key, 0);
-      }
-      for (const s of sales) {
-        if (s.status === "Refunded") continue;
-        const dateKey = s.createdAt.slice(0, 10);
-        if (weeklyMap.has(dateKey)) {
-          weeklyMap.set(dateKey, (weeklyMap.get(dateKey) ?? 0) + s.total);
-        }
-      }
-      const weeklySales = orderedKeys.map((k) => {
-        const d = new Date(`${k}T00:00:00`);
-        return { day: days[d.getDay()], amount: Math.round(weeklyMap.get(k) ?? 0) };
-      });
-
-      const heldOrders: HeldOrder[] = ((heldRes.data ?? []) as Row[]).map((h) => {
-        const rawCart = Array.isArray(h.cart) ? (h.cart as any[]) : [];
-        const meta = (h.meta && typeof h.meta === "object" ? h.meta : {}) as Record<string, any>;
-        return {
-          id: String(h.id),
-          label: String(h.label ?? "Held order"),
-          savedAt: formatShortDate(String(h.created_at)),
-          items: rawCart.map((c) => ({
-            itemId: String(c.itemId ?? c.product_id ?? ""),
-            name: String(c.name ?? c.product_name ?? "Item"),
-            qty: Number(c.qty ?? c.quantity ?? 1),
-            price: Number(c.price ?? c.unit_price ?? 0),
-            note: c.note ? String(c.note) : undefined,
-          })),
-          customerId: meta.customerId ? String(meta.customerId) : undefined,
-          customerName: meta.customerName ? String(meta.customerName) : undefined,
-          orderType: normalizeOrderFulfillmentType(meta.orderType),
-          tableId: meta.tableId ? String(meta.tableId) : undefined,
-          fulfillmentNote: meta.fulfillmentNote ? String(meta.fulfillmentNote) : undefined,
-          kitchenNote: meta.kitchenNote ? String(meta.kitchenNote) : undefined,
-          discountPct: Number(meta.discountPct ?? 0),
-          discountAmount:
-            meta.discountAmount != null && Number.isFinite(Number(meta.discountAmount))
-              ? Number(meta.discountAmount)
-              : undefined,
-          discountLabel: meta.discountLabel ? String(meta.discountLabel) : undefined,
-          discountPromoId: meta.discountPromoId ? String(meta.discountPromoId) : undefined,
-          discountSource:
-            meta.discountSource === "promo" ||
-            meta.discountSource === "loyalty" ||
-            meta.discountSource === "gift"
-              ? meta.discountSource
-              : undefined,
-          discountSourceMaxAmount:
-            meta.discountSourceMaxAmount != null &&
-            Number.isFinite(Number(meta.discountSourceMaxAmount))
-              ? Number(meta.discountSourceMaxAmount)
-              : undefined,
-        };
-      });
-
-      const todayStr = new Date().toISOString().slice(0, 10);
-      const rawStaffOtRates =
-        extra.staff_overtime_rates && typeof extra.staff_overtime_rates === "object"
-          ? (extra.staff_overtime_rates as Record<string, StaffOvertimeConfig | undefined>)
-          : {};
-      const staffOtRates = new Map<string, NormalizedStaffOvertimeConfig>();
-      for (const [empId, rawCfg] of Object.entries(rawStaffOtRates)) {
-        if (!empId || !rawCfg || typeof rawCfg !== "object") continue;
-        staffOtRates.set(empId, normalizeStaffOvertimeConfig(rawCfg));
-      }
-
-      const rawShiftOtOverrides =
-        extra.shift_overtime_overrides && typeof extra.shift_overtime_overrides === "object"
-          ? (extra.shift_overtime_overrides as Record<string, unknown>)
-          : {};
-      const shiftOtOverrides = new Map<string, number>();
-      for (const [shiftId, rawMins] of Object.entries(rawShiftOtOverrides)) {
-        const parsed = Number(rawMins);
-        if (shiftId && Number.isFinite(parsed) && parsed >= 0) {
-          shiftOtOverrides.set(shiftId, Math.floor(parsed));
-        }
-      }
-      shiftOvertimeOverridesRef.current.set(businessId, shiftOtOverrides);
-
-      const attendanceRows = (attendanceRes.data ?? []) as Row[];
-      const attendanceLogs: AttendanceShiftRecord[] = attendanceRows.map((a) => {
-        const shiftId = String(a.id);
-        const manualOverride = shiftOtOverrides.get(shiftId);
-        return {
-          id: shiftId,
-          employeeId: String(a.employee_id),
-          workDate: String(a.work_date ?? ""),
-          timeIn: a.time_in ? String(a.time_in) : null,
-          timeOut: a.time_out ? String(a.time_out) : null,
-          status: String(a.status ?? "present"),
-          notes: a.notes ? String(a.notes) : null,
-          overtimeHours: Number(a.overtime_hours ?? 0),
-          manualOvertimeMinutes: manualOverride !== undefined ? manualOverride : null,
-        };
-      });
-      const payrollRows = (payrollRes.data ?? []) as Row[];
-
-      const pinStatusByEmployeeId = new Map<
-        string,
-        { hasPin: boolean; updatedAt: string | null }
-      >();
-      const rawPinStatuses = Array.isArray((staffPinStatusesRes as { data?: unknown })?.data)
-        ? ((staffPinStatusesRes as { data: Row[] }).data ?? [])
-        : [];
-      for (const ps of rawPinStatuses) {
-        if (!ps?.employee_id) continue;
-        pinStatusByEmployeeId.set(String(ps.employee_id), {
-          hasPin: Boolean(ps.has_pin),
-          updatedAt: ps.updated_at ? String(ps.updated_at) : null,
-        });
-      }
-
-      const rawStaffPayDefaults =
-        extra.staff_pay_defaults && typeof extra.staff_pay_defaults === "object"
-          ? (extra.staff_pay_defaults as Record<string, StaffRecurringPayConfig | undefined>)
-          : {};
-      const staffPayDefaults = new Map<string, NormalizedStaffRecurringPayConfig>();
-      for (const [empId, rawCfg] of Object.entries(rawStaffPayDefaults)) {
-        if (!empId || !rawCfg || typeof rawCfg !== "object") continue;
-        staffPayDefaults.set(empId, normalizeStaffRecurringPayConfig(rawCfg));
-      }
-
-      const rawPayslipAdjustments =
-        extra.payslip_adjustments && typeof extra.payslip_adjustments === "object"
-          ? (extra.payslip_adjustments as Record<
-              string,
-              Partial<PayslipPeriodAdjustment> | undefined
-            >)
-          : {};
-      const payslipAdjustments: Record<string, PayslipPeriodAdjustment> = {};
-      for (const [key, rawAdj] of Object.entries(rawPayslipAdjustments)) {
-        if (!key || !rawAdj || typeof rawAdj !== "object") continue;
-        const clean = normalizePayslipPeriodAdjustment(rawAdj);
-        if (!isPayslipPeriodAdjustmentEmpty(clean)) {
-          payslipAdjustments[key] = clean;
-        }
-      }
-
-      const rawPayrollPayouts = Array.isArray(extra.payroll_payouts) ? extra.payroll_payouts : [];
-      const payrollPayouts: PayrollPayoutRecord[] = rawPayrollPayouts
-        .map((row) => normalizePayrollPayoutRecord(row))
-        .filter((row): row is PayrollPayoutRecord => Boolean(row))
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-
-      const payrollNoteByExpenseId = new Map<string, string>();
-      for (const payout of payrollPayouts) {
-        const noteText = buildPayrollExpenseNote({
-          startDate: payout.startDate,
-          endDate: payout.endDate,
-          payoutDate: payout.payoutDate,
-          staffNames: payout.items.map((it) => it.staffName),
-          userNote: payout.note,
-        });
-        for (const eid of payout.expenseIds) {
-          if (eid) payrollNoteByExpenseId.set(eid, noteText);
-        }
-      }
-
-      const staff: StaffMember[] = staffRows.map((e) => {
-        const eid = String(e.id);
-        const openShift = attendanceLogs.find(
-          (a) => a.employeeId === eid && a.timeIn && !a.timeOut,
+          },
         );
-        const todayAtt =
-          openShift ?? attendanceLogs.find((a) => a.employeeId === eid && a.workDate === todayStr);
-        const latestPay = payrollRows.find((p) => String(p.employee_id) === eid);
-        const role = normalizeStaffRole(e.position ? String(e.position) : null);
-        const pinMeta = pinStatusByEmployeeId.get(eid);
-        const otConfig = normalizeStaffOvertimeConfig(staffOtRates.get(eid));
-        const payDefaults = normalizeStaffRecurringPayConfig(staffPayDefaults.get(eid));
-        return {
-          id: eid,
-          userId: e.user_id ? String(e.user_id) : null,
-          employeeCode: normalizeEmployeeId(e.employee_code ? String(e.employee_code) : ""),
-          name: String(e.full_name),
-          role,
-          phone: String(e.phone ?? ""),
-          email: String(e.email ?? ""),
-          dailyRate: Number(e.salary ?? 0),
-          ...otConfig,
-          ...payDefaults,
-          clockedInAt: openShift?.timeIn
-            ? formatShortDate(openShift.timeIn)
-            : todayAtt?.timeIn
-              ? formatShortDate(todayAtt.timeIn)
-              : undefined,
-          status: openShift ? "On shift" : "Off today",
-          hoursThisPeriod: computePeriodHoursForEmployee(eid, attendanceLogs),
-          salesThisPeriod: Number(latestPay?.net_pay ?? 0),
-          hasPin: pinMeta?.hasPin ?? false,
-          pinUpdatedAt: pinMeta?.updatedAt ?? null,
-        };
-      });
 
-      const expenses: ExpenseEntry[] = ((expensesRes.data ?? []) as Row[]).map((exp) => {
-        const pm = String(exp.payment_method ?? "").toLowerCase();
-        const paidWith: ExpenseEntry["paidWith"] =
-          pm.includes("gcash") || pm.includes("wallet")
-            ? "GCash"
-            : pm.includes("credit") || pm.includes("card")
-              ? "Credit card"
-              : pm.includes("bank")
-                ? "Bank"
-                : "Cash";
-        const sup = exp.supplier_id ? supById.get(String(exp.supplier_id)) : undefined;
-        return {
-          id: String(exp.id),
-          title: String(exp.description || exp.vendor || exp.category || "Expense"),
-          category: String(exp.category || "General"),
-          amount: Number(exp.amount ?? 0),
-          paidWith,
-          expenseDate: String(exp.expense_date || exp.created_at || "").slice(0, 10) || undefined,
-          date: formatShortDate(String(exp.expense_date || exp.created_at)),
-          createdAt: String(exp.created_at),
-          note: payrollNoteByExpenseId.get(String(exp.id)),
-          supplierId: exp.supplier_id ? String(exp.supplier_id) : null,
-          supplierName: sup?.name ? String(sup.name) : exp.vendor ? String(exp.vendor) : null,
-          supplierTin: exp.supplier_tin
-            ? String(exp.supplier_tin)
-            : sup?.tax_number
-              ? String(sup.tax_number)
-              : null,
-          supplierAddress: sup?.address ? String(sup.address) : null,
-          subjectToEwt: !!exp.subject_to_ewt,
-          vendorVatRegistered: exp.vendor_vat_registered !== false,
-          ewtAtcCode: exp.ewt_atc_code ? String(exp.ewt_atc_code) : null,
-          ewtRate: Number(exp.ewt_rate ?? 0),
-          taxBaseAmount: Number(exp.tax_base_amount ?? 0),
-          inputVatAmount: Number(exp.input_vat_amount ?? 0),
-          ewtAmount: Number(exp.ewt_amount ?? 0),
-          netPayableAmount: Number(exp.net_payable_amount ?? 0),
-          form2307Number: exp.form_2307_number ? String(exp.form_2307_number) : null,
-          form2307IssuedAt: exp.form_2307_issued_at ? String(exp.form_2307_issued_at) : null,
-          journalEntryId: exp.journal_entry_id ? String(exp.journal_entry_id) : null,
-        };
-      });
+        const supplierNameLookup = new Map<string, string>(
+          ((suppliersRes.data ?? []) as Row[]).map((sup) => [
+            String(sup.id),
+            String(sup.name ?? ""),
+          ]),
+        );
 
-      const branches: ShopBranch[] = currentWarehouse
-        ? [
-            {
-              id: String(currentWarehouse.id),
-              name: String(currentWarehouse.name),
-              address: String(currentWarehouse.location ?? ""),
-              salesToday: ((salesRes.data ?? []) as Row[])
-                .filter(
-                  (s) =>
-                    s.status !== "refunded" &&
-                    s.status !== "voided" &&
-                    s.status !== "cancelled" &&
-                    String(s.created_at ?? "").slice(0, 10) === todayStr,
-                )
-                .reduce((sum, s) => sum + Number(s.total ?? 0), 0),
-              isCurrent: true,
-            },
-          ]
-        : [];
-
-      const notifications: ShopNotification[] = ((notificationsRes.data ?? []) as Row[]).map(
-        (n) => ({
-          id: String(n.id),
-          title: String(n.title),
-          detail: String(n.message ?? formatShortDate(String(n.created_at))),
-          tone:
-            n.type === "error" || n.type === "danger"
-              ? "red"
-              : n.type === "warning"
-                ? "amber"
-                : n.type === "success"
-                  ? "green"
-                  : "blue",
-          unread: !n.is_read,
-          route: String(n.link || "/dashboard"),
-        }),
-      );
-
-      const activities: ActivityEntry[] = ((auditRes.data ?? []) as Row[]).map((a) => ({
-        id: String(a.id),
-        actor: String(a.user_email ?? ownerName),
-        action: `${String(a.module)} · ${String(a.action)}`,
-        time: formatShortDate(String(a.created_at)),
-        tone:
-          a.action.includes("DELETE") || a.action.includes("VOID")
-            ? "red"
-            : a.action.includes("CREATE") || a.action.includes("INSERT")
-              ? "green"
-              : "blue",
-      }));
-
-      const movementLabelForType = (rawType: string): string => {
-        switch (rawType) {
-          case "sale":
-            return "Sold";
-          case "purchase":
-          case "purchase_in":
-          case "stock_in":
-            return "Restocked";
-          case "opening_balance":
-            return "Opening stock";
-          case "adjustment_in":
-            return "Adjusted (+)";
-          case "adjustment_out":
-            return "Adjusted (-)";
-          case "stock_count":
-            return "Stock count";
-          case "wastage":
-          case "waste":
-          case "damage":
-            return "Wastage";
-          case "transfer_in":
-            return "Transfer in";
-          case "transfer_out":
-            return "Transfer out";
-          case "return_in":
-            return "Customer return";
-          case "return_out":
-            return "Supplier return";
-          case "production_in":
-          case "production":
-            return "Produced";
-          case "production_out":
-          case "consumption":
-            return "Used in recipe";
-          default:
-            return rawType.replace(/_/g, " ");
-        }
-      };
-
-      const stockMovements: StockMovementEntry[] = ((stockMovementsRes.data ?? []) as Row[])
-        .filter((m) => !activeWhId || !m.warehouse_id || String(m.warehouse_id) === activeWhId)
-        .map((m) => {
-          const rawType = String(m.type ?? "");
-          const prod = productById.get(String(m.product_id ?? ""));
-          const rawQty = Number(m.entered_quantity ?? m.quantity ?? 0);
-          const absQty = Math.abs(rawQty);
-          const unit = String(m.entered_unit || m.unit || prod?.unit || "pc");
-          const isAdjustment =
-            rawType === "adjustment_in" ||
-            rawType === "adjustment_out" ||
-            rawType === "stock_count" ||
-            String(m.reference_type ?? "") === "stock_count";
-          const sign =
-            rawType === "purchase_in" ? 1 : rawType === "wastage" ? -1 : movementSign(rawType);
-          const direction: StockMovementDirection = isAdjustment
-            ? "adjustment"
-            : sign > 0
-              ? "in"
-              : sign < 0
-                ? "out"
-                : rawQty >= 0
-                  ? "in"
-                  : "out";
-          const signedQuantity =
-            rawType === "adjustment_out" || direction === "out"
-              ? -absQty
-              : rawType === "adjustment_in" || direction === "in"
-                ? absQty
-                : rawQty;
-          const reason = String(m.reason || m.notes || "").trim();
-          const reference = String(m.reference || "").trim();
-          const createdAt = String(m.created_at || m.movement_date || new Date().toISOString());
-          const createdById = m.created_by ? String(m.created_by) : null;
+        const serials: SerialEntry[] = ((serialsRes.data ?? []) as Row[]).map((s) => {
+          const prod = productById.get(String(s.product_id));
+          const info = getSerialStatusInfo(s.status ? String(s.status) : "in_stock");
+          const supId = s.supplier_id ? String(s.supplier_id) : null;
           return {
-            id: String(m.id),
-            itemId: String(m.product_id ?? ""),
+            id: String(s.id),
+            productId: String(s.product_id),
             itemName: String(prod?.name ?? "Item"),
-            unit,
-            rawType,
-            typeLabel: movementLabelForType(rawType),
-            direction,
-            quantity: absQty,
-            signedQuantity,
-            reason,
-            reference,
-            referenceType: m.reference_type ? String(m.reference_type) : null,
-            warehouseId: m.warehouse_id ? String(m.warehouse_id) : null,
-            date: formatShortDate(String(m.movement_date || createdAt)),
-            createdAt,
-            createdById,
-            initiatedBy: resolveMovementInitiatedBy(createdById, accountByUserId),
+            sellBy: String(prod?.unit ?? "pc"),
+            serialNumber: String(s.serial_number),
+            status: info.status,
+            statusLabel: info.label,
+            supplierId: supId,
+            supplierName: supId ? (supplierNameLookup.get(supId) ?? null) : null,
+            purchaseDateIso: toIsoDateString(s.purchase_date ? String(s.purchase_date) : null),
+            warrantyExpiryIso: toIsoDateString(
+              s.warranty_expiry ? String(s.warranty_expiry) : null,
+            ),
+            notes: s.notes ? String(s.notes) : null,
+            warehouseId: s.warehouse_id ? String(s.warehouse_id) : null,
+            createdAtIso: s.created_at ? String(s.created_at) : null,
           };
         });
-
-      const connRows = (connectionsRes.data ?? []) as Row[];
-      const channelTemplates: Array<{ name: OnlineChannel["name"]; provider: string }> = [
-        { name: "Shopee", provider: "shopee" },
-        { name: "Lazada", provider: "lazada" },
-        { name: "TikTok Shop", provider: "tiktok" },
-        { name: "Shopify", provider: "shopify" },
-      ];
-      const channels: OnlineChannel[] = channelTemplates.map((tpl) => {
-        const found = connRows.find((c) => String(c.provider).toLowerCase() === tpl.provider);
-        return {
-          id: found ? String(found.id) : `ch-${tpl.provider}`,
-          name: tpl.name,
-          provider: tpl.provider,
-          shopHandle: String(found?.display_name ?? found?.external_store_id ?? ""),
-          connected: found?.status === "connected" || found?.status === "active",
-          lastSync: found ? formatShortDate(String(found.updated_at)) : "Not connected",
-          ordersToday: 0,
-        };
-      });
-
-      const registers = (registersRes.data ?? []) as Row[];
-      const registerNamesById = new Map<string, string>(
-        registers.map((r) => [String(r.id), String(r.name || "Main till")]),
-      );
-      const cashRegisters: RegisterOption[] = registers.map((r) => ({
-        id: String(r.id),
-        name: String(r.name || "Main till"),
-        status: String(r.status || "closed"),
-        openedAt: r.opened_at ? String(r.opened_at) : null,
-        closedAt: r.closed_at ? String(r.closed_at) : null,
-        openingCash: Number(r.opening_cash ?? 0),
-      }));
-      const openReg = registers.find((r) => r.status === "open") ?? null;
-      const cashTxns = (cashTxnRes.data ?? []) as Row[];
-      const cashAddedToday = cashTxns
-        .filter((t) => t.type === "cash_in" || t.type === "in")
-        .reduce((s, t) => s + Number(t.amount ?? 0), 0);
-      const cashRemovedToday = cashTxns
-        .filter((t) => t.type === "cash_out" || t.type === "out")
-        .reduce((s, t) => s + Number(t.amount ?? 0), 0);
-
-      const xReadingsFromDb: XReadingRecord[] = ((xReadingsRes?.data ?? []) as Row[]).map((x) => {
-        const regId = x.register_id ? String(x.register_id) : null;
-        return {
-          id: String(x.id),
-          xNumber: Number(x.x_number ?? 1),
-          readingDate: String(x.reading_date),
-          registerId: regId,
-          registerName: (regId ? registerNamesById.get(regId) : undefined) || "All registers",
-          periodStart: String(x.period_start ?? x.created_at),
-          periodEnd: String(x.period_end ?? x.created_at),
-          beginningInvoice: x.beginning_invoice ? String(x.beginning_invoice) : null,
-          endingInvoice: x.ending_invoice ? String(x.ending_invoice) : null,
-          transactionCount: Number(x.transaction_count ?? 0),
-          beginningGrandTotal: Number(x.beginning_grand_total ?? 0),
-          endingGrandTotal: Number(x.ending_grand_total ?? 0),
-          grossSales: Number(x.gross_sales ?? 0),
-          vatableSales: Number(x.vatable_sales ?? 0),
-          vatAmount: Number(x.vat_amount ?? 0),
-          vatExemptSales: Number(x.vat_exempt_sales ?? 0),
-          zeroRatedSales: Number(x.zero_rated_sales ?? 0),
-          nonVatSales: Number(x.non_vat_sales ?? 0),
-          discounts: Number(x.discounts ?? 0),
-          statutoryDiscounts: parseNumericRecord(x.statutory_discounts),
-          voids: Number(x.voids ?? 0),
-          voidCount: Number(x.void_count ?? 0),
-          refunds: Number(x.refunds ?? 0),
-          netSales: Number(x.net_sales ?? 0),
-          paymentTotals: parseNumericRecord(x.payment_totals),
-          openingCash: Number(x.opening_cash ?? 0),
-          cashAdded: Number(x.cash_added ?? 0),
-          cashRemoved: Number(x.cash_removed ?? 0),
-          expectedCash: Number(x.expected_cash ?? 0),
-          generatedByName:
-            (typeof x.generated_by_name === "string" && x.generated_by_name.trim()) ||
-            staffByUserId.get(String(x.created_by ?? "")) ||
-            ownerName,
-          createdAt: String(x.created_at ?? x.period_end ?? new Date().toISOString()),
-        };
-      });
-      const xReadingsFallback = Array.isArray(extra.x_readings_fallback)
-        ? (extra.x_readings_fallback as XReadingRecord[])
-        : [];
-      const xMap = new Map<string, XReadingRecord>();
-      for (const rec of [...xReadingsFromDb, ...xReadingsFallback]) {
-        if (!rec?.id) continue;
-        if (!xMap.has(rec.id)) xMap.set(rec.id, rec);
-      }
-      const xReadings = [...xMap.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-
-      const zReadings: ZReadingSummary[] = ((zReadingsRes.data ?? []) as Row[]).map((z) => {
-        const regId = z.register_id ? String(z.register_id) : null;
-        return {
-          id: String(z.id),
-          zNumber: Number(z.z_number ?? 1),
-          resetCounter: Number(z.reset_counter ?? 0),
-          readingDate: String(z.reading_date),
-          registerId: regId,
-          registerName: (regId ? registerNamesById.get(regId) : undefined) || "All registers",
-          beginningInvoice: z.beginning_invoice ? String(z.beginning_invoice) : null,
-          endingInvoice: z.ending_invoice ? String(z.ending_invoice) : null,
-          transactionCount: Number(z.transaction_count ?? 0),
-          beginningGrandTotal: Number(z.beginning_grand_total ?? 0),
-          endingGrandTotal: Number(z.ending_grand_total ?? 0),
-          grossSales: Number(z.gross_sales ?? 0),
-          vatableSales: Number(z.vatable_sales ?? 0),
-          vatAmount: Number(z.vat_amount ?? 0),
-          vatExemptSales: Number(z.vat_exempt_sales ?? 0),
-          zeroRatedSales: Number(z.zero_rated_sales ?? 0),
-          nonVatSales: Number(z.non_vat_sales ?? 0),
-          discounts: Number(z.discounts ?? 0),
-          statutoryDiscounts: parseNumericRecord(z.statutory_discounts),
-          voids: Number(z.voids ?? 0),
-          voidCount: Number(z.void_count ?? 0),
-          refunds: Number(z.refunds ?? 0),
-          netSales: Number(z.net_sales ?? 0),
-          paymentTotals: parseNumericRecord(z.payment_totals),
-          openingCash: Number(z.opening_cash ?? 0),
-          expectedCash: Number(z.expected_cash ?? 0),
-          countedCash: z.counted_cash != null ? Number(z.counted_cash) : null,
-          cashVariance: z.cash_variance != null ? Number(z.cash_variance) : null,
-          generatedByName:
-            (typeof z.generated_by_name === "string" && z.generated_by_name.trim()) ||
-            staffByUserId.get(String(z.created_by ?? "")) ||
-            ownerName,
-          createdAt: z.created_at ? String(z.created_at) : undefined,
-        };
-      });
-
-      const planSlugRaw = String(subPlan?.slug ?? "");
-      const trialEnds = sub?.trial_ends_at ? new Date(String(sub.trial_ends_at)) : null;
-      const isTrialing = sub?.status === "trialing";
-      const trialDaysLeft =
-        trialEnds && isTrialing
-          ? Math.max(0, Math.ceil((trialEnds.getTime() - Date.now()) / 86400000))
-          : 0;
-      const trialEnded = isTrialing && !!trialEnds && trialEnds.getTime() <= Date.now();
-      const subscriptionAccessActive = sub ? hasEntitledSubscriptionRow(sub as any) : false;
-      const hasPaidStatus =
-        subscriptionAccessActive && (sub?.status === "active" || sub?.status === "past_due");
-
-      const savedTables = Array.isArray(extra.tables) ? (extra.tables as DiningTable[]) : [];
-
-      const claimedPaths: string[] = [];
-      for (const p of productRows) {
-        if (typeof p.image_url === "string" && p.image_url.trim()) {
-          claimedPaths.push(p.image_url.trim());
-        }
-        if (Array.isArray(p.image_urls)) {
-          for (const u of p.image_urls) {
-            if (typeof u === "string" && u.trim()) claimedPaths.push(u.trim());
+        const serialNumberById = new Map<string, string>();
+        for (const s of serials) {
+          if (s.id && s.serialNumber) {
+            serialNumberById.set(s.id, s.serialNumber);
           }
         }
-      }
-      for (const exp of (expensesRes.data ?? []) as Row[]) {
-        if (typeof exp.attachment_url === "string" && exp.attachment_url.trim()) {
-          claimedPaths.push(exp.attachment_url.trim());
+
+        // Customers & overdue AR calculation
+        const arRows = (arRes.data ?? []) as Row[];
+        const nowMs = Date.now();
+        const customers: ShopCustomer[] = ((customersRes.data ?? []) as Row[])
+          .filter((c) => !c.is_walk_in)
+          .map((c) => {
+            const cid = String(c.id);
+            const openAr = arRows.filter(
+              (r) =>
+                String(r.customer_id ?? "") === cid &&
+                r.status !== "paid" &&
+                Number(r.amount) > Number(r.paid ?? 0),
+            );
+            const arOwed = openAr.reduce(
+              (s, r) => s + Math.max(0, Number(r.amount) - Number(r.paid ?? 0)),
+              0,
+            );
+            const balanceOwed = Math.max(Number(c.balance ?? 0), arOwed);
+            let maxDays = 0;
+            for (const r of openAr) {
+              if (r.due_date) {
+                const diff = Math.floor(
+                  (nowMs - new Date(String(r.due_date)).getTime()) / 86400000,
+                );
+                if (diff > maxDays) maxDays = diff;
+              }
+            }
+            return {
+              id: cid,
+              name: String(c.name),
+              phone: String(c.phone ?? ""),
+              email: String(c.email ?? ""),
+              notes: c.notes ? String(c.notes) : undefined,
+              lastVisit: formatShortDate(
+                c.updated_at ? String(c.updated_at) : String(c.created_at),
+              ),
+              balanceOwed,
+              daysOverdue: maxDays,
+              tin: c.tax_id ? String(c.tax_id) : undefined,
+              address: c.address ? String(c.address) : undefined,
+              isWithholdingAgent: !!c.is_withholding_agent,
+              defaultCwtAtc: c.default_cwt_atc ? String(c.default_cwt_atc) : null,
+            };
+          });
+
+        const supplierRows = (suppliersRes.data ?? []) as Row[];
+        const supById = new Map<string, Row>(supplierRows.map((s) => [String(s.id), s]));
+        const poRows = (poRes.data ?? []) as Row[];
+        const poItemRows = (poItemsRes.data ?? []) as Row[];
+
+        const suppliers: ShopSupplier[] = supplierRows.map((s) => {
+          const sid = String(s.id);
+          const latestPo = poRows.find((p) => String(p.supplier_id ?? "") === sid);
+          return {
+            id: sid,
+            name: String(s.name),
+            contact: String(s.contact_person ?? ""),
+            phone: String(s.phone ?? ""),
+            email: s.email ? String(s.email) : undefined,
+            balanceOwed: Number(s.balance ?? 0),
+            lastOrder: latestPo ? formatShortDate(String(latestPo.order_date)) : "No orders yet",
+            tin: s.tax_number ? String(s.tax_number) : undefined,
+            address: s.address ? String(s.address) : undefined,
+            vatRegistered: s.vat_registered !== false,
+            taxpayerClassification:
+              s.taxpayer_classification === "individual" ? "individual" : "corporate",
+            defaultEwtAtc: s.default_ewt_atc ? String(s.default_ewt_atc) : null,
+          };
+        });
+
+        const purchaseOrders: ShopPurchaseOrder[] = poRows.map((po) => {
+          const pid = String(po.id);
+          const lines = poItemRows.filter((i) => String(i.purchase_order_id) === pid);
+          const sup = supById.get(String(po.supplier_id ?? ""));
+          const rawStatus = normalizePoStatus(po.status ? String(po.status) : "pending_approval");
+          return {
+            id: pid,
+            poNumber: String(po.po_number),
+            supplierId: String(po.supplier_id ?? ""),
+            supplierName: String(sup?.name ?? "Supplier"),
+            supplierPhone: sup?.phone ? String(sup.phone) : undefined,
+            supplierEmail: sup?.email ? String(sup.email) : undefined,
+            supplierContact: sup?.contact_person ? String(sup.contact_person) : undefined,
+            supplierAddress: sup?.address ? String(sup.address) : undefined,
+            date: formatShortDate(String(po.order_date)),
+            rawDate: String(po.order_date ?? ""),
+            expectedDate: po.expected_date ? String(po.expected_date) : null,
+            notes: po.notes ? String(po.notes) : null,
+            total: Number(po.total ?? 0),
+            status: rawStatus === "received" || rawStatus === "closed" ? "Received" : "On the way",
+            rawStatus,
+            approvedAt: po.approved_at ? String(po.approved_at) : null,
+            approvedBy: po.approved_by ? String(po.approved_by) : null,
+            sentAt: po.sent_at ? String(po.sent_at) : null,
+            closedAt: po.closed_at ? String(po.closed_at) : null,
+            cancelReason: po.cancel_reason ? String(po.cancel_reason) : null,
+            items: lines.map((l) => {
+              const productId = String(l.product_id ?? "");
+              const prod = productById.get(productId);
+              const stockUnit = String(prod?.unit ?? l.unit ?? "pcs");
+              const orderedUnit = String(l.entered_unit ?? l.unit ?? stockUnit);
+              const orderedQty = Number(l.entered_quantity ?? l.quantity ?? 0);
+              const stockOrdered = Number(l.quantity ?? orderedQty);
+              const lineTotal = Number(l.total ?? 0);
+              const expectedUnitCost =
+                orderedUnit !== stockUnit && orderedQty > 0 && lineTotal > 0
+                  ? roundMoney2(lineTotal / orderedQty)
+                  : Number(l.unit_cost ?? 0);
+              return {
+                poItemId: String(l.id),
+                itemId: productId,
+                name: String(prod?.name ?? "Item"),
+                unit: orderedUnit,
+                stockUnit,
+                ordered: orderedQty,
+                stockOrdered,
+                received: Number(l.received_quantity ?? 0),
+                damaged: Number(l.damaged_quantity ?? 0),
+                rejected: Number(l.rejected_quantity ?? 0),
+                unitCost: expectedUnitCost,
+              };
+            }),
+          };
+        });
+
+        const bills: ShopBill[] = ((apRes.data ?? []) as Row[]).map((ap) => {
+          const sup = supById.get(String(ap.supplier_id ?? ""));
+          const noteText = String(ap.notes ?? "");
+          const [noteVendor, noteCategory] = noteText.includes(" · ")
+            ? noteText.split(" · ", 2)
+            : [noteText, "Payable"];
+          const isPaid = ap.status === "paid" || Number(ap.paid ?? 0) >= Number(ap.amount ?? 0);
+          const dueMs = ap.due_date ? new Date(String(ap.due_date)).getTime() : nowMs;
+          const isLate = !isPaid && ap.due_date && dueMs < nowMs;
+          const grossAmt = Number(ap.amount ?? 0);
+          return {
+            id: String(ap.id),
+            supplierId: ap.supplier_id ? String(ap.supplier_id) : undefined,
+            supplierName: String(sup?.name ?? (noteVendor || "Vendor")),
+            supplierTin: sup?.tax_number ? String(sup.tax_number) : undefined,
+            supplierAddress: sup?.address ? String(sup.address) : undefined,
+            category: String(noteCategory || "Payable"),
+            rawDueDate: ap.due_date ? String(ap.due_date).slice(0, 10) : undefined,
+            dueDate: ap.due_date
+              ? `${isPaid ? "Paid" : "Due"} ${formatShortDate(String(ap.due_date))}`
+              : isPaid
+                ? "Paid"
+                : "No due date",
+            amount: isPaid ? grossAmt : Math.max(0, grossAmt - Number(ap.paid ?? 0)),
+            grossAmount: grossAmt,
+            status: isPaid ? "Paid" : isLate ? "Late" : "Due soon",
+            subjectToEwt: !!ap.subject_to_ewt,
+            vendorVatRegistered: ap.vendor_vat_registered !== false,
+            ewtAtcCode: ap.ewt_atc_code ? String(ap.ewt_atc_code) : null,
+            ewtRate: Number(ap.ewt_rate ?? 0),
+            taxBaseAmount: Number(ap.tax_base_amount ?? 0),
+            inputVatAmount: Number(ap.input_vat_amount ?? 0),
+            ewtAmount: Number(ap.ewt_amount ?? 0),
+            netPayableAmount: Number(ap.net_payable_amount ?? 0),
+            form2307Number: ap.form_2307_number ? String(ap.form_2307_number) : null,
+            form2307IssuedAt: ap.form_2307_issued_at ? String(ap.form_2307_issued_at) : null,
+            paidAt: ap.paid_at ? String(ap.paid_at) : null,
+            paymentMethod: ap.payment_method ? String(ap.payment_method) : null,
+            journalEntryId: ap.journal_entry_id ? String(ap.journal_entry_id) : null,
+          };
+        });
+
+        const custById = new Map<string, ShopCustomer>(customers.map((c) => [c.id, c]));
+        const invoices: ShopInvoice[] = ((invoicesRes.data ?? []) as Row[]).map((inv) => {
+          const cid = String(inv.customer_id ?? "");
+          const matchedCust = custById.get(cid);
+          const cname = String(inv.customer_name_snapshot ?? matchedCust?.name ?? "Customer");
+          const meta = decodeInvoiceTermsMeta(inv.terms ? String(inv.terms) : null);
+          const rawLines =
+            Array.isArray(inv.invoice_lines) && inv.invoice_lines.length > 0
+              ? (inv.invoice_lines as Array<Record<string, unknown>>)
+              : Array.isArray(meta?.items) && meta.items.length > 0
+                ? (meta.items as Array<Record<string, unknown>>)
+                : [];
+          const normalizedLines: InvoiceLineItem[] =
+            rawLines.length > 0
+              ? rawLines.map((line, idx) => {
+                  const qty = Number(line.qty ?? 1);
+                  const price = Number(line.price ?? 0);
+                  return {
+                    id: line.id ? String(line.id) : `inv-${String(inv.id)}-line-${idx}`,
+                    productId: line.productId ? String(line.productId) : null,
+                    name: String(line.name ?? "Item"),
+                    qty,
+                    price,
+                    lineTotal:
+                      line.lineTotal !== undefined
+                        ? Number(line.lineTotal)
+                        : computeInvoiceLineTotal(qty, price),
+                    unit: line.unit ? String(line.unit) : undefined,
+                    sku: line.sku ? String(line.sku) : undefined,
+                    isCustom:
+                      line.isCustom !== undefined ? Boolean(line.isCustom) : !line.productId,
+                    stockDeducted:
+                      line.stockDeducted !== undefined
+                        ? Boolean(line.stockDeducted)
+                        : meta?.stockDeducted,
+                  };
+                })
+              : [
+                  {
+                    name: String(inv.notes || "Invoice items"),
+                    qty: 1,
+                    price: Number(inv.total ?? 0),
+                    lineTotal: Number(inv.total ?? 0),
+                    isCustom: true,
+                  },
+                ];
+          const status = resolveInvoiceLifecycleStatus({
+            rawStatus: inv.status ? String(inv.status) : null,
+            documentStatus: inv.document_status ? String(inv.document_status) : null,
+            paid: Number(inv.paid ?? 0),
+            total: Number(inv.total ?? 0),
+            dueDate: inv.due_date ? String(inv.due_date) : null,
+            meta,
+            nowMs,
+          });
+          return {
+            id: String(inv.id),
+            invoiceNumber: String(inv.invoice_number),
+            customerId: cid,
+            customerName: cname,
+            customerTin: inv.customer_tin_snapshot
+              ? String(inv.customer_tin_snapshot)
+              : matchedCust?.tin,
+            customerAddress: matchedCust?.address,
+            issuedDate: formatShortDate(String(inv.issue_date)),
+            rawIssuedDate: String(inv.issue_date ?? "").slice(0, 10),
+            dueDate: inv.due_date ? formatShortDate(String(inv.due_date)) : "—",
+            amount: Number(inv.total ?? 0),
+            paid: Number(inv.paid ?? 0),
+            status,
+            paymentMethod: inv.payment_method
+              ? String(inv.payment_method)
+              : (meta?.paymentMethod ?? null),
+            paidAt: inv.paid_at ? String(inv.paid_at) : (meta?.paidAt ?? null),
+            voidReason: inv.void_reason ? String(inv.void_reason) : (meta?.voidReason ?? null),
+            voidedAt: inv.voided_at ? String(inv.voided_at) : (meta?.voidedAt ?? null),
+            note: meta?.note ?? null,
+            showEstimatedCwt: !!inv.show_estimated_cwt,
+            estimatedCwtAtc: inv.estimated_cwt_atc ? String(inv.estimated_cwt_atc) : null,
+            estimatedCwtRate: Number(inv.estimated_cwt_rate ?? 0),
+            estimatedCwtAmount: Number(inv.estimated_cwt_amount ?? 0),
+            vatRegisteredSnapshot:
+              inv.vat_registered_snapshot != null
+                ? Boolean(inv.vat_registered_snapshot)
+                : undefined,
+            items: normalizedLines,
+          };
+        });
+
+        // Sales & sale items & offline queue
+        const saleItemsBySale = new Map<string, SaleItemLine[]>();
+        for (const si of (saleItemsRes.data ?? []) as Row[]) {
+          const sid = String(si.sale_id);
+          const arr = saleItemsBySale.get(sid) ?? [];
+          const lineSerialIds =
+            Array.isArray(si.serial_ids) && si.serial_ids.length > 0
+              ? si.serial_ids.map(String).filter(Boolean)
+              : [];
+          const lineSerialNumbers = normalizeReceiptSerialNumbers(
+            lineSerialIds
+              .map((id) => serialNumberById.get(id))
+              .filter((sn): sn is string => typeof sn === "string" && sn.trim().length > 0),
+          );
+          arr.push({
+            itemId: String(si.product_id ?? ""),
+            name: String(si.product_name ?? "Item"),
+            qty: Number(si.quantity ?? 1),
+            price: Number(si.unit_price ?? 0),
+            note: si.notes ? String(si.notes) : undefined,
+            ...(lineSerialIds.length > 0 ? { serialIds: lineSerialIds } : {}),
+            ...(lineSerialNumbers.length > 0 ? { serialNumbers: lineSerialNumbers } : {}),
+          });
+          saleItemsBySale.set(sid, arr);
         }
+
+        const salePaymentsBySale = new Map<string, SalePaymentBreakdownEntry[]>();
+        for (const sp of (salePaymentsRes?.data ?? []) as Row[]) {
+          if (sp.is_refund) continue;
+          const sid = String(sp.sale_id ?? "");
+          if (!sid) continue;
+          const amt = roundSplitMoney(Number(sp.amount ?? 0));
+          if (amt <= 0) continue;
+          const ref =
+            typeof sp.reference === "string" && sp.reference.trim()
+              ? sp.reference.trim()
+              : undefined;
+          const arr = salePaymentsBySale.get(sid) ?? [];
+          arr.push({
+            method: mapSaleMethod(sp.method ? String(sp.method) : null),
+            amount: amt,
+            ...(ref ? { reference: ref } : {}),
+          });
+          salePaymentsBySale.set(sid, arr);
+        }
+
+        const staffRows = (employeesRes.data ?? []) as Row[];
+        const staffByUserId = new Map<string, string>(
+          staffRows.filter((e) => e.user_id).map((e) => [String(e.user_id), String(e.full_name)]),
+        );
+        const accountByUserId = buildAccountNameLookup({
+          directory: accountDirectoryRes,
+          employees: staffRows.map((e) => ({
+            user_id: e.user_id ? String(e.user_id) : null,
+            full_name: e.full_name ? String(e.full_name) : null,
+            email: e.email ? String(e.email) : null,
+          })),
+          currentUser: {
+            userId: uid,
+            fullName: profile?.full_name ? String(profile.full_name) : (authUser?.name ?? null),
+            email: profile?.email ? String(profile.email) : (authUser?.email ?? null),
+          },
+        });
+        const ownerName = String(profile?.full_name ?? authUser?.name ?? "Owner");
+
+        const receiptSnapshotByDocId = new Map<string, ReceiptPresentationSnapshot>();
+        for (const snap of (taxSnapshotsRes?.data ?? []) as Row[]) {
+          const docId = String(snap.document_id ?? "");
+          if (!docId || receiptSnapshotByDocId.has(docId)) continue;
+          const inputs = (snap.inputs_json ?? {}) as Record<string, unknown>;
+          const parsed = parseReceiptPresentationSnapshot(inputs.receiptPresentation);
+          if (parsed) receiptSnapshotByDocId.set(docId, parsed);
+        }
+
+        const onlineSales: ShopSale[] = ((salesRes.data ?? []) as Row[]).map((s) => {
+          const sid = String(s.id);
+          const isRefund =
+            s.status === "voided" ||
+            s.payment_status === "refunded" ||
+            s.document_type === "return";
+          const isPayLater =
+            !isRefund && (s.payment_method === "credit" || s.payment_status === "unpaid");
+          const linkedCust = s.customer_id ? custById.get(String(s.customer_id)) : undefined;
+          const parsedFulfillment = parseSaleFulfillmentNotes(
+            typeof s.notes === "string" ? s.notes : null,
+          );
+          const snap = receiptSnapshotByDocId.get(sid) ?? null;
+          const extractedTin =
+            linkedCust?.notes
+              ?.match(/(?:TIN|UEN|EIN|VAT|GST|TAX ID)[:\s#]*([A-Z0-9-]{4,})/i)?.[1]
+              ?.trim() ?? undefined;
+          const rawItems = saleItemsBySale.get(sid) ?? [];
+          const itemsWithTaxCode = rawItems.map((it, idx) => {
+            const code = snap?.itemTaxCodes?.[idx]?.trim();
+            const serialNumbers =
+              it.serialNumbers && it.serialNumbers.length > 0
+                ? it.serialNumbers
+                : snap?.itemSerialNumbers?.[idx]?.length
+                  ? snap.itemSerialNumbers[idx]
+                  : undefined;
+            return {
+              ...it,
+              ...(code && !it.taxCode ? { taxCode: code } : {}),
+              ...(serialNumbers ? { serialNumbers } : {}),
+            };
+          });
+          const sidPayments = salePaymentsBySale.get(sid);
+          const resolvedMethod: ShopSale["method"] =
+            sidPayments && sidPayments.length > 1 ? "Split" : mapSaleMethod(s.payment_method);
+          const singleNonCashRef =
+            sidPayments && sidPayments.length === 1 ? sidPayments[0]?.reference : undefined;
+          return {
+            id: sid,
+            receiptNo: String(s.sale_number || `#${sid.slice(0, 6)}`),
+            createdAt: String(s.created_at),
+            timeLabel: formatShortDate(String(s.created_at)),
+            customerId: s.customer_id ? String(s.customer_id) : undefined,
+            customerName: String(s.customer_name_snapshot ?? linkedCust?.name ?? "Walk-in"),
+            customerEmail: linkedCust?.email || undefined,
+            cashierName:
+              extractCashierFromSaleNotes(typeof s.notes === "string" ? s.notes : null) ??
+              staffByUserId.get(String(s.created_by ?? "")) ??
+              ownerName,
+            method: resolvedMethod,
+            ...(sidPayments && sidPayments.length > 0 ? { paymentBreakdown: sidPayments } : {}),
+            ...(singleNonCashRef ? { gcashRef: singleNonCashRef } : {}),
+            items: itemsWithTaxCode,
+            subtotal: Number(s.subtotal ?? s.total ?? 0),
+            discountLabel: s.statutory_discount_type
+              ? String(s.statutory_discount_type)
+              : undefined,
+            discountAmount: Number(s.discount ?? 0),
+            discountIdNumber: s.statutory_buyer_id
+              ? String(s.statutory_buyer_id)
+              : snap?.statutoryBuyerId || undefined,
+            buyerTaxId: s.statutory_buyer_tin
+              ? String(s.statutory_buyer_tin)
+              : snap?.buyerTaxId || extractedTin,
+            total: Number(s.total ?? 0),
+            status: isRefund ? "Refunded" : isPayLater ? "Pay later" : "Paid",
+            queuedOffline: false,
+            orderType: parsedFulfillment.orderType,
+            tableLabel: parsedFulfillment.tableLabel,
+            fulfillmentNote: parsedFulfillment.fulfillmentNote,
+            registerId: s.register_id ? String(s.register_id) : null,
+            tax: s.tax != null ? Number(s.tax) : undefined,
+            vatableAmount: s.vatable_amount != null ? Number(s.vatable_amount) : undefined,
+            vatAmount: s.vat_amount != null ? Number(s.vat_amount) : undefined,
+            vatExemptAmount: s.vat_exempt_amount != null ? Number(s.vat_exempt_amount) : undefined,
+            zeroRatedAmount: s.zero_rated_amount != null ? Number(s.zero_rated_amount) : undefined,
+            nonVatAmount: s.non_vat_amount != null ? Number(s.non_vat_amount) : undefined,
+            grandTotalBefore:
+              s.grand_total_before != null ? Number(s.grand_total_before) : undefined,
+            grandTotalAfter: s.grand_total_after != null ? Number(s.grand_total_after) : undefined,
+            receiptSnapshot: snap,
+          };
+        });
+
+        const queuedSales: ShopSale[] = offlineQueue.map((q) => {
+          const parsedFulfillment = parseSaleFulfillmentNotes(q.notes ?? null);
+          const parsedSnap = parseReceiptPresentationSnapshot(q.receiptSnapshot);
+          const qLineSubtotal = q.lines.reduce(
+            (sum, l) => sum + Number(l.quantity ?? 0) * Number(l.unit_price ?? 0),
+            0,
+          );
+          const qDiscount = q.lines.reduce((sum, l) => sum + Number(l.discount ?? 0), 0);
+          const qPaymentBreakdown: SalePaymentBreakdownEntry[] = (q.payments ?? [])
+            .filter((p) => Number(p.amount ?? 0) > 0)
+            .map((p) => ({
+              method: mapSaleMethod(p.method),
+              amount: roundSplitMoney(Number(p.amount ?? 0)),
+              ...(typeof p.reference === "string" && p.reference.trim()
+                ? { reference: p.reference.trim() }
+                : {}),
+            }));
+          const qMethod: ShopSale["method"] =
+            qPaymentBreakdown.length > 1 ? "Split" : mapSaleMethod(q.payments[0]?.method);
+          return {
+            id: q.id,
+            receiptNo: `QUEUED-${q.id.slice(0, 4).toUpperCase()}`,
+            createdAt: q.createdAt,
+            timeLabel: formatShortDate(q.createdAt),
+            customerId: q.customerId ?? undefined,
+            customerName: q.customerName || "Walk-in",
+            cashierName: ownerName,
+            method: qMethod,
+            ...(qPaymentBreakdown.length > 0 ? { paymentBreakdown: qPaymentBreakdown } : {}),
+            items: q.lines.map((l, idx) => {
+              const code = parsedSnap?.itemTaxCodes?.[idx]?.trim();
+              const qSerialIds =
+                Array.isArray(l.serial_ids) && l.serial_ids.length > 0
+                  ? l.serial_ids.map(String).filter(Boolean)
+                  : [];
+              const qSerialNumbers = normalizeReceiptSerialNumbers(
+                qSerialIds
+                  .map((id) => serialNumberById.get(id))
+                  .filter((sn): sn is string => typeof sn === "string" && sn.trim().length > 0),
+              );
+              const resolvedSerialNumbers =
+                qSerialNumbers.length > 0
+                  ? qSerialNumbers
+                  : parsedSnap?.itemSerialNumbers?.[idx]?.length
+                    ? parsedSnap.itemSerialNumbers[idx]
+                    : undefined;
+              return {
+                itemId: l.product_id,
+                name: l.product_name,
+                qty: l.quantity,
+                price: l.unit_price,
+                note: l.notes ?? undefined,
+                ...(qSerialIds.length > 0 ? { serialIds: qSerialIds } : {}),
+                ...(resolvedSerialNumbers ? { serialNumbers: resolvedSerialNumbers } : {}),
+                ...(code ? { taxCode: code } : {}),
+              };
+            }),
+            subtotal: qLineSubtotal > 0 ? qLineSubtotal : q.total,
+            discountLabel: q.statutoryDiscountType ?? undefined,
+            discountAmount: qDiscount,
+            discountIdNumber: q.statutoryBuyerId ?? parsedSnap?.statutoryBuyerId ?? undefined,
+            buyerTaxId: q.statutoryBuyerTin ?? parsedSnap?.buyerTaxId ?? undefined,
+            total: q.total,
+            status: "Paid",
+            queuedOffline: true,
+            orderType: q.orderType ?? parsedFulfillment.orderType,
+            tableLabel: q.tableLabel ?? parsedFulfillment.tableLabel,
+            fulfillmentNote: q.fulfillmentNote ?? parsedFulfillment.fulfillmentNote,
+            receiptSnapshot: parsedSnap,
+          };
+        });
+
+        const { sales: normalizedOnlineSales, highestSeq: loadedHighestSeq } =
+          ensureUniqueSequentialSalesNumbers(onlineSales, { countryCode: "PH" });
+        if (loadedHighestSeq > 0) {
+          writeInvoiceHighWaterMark(businessId, loadedHighestSeq);
+        }
+        const sales = [...queuedSales, ...normalizedOnlineSales];
+
+        // Compute weekly sales from real transactions over the last 7 days
+        const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+        const weeklyMap = new Map<string, number>();
+        const orderedKeys: string[] = [];
+        for (let i = 6; i >= 0; i--) {
+          const d = new Date();
+          d.setDate(d.getDate() - i);
+          const key = d.toISOString().slice(0, 10);
+          orderedKeys.push(key);
+          weeklyMap.set(key, 0);
+        }
+        for (const s of sales) {
+          if (s.status === "Refunded") continue;
+          const dateKey = s.createdAt.slice(0, 10);
+          if (weeklyMap.has(dateKey)) {
+            weeklyMap.set(dateKey, (weeklyMap.get(dateKey) ?? 0) + s.total);
+          }
+        }
+        const weeklySales = orderedKeys.map((k) => {
+          const d = new Date(`${k}T00:00:00`);
+          return { day: days[d.getDay()], amount: Math.round(weeklyMap.get(k) ?? 0) };
+        });
+
+        const heldOrders: HeldOrder[] = ((heldRes.data ?? []) as Row[]).map((h) => {
+          const rawCart = Array.isArray(h.cart) ? (h.cart as any[]) : [];
+          const meta = (h.meta && typeof h.meta === "object" ? h.meta : {}) as Record<string, any>;
+          return {
+            id: String(h.id),
+            label: String(h.label ?? "Held order"),
+            savedAt: formatShortDate(String(h.created_at)),
+            items: rawCart.map((c) => ({
+              itemId: String(c.itemId ?? c.product_id ?? ""),
+              name: String(c.name ?? c.product_name ?? "Item"),
+              qty: Number(c.qty ?? c.quantity ?? 1),
+              price: Number(c.price ?? c.unit_price ?? 0),
+              note: c.note ? String(c.note) : undefined,
+            })),
+            customerId: meta.customerId ? String(meta.customerId) : undefined,
+            customerName: meta.customerName ? String(meta.customerName) : undefined,
+            orderType: normalizeOrderFulfillmentType(meta.orderType),
+            tableId: meta.tableId ? String(meta.tableId) : undefined,
+            fulfillmentNote: meta.fulfillmentNote ? String(meta.fulfillmentNote) : undefined,
+            kitchenNote: meta.kitchenNote ? String(meta.kitchenNote) : undefined,
+            discountPct: Number(meta.discountPct ?? 0),
+            discountAmount:
+              meta.discountAmount != null && Number.isFinite(Number(meta.discountAmount))
+                ? Number(meta.discountAmount)
+                : undefined,
+            discountLabel: meta.discountLabel ? String(meta.discountLabel) : undefined,
+            discountPromoId: meta.discountPromoId ? String(meta.discountPromoId) : undefined,
+            discountSource:
+              meta.discountSource === "promo" ||
+              meta.discountSource === "loyalty" ||
+              meta.discountSource === "gift"
+                ? meta.discountSource
+                : undefined,
+            discountSourceMaxAmount:
+              meta.discountSourceMaxAmount != null &&
+              Number.isFinite(Number(meta.discountSourceMaxAmount))
+                ? Number(meta.discountSourceMaxAmount)
+                : undefined,
+          };
+        });
+
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const rawStaffOtRates =
+          extra.staff_overtime_rates && typeof extra.staff_overtime_rates === "object"
+            ? (extra.staff_overtime_rates as Record<string, StaffOvertimeConfig | undefined>)
+            : {};
+        const staffOtRates = new Map<string, NormalizedStaffOvertimeConfig>();
+        for (const [empId, rawCfg] of Object.entries(rawStaffOtRates)) {
+          if (!empId || !rawCfg || typeof rawCfg !== "object") continue;
+          staffOtRates.set(empId, normalizeStaffOvertimeConfig(rawCfg));
+        }
+
+        const rawShiftOtOverrides =
+          extra.shift_overtime_overrides && typeof extra.shift_overtime_overrides === "object"
+            ? (extra.shift_overtime_overrides as Record<string, unknown>)
+            : {};
+        const shiftOtOverrides = new Map<string, number>();
+        for (const [shiftId, rawMins] of Object.entries(rawShiftOtOverrides)) {
+          const parsed = Number(rawMins);
+          if (shiftId && Number.isFinite(parsed) && parsed >= 0) {
+            shiftOtOverrides.set(shiftId, Math.floor(parsed));
+          }
+        }
+        shiftOvertimeOverridesRef.current.set(businessId, shiftOtOverrides);
+
+        const attendanceRows = (attendanceRes.data ?? []) as Row[];
+        const attendanceLogs: AttendanceShiftRecord[] = attendanceRows.map((a) => {
+          const shiftId = String(a.id);
+          const manualOverride = shiftOtOverrides.get(shiftId);
+          return {
+            id: shiftId,
+            employeeId: String(a.employee_id),
+            workDate: String(a.work_date ?? ""),
+            timeIn: a.time_in ? String(a.time_in) : null,
+            timeOut: a.time_out ? String(a.time_out) : null,
+            status: String(a.status ?? "present"),
+            notes: a.notes ? String(a.notes) : null,
+            overtimeHours: Number(a.overtime_hours ?? 0),
+            manualOvertimeMinutes: manualOverride !== undefined ? manualOverride : null,
+          };
+        });
+        const payrollRows = (payrollRes.data ?? []) as Row[];
+
+        const pinStatusByEmployeeId = new Map<
+          string,
+          { hasPin: boolean; updatedAt: string | null }
+        >();
+        const rawPinStatuses = Array.isArray((staffPinStatusesRes as { data?: unknown })?.data)
+          ? ((staffPinStatusesRes as { data: Row[] }).data ?? [])
+          : [];
+        for (const ps of rawPinStatuses) {
+          if (!ps?.employee_id) continue;
+          pinStatusByEmployeeId.set(String(ps.employee_id), {
+            hasPin: Boolean(ps.has_pin),
+            updatedAt: ps.updated_at ? String(ps.updated_at) : null,
+          });
+        }
+
+        const rawStaffPayDefaults =
+          extra.staff_pay_defaults && typeof extra.staff_pay_defaults === "object"
+            ? (extra.staff_pay_defaults as Record<string, StaffRecurringPayConfig | undefined>)
+            : {};
+        const staffPayDefaults = new Map<string, NormalizedStaffRecurringPayConfig>();
+        for (const [empId, rawCfg] of Object.entries(rawStaffPayDefaults)) {
+          if (!empId || !rawCfg || typeof rawCfg !== "object") continue;
+          staffPayDefaults.set(empId, normalizeStaffRecurringPayConfig(rawCfg));
+        }
+
+        const rawPayslipAdjustments =
+          extra.payslip_adjustments && typeof extra.payslip_adjustments === "object"
+            ? (extra.payslip_adjustments as Record<
+                string,
+                Partial<PayslipPeriodAdjustment> | undefined
+              >)
+            : {};
+        const payslipAdjustments: Record<string, PayslipPeriodAdjustment> = {};
+        for (const [key, rawAdj] of Object.entries(rawPayslipAdjustments)) {
+          if (!key || !rawAdj || typeof rawAdj !== "object") continue;
+          const clean = normalizePayslipPeriodAdjustment(rawAdj);
+          if (!isPayslipPeriodAdjustmentEmpty(clean)) {
+            payslipAdjustments[key] = clean;
+          }
+        }
+
+        const rawPayrollPayouts = Array.isArray(extra.payroll_payouts) ? extra.payroll_payouts : [];
+        const payrollPayouts: PayrollPayoutRecord[] = rawPayrollPayouts
+          .map((row) => normalizePayrollPayoutRecord(row))
+          .filter((row): row is PayrollPayoutRecord => Boolean(row))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+        const payrollNoteByExpenseId = new Map<string, string>();
+        for (const payout of payrollPayouts) {
+          const noteText = buildPayrollExpenseNote({
+            startDate: payout.startDate,
+            endDate: payout.endDate,
+            payoutDate: payout.payoutDate,
+            staffNames: payout.items.map((it) => it.staffName),
+            userNote: payout.note,
+          });
+          for (const eid of payout.expenseIds) {
+            if (eid) payrollNoteByExpenseId.set(eid, noteText);
+          }
+        }
+
+        const staff: StaffMember[] = staffRows.map((e) => {
+          const eid = String(e.id);
+          const openShift = attendanceLogs.find(
+            (a) => a.employeeId === eid && a.timeIn && !a.timeOut,
+          );
+          const todayAtt =
+            openShift ??
+            attendanceLogs.find((a) => a.employeeId === eid && a.workDate === todayStr);
+          const latestPay = payrollRows.find((p) => String(p.employee_id) === eid);
+          const role = normalizeStaffRole(e.position ? String(e.position) : null);
+          const pinMeta = pinStatusByEmployeeId.get(eid);
+          const otConfig = normalizeStaffOvertimeConfig(staffOtRates.get(eid));
+          const payDefaults = normalizeStaffRecurringPayConfig(staffPayDefaults.get(eid));
+          return {
+            id: eid,
+            userId: e.user_id ? String(e.user_id) : null,
+            employeeCode: normalizeEmployeeId(e.employee_code ? String(e.employee_code) : ""),
+            name: String(e.full_name),
+            role,
+            phone: String(e.phone ?? ""),
+            email: String(e.email ?? ""),
+            dailyRate: Number(e.salary ?? 0),
+            ...otConfig,
+            ...payDefaults,
+            clockedInAt: openShift?.timeIn
+              ? formatShortDate(openShift.timeIn)
+              : todayAtt?.timeIn
+                ? formatShortDate(todayAtt.timeIn)
+                : undefined,
+            status: openShift ? "On shift" : "Off today",
+            hoursThisPeriod: computePeriodHoursForEmployee(eid, attendanceLogs),
+            salesThisPeriod: Number(latestPay?.net_pay ?? 0),
+            hasPin: pinMeta?.hasPin ?? false,
+            pinUpdatedAt: pinMeta?.updatedAt ?? null,
+          };
+        });
+
+        const expenses: ExpenseEntry[] = ((expensesRes.data ?? []) as Row[]).map((exp) => {
+          const pm = String(exp.payment_method ?? "").toLowerCase();
+          const paidWith: ExpenseEntry["paidWith"] =
+            pm.includes("gcash") || pm.includes("wallet")
+              ? "GCash"
+              : pm.includes("credit") || pm.includes("card")
+                ? "Credit card"
+                : pm.includes("bank")
+                  ? "Bank"
+                  : "Cash";
+          const sup = exp.supplier_id ? supById.get(String(exp.supplier_id)) : undefined;
+          return {
+            id: String(exp.id),
+            title: String(exp.description || exp.vendor || exp.category || "Expense"),
+            category: String(exp.category || "General"),
+            amount: Number(exp.amount ?? 0),
+            paidWith,
+            expenseDate: String(exp.expense_date || exp.created_at || "").slice(0, 10) || undefined,
+            date: formatShortDate(String(exp.expense_date || exp.created_at)),
+            createdAt: String(exp.created_at),
+            note: payrollNoteByExpenseId.get(String(exp.id)),
+            supplierId: exp.supplier_id ? String(exp.supplier_id) : null,
+            supplierName: sup?.name ? String(sup.name) : exp.vendor ? String(exp.vendor) : null,
+            supplierTin: exp.supplier_tin
+              ? String(exp.supplier_tin)
+              : sup?.tax_number
+                ? String(sup.tax_number)
+                : null,
+            supplierAddress: sup?.address ? String(sup.address) : null,
+            subjectToEwt: !!exp.subject_to_ewt,
+            vendorVatRegistered: exp.vendor_vat_registered !== false,
+            ewtAtcCode: exp.ewt_atc_code ? String(exp.ewt_atc_code) : null,
+            ewtRate: Number(exp.ewt_rate ?? 0),
+            taxBaseAmount: Number(exp.tax_base_amount ?? 0),
+            inputVatAmount: Number(exp.input_vat_amount ?? 0),
+            ewtAmount: Number(exp.ewt_amount ?? 0),
+            netPayableAmount: Number(exp.net_payable_amount ?? 0),
+            form2307Number: exp.form_2307_number ? String(exp.form_2307_number) : null,
+            form2307IssuedAt: exp.form_2307_issued_at ? String(exp.form_2307_issued_at) : null,
+            journalEntryId: exp.journal_entry_id ? String(exp.journal_entry_id) : null,
+          };
+        });
+
+        const branches: ShopBranch[] = currentWarehouse
+          ? [
+              {
+                id: String(currentWarehouse.id),
+                name: String(currentWarehouse.name),
+                address: String(currentWarehouse.location ?? ""),
+                salesToday: ((salesRes.data ?? []) as Row[])
+                  .filter(
+                    (s) =>
+                      s.status !== "refunded" &&
+                      s.status !== "voided" &&
+                      s.status !== "cancelled" &&
+                      String(s.created_at ?? "").slice(0, 10) === todayStr,
+                  )
+                  .reduce((sum, s) => sum + Number(s.total ?? 0), 0),
+                isCurrent: true,
+              },
+            ]
+          : [];
+
+        const notifications: ShopNotification[] = ((notificationsRes.data ?? []) as Row[]).map(
+          (n) => ({
+            id: String(n.id),
+            title: String(n.title),
+            detail: String(n.message ?? formatShortDate(String(n.created_at))),
+            tone:
+              n.type === "error" || n.type === "danger"
+                ? "red"
+                : n.type === "warning"
+                  ? "amber"
+                  : n.type === "success"
+                    ? "green"
+                    : "blue",
+            unread: !n.is_read,
+            route: String(n.link || "/dashboard"),
+          }),
+        );
+
+        const activities: ActivityEntry[] = ((auditRes.data ?? []) as Row[]).map((a) => ({
+          id: String(a.id),
+          actor: String(a.user_email ?? ownerName),
+          action: `${String(a.module)} · ${String(a.action)}`,
+          time: formatShortDate(String(a.created_at)),
+          tone:
+            a.action.includes("DELETE") || a.action.includes("VOID")
+              ? "red"
+              : a.action.includes("CREATE") || a.action.includes("INSERT")
+                ? "green"
+                : "blue",
+        }));
+
+        const movementLabelForType = (rawType: string): string => {
+          switch (rawType) {
+            case "sale":
+              return "Sold";
+            case "purchase":
+            case "purchase_in":
+            case "stock_in":
+              return "Restocked";
+            case "opening_balance":
+              return "Opening stock";
+            case "adjustment_in":
+              return "Adjusted (+)";
+            case "adjustment_out":
+              return "Adjusted (-)";
+            case "stock_count":
+              return "Stock count";
+            case "wastage":
+            case "waste":
+            case "damage":
+              return "Wastage";
+            case "transfer_in":
+              return "Transfer in";
+            case "transfer_out":
+              return "Transfer out";
+            case "return_in":
+              return "Customer return";
+            case "return_out":
+              return "Supplier return";
+            case "production_in":
+            case "production":
+              return "Produced";
+            case "production_out":
+            case "consumption":
+              return "Used in recipe";
+            default:
+              return rawType.replace(/_/g, " ");
+          }
+        };
+
+        const stockMovements: StockMovementEntry[] = ((stockMovementsRes.data ?? []) as Row[])
+          .filter((m) => !activeWhId || !m.warehouse_id || String(m.warehouse_id) === activeWhId)
+          .map((m) => {
+            const rawType = String(m.type ?? "");
+            const prod = productById.get(String(m.product_id ?? ""));
+            const rawQty = Number(m.entered_quantity ?? m.quantity ?? 0);
+            const absQty = Math.abs(rawQty);
+            const unit = String(m.entered_unit || m.unit || prod?.unit || "pc");
+            const isAdjustment =
+              rawType === "adjustment_in" ||
+              rawType === "adjustment_out" ||
+              rawType === "stock_count" ||
+              String(m.reference_type ?? "") === "stock_count";
+            const sign =
+              rawType === "purchase_in" ? 1 : rawType === "wastage" ? -1 : movementSign(rawType);
+            const direction: StockMovementDirection = isAdjustment
+              ? "adjustment"
+              : sign > 0
+                ? "in"
+                : sign < 0
+                  ? "out"
+                  : rawQty >= 0
+                    ? "in"
+                    : "out";
+            const signedQuantity =
+              rawType === "adjustment_out" || direction === "out"
+                ? -absQty
+                : rawType === "adjustment_in" || direction === "in"
+                  ? absQty
+                  : rawQty;
+            const reason = String(m.reason || m.notes || "").trim();
+            const reference = String(m.reference || "").trim();
+            const createdAt = String(m.created_at || m.movement_date || new Date().toISOString());
+            const createdById = m.created_by ? String(m.created_by) : null;
+            return {
+              id: String(m.id),
+              itemId: String(m.product_id ?? ""),
+              itemName: String(prod?.name ?? "Item"),
+              unit,
+              rawType,
+              typeLabel: movementLabelForType(rawType),
+              direction,
+              quantity: absQty,
+              signedQuantity,
+              reason,
+              reference,
+              referenceType: m.reference_type ? String(m.reference_type) : null,
+              warehouseId: m.warehouse_id ? String(m.warehouse_id) : null,
+              date: formatShortDate(String(m.movement_date || createdAt)),
+              createdAt,
+              createdById,
+              initiatedBy: resolveMovementInitiatedBy(createdById, accountByUserId),
+            };
+          });
+
+        const connRows = (connectionsRes.data ?? []) as Row[];
+        const channelTemplates: Array<{ name: OnlineChannel["name"]; provider: string }> = [
+          { name: "Shopee", provider: "shopee" },
+          { name: "Lazada", provider: "lazada" },
+          { name: "TikTok Shop", provider: "tiktok" },
+          { name: "Shopify", provider: "shopify" },
+        ];
+        const channels: OnlineChannel[] = channelTemplates.map((tpl) => {
+          const found = connRows.find((c) => String(c.provider).toLowerCase() === tpl.provider);
+          return {
+            id: found ? String(found.id) : `ch-${tpl.provider}`,
+            name: tpl.name,
+            provider: tpl.provider,
+            shopHandle: String(found?.display_name ?? found?.external_store_id ?? ""),
+            connected: found?.status === "connected" || found?.status === "active",
+            lastSync: found ? formatShortDate(String(found.updated_at)) : "Not connected",
+            ordersToday: 0,
+          };
+        });
+
+        const registers = (registersRes.data ?? []) as Row[];
+        const registerNamesById = new Map<string, string>(
+          registers.map((r) => [String(r.id), String(r.name || "Main till")]),
+        );
+        const cashRegisters: RegisterOption[] = registers.map((r) => ({
+          id: String(r.id),
+          name: String(r.name || "Main till"),
+          status: String(r.status || "closed"),
+          openedAt: r.opened_at ? String(r.opened_at) : null,
+          closedAt: r.closed_at ? String(r.closed_at) : null,
+          openingCash: Number(r.opening_cash ?? 0),
+        }));
+        const openReg = registers.find((r) => r.status === "open") ?? null;
+        const cashTxns = (cashTxnRes.data ?? []) as Row[];
+        const cashAddedToday = cashTxns
+          .filter((t) => t.type === "cash_in" || t.type === "in")
+          .reduce((s, t) => s + Number(t.amount ?? 0), 0);
+        const cashRemovedToday = cashTxns
+          .filter((t) => t.type === "cash_out" || t.type === "out")
+          .reduce((s, t) => s + Number(t.amount ?? 0), 0);
+
+        const xReadingsFromDb: XReadingRecord[] = ((xReadingsRes?.data ?? []) as Row[]).map((x) => {
+          const regId = x.register_id ? String(x.register_id) : null;
+          return {
+            id: String(x.id),
+            xNumber: Number(x.x_number ?? 1),
+            readingDate: String(x.reading_date),
+            registerId: regId,
+            registerName: (regId ? registerNamesById.get(regId) : undefined) || "All registers",
+            periodStart: String(x.period_start ?? x.created_at),
+            periodEnd: String(x.period_end ?? x.created_at),
+            beginningInvoice: x.beginning_invoice ? String(x.beginning_invoice) : null,
+            endingInvoice: x.ending_invoice ? String(x.ending_invoice) : null,
+            transactionCount: Number(x.transaction_count ?? 0),
+            beginningGrandTotal: Number(x.beginning_grand_total ?? 0),
+            endingGrandTotal: Number(x.ending_grand_total ?? 0),
+            grossSales: Number(x.gross_sales ?? 0),
+            vatableSales: Number(x.vatable_sales ?? 0),
+            vatAmount: Number(x.vat_amount ?? 0),
+            vatExemptSales: Number(x.vat_exempt_sales ?? 0),
+            zeroRatedSales: Number(x.zero_rated_sales ?? 0),
+            nonVatSales: Number(x.non_vat_sales ?? 0),
+            discounts: Number(x.discounts ?? 0),
+            statutoryDiscounts: parseNumericRecord(x.statutory_discounts),
+            voids: Number(x.voids ?? 0),
+            voidCount: Number(x.void_count ?? 0),
+            refunds: Number(x.refunds ?? 0),
+            netSales: Number(x.net_sales ?? 0),
+            paymentTotals: parseNumericRecord(x.payment_totals),
+            openingCash: Number(x.opening_cash ?? 0),
+            cashAdded: Number(x.cash_added ?? 0),
+            cashRemoved: Number(x.cash_removed ?? 0),
+            expectedCash: Number(x.expected_cash ?? 0),
+            generatedByName:
+              (typeof x.generated_by_name === "string" && x.generated_by_name.trim()) ||
+              staffByUserId.get(String(x.created_by ?? "")) ||
+              ownerName,
+            createdAt: String(x.created_at ?? x.period_end ?? new Date().toISOString()),
+          };
+        });
+        const xReadingsFallback = Array.isArray(extra.x_readings_fallback)
+          ? (extra.x_readings_fallback as XReadingRecord[])
+          : [];
+        const xMap = new Map<string, XReadingRecord>();
+        for (const rec of [...xReadingsFromDb, ...xReadingsFallback]) {
+          if (!rec?.id) continue;
+          if (!xMap.has(rec.id)) xMap.set(rec.id, rec);
+        }
+        const xReadings = [...xMap.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+        const zReadings: ZReadingSummary[] = ((zReadingsRes.data ?? []) as Row[]).map((z) => {
+          const regId = z.register_id ? String(z.register_id) : null;
+          return {
+            id: String(z.id),
+            zNumber: Number(z.z_number ?? 1),
+            resetCounter: Number(z.reset_counter ?? 0),
+            readingDate: String(z.reading_date),
+            registerId: regId,
+            registerName: (regId ? registerNamesById.get(regId) : undefined) || "All registers",
+            beginningInvoice: z.beginning_invoice ? String(z.beginning_invoice) : null,
+            endingInvoice: z.ending_invoice ? String(z.ending_invoice) : null,
+            transactionCount: Number(z.transaction_count ?? 0),
+            beginningGrandTotal: Number(z.beginning_grand_total ?? 0),
+            endingGrandTotal: Number(z.ending_grand_total ?? 0),
+            grossSales: Number(z.gross_sales ?? 0),
+            vatableSales: Number(z.vatable_sales ?? 0),
+            vatAmount: Number(z.vat_amount ?? 0),
+            vatExemptSales: Number(z.vat_exempt_sales ?? 0),
+            zeroRatedSales: Number(z.zero_rated_sales ?? 0),
+            nonVatSales: Number(z.non_vat_sales ?? 0),
+            discounts: Number(z.discounts ?? 0),
+            statutoryDiscounts: parseNumericRecord(z.statutory_discounts),
+            voids: Number(z.voids ?? 0),
+            voidCount: Number(z.void_count ?? 0),
+            refunds: Number(z.refunds ?? 0),
+            netSales: Number(z.net_sales ?? 0),
+            paymentTotals: parseNumericRecord(z.payment_totals),
+            openingCash: Number(z.opening_cash ?? 0),
+            expectedCash: Number(z.expected_cash ?? 0),
+            countedCash: z.counted_cash != null ? Number(z.counted_cash) : null,
+            cashVariance: z.cash_variance != null ? Number(z.cash_variance) : null,
+            generatedByName:
+              (typeof z.generated_by_name === "string" && z.generated_by_name.trim()) ||
+              staffByUserId.get(String(z.created_by ?? "")) ||
+              ownerName,
+            createdAt: z.created_at ? String(z.created_at) : undefined,
+          };
+        });
+
+        const planSlugRaw = String(subPlan?.slug ?? "");
+        const trialEnds = sub?.trial_ends_at ? new Date(String(sub.trial_ends_at)) : null;
+        const isTrialing = sub?.status === "trialing";
+        const trialDaysLeft =
+          trialEnds && isTrialing
+            ? Math.max(0, Math.ceil((trialEnds.getTime() - Date.now()) / 86400000))
+            : 0;
+        const trialEnded = isTrialing && !!trialEnds && trialEnds.getTime() <= Date.now();
+        const subscriptionAccessActive = sub ? hasEntitledSubscriptionRow(sub as any) : false;
+        const hasPaidStatus =
+          subscriptionAccessActive && (sub?.status === "active" || sub?.status === "past_due");
+
+        const savedTables = Array.isArray(extra.tables) ? (extra.tables as DiningTable[]) : [];
+
+        const claimedPaths: string[] = [];
+        for (const p of productRows) {
+          if (typeof p.image_url === "string" && p.image_url.trim()) {
+            claimedPaths.push(p.image_url.trim());
+          }
+          if (Array.isArray(p.image_urls)) {
+            for (const u of p.image_urls) {
+              if (typeof u === "string" && u.trim()) claimedPaths.push(u.trim());
+            }
+          }
+        }
+        for (const exp of (expensesRes.data ?? []) as Row[]) {
+          if (typeof exp.attachment_url === "string" && exp.attachment_url.trim()) {
+            claimedPaths.push(exp.attachment_url.trim());
+          }
+        }
+        claimedMediaMapRef.current.set(businessId, claimedPaths);
+
+        const rawLogo = typeof business?.logo_url === "string" ? business.logo_url.trim() : null;
+        rawLogoMapRef.current.set(businessId, rawLogo);
+        const businessLogoUrl = extractBucketObjectPath(rawLogo) ?? (rawLogo || null);
+        const businessRole = (activeMember?.role as AppRole) ?? null;
+
+        // Cache clean hydrated state in IndexedDB for instant offline startup
+        const hydratedState: ShopState = {
+          signedIn: true,
+          userId: uid,
+          businessId,
+          businessLogoUrl,
+          businessRole,
+          businesses: businessesList,
+          activeWarehouseId: activeWhId,
+          defaultWarehouseId,
+          productWarehouseStock,
+          userName: ownerName,
+          userEmail: String(profile?.email ?? authUser?.email ?? ""),
+          userPhone: String(business?.phone ?? ""),
+          shopName: String(business?.name ?? ""),
+          businessType: mapBusinessTypeToLabel(String(business?.type ?? "")),
+          country: resolvedCountry,
+          timezone: resolvedTimezone,
+          taxStatus: resolvedTaxStatus,
+          city: String(currentWarehouse?.location ?? business?.address ?? ""),
+          address: String(compliance?.business_address ?? business?.address ?? ""),
+          tin: String(compliance?.tin ?? ""),
+          useRegisteredAddress: extra.use_registered_address !== false,
+          customAddress: String(extra.custom_address ?? ""),
+          vatRegistered: resolvedVatRegistered,
+          receiptFooter: String(extra.receipt_footer ?? ""),
+          receiptMigrationDone: !!extra.receipt_migration_done,
+          receiptMigrationNoticePending: !!extra.receipt_migration_notice_pending,
+          receiptSettings: normalizeReceiptSettings(extra.receipt_print),
+          showVatOnReceipt:
+            typeof extra.show_vat_on_receipt === "boolean"
+              ? extra.show_vat_on_receipt
+              : normalizeReceiptSettings(extra.receipt_print).showTaxDetails,
+          autoPrintReceipt: !!extra.auto_print_receipt,
+          currency: currencySymbol(resolvedCurrencyCode),
+          currencyCode: resolvedCurrencyCode,
+          language: (extra.language as ShopLanguage) || "en",
+          onboardingCompleted: !!onboarding?.completed || memberList.length > 0,
+          tourCompleted: extra.tour_completed !== false,
+          planSlug:
+            isTrialing && !trialEnded
+              ? "all_access_trial"
+              : hasPaidStatus && isAllAccessSlug(planSlugRaw)
+                ? planSlugRaw
+                : hasPaidStatus
+                  ? "all_access_1m"
+                  : "inactive",
+          subscriptionAccessActive,
+          trialDaysLeft,
+          trialEnded,
+          printerName: extra.printer_name ? String(extra.printer_name) : null,
+          onlineStoreEnabled: !!extra.online_store_enabled,
+          onlineStoreSlug: String(business?.slug ?? extra.online_store_slug ?? ""),
+          onlinePaymentAcceptsCash: extra.online_accepts_cash !== false,
+          onlinePaymentAcceptsGcash: extra.online_accepts_gcash !== false,
+          cashDrawerOpen: !!openReg,
+          activeRegisterId: openReg ? String(openReg.id) : null,
+          cashRegisters,
+          openingCash: Number(openReg?.opening_cash ?? 0),
+          cashAddedToday,
+          cashRemovedToday,
+          lastGrandTotal: Number(compliance?.last_grand_total ?? 0),
+          accountantEmail: String(extra.accountant_email ?? ""),
+          notificationPrefs: {
+            lowStock: extra.notify_low_stock !== false,
+            dailySummary: extra.notify_daily_summary !== false,
+            billsDue: extra.notify_bills_due !== false,
+            customerPaid: extra.notify_customer_paid !== false,
+          },
+          categories,
+          units,
+          unitConversions,
+          items,
+          batches,
+          recipes,
+          serials,
+          customers,
+          suppliers,
+          purchaseOrders,
+          bills,
+          invoices,
+          paymentMethods: mergeShopPaymentMethods(extra.payment_methods),
+          sales,
+          heldOrders,
+          tables: savedTables,
+          staff,
+          attendanceLogs,
+          payslipAdjustments,
+          payrollPayouts,
+          activePosCashier: loadActivePosCashier(businessId),
+          discountLimitPercent: (() => {
+            const configured = Number(settings?.discount_limit_percent ?? 0);
+            return Number.isFinite(configured) && configured > 0 ? Math.min(20, configured) : 20;
+          })(),
+          expenses,
+          branches,
+          notifications,
+          activities,
+          stockMovements,
+          channels,
+          xReadings,
+          zReadings,
+          cart: localCart,
+          activeDiscount: localDiscount,
+          weeklySales,
+        };
+        void patchOfflineWorkspaceSnapshot({
+          userId: uid,
+          businessId,
+          shopState: { ...hydratedState, cart: [], activeDiscount: null },
+          memberships: memberList,
+          settingsRow: settings,
+          onboardingRow: onboarding,
+        });
+        setOfflineLastSyncedAt(new Date().toISOString());
+        return hydratedState;
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          const offlineSnap = await loadOfflineWorkspaceSnapshot(uid, selectedBusinessId);
+          if (offlineSnap?.shopState) {
+            setOfflineLastSyncedAt(offlineSnap.syncedAt);
+            return {
+              ...EMPTY_STATE,
+              ...(offlineSnap.shopState as ShopState),
+              cart: localCart,
+              activeDiscount: localDiscount,
+            };
+          }
+        }
+        throw err;
       }
-      claimedMediaMapRef.current.set(businessId, claimedPaths);
-
-      const rawLogo = typeof business?.logo_url === "string" ? business.logo_url.trim() : null;
-      rawLogoMapRef.current.set(businessId, rawLogo);
-      const businessLogoUrl = extractBucketObjectPath(rawLogo) ?? (rawLogo || null);
-      const businessRole = (activeMember?.role as AppRole) ?? null;
-
-      return {
-        signedIn: true,
-        userId: uid,
-        businessId,
-        businessLogoUrl,
-        businessRole,
-        businesses: businessesList,
-        activeWarehouseId: activeWhId,
-        defaultWarehouseId,
-        productWarehouseStock,
-        userName: ownerName,
-        userEmail: String(profile?.email ?? authUser?.email ?? ""),
-        userPhone: String(business?.phone ?? ""),
-        shopName: String(business?.name ?? ""),
-        businessType: mapBusinessTypeToLabel(String(business?.type ?? "")),
-        country: resolvedCountry,
-        timezone: resolvedTimezone,
-        taxStatus: resolvedTaxStatus,
-        city: String(currentWarehouse?.location ?? business?.address ?? ""),
-        address: String(compliance?.business_address ?? business?.address ?? ""),
-        tin: String(compliance?.tin ?? ""),
-        useRegisteredAddress: extra.use_registered_address !== false,
-        customAddress: String(extra.custom_address ?? ""),
-        vatRegistered: resolvedVatRegistered,
-        receiptFooter: String(extra.receipt_footer ?? ""),
-        receiptMigrationDone: !!extra.receipt_migration_done,
-        receiptMigrationNoticePending: !!extra.receipt_migration_notice_pending,
-        receiptSettings: normalizeReceiptSettings(extra.receipt_print),
-        showVatOnReceipt:
-          typeof extra.show_vat_on_receipt === "boolean"
-            ? extra.show_vat_on_receipt
-            : normalizeReceiptSettings(extra.receipt_print).showTaxDetails,
-        autoPrintReceipt: !!extra.auto_print_receipt,
-        currency: currencySymbol(resolvedCurrencyCode),
-        currencyCode: resolvedCurrencyCode,
-        language: (extra.language as ShopLanguage) || "en",
-        onboardingCompleted: !!onboarding?.completed || memberList.length > 0,
-        tourCompleted: extra.tour_completed !== false,
-        planSlug:
-          isTrialing && !trialEnded
-            ? "all_access_trial"
-            : hasPaidStatus && isAllAccessSlug(planSlugRaw)
-              ? planSlugRaw
-              : hasPaidStatus
-                ? "all_access_1m"
-                : "inactive",
-        subscriptionAccessActive,
-        trialDaysLeft,
-        trialEnded,
-        printerName: extra.printer_name ? String(extra.printer_name) : null,
-        onlineStoreEnabled: !!extra.online_store_enabled,
-        onlineStoreSlug: String(business?.slug ?? extra.online_store_slug ?? ""),
-        onlinePaymentAcceptsCash: extra.online_accepts_cash !== false,
-        onlinePaymentAcceptsGcash: extra.online_accepts_gcash !== false,
-        cashDrawerOpen: !!openReg,
-        activeRegisterId: openReg ? String(openReg.id) : null,
-        cashRegisters,
-        openingCash: Number(openReg?.opening_cash ?? 0),
-        cashAddedToday,
-        cashRemovedToday,
-        lastGrandTotal: Number(compliance?.last_grand_total ?? 0),
-        accountantEmail: String(extra.accountant_email ?? ""),
-        notificationPrefs: {
-          lowStock: extra.notify_low_stock !== false,
-          dailySummary: extra.notify_daily_summary !== false,
-          billsDue: extra.notify_bills_due !== false,
-          customerPaid: extra.notify_customer_paid !== false,
-        },
-        categories,
-        units,
-        unitConversions,
-        items,
-        batches,
-        recipes,
-        serials,
-        customers,
-        suppliers,
-        purchaseOrders,
-        bills,
-        invoices,
-        sales,
-        heldOrders,
-        tables: savedTables,
-        staff,
-        attendanceLogs,
-        payslipAdjustments,
-        payrollPayouts,
-        activePosCashier: loadActivePosCashier(businessId),
-        discountLimitPercent: (() => {
-          const configured = Number(settings?.discount_limit_percent ?? 0);
-          return Number.isFinite(configured) && configured > 0 ? Math.min(20, configured) : 20;
-        })(),
-        expenses,
-        branches,
-        notifications,
-        activities,
-        stockMovements,
-        channels,
-        xReadings,
-        zReadings,
-        cart: localCart,
-        activeDiscount: localDiscount,
-        weeklySales,
-      };
     },
   });
 
@@ -3727,13 +3955,43 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
   const baseState = workspaceQuery.data ?? EMPTY_STATE;
 
+  const reloadOfflineQueues = useCallback(async () => {
+    const bizId = baseState.businessId;
+    if (!bizId || !hasConfiguredSupabaseEnv()) {
+      setOfflineSales([]);
+      setOfflineMutations([]);
+      return;
+    }
+    const [salesQ, mutQ] = await Promise.all([
+      listOfflineSales(bizId).catch(() => []),
+      listOfflineMutations(bizId).catch(() => []),
+    ]);
+    setOfflineSales(salesQ);
+    setOfflineMutations(mutQ);
+  }, [baseState.businessId]);
+
+  useEffect(() => {
+    void reloadOfflineQueues();
+  }, [reloadOfflineQueues]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleQueueChange = () => {
+      void reloadOfflineQueues();
+    };
+    window.addEventListener(OFFLINE_QUEUE_CHANGED_EVENT, handleQueueChange);
+    return () => {
+      window.removeEventListener(OFFLINE_QUEUE_CHANGED_EVENT, handleQueueChange);
+    };
+  }, [reloadOfflineQueues]);
+
   const state: ShopState = useMemo(() => {
     const bizId = baseState.businessId;
     const sessionCashierOverride =
       bizId && Object.prototype.hasOwnProperty.call(sessionCashierByBiz, bizId)
         ? sessionCashierByBiz[bizId]
         : undefined;
-    return {
+    const merged: ShopState = {
       ...baseState,
       ...localUiOverrides,
       activePosCashier:
@@ -3741,7 +3999,21 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       cart: localCart,
       activeDiscount: localDiscount,
     };
-  }, [baseState, localUiOverrides, sessionCashierByBiz, localCart, localDiscount]);
+    if (hasConfiguredSupabaseEnv() && (offlineSales.length > 0 || offlineMutations.length > 0)) {
+      return applyOfflinePendingToShopState(merged, offlineSales, offlineMutations);
+    }
+    return merged;
+  }, [
+    baseState,
+    localUiOverrides,
+    sessionCashierByBiz,
+    localCart,
+    localDiscount,
+    offlineSales,
+    offlineMutations,
+  ]);
+
+  const offlinePendingCount = offlineSales.length + offlineMutations.length;
 
   const isSubscriptionReadOnly =
     Boolean(baseState.businessId) &&
@@ -4179,7 +4451,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         : undefined;
 
       const isLocalPreview = !hasConfiguredSupabaseEnv();
-      const shouldQueue = !isLocalPreview && typeof navigator !== "undefined" && !navigator.onLine;
+      let shouldQueue = !isLocalPreview && !isNavigatorOnline();
 
       let loadedTaxWs: TaxWorkspaceData | null =
         queryClient.getQueryData<TaxWorkspaceData>(["tax-workspace", state.businessId]) ?? null;
@@ -4330,294 +4602,308 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 },
               ];
 
+      const buildOfflineSalePayload = () => ({
+        id: saleId,
+        businessId: state.businessId!,
+        customerId: input.customerId ?? null,
+        customerName: input.customerName ?? null,
+        orderType: resolvedOrderType,
+        tableLabel: resolvedTableLabel,
+        fulfillmentNote: resolvedFulfillmentNote,
+        notes: saleNotes,
+        locationId: state.activeWarehouseId,
+        registerId: state.activeRegisterId,
+        saleDate,
+        orderDiscount,
+        orderDiscountType,
+        statutoryDiscountType,
+        statutoryBuyerName,
+        statutoryBuyerId,
+        statutoryBuyerTin: taxEval.buyerTaxId,
+        statutoryItemsEligible: !!statutoryDiscountType,
+        taxInclusive: taxEval.priceIncludesTax,
+        receiptSnapshot: frozenReceiptSnapshot as unknown as Record<string, unknown>,
+        lines: cartLines,
+        payments,
+        total,
+        offline: true,
+      });
+
       if (shouldQueue) {
-        await enqueueOfflineSale({
-          id: saleId,
-          businessId: state.businessId,
-          customerId: input.customerId ?? null,
-          customerName: input.customerName ?? null,
-          orderType: resolvedOrderType,
-          tableLabel: resolvedTableLabel,
-          fulfillmentNote: resolvedFulfillmentNote,
-          notes: saleNotes,
-          locationId: state.activeWarehouseId,
-          registerId: state.activeRegisterId,
-          saleDate,
-          orderDiscount,
-          orderDiscountType,
-          statutoryDiscountType,
-          statutoryBuyerName,
-          statutoryBuyerId,
-          statutoryBuyerTin: taxEval.buyerTaxId,
-          statutoryItemsEligible: !!statutoryDiscountType,
-          taxInclusive: taxEval.priceIncludesTax,
-          receiptSnapshot: frozenReceiptSnapshot as unknown as Record<string, unknown>,
-          lines: cartLines,
-          payments,
-          total,
-          offline: true,
-        });
+        await enqueueOfflineSale(buildOfflineSalePayload());
+        await reloadOfflineQueues();
       } else if (!isLocalPreview) {
-        // Verify active register is still open to avoid stale closed-register errors
-        let resolvedRegisterId = state.activeRegisterId;
-        if (resolvedRegisterId) {
-          const { data: regRow } = await db
-            .from("cash_registers")
-            .select("id,status")
-            .eq("id", resolvedRegisterId)
-            .eq("business_id", state.businessId)
-            .maybeSingle();
-          if (!regRow || regRow.status !== "open") {
-            const { data: fallbackReg } = await db
+        try {
+          // Verify active register is still open to avoid stale closed-register errors
+          let resolvedRegisterId = state.activeRegisterId;
+          if (resolvedRegisterId) {
+            const { data: regRow } = await db
               .from("cash_registers")
-              .select("id")
+              .select("id,status")
+              .eq("id", resolvedRegisterId)
               .eq("business_id", state.businessId)
-              .eq("status", "open")
-              .order("opened_at", { ascending: false })
-              .limit(1)
               .maybeSingle();
-            resolvedRegisterId = fallbackReg?.id ? String(fallbackReg.id) : null;
-          }
-        }
-
-        // Resolve active warehouse id reliably, preferring stocked warehouse when "All locations" is active
-        let resolvedLocationId = await resolveConcreteWarehouseId(
-          state.businessId,
-          state.activeWarehouseId ?? state.defaultWarehouseId,
-        );
-
-        const cartProductIds = Array.from(new Set(lines.map((l) => l.itemId).filter(Boolean)));
-        const serializedProductIds = Array.from(
-          new Set(
-            lines
-              .filter((l) => {
-                const it = state.items.find((x) => x.id === l.itemId);
-                return (
-                  (Boolean(it?.trackSerials) || (l.serialIds?.length ?? 0) > 0) &&
-                  it?.trackStock !== false
-                );
-              })
-              .map((l) => l.itemId),
-          ),
-        );
-
-        let dbAllocationLines = lines;
-        let dbSubmissionLinesToSend = cartLines;
-
-        if (cartProductIds.length > 0) {
-          const qtyNeededByProduct = new Map<string, number>();
-          for (const l of lines) {
-            qtyNeededByProduct.set(
-              l.itemId,
-              (qtyNeededByProduct.get(l.itemId) ?? 0) + Math.max(0, Number(l.qty) || 0),
-            );
+            if (!regRow || regRow.status !== "open") {
+              const { data: fallbackReg } = await db
+                .from("cash_registers")
+                .select("id")
+                .eq("business_id", state.businessId)
+                .eq("status", "open")
+                .order("opened_at", { ascending: false })
+                .limit(1)
+                .maybeSingle();
+              resolvedRegisterId = fallbackReg?.id ? String(fallbackReg.id) : null;
+            }
           }
 
-          const [{ data: balRows }, { data: prodStockRows }, { data: snRows }] = await Promise.all([
-            db
-              .from("inventory_balances")
-              .select("product_id,warehouse_id,quantity")
-              .eq("business_id", state.businessId)
-              .in("product_id", cartProductIds),
-            db
-              .from("products")
-              .select("id,stock,track_stock,track_serial")
-              .eq("business_id", state.businessId)
-              .in("id", cartProductIds),
-            serializedProductIds.length > 0
-              ? db
-                  .from("serial_numbers")
-                  .select("id,product_id,serial_number,warehouse_id,status,created_at")
+          // Resolve active warehouse id reliably, preferring stocked warehouse when "All locations" is active
+          let resolvedLocationId = await resolveConcreteWarehouseId(
+            state.businessId,
+            state.activeWarehouseId ?? state.defaultWarehouseId,
+          );
+
+          const cartProductIds = Array.from(new Set(lines.map((l) => l.itemId).filter(Boolean)));
+          const serializedProductIds = Array.from(
+            new Set(
+              lines
+                .filter((l) => {
+                  const it = state.items.find((x) => x.id === l.itemId);
+                  return (
+                    (Boolean(it?.trackSerials) || (l.serialIds?.length ?? 0) > 0) &&
+                    it?.trackStock !== false
+                  );
+                })
+                .map((l) => l.itemId),
+            ),
+          );
+
+          let dbAllocationLines = lines;
+          let dbSubmissionLinesToSend = cartLines;
+
+          if (cartProductIds.length > 0) {
+            const qtyNeededByProduct = new Map<string, number>();
+            for (const l of lines) {
+              qtyNeededByProduct.set(
+                l.itemId,
+                (qtyNeededByProduct.get(l.itemId) ?? 0) + Math.max(0, Number(l.qty) || 0),
+              );
+            }
+
+            const [{ data: balRows }, { data: prodStockRows }, { data: snRows }] =
+              await Promise.all([
+                db
+                  .from("inventory_balances")
+                  .select("product_id,warehouse_id,quantity")
                   .eq("business_id", state.businessId)
-                  .in("product_id", serializedProductIds)
-                  .eq("status", "in_stock")
-                  .order("created_at", { ascending: true })
-              : Promise.resolve({ data: [] as Row[] }),
-          ]);
+                  .in("product_id", cartProductIds),
+                db
+                  .from("products")
+                  .select("id,stock,track_stock,track_serial")
+                  .eq("business_id", state.businessId)
+                  .in("id", cartProductIds),
+                serializedProductIds.length > 0
+                  ? db
+                      .from("serial_numbers")
+                      .select("id,product_id,serial_number,warehouse_id,status,created_at")
+                      .eq("business_id", state.businessId)
+                      .in("product_id", serializedProductIds)
+                      .eq("status", "in_stock")
+                      .order("created_at", { ascending: true })
+                  : Promise.resolve({ data: [] as Row[] }),
+              ]);
 
-          const totalAllWhBalByProd = new Map<string, number>();
-          const whBalByProdWh = new Map<string, Map<string, number>>();
-          for (const b of (balRows ?? []) as Row[]) {
-            const pid = String(b.product_id ?? "");
-            if (!pid) continue;
-            const qty = Number(b.quantity ?? 0);
-            totalAllWhBalByProd.set(pid, (totalAllWhBalByProd.get(pid) ?? 0) + qty);
-            const whId = b.warehouse_id ? String(b.warehouse_id) : "";
-            if (whId) {
-              const byWh = whBalByProdWh.get(pid) ?? new Map<string, number>();
-              byWh.set(whId, (byWh.get(whId) ?? 0) + qty);
-              whBalByProdWh.set(pid, byWh);
+            const totalAllWhBalByProd = new Map<string, number>();
+            const whBalByProdWh = new Map<string, Map<string, number>>();
+            for (const b of (balRows ?? []) as Row[]) {
+              const pid = String(b.product_id ?? "");
+              if (!pid) continue;
+              const qty = Number(b.quantity ?? 0);
+              totalAllWhBalByProd.set(pid, (totalAllWhBalByProd.get(pid) ?? 0) + qty);
+              const whId = b.warehouse_id ? String(b.warehouse_id) : "";
+              if (whId) {
+                const byWh = whBalByProdWh.get(pid) ?? new Map<string, number>();
+                byWh.set(whId, (byWh.get(whId) ?? 0) + qty);
+                whBalByProdWh.set(pid, byWh);
+              }
             }
-          }
 
-          const prodStockByProd = new Map<
-            string,
-            { stock: number; trackStock: boolean; trackSerial: boolean }
-          >();
-          for (const pr of (prodStockRows ?? []) as Row[]) {
-            prodStockByProd.set(String(pr.id), {
-              stock: Number(pr.stock ?? 0),
-              trackStock: pr.track_stock !== false,
-              trackSerial: Boolean(pr.track_serial),
-            });
-          }
+            const prodStockByProd = new Map<
+              string,
+              { stock: number; trackStock: boolean; trackSerial: boolean }
+            >();
+            for (const pr of (prodStockRows ?? []) as Row[]) {
+              prodStockByProd.set(String(pr.id), {
+                stock: Number(pr.stock ?? 0),
+                trackStock: pr.track_stock !== false,
+                trackSerial: Boolean(pr.track_serial),
+              });
+            }
 
-          // When "All locations" is active and default warehouse lacks balance for cart items,
-          // target the warehouse that actually holds stock so sale deductions hit real inventory_balances.
-          if (!state.activeWarehouseId) {
-            const candidateWhScores = new Map<string, number>();
-            for (const [pid, neededQty] of qtyNeededByProduct.entries()) {
-              const byWh = whBalByProdWh.get(pid);
-              if (!byWh) continue;
-              const defaultBal = resolvedLocationId ? (byWh.get(resolvedLocationId) ?? 0) : 0;
-              if (defaultBal >= neededQty) continue;
-              for (const [whId, qty] of byWh.entries()) {
-                if (qty > 0) {
-                  candidateWhScores.set(
-                    whId,
-                    (candidateWhScores.get(whId) ?? 0) + Math.min(qty, neededQty),
-                  );
+            // When "All locations" is active and default warehouse lacks balance for cart items,
+            // target the warehouse that actually holds stock so sale deductions hit real inventory_balances.
+            if (!state.activeWarehouseId) {
+              const candidateWhScores = new Map<string, number>();
+              for (const [pid, neededQty] of qtyNeededByProduct.entries()) {
+                const byWh = whBalByProdWh.get(pid);
+                if (!byWh) continue;
+                const defaultBal = resolvedLocationId ? (byWh.get(resolvedLocationId) ?? 0) : 0;
+                if (defaultBal >= neededQty) continue;
+                for (const [whId, qty] of byWh.entries()) {
+                  if (qty > 0) {
+                    candidateWhScores.set(
+                      whId,
+                      (candidateWhScores.get(whId) ?? 0) + Math.min(qty, neededQty),
+                    );
+                  }
+                }
+              }
+              let bestAltWh: string | null = null;
+              let bestScore = 0;
+              for (const [whId, score] of candidateWhScores.entries()) {
+                if (score > bestScore) {
+                  bestScore = score;
+                  bestAltWh = whId;
+                }
+              }
+              if (bestAltWh) {
+                resolvedLocationId = bestAltWh;
+              }
+            }
+
+            // Refresh serial FIFO allocation against live database rows if any tracked item still needs serials
+            const liveSnCandidates = ((snRows ?? []) as Row[]).map((s) => ({
+              id: String(s.id),
+              productId: String(s.product_id),
+              serialNumber: String(s.serial_number ?? ""),
+              status: String(s.status ?? "in_stock"),
+              warehouseId: s.warehouse_id ? String(s.warehouse_id) : null,
+              createdAtIso: s.created_at ? String(s.created_at) : null,
+            }));
+            if (liveSnCandidates.length > 0) {
+              const liveAlloc = allocateSaleSerials({
+                lines,
+                items: state.items,
+                serials: liveSnCandidates,
+                preferredWarehouseId: resolvedLocationId,
+              });
+              dbAllocationLines = liveAlloc.lines;
+              resolvedCheckoutLines = dbAllocationLines;
+              if (frozenReceiptSnapshot) {
+                const liveItemSerials = resolvedCheckoutLines.map((l) =>
+                  normalizeReceiptSerialNumbers(l.serialNumbers),
+                );
+                if (liveItemSerials.some((arr) => arr.length > 0)) {
+                  frozenReceiptSnapshot.itemSerialNumbers = liveItemSerials;
+                }
+              }
+              dbSubmissionLinesToSend = cartLines.map((cl, idx) => {
+                const allocLine = dbAllocationLines[idx];
+                const ids = allocLine?.serialIds?.length ? allocLine.serialIds : cl.serial_ids;
+                return ids?.length ? { ...cl, serial_ids: ids } : cl;
+              });
+            }
+
+            // Only seed missing stock from in_stock serials when BOTH inventory_balances across all warehouses
+            // AND legacy products.stock are empty (<= 0) — never fabricate +delta when stock already exists!
+            if (serializedProductIds.length > 0) {
+              const matchingWhSerialsByProd = new Map<string, number>();
+              for (const s of liveSnCandidates) {
+                if (resolvedLocationId && s.warehouseId && s.warehouseId !== resolvedLocationId) {
+                  continue;
+                }
+                matchingWhSerialsByProd.set(
+                  s.productId,
+                  (matchingWhSerialsByProd.get(s.productId) ?? 0) + 1,
+                );
+              }
+              for (const pid of serializedProductIds) {
+                const neededQty = qtyNeededByProduct.get(pid) ?? 0;
+                const totalAllWhBal = totalAllWhBalByProd.get(pid) ?? 0;
+                const legacyProductStock = prodStockByProd.get(pid)?.stock ?? 0;
+                const matchingSerialCount = matchingWhSerialsByProd.get(pid) ?? 0;
+                if (
+                  neededQty > 0 &&
+                  totalAllWhBal <= 0 &&
+                  legacyProductStock <= 0 &&
+                  matchingSerialCount > 0
+                ) {
+                  const syncDelta = Math.min(neededQty, matchingSerialCount);
+                  const it = state.items.find((x) => x.id === pid);
+                  const { error: syncMoveErr } = await db.from("inventory_movements").insert({
+                    business_id: state.businessId,
+                    product_id: pid,
+                    warehouse_id: resolvedLocationId,
+                    type: "adjustment_in",
+                    quantity: syncDelta,
+                    base_quantity: syncDelta,
+                    unit_cost: it?.cost ?? 0,
+                    total_cost: syncDelta * (it?.cost ?? 0),
+                    reference: "Serial sync",
+                    reference_type: "serial",
+                    reason: "Matched in-stock serial numbers",
+                    movement_date: saleDate,
+                    created_by: state.userId ?? null,
+                  });
+                  if (syncMoveErr) {
+                    throw new Error(
+                      extractErrorMessage(
+                        syncMoveErr,
+                        "Could not sync warehouse stock for serial numbers.",
+                      ),
+                    );
+                  }
                 }
               }
             }
-            let bestAltWh: string | null = null;
-            let bestScore = 0;
-            for (const [whId, score] of candidateWhScores.entries()) {
-              if (score > bestScore) {
-                bestScore = score;
-                bestAltWh = whId;
-              }
-            }
-            if (bestAltWh) {
-              resolvedLocationId = bestAltWh;
-            }
           }
 
-          // Refresh serial FIFO allocation against live database rows if any tracked item still needs serials
-          const liveSnCandidates = ((snRows ?? []) as Row[]).map((s) => ({
-            id: String(s.id),
-            productId: String(s.product_id),
-            serialNumber: String(s.serial_number ?? ""),
-            status: String(s.status ?? "in_stock"),
-            warehouseId: s.warehouse_id ? String(s.warehouse_id) : null,
-            createdAtIso: s.created_at ? String(s.created_at) : null,
-          }));
-          if (liveSnCandidates.length > 0) {
-            const liveAlloc = allocateSaleSerials({
-              lines,
-              items: state.items,
-              serials: liveSnCandidates,
-              preferredWarehouseId: resolvedLocationId,
-            });
-            dbAllocationLines = liveAlloc.lines;
-            resolvedCheckoutLines = dbAllocationLines;
-            if (frozenReceiptSnapshot) {
-              const liveItemSerials = resolvedCheckoutLines.map((l) =>
-                normalizeReceiptSerialNumbers(l.serialNumbers),
-              );
-              if (liveItemSerials.some((arr) => arr.length > 0)) {
-                frozenReceiptSnapshot.itemSerialNumbers = liveItemSerials;
-              }
-            }
-            dbSubmissionLinesToSend = cartLines.map((cl, idx) => {
-              const allocLine = dbAllocationLines[idx];
-              const ids = allocLine?.serialIds?.length ? allocLine.serialIds : cl.serial_ids;
-              return ids?.length ? { ...cl, serial_ids: ids } : cl;
-            });
-          }
-
-          // Only seed missing stock from in_stock serials when BOTH inventory_balances across all warehouses
-          // AND legacy products.stock are empty (<= 0) — never fabricate +delta when stock already exists!
-          if (serializedProductIds.length > 0) {
-            const matchingWhSerialsByProd = new Map<string, number>();
-            for (const s of liveSnCandidates) {
-              if (resolvedLocationId && s.warehouseId && s.warehouseId !== resolvedLocationId) {
-                continue;
-              }
-              matchingWhSerialsByProd.set(
-                s.productId,
-                (matchingWhSerialsByProd.get(s.productId) ?? 0) + 1,
+          await createAndCompletePosSale({
+            saleId,
+            businessId: state.businessId,
+            customerId: input.customerId ?? null,
+            locationId: resolvedLocationId,
+            registerId: resolvedRegisterId,
+            currency: state.currencyCode,
+            taxInclusive: taxEval.priceIncludesTax,
+            saleDate,
+            orderDiscount,
+            orderDiscountType,
+            statutoryDiscountType,
+            statutoryDiscountAmount: taxEval.dbStatutoryDiscountAmount,
+            statutoryBuyerName,
+            statutoryBuyerId,
+            statutoryBuyerTin: taxEval.buyerTaxId,
+            statutoryEligibilityConfirmed: !!statutoryDiscountType,
+            lines: dbSubmissionLinesToSend,
+            paymentMethod: dbMethod,
+            payments,
+            pin: input.pin ?? null,
+            notes: saleNotes,
+          });
+          const soldSerialIds = dbAllocationLines.flatMap((l) => l.serialIds ?? []).filter(Boolean);
+          if (soldSerialIds.length > 0) {
+            const { error: serialErr } = await db
+              .from("serial_numbers")
+              .update({ status: "sold" })
+              .in("id", soldSerialIds)
+              .eq("business_id", state.businessId)
+              .neq("status", "sold");
+            if (serialErr) {
+              throw new Error(
+                extractErrorMessage(
+                  serialErr,
+                  "Sale completed, but failed to update serial number status.",
+                ),
               );
             }
-            for (const pid of serializedProductIds) {
-              const neededQty = qtyNeededByProduct.get(pid) ?? 0;
-              const totalAllWhBal = totalAllWhBalByProd.get(pid) ?? 0;
-              const legacyProductStock = prodStockByProd.get(pid)?.stock ?? 0;
-              const matchingSerialCount = matchingWhSerialsByProd.get(pid) ?? 0;
-              if (
-                neededQty > 0 &&
-                totalAllWhBal <= 0 &&
-                legacyProductStock <= 0 &&
-                matchingSerialCount > 0
-              ) {
-                const syncDelta = Math.min(neededQty, matchingSerialCount);
-                const it = state.items.find((x) => x.id === pid);
-                const { error: syncMoveErr } = await db.from("inventory_movements").insert({
-                  business_id: state.businessId,
-                  product_id: pid,
-                  warehouse_id: resolvedLocationId,
-                  type: "adjustment_in",
-                  quantity: syncDelta,
-                  base_quantity: syncDelta,
-                  unit_cost: it?.cost ?? 0,
-                  total_cost: syncDelta * (it?.cost ?? 0),
-                  reference: "Serial sync",
-                  reference_type: "serial",
-                  reason: "Matched in-stock serial numbers",
-                  movement_date: saleDate,
-                  created_by: state.userId ?? null,
-                });
-                if (syncMoveErr) {
-                  throw new Error(
-                    extractErrorMessage(
-                      syncMoveErr,
-                      "Could not sync warehouse stock for serial numbers.",
-                    ),
-                  );
-                }
-              }
-            }
           }
-        }
-
-        await createAndCompletePosSale({
-          saleId,
-          businessId: state.businessId,
-          customerId: input.customerId ?? null,
-          locationId: resolvedLocationId,
-          registerId: resolvedRegisterId,
-          currency: state.currencyCode,
-          taxInclusive: taxEval.priceIncludesTax,
-          saleDate,
-          orderDiscount,
-          orderDiscountType,
-          statutoryDiscountType,
-          statutoryDiscountAmount: taxEval.dbStatutoryDiscountAmount,
-          statutoryBuyerName,
-          statutoryBuyerId,
-          statutoryBuyerTin: taxEval.buyerTaxId,
-          statutoryEligibilityConfirmed: !!statutoryDiscountType,
-          lines: dbSubmissionLinesToSend,
-          paymentMethod: dbMethod,
-          payments,
-          pin: input.pin ?? null,
-          notes: saleNotes,
-        });
-        const soldSerialIds = dbAllocationLines.flatMap((l) => l.serialIds ?? []).filter(Boolean);
-        if (soldSerialIds.length > 0) {
-          const { error: serialErr } = await db
-            .from("serial_numbers")
-            .update({ status: "sold" })
-            .in("id", soldSerialIds)
-            .eq("business_id", state.businessId)
-            .neq("status", "sold");
-          if (serialErr) {
-            throw new Error(
-              extractErrorMessage(
-                serialErr,
-                "Sale completed, but failed to update serial number status.",
-              ),
-            );
+        } catch (err) {
+          if (isLikelyOfflineError(err)) {
+            shouldQueue = true;
+            await enqueueOfflineSale(buildOfflineSalePayload());
+            await reloadOfflineQueues();
+          } else {
+            throw err;
           }
         }
       }
@@ -4865,7 +5151,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
       return completedSale;
     },
-    [state, localCart, localDiscount, refresh, queryClient],
+    [state, localCart, localDiscount, refresh, reloadOfflineQueues, queryClient],
   );
 
   const refundSale = useCallback(
@@ -4998,37 +5284,63 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         refresh();
         return;
       }
-      await db
-        .from("customers")
-        .update({ balance: nextBal })
-        .eq("id", customerId)
-        .eq("business_id", state.businessId);
-      const { data: openAr } = await db
-        .from("accounts_receivable")
-        .select("*")
-        .eq("business_id", state.businessId)
-        .eq("customer_id", customerId)
-        .neq("status", "paid")
-        .order("created_at");
-      let remaining = amount;
-      for (const row of (openAr ?? []) as Row[]) {
-        if (remaining <= 0) break;
-        const owed = Math.max(0, Number(row.amount ?? 0) - Number(row.paid ?? 0));
-        const apply = Math.min(owed, remaining);
-        const newPaid = Number(row.paid ?? 0) + apply;
-        await db
-          .from("accounts_receivable")
-          .update({
-            paid: newPaid,
-            status: newPaid >= Number(row.amount ?? 0) ? "paid" : "partially_paid",
-          })
-          .eq("id", row.id)
-          .eq("business_id", state.businessId);
-        remaining -= apply;
+      const queueCollect = async () => {
+        await enqueueOfflineMutation({
+          businessId: state.businessId!,
+          kind: "customer_collect",
+          title: cust?.name ?? "Customer collection",
+          summary: `Collect ${amount}`,
+          payload: {
+            customerId,
+            customerName: cust?.name ?? "Customer",
+            amount,
+          },
+        });
+        await reloadOfflineQueues();
+      };
+      if (!isNavigatorOnline()) {
+        await queueCollect();
+        return;
       }
-      refresh();
+      try {
+        await db
+          .from("customers")
+          .update({ balance: nextBal })
+          .eq("id", customerId)
+          .eq("business_id", state.businessId);
+        const { data: openAr } = await db
+          .from("accounts_receivable")
+          .select("*")
+          .eq("business_id", state.businessId)
+          .eq("customer_id", customerId)
+          .neq("status", "paid")
+          .order("created_at");
+        let remaining = amount;
+        for (const row of (openAr ?? []) as Row[]) {
+          if (remaining <= 0) break;
+          const owed = Math.max(0, Number(row.amount ?? 0) - Number(row.paid ?? 0));
+          const apply = Math.min(owed, remaining);
+          const newPaid = Number(row.paid ?? 0) + apply;
+          await db
+            .from("accounts_receivable")
+            .update({
+              paid: newPaid,
+              status: newPaid >= Number(row.amount ?? 0) ? "paid" : "partially_paid",
+            })
+            .eq("id", row.id)
+            .eq("business_id", state.businessId);
+          remaining -= apply;
+        }
+        refresh();
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          await queueCollect();
+          return;
+        }
+        throw err;
+      }
     },
-    [state.businessId, state.customers, refresh],
+    [state.businessId, state.customers, refresh, reloadOfflineQueues],
   );
 
   const payBill = useCallback(
@@ -5184,101 +5496,394 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     refresh();
   }, [state.businessId, refresh]);
 
-  const syncOfflineQueue = useCallback(async () => {
-    if (!state.businessId) return 0;
-    const bizId = state.businessId;
-    const res = await syncOfflineSalesQueue({
-      businessId: bizId,
-      postSale: async (rec) => {
-        let linesToPost = rec.lines;
-        const missingSerialProdIds = Array.from(
-          new Set(
-            rec.lines
-              .filter((l) => {
-                const it = state.items.find((x) => x.id === l.itemId);
-                return (
-                  Boolean(it?.trackSerials) &&
-                  (l.serial_ids?.length ?? 0) < Math.round(Number(l.quantity) || 0)
+  const syncOfflineQueue = useCallback(
+    async (opts?: { onlySaleIds?: string[]; onlyMutationIds?: string[] }) => {
+      if (
+        !state.businessId ||
+        !hasConfiguredSupabaseEnv() ||
+        !isNavigatorOnline() ||
+        syncInFlightRef.current
+      ) {
+        return 0;
+      }
+      const bizId = state.businessId;
+      syncInFlightRef.current = true;
+      setOfflineSyncing(true);
+      let totalSent = 0;
+      const customerIdMap = new Map<string, string>();
+      try {
+        const shouldSyncMutations = !opts?.onlySaleIds || Boolean(opts?.onlyMutationIds?.length);
+        const shouldSyncSales = !opts?.onlyMutationIds || Boolean(opts?.onlySaleIds?.length);
+
+        if (shouldSyncMutations) {
+          const mutRes = await syncOfflineMutationsQueue({
+            businessId: bizId,
+            onlyIds: opts?.onlyMutationIds,
+            customerIdMap,
+            onProgress: () => {
+              void reloadOfflineQueues();
+            },
+            replay: async (record, idMap) => {
+              const p = record.payload;
+              if (record.kind === "customer_create") {
+                const localId = String(p.id ?? record.id);
+                const baseInsert = {
+                  id: localId,
+                  business_id: bizId,
+                  name: String(p.name ?? "Customer"),
+                  phone: p.phone ? String(p.phone) : null,
+                  email: p.email ? String(p.email) : null,
+                  notes: p.notes ? String(p.notes) : null,
+                  type: "individual",
+                  status: "active",
+                };
+                const extendedInsert = {
+                  ...baseInsert,
+                  tax_id: p.tin ? String(p.tin) : null,
+                  address: p.address ? String(p.address) : null,
+                  is_withholding_agent: !!p.isWithholdingAgent,
+                  default_cwt_atc: p.defaultCwtAtc ? String(p.defaultCwtAtc) : null,
+                };
+                let { error } = await db.from("customers").insert(extendedInsert);
+                if (error && (error.code === "42703" || /column/i.test(error.message))) {
+                  const retry = await db.from("customers").insert({
+                    ...baseInsert,
+                    tax_id: p.tin ? String(p.tin) : null,
+                    address: p.address ? String(p.address) : null,
+                  });
+                  error = retry.error;
+                }
+                if (error && !/duplicate key/i.test(error.message)) throw error;
+                idMap.set(localId, localId);
+              } else if (record.kind === "customer_collect") {
+                const rawCustId = String(p.customerId ?? "");
+                const customerId = idMap.get(rawCustId) ?? rawCustId;
+                const amount = Number(p.amount ?? 0);
+                const { data: custRow } = await db
+                  .from("customers")
+                  .select("balance")
+                  .eq("id", customerId)
+                  .eq("business_id", bizId)
+                  .maybeSingle();
+                const currentBal = Number(custRow?.balance ?? 0);
+                const nextBal = Math.max(0, currentBal - amount);
+                await db
+                  .from("customers")
+                  .update({ balance: nextBal })
+                  .eq("id", customerId)
+                  .eq("business_id", bizId);
+                const { data: openAr } = await db
+                  .from("accounts_receivable")
+                  .select("*")
+                  .eq("business_id", bizId)
+                  .eq("customer_id", customerId)
+                  .neq("status", "paid")
+                  .order("created_at");
+                let remaining = amount;
+                for (const row of (openAr ?? []) as Row[]) {
+                  if (remaining <= 0) break;
+                  const owed = Math.max(0, Number(row.amount ?? 0) - Number(row.paid ?? 0));
+                  const apply = Math.min(owed, remaining);
+                  const newPaid = Number(row.paid ?? 0) + apply;
+                  await db
+                    .from("accounts_receivable")
+                    .update({
+                      paid: newPaid,
+                      status: newPaid >= Number(row.amount ?? 0) ? "paid" : "partially_paid",
+                    })
+                    .eq("id", row.id)
+                    .eq("business_id", bizId);
+                  remaining -= apply;
+                }
+              } else if (record.kind === "expense_create") {
+                const expId = String(p.id ?? record.id);
+                const paidWith = String(p.paidWith ?? "Cash");
+                const baseInsert = {
+                  id: expId,
+                  business_id: bizId,
+                  description: String(p.title ?? record.title),
+                  category: String(p.category ?? "General"),
+                  amount: Number(p.amount ?? 0),
+                  payment_method:
+                    paidWith === "GCash"
+                      ? "digital_wallet"
+                      : paidWith === "Credit card"
+                        ? "card"
+                        : paidWith === "Bank"
+                          ? "bank_transfer"
+                          : "cash",
+                  expense_date: String(p.expenseDate ?? toLocalIsoDate()),
+                  created_by: state.userId,
+                  status: "recorded",
+                };
+                const extendedInsert = {
+                  ...baseInsert,
+                  vendor: p.supplierName ?? null,
+                  supplier_id: p.supplierId ?? null,
+                  supplier_tin: p.supplierTin ?? null,
+                  subject_to_ewt: !!p.subjectToEwt,
+                  vendor_vat_registered: p.vendorVatRegistered !== false,
+                  ewt_atc_code: p.ewtAtcCode ?? null,
+                  ewt_rate: Number(p.ewtRate ?? 0),
+                  tax_base_amount: Number(p.taxBaseAmount ?? 0),
+                  input_vat_amount: Number(p.inputVatAmount ?? 0),
+                  ewt_amount: Number(p.ewtAmount ?? 0),
+                  net_payable_amount: Number(p.netPayableAmount ?? p.amount ?? 0),
+                  journal_entry_id: p.journalEntryId ?? null,
+                };
+                let { error } = await db.from("expenses").insert(extendedInsert);
+                if (error && (error.code === "42703" || /column/i.test(error.message))) {
+                  const retry = await db.from("expenses").insert(baseInsert);
+                  error = retry.error;
+                }
+                if (error && !/duplicate key/i.test(error.message)) throw error;
+              } else if (record.kind === "stock_count") {
+                const counts = (p.counts as Record<string, number> | undefined) ?? {};
+                const entries = Object.entries(counts);
+                if (entries.length === 0) return;
+                const defaultWhId = await resolveConcreteWarehouseId(
+                  bizId,
+                  state.activeWarehouseId ?? state.defaultWarehouseId,
                 );
-              })
-              .map((l) => l.product_id),
-          ),
-        );
-        if (missingSerialProdIds.length > 0) {
-          const { data: liveSnRows } = await db
-            .from("serial_numbers")
-            .select("id,product_id,serial_number,warehouse_id,status,created_at")
-            .eq("business_id", bizId)
-            .in("product_id", missingSerialProdIds)
-            .eq("status", "in_stock")
-            .order("created_at", { ascending: true });
-          const liveCandidates = ((liveSnRows ?? []) as Row[]).map((s) => ({
-            id: String(s.id),
-            productId: String(s.product_id),
-            serialNumber: String(s.serial_number ?? ""),
-            status: String(s.status ?? "in_stock"),
-            warehouseId: s.warehouse_id ? String(s.warehouse_id) : null,
-            createdAtIso: s.created_at ? String(s.created_at) : null,
-          }));
-          if (liveCandidates.length > 0) {
-            const alloc = allocateSaleSerials({
-              lines: rec.lines.map((l) => ({
-                itemId: l.product_id,
-                qty: l.quantity,
-                serialIds: l.serial_ids ?? undefined,
-              })),
-              items: state.items,
-              serials: liveCandidates,
-              preferredWarehouseId: rec.locationId ?? state.defaultWarehouseId,
-            });
-            linesToPost = rec.lines.map((l, idx) => {
-              const ids = alloc.lines[idx]?.serialIds;
-              return ids?.length ? { ...l, serial_ids: ids } : l;
-            });
-          }
+                const countWhId = state.activeWarehouseId ?? defaultWhId;
+                const { data: sc, error } = await db
+                  .from("stock_counts")
+                  .insert({
+                    business_id: bizId,
+                    warehouse_id: countWhId,
+                    counted_by: state.userId,
+                    status: "confirmed",
+                    confirmed_at: record.createdAt || new Date().toISOString(),
+                  })
+                  .select("id")
+                  .single();
+                if (error) throw error;
+                const curItemById = new Map(state.items.map((item) => [item.id, item]));
+                const itemsPayload = entries.map(([productId, counted]) => ({
+                  business_id: bizId,
+                  stock_count_id: sc.id,
+                  product_id: productId,
+                  expected_quantity: Number(curItemById.get(productId)?.stock ?? 0),
+                  counted_quantity: Math.max(0, Number(counted) || 0),
+                }));
+                const { error: itemsErr } = await db.from("stock_count_items").insert(itemsPayload);
+                if (itemsErr) throw itemsErr;
+                const moveDate = record.createdAt.slice(0, 10) || toLocalIsoDate();
+                const moves = entries.map(([productId, counted]) => {
+                  const cleanCounted = Math.max(0, Number(counted) || 0);
+                  const unitCost = Number(curItemById.get(productId)?.cost ?? 0);
+                  return {
+                    business_id: bizId,
+                    product_id: productId,
+                    warehouse_id: countWhId,
+                    type: "stock_count",
+                    quantity: cleanCounted,
+                    base_quantity: cleanCounted,
+                    unit_cost: unitCost,
+                    total_cost: cleanCounted * unitCost,
+                    reference_type: "stock_count",
+                    reference_id: sc.id,
+                    movement_date: moveDate,
+                    notes: "Physical shelf count",
+                    created_by: state.userId,
+                  };
+                });
+                const { error: mvErr } = await db.from("inventory_movements").insert(moves);
+                if (mvErr) throw mvErr;
+              } else if (record.kind === "stock_wastage") {
+                const whId = await resolveConcreteWarehouseId(
+                  bizId,
+                  state.activeWarehouseId ?? state.defaultWarehouseId,
+                );
+                const { error } = await callRpc("record_wastage", {
+                  _product_id: String(p.itemId ?? ""),
+                  _quantity: Number(p.qty ?? 0),
+                  _reason: String(p.reason ?? "Expired"),
+                  _variant_id: "",
+                  _warehouse_id: whId,
+                  _note: p.note ? String(p.note) : undefined,
+                });
+                if (error) throw error;
+              }
+            },
+          });
+          totalSent += mutRes.sent;
         }
-        const result = await createAndCompletePosSale({
-          saleId: rec.id,
-          businessId: rec.businessId,
-          customerId: rec.customerId,
-          locationId: rec.locationId,
-          registerId: rec.registerId,
-          currency: state.currencyCode,
-          taxInclusive: rec.taxInclusive ?? true,
-          saleDate: rec.saleDate,
-          orderDiscount: rec.orderDiscount,
-          orderDiscountType: rec.orderDiscountType,
-          statutoryDiscountType: rec.statutoryDiscountType,
-          statutoryBuyerName: rec.statutoryBuyerName,
-          statutoryBuyerId: rec.statutoryBuyerId,
-          statutoryBuyerTin: rec.statutoryBuyerTin,
-          statutoryEligibilityConfirmed: rec.statutoryItemsEligible,
-          lines: linesToPost,
-          payments: rec.payments,
-          offline: true,
-          notes:
-            rec.notes ??
-            formatSaleFulfillmentNotes({
-              orderType: rec.orderType,
-              tableLabel: rec.tableLabel,
-              fulfillmentNote: rec.fulfillmentNote,
-            }),
-        });
-        const offlineSerialIds = linesToPost.flatMap((l) => l.serial_ids ?? []).filter(Boolean);
-        if (offlineSerialIds.length > 0) {
-          await db
-            .from("serial_numbers")
-            .update({ status: "sold" })
-            .in("id", offlineSerialIds)
-            .eq("business_id", bizId)
-            .neq("status", "sold");
+
+        if (shouldSyncSales) {
+          const saleRes = await syncOfflineSalesQueue({
+            businessId: bizId,
+            onlyIds: opts?.onlySaleIds,
+            onProgress: () => {
+              void reloadOfflineQueues();
+            },
+            postSale: async (rec) => {
+              let linesToPost = rec.lines;
+              const missingSerialProdIds = Array.from(
+                new Set(
+                  rec.lines
+                    .filter((l) => {
+                      const it = state.items.find((x) => x.id === l.product_id);
+                      return (
+                        Boolean(it?.trackSerials) &&
+                        (l.serial_ids?.length ?? 0) < Math.round(Number(l.quantity) || 0)
+                      );
+                    })
+                    .map((l) => l.product_id),
+                ),
+              );
+              if (missingSerialProdIds.length > 0) {
+                const { data: liveSnRows } = await db
+                  .from("serial_numbers")
+                  .select("id,product_id,serial_number,warehouse_id,status,created_at")
+                  .eq("business_id", bizId)
+                  .in("product_id", missingSerialProdIds)
+                  .eq("status", "in_stock")
+                  .order("created_at", { ascending: true });
+                const liveCandidates = ((liveSnRows ?? []) as Row[]).map((s) => ({
+                  id: String(s.id),
+                  productId: String(s.product_id),
+                  serialNumber: String(s.serial_number ?? ""),
+                  status: String(s.status ?? "in_stock"),
+                  warehouseId: s.warehouse_id ? String(s.warehouse_id) : null,
+                  createdAtIso: s.created_at ? String(s.created_at) : null,
+                }));
+                if (liveCandidates.length > 0) {
+                  const alloc = allocateSaleSerials({
+                    lines: rec.lines.map((l) => ({
+                      itemId: l.product_id,
+                      qty: l.quantity,
+                      serialIds: l.serial_ids ?? undefined,
+                    })),
+                    items: state.items,
+                    serials: liveCandidates,
+                    preferredWarehouseId: rec.locationId ?? state.defaultWarehouseId,
+                  });
+                  linesToPost = rec.lines.map((l, idx) => {
+                    const ids = alloc.lines[idx]?.serialIds;
+                    return ids?.length ? { ...l, serial_ids: ids } : l;
+                  });
+                }
+              }
+              const mappedCustomerId = rec.customerId
+                ? (customerIdMap.get(rec.customerId) ?? rec.customerId)
+                : null;
+              const result = await createAndCompletePosSale({
+                saleId: rec.id,
+                businessId: rec.businessId,
+                customerId: mappedCustomerId,
+                locationId: rec.locationId,
+                registerId: rec.registerId,
+                currency: state.currencyCode,
+                taxInclusive: rec.taxInclusive ?? true,
+                saleDate: rec.saleDate,
+                orderDiscount: rec.orderDiscount,
+                orderDiscountType: rec.orderDiscountType,
+                statutoryDiscountType: rec.statutoryDiscountType,
+                statutoryBuyerName: rec.statutoryBuyerName,
+                statutoryBuyerId: rec.statutoryBuyerId,
+                statutoryBuyerTin: rec.statutoryBuyerTin,
+                statutoryEligibilityConfirmed: rec.statutoryItemsEligible,
+                lines: linesToPost,
+                payments: rec.payments,
+                offline: true,
+                notes:
+                  rec.notes ??
+                  formatSaleFulfillmentNotes({
+                    orderType: rec.orderType,
+                    tableLabel: rec.tableLabel,
+                    fulfillmentNote: rec.fulfillmentNote,
+                  }),
+              });
+              const offlineSerialIds = linesToPost
+                .flatMap((l) => l.serial_ids ?? [])
+                .filter(Boolean);
+              if (offlineSerialIds.length > 0) {
+                await db
+                  .from("serial_numbers")
+                  .update({ status: "sold" })
+                  .in("id", offlineSerialIds)
+                  .eq("business_id", bizId)
+                  .neq("status", "sold");
+              }
+              return result;
+            },
+          });
+          totalSent += saleRes.sent;
         }
-        return result;
-      },
-    });
-    refresh();
-    return res.sent;
-  }, [state.businessId, state.currencyCode, state.defaultWarehouseId, state.items, refresh]);
+
+        if (totalSent > 0) {
+          setOfflineLastSyncedAt(new Date().toISOString());
+          refresh();
+        }
+        return totalSent;
+      } finally {
+        syncInFlightRef.current = false;
+        setOfflineSyncing(false);
+        await reloadOfflineQueues();
+      }
+    },
+    [
+      state.businessId,
+      state.userId,
+      state.currencyCode,
+      state.activeWarehouseId,
+      state.defaultWarehouseId,
+      state.items,
+      refresh,
+      reloadOfflineQueues,
+    ],
+  );
+
+  const discardOfflineSaleItem = useCallback(
+    async (saleId: string) => {
+      await removeOfflineSale(saleId);
+      await reloadOfflineQueues();
+    },
+    [reloadOfflineQueues],
+  );
+
+  const discardOfflineMutationItem = useCallback(
+    async (mutationId: string) => {
+      await removeOfflineMutation(mutationId);
+      await reloadOfflineQueues();
+    },
+    [reloadOfflineQueues],
+  );
+
+  useEffect(() => {
+    if (!hasConfiguredSupabaseEnv()) return;
+    if (isSubscriptionReadOnly) return;
+    if (state.businessId && offlinePendingCount > 0 && isNavigatorOnline() && !offlineSyncing) {
+      void syncOfflineQueue();
+    }
+    if (typeof window === "undefined") return;
+    const triggerSync = () => {
+      if (
+        state.businessId &&
+        isNavigatorOnline() &&
+        !isSubscriptionReadOnly &&
+        offlinePendingCount > 0
+      ) {
+        void syncOfflineQueue();
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") triggerSync();
+    };
+    window.addEventListener("online", triggerSync);
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      window.removeEventListener("online", triggerSync);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [
+    state.businessId,
+    offlinePendingCount,
+    offlineSyncing,
+    isSubscriptionReadOnly,
+    syncOfflineQueue,
+  ]);
 
   const adjustStockCount = useCallback(
     async (counts: Record<string, number>) => {
@@ -5329,129 +5934,153 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
       if (!state.businessId) return;
 
-      const defaultWarehouseId = await resolveConcreteWarehouseId(
-        state.businessId,
-        state.activeWarehouseId ?? state.defaultWarehouseId,
-      );
-      const countWarehouseId = state.activeWarehouseId ?? defaultWarehouseId;
-
-      const changedEntries = entries.filter(([productId, counted]) => {
-        const cur = curItemById.get(productId);
-        const cleanCounted = Math.max(0, Number(counted) || 0);
-        const expected = Number(cur?.stock ?? 0);
-        return cleanCounted !== expected;
-      });
-
-      const freshBreakdownByProduct = new Map<string, Map<string, number>>();
-      if (!state.activeWarehouseId && changedEntries.length > 0) {
-        const changedIds = changedEntries.map(([pid]) => pid);
-        const idChunks: string[][] = [];
-        for (let i = 0; i < changedIds.length; i += 100) {
-          idChunks.push(changedIds.slice(i, i + 100));
-        }
-        const balResults = await Promise.all(
-          idChunks.map((chunk) =>
-            db
-              .from("inventory_balances")
-              .select("product_id,warehouse_id,quantity")
-              .eq("business_id", state.businessId!)
-              .in("product_id", chunk),
-          ),
+      const queueStockCount = async () => {
+        await enqueueOfflineMutation({
+          businessId: state.businessId!,
+          kind: "stock_count",
+          title: `Stock count (${entries.length} items)`,
+          summary: `${entries.length} items updated`,
+          payload: { counts },
+        });
+        await reloadOfflineQueues();
+      };
+      if (!isNavigatorOnline()) {
+        await queueStockCount();
+        return;
+      }
+      try {
+        const defaultWarehouseId = await resolveConcreteWarehouseId(
+          state.businessId,
+          state.activeWarehouseId ?? state.defaultWarehouseId,
         );
-        for (const res of balResults) {
-          for (const b of (res.data ?? []) as Row[]) {
-            if (!b.product_id || !b.warehouse_id) continue;
-            const pid = String(b.product_id);
-            const whId = String(b.warehouse_id);
-            const qty = Number(b.quantity ?? 0);
-            let map = freshBreakdownByProduct.get(pid);
-            if (!map) {
-              map = new Map<string, number>();
-              freshBreakdownByProduct.set(pid, map);
+        const countWarehouseId = state.activeWarehouseId ?? defaultWarehouseId;
+
+        const changedEntries = entries.filter(([productId, counted]) => {
+          const cur = curItemById.get(productId);
+          const cleanCounted = Math.max(0, Number(counted) || 0);
+          const expected = Number(cur?.stock ?? 0);
+          return cleanCounted !== expected;
+        });
+
+        const freshBreakdownByProduct = new Map<string, Map<string, number>>();
+        if (!state.activeWarehouseId && changedEntries.length > 0) {
+          const changedIds = changedEntries.map(([pid]) => pid);
+          const idChunks: string[][] = [];
+          for (let i = 0; i < changedIds.length; i += 100) {
+            idChunks.push(changedIds.slice(i, i + 100));
+          }
+          const balResults = await Promise.all(
+            idChunks.map((chunk) =>
+              db
+                .from("inventory_balances")
+                .select("product_id,warehouse_id,quantity")
+                .eq("business_id", state.businessId!)
+                .in("product_id", chunk),
+            ),
+          );
+          for (const res of balResults) {
+            for (const b of (res.data ?? []) as Row[]) {
+              if (!b.product_id || !b.warehouse_id) continue;
+              const pid = String(b.product_id);
+              const whId = String(b.warehouse_id);
+              const qty = Number(b.quantity ?? 0);
+              let map = freshBreakdownByProduct.get(pid);
+              if (!map) {
+                map = new Map<string, number>();
+                freshBreakdownByProduct.set(pid, map);
+              }
+              map.set(whId, (map.get(whId) ?? 0) + qty);
             }
-            map.set(whId, (map.get(whId) ?? 0) + qty);
           }
         }
-      }
 
-      const { data: sc, error } = await db
-        .from("stock_counts")
-        .insert({
-          business_id: state.businessId,
-          warehouse_id: countWarehouseId,
-          counted_by: state.userId,
-          status: "confirmed",
-          confirmed_at: new Date().toISOString(),
-        })
-        .select("id")
-        .single();
-      if (error) {
-        throw new Error(extractErrorMessage(error, "Could not save stock count."));
-      }
-
-      const itemsPayload = entries.map(([productId, counted]) => {
-        const cur = curItemById.get(productId);
-        return {
-          business_id: state.businessId!,
-          stock_count_id: sc.id,
-          product_id: productId,
-          expected_quantity: Number(cur?.stock ?? 0),
-          counted_quantity: Math.max(0, Number(counted) || 0),
-        };
-      });
-      for (let i = 0; i < itemsPayload.length; i += 200) {
-        const chunk = itemsPayload.slice(i, i + 200);
-        const { error: itemsError } = await db.from("stock_count_items").insert(chunk);
-        if (itemsError) {
-          throw new Error(extractErrorMessage(itemsError, "Could not save stock count items."));
+        const { data: sc, error } = await db
+          .from("stock_counts")
+          .insert({
+            business_id: state.businessId,
+            warehouse_id: countWarehouseId,
+            counted_by: state.userId,
+            status: "confirmed",
+            confirmed_at: new Date().toISOString(),
+          })
+          .select("id")
+          .single();
+        if (error) {
+          throw new Error(extractErrorMessage(error, "Could not save stock count."));
         }
-      }
 
-      const movementDate = new Date().toISOString().slice(0, 10);
-      const changedMovements = changedEntries.flatMap(([productId, counted]) => {
-        const cur = curItemById.get(productId);
-        const cleanCounted = Math.max(0, Number(counted) || 0);
-        const expected = Number(cur?.stock ?? 0);
-        const unitCost = Number(cur?.cost ?? 0);
-        const cachedRaw = state.productWarehouseStock[productId];
-        const fallbackMap = cachedRaw
-          ? new Map<string, number>(Object.entries(cachedRaw).map(([k, v]) => [k, Number(v) || 0]))
-          : undefined;
-        const warehouseBreakdown = freshBreakdownByProduct.get(productId) ?? fallbackMap;
-        const adjustments = planWarehouseStockTargets({
-          desiredTotal: cleanCounted,
-          currentTotal: expected,
-          activeWarehouseId: state.activeWarehouseId,
-          defaultWarehouseId,
-          warehouseBreakdown,
+        const itemsPayload = entries.map(([productId, counted]) => {
+          const cur = curItemById.get(productId);
+          return {
+            business_id: state.businessId!,
+            stock_count_id: sc.id,
+            product_id: productId,
+            expected_quantity: Number(cur?.stock ?? 0),
+            counted_quantity: Math.max(0, Number(counted) || 0),
+          };
         });
-        return adjustments.map((adj) => ({
-          business_id: state.businessId!,
-          product_id: productId,
-          warehouse_id: adj.warehouseId,
-          type: "stock_count",
-          quantity: adj.targetQuantity,
-          base_quantity: adj.targetQuantity,
-          unit_cost: unitCost,
-          total_cost: adj.targetQuantity * unitCost,
-          reference_type: "stock_count",
-          reference_id: sc.id,
-          movement_date: movementDate,
-          notes: "Physical shelf count",
-          created_by: state.userId,
-        }));
-      });
-
-      for (let i = 0; i < changedMovements.length; i += 100) {
-        const chunk = changedMovements.slice(i, i + 100);
-        const { error: moveError } = await db.from("inventory_movements").insert(chunk);
-        if (moveError) {
-          throw new Error(
-            extractErrorMessage(moveError, "Could not post stock count adjustments."),
-          );
+        for (let i = 0; i < itemsPayload.length; i += 200) {
+          const chunk = itemsPayload.slice(i, i + 200);
+          const { error: itemsError } = await db.from("stock_count_items").insert(chunk);
+          if (itemsError) {
+            throw new Error(extractErrorMessage(itemsError, "Could not save stock count items."));
+          }
         }
+
+        const movementDate = new Date().toISOString().slice(0, 10);
+        const changedMovements = changedEntries.flatMap(([productId, counted]) => {
+          const cur = curItemById.get(productId);
+          const cleanCounted = Math.max(0, Number(counted) || 0);
+          const expected = Number(cur?.stock ?? 0);
+          const unitCost = Number(cur?.cost ?? 0);
+          const cachedRaw = state.productWarehouseStock[productId];
+          const fallbackMap = cachedRaw
+            ? new Map<string, number>(
+                Object.entries(cachedRaw).map(([k, v]) => [k, Number(v) || 0]),
+              )
+            : undefined;
+          const warehouseBreakdown = freshBreakdownByProduct.get(productId) ?? fallbackMap;
+          const adjustments = planWarehouseStockTargets({
+            desiredTotal: cleanCounted,
+            currentTotal: expected,
+            activeWarehouseId: state.activeWarehouseId,
+            defaultWarehouseId,
+            warehouseBreakdown,
+          });
+          return adjustments.map((adj) => ({
+            business_id: state.businessId!,
+            product_id: productId,
+            warehouse_id: adj.warehouseId,
+            type: "stock_count",
+            quantity: adj.targetQuantity,
+            base_quantity: adj.targetQuantity,
+            unit_cost: unitCost,
+            total_cost: adj.targetQuantity * unitCost,
+            reference_type: "stock_count",
+            reference_id: sc.id,
+            movement_date: movementDate,
+            notes: "Physical shelf count",
+            created_by: state.userId,
+          }));
+        });
+
+        for (let i = 0; i < changedMovements.length; i += 100) {
+          const chunk = changedMovements.slice(i, i + 100);
+          const { error: moveError } = await db.from("inventory_movements").insert(chunk);
+          if (moveError) {
+            throw new Error(
+              extractErrorMessage(moveError, "Could not post stock count adjustments."),
+            );
+          }
+        }
+        refresh();
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          await queueStockCount();
+          return;
+        }
+        throw err;
       }
-      refresh();
     },
     [
       state.businessId,
@@ -5461,6 +6090,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       state.userId,
       state.items,
       refresh,
+      reloadOfflineQueues,
     ],
   );
 
@@ -5498,30 +6128,62 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         refresh();
         return;
       }
-      const warehouseId = state.businessId
-        ? await resolveConcreteWarehouseId(
-            state.businessId,
-            state.activeWarehouseId ?? state.defaultWarehouseId,
-          )
-        : undefined;
-      const { error } = await callRpc("record_wastage", {
-        _product_id: itemId,
-        _quantity: qty,
-        _reason: reason,
-        _variant_id: "",
-        _warehouse_id: warehouseId,
-        _note: note,
-      });
-      if (error) throw error;
-      refresh();
+      const targetItem = state.items.find((it) => it.id === itemId);
+      const queueWastage = async () => {
+        if (!state.businessId) return;
+        await enqueueOfflineMutation({
+          businessId: state.businessId,
+          kind: "stock_wastage",
+          title: `Wastage · ${targetItem?.name ?? "Item"}`,
+          summary: `-${Math.max(0, Number(qty) || 0)} (${reason || "Expired"})`,
+          payload: {
+            itemId,
+            itemName: targetItem?.name ?? "Item",
+            qty: Math.max(0, Number(qty) || 0),
+            reason: reason || "Expired",
+            note: note ?? null,
+          },
+        });
+        await reloadOfflineQueues();
+      };
+      if (!isNavigatorOnline()) {
+        await queueWastage();
+        return;
+      }
+      try {
+        const warehouseId = state.businessId
+          ? await resolveConcreteWarehouseId(
+              state.businessId,
+              state.activeWarehouseId ?? state.defaultWarehouseId,
+            )
+          : undefined;
+        const { error } = await callRpc("record_wastage", {
+          _product_id: itemId,
+          _quantity: qty,
+          _reason: reason,
+          _variant_id: "",
+          _warehouse_id: warehouseId,
+          _note: note,
+        });
+        if (error) throw error;
+        refresh();
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          await queueWastage();
+          return;
+        }
+        throw err;
+      }
     },
     [
       state.businessId,
       state.activeWarehouseId,
       state.defaultWarehouseId,
+      state.items,
       state.userId,
       state.userName,
       refresh,
+      reloadOfflineQueues,
     ],
   );
 
@@ -6510,7 +7172,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             ...(patch.lowStockAlert !== undefined ? { lowStockAlert: patch.lowStockAlert } : {}),
             ...(patch.sellBy !== undefined ? { sellBy: patch.sellBy } : {}),
             ...(patch.sellOnline !== undefined ? { sellOnline: patch.sellOnline } : {}),
-            ...(patch.categoryId !== undefined ? { categoryId: patch.categoryId } : {}),
+            ...(patch.categoryId !== undefined ? { categoryId: patch.categoryId ?? "" } : {}),
             ...(patch.trackSerials !== undefined ? { trackSerials: patch.trackSerials } : {}),
             ...(patch.barcode !== undefined
               ? {
@@ -6813,61 +7475,92 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         return { id, name: cleanName };
       }
       const id = crypto.randomUUID();
-      const baseInsert = {
-        id,
-        business_id: state.businessId,
-        name: cleanName,
-        phone: cleanPhone || null,
-        email: cleanEmail || null,
-        notes: cleanNotes || null,
-        type: "individual",
-        status: "active",
+      const queueCustomer = async () => {
+        await enqueueOfflineMutation({
+          businessId: state.businessId!,
+          kind: "customer_create",
+          title: cleanName,
+          summary: cleanPhone || cleanEmail || "New customer",
+          payload: {
+            id,
+            name: cleanName,
+            phone: cleanPhone,
+            email: cleanEmail,
+            notes: cleanNotes,
+            tin: cleanTin,
+            address: cleanAddress,
+            isWithholdingAgent: !!input.isWithholdingAgent,
+            defaultCwtAtc: input.defaultCwtAtc ?? null,
+          },
+        });
+        await reloadOfflineQueues();
+        return { id, name: cleanName };
       };
-      const extendedInsert = {
-        ...baseInsert,
-        tax_id: cleanTin || null,
-        address: cleanAddress || null,
-        is_withholding_agent: !!input.isWithholdingAgent,
-        default_cwt_atc: input.defaultCwtAtc || null,
-      };
-      let { error } = await db.from("customers").insert(extendedInsert);
-      if (error && (error.code === "42703" || /column/i.test(error.message))) {
-        const retry = await db.from("customers").insert({
+      if (!isNavigatorOnline()) {
+        return queueCustomer();
+      }
+      try {
+        const baseInsert = {
+          id,
+          business_id: state.businessId,
+          name: cleanName,
+          phone: cleanPhone || null,
+          email: cleanEmail || null,
+          notes: cleanNotes || null,
+          type: "individual",
+          status: "active",
+        };
+        const extendedInsert = {
           ...baseInsert,
           tax_id: cleanTin || null,
           address: cleanAddress || null,
-        });
-        error = retry.error;
-      }
-      if (error) throw error;
-      const createdCustomer: ShopCustomer = {
-        id,
-        name: cleanName,
-        phone: cleanPhone,
-        email: cleanEmail,
-        notes: cleanNotes,
-        lastVisit: "Today",
-        balanceOwed: 0,
-        daysOverdue: 0,
-        tin: cleanTin || undefined,
-        address: cleanAddress || undefined,
-        isWithholdingAgent: !!input.isWithholdingAgent,
-        defaultCwtAtc: input.defaultCwtAtc ?? null,
-      };
-      queryClient.setQueriesData<ShopState>({ queryKey: ["shop-workspace"] }, (prev) => {
-        if (!prev || prev.businessId !== state.businessId) return prev;
-        if (prev.customers.some((c) => c.id === id)) return prev;
-        return {
-          ...prev,
-          customers: [...prev.customers, createdCustomer].sort((a, b) =>
-            a.name.localeCompare(b.name),
-          ),
+          is_withholding_agent: !!input.isWithholdingAgent,
+          default_cwt_atc: input.defaultCwtAtc || null,
         };
-      });
-      refresh();
-      return { id, name: cleanName };
+        let { error } = await db.from("customers").insert(extendedInsert);
+        if (error && (error.code === "42703" || /column/i.test(error.message))) {
+          const retry = await db.from("customers").insert({
+            ...baseInsert,
+            tax_id: cleanTin || null,
+            address: cleanAddress || null,
+          });
+          error = retry.error;
+        }
+        if (error) throw error;
+        const createdCustomer: ShopCustomer = {
+          id,
+          name: cleanName,
+          phone: cleanPhone,
+          email: cleanEmail,
+          notes: cleanNotes,
+          lastVisit: "Today",
+          balanceOwed: 0,
+          daysOverdue: 0,
+          tin: cleanTin || undefined,
+          address: cleanAddress || undefined,
+          isWithholdingAgent: !!input.isWithholdingAgent,
+          defaultCwtAtc: input.defaultCwtAtc ?? null,
+        };
+        queryClient.setQueriesData<ShopState>({ queryKey: ["shop-workspace"] }, (prev) => {
+          if (!prev || prev.businessId !== state.businessId) return prev;
+          if (prev.customers.some((c) => c.id === id)) return prev;
+          return {
+            ...prev,
+            customers: [...prev.customers, createdCustomer].sort((a, b) =>
+              a.name.localeCompare(b.name),
+            ),
+          };
+        });
+        refresh();
+        return { id, name: cleanName };
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          return queueCustomer();
+        }
+        throw err;
+      }
     },
-    [state.businessId, queryClient, refresh],
+    [state.businessId, queryClient, refresh, reloadOfflineQueues],
   );
 
   const updateCustomer = useCallback(
@@ -7509,11 +8202,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             date: formatShortDate(todayIso),
             createdAt: nowIso,
             createdById: state.userId,
-            initiatedBy: resolveAccountDisplayName({
-              userId: state.userId,
-              fullName: state.userName,
-              email: state.userEmail,
-            }),
+            initiatedBy:
+              resolveAccountDisplayName({
+                fullName: state.userName,
+                email: state.userEmail,
+              }) ?? "System",
           }));
 
         let allDone = true;
@@ -7744,12 +8437,203 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     ],
   );
 
+  const applyInvoiceStockDelta = useCallback(
+    async (params: {
+      invoiceNumber: string;
+      lines: InvoiceLineItem[];
+      direction: -1 | 1;
+      reason: string;
+    }) => {
+      if (!state.businessId) return;
+      const qtyByProduct = new Map<string, number>();
+      for (const line of params.lines) {
+        if (!line.productId) continue;
+        const item = state.items.find((it) => it.id === line.productId);
+        if (!item || item.trackStock === false) continue;
+        const qty = Math.max(0, Number(line.qty) || 0);
+        if (qty <= 0) continue;
+        qtyByProduct.set(line.productId, roundQty4((qtyByProduct.get(line.productId) ?? 0) + qty));
+      }
+      if (qtyByProduct.size === 0) return;
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const nowIso = new Date().toISOString();
+        const actor =
+          resolveAccountDisplayName({
+            fullName: state.userName || PREVIEW_AUTH_USER.name,
+            email: state.userEmail || PREVIEW_AUTH_USER.email,
+          }) ?? "System";
+        const moves: NonNullable<LocalPreviewShop["stockMovements"]> = [];
+        const nextItems = curShop.items.map((it) => {
+          const qty = qtyByProduct.get(it.id);
+          if (!qty) return it;
+          moves.push({
+            id: `preview-inv-${crypto.randomUUID().slice(0, 8)}`,
+            itemId: it.id,
+            itemName: it.name,
+            unit: it.sellBy || "pc",
+            rawType: params.direction < 0 ? "adjustment_out" : "adjustment_in",
+            typeLabel: params.direction < 0 ? "Invoice deduction" : "Voided invoice return",
+            direction: params.direction < 0 ? "out" : "in",
+            quantity: qty,
+            signedQuantity: params.direction < 0 ? -qty : qty,
+            reason: params.reason,
+            reference: params.invoiceNumber,
+            referenceType: "invoice",
+            warehouseId: "preview-wh-1",
+            date: formatShortDate(nowIso),
+            createdAt: nowIso,
+            createdById: state.userId ?? PREVIEW_AUTH_USER.id,
+            initiatedBy: actor,
+          });
+          return {
+            ...it,
+            stock: Math.max(0, roundQty4(Number(it.stock ?? 0) + params.direction * qty)),
+          };
+        });
+        updateLocalPreviewShop({
+          items: nextItems,
+          stockMovements: [...moves, ...(curShop.stockMovements ?? [])],
+        });
+        return;
+      }
+
+      const warehouseId = await resolveConcreteWarehouseId(
+        state.businessId,
+        state.activeWarehouseId ?? state.defaultWarehouseId,
+      );
+      const moveDate = new Date().toISOString().slice(0, 10);
+      const inserts = [...qtyByProduct.entries()].map(([productId, qty]) => {
+        const it = state.items.find((x) => x.id === productId);
+        const unitCost = Number(it?.cost ?? 0);
+        return {
+          business_id: state.businessId!,
+          product_id: productId,
+          warehouse_id: warehouseId,
+          type: params.direction < 0 ? "adjustment_out" : "adjustment_in",
+          quantity: qty,
+          base_quantity: qty,
+          unit_cost: unitCost,
+          total_cost: roundInvoiceMoney(qty * unitCost),
+          reference: params.invoiceNumber,
+          reference_type: "invoice",
+          reason: params.reason,
+          movement_date: moveDate,
+          created_by: state.userId,
+        };
+      });
+      const { error } = await db.from("inventory_movements").insert(inserts);
+      if (error) {
+        throw new Error(extractErrorMessage(error, "Could not update stock for invoice."));
+      }
+    },
+    [
+      state.businessId,
+      state.items,
+      state.activeWarehouseId,
+      state.defaultWarehouseId,
+      state.userId,
+      state.userName,
+      state.userEmail,
+    ],
+  );
+
+  const applyInvoiceCustomerBalanceDelta = useCallback(
+    async (customerId: string, delta: number) => {
+      if (!state.businessId || !customerId || Math.abs(delta) < 0.005) return;
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          customers: curShop.customers.map((c) =>
+            c.id === customerId
+              ? {
+                  ...c,
+                  balanceOwed: Math.max(0, roundInvoiceMoney(Number(c.balanceOwed ?? 0) + delta)),
+                }
+              : c,
+          ),
+        });
+        return;
+      }
+      const { data: custRow } = await db
+        .from("customers")
+        .select("balance")
+        .eq("id", customerId)
+        .eq("business_id", state.businessId)
+        .maybeSingle();
+      const curBal = Number(custRow?.balance ?? 0);
+      await db
+        .from("customers")
+        .update({ balance: Math.max(0, roundInvoiceMoney(curBal + delta)) })
+        .eq("id", customerId)
+        .eq("business_id", state.businessId);
+    },
+    [state.businessId],
+  );
+
+  const addCustomPaymentMethod = useCallback(
+    async (methodName: string): Promise<string[]> => {
+      const clean = normalizePaymentMethodName(methodName);
+      if (!clean) {
+        throw new Error("Enter a payment method name.");
+      }
+      const merged = mergeShopPaymentMethods(state.paymentMethods, [clean]);
+      if (!state.businessId) return merged;
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const nextMethods = mergeShopPaymentMethods(curShop.customPaymentMethods, [clean]);
+        updateLocalPreviewShop({ customPaymentMethods: nextMethods });
+        queryClient.setQueriesData<ShopState>({ queryKey: ["shop-workspace"] }, (prev) =>
+          prev && prev.businessId === state.businessId
+            ? { ...prev, paymentMethods: nextMethods }
+            : prev,
+        );
+        refresh();
+        return nextMethods;
+      }
+
+      const { data: settingsRow } = await db
+        .from("business_settings")
+        .select("extra")
+        .eq("business_id", state.businessId)
+        .maybeSingle();
+      const currentExtra = (settingsRow?.extra as Record<string, any>) ?? {};
+      const nextMethods = mergeShopPaymentMethods(currentExtra.payment_methods, [clean]);
+      const { error } = await db
+        .from("business_settings")
+        .update({
+          extra: {
+            ...currentExtra,
+            payment_methods: nextMethods,
+          },
+        })
+        .eq("business_id", state.businessId);
+      if (error) {
+        throw new Error(extractErrorMessage(error, "Could not save payment method."));
+      }
+      queryClient.setQueriesData<ShopState>({ queryKey: ["shop-workspace"] }, (prev) =>
+        prev && prev.businessId === state.businessId
+          ? { ...prev, paymentMethods: nextMethods }
+          : prev,
+      );
+      refresh();
+      return nextMethods;
+    },
+    [state.businessId, state.paymentMethods, queryClient, refresh],
+  );
+
   const createInvoice = useCallback(
     async (input: {
       customerId: string;
-      title: string;
+      title?: string;
+      items?: InvoiceLineItem[];
       amount: number;
       dueDate?: string;
+      note?: string;
+      initialStatus?: CreateInvoiceStatus;
+      paymentMethod?: string | null;
       showEstimatedCwt?: boolean;
       estimatedCwtAtc?: string | null;
       estimatedCwtRate?: number;
@@ -7759,10 +8643,77 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (!state.businessId) return;
       const cust = state.customers.find((c) => c.id === input.customerId);
       const todayIso = new Date().toISOString().slice(0, 10);
+      const nowIso = new Date().toISOString();
+      const initialStatus: CreateInvoiceStatus = input.initialStatus ?? "Unpaid";
+      const isQuotation = initialStatus === "Quotation";
+      const isPaidNow = initialStatus === "Paid";
+      const rawLines = input.items?.length
+        ? input.items
+        : [
+            {
+              name: (input.title || "Invoice items").trim(),
+              qty: 1,
+              price: roundInvoiceMoney(input.amount),
+              isCustom: true,
+            },
+          ];
+      const normalizedLines: InvoiceLineItem[] = rawLines.map((line, idx) => {
+        const qty = Number(line.qty ?? 1);
+        const price = roundInvoiceMoney(Number(line.price ?? 0));
+        const isCustom = line.isCustom ?? !line.productId;
+        return {
+          id: line.id ?? `inv-line-${idx}-${crypto.randomUUID().slice(0, 4)}`,
+          productId: line.productId ?? null,
+          name: line.name.trim(),
+          qty,
+          price,
+          lineTotal: computeInvoiceLineTotal(qty, price),
+          unit: line.unit,
+          sku: line.sku,
+          isCustom,
+          stockDeducted: !isQuotation && !isCustom && Boolean(line.productId),
+        };
+      });
+      const totalAmount =
+        normalizedLines.length > 0
+          ? computeInvoiceSubtotal(normalizedLines)
+          : roundInvoiceMoney(input.amount);
+      const summaryTitle =
+        input.title?.trim() || summarizeInvoiceItems(normalizedLines, "Invoice items");
+      const cleanNote = input.note?.trim() || null;
+      const cleanMethod = isPaidNow
+        ? normalizePaymentMethodName(input.paymentMethod || "Cash") || "Cash"
+        : null;
+      const paidAtIso = isPaidNow ? nowIso : null;
+      const paidAmount = isPaidNow ? totalAmount : 0;
+
+      if (
+        cleanMethod &&
+        !state.paymentMethods.some((m) => m.toLowerCase() === cleanMethod.toLowerCase())
+      ) {
+        await addCustomPaymentMethod(cleanMethod).catch(() => {});
+      }
+
       if (!hasConfiguredSupabaseEnv()) {
         const curShop = loadLocalPreviewShop();
         const existingInvoices = curShop.invoices ?? [];
-        const invNum = `INV-${String(existingInvoices.length + 1).padStart(4, "0")}`;
+        const prefix = isQuotation ? "QUO" : "INV";
+        const samePrefixCount = existingInvoices.filter((x) =>
+          x.invoiceNumber.startsWith(`${prefix}-`),
+        ).length;
+        const invNum = `${prefix}-${String(samePrefixCount + 1).padStart(4, "0")}`;
+        if (!isQuotation) {
+          await applyInvoiceStockDelta({
+            invoiceNumber: invNum,
+            lines: normalizedLines,
+            direction: -1,
+            reason: `Invoice ${invNum}`,
+          });
+        }
+        if (initialStatus === "Unpaid") {
+          await applyInvoiceCustomerBalanceDelta(input.customerId, totalAmount);
+        }
+        const latestShop = loadLocalPreviewShop();
         updateLocalPreviewShop({
           invoices: [
             {
@@ -7775,41 +8726,73 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               issuedDate: formatShortDate(todayIso),
               rawIssuedDate: todayIso,
               dueDate: input.dueDate ? formatShortDate(input.dueDate) : "—",
-              amount: input.amount,
-              paid: 0,
-              status: "Unpaid",
+              amount: totalAmount,
+              paid: paidAmount,
+              status: initialStatus,
+              paymentMethod: cleanMethod,
+              paidAt: paidAtIso,
+              note: cleanNote,
               showEstimatedCwt: !!input.showEstimatedCwt,
               estimatedCwtAtc: input.estimatedCwtAtc ?? null,
               estimatedCwtRate: input.estimatedCwtRate ?? 0,
               estimatedCwtAmount: input.estimatedCwtAmount ?? 0,
               vatRegisteredSnapshot: input.vatRegisteredSnapshot,
-              items: [{ name: input.title.trim(), qty: 1, price: input.amount }],
+              items: normalizedLines,
             },
-            ...existingInvoices,
+            ...(latestShop.invoices ?? []),
           ],
         });
         refresh();
         return;
       }
+
+      const prefix = isQuotation ? "QUO" : "INV";
       const { data: invNum } = await callRpc("next_doc_number", {
         _business_id: state.businessId,
-        _prefix: "INV",
+        _prefix: prefix,
       });
+      const resolvedInvNum =
+        typeof invNum === "string" && invNum.trim()
+          ? invNum
+          : `${prefix}-${Date.now().toString().slice(-5)}`;
+      const termsEncoded = encodeInvoiceTermsMeta({
+        v: 1,
+        documentKind: isQuotation ? "quotation" : "invoice",
+        paymentMethod: cleanMethod,
+        paidAt: paidAtIso,
+        note: cleanNote,
+        stockDeducted: !isQuotation,
+        items: normalizedLines.map((l) => ({
+          productId: l.productId ?? null,
+          name: l.name,
+          qty: l.qty,
+          price: l.price,
+          unit: l.unit,
+          sku: l.sku,
+          isCustom: l.isCustom,
+          stockDeducted: l.stockDeducted,
+        })),
+      });
+      const dbStatus = isQuotation ? "quotation" : isPaidNow ? "paid" : "unpaid";
       const baseInsert = {
         business_id: state.businessId,
         customer_id: input.customerId,
         customer_name_snapshot: cust?.name ?? null,
-        invoice_number:
-          typeof invNum === "string" ? invNum : `INV-${Date.now().toString().slice(-5)}`,
+        invoice_number: resolvedInvNum,
         issue_date: todayIso,
         due_date: input.dueDate || null,
-        subtotal: input.amount,
-        total: input.amount,
-        notes: input.title.trim(),
-        status: "unpaid",
+        subtotal: totalAmount,
+        total: totalAmount,
+        paid: paidAmount,
+        notes: summaryTitle,
+        terms: termsEncoded,
+        status: dbStatus,
       };
       const extendedInsert = {
         ...baseInsert,
+        payment_method: cleanMethod,
+        paid_at: paidAtIso,
+        invoice_lines: normalizedLines,
         customer_tin_snapshot: cust?.tin ?? null,
         show_estimated_cwt: !!input.showEstimatedCwt,
         estimated_cwt_atc: input.estimatedCwtAtc ?? null,
@@ -7823,36 +8806,369 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         error = retry.error;
       }
       if (error) throw error;
+
+      if (!isQuotation) {
+        await applyInvoiceStockDelta({
+          invoiceNumber: resolvedInvNum,
+          lines: normalizedLines,
+          direction: -1,
+          reason: `Invoice ${resolvedInvNum}`,
+        });
+      }
+      if (initialStatus === "Unpaid") {
+        await applyInvoiceCustomerBalanceDelta(input.customerId, totalAmount);
+      }
       refresh();
     },
-    [state.businessId, state.customers, refresh],
+    [
+      state.businessId,
+      state.customers,
+      state.paymentMethods,
+      addCustomPaymentMethod,
+      applyInvoiceStockDelta,
+      applyInvoiceCustomerBalanceDelta,
+      refresh,
+    ],
   );
 
   const markInvoicePaid = useCallback(
-    async (invoiceId: string, paidAmount?: number) => {
+    async (invoiceId: string, paidAmount?: number, paymentMethod?: string | null) => {
       if (!state.businessId) return;
       const inv = state.invoices.find((i) => i.id === invoiceId);
-      if (!inv) return;
+      if (!inv || inv.status === "Void") return;
+      const prevPaid = Number(inv.paid ?? 0);
       const finalPaid = paidAmount !== undefined ? paidAmount : inv.amount;
+      const nowIso = new Date().toISOString();
+      const cleanMethod = paymentMethod
+        ? normalizePaymentMethodName(paymentMethod)
+        : inv.paymentMethod || "Cash";
+      const settledDelta = Math.max(0, roundInvoiceMoney(finalPaid - prevPaid));
+
       if (!hasConfiguredSupabaseEnv()) {
+        if (inv.status === "Unpaid" || inv.status === "Late") {
+          await applyInvoiceCustomerBalanceDelta(inv.customerId, -settledDelta);
+        }
         const curShop = loadLocalPreviewShop();
         updateLocalPreviewShop({
           invoices: (curShop.invoices ?? []).map((item) =>
-            item.id === invoiceId ? { ...item, paid: finalPaid, status: "Paid" } : item,
+            item.id === invoiceId
+              ? {
+                  ...item,
+                  paid: finalPaid,
+                  status: "Paid",
+                  paymentMethod: cleanMethod,
+                  paidAt: nowIso,
+                }
+              : item,
           ),
         });
         refresh();
         return;
       }
-      const { error } = await db
+
+      const termsEncoded = encodeInvoiceTermsMeta({
+        v: 1,
+        documentKind: inv.status === "Quotation" ? "quotation" : "invoice",
+        paymentMethod: cleanMethod,
+        paidAt: nowIso,
+        note: inv.note ?? null,
+        stockDeducted: inv.status !== "Quotation",
+        items: inv.items.map((l) => ({
+          productId: l.productId ?? null,
+          name: l.name,
+          qty: l.qty,
+          price: l.price,
+          unit: l.unit,
+          sku: l.sku,
+          isCustom: l.isCustom,
+          stockDeducted: l.stockDeducted,
+        })),
+      });
+
+      const fullUpdate = {
+        paid: finalPaid,
+        status: "paid",
+        payment_method: cleanMethod,
+        paid_at: nowIso,
+        terms: termsEncoded,
+      };
+      let { error } = await db
         .from("invoices")
-        .update({ paid: finalPaid, status: "paid" })
+        .update(fullUpdate)
         .eq("id", invoiceId)
         .eq("business_id", state.businessId);
+      if (error && (error.code === "42703" || /column/i.test(error.message))) {
+        const retry = await db
+          .from("invoices")
+          .update({ paid: finalPaid, status: "paid", terms: termsEncoded })
+          .eq("id", invoiceId)
+          .eq("business_id", state.businessId);
+        error = retry.error;
+      }
+      if (error) throw error;
+
+      if (inv.status === "Unpaid" || inv.status === "Late") {
+        await applyInvoiceCustomerBalanceDelta(inv.customerId, -settledDelta);
+      }
+      refresh();
+    },
+    [state.businessId, state.invoices, applyInvoiceCustomerBalanceDelta, refresh],
+  );
+
+  const convertQuotationToInvoice = useCallback(
+    async (
+      invoiceId: string,
+      options?: { initialStatus?: "Unpaid" | "Paid"; paymentMethod?: string | null },
+    ) => {
+      if (!state.businessId) return;
+      const inv = state.invoices.find((i) => i.id === invoiceId);
+      if (!inv || inv.status !== "Quotation") return;
+
+      const targetStatus = options?.initialStatus ?? "Unpaid";
+      const isPaidNow = targetStatus === "Paid";
+      const nowIso = new Date().toISOString();
+      const todayIso = nowIso.slice(0, 10);
+      const cleanMethod = isPaidNow
+        ? normalizePaymentMethodName(options?.paymentMethod || "Cash") || "Cash"
+        : null;
+      const paidAtIso = isPaidNow ? nowIso : null;
+      const finalPaid = isPaidNow ? inv.amount : 0;
+
+      if (
+        cleanMethod &&
+        !state.paymentMethods.some((m) => m.toLowerCase() === cleanMethod.toLowerCase())
+      ) {
+        await addCustomPaymentMethod(cleanMethod).catch(() => {});
+      }
+
+      const nextItems = inv.items.map((line) => ({
+        ...line,
+        stockDeducted: !line.isCustom && Boolean(line.productId),
+      }));
+
+      let nextNumber = inv.invoiceNumber;
+      if (nextNumber.startsWith("QUO-")) {
+        if (!hasConfiguredSupabaseEnv()) {
+          const curShop = loadLocalPreviewShop();
+          const invCount = (curShop.invoices ?? []).filter((x) =>
+            x.invoiceNumber.startsWith("INV-"),
+          ).length;
+          nextNumber = `INV-${String(invCount + 1).padStart(4, "0")}`;
+        } else {
+          const { data: invNum } = await callRpc("next_doc_number", {
+            _business_id: state.businessId,
+            _prefix: "INV",
+          });
+          nextNumber =
+            typeof invNum === "string" && invNum.trim()
+              ? invNum
+              : inv.invoiceNumber.replace(/^QUO-/, "INV-");
+        }
+      }
+
+      await applyInvoiceStockDelta({
+        invoiceNumber: nextNumber,
+        lines: nextItems,
+        direction: -1,
+        reason: `Converted quotation ${inv.invoiceNumber} to ${nextNumber}`,
+      });
+      if (targetStatus === "Unpaid") {
+        await applyInvoiceCustomerBalanceDelta(inv.customerId, inv.amount);
+      }
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          invoices: (curShop.invoices ?? []).map((item) =>
+            item.id === invoiceId
+              ? {
+                  ...item,
+                  invoiceNumber: nextNumber,
+                  issuedDate: formatShortDate(todayIso),
+                  rawIssuedDate: todayIso,
+                  status: targetStatus,
+                  paid: finalPaid,
+                  paymentMethod: cleanMethod,
+                  paidAt: paidAtIso,
+                  items: nextItems,
+                }
+              : item,
+          ),
+        });
+        refresh();
+        return;
+      }
+
+      const termsEncoded = encodeInvoiceTermsMeta({
+        v: 1,
+        documentKind: "invoice",
+        paymentMethod: cleanMethod,
+        paidAt: paidAtIso,
+        note: inv.note ?? null,
+        stockDeducted: true,
+        items: nextItems.map((l) => ({
+          productId: l.productId ?? null,
+          name: l.name,
+          qty: l.qty,
+          price: l.price,
+          unit: l.unit,
+          sku: l.sku,
+          isCustom: l.isCustom,
+          stockDeducted: l.stockDeducted,
+        })),
+      });
+
+      const fullUpdate = {
+        invoice_number: nextNumber,
+        issue_date: todayIso,
+        status: isPaidNow ? "paid" : "unpaid",
+        paid: finalPaid,
+        payment_method: cleanMethod,
+        paid_at: paidAtIso,
+        invoice_lines: nextItems,
+        terms: termsEncoded,
+      };
+      let { error } = await db
+        .from("invoices")
+        .update(fullUpdate)
+        .eq("id", invoiceId)
+        .eq("business_id", state.businessId);
+      if (error && (error.code === "42703" || /column/i.test(error.message))) {
+        const retry = await db
+          .from("invoices")
+          .update({
+            invoice_number: nextNumber,
+            issue_date: todayIso,
+            status: isPaidNow ? "paid" : "unpaid",
+            paid: finalPaid,
+            terms: termsEncoded,
+          })
+          .eq("id", invoiceId)
+          .eq("business_id", state.businessId);
+        error = retry.error;
+      }
       if (error) throw error;
       refresh();
     },
-    [state.businessId, state.invoices, refresh],
+    [
+      state.businessId,
+      state.invoices,
+      state.paymentMethods,
+      addCustomPaymentMethod,
+      applyInvoiceStockDelta,
+      applyInvoiceCustomerBalanceDelta,
+      refresh,
+    ],
+  );
+
+  const voidInvoice = useCallback(
+    async (invoiceId: string, reason = "Voided invoice") => {
+      if (!state.businessId) return;
+      const inv = state.invoices.find((i) => i.id === invoiceId);
+      if (!inv || inv.status === "Void") return;
+
+      const nowIso = new Date().toISOString();
+      const cleanReason = reason.trim() || "Voided invoice";
+      const wasQuotation = inv.status === "Quotation";
+      const wasStockDeducted =
+        !wasQuotation &&
+        inv.items.some(
+          (line) => !line.isCustom && Boolean(line.productId) && line.stockDeducted !== false,
+        );
+
+      if (wasStockDeducted) {
+        await applyInvoiceStockDelta({
+          invoiceNumber: inv.invoiceNumber,
+          lines: inv.items,
+          direction: 1,
+          reason: `Void ${inv.invoiceNumber}: ${cleanReason}`,
+        });
+      }
+      if (inv.status === "Unpaid" || inv.status === "Late") {
+        const unpaidBal = Math.max(0, roundInvoiceMoney(inv.amount - Number(inv.paid ?? 0)));
+        if (unpaidBal > 0) {
+          await applyInvoiceCustomerBalanceDelta(inv.customerId, -unpaidBal);
+        }
+      }
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          invoices: (curShop.invoices ?? []).map((item) =>
+            item.id === invoiceId
+              ? {
+                  ...item,
+                  status: "Void",
+                  voidReason: cleanReason,
+                  voidedAt: nowIso,
+                }
+              : item,
+          ),
+        });
+        refresh();
+        return;
+      }
+
+      const termsEncoded = encodeInvoiceTermsMeta({
+        v: 1,
+        documentKind: wasQuotation ? "quotation" : "invoice",
+        paymentMethod: inv.paymentMethod ?? null,
+        paidAt: inv.paidAt ?? null,
+        note: inv.note ?? null,
+        stockDeducted: false,
+        voidReason: cleanReason,
+        voidedAt: nowIso,
+        items: inv.items.map((l) => ({
+          productId: l.productId ?? null,
+          name: l.name,
+          qty: l.qty,
+          price: l.price,
+          unit: l.unit,
+          sku: l.sku,
+          isCustom: l.isCustom,
+          stockDeducted: false,
+        })),
+      });
+
+      const fullUpdate = {
+        status: "void",
+        document_status: "void",
+        void_reason: cleanReason,
+        voided_at: nowIso,
+        terms: termsEncoded,
+      };
+      let { error } = await db
+        .from("invoices")
+        .update(fullUpdate)
+        .eq("id", invoiceId)
+        .eq("business_id", state.businessId);
+      if (error && (error.code === "42703" || /column/i.test(error.message))) {
+        const retry = await db
+          .from("invoices")
+          .update({ status: "void", terms: termsEncoded })
+          .eq("id", invoiceId)
+          .eq("business_id", state.businessId);
+        error = retry.error;
+      }
+      if (error) throw error;
+
+      await recordDocumentVoidLog({
+        businessId: state.businessId,
+        documentType: "invoice",
+        documentNumber: inv.invoiceNumber,
+        documentId: invoiceId,
+        reason: cleanReason,
+      }).catch(() => {});
+
+      refresh();
+    },
+    [
+      state.businessId,
+      state.invoices,
+      applyInvoiceStockDelta,
+      applyInvoiceCustomerBalanceDelta,
+      refresh,
+    ],
   );
 
   const createExpense = useCallback(
@@ -7919,49 +9235,91 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         refresh();
         return { id };
       }
-      const baseInsert = {
-        id,
-        business_id: state.businessId,
-        description: input.title.trim(),
-        category: input.category,
-        amount: input.amount,
-        payment_method:
-          input.paidWith === "GCash"
-            ? "digital_wallet"
-            : input.paidWith === "Credit card"
-              ? "card"
-              : input.paidWith === "Bank"
-                ? "bank_transfer"
-                : "cash",
-        expense_date: targetDateIso,
-        created_by: state.userId,
-        status: "recorded",
+
+      const queueExpense = async () => {
+        await enqueueOfflineMutation({
+          businessId: state.businessId!,
+          kind: "expense_create",
+          title: input.title.trim(),
+          summary: `${input.category} · ${input.amount}`,
+          payload: {
+            id,
+            title: input.title.trim(),
+            category: input.category,
+            amount: input.amount,
+            paidWith: input.paidWith,
+            expenseDate: targetDateIso,
+            note: input.note,
+            supplierId: input.supplierId ?? null,
+            supplierName: input.supplierName ?? null,
+            supplierTin: input.supplierTin ?? null,
+            subjectToEwt: !!input.subjectToEwt,
+            vendorVatRegistered: input.vendorVatRegistered !== false,
+            ewtAtcCode: input.ewtAtcCode ?? null,
+            ewtRate: input.ewtRate ?? 0,
+            taxBaseAmount: input.taxBaseAmount ?? 0,
+            inputVatAmount: input.inputVatAmount ?? 0,
+            ewtAmount: input.ewtAmount ?? 0,
+            netPayableAmount: input.netPayableAmount ?? input.amount,
+            journalEntryId: input.journalEntryId ?? null,
+          },
+        });
+        await reloadOfflineQueues();
+        return { id };
       };
-      const extendedInsert = {
-        ...baseInsert,
-        vendor: input.supplierName ?? null,
-        supplier_id: input.supplierId ?? null,
-        supplier_tin: input.supplierTin ?? null,
-        subject_to_ewt: !!input.subjectToEwt,
-        vendor_vat_registered: input.vendorVatRegistered !== false,
-        ewt_atc_code: input.ewtAtcCode ?? null,
-        ewt_rate: input.ewtRate ?? 0,
-        tax_base_amount: input.taxBaseAmount ?? 0,
-        input_vat_amount: input.inputVatAmount ?? 0,
-        ewt_amount: input.ewtAmount ?? 0,
-        net_payable_amount: input.netPayableAmount ?? input.amount,
-        journal_entry_id: input.journalEntryId ?? null,
-      };
-      let { error } = await db.from("expenses").insert(extendedInsert);
-      if (error && (error.code === "42703" || /column/i.test(error.message))) {
-        const retry = await db.from("expenses").insert(baseInsert);
-        error = retry.error;
+      if (!isNavigatorOnline()) {
+        return queueExpense();
       }
-      if (error) throw error;
-      refresh();
-      return { id };
+      try {
+        const baseInsert = {
+          id,
+          business_id: state.businessId,
+          description: input.title.trim(),
+          category: input.category,
+          amount: input.amount,
+          payment_method:
+            input.paidWith === "GCash"
+              ? "digital_wallet"
+              : input.paidWith === "Credit card"
+                ? "card"
+                : input.paidWith === "Bank"
+                  ? "bank_transfer"
+                  : "cash",
+          expense_date: targetDateIso,
+          created_by: state.userId,
+          status: "recorded",
+        };
+        const extendedInsert = {
+          ...baseInsert,
+          vendor: input.supplierName ?? null,
+          supplier_id: input.supplierId ?? null,
+          supplier_tin: input.supplierTin ?? null,
+          subject_to_ewt: !!input.subjectToEwt,
+          vendor_vat_registered: input.vendorVatRegistered !== false,
+          ewt_atc_code: input.ewtAtcCode ?? null,
+          ewt_rate: input.ewtRate ?? 0,
+          tax_base_amount: input.taxBaseAmount ?? 0,
+          input_vat_amount: input.inputVatAmount ?? 0,
+          ewt_amount: input.ewtAmount ?? 0,
+          net_payable_amount: input.netPayableAmount ?? input.amount,
+          journal_entry_id: input.journalEntryId ?? null,
+        };
+        let { error } = await db.from("expenses").insert(extendedInsert);
+        if (error && (error.code === "42703" || /column/i.test(error.message))) {
+          const retry = await db.from("expenses").insert(baseInsert);
+          error = retry.error;
+        }
+        if (error) throw error;
+        refresh();
+        return { id };
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          return queueExpense();
+        }
+        throw err;
+      }
     },
-    [state.businessId, state.userId, refresh],
+    [state.businessId, state.userId, refresh, reloadOfflineQueues],
   );
 
   const createBill = useCallback(
@@ -12035,7 +13393,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       markBill2307Issued: guardAsync(markBill2307Issued),
       markExpense2307Issued: guardAsync(markExpense2307Issued),
       markAllNotificationsRead: guardAsync(markAllNotificationsRead),
+      offlineSales,
+      offlineMutations,
+      offlinePendingCount,
+      offlineSyncing,
+      offlineLastSyncedAt,
       syncOfflineQueue: guardAsync(syncOfflineQueue),
+      discardOfflineSaleItem: guardAsync(discardOfflineSaleItem),
+      discardOfflineMutationItem: guardAsync(discardOfflineMutationItem),
       adjustStockCount: guardAsync(adjustStockCount),
       recordWastage: guardAsync(recordWastage),
       upsertExpiryEntry: guardAsync(upsertExpiryEntry),
@@ -12064,6 +13429,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       receivePurchaseOrder: guardAsync(receivePurchaseOrder),
       createInvoice: guardAsync(createInvoice),
       markInvoicePaid: guardAsync(markInvoicePaid),
+      convertQuotationToInvoice: guardAsync(convertQuotationToInvoice),
+      voidInvoice: guardAsync(voidInvoice),
+      addCustomPaymentMethod: guardAsync(addCustomPaymentMethod),
       createExpense: guardAsync(createExpense),
       createBill: guardAsync(createBill),
       createBranch: guardAsync(createBranch),
@@ -12136,7 +13504,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     markBill2307Issued,
     markExpense2307Issued,
     markAllNotificationsRead,
+    offlineSales,
+    offlineMutations,
+    offlinePendingCount,
+    offlineSyncing,
+    offlineLastSyncedAt,
     syncOfflineQueue,
+    discardOfflineSaleItem,
+    discardOfflineMutationItem,
     adjustStockCount,
     recordWastage,
     upsertExpiryEntry,
@@ -12165,6 +13540,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     receivePurchaseOrder,
     createInvoice,
     markInvoicePaid,
+    convertQuotationToInvoice,
+    voidInvoice,
+    addCustomPaymentMethod,
     createExpense,
     createBill,
     createBranch,

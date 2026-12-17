@@ -124,8 +124,8 @@ describe("buildPosAvailabilityMap", () => {
         id: "cups",
         stock: 100,
         variants: [
-          { id: "small", name: "Small", stock: 4, sku: "S", costPrice: 1, sellingPrice: 2 },
-          { id: "large", name: "Large", stock: 0, sku: "L", costPrice: 2, sellingPrice: 3 },
+          { id: "small", name: "Small", stock: 4, sku: "S", cost: 1 },
+          { id: "large", name: "Large", stock: 0, sku: "L", cost: 2 },
         ],
       },
       { id: "icedCoffeeSmall", stock: 0, consumptionMode: "on_sale" as const },

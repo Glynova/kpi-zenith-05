@@ -7,6 +7,13 @@ import { isAdminRoutePathname } from "@/lib/admin-route-security";
 import { BusinessProvider } from "@/lib/business-context";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import {
+  clearOfflineAuthUser,
+  isLikelyOfflineError,
+  isNavigatorOnline,
+  loadOfflineAuthUser,
+  saveOfflineAuthUser,
+} from "@/lib/offline-store";
+import {
   isLocalPreviewAuthenticated,
   PREVIEW_AUTH_CHANGED_EVENT,
   PREVIEW_AUTH_STORAGE_KEY,
@@ -70,24 +77,50 @@ function AuthenticatedLayout() {
         return;
       }
       try {
-        const { data, error } = await supabase.auth.getUser();
-        if (!active) return;
-        if (!error && data.user) {
-          redirectingRef.current = false;
-          setAuthState("authorized");
-          return;
+        if (isNavigatorOnline()) {
+          const { data, error } = await supabase.auth.getUser();
+          if (!active) return;
+          if (!error && data.user) {
+            const u = data.user;
+            const metaName = String((u.user_metadata?.full_name ?? u.email ?? "").trim());
+            void saveOfflineAuthUser({ id: u.id, email: u.email ?? "", name: metaName });
+            redirectingRef.current = false;
+            setAuthState("authorized");
+            return;
+          }
         }
         const { data: sessionRes } = await supabase.auth
           .getSession()
           .catch(() => ({ data: { session: null } }));
         if (!active) return;
         if (sessionRes.session?.user) {
+          const u = sessionRes.session.user;
+          const metaName = String((u.user_metadata?.full_name ?? u.email ?? "").trim());
+          void saveOfflineAuthUser({ id: u.id, email: u.email ?? "", name: metaName });
           redirectingRef.current = false;
           setAuthState("authorized");
           return;
         }
+        if (!isNavigatorOnline()) {
+          const cachedUser = await loadOfflineAuthUser();
+          if (!active) return;
+          if (cachedUser?.id) {
+            redirectingRef.current = false;
+            setAuthState("authorized");
+            return;
+          }
+        }
         redirectToLogin();
-      } catch {
+      } catch (err) {
+        if (isLikelyOfflineError(err)) {
+          const cachedUser = await loadOfflineAuthUser();
+          if (!active) return;
+          if (cachedUser?.id) {
+            redirectingRef.current = false;
+            setAuthState("authorized");
+            return;
+          }
+        }
         redirectToLogin();
       }
     };
@@ -114,9 +147,15 @@ function AuthenticatedLayout() {
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return;
-      if (event === "SIGNED_OUT" || (!session && hasConfiguredSupabaseEnv())) {
+      if (event === "SIGNED_OUT") {
+        void clearOfflineAuthUser();
+        redirectToLogin();
+      } else if (!session && hasConfiguredSupabaseEnv() && isNavigatorOnline()) {
         redirectToLogin();
       } else if (session) {
+        const u = session.user;
+        const metaName = String((u.user_metadata?.full_name ?? u.email ?? "").trim());
+        void saveOfflineAuthUser({ id: u.id, email: u.email ?? "", name: metaName });
         redirectingRef.current = false;
         setAuthState("authorized");
       }

@@ -179,7 +179,7 @@ describe("money-summary helpers", () => {
     expect(movements[2]).toMatchObject({
       inflow: true,
       title: "Ham Sandwich",
-      subtitle: "10:15 AM · GCash",
+      subtitle: "10:15 AM · E-wallet",
       amount: 150,
     });
   });

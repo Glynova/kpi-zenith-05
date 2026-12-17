@@ -1,6 +1,18 @@
 import { useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { FileText, Printer, Scale, Users, Wallet, X } from "lucide-react";
+import {
+  ArrowRightCircle,
+  Ban,
+  FileText,
+  Package,
+  Plus,
+  Printer,
+  Scale,
+  Trash2,
+  Users,
+  Wallet,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { InlineStatus, LedgerRow, LedgerSurface, SegmentedBar } from "@/components/financial-ui";
@@ -15,6 +27,18 @@ import {
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { PhCwtCollectionModal } from "@/components/tax/cwt-collection-modal";
 import { usePhTaxConfig } from "@/components/tax/ewt-calculator-card";
+import {
+  computeInvoiceLineTotal,
+  computeInvoiceSubtotal,
+  getInvoiceStatusTone,
+  mergeShopPaymentMethods,
+  normalizePaymentMethodName,
+  roundInvoiceMoney,
+  summarizeInvoiceItems,
+  type CreateInvoiceStatus,
+  type InvoiceLifecycleStatus,
+  type InvoiceLineItem,
+} from "@/lib/invoices";
 import { printHtmlDocument } from "@/lib/print-frame";
 import { useShopStore, type ShopInvoice } from "@/lib/shop-store";
 import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
@@ -34,41 +58,101 @@ export const Route = createFileRoute("/_authenticated/_shell/invoices")({
   component: InvoicesPage,
 });
 
+type DraftInvoiceLine = {
+  key: string;
+  productId: string | null;
+  name: string;
+  qty: string;
+  price: string;
+  unit?: string;
+  sku?: string;
+  isCustom: boolean;
+};
+
+function makeEmptyCustomLine(index: number): DraftInvoiceLine {
+  return {
+    key: `line-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
+    productId: null,
+    name: "",
+    qty: "1",
+    price: "",
+    isCustom: true,
+  };
+}
+
 function InvoicesPage() {
   const navigate = useNavigate();
-  const { state, loading, createInvoice, markInvoicePaid, formatPhp } = useShopStore();
+  const {
+    state,
+    loading,
+    createInvoice,
+    markInvoicePaid,
+    convertQuotationToInvoice,
+    voidInvoice,
+    addCustomPaymentMethod,
+    formatPhp,
+  } = useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
   const { taxWorkspace, profile, isPhilippines, isCompanyVatRegistered, atcs } = usePhTaxConfig(
     state.businessId,
     state.country,
   );
 
-  const [filter, setFilter] = useState<"all" | "Unpaid" | "Late" | "Paid">("all");
+  const [filter, setFilter] = useState<"all" | InvoiceLifecycleStatus>("all");
   const [openNew, setOpenNew] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<ShopInvoice | null>(null);
   const [collectingInvoice, setCollectingInvoice] = useState<ShopInvoice | null>(null);
 
+  // New invoice draft state
   const [customerId, setCustomerId] = useState("");
-  const [itemTitle, setItemTitle] = useState("");
-  const [amount, setAmount] = useState("");
+  const [initialStatus, setInitialStatus] = useState<CreateInvoiceStatus>("Unpaid");
+  const [draftLines, setDraftLines] = useState<DraftInvoiceLine[]>(() => [makeEmptyCustomLine(1)]);
+  const [selectedCatalogId, setSelectedCatalogId] = useState("");
+  const [note, setNote] = useState("");
   const [dueDate, setDueDate] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<string>("Cash");
+  const [addingPaymentMethod, setAddingPaymentMethod] = useState(false);
+  const [newPaymentMethodName, setNewPaymentMethodName] = useState("");
+  const [savingPaymentMethod, setSavingPaymentMethod] = useState(false);
   const [showEstimatedCwt, setShowEstimatedCwt] = useState(false);
   const [estimatedCwtAtc, setEstimatedCwtAtc] = useState("WC160");
   const [busy, setBusy] = useState(false);
+
+  // Detail modal action states (convert quotation & void)
+  const [convertOpen, setConvertOpen] = useState(false);
+  const [convertStatus, setConvertStatus] = useState<"Unpaid" | "Paid">("Unpaid");
+  const [convertMethod, setConvertMethod] = useState("Cash");
+  const [voidOpen, setVoidOpen] = useState(false);
+  const [voidReason, setVoidReason] = useState("");
+  const [detailBusy, setDetailBusy] = useState(false);
 
   const activeAtcs = useMemo(
     () => atcs.filter((a) => a.isActive !== false && !a.isArchived),
     [atcs],
   );
 
+  const availablePaymentMethods = useMemo(
+    () => mergeShopPaymentMethods(state.paymentMethods),
+    [state.paymentMethods],
+  );
+
   const effectiveCustomerId = customerId || state.customers[0]?.id || "";
   const selectedCustomer = state.customers.find((c) => c.id === effectiveCustomerId);
+  const effectiveCatalogId = selectedCatalogId || state.items[0]?.id || "";
+
+  const parsedDraftSubtotal = useMemo(() => {
+    return computeInvoiceSubtotal(
+      draftLines.map((line) => ({
+        qty: Math.max(0, Number(line.qty) || 0),
+        price: Math.max(0, Number(line.price) || 0),
+      })),
+    );
+  }, [draftLines]);
 
   const estimatedCwtPreview = useMemo(() => {
-    const gross = Number(amount) || 0;
     const atc = activeAtcs.find((a) => a.atcCode === estimatedCwtAtc) ?? activeAtcs[0];
     return calculatePhWithholdingBreakdown({
-      grossAmount: gross,
+      grossAmount: parsedDraftSubtotal,
       isVatRegistered: isCompanyVatRegistered,
       subjectToWithholding: isPhilippines && showEstimatedCwt && Boolean(atc),
       atcCode: atc?.atcCode ?? null,
@@ -76,13 +160,48 @@ function InvoicesPage() {
       atcRate: atc?.rate ?? 0,
     });
   }, [
-    amount,
+    parsedDraftSubtotal,
     activeAtcs,
     estimatedCwtAtc,
     isCompanyVatRegistered,
     isPhilippines,
     showEstimatedCwt,
   ]);
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<InvoiceLifecycleStatus, number> = {
+      Quotation: 0,
+      Unpaid: 0,
+      Late: 0,
+      Paid: 0,
+      Void: 0,
+    };
+    for (const inv of state.invoices) {
+      counts[inv.status] = (counts[inv.status] ?? 0) + 1;
+    }
+    return counts;
+  }, [state.invoices]);
+
+  const stockWarnings = useMemo(() => {
+    if (initialStatus === "Quotation") return [];
+    const warnings: Array<{ name: string; requested: number; available: number; unit?: string }> =
+      [];
+    for (const line of draftLines) {
+      if (!line.productId) continue;
+      const item = state.items.find((p) => p.id === line.productId);
+      if (!item) continue;
+      const requested = Number(line.qty) || 0;
+      if (requested > item.stock) {
+        warnings.push({
+          name: item.name,
+          requested,
+          available: item.stock,
+          unit: item.sellBy,
+        });
+      }
+    }
+    return warnings;
+  }, [draftLines, initialStatus, state.items]);
 
   if (loading) {
     return (
@@ -97,6 +216,108 @@ function InvoicesPage() {
     filter === "all" ? true : inv.status === filter,
   );
 
+  function resetNewInvoiceForm() {
+    setInitialStatus("Unpaid");
+    setDraftLines([makeEmptyCustomLine(1)]);
+    setSelectedCatalogId(state.items[0]?.id || "");
+    setNote("");
+    setDueDate("");
+    setPaymentMethod(availablePaymentMethods[0] ?? "Cash");
+    setAddingPaymentMethod(false);
+    setNewPaymentMethodName("");
+    setShowEstimatedCwt(false);
+  }
+
+  function openNewInvoiceModal() {
+    const firstCust = state.customers.find((c) => c.id === effectiveCustomerId);
+    resetNewInvoiceForm();
+    if (isPhilippines && firstCust?.isWithholdingAgent) {
+      setShowEstimatedCwt(true);
+      if (firstCust.defaultCwtAtc) setEstimatedCwtAtc(firstCust.defaultCwtAtc);
+    }
+    setOpenNew(true);
+  }
+
+  function handleAddCatalogLine() {
+    const item = state.items.find((p) => p.id === effectiveCatalogId);
+    if (!item) {
+      toast.error("No catalog items available to add.");
+      return;
+    }
+    setDraftLines((prev) => {
+      const existingIdx = prev.findIndex((line) => line.productId === item.id);
+      if (existingIdx >= 0) {
+        return prev.map((line, idx) =>
+          idx === existingIdx
+            ? { ...line, qty: String(Math.max(1, (Number(line.qty) || 0) + 1)) }
+            : line,
+        );
+      }
+      const catalogLine: DraftInvoiceLine = {
+        key: `cat-${item.id}-${Date.now()}`,
+        productId: item.id,
+        name: item.name,
+        qty: "1",
+        price: String(roundInvoiceMoney(item.price)),
+        unit: item.sellBy,
+        sku: item.sku,
+        isCustom: false,
+      };
+      if (
+        prev.length === 1 &&
+        prev[0].isCustom &&
+        !prev[0].name.trim() &&
+        (!prev[0].price || Number(prev[0].price) === 0)
+      ) {
+        return [catalogLine];
+      }
+      return [...prev, catalogLine];
+    });
+  }
+
+  function handleAddCustomLine() {
+    setDraftLines((prev) => [...prev, makeEmptyCustomLine(prev.length + 1)]);
+  }
+
+  function updateDraftLine(key: string, patch: Partial<DraftInvoiceLine>) {
+    setDraftLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...patch } : line)));
+  }
+
+  function removeDraftLine(key: string) {
+    setDraftLines((prev) => {
+      const next = prev.filter((line) => line.key !== key);
+      return next.length > 0 ? next : [makeEmptyCustomLine(1)];
+    });
+  }
+
+  async function handleSaveCustomPaymentMethod(target: "new" | "convert") {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
+    const clean = normalizePaymentMethodName(newPaymentMethodName);
+    if (!clean) {
+      toast.error("Enter a payment method name.");
+      return;
+    }
+    setSavingPaymentMethod(true);
+    try {
+      await addCustomPaymentMethod(clean);
+      if (target === "new") {
+        setPaymentMethod(clean);
+      } else {
+        setConvertMethod(clean);
+      }
+      setNewPaymentMethodName("");
+      setAddingPaymentMethod(false);
+      toast.success(`Saved payment method "${clean}"`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save payment method.");
+    } finally {
+      setSavingPaymentMethod(false);
+    }
+  }
+
   async function handleCreateInvoice(e: React.FormEvent) {
     e.preventDefault();
     if (isReadOnly) {
@@ -108,22 +329,59 @@ function InvoicesPage() {
       toast.error("Please add a customer first.");
       return;
     }
-    const amt = Number(amount);
+
+    const validItems: InvoiceLineItem[] = [];
+    for (const line of draftLines) {
+      const name = line.name.trim();
+      const qty = Number(line.qty);
+      const price = Number(line.price);
+      if (!name) {
+        toast.error("Enter a name for every line item.");
+        return;
+      }
+      if (!Number.isFinite(qty) || qty <= 0) {
+        toast.error(`Enter a valid quantity for "${name}".`);
+        return;
+      }
+      if (!Number.isFinite(price) || price < 0) {
+        toast.error(`Enter a valid unit price for "${name}".`);
+        return;
+      }
+      validItems.push({
+        id: line.key,
+        productId: line.productId,
+        name,
+        qty,
+        price: roundInvoiceMoney(price),
+        lineTotal: computeInvoiceLineTotal(qty, price),
+        unit: line.unit,
+        sku: line.sku,
+        isCustom: line.isCustom,
+      });
+    }
+
+    const amt = computeInvoiceSubtotal(validItems);
     if (!Number.isFinite(amt) || amt <= 0) {
-      toast.error("Enter a valid invoice amount.");
+      toast.error("Invoice total must be greater than zero.");
       return;
     }
-    if (!itemTitle.trim()) {
-      toast.error("Enter what this invoice is for.");
+
+    if (initialStatus === "Paid" && !normalizePaymentMethodName(paymentMethod)) {
+      toast.error("Select a payment method.");
       return;
     }
+
     setBusy(true);
     try {
       await createInvoice({
         customerId: cust.id,
-        title: itemTitle.trim(),
+        title: summarizeInvoiceItems(validItems),
+        note: note.trim() || undefined,
+        items: validItems,
         amount: amt,
         dueDate: dueDate || undefined,
+        initialStatus,
+        paymentMethod: initialStatus === "Paid" ? paymentMethod : null,
         ...(isPhilippines
           ? {
               showEstimatedCwt,
@@ -134,11 +392,14 @@ function InvoicesPage() {
             }
           : {}),
       });
-      toast.success(`Created invoice for ${cust.name}`);
-      setItemTitle("");
-      setAmount("");
-      setDueDate("");
-      setShowEstimatedCwt(false);
+      toast.success(
+        initialStatus === "Quotation"
+          ? `Saved quotation for ${cust.name}`
+          : initialStatus === "Paid"
+            ? `Saved paid invoice (${paymentMethod}) for ${cust.name}`
+            : `Created invoice for ${cust.name}`,
+      );
+      resetNewInvoiceForm();
       setOpenNew(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save invoice.");
@@ -159,6 +420,9 @@ function InvoicesPage() {
       invoiceNumber: inv.invoiceNumber,
       issueDate: inv.rawIssuedDate || inv.issuedDate,
       dueDate: inv.dueDate,
+      documentStatus: inv.status,
+      paymentMethod: inv.paymentMethod ?? null,
+      voidReason: inv.voidReason ?? null,
       sellerName: profile?.legalEntityName || state.shopName || "Company",
       sellerTin: formatPhTin(profile?.tin || state.tin, profile?.tinBranchCode || "000"),
       sellerAddress: profile?.registeredAddress || state.address || "Philippines",
@@ -166,7 +430,14 @@ function InvoicesPage() {
       buyerName: inv.customerName,
       buyerTin: inv.customerTin || cust?.tin,
       buyerAddress: inv.customerAddress || cust?.address,
-      itemsDescription: inv.items.map((i) => `${i.name} (x${i.qty})`).join(", "),
+      itemsDescription: summarizeInvoiceItems(inv.items),
+      items: inv.items.map((item) => ({
+        name: item.name,
+        qty: item.qty,
+        price: item.price,
+        lineTotal: item.lineTotal ?? computeInvoiceLineTotal(item.qty, item.price),
+        unit: item.unit,
+      })),
       grossTotal: inv.amount,
       vatableSales: isVatSeller ? taxBase : inv.amount,
       vatAmount: vatAmt,
@@ -175,8 +446,54 @@ function InvoicesPage() {
       estimatedCwtRate: inv.estimatedCwtRate,
       estimatedCwtAmount: inv.estimatedCwtAmount,
       paidAmount: inv.paid,
+      notes: inv.note ?? undefined,
     });
     await printHtmlDocument(html);
+  }
+
+  async function handleConvertQuotation(inv: ShopInvoice) {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
+    setDetailBusy(true);
+    try {
+      await convertQuotationToInvoice(inv.id, {
+        initialStatus: convertStatus,
+        paymentMethod: convertStatus === "Paid" ? convertMethod : null,
+      });
+      toast.success(
+        convertStatus === "Paid"
+          ? `Converted ${inv.invoiceNumber} to Paid invoice (${convertMethod})`
+          : `Converted ${inv.invoiceNumber} to Unpaid invoice`,
+      );
+      setConvertOpen(false);
+      setSelectedInvoice(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not convert quotation.");
+    } finally {
+      setDetailBusy(false);
+    }
+  }
+
+  async function handleVoidInvoice(inv: ShopInvoice) {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
+    const cleanReason = voidReason.trim() || "Voided by user";
+    setDetailBusy(true);
+    try {
+      await voidInvoice(inv.id, cleanReason);
+      toast.success(`Voided ${inv.invoiceNumber}`);
+      setVoidOpen(false);
+      setVoidReason("");
+      setSelectedInvoice(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not void invoice.");
+    } finally {
+      setDetailBusy(false);
+    }
   }
 
   const collectingCustomer = collectingInvoice
@@ -193,19 +510,12 @@ function InvoicesPage() {
             label="New invoice"
             disabled={isReadOnly}
             title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
-            onClick={() => {
-              const firstCust = state.customers.find((c) => c.id === effectiveCustomerId);
-              if (isPhilippines && firstCust?.isWithholdingAgent) {
-                setShowEstimatedCwt(true);
-                if (firstCust.defaultCwtAtc) setEstimatedCwtAtc(firstCust.defaultCwtAtc);
-              }
-              setOpenNew(true);
-            }}
+            onClick={openNewInvoiceModal}
           />
         }
       />
 
-      <ReadOnlyUpgradeNotice actionLabel="create invoices or record payments" />
+      <ReadOnlyUpgradeNotice actionLabel="create invoices, convert quotations, or record payments" />
 
       <LedgerSurface className="flex items-center gap-3 px-4 py-3">
         <ShopLogoBadge
@@ -245,10 +555,12 @@ function InvoicesPage() {
         value={filter}
         onChange={setFilter}
         options={[
-          { id: "all", label: `All ${state.invoices.length}` },
-          { id: "Unpaid", label: "Unpaid" },
-          { id: "Late", label: "Late" },
-          { id: "Paid", label: "Paid" },
+          { id: "all", label: `All (${state.invoices.length})` },
+          { id: "Quotation", label: `Quotation (${statusCounts.Quotation})` },
+          { id: "Unpaid", label: `Unpaid (${statusCounts.Unpaid})` },
+          { id: "Late", label: `Late (${statusCounts.Late})` },
+          { id: "Paid", label: `Paid (${statusCounts.Paid})` },
+          { id: "Void", label: `Void (${statusCounts.Void})` },
         ]}
       />
 
@@ -265,8 +577,8 @@ function InvoicesPage() {
             {state.invoices.length === 0
               ? state.customers.length === 0
                 ? "Add a customer first"
-                : "No invoices sent yet"
-              : `No ${filter.toLowerCase()} invoices`}
+                : "No invoices or quotations yet"
+              : `No ${filter.toLowerCase()} records`}
           </h2>
           <div className="flex justify-center gap-2">
             {state.customers.length === 0 ? (
@@ -278,7 +590,7 @@ function InvoicesPage() {
                 inline
                 disabled={isReadOnly}
                 title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
-                onClick={() => setOpenNew(true)}
+                onClick={openNewInvoiceModal}
               >
                 Create first invoice
               </PrimaryButton>
@@ -290,33 +602,48 @@ function InvoicesPage() {
           {filtered.map((inv) => {
             const estCwt =
               isPhilippines && inv.showEstimatedCwt ? Number(inv.estimatedCwtAmount ?? 0) : 0;
+            const dateOrMethodLabel =
+              inv.status === "Void"
+                ? `Voided${inv.voidReason ? ` (${inv.voidReason})` : ""}`
+                : inv.status === "Paid"
+                  ? `Paid${inv.paymentMethod ? ` via ${inv.paymentMethod}` : ""}`
+                  : inv.status === "Quotation"
+                    ? `Quotation${inv.dueDate ? ` · Valid ${inv.dueDate}` : ""}`
+                    : `Due ${inv.dueDate}`;
+
             const subtitleParts = [
               inv.invoiceNumber,
-              `Due ${inv.dueDate}`,
+              summarizeInvoiceItems(inv.items),
+              dateOrMethodLabel,
               estCwt > 0 ? `Est. CWT ${inv.estimatedCwtAtc} (-${formatPhp(estCwt)})` : null,
             ].filter(Boolean);
 
             return (
               <LedgerRow
                 key={inv.id}
-                onClick={() => setSelectedInvoice(inv)}
+                onClick={() => {
+                  setConvertOpen(false);
+                  setConvertStatus("Unpaid");
+                  setConvertMethod(availablePaymentMethods[0] ?? "Cash");
+                  setVoidOpen(false);
+                  setVoidReason("");
+                  setAddingPaymentMethod(false);
+                  setSelectedInvoice(inv);
+                }}
                 leading={<FileText className="size-4" />}
                 title={inv.customerName}
                 subtitle={subtitleParts.join(" · ")}
                 trailing={
                   <div className="text-right">
-                    <span className="block text-sm font-semibold tabular-nums text-foreground">
+                    <span
+                      className={cn(
+                        "block text-sm font-semibold tabular-nums text-foreground",
+                        inv.status === "Void" && "text-muted-foreground line-through",
+                      )}
+                    >
                       {formatPhp(inv.amount)}
                     </span>
-                    <InlineStatus
-                      tone={
-                        inv.status === "Paid"
-                          ? "nominal"
-                          : inv.status === "Late"
-                            ? "danger"
-                            : "warning"
-                      }
-                    >
+                    <InlineStatus tone={getInvoiceStatusTone(inv.status)}>
                       {inv.status}
                     </InlineStatus>
                   </div>
@@ -328,11 +655,11 @@ function InvoicesPage() {
         </LedgerSurface>
       )}
 
-      {/* Invoice Detail & Print / Record Collection Modal */}
+      {/* Invoice / Quotation Detail Modal */}
       {selectedInvoice && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 backdrop-blur-xs sm:items-center">
-          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-lg border border-border bg-background p-5">
-            <div className="mb-4 flex items-center justify-between">
+          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-lg border border-border bg-background p-5">
+            <div className="mb-4 flex items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-lg font-semibold text-foreground">
                   {selectedInvoice.invoiceNumber}
@@ -344,26 +671,83 @@ function InvoicesPage() {
               <button
                 type="button"
                 onClick={() => setSelectedInvoice(null)}
-                className="grid size-9 place-items-center rounded-lg border border-border bg-card text-foreground hover:bg-muted"
+                className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-card text-foreground hover:bg-muted"
               >
                 <X className="size-4" />
               </button>
             </div>
 
             <div className="space-y-4">
-              <LedgerSurface className="space-y-2.5 p-4 text-xs">
-                <div className="flex justify-between gap-2">
-                  <span className="text-muted-foreground">Description</span>
-                  <span className="text-right font-medium text-foreground">
-                    {selectedInvoice.items.map((i) => i.name).join(", ")}
+              {selectedInvoice.status === "Void" && (
+                <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
+                  <span className="block font-semibold">Voided (Read-only)</span>
+                  <span className="block">
+                    {selectedInvoice.voidReason || "Cancelled"}
+                    {selectedInvoice.voidedAt ? ` · ${selectedInvoice.voidedAt.slice(0, 10)}` : ""}
                   </span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Gross Invoice Total</span>
-                  <span className="font-mono font-semibold tabular-nums text-foreground">
+              )}
+
+              <LedgerSurface className="space-y-3 p-4 text-xs">
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-[1fr_auto_auto] gap-2 border-b border-border pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    <span>Item</span>
+                    <span className="text-right">Qty × Price</span>
+                    <span className="text-right">Total</span>
+                  </div>
+                  {selectedInvoice.items.map((line, index) => {
+                    const lineTotal =
+                      line.lineTotal ?? computeInvoiceLineTotal(line.qty, line.price);
+                    return (
+                      <div
+                        key={line.id || `${line.name}-${index}`}
+                        className="grid grid-cols-[1fr_auto_auto] items-baseline gap-2 py-1"
+                      >
+                        <div className="min-w-0">
+                          <span className="block truncate font-medium text-foreground">
+                            {line.name}
+                          </span>
+                          <span className="block text-[11px] text-muted-foreground">
+                            {line.productId ? "Catalog item" : "Custom item"}
+                            {line.sku ? ` · ${line.sku}` : ""}
+                            {line.stockDeducted ? " · Stock deducted" : ""}
+                          </span>
+                        </div>
+                        <span className="whitespace-nowrap font-mono tabular-nums text-muted-foreground">
+                          {line.qty}
+                          {line.unit ? ` ${line.unit}` : ""} × {formatPhp(line.price)}
+                        </span>
+                        <span className="whitespace-nowrap font-mono font-semibold tabular-nums text-foreground">
+                          {formatPhp(lineTotal)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {selectedInvoice.note && (
+                  <div className="flex justify-between gap-3 border-t border-border pt-2">
+                    <span className="text-muted-foreground">Note</span>
+                    <span className="text-right text-foreground">{selectedInvoice.note}</span>
+                  </div>
+                )}
+
+                <div className="flex justify-between border-t border-border pt-2">
+                  <span className="text-muted-foreground">
+                    {selectedInvoice.status === "Quotation"
+                      ? "Quoted Total"
+                      : "Gross Invoice Total"}
+                  </span>
+                  <span
+                    className={cn(
+                      "font-mono font-semibold tabular-nums text-foreground",
+                      selectedInvoice.status === "Void" && "text-muted-foreground line-through",
+                    )}
+                  >
                     {formatPhp(selectedInvoice.amount)}
                   </span>
                 </div>
+
                 {isPhilippines &&
                   selectedInvoice.showEstimatedCwt &&
                   Number(selectedInvoice.estimatedCwtAmount ?? 0) > 0 && (
@@ -393,22 +777,154 @@ function InvoicesPage() {
                       </div>
                     </>
                   )}
+
+                {selectedInvoice.paymentMethod && (
+                  <div className="flex items-center justify-between border-t border-border pt-2">
+                    <span className="text-muted-foreground">Payment Method</span>
+                    <span className="font-semibold text-foreground">
+                      {selectedInvoice.paymentMethod}
+                    </span>
+                  </div>
+                )}
+
                 <div className="flex items-center justify-between border-t border-border pt-2">
                   <span className="text-muted-foreground">Status</span>
-                  <InlineStatus
-                    tone={
-                      selectedInvoice.status === "Paid"
-                        ? "nominal"
-                        : selectedInvoice.status === "Late"
-                          ? "danger"
-                          : "warning"
-                    }
-                  >
+                  <InlineStatus tone={getInvoiceStatusTone(selectedInvoice.status)}>
                     {selectedInvoice.status}
                   </InlineStatus>
                 </div>
               </LedgerSurface>
 
+              {/* Quotation Conversion Drawer */}
+              {convertOpen && selectedInvoice.status === "Quotation" && (
+                <LedgerSurface className="space-y-3 p-4">
+                  <span className="block text-xs font-semibold text-foreground">
+                    Convert Quotation to Invoice
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(["Unpaid", "Paid"] as const).map((target) => (
+                      <button
+                        key={target}
+                        type="button"
+                        onClick={() => setConvertStatus(target)}
+                        className={cn(
+                          "h-9 rounded-lg border text-xs font-semibold transition-colors",
+                          convertStatus === target
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-background text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {target === "Unpaid" ? "Issue as Unpaid" : "Mark Paid now"}
+                      </button>
+                    ))}
+                  </div>
+                  {convertStatus === "Paid" && (
+                    <div className="space-y-2 border-t border-border pt-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-muted-foreground">
+                          Payment Method
+                        </span>
+                        {!isReadOnly && (
+                          <button
+                            type="button"
+                            onClick={() => setAddingPaymentMethod((prev) => !prev)}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                          >
+                            <Plus className="size-3" />
+                            {addingPaymentMethod ? "Cancel" : "Add method"}
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {availablePaymentMethods.map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => setConvertMethod(m)}
+                            className={cn(
+                              "h-8 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
+                              convertMethod.toLowerCase() === m.toLowerCase()
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border bg-background text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            {m}
+                          </button>
+                        ))}
+                      </div>
+                      {addingPaymentMethod && (
+                        <div className="flex items-center gap-2">
+                          <input
+                            value={newPaymentMethodName}
+                            onChange={(e) => setNewPaymentMethodName(e.target.value)}
+                            placeholder="e.g. Maya, Check"
+                            className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingPaymentMethod}
+                            onClick={() => void handleSaveCustomPaymentMethod("convert")}
+                            className="h-9 shrink-0 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground"
+                          >
+                            Save
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConvertOpen(false)}
+                      className="h-9 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isReadOnly || detailBusy}
+                      onClick={() => void handleConvertQuotation(selectedInvoice)}
+                      className="h-9 rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                    >
+                      {detailBusy ? "Converting..." : "Confirm conversion"}
+                    </button>
+                  </div>
+                </LedgerSurface>
+              )}
+
+              {/* Void Confirmation Drawer */}
+              {voidOpen && selectedInvoice.status !== "Void" && (
+                <LedgerSurface className="space-y-2.5 border-destructive/40 p-4">
+                  <span className="block text-xs font-semibold text-destructive">
+                    Void {selectedInvoice.status === "Quotation" ? "Quotation" : "Invoice"}
+                  </span>
+                  <input
+                    value={voidReason}
+                    onChange={(e) => setVoidReason(e.target.value)}
+                    placeholder="Reason for voiding (e.g. Wrong items, cancelled order)"
+                    className="h-9 w-full rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setVoidOpen(false)}
+                      className="h-9 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isReadOnly || detailBusy}
+                      onClick={() => void handleVoidInvoice(selectedInvoice)}
+                      className="h-9 rounded-lg bg-destructive px-3.5 text-xs font-semibold text-destructive-foreground hover:bg-destructive/90 disabled:opacity-50"
+                    >
+                      {detailBusy ? "Voiding..." : "Confirm Void"}
+                    </button>
+                  </div>
+                </LedgerSurface>
+              )}
+
+              {/* Detail Action Buttons */}
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <button
                   type="button"
@@ -416,9 +932,26 @@ function InvoicesPage() {
                   className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 text-xs font-semibold text-foreground hover:bg-muted"
                 >
                   <Printer className="size-4" />
-                  Print / PDF Invoice
+                  Print / PDF
                 </button>
-                {selectedInvoice.status !== "Paid" && (
+
+                {selectedInvoice.status === "Quotation" && (
+                  <button
+                    type="button"
+                    disabled={isReadOnly}
+                    title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                    onClick={() => {
+                      setVoidOpen(false);
+                      setConvertOpen((prev) => !prev);
+                    }}
+                    className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <ArrowRightCircle className="size-4" />
+                    Convert to Invoice
+                  </button>
+                )}
+
+                {(selectedInvoice.status === "Unpaid" || selectedInvoice.status === "Late") && (
                   <button
                     type="button"
                     disabled={isReadOnly}
@@ -434,16 +967,35 @@ function InvoicesPage() {
                     Record Collection
                   </button>
                 )}
+
+                {selectedInvoice.status !== "Void" && (
+                  <button
+                    type="button"
+                    disabled={isReadOnly}
+                    title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                    onClick={() => {
+                      setConvertOpen(false);
+                      setVoidOpen((prev) => !prev);
+                    }}
+                    className={cn(
+                      "inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-destructive/40 bg-card px-4 text-xs font-semibold text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50",
+                      selectedInvoice.status === "Paid" ? "" : "sm:col-span-2",
+                    )}
+                  >
+                    <Ban className="size-4" />
+                    Void {selectedInvoice.status === "Quotation" ? "Quotation" : "Invoice"}
+                  </button>
+                )}
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* New invoice modal */}
+      {/* New invoice / quotation modal */}
       {openNew && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 backdrop-blur-xs sm:items-center">
-          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-lg border border-border bg-background p-5">
+          <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-lg border border-border bg-background p-5">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-display text-lg font-semibold text-foreground">New invoice</h2>
               <button
@@ -467,65 +1019,289 @@ function InvoicesPage() {
               </div>
             ) : (
               <form onSubmit={handleCreateInvoice} className="space-y-4">
-                <LedgerSurface className="space-y-3 p-4">
-                  <div>
-                    <label className="text-xs font-semibold text-muted-foreground">Customer</label>
-                    <select
-                      value={effectiveCustomerId}
-                      onChange={(e) => {
-                        const cid = e.target.value;
-                        setCustomerId(cid);
-                        const match = state.customers.find((c) => c.id === cid);
-                        if (isPhilippines && match) {
-                          setShowEstimatedCwt(Boolean(match.isWithholdingAgent));
-                          if (match.defaultCwtAtc) setEstimatedCwtAtc(match.defaultCwtAtc);
-                        }
-                      }}
-                      className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    >
-                      {state.customers.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                          {isPhilippines && c.isWithholdingAgent ? " (WHT Agent)" : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-muted-foreground">
-                      What is it for?
-                    </label>
-                    <input
-                      value={itemTitle}
-                      onChange={(e) => setItemTitle(e.target.value)}
-                      placeholder="Order or service details"
-                      className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    />
-                  </div>
+                <LedgerSurface className="space-y-4 p-4">
+                  {/* Customer & Document Status */}
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className="text-xs font-semibold text-muted-foreground">
-                        Gross Amount ({state.currency})
+                        Customer
                       </label>
-                      <input
-                        type="number"
-                        min="1"
-                        step="0.01"
-                        value={amount}
-                        onChange={(e) => setAmount(e.target.value)}
-                        placeholder="0.00"
-                        className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3.5 text-sm font-semibold tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                      />
+                      <select
+                        value={effectiveCustomerId}
+                        onChange={(e) => {
+                          const cid = e.target.value;
+                          setCustomerId(cid);
+                          const match = state.customers.find((c) => c.id === cid);
+                          if (isPhilippines && match) {
+                            setShowEstimatedCwt(Boolean(match.isWithholdingAgent));
+                            if (match.defaultCwtAtc) setEstimatedCwtAtc(match.defaultCwtAtc);
+                          }
+                        }}
+                        className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        {state.customers.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                            {isPhilippines && c.isWithholdingAgent ? " (WHT Agent)" : ""}
+                          </option>
+                        ))}
+                      </select>
                     </div>
+
                     <div>
                       <label className="text-xs font-semibold text-muted-foreground">
-                        Due date
+                        Document Status
+                      </label>
+                      <div className="mt-1 grid grid-cols-3 gap-1.5">
+                        {(["Unpaid", "Quotation", "Paid"] as const).map((statusOption) => (
+                          <button
+                            key={statusOption}
+                            type="button"
+                            onClick={() => setInitialStatus(statusOption)}
+                            className={cn(
+                              "h-10 rounded-lg border text-xs font-semibold transition-colors",
+                              initialStatus === statusOption
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border bg-background text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            {statusOption}
+                          </button>
+                        ))}
+                      </div>
+                      <span className="mt-1 block text-[11px] text-muted-foreground">
+                        {initialStatus === "Quotation"
+                          ? "Quote only · excludes totals & keeps stock unchanged"
+                          : initialStatus === "Paid"
+                            ? "Deducts catalog stock & marks Paid immediately"
+                            : "Deducts catalog stock & tracks customer balance"}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Link Products / Items & Custom Line Items */}
+                  <div className="space-y-3 border-t border-border pt-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-foreground">
+                        Products &amp; line items
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleAddCustomLine}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-foreground hover:bg-muted"
+                      >
+                        <Plus className="size-3.5" />
+                        Custom line
+                      </button>
+                    </div>
+
+                    {/* Catalog picker */}
+                    {state.items.length > 0 && (
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <div className="relative min-w-0 flex-1">
+                          <select
+                            aria-label="Select product or item from catalog"
+                            value={effectiveCatalogId}
+                            onChange={(e) => setSelectedCatalogId(e.target.value)}
+                            className="h-9 w-full rounded-lg border border-border bg-input-bg px-3 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          >
+                            {state.items.map((item) => (
+                              <option key={item.id} value={item.id}>
+                                {item.name} · {formatPhp(item.price)} ({item.stock} {item.sellBy})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleAddCatalogLine}
+                          className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary/15"
+                        >
+                          <Package className="size-3.5" />
+                          Link item
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Line item rows */}
+                    <div className="divide-y divide-border rounded-lg border border-border bg-background">
+                      {draftLines.map((line, index) => {
+                        const qtyNum = Number(line.qty) || 0;
+                        const priceNum = Number(line.price) || 0;
+                        const lineTotal = computeInvoiceLineTotal(qtyNum, priceNum);
+                        const linkedProduct = line.productId
+                          ? state.items.find((p) => p.id === line.productId)
+                          : undefined;
+
+                        return (
+                          <div key={line.key} className="space-y-2 p-3">
+                            <div className="flex items-start gap-2">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-medium text-muted-foreground">
+                                    {linkedProduct
+                                      ? `Catalog · ${linkedProduct.stock} ${linkedProduct.sellBy} in stock`
+                                      : `Custom item #${index + 1}`}
+                                  </span>
+                                  <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
+                                    {formatPhp(lineTotal)}
+                                  </span>
+                                </div>
+                                <input
+                                  value={line.name}
+                                  onChange={(e) =>
+                                    updateDraftLine(line.key, { name: e.target.value })
+                                  }
+                                  placeholder="Item or service description"
+                                  className="mt-1 h-9 w-full rounded-lg border border-border bg-input-bg px-3 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                aria-label="Remove line item"
+                                onClick={() => removeDraftLine(line.key)}
+                                className="mt-5 grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground hover:text-destructive"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </button>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="text-[11px] font-medium text-muted-foreground">
+                                  Qty{line.unit ? ` (${line.unit})` : ""}
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0.01"
+                                  step="any"
+                                  value={line.qty}
+                                  onChange={(e) =>
+                                    updateDraftLine(line.key, { qty: e.target.value })
+                                  }
+                                  className="mt-0.5 h-9 w-full rounded-lg border border-border bg-input-bg px-2.5 text-xs font-semibold tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[11px] font-medium text-muted-foreground">
+                                  Unit Price ({state.currency})
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  value={line.price}
+                                  onChange={(e) =>
+                                    updateDraftLine(line.key, { price: e.target.value })
+                                  }
+                                  placeholder="0.00"
+                                  className="mt-0.5 h-9 w-full rounded-lg border border-border bg-input-bg px-2.5 text-xs font-semibold tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {stockWarnings.length > 0 && (
+                      <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
+                        {stockWarnings.map((w) => (
+                          <span key={w.name} className="block">
+                            {w.name}: issuing {w.requested} {w.unit || "units"} exceeds available{" "}
+                            {w.available}.
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between border-t border-border pt-2 text-sm font-semibold text-foreground">
+                      <span>
+                        {initialStatus === "Quotation" ? "Quoted Subtotal" : "Invoice Total"} (
+                        {state.currency})
+                      </span>
+                      <span className="font-mono tabular-nums text-primary">
+                        {formatPhp(parsedDraftSubtotal)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Payment Method when Marked Paid at Creation */}
+                  {initialStatus === "Paid" && (
+                    <div className="space-y-2 border-t border-border pt-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-semibold text-muted-foreground">
+                          Payment Method
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setAddingPaymentMethod((prev) => !prev)}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                        >
+                          <Plus className="size-3" />
+                          {addingPaymentMethod ? "Cancel" : "Add custom method"}
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {availablePaymentMethods.map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => setPaymentMethod(m)}
+                            className={cn(
+                              "h-8 rounded-lg border px-3 text-xs font-semibold transition-colors",
+                              paymentMethod.toLowerCase() === m.toLowerCase()
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border bg-background text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            {m}
+                          </button>
+                        ))}
+                      </div>
+                      {addingPaymentMethod && (
+                        <div className="flex items-center gap-2 pt-1">
+                          <input
+                            value={newPaymentMethodName}
+                            onChange={(e) => setNewPaymentMethodName(e.target.value)}
+                            placeholder="e.g. Maya, Check, Bank Transfer"
+                            className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingPaymentMethod}
+                            onClick={() => void handleSaveCustomPaymentMethod("new")}
+                            className="h-9 shrink-0 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                          >
+                            {savingPaymentMethod ? "Saving..." : "Save method"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Due Date & Note */}
+                  <div className="grid grid-cols-1 gap-3 border-t border-border pt-3 sm:grid-cols-2">
+                    <div>
+                      <label className="text-xs font-semibold text-muted-foreground">
+                        {initialStatus === "Quotation" ? "Valid until (optional)" : "Due date"}
                       </label>
                       <input
                         type="date"
                         value={dueDate}
                         onChange={(e) => setDueDate(e.target.value)}
                         className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3.5 text-sm tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-muted-foreground">
+                        Note / Reference (optional)
+                      </label>
+                      <input
+                        value={note}
+                        onChange={(e) => setNote(e.target.value)}
+                        placeholder="PO ref or payment terms"
+                        className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       />
                     </div>
                   </div>
@@ -620,7 +1396,13 @@ function InvoicesPage() {
                   disabled={isReadOnly || busy}
                   title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                 >
-                  {busy ? "Saving..." : "Save & send invoice"}
+                  {busy
+                    ? "Saving..."
+                    : initialStatus === "Quotation"
+                      ? "Save quotation"
+                      : initialStatus === "Paid"
+                        ? `Save paid invoice (${paymentMethod})`
+                        : "Save & issue invoice"}
                 </PrimaryButton>
               </form>
             )}
@@ -651,8 +1433,10 @@ function InvoicesPage() {
           actorEmail={state.userEmail}
           currencyLabel={state.currency}
           formatMoney={formatPhp}
+          paymentMethods={state.paymentMethods}
+          onAddPaymentMethod={addCustomPaymentMethod}
           onComplete={async (res) => {
-            await markInvoicePaid(collectingInvoice.id, res.grossSettled);
+            await markInvoicePaid(collectingInvoice.id, res.grossSettled, res.method);
           }}
         />
       )}

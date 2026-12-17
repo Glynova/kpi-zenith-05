@@ -1069,6 +1069,8 @@ export type LocalPreviewSale = {
     price: number;
     note?: string;
     taxCode?: string;
+    serialIds?: string[];
+    serialNumbers?: string[];
   }>;
   subtotal: number;
   discountLabel?: string;
@@ -1302,6 +1304,7 @@ export type LocalPreviewShop = {
     form2307IssuedAt?: string | null;
     journalEntryId?: string | null;
   }>;
+  customPaymentMethods?: string[];
   invoices?: Array<{
     id: string;
     invoiceNumber: string;
@@ -1314,13 +1317,29 @@ export type LocalPreviewShop = {
     dueDate: string;
     amount: number;
     paid?: number;
-    status: "Unpaid" | "Late" | "Paid";
+    status: "Quotation" | "Unpaid" | "Late" | "Paid" | "Void";
+    paymentMethod?: string | null;
+    paidAt?: string | null;
+    voidReason?: string | null;
+    voidedAt?: string | null;
+    note?: string | null;
     showEstimatedCwt?: boolean;
     estimatedCwtAtc?: string | null;
     estimatedCwtRate?: number;
     estimatedCwtAmount?: number;
     vatRegisteredSnapshot?: boolean;
-    items: { name: string; qty: number; price: number }[];
+    items: Array<{
+      id?: string;
+      productId?: string | null;
+      name: string;
+      qty: number;
+      price: number;
+      lineTotal?: number;
+      unit?: string;
+      sku?: string;
+      isCustom?: boolean;
+      stockDeducted?: boolean;
+    }>;
   }>;
   sales: LocalPreviewSale[];
   stockMovements?: Array<{
@@ -1335,6 +1354,8 @@ export type LocalPreviewShop = {
     signedQuantity: number;
     reason: string;
     reference: string;
+    referenceType?: string | null;
+    warehouseId?: string | null;
     date: string;
     createdAt: string;
     createdById?: string | null;

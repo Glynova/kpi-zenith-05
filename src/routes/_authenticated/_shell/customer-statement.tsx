@@ -57,14 +57,17 @@ function CustomerStatementPage() {
     const invEntries = state.invoices
       .filter(
         (inv) =>
-          inv.customerId === activeCustomer.id || inv.customerName.trim().toLowerCase() === nameKey,
+          inv.status !== "Quotation" &&
+          inv.status !== "Void" &&
+          (inv.customerId === activeCustomer.id ||
+            inv.customerName.trim().toLowerCase() === nameKey),
       )
       .map((inv) => ({
         id: `inv-${inv.id}`,
         title: `${inv.invoiceNumber} · ${inv.items[0]?.name ?? "Invoice"}`,
         dateLabel: `${inv.issuedDate} · ${inv.status}`,
         amount: inv.amount,
-        unpaid: inv.status !== "Paid",
+        unpaid: inv.status === "Unpaid" || inv.status === "Late",
       }));
 
     return [...invEntries, ...saleEntries];

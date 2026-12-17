@@ -731,28 +731,29 @@ export function buildBarcodeSvgMarkup(params: {
     const yText = topPad + geom.barHeight + (params.compact ? 14 : 20);
     const fontAttr = `font-family="'JetBrains Mono','Courier New',monospace" font-size="${fontSize}" font-weight="700" fill="#000000"`;
 
-    if (spec.textZones?.centered) {
-      labels = `<text x="${geom.viewBoxWidth / 2}" y="${yText}" text-anchor="middle" ${fontAttr}>${escapeXml(spec.textZones.centered)}</text>`;
-    } else if (spec.format === "ean13" && spec.textZones) {
+    const linearSpec = geom.spec;
+    if (linearSpec.textZones?.centered) {
+      labels = `<text x="${geom.viewBoxWidth / 2}" y="${yText}" text-anchor="middle" ${fontAttr}>${escapeXml(linearSpec.textZones.centered)}</text>`;
+    } else if (linearSpec.format === "ean13" && linearSpec.textZones) {
       const m = geom.moduleWidth;
       const q = geom.quietPx;
       const leftCenter = q + (3 + 21) * m;
       const rightCenter = q + (3 + 42 + 5 + 21) * m;
       labels =
-        `<text x="${q - 6}" y="${yText}" text-anchor="end" ${fontAttr}>${escapeXml(spec.textZones.leftSide ?? "")}</text>` +
-        `<text x="${leftCenter}" y="${yText}" text-anchor="middle" ${fontAttr}>${escapeXml(spec.textZones.leftGroup ?? "")}</text>` +
-        `<text x="${rightCenter}" y="${yText}" text-anchor="middle" ${fontAttr}>${escapeXml(spec.textZones.rightGroup ?? "")}</text>`;
-    } else if (spec.format === "upca" && spec.textZones) {
+        `<text x="${q - 6}" y="${yText}" text-anchor="end" ${fontAttr}>${escapeXml(linearSpec.textZones.leftSide ?? "")}</text>` +
+        `<text x="${leftCenter}" y="${yText}" text-anchor="middle" ${fontAttr}>${escapeXml(linearSpec.textZones.leftGroup ?? "")}</text>` +
+        `<text x="${rightCenter}" y="${yText}" text-anchor="middle" ${fontAttr}>${escapeXml(linearSpec.textZones.rightGroup ?? "")}</text>`;
+    } else if (linearSpec.format === "upca" && linearSpec.textZones) {
       const m = geom.moduleWidth;
       const q = geom.quietPx;
       const leftCenter = q + (3 + 7 + 17.5) * m;
       const rightCenter = q + (3 + 42 + 5 + 17.5) * m;
       const rightEnd = q + 95 * m + 6;
       labels =
-        `<text x="${q - 6}" y="${yText}" text-anchor="end" ${fontAttr}>${escapeXml(spec.textZones.leftSide ?? "")}</text>` +
-        `<text x="${leftCenter}" y="${yText}" text-anchor="middle" ${fontAttr}>${escapeXml(spec.textZones.leftGroup ?? "")}</text>` +
-        `<text x="${rightCenter}" y="${yText}" text-anchor="middle" ${fontAttr}>${escapeXml(spec.textZones.rightGroup ?? "")}</text>` +
-        `<text x="${rightEnd}" y="${yText}" text-anchor="start" ${fontAttr}>${escapeXml(spec.textZones.rightSide ?? "")}</text>`;
+        `<text x="${q - 6}" y="${yText}" text-anchor="end" ${fontAttr}>${escapeXml(linearSpec.textZones.leftSide ?? "")}</text>` +
+        `<text x="${leftCenter}" y="${yText}" text-anchor="middle" ${fontAttr}>${escapeXml(linearSpec.textZones.leftGroup ?? "")}</text>` +
+        `<text x="${rightCenter}" y="${yText}" text-anchor="middle" ${fontAttr}>${escapeXml(linearSpec.textZones.rightGroup ?? "")}</text>` +
+        `<text x="${rightEnd}" y="${yText}" text-anchor="start" ${fontAttr}>${escapeXml(linearSpec.textZones.rightSide ?? "")}</text>`;
     }
   }
 

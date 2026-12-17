@@ -80,7 +80,7 @@ describe("route RBAC permissions", () => {
       "employee",
       "accountant",
       "auditor",
-    ]) {
+    ] as const) {
       expect(canAccessRoute(role, "/time-clock")).toBe(true);
     }
 

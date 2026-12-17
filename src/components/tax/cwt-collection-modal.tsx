@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { FileUp, Paperclip, Scale, X } from "lucide-react";
+import { FileUp, Paperclip, Plus, Scale, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { InlineStatus, LedgerSurface } from "@/components/financial-ui";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { Button } from "@/components/ui/button";
+import { mergeShopPaymentMethods, normalizePaymentMethodName } from "@/lib/invoices";
 import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import {
   postPhWithholdingJournalEntry,
@@ -40,6 +41,8 @@ export function PhCwtCollectionModal({
   actorEmail,
   currencyLabel,
   formatMoney,
+  paymentMethods,
+  onAddPaymentMethod,
   onComplete,
 }: {
   open: boolean;
@@ -61,11 +64,13 @@ export function PhCwtCollectionModal({
   actorEmail?: string | null;
   currencyLabel: string;
   formatMoney: (value: number) => string;
+  paymentMethods?: string[];
+  onAddPaymentMethod?: (methodName: string) => Promise<string[]>;
   onComplete: (result: {
     grossSettled: number;
     cashCollected: number;
     cwtAmount: number;
-    method: "Cash" | "GCash" | "Bank";
+    method: string;
     journalEntryId: string | null;
   }) => Promise<void>;
 }) {
@@ -75,10 +80,16 @@ export function PhCwtCollectionModal({
     () => atcs.filter((a) => a.isActive !== false && !a.isArchived),
     [atcs],
   );
+  const availableMethods = useMemo(() => mergeShopPaymentMethods(paymentMethods), [paymentMethods]);
 
   const [grossInput, setGrossInput] = useState(() => String(round2(grossAmountDue)));
   const [collectionDate, setCollectionDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [method, setMethod] = useState<"Cash" | "GCash" | "Bank">("Bank");
+  const [method, setMethod] = useState<string>(() =>
+    availableMethods.includes("Bank") ? "Bank" : (availableMethods[0] ?? "Cash"),
+  );
+  const [addingMethod, setAddingMethod] = useState(false);
+  const [newMethodName, setNewMethodName] = useState("");
+  const [savingMethod, setSavingMethod] = useState(false);
   const [clientWithheldTax, setClientWithheldTax] = useState(isPhilippines && defaultSubjectToCwt);
   const [atcCode, setAtcCode] = useState(
     defaultAtcCode ||
@@ -104,6 +115,8 @@ export function PhCwtCollectionModal({
     setManualCwtInput("");
     setForm2307Ref("");
     setUploadedFile(null);
+    setAddingMethod(false);
+    setNewMethodName("");
   }, [open, grossAmountDue, isPhilippines, defaultSubjectToCwt, defaultAtcCode, activeAtcs]);
 
   const grossSettled = Math.max(0, round2(Number(grossInput) || 0));
@@ -294,16 +307,28 @@ export function PhCwtCollectionModal({
             </div>
 
             <div>
-              <label className="text-xs font-medium text-muted-foreground">Payment Method</label>
-              <div className="mt-1.5 grid grid-cols-3 gap-2">
-                {(["Bank", "Cash", "GCash"] as const).map((m) => (
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-medium text-muted-foreground">Payment Method</label>
+                {!isReadOnly && (
+                  <button
+                    type="button"
+                    onClick={() => setAddingMethod((prev) => !prev)}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                  >
+                    <Plus className="size-3" />
+                    {addingMethod ? "Cancel" : "Add method"}
+                  </button>
+                )}
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {availableMethods.map((m) => (
                   <button
                     key={m}
                     type="button"
                     onClick={() => setMethod(m)}
                     className={cn(
-                      "h-9 rounded-lg border text-xs font-semibold transition-colors",
-                      method === m
+                      "h-8 rounded-lg border px-3 text-xs font-semibold transition-colors",
+                      method.toLowerCase() === m.toLowerCase()
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-border bg-background text-muted-foreground hover:text-foreground",
                     )}
@@ -312,6 +337,46 @@ export function PhCwtCollectionModal({
                   </button>
                 ))}
               </div>
+              {addingMethod && (
+                <div className="mt-2 flex items-center gap-2">
+                  <input
+                    value={newMethodName}
+                    onChange={(e) => setNewMethodName(e.target.value)}
+                    placeholder="e.g. Maya, Check, BDO Transfer"
+                    className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingMethod}
+                    onClick={async () => {
+                      const clean = normalizePaymentMethodName(newMethodName);
+                      if (!clean) {
+                        toast.error("Enter a payment method name.");
+                        return;
+                      }
+                      setSavingMethod(true);
+                      try {
+                        if (onAddPaymentMethod) {
+                          await onAddPaymentMethod(clean);
+                        }
+                        setMethod(clean);
+                        setNewMethodName("");
+                        setAddingMethod(false);
+                        toast.success(`Saved payment method "${clean}"`);
+                      } catch (err) {
+                        toast.error(
+                          err instanceof Error ? err.message : "Could not save payment method.",
+                        );
+                      } finally {
+                        setSavingMethod(false);
+                      }
+                    }}
+                    className="h-9 shrink-0 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                  >
+                    {savingMethod ? "Saving..." : "Save"}
+                  </button>
+                </div>
+              )}
             </div>
 
             {isPhilippines && (

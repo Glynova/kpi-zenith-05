@@ -119,7 +119,14 @@ describe("money-projection", () => {
       },
     ] as ExpenseEntry[];
     const bills = [
-      { id: "b1", supplierName: "Milk Co", amount: 4000, status: "Unpaid", dueDate: "2026-12-20" },
+      {
+        id: "b1",
+        supplierName: "Milk Co",
+        category: "Suppliers",
+        amount: 4000,
+        status: "Due soon",
+        dueDate: "2026-12-20",
+      },
     ] as ShopBill[];
     const customers = [{ id: "c1", name: "Cafe Partner", balanceOwed: 5000 }] as ShopCustomer[];
 

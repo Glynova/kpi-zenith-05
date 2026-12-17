@@ -20,7 +20,8 @@ export const Route = createFileRoute("/_authenticated/_shell/receivables")({
 });
 
 export function OwedToYouPage() {
-  const { state, loading, collectCustomerBalance, formatPhp } = useShopStore();
+  const { state, loading, collectCustomerBalance, addCustomPaymentMethod, formatPhp } =
+    useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
   const { isPhilippines, isCompanyVatRegistered, atcs } = usePhTaxConfig(
     state.businessId,
@@ -138,6 +139,8 @@ export function OwedToYouPage() {
           actorEmail={state.userEmail}
           currencyLabel={state.currency}
           formatMoney={formatPhp}
+          paymentMethods={state.paymentMethods}
+          onAddPaymentMethod={addCustomPaymentMethod}
           onComplete={async (res) => {
             await collectCustomerBalance(collectingFor.id, res.grossSettled);
           }}

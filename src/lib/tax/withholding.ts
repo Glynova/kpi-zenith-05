@@ -599,6 +599,9 @@ export function renderPhSalesInvoiceHtml(input: {
   invoiceNumber: string;
   issueDate: string;
   dueDate?: string;
+  documentStatus?: string;
+  paymentMethod?: string | null;
+  voidReason?: string | null;
   sellerName: string;
   sellerTin: string;
   sellerAddress: string;
@@ -607,6 +610,13 @@ export function renderPhSalesInvoiceHtml(input: {
   buyerTin?: string;
   buyerAddress?: string;
   itemsDescription: string;
+  items?: Array<{
+    name: string;
+    qty: number;
+    price: number;
+    lineTotal?: number;
+    unit?: string;
+  }>;
   grossTotal: number;
   vatableSales: number;
   vatAmount: number;
@@ -621,6 +631,69 @@ export function renderPhSalesInvoiceHtml(input: {
 }): string {
   const cwtAmount = input.showEstimatedCwt ? round2(input.estimatedCwtAmount ?? 0) : 0;
   const netCollectible = round2(Math.max(0, input.grossTotal - cwtAmount));
+  const statusUpper = String(input.documentStatus ?? "")
+    .trim()
+    .toUpperCase();
+  const isQuotation = statusUpper === "QUOTATION";
+  const isVoid = statusUpper === "VOID";
+  const isPaid = statusUpper === "PAID";
+
+  const docHeading = isQuotation
+    ? "QUOTATION"
+    : isVoid
+      ? `${input.isSellerVatRegistered ? "SALES INVOICE" : "INVOICE"} (VOID)`
+      : input.isSellerVatRegistered
+        ? "SALES INVOICE"
+        : "INVOICE";
+
+  const normalizedLines = Array.isArray(input.items)
+    ? input.items.filter((line) => String(line.name ?? "").trim().length > 0)
+    : [];
+
+  const tableHeaderHtml =
+    normalizedLines.length > 0
+      ? `<tr>
+        <th>Item / Description</th>
+        <th class="num" style="width:72px;">Qty</th>
+        <th class="num" style="width:120px;">Unit Price (₱)</th>
+        <th class="num" style="width:130px;">Amount (₱)</th>
+      </tr>`
+      : `<tr>
+        <th>Particulars / Description</th>
+        <th class="num">Gross Amount (₱)</th>
+      </tr>`;
+
+  const tableRowsHtml =
+    normalizedLines.length > 0
+      ? normalizedLines
+          .map((line) => {
+            const qty = Number(line.qty || 0);
+            const price = Number(line.price || 0);
+            const lineTotal =
+              line.lineTotal != null ? round2(Number(line.lineTotal)) : round2(qty * price);
+            const unitSuffix = line.unit
+              ? ` <span class="muted">(${escapeHtml(line.unit)})</span>`
+              : "";
+            return `<tr>
+              <td>${escapeHtml(line.name)}${unitSuffix}</td>
+              <td class="num">${escapeHtml(String(qty))}</td>
+              <td class="num">₱ ${formatPhp(price)}</td>
+              <td class="num">₱ ${formatPhp(lineTotal)}</td>
+            </tr>`;
+          })
+          .join("")
+      : `<tr>
+          <td>${escapeHtml(input.itemsDescription || "Goods / Services billed")}</td>
+          <td class="num">₱ ${formatPhp(input.grossTotal)}</td>
+        </tr>`;
+
+  const statusLineHtml = isVoid
+    ? `<div style="margin-top:6px;display:inline-block;padding:3px 8px;border:1px solid #dc2626;color:#dc2626;font-weight:700;font-size:11px;border-radius:4px;">VOID${input.voidReason ? ` — ${escapeHtml(input.voidReason)}` : ""}</div>`
+    : isPaid
+      ? `<div style="margin-top:6px;display:inline-block;padding:3px 8px;border:1px solid #059669;color:#059669;font-weight:700;font-size:11px;border-radius:4px;">PAID${input.paymentMethod ? ` · ${escapeHtml(input.paymentMethod)}` : ""}</div>`
+      : isQuotation
+        ? `<div style="margin-top:6px;display:inline-block;padding:3px 8px;border:1px solid #2563eb;color:#1d4ed8;font-weight:700;font-size:11px;border-radius:4px;">QUOTATION · NO STOCK DEDUCTED</div>`
+        : "";
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -654,38 +727,34 @@ export function renderPhSalesInvoiceHtml(input: {
       <div class="muted">${escapeHtml(input.sellerAddress)}</div>
     </div>
     <div style="text-align:right;">
-      <div class="h1">${input.isSellerVatRegistered ? "SALES INVOICE" : "INVOICE"}</div>
+      <div class="h1">${docHeading}</div>
       <div class="mono" style="font-weight:700;">${escapeHtml(input.invoiceNumber)}</div>
-      <div class="muted">Date: ${escapeHtml(input.issueDate)}${input.dueDate ? ` · Due: ${escapeHtml(input.dueDate)}` : ""}</div>
+      <div class="muted">Date: ${escapeHtml(input.issueDate)}${input.dueDate ? ` · ${isQuotation ? "Valid Until" : "Due"}: ${escapeHtml(input.dueDate)}` : ""}</div>
+      ${statusLineHtml}
     </div>
   </div>
 
   <div class="cards">
     <div class="card">
-      <div class="muted" style="text-transform:uppercase;font-weight:700;">Sold To / Customer</div>
+      <div class="muted" style="text-transform:uppercase;font-weight:700;">${isQuotation ? "Quoted To / Customer" : "Sold To / Customer"}</div>
       <div style="font-weight:700;margin-top:4px;">${escapeHtml(input.buyerName)}</div>
       <div class="muted">TIN: <span class="mono">${escapeHtml(formatPhTin(input.buyerTin) || "—")}</span></div>
       <div class="muted">${escapeHtml(input.buyerAddress || "Philippines")}</div>
     </div>
     <div class="card">
-      <div class="muted" style="text-transform:uppercase;font-weight:700;">Tax Classification</div>
+      <div class="muted" style="text-transform:uppercase;font-weight:700;">Tax &amp; Payment Info</div>
       <div style="margin-top:4px;">${input.isSellerVatRegistered ? "VAT-Registered Entity (12% Output VAT)" : "Non-VAT Entity"}</div>
+      ${input.paymentMethod ? `<div class="muted" style="margin-top:4px;">Payment Method: <strong>${escapeHtml(input.paymentMethod)}</strong></div>` : ""}
       ${input.notes ? `<div class="muted" style="margin-top:4px;">Notes: ${escapeHtml(input.notes)}</div>` : ""}
     </div>
   </div>
 
   <table>
     <thead>
-      <tr>
-        <th>Particulars / Description</th>
-        <th class="num">Gross Amount (₱)</th>
-      </tr>
+      ${tableHeaderHtml}
     </thead>
     <tbody>
-      <tr>
-        <td>${escapeHtml(input.itemsDescription || "Goods / Services billed")}</td>
-        <td class="num">₱ ${formatPhp(input.grossTotal)}</td>
-      </tr>
+      ${tableRowsHtml}
     </tbody>
   </table>
 
@@ -701,7 +770,7 @@ export function renderPhSalesInvoiceHtml(input: {
         : `<div class="s-row"><span>Gross Sales (Non-VAT)</span><span class="num">₱ ${formatPhp(input.grossTotal)}</span></div>`
     }
     <div class="s-row" style="font-weight:700;border-top:1px solid #cbd5e1;margin-top:4px;padding-top:6px;">
-      <span>Total Invoice Amount</span><span class="num">₱ ${formatPhp(input.grossTotal)}</span>
+      <span>${isQuotation ? "Total Quoted Amount" : "Total Invoice Amount"}</span><span class="num">₱ ${formatPhp(input.grossTotal)}</span>
     </div>
     ${
       cwtAmount > 0
@@ -716,7 +785,7 @@ export function renderPhSalesInvoiceHtml(input: {
     `
         : `
       <div class="s-row s-total">
-        <span>Total Amount Due</span><span class="num">₱ ${formatPhp(input.grossTotal)}</span>
+        <span>${isQuotation ? "Quoted Total" : "Total Amount Due"}</span><span class="num">₱ ${formatPhp(input.grossTotal)}</span>
       </div>
     `
     }

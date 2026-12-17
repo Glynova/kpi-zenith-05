@@ -12,6 +12,7 @@ import { getRequestHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { Json } from "@/integrations/supabase/types";
 
 /**
  * Resolves the caller's partner record and refuses anything but an *approved*
@@ -759,7 +760,7 @@ export const updatePartnerProfile = createServerFn({ method: "POST" })
         company: data.company ?? null,
         website: data.website ?? null,
         payout_method: resolvedMethod || null,
-        payout_details: mergedDetails,
+        payout_details: mergedDetails as NonNullable<Json>,
       })
       .eq("user_id", context.userId);
     if (error) throw new Error(error.message);

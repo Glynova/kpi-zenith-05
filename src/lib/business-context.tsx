@@ -4,6 +4,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { db, type Row } from "@/lib/db";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
+import {
+  isLikelyOfflineError,
+  isNavigatorOnline,
+  loadLatestOfflineSnapshotForUser,
+  loadOfflineAuthUser,
+  loadOfflineWorkspaceSnapshot,
+  patchOfflineWorkspaceSnapshot,
+  saveOfflineAuthUser,
+} from "@/lib/offline-store";
 import { supabase } from "@/integrations/supabase/client";
 import {
   getLocalPreviewAuthSession,
@@ -110,7 +119,35 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
         window.removeEventListener("storage", handleStorage);
       };
     }
-    supabase.auth.getUser().then(({ data }) => setUserId(data.user?.id ?? null));
+    let active = true;
+    const resolveUser = async () => {
+      if (isNavigatorOnline()) {
+        const { data } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+        if (!active) return;
+        if (data.user) {
+          const u = data.user;
+          setUserId(u.id);
+          void saveOfflineAuthUser({
+            id: u.id,
+            email: u.email ?? "",
+            name: String((u.user_metadata?.full_name ?? u.email ?? "").trim()),
+          });
+          return;
+        }
+      }
+      const { data: sessionRes } = await supabase.auth
+        .getSession()
+        .catch(() => ({ data: { session: null } }));
+      if (!active) return;
+      if (sessionRes.session?.user) {
+        setUserId(sessionRes.session.user.id);
+        return;
+      }
+      const cached = await loadOfflineAuthUser();
+      if (!active) return;
+      setUserId(cached?.id ?? null);
+    };
+    void resolveUser();
     setSelected(window.localStorage.getItem(BUSINESS_STORAGE_KEY));
 
     const handleBusinessChange = (event: Event) => {
@@ -126,6 +163,7 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     window.addEventListener(BUSINESS_CHANGED_EVENT, handleBusinessChange);
     window.addEventListener("storage", handleStorage);
     return () => {
+      active = false;
       window.removeEventListener(BUSINESS_CHANGED_EVENT, handleBusinessChange);
       window.removeEventListener("storage", handleStorage);
     };
@@ -156,15 +194,36 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
           },
         ] as Membership[];
       }
-      const { data, error } = await db
-        .from("user_businesses")
-        .select("id, role, business_id, businesses(*)")
-        .eq("user_id", userId)
-        .eq("status", "active");
-      if (error) throw error;
-      return ((data ?? []) as Membership[]).filter(
-        (m) => m.businesses?.id && m.businesses?.status !== "deactivated",
-      );
+      if (!isNavigatorOnline() && userId) {
+        const snap = await loadLatestOfflineSnapshotForUser(userId);
+        if (snap?.memberships) return snap.memberships as Membership[];
+      }
+      try {
+        const { data, error } = await db
+          .from("user_businesses")
+          .select("id, role, business_id, businesses(*)")
+          .eq("user_id", userId)
+          .eq("status", "active");
+        if (error) throw error;
+        const clean = ((data ?? []) as Membership[]).filter(
+          (m) => m.businesses?.id && m.businesses?.status !== "deactivated",
+        );
+        const primaryBizId = clean[0]?.business_id;
+        if (userId && primaryBizId) {
+          void patchOfflineWorkspaceSnapshot({
+            userId,
+            businessId: selected ?? primaryBizId,
+            memberships: clean,
+          });
+        }
+        return clean;
+      } catch (err) {
+        if (isLikelyOfflineError(err) && userId) {
+          const snap = await loadLatestOfflineSnapshotForUser(userId);
+          if (snap?.memberships) return snap.memberships as Membership[];
+        }
+        throw err;
+      }
     },
   });
 
@@ -181,13 +240,30 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     enabled: !!businessId,
     queryFn: async () => {
       if (!hasConfiguredSupabaseEnv()) return null;
-      const { data, error } = await db
-        .from("business_settings")
-        .select("*")
-        .eq("business_id", businessId)
-        .maybeSingle();
-      if (error) throw error;
-      return (data ?? null) as Row | null;
+      if (!isNavigatorOnline() && userId && businessId) {
+        const snap = await loadOfflineWorkspaceSnapshot(userId, businessId);
+        if (snap && snap.settingsRow !== undefined) return (snap.settingsRow ?? null) as Row | null;
+      }
+      try {
+        const { data, error } = await db
+          .from("business_settings")
+          .select("*")
+          .eq("business_id", businessId)
+          .maybeSingle();
+        if (error) throw error;
+        const row = (data ?? null) as Row | null;
+        if (userId && businessId) {
+          void patchOfflineWorkspaceSnapshot({ userId, businessId, settingsRow: row });
+        }
+        return row;
+      } catch (err) {
+        if (isLikelyOfflineError(err) && userId && businessId) {
+          const snap = await loadOfflineWorkspaceSnapshot(userId, businessId);
+          if (snap && snap.settingsRow !== undefined)
+            return (snap.settingsRow ?? null) as Row | null;
+        }
+        throw err;
+      }
     },
   });
 
@@ -216,13 +292,33 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
         const previewAuth = getLocalPreviewAuthSession();
         return { business_id: businessId, completed: previewAuth.onboardingCompleted };
       }
-      const { data, error } = await db
-        .from("business_onboarding")
-        .select("*")
-        .eq("business_id", businessId)
-        .maybeSingle();
-      if (error) throw error;
-      return (data ?? null) as Row | null;
+      if (!isNavigatorOnline() && userId && businessId) {
+        const snap = await loadOfflineWorkspaceSnapshot(userId, businessId);
+        if (snap && snap.onboardingRow !== undefined) {
+          return (snap.onboardingRow ?? null) as Row | null;
+        }
+      }
+      try {
+        const { data, error } = await db
+          .from("business_onboarding")
+          .select("*")
+          .eq("business_id", businessId)
+          .maybeSingle();
+        if (error) throw error;
+        const row = (data ?? null) as Row | null;
+        if (userId && businessId) {
+          void patchOfflineWorkspaceSnapshot({ userId, businessId, onboardingRow: row });
+        }
+        return row;
+      } catch (err) {
+        if (isLikelyOfflineError(err) && userId && businessId) {
+          const snap = await loadOfflineWorkspaceSnapshot(userId, businessId);
+          if (snap && snap.onboardingRow !== undefined) {
+            return (snap.onboardingRow ?? null) as Row | null;
+          }
+        }
+        throw err;
+      }
     },
   });
 

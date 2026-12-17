@@ -1065,7 +1065,18 @@ export function AppNavShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!currentStaff) return;
     function handleKeyDown(e: KeyboardEvent) {
-      if (!isShiftToggleShortcutEvent(e)) return;
+      if (
+        !isShiftToggleShortcutEvent({
+          key: e.key,
+          code: e.code,
+          altKey: e.altKey,
+          ctrlKey: e.ctrlKey,
+          metaKey: e.metaKey,
+          repeat: e.repeat,
+          target: e.target instanceof HTMLElement ? e.target : null,
+        })
+      )
+        return;
       e.preventDefault();
       void toggleShift();
     }

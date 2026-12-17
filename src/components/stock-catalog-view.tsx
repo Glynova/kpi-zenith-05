@@ -331,8 +331,9 @@ export function StockCatalogView() {
     selectedRecipe.consumptionMode !== "on_production" &&
     selectedRecipe.ingredients.length > 0,
   );
-  const effectiveSelectedCost =
-    usingRecipeCost && selectedRecipe ? selectedRecipe.totalCost : (selectedItem?.cost ?? 0);
+  const effectiveSelectedCost = Number(
+    (usingRecipeCost && selectedRecipe ? selectedRecipe.totalCost : selectedItem?.cost) ?? 0,
+  );
 
   if (loading) {
     return <ShopLoadingState label="Loading stock..." />;
