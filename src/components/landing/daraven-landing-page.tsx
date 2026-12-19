@@ -4,6 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { Check, Copy, Moon, Sun, WifiOff } from "lucide-react";
 
 import { BrandIdentity } from "@/components/brand-logo";
+import { HeroTutorialShowcase } from "@/components/landing/hero-tutorial-showcase";
 import { LiveNetworkPanel } from "@/components/landing/live-network-panel";
 import { NetworkCanvas } from "@/components/landing/network-canvas";
 import { PublicPromoBanner } from "@/components/public-promo-banner";
@@ -545,6 +546,27 @@ export function DaravenLandingPage({
             ))}
           </div>
         </div>
+
+        {/* #tutorial Second Section: Device-Aware Narrated Product Tutorial */}
+        <section
+          id="tutorial"
+          className="scroll-mt-20 bg-[var(--dl-bg)] py-12 sm:scroll-mt-24 sm:py-16 md:py-20"
+        >
+          <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
+            <div className="mx-auto mb-8 max-w-[44em] text-center sm:mb-10">
+              <h2 className="m-0 mb-3 text-[clamp(26px,4.5vw,42px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance] sm:mb-3.5">
+                Watch Daraven in action
+              </h2>
+              <p className="m-0 text-[15px] leading-relaxed text-[var(--dl-mute)] sm:text-base">
+                Follow a complete narrated walkthrough from shop setup and staff barcode
+                time-clocking to POS checkout, daily close, and tax reports—tailored to your screen.
+              </p>
+            </div>
+            <div className="mx-auto max-w-[880px]">
+              <HeroTutorialShowcase />
+            </div>
+          </div>
+        </section>
 
         {/* #modules Tabbed Interactive Explorer */}
         <section

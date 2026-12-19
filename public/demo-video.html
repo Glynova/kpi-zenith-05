@@ -1,0 +1,648 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Daraven ERP — End-to-End Product Tutorial</title>
+    <style>
+      :root {
+        --bg: #f4f7fc;
+        --surface: #ffffff;
+        --border: #e2e8f0;
+        --text: #0f172a;
+        --muted: #475569;
+        --primary: #2563eb;
+        --primary-hover: #1d4ed8;
+        --navy: #0c1426;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+      }
+      header {
+        background: var(--navy);
+        color: #f8fafc;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .header-inner {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 15px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        font-weight: 800;
+        font-size: 17px;
+        letter-spacing: -0.02em;
+        color: #ffffff;
+        text-decoration: none;
+      }
+      .brand-mark {
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+        display: grid;
+        place-items: center;
+        font-size: 15px;
+        font-weight: 800;
+        color: #fff;
+      }
+      .header-links {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 9px 15px;
+        border-radius: 10px;
+        font-size: 13px;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+        border: 1px solid transparent;
+        transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+      }
+      .btn-primary {
+        background: var(--primary);
+        color: #fff;
+      }
+      .btn-primary:hover {
+        background: var(--primary-hover);
+      }
+      .btn-ghost {
+        background: rgba(255, 255, 255, 0.08);
+        color: #f1f5f9;
+        border-color: rgba(255, 255, 255, 0.14);
+      }
+      .btn-ghost:hover {
+        background: rgba(255, 255, 255, 0.16);
+      }
+      .btn-outline {
+        background: var(--surface);
+        color: var(--text);
+        border-color: var(--border);
+      }
+      .btn-outline:hover {
+        background: #f1f5f9;
+      }
+      .btn-toggle.active {
+        background: var(--navy);
+        color: #fff;
+        border-color: var(--navy);
+      }
+      main {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 26px 24px 60px;
+      }
+      .intro {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 20px;
+        flex-wrap: wrap;
+        margin-bottom: 18px;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 28px;
+        font-weight: 800;
+        letter-spacing: -0.025em;
+      }
+      .subtitle {
+        margin: 0;
+        color: var(--muted);
+        font-size: 14.5px;
+      }
+      .meta {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+      .meta span {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 6px 10px;
+      }
+      .controls-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 14px;
+      }
+      .segmented {
+        display: inline-flex;
+        padding: 4px;
+        border-radius: 12px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        gap: 4px;
+      }
+      .segmented button {
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 700;
+        padding: 8px 14px;
+        border-radius: 9px;
+        cursor: pointer;
+        transition: background 150ms ease, color 150ms ease;
+      }
+      .segmented button.active {
+        background: var(--primary);
+        color: #fff;
+      }
+      .right-controls {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .speed-group {
+        display: inline-flex;
+        padding: 3px;
+        border-radius: 10px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        gap: 2px;
+      }
+      .speed-group button {
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 700;
+        padding: 6px 10px;
+        border-radius: 7px;
+        cursor: pointer;
+      }
+      .speed-group button.active {
+        background: var(--navy);
+        color: #fff;
+      }
+      .player-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        overflow: hidden;
+        box-shadow: 0 14px 36px -14px rgba(15, 23, 42, 0.14);
+      }
+      .video-stage {
+        background: #020617;
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+      }
+      .video-stage.mobile-mode {
+        padding: 20px 16px;
+        background: radial-gradient(circle at top, #172554, #020617 70%);
+      }
+      .video-frame {
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        background: #020617;
+      }
+      .video-stage.tablet-mode {
+        padding: 20px 16px;
+        background: radial-gradient(circle at top, #172554, #020617 70%);
+      }
+      .video-stage.tablet-mode .video-frame {
+        width: min(760px, 100%);
+        aspect-ratio: 4 / 3;
+        border-radius: 18px;
+        overflow: hidden;
+        border: 3px solid rgba(255, 255, 255, 0.16);
+        box-shadow: 0 24px 56px -18px rgba(0, 0, 0, 0.75);
+      }
+      .video-stage.mobile-mode .video-frame {
+        width: min(390px, 100%);
+        aspect-ratio: 9 / 16;
+        border-radius: 22px;
+        overflow: hidden;
+        border: 3px solid rgba(255, 255, 255, 0.18);
+        box-shadow: 0 24px 56px -18px rgba(0, 0, 0, 0.75);
+      }
+      video {
+        display: block;
+        width: 100%;
+        height: 100%;
+        background: #020617;
+      }
+      .player-footer {
+        padding: 15px 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        border-top: 1px solid var(--border);
+      }
+      .chapters-section {
+        margin-top: 24px;
+      }
+      .chapters-header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+      .chapters-section h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 800;
+        color: var(--text);
+      }
+      .chapters-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+        gap: 12px;
+      }
+      .chapter-btn {
+        text-align: left;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 13px;
+        padding: 14px 16px;
+        cursor: pointer;
+        transition: border-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+      }
+      .chapter-btn:hover {
+        border-color: var(--primary);
+        transform: translateY(-1px);
+        box-shadow: 0 8px 20px -12px rgba(37, 99, 235, 0.35);
+      }
+      .chapter-btn.active {
+        border-color: var(--primary);
+        background: #eff6ff;
+      }
+      .chapter-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 4px;
+      }
+      .chapter-title {
+        font-size: 13.5px;
+        font-weight: 700;
+        color: var(--text);
+      }
+      .chapter-time {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--primary);
+        font-variant-numeric: tabular-nums;
+      }
+      .chapter-desc {
+        font-size: 12px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="header-inner">
+        <a class="brand" href="/">
+          <span class="brand-mark">D</span>
+          <span>Daraven ERP Product Tutorial</span>
+        </a>
+        <div class="header-links">
+          <a class="btn btn-ghost" href="/">Open App</a>
+          <a
+            id="header-download"
+            class="btn btn-primary"
+            href="/demo-videos/daraven-tutorial-desktop.mp4"
+            download="daraven-tutorial-desktop.mp4"
+          >
+            Download MP4
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <div class="intro">
+        <div>
+          <h1>End-to-End Narrated UX Tutorial</h1>
+          <p class="subtitle">
+            From fresh account signup and shop setup to staff barcode time-clocking, POS checkout, daily close, and tax reports.
+          </p>
+        </div>
+        <div class="meta">
+          <span id="resolution-label">1280 × 720 HD</span>
+          <span id="duration-label">Loading…</span>
+          <span>Narrated · Captions · Click Cues</span>
+        </div>
+      </div>
+
+      <div class="controls-bar">
+        <div class="segmented" role="tablist" aria-label="Video format">
+          <button type="button" id="btn-desktop" class="active" role="tab" aria-selected="true">
+            Desktop 16:9
+          </button>
+          <button type="button" id="btn-tablet" role="tab" aria-selected="false">
+            Tablet 4:3
+          </button>
+          <button type="button" id="btn-mobile" role="tab" aria-selected="false">
+            Mobile 9:16
+          </button>
+        </div>
+
+        <div class="right-controls">
+          <button type="button" id="btn-cc" class="btn btn-outline btn-toggle active">
+            CC On
+          </button>
+          <div class="speed-group" aria-label="Playback speed">
+            <button type="button" data-speed="1" class="active">1×</button>
+            <button type="button" data-speed="1.25">1.25×</button>
+            <button type="button" data-speed="1.5">1.5×</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="player-card">
+        <div id="video-stage" class="video-stage">
+          <div class="video-frame">
+            <video id="demo-video" controls playsinline preload="metadata" crossorigin="anonymous" poster="/demo-videos/poster-desktop.jpg">
+              <source id="src-mp4" src="/demo-videos/daraven-tutorial-desktop.mp4" type="video/mp4" />
+              <source id="src-webm" src="/demo-videos/daraven-tutorial-desktop.webm" type="video/webm" />
+              <track
+                id="track-cc"
+                kind="subtitles"
+                srclang="en"
+                label="English"
+                src="/demo-videos/captions-desktop.vtt"
+                default
+              />
+              Your browser does not support HTML5 video playback.
+            </video>
+          </div>
+        </div>
+
+        <div class="player-footer">
+          <div id="active-status" style="font-size: 13px; color: var(--muted);">
+            Viewing Desktop 16:9 narrated tutorial · Click any chapter to jump.
+          </div>
+          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <a
+              id="dl-mp4"
+              class="btn btn-outline"
+              href="/demo-videos/daraven-tutorial-desktop.mp4"
+              download="daraven-tutorial-desktop.mp4"
+            >
+              Download MP4
+            </a>
+            <a
+              id="dl-webm"
+              class="btn btn-outline"
+              href="/demo-videos/daraven-tutorial-desktop.webm"
+              download="daraven-tutorial-desktop.webm"
+            >
+              Download WebM
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <section class="chapters-section">
+        <div class="chapters-header">
+          <h2>Tutorial Chapters</h2>
+          <span id="chapter-format-label" style="font-size: 12px; color: var(--muted); font-weight: 600;">
+            Synced to Desktop 16:9 timeline
+          </span>
+        </div>
+        <div class="chapters-grid" id="chapters-grid"></div>
+      </section>
+    </main>
+
+    <script>
+      const FORMATS = {
+        desktop: {
+          label: "Desktop 16:9",
+          resolution: "1280 × 720 HD",
+          poster: "/demo-videos/poster-desktop.jpg",
+          mp4: "/demo-videos/daraven-tutorial-desktop.mp4",
+          webm: "/demo-videos/daraven-tutorial-desktop.webm",
+          vtt: "/demo-videos/captions-desktop.vtt",
+          chapters: "/demo-videos/chapters-desktop.json",
+          downloadMp4: "daraven-tutorial-desktop.mp4",
+          downloadWebm: "daraven-tutorial-desktop.webm",
+        },
+        tablet: {
+          label: "Tablet 4:3",
+          resolution: "960 × 720 Tablet",
+          poster: "/demo-videos/poster-tablet.jpg",
+          mp4: "/demo-videos/daraven-tutorial-tablet.mp4",
+          webm: "/demo-videos/daraven-tutorial-tablet.webm",
+          vtt: "/demo-videos/captions-tablet.vtt",
+          chapters: "/demo-videos/chapters-tablet.json",
+          downloadMp4: "daraven-tutorial-tablet.mp4",
+          downloadWebm: "daraven-tutorial-tablet.webm",
+        },
+        mobile: {
+          label: "Mobile 9:16",
+          resolution: "720 × 1280 Portrait",
+          poster: "/demo-videos/poster-mobile.jpg",
+          mp4: "/demo-videos/daraven-tutorial-mobile.mp4",
+          webm: "/demo-videos/daraven-tutorial-mobile.webm",
+          vtt: "/demo-videos/captions-mobile.vtt",
+          chapters: "/demo-videos/chapters-mobile.json",
+          downloadMp4: "daraven-tutorial-mobile.mp4",
+          downloadWebm: "daraven-tutorial-mobile.webm",
+        },
+      };
+
+      const video = document.getElementById("demo-video");
+      const srcMp4 = document.getElementById("src-mp4");
+      const srcWebm = document.getElementById("src-webm");
+      const trackCc = document.getElementById("track-cc");
+      const stage = document.getElementById("video-stage");
+      const btnDesktop = document.getElementById("btn-desktop");
+      const btnTablet = document.getElementById("btn-tablet");
+      const btnMobile = document.getElementById("btn-mobile");
+      const btnCc = document.getElementById("btn-cc");
+      const durationLabel = document.getElementById("duration-label");
+      const resolutionLabel = document.getElementById("resolution-label");
+      const activeStatus = document.getElementById("active-status");
+      const chapterFormatLabel = document.getElementById("chapter-format-label");
+      const chaptersGrid = document.getElementById("chapters-grid");
+      const headerDownload = document.getElementById("header-download");
+      const dlMp4 = document.getElementById("dl-mp4");
+      const dlWebm = document.getElementById("dl-webm");
+
+      let currentMode = "desktop";
+      let captionsEnabled = false;
+      let playbackRate = 1;
+      let chapters = [];
+
+      function formatTime(totalSeconds) {
+        const s = Math.max(0, Math.floor(totalSeconds || 0));
+        const mins = Math.floor(s / 60);
+        const secs = String(s % 60).padStart(2, "0");
+        return `${mins}:${secs}`;
+      }
+
+      function applyCaptionVisibility() {
+        const tracks = video.textTracks;
+        for (let i = 0; i < tracks.length; i++) {
+          tracks[i].mode = captionsEnabled ? "showing" : "hidden";
+        }
+        btnCc.textContent = captionsEnabled ? "CC On" : "CC Off";
+        btnCc.classList.toggle("active", captionsEnabled);
+      }
+
+      function renderChapters() {
+        chaptersGrid.textContent = "";
+        for (const ch of chapters) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "chapter-btn";
+          btn.dataset.time = String(ch.timeSec);
+
+          const top = document.createElement("div");
+          top.className = "chapter-top";
+
+          const title = document.createElement("span");
+          title.className = "chapter-title";
+          title.textContent = String(ch.label ?? "");
+
+          const time = document.createElement("span");
+          time.className = "chapter-time";
+          time.textContent = formatTime(ch.timeSec);
+
+          const desc = document.createElement("div");
+          desc.className = "chapter-desc";
+          desc.textContent = String(ch.description ?? "");
+
+          top.append(title, time);
+          btn.append(top, desc);
+          btn.addEventListener("click", () => {
+            video.currentTime = Number(ch.timeSec) || 0;
+            video.play().catch(() => {});
+            updateActiveChapter(Number(ch.timeSec) || 0);
+          });
+          chaptersGrid.appendChild(btn);
+        }
+      }
+
+      function updateActiveChapter(currentSec) {
+        let activeIdx = -1;
+        chapters.forEach((ch, idx) => {
+          if (currentSec >= (Number(ch.timeSec) || 0) - 0.5) activeIdx = idx;
+        });
+        chaptersGrid.querySelectorAll(".chapter-btn").forEach((btn, idx) => {
+          btn.classList.toggle("active", idx === activeIdx);
+        });
+      }
+
+      function loadFormat(mode) {
+        const cfg = FORMATS[mode];
+        if (!cfg) return;
+        currentMode = mode;
+
+        btnDesktop.classList.toggle("active", mode === "desktop");
+        btnDesktop.setAttribute("aria-selected", String(mode === "desktop"));
+        btnTablet.classList.toggle("active", mode === "tablet");
+        btnTablet.setAttribute("aria-selected", String(mode === "tablet"));
+        btnMobile.classList.toggle("active", mode === "mobile");
+        btnMobile.setAttribute("aria-selected", String(mode === "mobile"));
+        stage.classList.toggle("tablet-mode", mode === "tablet");
+        stage.classList.toggle("mobile-mode", mode === "mobile");
+
+        resolutionLabel.textContent = cfg.resolution;
+        activeStatus.textContent = `Viewing ${cfg.label} narrated tutorial · Click any chapter to jump.`;
+        chapterFormatLabel.textContent = `Synced to ${cfg.label} timeline`;
+        durationLabel.textContent = "Loading…";
+
+        headerDownload.href = cfg.mp4;
+        headerDownload.download = cfg.downloadMp4;
+        dlMp4.href = cfg.mp4;
+        dlMp4.download = cfg.downloadMp4;
+        dlWebm.href = cfg.webm;
+        dlWebm.download = cfg.downloadWebm;
+
+        video.poster = cfg.poster;
+        srcMp4.src = cfg.mp4;
+        srcWebm.src = cfg.webm;
+        trackCc.src = cfg.vtt;
+        video.load();
+        video.playbackRate = playbackRate;
+
+        fetch(cfg.chapters)
+          .then((res) => (res.ok ? res.json() : []))
+          .then((data) => {
+            chapters = Array.isArray(data) ? data : [];
+            renderChapters();
+            updateActiveChapter(0);
+          })
+          .catch(() => {
+            chapters = [];
+            renderChapters();
+          });
+      }
+
+      video.addEventListener("loadedmetadata", () => {
+        durationLabel.textContent = formatTime(video.duration);
+        video.playbackRate = playbackRate;
+        applyCaptionVisibility();
+      });
+
+      video.addEventListener("timeupdate", () => updateActiveChapter(video.currentTime));
+
+      btnDesktop.addEventListener("click", () => {
+        if (currentMode !== "desktop") loadFormat("desktop");
+      });
+      btnTablet.addEventListener("click", () => {
+        if (currentMode !== "tablet") loadFormat("tablet");
+      });
+      btnMobile.addEventListener("click", () => {
+        if (currentMode !== "mobile") loadFormat("mobile");
+      });
+      btnCc.addEventListener("click", () => {
+        captionsEnabled = !captionsEnabled;
+        applyCaptionVisibility();
+      });
+
+      document.querySelectorAll(".speed-group button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          playbackRate = Number(btn.dataset.speed) || 1;
+          video.playbackRate = playbackRate;
+          document.querySelectorAll(".speed-group button").forEach((b) => {
+            b.classList.toggle("active", b === btn);
+          });
+        });
+      });
+
+      loadFormat("desktop");
+    </script>
+  </body>
+</html>

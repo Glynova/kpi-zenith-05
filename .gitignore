@@ -33,3 +33,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Playwright & Demo Videos
+demo-videos/
+test-results/
+playwright-report/
+
