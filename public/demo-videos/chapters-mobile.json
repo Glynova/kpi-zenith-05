@@ -1,0 +1,58 @@
+[
+  {
+    "id": "signup",
+    "number": "01",
+    "label": "01 · Welcome & Signup",
+    "description": "Explore Daraven ERP plans and create a new owner account",
+    "timeSec": 6
+  },
+  {
+    "id": "onboarding",
+    "number": "02",
+    "label": "02 · Shop Setup & Tour",
+    "description": "Configure business type, country tax rules, currency & tour",
+    "timeSec": 54
+  },
+  {
+    "id": "catalog",
+    "number": "03",
+    "label": "03 · Dashboard & Catalog",
+    "description": "KPI overview, stock alerts, BOM recipes, barcodes & POs",
+    "timeSec": 102
+  },
+  {
+    "id": "team",
+    "number": "04",
+    "label": "04 · Team & Employee IDs",
+    "description": "Staff roster, auto-suggested ID codes, badges & PIN setup",
+    "timeSec": 170
+  },
+  {
+    "id": "timeclock",
+    "number": "05",
+    "label": "05 · Staff Login & Time Clock",
+    "description": "PIN sign-in, EMP-0001 barcode clock-in & attendance review",
+    "timeSec": 200
+  },
+  {
+    "id": "pos",
+    "number": "06",
+    "label": "06 · Daily POS Checkout",
+    "description": "Open register, add items, take payment & VAT receipt preview",
+    "timeSec": 255
+  },
+  {
+    "id": "close",
+    "number": "07",
+    "label": "07 · Sales & Daily Close",
+    "description": "Filter completed receipts and audit end-of-day cash totals",
+    "timeSec": 309
+  },
+  {
+    "id": "finance",
+    "number": "08",
+    "label": "08 · Money, Tax & Reports",
+    "description": "Account deck, cash projection, invoices, expenses, tax & reports",
+    "timeSec": 337
+  }
+]

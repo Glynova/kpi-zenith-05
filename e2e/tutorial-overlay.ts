@@ -165,17 +165,10 @@ export async function installTutorialOverlay(
         title.className = "dt-chapter-title";
         chapter.append(num, title);
 
-        const capWrap = document.createElement("div");
-        capWrap.className = "dt-caption-wrap";
-        capWrap.style.opacity = "0";
-        const cap = document.createElement("div");
-        cap.className = "dt-caption";
-        capWrap.appendChild(cap);
-
         const cursor = document.createElement("div");
         cursor.className = "dt-cursor";
 
-        root.append(chapter, capWrap, cursor);
+        root.append(chapter, cursor);
         document.body.appendChild(root);
       }
 
@@ -190,18 +183,11 @@ export async function installTutorialOverlay(
       const chapter = root.querySelector(".dt-chapter") as HTMLElement | null;
       const num = root.querySelector(".dt-chapter-num") as HTMLElement | null;
       const title = root.querySelector(".dt-chapter-title") as HTMLElement | null;
-      const capWrap = root.querySelector(".dt-caption-wrap") as HTMLElement | null;
-      const cap = root.querySelector(".dt-caption") as HTMLElement | null;
 
       if (chapter && num && title) {
         num.textContent = state.chapterNumber || "";
         title.textContent = state.chapterTitle || "";
         chapter.style.opacity = state.chapterTitle ? "1" : "0";
-      }
-      if (capWrap && cap) {
-        cap.textContent = state.caption || "";
-        capWrap.setAttribute("data-placement", state.placement || "bottom");
-        capWrap.style.opacity = state.caption ? "1" : "0";
       }
     }
 

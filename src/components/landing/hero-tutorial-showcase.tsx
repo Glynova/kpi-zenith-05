@@ -156,7 +156,6 @@ export function HeroTutorialShowcase() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [hasStarted, setHasStarted] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
-  const [captionsEnabled, setCaptionsEnabled] = useState(false);
   const [durationSec, setDurationSec] = useState<number | null>(null);
   const [mediaError, setMediaError] = useState(false);
 
@@ -214,15 +213,6 @@ export function HeroTutorialShowcase() {
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cfg.chaptersUrl, cfg.mp4]);
-
-  // Keep text track mode synced with CC toggle (off by default so it never double-stacks)
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    for (let i = 0; i < video.textTracks.length; i++) {
-      video.textTracks[i].mode = captionsEnabled ? "showing" : "hidden";
-    }
-  }, [captionsEnabled, format]);
 
   // Keep muted state synced cleanly with DOM video element
   useEffect(() => {
@@ -312,9 +302,6 @@ export function HeroTutorialShowcase() {
           if (Number.isFinite(v.duration) && v.duration > 0) {
             setDurationSec(v.duration);
           }
-          for (let i = 0; i < v.textTracks.length; i++) {
-            v.textTracks[i].mode = captionsEnabled ? "showing" : "hidden";
-          }
         }}
         onTimeUpdate={handleTimeUpdate}
         onError={() => setMediaError(true)}
@@ -322,7 +309,6 @@ export function HeroTutorialShowcase() {
       >
         <source src={cfg.mp4} type="video/mp4" />
         <source src={cfg.webm} type="video/webm" />
-        <track kind="subtitles" srcLang="en" label="English" src={cfg.vtt} />
       </video>
 
       {/* Initial crisp poster scrim + centered play button before first play */}
@@ -346,13 +332,29 @@ export function HeroTutorialShowcase() {
           <p className="m-0 max-w-[26ch] text-sm font-medium text-slate-200">
             Preview unavailable in this browser.
           </p>
-          <a
-            href="/demo-video.html"
-            className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--dl-blue)] px-4 text-xs font-semibold text-white transition-colors hover:bg-blue-600"
-          >
-            Open full player
-            <ExternalLink className="size-3.5" />
-          </a>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setMediaError(false);
+                const video = videoRef.current;
+                if (video) {
+                  video.load();
+                  void video.play().catch(() => {});
+                }
+              }}
+              className="inline-flex h-10 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/25 bg-white/10 px-4 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+            >
+              Retry
+            </button>
+            <a
+              href="/demo-video.html"
+              className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--dl-blue)] px-4 text-xs font-semibold text-white transition-colors hover:bg-blue-600"
+            >
+              Open full player
+              <ExternalLink className="size-3.5" />
+            </a>
+          </div>
         </div>
       )}
     </div>
@@ -483,20 +485,6 @@ export function HeroTutorialShowcase() {
               <Volume2 className="size-3.5 shrink-0" />
             )}
             <span>{isMuted ? "Muted" : "Audio on"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCaptionsEnabled((prev) => !prev)}
-            aria-pressed={captionsEnabled}
-            aria-label={captionsEnabled ? "Turn extra captions off" : "Turn extra captions on"}
-            className={`inline-flex min-h-[36px] shrink-0 cursor-pointer items-center whitespace-nowrap rounded-lg border px-2.5 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)] ${
-              captionsEnabled
-                ? "border-[var(--dl-blue)] bg-[var(--dl-blue)] text-white"
-                : "border-[var(--dl-line)] bg-[var(--dl-bg-alt)] text-[var(--dl-mute)] hover:border-[var(--dl-sky)] hover:text-[var(--dl-text)]"
-            }`}
-          >
-            CC
           </button>
         </div>
       </div>

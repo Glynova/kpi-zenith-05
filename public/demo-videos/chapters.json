@@ -1,0 +1,38 @@
+[
+  {
+    "id": "landing",
+    "label": "1 · Landing & Pricing",
+    "description": "Public homepage, live feed & plans",
+    "timeSec": 0
+  },
+  {
+    "id": "dashboard",
+    "label": "2 · Dashboard",
+    "description": "Executive overview for Daraven Roastery & Cafe",
+    "timeSec": 26
+  },
+  {
+    "id": "inventory",
+    "label": "3 · Stock & POs",
+    "description": "Inventory, recipes, barcodes & purchase orders",
+    "timeSec": 32
+  },
+  {
+    "id": "staff",
+    "label": "4 · Staff & Time Clock",
+    "description": "Employee IDs, PIN login, EMP-0001 clock-in & shifts",
+    "timeSec": 46
+  },
+  {
+    "id": "pos",
+    "label": "5 · POS & Daily Close",
+    "description": "Checkout, VAT receipt, sales & daily audit",
+    "timeSec": 66
+  },
+  {
+    "id": "money",
+    "label": "6 · Money, Tax & Reports",
+    "description": "Account deck, invoices, expenses & reports",
+    "timeSec": 89
+  }
+]

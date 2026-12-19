@@ -406,8 +406,15 @@ button:not(:disabled):active {
 .public-jakarta h1,
 .public-jakarta h2,
 .public-jakarta h3,
-.public-jakarta h4 {
-  font-family: var(--font-display);
+.public-jakarta h4,
+.public-jakarta .font-sans,
+.public-jakarta .font-display,
+.public-jakarta .font-mono,
+.public-jakarta button,
+.public-jakarta input,
+.public-jakarta select,
+.public-jakarta textarea {
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
 }
 
 /* Scoped theme tokens & motion for the Daraven supply chain & ERP landing page */
