@@ -60,19 +60,25 @@ describe("StatutoryRulesetRepository", () => {
     expect(globalHit.ok && globalHit.ruleset.id).toBe("global");
   });
 
-  it("applies inclusive effective_from and effective_to bounds using period_end", async () => {
+  it("applies inclusive effective_from and effective_to bounds using period_end and ignores drafts/retired", async () => {
     const repo = new InMemoryStatutoryRulesetRepository([
       makeRecord({
         id: "bounded",
         effectiveFrom: "2026-01-01",
         effectiveTo: "2026-06-30",
-        isActive: true,
+        status: "active",
       }),
       makeRecord({
-        id: "inactive",
+        id: "retired",
         effectiveFrom: "2026-07-01",
         effectiveTo: null,
-        isActive: false,
+        status: "retired",
+      }),
+      makeRecord({
+        id: "draft-overlapping",
+        effectiveFrom: "2026-07-01",
+        effectiveTo: null,
+        status: "draft",
       }),
     ]);
 
@@ -102,8 +108,79 @@ describe("StatutoryRulesetRepository", () => {
       code: "PH_STATUTORY",
       periodEnd: "2026-07-01",
     });
-    // Inactive row must be skipped; zero matches return typed NoRulesetResult without throwing
+    // Both retired and draft rows must be skipped; zero matches return typed NoRulesetResult without throwing
     expect(dayAfter).toMatchObject({ ok: false, reason: "NO_RULESET_MATCH" });
+  });
+
+  it("scopes listRulesets and getDraft by business, legal entity, and includeDrafts flag", async () => {
+    const repo = new InMemoryStatutoryRulesetRepository([
+      makeRecord({
+        id: "ent-active",
+        businessId: "biz-1",
+        legalEntityId: "ent-1",
+        code: "GENERIC",
+        countryCode: "DE",
+        effectiveFrom: "2025-01-01",
+        status: "active",
+      }),
+      makeRecord({
+        id: "ent-draft",
+        businessId: "biz-1",
+        legalEntityId: "ent-1",
+        code: "GENERIC",
+        countryCode: "DE",
+        effectiveFrom: "2026-01-01",
+        status: "draft",
+      }),
+      makeRecord({
+        id: "ent-retired",
+        businessId: "biz-1",
+        legalEntityId: "ent-1",
+        code: "GENERIC",
+        countryCode: "DE",
+        effectiveFrom: "2024-01-01",
+        status: "retired",
+      }),
+      makeRecord({
+        id: "other-ent-draft",
+        businessId: "biz-1",
+        legalEntityId: "ent-2",
+        code: "GENERIC",
+        countryCode: "DE",
+        effectiveFrom: "2026-01-01",
+        status: "draft",
+      }),
+    ]);
+
+    const adminList = await repo.listRulesets({
+      businessId: "biz-1",
+      legalEntityId: "ent-1",
+      code: "GENERIC",
+      includeDrafts: true,
+    });
+    expect(adminList.map((r) => r.id)).toEqual(["ent-draft", "ent-active", "ent-retired"]);
+
+    const memberList = await repo.listRulesets({
+      businessId: "biz-1",
+      legalEntityId: "ent-1",
+      code: "GENERIC",
+      includeDrafts: false,
+    });
+    expect(memberList.map((r) => r.id)).toEqual(["ent-active", "ent-retired"]);
+
+    const draft = await repo.getDraft({
+      businessId: "biz-1",
+      legalEntityId: "ent-1",
+      rulesetId: "ent-draft",
+    });
+    expect(draft?.id).toBe("ent-draft");
+
+    const wrongEntityDraft = await repo.getDraft({
+      businessId: "biz-1",
+      legalEntityId: "ent-2",
+      rulesetId: "ent-draft",
+    });
+    expect(wrongEntityDraft).toBeNull();
   });
 
   it("fails loudly via Zod when ruleset data_json is malformed", () => {
@@ -111,7 +188,7 @@ describe("StatutoryRulesetRepository", () => {
     expect(() => pack.parseRuleset({ currency: "PHP", sss: { employeeRate: 99 } })).toThrow();
   });
 
-  it("queries Supabase with expected inclusive period_end filters and propagates errors", async () => {
+  it("queries Supabase with expected status='active' and inclusive period_end filters and propagates errors", async () => {
     const sampleRow: SupabaseRulesetRow = {
       id: "sb-1",
       business_id: null,
@@ -121,14 +198,14 @@ describe("StatutoryRulesetRepository", () => {
       version: "2025.1",
       effective_from: "2025-01-01",
       effective_to: null,
-      is_active: true,
+      status: "active",
       data_json: BASE_SEED.data,
     };
 
     const orMock = vi.fn().mockResolvedValue({ data: [sampleRow], error: null });
     const lteMock = vi.fn().mockReturnValue({ or: orMock });
-    const eqActiveMock = vi.fn().mockReturnValue({ lte: lteMock });
-    const eqCodeMock = vi.fn().mockReturnValue({ eq: eqActiveMock });
+    const eqStatusMock = vi.fn().mockReturnValue({ lte: lteMock });
+    const eqCodeMock = vi.fn().mockReturnValue({ eq: eqStatusMock });
     const eqCountryMock = vi.fn().mockReturnValue({ eq: eqCodeMock });
     const selectMock = vi.fn().mockReturnValue({ eq: eqCountryMock });
     const fromMock = vi.fn().mockReturnValue({ select: selectMock });
@@ -145,7 +222,7 @@ describe("StatutoryRulesetRepository", () => {
     expect(fromMock).toHaveBeenCalledWith("statutory_rulesets");
     expect(eqCountryMock).toHaveBeenCalledWith("country_code", "PH");
     expect(eqCodeMock).toHaveBeenCalledWith("code", "PH_STATUTORY");
-    expect(eqActiveMock).toHaveBeenCalledWith("is_active", true);
+    expect(eqStatusMock).toHaveBeenCalledWith("status", "active");
     expect(lteMock).toHaveBeenCalledWith("effective_from", "2026-06-15");
     expect(orMock).toHaveBeenCalledWith("effective_to.is.null,effective_to.gte.2026-06-15");
 

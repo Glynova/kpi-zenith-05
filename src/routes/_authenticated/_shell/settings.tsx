@@ -26,11 +26,14 @@ import {
   CloudOff,
   CheckCircle2,
   HardDriveDownload,
+  Building2,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { csvTextCell } from "@/lib/csv-escape";
 import { ImageUpload } from "@/components/image-upload";
+import { ConfirmPayrollCountryBanner } from "@/components/payroll/confirm-payroll-country-banner";
+import { LegalEntitiesPanel } from "@/components/payroll/legal-entities-panel";
 import { ReceiptPaperPreview } from "@/components/receipt/receipt-paper-preview";
 import { TaxSettingsPanel } from "@/components/tax/tax-settings-panel";
 import { TeamAccess } from "@/components/team-access";
@@ -69,6 +72,13 @@ import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { supabase } from "@/integrations/supabase/client";
 import { useBusiness } from "@/lib/business-context";
 import { db } from "@/lib/db";
+import { hasConfiguredSupabaseEnv } from "@/lib/env";
+import {
+  canConfirmPayrollCountry,
+  getUnconfirmedPayrollCountrySummary,
+  listLegalEntitiesWithCounts,
+  type LegalEntitySummary,
+} from "@/lib/payroll";
 import { ROLE_LABEL } from "@/lib/permissions";
 import { usePWAInstall, usePwa } from "@/lib/pwa";
 import { useShopStore, type ShopLanguage } from "@/lib/shop-store";
@@ -77,18 +87,28 @@ import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/settings")({
-  validateSearch: (search: Record<string, unknown>): { tab?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { tab?: string; entity?: string } => ({
     tab: typeof search.tab === "string" ? search.tab : undefined,
+    entity: typeof search.entity === "string" ? search.entity : undefined,
   }),
   component: SettingsPage,
 });
 
 type SettingsSubView =
-  "menu" | "shop" | "tax" | "team" | "printer" | "account" | "password" | "language" | "backup";
+  | "menu"
+  | "shop"
+  | "tax"
+  | "entities"
+  | "team"
+  | "printer"
+  | "account"
+  | "password"
+  | "language"
+  | "backup";
 
 function SettingsPage() {
   const navigate = useNavigate();
-  const { tab } = Route.useSearch();
+  const { tab, entity } = Route.useSearch();
   const { businessId: ctxBusinessId, role: ctxRole } = useBusiness();
   const {
     state,
@@ -107,7 +127,13 @@ function SettingsPage() {
   const { isReadOnly } = useWorkspaceWriteAccess();
   const { theme, toggle: toggleTheme } = useTheme();
   const [sub, setSub] = useState<SettingsSubView>(
-    tab === "tax" ? "tax" : tab === "team" ? "team" : "menu",
+    tab === "tax"
+      ? "tax"
+      : tab === "team"
+        ? "team"
+        : tab === "entities" || entity
+          ? "entities"
+          : "menu",
   );
   const [savedBanner, setSavedBanner] = useState(false);
   const [btPrompt, setBtPrompt] = useState(false);
@@ -119,6 +145,12 @@ function SettingsPage() {
     queryKey: ["tax-workspace", state.businessId],
     enabled: !!state.businessId && (sub === "menu" || sub === "shop" || sub === "printer"),
     queryFn: () => loadBusinessTaxWorkspace(state.businessId!),
+  });
+  const { data: legalEntities = [] } = useQuery<LegalEntitySummary[]>({
+    queryKey: ["legal-entities", state.businessId],
+    enabled:
+      !!state.businessId && hasConfiguredSupabaseEnv() && (sub === "menu" || sub === "entities"),
+    queryFn: () => listLegalEntitiesWithCounts(db as never, state.businessId!).catch(() => []),
   });
 
   const [showMigrationBanner, setShowMigrationBanner] = useState(false);
@@ -142,6 +174,7 @@ function SettingsPage() {
   useEffect(() => {
     if (tab === "tax") setSub("tax");
     else if (tab === "team") setSub("team");
+    else if (tab === "entities") setSub("entities");
   }, [tab]);
 
   useEffect(() => {
@@ -219,7 +252,7 @@ function SettingsPage() {
   const effectiveShowTaxBreakdown = showTaxBreakdownDraft ?? state.showVatOnReceipt;
   const activeRole = ctxRole ?? state.businessRole;
   const effectiveBusinessId = ctxBusinessId ?? state.businessId ?? "";
-  const canManageBrand = activeRole === "owner" || activeRole === "admin";
+  const canManageBrand = canConfirmPayrollCountry(activeRole);
   const effectiveUserName = userName ?? state.userName;
   const effectiveUserPhone = userPhone ?? state.userPhone;
 
@@ -652,6 +685,34 @@ function SettingsPage() {
           }}
         />
         <TaxSettingsPanel />
+      </PageStage>
+    );
+  }
+
+  /* Legal entities & payroll country */
+  if (sub === "entities") {
+    return (
+      <PageStage size="wide">
+        <BackHeader
+          title="Legal entities & payroll country"
+          onBack={() => {
+            setSub("menu");
+            if (tab === "entities" || entity) {
+              void navigate({ to: "/settings", search: { tab: undefined, entity: undefined } });
+            }
+          }}
+        />
+        <LegalEntitiesPanel
+          businessId={effectiveBusinessId || null}
+          canManage={canManageBrand && !isReadOnly}
+          userRole={ctxRole}
+          focusEntityId={entity ?? null}
+          fallbackBusinessName={state.shopName}
+          fallbackCurrency={state.currency}
+          onEntitiesChanged={(rows) => {
+            qc.setQueryData(["legal-entities", state.businessId], rows);
+          }}
+        />
       </PageStage>
     );
   }
@@ -1118,11 +1179,30 @@ function SettingsPage() {
   }
 
   /* 14 Settings main list */
+  const unconfirmedPayroll = getUnconfirmedPayrollCountrySummary(legalEntities);
+  const confirmedCountries = Array.from(
+    new Set(
+      legalEntities
+        .map((e) => e.countryCode?.trim().toUpperCase())
+        .filter((c): c is string => Boolean(c)),
+    ),
+  );
+
   return (
     <PageStage size="balanced">
       <BackHeader title="Settings" backTo="/more" />
 
       {savedBanner && <ShopBannerToast text="Saved!" />}
+
+      {unconfirmedPayroll.hasUnconfirmedCountry && (
+        <ConfirmPayrollCountryBanner
+          unconfirmedCount={unconfirmedPayroll.unconfirmedEntities.length}
+          affectedEmployeeCount={unconfirmedPayroll.affectedEmployeeCount}
+          canConfirm={canConfirmPayrollCountry(activeRole)}
+          onAction={() => setSub("entities")}
+          className="mb-4"
+        />
+      )}
 
       <div className="grid gap-5 md:grid-cols-2 md:items-start">
         <section className="space-y-2">
@@ -1187,6 +1267,30 @@ function SettingsPage() {
                   </StatusPill>
                 );
               })()}
+              showChevron
+            />
+            <ListRow
+              onClick={() => setSub("entities")}
+              leading={
+                <IconTile tone="amber">
+                  <Building2 className="size-5" />
+                </IconTile>
+              }
+              title="Legal entities & payroll country"
+              subtitle={
+                legalEntities.length === 0
+                  ? "Configure payroll entities & currencies"
+                  : `${legalEntities.length} entit${legalEntities.length === 1 ? "y" : "ies"}`
+              }
+              trailing={
+                unconfirmedPayroll.hasUnconfirmedCountry ? (
+                  <StatusPill tone="amber">Country unconfirmed</StatusPill>
+                ) : confirmedCountries.length > 0 ? (
+                  <StatusPill tone="green">{confirmedCountries.join(", ")}</StatusPill>
+                ) : (
+                  <StatusPill tone="slate">Not set</StatusPill>
+                )
+              }
               showChevron
             />
             <ListRow

@@ -7,7 +7,10 @@ import {
   bulkSavePayrollProfiles,
   loadBusinessPayrollContexts,
   mergeDualReadPayrollContexts,
+  PayrollDualWriteError,
+  reconcilePayrollDualWrite,
   savePayrollProfile,
+  type DualWriteFailureEvent,
   type PayrollProfileDbClient,
 } from "./profile-repository";
 import { PackRegistry } from "./registry";
@@ -19,6 +22,8 @@ function createInMemoryDualWriteClient(seed: {
   employments: Array<Record<string, unknown>>;
   profiles?: Array<Record<string, unknown>>;
   businessSettingsExtra?: Record<string, unknown>;
+  failProfileUpsertOn?: (payload: Record<string, unknown>, callNumber: number) => string | null;
+  failLegacyUpdate?: () => string | null;
 }) {
   const legalEntities = [...seed.legalEntities];
   const employments = [...seed.employments];
@@ -27,6 +32,7 @@ function createInMemoryDualWriteClient(seed: {
     ...(seed.businessSettingsExtra ?? {}),
   };
   const ops: Array<{ table: string; op: string; payload?: unknown }> = [];
+  let profileUpsertCount = 0;
 
   const client: PayrollProfileDbClient = {
     from(table: string) {
@@ -80,6 +86,17 @@ function createInMemoryDualWriteClient(seed: {
           },
           upsert(payload: Record<string, unknown>) {
             ops.push({ table, op: "upsert", payload });
+            profileUpsertCount += 1;
+            const errMsg = seed.failProfileUpsertOn?.(payload, profileUpsertCount) ?? null;
+            if (errMsg) {
+              return {
+                select() {
+                  return {
+                    single: async () => ({ data: null, error: { message: errMsg } }),
+                  };
+                },
+              };
+            }
             const idx = profiles.findIndex((p) => p.employment_id === payload.employment_id);
             const savedRow = {
               id: idx >= 0 ? String(profiles[idx]!.id) : `prof-${String(payload.employment_id)}`,
@@ -120,6 +137,10 @@ function createInMemoryDualWriteClient(seed: {
             ops.push({ table, op: "update", payload });
             return {
               eq: async () => {
+                const errMsg = seed.failLegacyUpdate?.() ?? null;
+                if (errMsg) {
+                  return { error: { message: errMsg } };
+                }
                 businessSettingsExtra = payload.extra;
                 return { error: null };
               },
@@ -420,5 +441,174 @@ describe("mode-aware dual-read & dual-write payroll profile repository", () => {
     expect(afterRollback.totalEmployerStatutoryMinor).toBe(
       beforeRollback.totalEmployerStatutoryMinor,
     );
+  });
+
+  it("surfaces PayrollDualWriteError and logs PII-free event when payroll_profiles succeeds and legacy JSON fails, then reconciles", async () => {
+    let failLegacy = true;
+    const events: DualWriteFailureEvent[] = [];
+    const mem = createInMemoryDualWriteClient({
+      businessId: BIZ_ID,
+      legalEntities: baseFixture.legalEntityRows,
+      employments: baseFixture.employmentRows,
+      businessSettingsExtra: {
+        staff_statutory_configs: {
+          [EMP_A]: { mode: "auto", taxStatus: "Regular" },
+        },
+      },
+      failLegacyUpdate: () => (failLegacy ? "settings write timeout" : null),
+    });
+
+    await expect(
+      savePayrollProfile({
+        client: mem.client,
+        businessId: BIZ_ID,
+        employeeId: EMP_A,
+        config: { mode: "manual", taxStatus: "S-1", manualSss: 500 },
+        dualWriteLogger: { logFailure: (e) => events.push(e) },
+      }),
+    ).rejects.toSatisfy((err: unknown) => {
+      return (
+        err instanceof PayrollDualWriteError &&
+        err.operation === "save" &&
+        err.succeededStore === "payroll_profiles" &&
+        err.failedStore === "legacy_json" &&
+        err.reconcileRequired === true
+      );
+    });
+
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      businessId: BIZ_ID,
+      employeeIds: [EMP_A],
+      operation: "save",
+      succeededStore: "payroll_profiles",
+      failedStore: "legacy_json",
+      reconcileRequired: true,
+    });
+    // Must not contain config payload/values or PII keys.
+    const serialized = JSON.stringify(events[0]);
+    expect(serialized).not.toContain("manualSss");
+    expect(serialized).not.toContain("500");
+    expect(serialized).not.toContain("email");
+    expect(serialized).not.toContain("name");
+
+    // Reconcile from authoritative payroll_profiles once DB recovers.
+    failLegacy = false;
+    const rec = await reconcilePayrollDualWrite({
+      client: mem.client,
+      businessId: BIZ_ID,
+      sourceStore: "payroll_profiles",
+    });
+    expect(rec).toMatchObject({
+      sourceStore: "payroll_profiles",
+      targetStore: "legacy_json",
+      driftedCount: 1,
+      repairedCount: 1,
+      repairedEmployeeIds: [EMP_A],
+    });
+
+    const legacyAfter = mem.getBusinessSettingsExtra().staff_statutory_configs as Record<
+      string,
+      { mode: string; taxStatus: string; manualSss: number | null }
+    >;
+    expect(legacyAfter[EMP_A]?.mode).toBe("manual");
+    expect(legacyAfter[EMP_A]?.manualSss).toBe(500);
+  });
+
+  it("surfaces PayrollDualWriteError and logs PII-free event when legacy JSON succeeds and payroll_profiles fails, then reconciles", async () => {
+    let failProfile = true;
+    const events: DualWriteFailureEvent[] = [];
+    const mem = createInMemoryDualWriteClient({
+      businessId: BIZ_ID,
+      legalEntities: baseFixture.legalEntityRows,
+      employments: baseFixture.employmentRows,
+      profiles: baseFixture.profileRows,
+      failProfileUpsertOn: () => (failProfile ? "profiles table locked" : null),
+    });
+
+    await expect(
+      savePayrollProfile({
+        client: mem.client,
+        businessId: BIZ_ID,
+        employeeId: EMP_A,
+        config: { mode: "manual", taxStatus: "MWE", manualSss: 123 },
+        writeOrder: "legacy_first",
+        dualWriteLogger: { logFailure: (e) => events.push(e) },
+      }),
+    ).rejects.toSatisfy((err: unknown) => {
+      return (
+        err instanceof PayrollDualWriteError &&
+        err.operation === "save" &&
+        err.succeededStore === "legacy_json" &&
+        err.failedStore === "payroll_profiles" &&
+        err.reconcileRequired === true
+      );
+    });
+
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      businessId: BIZ_ID,
+      employeeIds: [EMP_A],
+      succeededStore: "legacy_json",
+      failedStore: "payroll_profiles",
+      reconcileRequired: true,
+    });
+
+    // Reconcile back from legacy_json -> payroll_profiles once DB recovers.
+    failProfile = false;
+    const rec = await reconcilePayrollDualWrite({
+      client: mem.client,
+      businessId: BIZ_ID,
+      sourceStore: "legacy_json",
+    });
+    expect(rec).toMatchObject({
+      sourceStore: "legacy_json",
+      targetStore: "payroll_profiles",
+      driftedCount: 1,
+      repairedCount: 1,
+      skippedWithoutEmploymentCount: 0,
+      repairedEmployeeIds: [EMP_A],
+    });
+
+    const contexts = await loadBusinessPayrollContexts({
+      client: mem.client,
+      businessId: BIZ_ID,
+      employeeIds: [EMP_A],
+      engineMode: "PACK",
+    });
+    expect(contexts[EMP_A]?.config.taxStatus).toBe("MWE");
+    expect(contexts[EMP_A]?.config.manualSss).toBe(123);
+  });
+
+  it("bulkSavePayrollProfiles reports partial failure and logs PII-free event without swallowing errors", async () => {
+    const events: DualWriteFailureEvent[] = [];
+    const mem = createInMemoryDualWriteClient({
+      businessId: BIZ_ID,
+      legalEntities: baseFixture.legalEntityRows,
+      employments: baseFixture.employmentRows,
+      failProfileUpsertOn: (_payload, callNumber) =>
+        callNumber === 2 ? "constraint violation on row 2" : null,
+    });
+
+    await expect(
+      bulkSavePayrollProfiles({
+        client: mem.client,
+        businessId: BIZ_ID,
+        employeeIds: [EMP_A, EMP_B],
+        patch: { mode: "off" },
+        dualWriteLogger: { logFailure: (e) => events.push(e) },
+      }),
+    ).rejects.toSatisfy((err: unknown) => {
+      return (
+        err instanceof PayrollDualWriteError &&
+        err.operation === "bulk_save" &&
+        err.succeededStore === "payroll_profiles" &&
+        err.failedStore === "payroll_profiles" &&
+        err.reconcileRequired === true
+      );
+    });
+
+    expect(events).toHaveLength(1);
+    expect(events[0]?.reason).toContain("constraint violation on row 2");
   });
 });

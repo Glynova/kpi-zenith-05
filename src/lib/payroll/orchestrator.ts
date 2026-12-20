@@ -9,8 +9,14 @@ import { resolvePayrollEngineMode, type PayrollEngineMode } from "./engine-flag"
 import { minorToDecimal, parseDecimalToMinor, sumMinor } from "./money";
 import { legacyModeToCanonical } from "./profile-repository";
 import { PackRegistry, resolvePack } from "./registry";
+import {
+  createGenericPack,
+  GENERIC_RULES_UNVERIFIED_MESSAGE,
+  GENERIC_RULESET_CODE,
+} from "./packs/generic-pack";
 import type {
   BlockedReason,
+  PayFrequency,
   PayrollWarning,
   StatutoryCalculationResult,
   StatutoryLine,
@@ -37,8 +43,34 @@ export interface ShadowMismatchEntry {
   packTags?: string[];
 }
 
+export type ShadowEvaluationOutcome =
+  "compared_match" | "compared_mismatch" | "timeout" | "error" | "blocked";
+
+/**
+ * Structured, PII-free per-evaluation telemetry event emitted during `SHADOW` mode.
+ * Enables accurate compared-coverage percentage, separate timeout/error counters,
+ * and clean-cycle tracking for the `SHADOW -> PACK` exit rule.
+ */
+export interface ShadowEvaluationEvent {
+  businessId: string;
+  employeeId: string;
+  periodEnd: string;
+  countryCode: string | null;
+  rulesetId: string | null;
+  rulesetVersion: string | null;
+  outcome: ShadowEvaluationOutcome;
+  blockedReason?: BlockedReason;
+  mismatchCount: number;
+  durationMs: number;
+}
+
+export const MIN_SHADOW_PAY_CYCLES = 2;
+/** Proposed default timeout-rate threshold (< 1.0%) for `SHADOW -> PACK` promotion. */
+export const DEFAULT_SHADOW_TIMEOUT_THRESHOLD_PCT = 1;
+
 export interface ShadowMismatchLogger {
   logMismatch(entry: ShadowMismatchEntry): void;
+  logEvaluation?(event: ShadowEvaluationEvent): void;
 }
 
 export const consoleShadowMismatchLogger: ShadowMismatchLogger = {
@@ -48,6 +80,12 @@ export const consoleShadowMismatchLogger: ShadowMismatchLogger = {
       console.warn("[payroll:shadow-mismatch]", JSON.stringify(entry));
     }
   },
+  logEvaluation(event) {
+    // Intentionally excludes PII and government IDs.
+    if (typeof console !== "undefined" && typeof console.info === "function") {
+      console.info("[payroll:shadow-eval]", JSON.stringify(event));
+    }
+  },
 };
 
 export interface OrchestratedPayrollRequest {
@@ -55,6 +93,8 @@ export interface OrchestratedPayrollRequest {
   employeeId: string;
   periodEnd: string; // YYYY-MM-DD
   periodGrossPay: number;
+  periodBasicPay?: number | string | null;
+  payFrequency?: PayFrequency | null;
   periodFactor: number;
   config?: Partial<StaffStatutoryConfig> | null;
   /** Value of `payroll_profiles.legacy_source` (or `"staff_statutory_configs"` for legacy JSON reads). */
@@ -89,6 +129,7 @@ export interface OrchestratedPayrollResult {
   totalEmployerStatutoryMinor: number;
   warnings: PayrollWarning[];
   shadowMismatches: ShadowMismatchEntry[];
+  shadowOutcome?: ShadowEvaluationOutcome;
   packResult: StatutoryCalculationResult | null;
 }
 
@@ -418,6 +459,81 @@ export async function computeEmployeePayrollStatutory(params: {
     }
 
     if (!resolution.pack || !resolution.resolvedCountryCode) {
+      // Phase 5 fallback: only when NO real country pack exists (UNSUPPORTED_COUNTRY_PACK)
+      // and the employing legal entity has an active entity-scoped GENERIC ruleset.
+      if (
+        resolution.blockedReason === "UNSUPPORTED_COUNTRY_PACK" &&
+        resolution.resolvedCountryCode &&
+        request.legalEntityId
+      ) {
+        const genericMatch = await rulesetRepository.resolveRuleset({
+          countryCode: resolution.resolvedCountryCode,
+          code: GENERIC_RULESET_CODE,
+          periodEnd: request.periodEnd,
+          businessId: request.businessId,
+          legalEntityId: request.legalEntityId,
+        });
+
+        if (genericMatch.ok) {
+          const rulesetCurrency =
+            genericMatch.ruleset.data &&
+            typeof genericMatch.ruleset.data === "object" &&
+            "currencyCode" in genericMatch.ruleset.data &&
+            typeof (genericMatch.ruleset.data as { currencyCode?: unknown }).currencyCode ===
+              "string"
+              ? (genericMatch.ruleset.data as { currencyCode: string }).currencyCode
+              : entityCurrency;
+
+          const genericPack = createGenericPack({
+            countryCode: resolution.resolvedCountryCode,
+            currencyCode: rulesetCurrency,
+            version: genericMatch.ruleset.version,
+          });
+
+          const computed = genericPack.compute(
+            {
+              periodGrossPay: request.periodGrossPay,
+              periodBasicPay: request.periodBasicPay ?? null,
+              payFrequency: request.payFrequency ?? null,
+              periodFactor: request.periodFactor,
+              currencyCode: request.legalEntityCurrencyCode ?? rulesetCurrency,
+              config: {
+                mode: legacyModeToCanonical(cfg.mode),
+                taxStatus: cfg.taxStatus,
+              },
+            },
+            genericMatch.ruleset,
+          );
+
+          const hasUnverified = computed.warnings.some(
+            (w) => w.code === "GENERIC_RULES_UNVERIFIED",
+          );
+          const combinedWarnings = dedupeWarnings([
+            ...resolution.warnings,
+            ...computed.warnings,
+            ...(hasUnverified
+              ? []
+              : [
+                  {
+                    code: "GENERIC_RULES_UNVERIFIED" as const,
+                    message: GENERIC_RULES_UNVERIFIED_MESSAGE,
+                    details: {
+                      rulesetCode: GENERIC_RULESET_CODE,
+                    },
+                  },
+                ]),
+          ]);
+
+          return {
+            packResult: {
+              ...computed,
+              warnings: combinedWarnings,
+            },
+            warnings: combinedWarnings,
+          };
+        }
+      }
+
       return {
         packResult: null,
         blockedReason: resolution.blockedReason ?? "MISSING_COUNTRY",
@@ -444,6 +560,8 @@ export async function computeEmployeePayrollStatutory(params: {
     const computed = resolution.pack.compute(
       {
         periodGrossPay: request.periodGrossPay,
+        periodBasicPay: request.periodBasicPay ?? null,
+        payFrequency: request.payFrequency ?? null,
         periodFactor: request.periodFactor,
         currencyCode: request.legalEntityCurrencyCode ?? resolution.pack.currencyCode,
         config: {
@@ -497,8 +615,21 @@ export async function computeEmployeePayrollStatutory(params: {
       }
     };
 
+    const safeLogEval = (event: ShadowEvaluationEvent) => {
+      if (typeof shadowLogger.logEvaluation !== "function") return;
+      try {
+        shadowLogger.logEvaluation(event);
+      } catch {
+        // Never allow shadow telemetry failures to alter or delay legacy output.
+      }
+    };
+
     // Wrap the entire shadow computation and logging with timeout + error isolation.
     // Performs zero database writes other than optional logger callback.
+    const shadowStartedAt = Date.now();
+    let shadowOutcome: ShadowEvaluationOutcome = "compared_match";
+    let shadowBlockedReason: BlockedReason | undefined;
+    let shadowMismatchCount = 0;
     let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
     try {
       const outcomeOrTimeout = await Promise.race([
@@ -512,6 +643,7 @@ export async function computeEmployeePayrollStatutory(params: {
       ]);
 
       if (outcomeOrTimeout.kind === "timeout") {
+        shadowOutcome = "timeout";
         const timeoutEntry: ShadowMismatchEntry = {
           businessId: request.businessId,
           employeeId: request.employeeId,
@@ -539,11 +671,15 @@ export async function computeEmployeePayrollStatutory(params: {
             legacy,
             pack: packOutcome.packResult,
           });
+          shadowMismatchCount = diffs.length;
+          shadowOutcome = diffs.length > 0 ? "compared_mismatch" : "compared_match";
           for (const entry of diffs) {
             mismatches.push(entry);
             safeLog(entry);
           }
         } else if (packOutcome.blockedReason) {
+          shadowOutcome = "blocked";
+          shadowBlockedReason = packOutcome.blockedReason;
           const blockedEntry: ShadowMismatchEntry = {
             businessId: request.businessId,
             employeeId: request.employeeId,
@@ -561,9 +697,12 @@ export async function computeEmployeePayrollStatutory(params: {
           };
           mismatches.push(blockedEntry);
           safeLog(blockedEntry);
+        } else {
+          shadowOutcome = "compared_match";
         }
       }
     } catch {
+      shadowOutcome = "error";
       const errorEntry: ShadowMismatchEntry = {
         businessId: request.businessId,
         employeeId: request.employeeId,
@@ -585,6 +724,18 @@ export async function computeEmployeePayrollStatutory(params: {
       if (timeoutHandle !== undefined) {
         clearTimeout(timeoutHandle);
       }
+      safeLogEval({
+        businessId: request.businessId,
+        employeeId: request.employeeId,
+        periodEnd: request.periodEnd,
+        countryCode: resolution.resolvedCountryCode,
+        rulesetId: packOutcome.packResult?.rulesetId || null,
+        rulesetVersion: packOutcome.packResult?.rulesetVersion || null,
+        outcome: shadowOutcome,
+        ...(shadowBlockedReason ? { blockedReason: shadowBlockedReason } : {}),
+        mismatchCount: shadowMismatchCount,
+        durationMs: Math.max(0, Date.now() - shadowStartedAt),
+      });
     }
 
     // SHADOW mode ALWAYS serves the legacy result unchanged.
@@ -614,6 +765,7 @@ export async function computeEmployeePayrollStatutory(params: {
       ),
       warnings: dedupeWarnings(packOutcome.warnings),
       shadowMismatches: mismatches,
+      shadowOutcome,
       packResult: packOutcome.packResult,
     };
   }
@@ -714,47 +866,120 @@ export interface ShadowMismatchFieldSummary {
 }
 
 /**
- * PII-free per-tenant summary of SHADOW mismatches used to evaluate the
- * `SHADOW -> PACK` exit rule (minimum 2 full pay cycles, 0 unexplained mismatches,
- * accountant sign-off on any explained mismatch).
+ * PII-free per-tenant summary of SHADOW evaluations and mismatches used to evaluate the
+ * `SHADOW -> PACK` exit rule:
+ * - at least `minPayCycles` (default 2) full pay cycles,
+ * - zero unexplained mismatches (`totalMismatches === 0`),
+ * - zero shadow errors (`errorCount === 0`),
+ * - timeout rate strictly below `timeoutThresholdPct` (proposed default `< 1.0%`),
+ * - compared-coverage percentage reported from per-evaluation telemetry.
  */
 export interface ShadowMismatchTenantReport {
   businessId: string;
+  /** Value/tag mismatches only (excludes SHADOW_TIMEOUT, SHADOW_ERROR, and BLOCKED:*). */
   totalMismatches: number;
+  /** Separate per-tenant count of SHADOW_TIMEOUT outcomes. */
+  timeoutCount: number;
+  /** Separate per-tenant count of SHADOW_ERROR outcomes. */
+  errorCount: number;
+  /** Separate per-tenant count of BLOCKED:* outcomes. */
+  blockedCount: number;
+  /** Total SHADOW evaluations observed for this tenant. */
+  totalEvaluations: number;
+  /** Evaluations that completed legacy-vs-pack comparison (`compared_match` + `compared_mismatch`). */
+  comparedCount: number;
+  /** Percentage of total evaluations that completed comparison (0..100, 2 decimal places). */
+  comparedCoveragePct: number;
+  /** Percentage of total evaluations that timed out (0..100, 2 decimal places). */
+  timeoutRatePct: number;
+  /** Timeout-rate threshold percentage (strictly `<`) required for exit. */
+  timeoutThresholdPct: number;
   affectedEmployeeCount: number;
   periodEnds: string[];
   byField: ShadowMismatchFieldSummary[];
+  meetsExitCriteria: boolean;
+  exitBlockers: string[];
+}
+
+export interface ShadowMismatchReportOptions {
+  /** Per-evaluation telemetry events emitted by `ShadowMismatchLogger.logEvaluation`. */
+  evaluations?: readonly ShadowEvaluationEvent[];
+  /** Proposed default `< 1.0%`. */
+  timeoutThresholdPct?: number;
+  /** Minimum distinct pay periods required before cutover (default `2`). */
+  minPayCycles?: number;
+}
+
+function roundPct(numerator: number, denominator: number): number {
+  if (denominator <= 0) return 0;
+  return Math.round((numerator / denominator) * 10000) / 100;
 }
 
 export function buildShadowMismatchReport(
   entries: readonly ShadowMismatchEntry[],
+  options?: ShadowMismatchReportOptions,
 ): ShadowMismatchTenantReport[] {
-  const byBusiness = new Map<
-    string,
-    {
-      totalMismatches: number;
-      employeeIds: Set<string>;
-      periodEnds: Set<string>;
-      fields: Map<string, ShadowMismatchFieldSummary>;
-    }
-  >();
+  const timeoutThresholdPct = options?.timeoutThresholdPct ?? DEFAULT_SHADOW_TIMEOUT_THRESHOLD_PCT;
+  const minPayCycles = options?.minPayCycles ?? MIN_SHADOW_PAY_CYCLES;
+  const evaluations = options?.evaluations ?? [];
 
-  for (const entry of entries) {
-    let bucket = byBusiness.get(entry.businessId);
+  type TenantBucket = {
+    totalMismatches: number;
+    entryTimeouts: number;
+    entryErrors: number;
+    entryBlocked: number;
+    evalTotal: number;
+    evalCompared: number;
+    evalTimeouts: number;
+    evalErrors: number;
+    evalBlocked: number;
+    employeeIds: Set<string>;
+    periodEnds: Set<string>;
+    fields: Map<string, ShadowMismatchFieldSummary>;
+  };
+
+  const byBusiness = new Map<string, TenantBucket>();
+  const ensureBucket = (businessId: string): TenantBucket => {
+    let bucket = byBusiness.get(businessId);
     if (!bucket) {
       bucket = {
         totalMismatches: 0,
+        entryTimeouts: 0,
+        entryErrors: 0,
+        entryBlocked: 0,
+        evalTotal: 0,
+        evalCompared: 0,
+        evalTimeouts: 0,
+        evalErrors: 0,
+        evalBlocked: 0,
         employeeIds: new Set<string>(),
         periodEnds: new Set<string>(),
         fields: new Map<string, ShadowMismatchFieldSummary>(),
       };
-      byBusiness.set(entry.businessId, bucket);
+      byBusiness.set(businessId, bucket);
     }
+    return bucket;
+  };
 
-    bucket.totalMismatches += 1;
+  for (const entry of entries) {
+    const bucket = ensureBucket(entry.businessId);
     bucket.employeeIds.add(entry.employeeId);
     bucket.periodEnds.add(entry.periodEnd);
 
+    if (entry.field === "SHADOW_TIMEOUT") {
+      bucket.entryTimeouts += 1;
+      continue;
+    }
+    if (entry.field === "SHADOW_ERROR") {
+      bucket.entryErrors += 1;
+      continue;
+    }
+    if (entry.field.startsWith("BLOCKED:")) {
+      bucket.entryBlocked += 1;
+      continue;
+    }
+
+    bucket.totalMismatches += 1;
     const deltaMinor = entry.packMinor - entry.legacyMinor;
     const absDeltaMinor = Math.abs(deltaMinor);
     const existing = bucket.fields.get(entry.field);
@@ -774,13 +999,70 @@ export function buildShadowMismatchReport(
     }
   }
 
+  for (const ev of evaluations) {
+    const bucket = ensureBucket(ev.businessId);
+    bucket.periodEnds.add(ev.periodEnd);
+    bucket.evalTotal += 1;
+    if (ev.outcome === "timeout") {
+      bucket.evalTimeouts += 1;
+    } else if (ev.outcome === "error") {
+      bucket.evalErrors += 1;
+    } else if (ev.outcome === "blocked") {
+      bucket.evalBlocked += 1;
+    } else {
+      bucket.evalCompared += 1;
+    }
+  }
+
   return Array.from(byBusiness.entries())
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([businessId, bucket]) => ({
-      businessId,
-      totalMismatches: bucket.totalMismatches,
-      affectedEmployeeCount: bucket.employeeIds.size,
-      periodEnds: Array.from(bucket.periodEnds).sort(),
-      byField: Array.from(bucket.fields.values()).sort((a, b) => a.field.localeCompare(b.field)),
-    }));
+    .map(([businessId, bucket]) => {
+      const hasEvalTelemetry = bucket.evalTotal > 0;
+      const timeoutCount = Math.max(bucket.entryTimeouts, bucket.evalTimeouts);
+      const errorCount = Math.max(bucket.entryErrors, bucket.evalErrors);
+      const blockedCount = Math.max(bucket.entryBlocked, bucket.evalBlocked);
+      const comparedCount = bucket.evalCompared;
+      const totalEvaluations = hasEvalTelemetry
+        ? Math.max(bucket.evalTotal, comparedCount + timeoutCount + errorCount + blockedCount)
+        : bucket.totalMismatches + timeoutCount + errorCount + blockedCount;
+
+      const comparedCoveragePct = hasEvalTelemetry ? roundPct(comparedCount, totalEvaluations) : 0;
+      const timeoutRatePct = roundPct(timeoutCount, totalEvaluations);
+      const periodEnds = Array.from(bucket.periodEnds).sort();
+
+      const exitBlockers: string[] = [];
+      if (!hasEvalTelemetry) {
+        exitBlockers.push("MISSING_EVALUATION_TELEMETRY");
+      }
+      if (periodEnds.length < minPayCycles) {
+        exitBlockers.push("INSUFFICIENT_PAY_CYCLES");
+      }
+      if (bucket.totalMismatches > 0) {
+        exitBlockers.push("UNEXPLAINED_MISMATCHES");
+      }
+      if (errorCount > 0) {
+        exitBlockers.push("SHADOW_ERRORS");
+      }
+      if (totalEvaluations > 0 && timeoutRatePct >= timeoutThresholdPct) {
+        exitBlockers.push("TIMEOUT_RATE_EXCEEDED");
+      }
+
+      return {
+        businessId,
+        totalMismatches: bucket.totalMismatches,
+        timeoutCount,
+        errorCount,
+        blockedCount,
+        totalEvaluations,
+        comparedCount,
+        comparedCoveragePct,
+        timeoutRatePct,
+        timeoutThresholdPct,
+        affectedEmployeeCount: bucket.employeeIds.size,
+        periodEnds,
+        byField: Array.from(bucket.fields.values()).sort((a, b) => a.field.localeCompare(b.field)),
+        meetsExitCriteria: exitBlockers.length === 0,
+        exitBlockers,
+      };
+    });
 }

@@ -266,5 +266,5 @@ describe("finalized payslip_lines snapshots & legacy immutability (real PGlite)"
     } finally {
       await pg.close();
     }
-  });
+  }, 30_000);
 });

@@ -427,6 +427,139 @@ async function resolveOrThrowEmploymentId(params: {
   return String(employment.id);
 }
 
+export type PayrollConfigStore = "payroll_profiles" | "legacy_json";
+
+/**
+ * Structured, PII-free failure record emitted when a dual-write or reconcile operation fails.
+ * Never includes employee names, emails, government IDs, or statutory config payloads.
+ */
+export interface DualWriteFailureEvent {
+  businessId: string;
+  employeeIds: string[];
+  operation: "save" | "bulk_save" | "reconcile";
+  succeededStore: PayrollConfigStore | "none";
+  failedStore: PayrollConfigStore;
+  reason: string;
+  reconcileRequired: boolean;
+  reconcileHint: string;
+}
+
+export interface DualWriteLogger {
+  logFailure(event: DualWriteFailureEvent): void;
+}
+
+export const consoleDualWriteLogger: DualWriteLogger = {
+  logFailure(event) {
+    // Intentionally excludes PII, government IDs, and statutory config payloads.
+    if (typeof console !== "undefined" && typeof console.error === "function") {
+      console.error("[payroll:dual-write-failure]", JSON.stringify(event));
+    }
+  },
+};
+
+export class PayrollDualWriteError extends Error {
+  readonly code = "PAYROLL_DUAL_WRITE_FAILURE";
+  readonly operation: DualWriteFailureEvent["operation"];
+  readonly businessId: string;
+  readonly employeeIds: string[];
+  readonly succeededStore: PayrollConfigStore | "none";
+  readonly failedStore: PayrollConfigStore;
+  readonly reconcileRequired: boolean;
+  readonly reconcileHint: string;
+  readonly causeMessage: string;
+
+  constructor(event: DualWriteFailureEvent) {
+    super(
+      `Payroll dual-write failed during ${event.operation} (succeeded=${event.succeededStore}, failed=${event.failedStore}): ${event.reason}. ${event.reconcileHint}`,
+    );
+    this.name = "PayrollDualWriteError";
+    this.operation = event.operation;
+    this.businessId = event.businessId;
+    this.employeeIds = event.employeeIds;
+    this.succeededStore = event.succeededStore;
+    this.failedStore = event.failedStore;
+    this.reconcileRequired = event.reconcileRequired;
+    this.reconcileHint = event.reconcileHint;
+    this.causeMessage = event.reason;
+  }
+}
+
+function reportAndThrowDualWriteError(
+  logger: DualWriteLogger | undefined,
+  event: DualWriteFailureEvent,
+): never {
+  const effectiveLogger = logger ?? consoleDualWriteLogger;
+  try {
+    effectiveLogger.logFailure(event);
+  } catch {
+    // Never let a broken logger mask the surfaced PayrollDualWriteError.
+  }
+  throw new PayrollDualWriteError(event);
+}
+
+function toSafeErrorMessage(err: unknown): string {
+  if (err instanceof Error && err.message.trim().length > 0) {
+    return err.message.trim();
+  }
+  return typeof err === "string" && err.trim().length > 0 ? err.trim() : "unknown error";
+}
+
+function canonicalConfigKey(config: Partial<StaffStatutoryConfig> | null | undefined): string {
+  const c = normalizeStaffStatutoryConfig(config);
+  return JSON.stringify({
+    mode: c.mode,
+    taxStatus: c.taxStatus,
+    includeSss: c.includeSss,
+    includePhilHealth: c.includePhilHealth,
+    includePagIbig: c.includePagIbig,
+    includeWithholdingTax: c.includeWithholdingTax,
+    manualSss: c.manualSss,
+    manualPhilHealth: c.manualPhilHealth,
+    manualPagIbig: c.manualPagIbig,
+    manualWithholdingTax: c.manualWithholdingTax,
+    allowanceLabel: c.allowanceLabel,
+    otherDeductionLabel: c.otherDeductionLabel,
+  });
+}
+
+async function upsertPayrollProfileRowOnly(params: {
+  client: PayrollProfileDbClient;
+  businessId: string;
+  employeeId: string;
+  config: StaffStatutoryConfig;
+  employmentId?: string | null;
+  updatedBy?: string | null;
+}): Promise<PayrollProfileRecord> {
+  const employmentId =
+    params.employmentId ??
+    (await resolveOrThrowEmploymentId({
+      client: params.client,
+      businessId: params.businessId,
+      employeeId: params.employeeId,
+    }));
+
+  const payload = staffConfigToPayrollProfilePayload({
+    businessId: params.businessId,
+    employmentId,
+    config: params.config,
+    updatedBy: params.updatedBy,
+  });
+
+  const { data, error } = await params.client
+    .from(PAYROLL_TABLES.payrollProfiles)
+    .upsert(payload, { onConflict: "employment_id" })
+    .select(
+      "id, business_id, employment_id, statutory_mode, country_pack_version, tax_status, component_flags, manual_overrides, labels, legacy_source",
+    )
+    .single();
+
+  if (error) {
+    throw new Error(`Could not save payroll profile: ${error.message}`);
+  }
+
+  return mapProfile(data as Record<string, unknown>);
+}
+
 /**
  * Mirrors saved employee statutory configs into `business_settings.extra.staff_statutory_configs`
  * while preserving all unrelated `extra` keys. Required during dual-write rollout so rolling
@@ -476,9 +609,14 @@ export async function dualWriteLegacyJsonConfigs(params: {
 
 /**
  * Dual-write persistence for a single employee's statutory config.
- * Upserts `public.payroll_profiles` and (by default while any tenant runs `SHADOW` or `PACK`)
- * mirrors the normalized config into `business_settings.extra.staff_statutory_configs` so
- * rolling back to `LEGACY` never reads stale config.
+ *
+ * Failure contract (never swallowed, always logged PII-free as `PayrollDualWriteError`):
+ * - `writeOrder: "profile_first"` (default):
+ *   - If `payroll_profiles` fails -> legacy JSON is untouched (`succeededStore: "none"`, `reconcileRequired: false`).
+ *   - If `payroll_profiles` succeeds and legacy JSON fails -> `succeededStore: "payroll_profiles"`, `reconcileRequired: true`; reconcile via `reconcilePayrollDualWrite({ sourceStore: "payroll_profiles" })`.
+ * - `writeOrder: "legacy_first"`:
+ *   - If legacy JSON fails -> `payroll_profiles` is untouched (`succeededStore: "none"`, `reconcileRequired: false`).
+ *   - If legacy JSON succeeds and `payroll_profiles` fails -> `succeededStore: "legacy_json"`, `reconcileRequired: true`; reconcile via `reconcilePayrollDualWrite({ sourceStore: "legacy_json" })`.
  */
 export async function savePayrollProfile(params: {
   client: PayrollProfileDbClient;
@@ -488,44 +626,124 @@ export async function savePayrollProfile(params: {
   employmentId?: string | null;
   updatedBy?: string | null;
   dualWriteLegacyJson?: boolean;
+  writeOrder?: "profile_first" | "legacy_first";
+  dualWriteLogger?: DualWriteLogger;
 }): Promise<PayrollProfileRecord> {
   const cleanConfig = normalizeStaffStatutoryConfig(params.config);
-  const employmentId =
-    params.employmentId ??
-    (await resolveOrThrowEmploymentId({
+  const shouldDualWrite = params.dualWriteLegacyJson !== false;
+  const writeOrder = params.writeOrder ?? "profile_first";
+
+  if (!shouldDualWrite) {
+    try {
+      return await upsertPayrollProfileRowOnly({
+        client: params.client,
+        businessId: params.businessId,
+        employeeId: params.employeeId,
+        employmentId: params.employmentId,
+        config: cleanConfig,
+        updatedBy: params.updatedBy,
+      });
+    } catch (err) {
+      reportAndThrowDualWriteError(params.dualWriteLogger, {
+        businessId: params.businessId,
+        employeeIds: [params.employeeId],
+        operation: "save",
+        succeededStore: "none",
+        failedStore: "payroll_profiles",
+        reason: toSafeErrorMessage(err),
+        reconcileRequired: false,
+        reconcileHint: "Retry save; neither store was modified by this call.",
+      });
+    }
+  }
+
+  if (writeOrder === "legacy_first") {
+    try {
+      await dualWriteLegacyJsonConfigs({
+        client: params.client,
+        businessId: params.businessId,
+        updates: { [params.employeeId]: cleanConfig },
+      });
+    } catch (err) {
+      reportAndThrowDualWriteError(params.dualWriteLogger, {
+        businessId: params.businessId,
+        employeeIds: [params.employeeId],
+        operation: "save",
+        succeededStore: "none",
+        failedStore: "legacy_json",
+        reason: toSafeErrorMessage(err),
+        reconcileRequired: false,
+        reconcileHint: "Retry save; payroll_profiles was not modified.",
+      });
+    }
+
+    try {
+      return await upsertPayrollProfileRowOnly({
+        client: params.client,
+        businessId: params.businessId,
+        employeeId: params.employeeId,
+        employmentId: params.employmentId,
+        config: cleanConfig,
+        updatedBy: params.updatedBy,
+      });
+    } catch (err) {
+      reportAndThrowDualWriteError(params.dualWriteLogger, {
+        businessId: params.businessId,
+        employeeIds: [params.employeeId],
+        operation: "save",
+        succeededStore: "legacy_json",
+        failedStore: "payroll_profiles",
+        reason: toSafeErrorMessage(err),
+        reconcileRequired: true,
+        reconcileHint: "Run reconcilePayrollDualWrite with sourceStore='legacy_json'.",
+      });
+    }
+  }
+
+  // Default: write payroll_profiles first, then mirror to legacy JSON.
+  let savedRecord: PayrollProfileRecord;
+  try {
+    savedRecord = await upsertPayrollProfileRowOnly({
       client: params.client,
       businessId: params.businessId,
       employeeId: params.employeeId,
-    }));
-
-  const payload = staffConfigToPayrollProfilePayload({
-    businessId: params.businessId,
-    employmentId,
-    config: cleanConfig,
-    updatedBy: params.updatedBy,
-  });
-
-  const { data, error } = await params.client
-    .from(PAYROLL_TABLES.payrollProfiles)
-    .upsert(payload, { onConflict: "employment_id" })
-    .select(
-      "id, business_id, employment_id, statutory_mode, country_pack_version, tax_status, component_flags, manual_overrides, labels, legacy_source",
-    )
-    .single();
-
-  if (error) {
-    throw new Error(`Could not save payroll profile: ${error.message}`);
+      employmentId: params.employmentId,
+      config: cleanConfig,
+      updatedBy: params.updatedBy,
+    });
+  } catch (err) {
+    reportAndThrowDualWriteError(params.dualWriteLogger, {
+      businessId: params.businessId,
+      employeeIds: [params.employeeId],
+      operation: "save",
+      succeededStore: "none",
+      failedStore: "payroll_profiles",
+      reason: toSafeErrorMessage(err),
+      reconcileRequired: false,
+      reconcileHint: "Retry save; legacy_json was not modified.",
+    });
   }
 
-  if (params.dualWriteLegacyJson !== false) {
+  try {
     await dualWriteLegacyJsonConfigs({
       client: params.client,
       businessId: params.businessId,
       updates: { [params.employeeId]: cleanConfig },
     });
+  } catch (err) {
+    reportAndThrowDualWriteError(params.dualWriteLogger, {
+      businessId: params.businessId,
+      employeeIds: [params.employeeId],
+      operation: "save",
+      succeededStore: "payroll_profiles",
+      failedStore: "legacy_json",
+      reason: toSafeErrorMessage(err),
+      reconcileRequired: true,
+      reconcileHint: "Run reconcilePayrollDualWrite with sourceStore='payroll_profiles'.",
+    });
   }
 
-  return mapProfile(data as Record<string, unknown>);
+  return savedRecord;
 }
 
 /**
@@ -533,6 +751,9 @@ export async function savePayrollProfile(params: {
  * Merges `patch` over each employee's current config, upserts `public.payroll_profiles`,
  * and mirrors all updates in one `business_settings.extra.staff_statutory_configs` write
  * so rolling back to `LEGACY` never reads stale config.
+ *
+ * Partial failures never swallow errors; they emit a PII-free `DualWriteFailureEvent`
+ * and throw `PayrollDualWriteError` identifying the lagging store to reconcile.
  */
 export async function bulkSavePayrollProfiles(params: {
   client: PayrollProfileDbClient;
@@ -542,38 +763,328 @@ export async function bulkSavePayrollProfiles(params: {
   existingContexts?: Record<string, EmployeePayrollContext>;
   updatedBy?: string | null;
   dualWriteLegacyJson?: boolean;
+  writeOrder?: "profile_first" | "legacy_first";
+  dualWriteLogger?: DualWriteLogger;
 }): Promise<number> {
   const uniqueIds = Array.from(new Set(params.employeeIds.filter(Boolean)));
   if (uniqueIds.length === 0) return 0;
 
-  const legacyUpdates: Record<string, StaffStatutoryConfig> = {};
-  let saved = 0;
-  for (const employeeId of uniqueIds) {
+  const shouldDualWrite = params.dualWriteLegacyJson !== false;
+  const writeOrder = params.writeOrder ?? "profile_first";
+
+  const mergedEntries = uniqueIds.map((employeeId) => {
     const existing = params.existingContexts?.[employeeId];
-    const merged = normalizeStaffStatutoryConfig({
-      ...(existing?.config ?? {}),
-      ...params.patch,
-    });
-    await savePayrollProfile({
-      client: params.client,
-      businessId: params.businessId,
+    return {
       employeeId,
       employmentId: existing?.employment?.id ?? null,
-      config: merged,
-      updatedBy: params.updatedBy,
-      dualWriteLegacyJson: false,
-    });
-    legacyUpdates[employeeId] = merged;
-    saved += 1;
+      config: normalizeStaffStatutoryConfig({
+        ...(existing?.config ?? {}),
+        ...params.patch,
+      }),
+    };
+  });
+
+  const legacyUpdates: Record<string, StaffStatutoryConfig> = {};
+  for (const entry of mergedEntries) {
+    legacyUpdates[entry.employeeId] = entry.config;
   }
 
-  if (params.dualWriteLegacyJson !== false) {
-    await dualWriteLegacyJsonConfigs({
-      client: params.client,
-      businessId: params.businessId,
-      updates: legacyUpdates,
-    });
+  if (shouldDualWrite && writeOrder === "legacy_first") {
+    try {
+      await dualWriteLegacyJsonConfigs({
+        client: params.client,
+        businessId: params.businessId,
+        updates: legacyUpdates,
+      });
+    } catch (err) {
+      reportAndThrowDualWriteError(params.dualWriteLogger, {
+        businessId: params.businessId,
+        employeeIds: uniqueIds,
+        operation: "bulk_save",
+        succeededStore: "none",
+        failedStore: "legacy_json",
+        reason: toSafeErrorMessage(err),
+        reconcileRequired: false,
+        reconcileHint: "Retry bulk save; payroll_profiles was not modified.",
+      });
+    }
+
+    let saved = 0;
+    for (const entry of mergedEntries) {
+      try {
+        await upsertPayrollProfileRowOnly({
+          client: params.client,
+          businessId: params.businessId,
+          employeeId: entry.employeeId,
+          employmentId: entry.employmentId,
+          config: entry.config,
+          updatedBy: params.updatedBy,
+        });
+        saved += 1;
+      } catch (err) {
+        reportAndThrowDualWriteError(params.dualWriteLogger, {
+          businessId: params.businessId,
+          employeeIds: uniqueIds,
+          operation: "bulk_save",
+          succeededStore: "legacy_json",
+          failedStore: "payroll_profiles",
+          reason: toSafeErrorMessage(err),
+          reconcileRequired: true,
+          reconcileHint: "Run reconcilePayrollDualWrite with sourceStore='legacy_json'.",
+        });
+      }
+    }
+    return saved;
+  }
+
+  // Default: upsert all payroll_profiles rows, then batch-mirror legacy JSON.
+  let saved = 0;
+  for (const entry of mergedEntries) {
+    try {
+      await upsertPayrollProfileRowOnly({
+        client: params.client,
+        businessId: params.businessId,
+        employeeId: entry.employeeId,
+        employmentId: entry.employmentId,
+        config: entry.config,
+        updatedBy: params.updatedBy,
+      });
+      saved += 1;
+    } catch (err) {
+      reportAndThrowDualWriteError(params.dualWriteLogger, {
+        businessId: params.businessId,
+        employeeIds: uniqueIds,
+        operation: "bulk_save",
+        succeededStore: saved > 0 ? "payroll_profiles" : "none",
+        failedStore: "payroll_profiles",
+        reason: toSafeErrorMessage(err),
+        reconcileRequired: saved > 0,
+        reconcileHint:
+          saved > 0
+            ? "Partial bulk upsert committed; run reconcilePayrollDualWrite with sourceStore='payroll_profiles' after fixing the failed employee."
+            : "Retry bulk save; neither store was modified.",
+      });
+    }
+  }
+
+  if (shouldDualWrite) {
+    try {
+      await dualWriteLegacyJsonConfigs({
+        client: params.client,
+        businessId: params.businessId,
+        updates: legacyUpdates,
+      });
+    } catch (err) {
+      reportAndThrowDualWriteError(params.dualWriteLogger, {
+        businessId: params.businessId,
+        employeeIds: uniqueIds,
+        operation: "bulk_save",
+        succeededStore: "payroll_profiles",
+        failedStore: "legacy_json",
+        reason: toSafeErrorMessage(err),
+        reconcileRequired: true,
+        reconcileHint: "Run reconcilePayrollDualWrite with sourceStore='payroll_profiles'.",
+      });
+    }
   }
 
   return saved;
+}
+
+export interface PayrollDualWriteReconcileResult {
+  businessId: string;
+  sourceStore: PayrollConfigStore;
+  targetStore: PayrollConfigStore;
+  checkedCount: number;
+  driftedCount: number;
+  repairedCount: number;
+  skippedWithoutEmploymentCount: number;
+  repairedEmployeeIds: string[];
+}
+
+/**
+ * Reconciles drift between `public.payroll_profiles` and `business_settings.extra.staff_statutory_configs`
+ * after a partial dual-write failure. Copies normalized configs from `sourceStore` into the
+ * lagging store (`payroll_profiles -> legacy_json` in SHADOW/PACK, `legacy_json -> payroll_profiles` in LEGACY).
+ */
+export async function reconcilePayrollDualWrite(params: {
+  client: PayrollProfileDbClient;
+  businessId: string;
+  sourceStore: PayrollConfigStore;
+  employeeIds?: readonly string[];
+  legacyJsonConfigs?: Record<string, Partial<StaffStatutoryConfig> | undefined> | null;
+  updatedBy?: string | null;
+  dualWriteLogger?: DualWriteLogger;
+}): Promise<PayrollDualWriteReconcileResult> {
+  const targetStore: PayrollConfigStore =
+    params.sourceStore === "payroll_profiles" ? "legacy_json" : "payroll_profiles";
+
+  const [employmentsRes, profilesRes, settingsRes] = await Promise.all([
+    params.client
+      .from(PAYROLL_TABLES.employments)
+      .select(
+        "id, business_id, employee_id, legal_entity_id, work_country, tax_residency, pay_frequency, is_primary",
+      )
+      .eq("business_id", params.businessId),
+    params.client
+      .from(PAYROLL_TABLES.payrollProfiles)
+      .select(
+        "id, business_id, employment_id, statutory_mode, country_pack_version, tax_status, component_flags, manual_overrides, labels, legacy_source",
+      )
+      .eq("business_id", params.businessId),
+    params.legacyJsonConfigs !== undefined
+      ? Promise.resolve({
+          data: { extra: { staff_statutory_configs: params.legacyJsonConfigs } },
+          error: null,
+        })
+      : params.client
+          .from(PAYROLL_TABLES.businessSettings)
+          .select("extra")
+          .eq("business_id", params.businessId)
+          .maybeSingle(),
+  ]);
+
+  if (employmentsRes.error) {
+    throw new Error(
+      `Could not read employments for reconciliation: ${employmentsRes.error.message}`,
+    );
+  }
+  if (profilesRes.error) {
+    throw new Error(
+      `Could not read payroll_profiles for reconciliation: ${profilesRes.error.message}`,
+    );
+  }
+  if (settingsRes.error) {
+    throw new Error(
+      `Could not read business_settings for reconciliation: ${settingsRes.error.message}`,
+    );
+  }
+
+  const employmentRows = Array.isArray(employmentsRes.data)
+    ? (employmentsRes.data as Record<string, unknown>[])
+    : [];
+  const profileRows = Array.isArray(profilesRes.data)
+    ? (profilesRes.data as Record<string, unknown>[])
+    : [];
+  const legacyMap = asRecord(asRecord(settingsRes.data?.extra).staff_statutory_configs) as Record<
+    string,
+    Partial<StaffStatutoryConfig> | undefined
+  >;
+
+  const primaryEmploymentByEmp = new Map<string, EmploymentContext>();
+  for (const row of employmentRows) {
+    if (String(row.business_id) !== params.businessId) continue;
+    const emp = mapEmployment(row);
+    const prev = primaryEmploymentByEmp.get(emp.employeeId);
+    if (!prev || (emp.isPrimary && !prev.isPrimary)) {
+      primaryEmploymentByEmp.set(emp.employeeId, emp);
+    }
+  }
+
+  const rawProfileByEmploymentId = new Map<string, Record<string, unknown>>();
+  for (const row of profileRows) {
+    if (String(row.business_id) !== params.businessId) continue;
+    rawProfileByEmploymentId.set(String(row.employment_id), row);
+  }
+
+  const scopedIds =
+    params.employeeIds && params.employeeIds.length > 0
+      ? new Set(params.employeeIds.filter(Boolean))
+      : new Set<string>([...primaryEmploymentByEmp.keys(), ...Object.keys(legacyMap)]);
+
+  let checkedCount = 0;
+  let driftedCount = 0;
+  let skippedWithoutEmploymentCount = 0;
+  const repairedEmployeeIds: string[] = [];
+
+  if (params.sourceStore === "payroll_profiles") {
+    const updates: Record<string, StaffStatutoryConfig> = {};
+    for (const employeeId of scopedIds) {
+      const employment = primaryEmploymentByEmp.get(employeeId);
+      const rawProfile = employment ? rawProfileByEmploymentId.get(employment.id) : undefined;
+      if (!rawProfile) continue;
+      checkedCount += 1;
+      const profileCfg = payrollProfileRowToStaffConfig(rawProfile);
+      const legacyCfg = legacyMap[employeeId];
+      const hasLegacy = Boolean(legacyCfg && typeof legacyCfg === "object");
+      if (!hasLegacy || canonicalConfigKey(profileCfg) !== canonicalConfigKey(legacyCfg)) {
+        driftedCount += 1;
+        updates[employeeId] = profileCfg;
+      }
+    }
+
+    const updateIds = Object.keys(updates);
+    if (updateIds.length > 0) {
+      try {
+        await dualWriteLegacyJsonConfigs({
+          client: params.client,
+          businessId: params.businessId,
+          updates,
+        });
+        repairedEmployeeIds.push(...updateIds);
+      } catch (err) {
+        reportAndThrowDualWriteError(params.dualWriteLogger, {
+          businessId: params.businessId,
+          employeeIds: updateIds,
+          operation: "reconcile",
+          succeededStore: "payroll_profiles",
+          failedStore: "legacy_json",
+          reason: toSafeErrorMessage(err),
+          reconcileRequired: true,
+          reconcileHint: "Re-run reconcilePayrollDualWrite with sourceStore='payroll_profiles'.",
+        });
+      }
+    }
+  } else {
+    for (const employeeId of scopedIds) {
+      const legacyCfg = legacyMap[employeeId];
+      if (!legacyCfg || typeof legacyCfg !== "object") continue;
+      checkedCount += 1;
+      const normalizedLegacy = normalizeStaffStatutoryConfig(legacyCfg);
+      const employment = primaryEmploymentByEmp.get(employeeId);
+      if (!employment) {
+        driftedCount += 1;
+        skippedWithoutEmploymentCount += 1;
+        continue;
+      }
+      const rawProfile = rawProfileByEmploymentId.get(employment.id);
+      const profileCfg = rawProfile ? payrollProfileRowToStaffConfig(rawProfile) : null;
+      if (!profileCfg || canonicalConfigKey(normalizedLegacy) !== canonicalConfigKey(profileCfg)) {
+        driftedCount += 1;
+        try {
+          await upsertPayrollProfileRowOnly({
+            client: params.client,
+            businessId: params.businessId,
+            employeeId,
+            employmentId: employment.id,
+            config: normalizedLegacy,
+            updatedBy: params.updatedBy,
+          });
+          repairedEmployeeIds.push(employeeId);
+        } catch (err) {
+          reportAndThrowDualWriteError(params.dualWriteLogger, {
+            businessId: params.businessId,
+            employeeIds: [employeeId],
+            operation: "reconcile",
+            succeededStore: "legacy_json",
+            failedStore: "payroll_profiles",
+            reason: toSafeErrorMessage(err),
+            reconcileRequired: true,
+            reconcileHint: "Re-run reconcilePayrollDualWrite with sourceStore='legacy_json'.",
+          });
+        }
+      }
+    }
+  }
+
+  return {
+    businessId: params.businessId,
+    sourceStore: params.sourceStore,
+    targetStore,
+    checkedCount,
+    driftedCount,
+    repairedCount: repairedEmployeeIds.length,
+    skippedWithoutEmploymentCount,
+    repairedEmployeeIds,
+  };
 }

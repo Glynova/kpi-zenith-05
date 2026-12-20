@@ -9,6 +9,8 @@ import {
 } from "../money";
 import type {
   CountryPayrollPack,
+  PayrollEmployeeFieldDescriptor,
+  PayrollPackUiMetadata,
   PayrollWarning,
   StatutoryCalculationInput,
   StatutoryCalculationResult,
@@ -110,9 +112,109 @@ function normalizeGrossMinor(
 export class PHPack implements CountryPayrollPack<PhStatutoryRuleset> {
   readonly countryCode = "PH";
   readonly countryName = "Philippines";
+  readonly label = "PH";
   readonly rulesetCode = "PH_STATUTORY";
   readonly currencyCode = "PHP";
   readonly version = "2025.1";
+  readonly ui: PayrollPackUiMetadata = {
+    shortLabel: "PH",
+    sectionTitle: "PH Statutory & BIR Withholding Tax",
+    offModeHelpText:
+      "SSS, PhilHealth, Pag-IBIG, and BIR withholding tax are disabled for this employee. Switch to Auto (PH) to calculate using 2025/2026 Philippine contribution tables, or Manual to enter exact amounts.",
+    autoModeHelpText:
+      "Calculated automatically using the active 2025/2026 Philippine ruleset (SSS, PhilHealth, Pag-IBIG, and BIR TRAIN withholding table).",
+    manualModeHelpText:
+      "Manual mode applies the exact employee deduction amounts entered below for each enabled Philippine statutory component.",
+    taxStatusOptions: [
+      { value: "Regular", label: "Regular" },
+      { value: "MWE", label: "MWE (Tax-Exempt)" },
+      { value: "S", label: "S" },
+      { value: "S-1", label: "S-1" },
+      { value: "S-2", label: "S-2" },
+      { value: "S-3", label: "S-3" },
+      { value: "S-4", label: "S-4" },
+      { value: "ME", label: "ME" },
+      { value: "ME-1", label: "ME-1" },
+      { value: "ME-2", label: "ME-2" },
+      { value: "ME-3", label: "ME-3" },
+      { value: "ME-4", label: "ME-4" },
+    ],
+    components: [
+      {
+        flagKey: "includeSss",
+        manualKey: "manualSss",
+        employeeLineCode: "SSS_EE",
+        employerLineCode: "SSS_ER",
+        label: "SSS Contribution",
+        shortLabel: "SSS",
+      },
+      {
+        flagKey: "includePhilHealth",
+        manualKey: "manualPhilHealth",
+        employeeLineCode: "PHILHEALTH_EE",
+        employerLineCode: "PHILHEALTH_ER",
+        label: "PhilHealth",
+        shortLabel: "PhilHealth",
+      },
+      {
+        flagKey: "includePagIbig",
+        manualKey: "manualPagIbig",
+        employeeLineCode: "PAGIBIG_EE",
+        employerLineCode: "PAGIBIG_ER",
+        label: "Pag-IBIG Fund",
+        shortLabel: "Pag-IBIG",
+      },
+      {
+        flagKey: "includeWithholdingTax",
+        manualKey: "manualWithholdingTax",
+        employeeLineCode: "BIR_WHT",
+        label: "Withholding Tax (BIR)",
+        shortLabel: "Tax (BIR)",
+        isTax: true,
+        exemptTaxStatuses: ["MWE"],
+        exemptPlaceholder: "MWE exempt",
+      },
+    ],
+    payslipTemplateKey: "PH",
+  };
+  readonly employeeFields: readonly PayrollEmployeeFieldDescriptor[] = [
+    {
+      idType: "SSS",
+      label: "SSS Number",
+      placeholder: "01-2345678-9",
+      helpText: "10-digit Social Security System number.",
+      pattern: "^\\d{2}-?\\d{7}-?\\d$",
+      validationMessage: "Enter a valid 10-digit SSS number (e.g. 01-2345678-9).",
+      sensitive: true,
+    },
+    {
+      idType: "PHILHEALTH",
+      label: "PhilHealth Number",
+      placeholder: "12-345678901-2",
+      helpText: "12-digit PhilHealth Identification Number (PIN).",
+      pattern: "^\\d{2}-?\\d{9}-?\\d$",
+      validationMessage: "Enter a valid 12-digit PhilHealth number (e.g. 12-345678901-2).",
+      sensitive: true,
+    },
+    {
+      idType: "PAGIBIG",
+      label: "Pag-IBIG MID Number",
+      placeholder: "1234-5678-9012",
+      helpText: "12-digit HDMF / Pag-IBIG Membership ID.",
+      pattern: "^\\d{4}-?\\d{4}-?\\d{4}$",
+      validationMessage: "Enter a valid 12-digit Pag-IBIG MID number (e.g. 1234-5678-9012).",
+      sensitive: true,
+    },
+    {
+      idType: "TIN",
+      label: "BIR TIN",
+      placeholder: "123-456-789-000",
+      helpText: "9- to 12-digit Bureau of Internal Revenue Tax Identification Number.",
+      pattern: "^\\d{3}-?\\d{3}-?\\d{3}(?:-?\\d{3,5})?$",
+      validationMessage: "Enter a valid BIR TIN (e.g. 123-456-789 or 123-456-789-000).",
+      sensitive: true,
+    },
+  ];
 
   parseRuleset(data: unknown): PhStatutoryRuleset {
     return PhStatutoryRulesetSchema.parse(data);

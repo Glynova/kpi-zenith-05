@@ -6,7 +6,9 @@ import {
   aggregateRunWarnings,
   buildShadowMismatchReport,
   computeEmployeePayrollStatutory,
+  DEFAULT_SHADOW_TIMEOUT_THRESHOLD_PCT,
   LEGACY_STAFF_CONFIG_SOURCE,
+  type ShadowEvaluationEvent,
   type ShadowMismatchEntry,
 } from "./orchestrator";
 import { PHPack } from "./packs/ph-pack";
@@ -446,7 +448,7 @@ describe("Phase 3 payroll orchestrator: shadow mode, cutover, legacy-compat & wa
     expect(elapsedMs).toBeLessThan(1000);
   });
 
-  it("buildShadowMismatchReport produces PII-free per-tenant summaries with minor-unit deltas", () => {
+  it("buildShadowMismatchReport produces PII-free per-tenant summaries with separate timeout/error counters and exit criteria", () => {
     const entries: ShadowMismatchEntry[] = [
       {
         businessId: "biz-b",
@@ -492,6 +494,28 @@ describe("Phase 3 payroll orchestrator: shadow mode, cutover, legacy-compat & wa
         legacyMinor: 10000,
         packMinor: 10002,
       },
+      {
+        businessId: "biz-a",
+        employeeId: "emp-3",
+        periodEnd: "2026-06-30",
+        rulesetId: null,
+        rulesetVersion: null,
+        countryCode: "PH",
+        field: "SHADOW_TIMEOUT",
+        legacyMinor: 85000,
+        packMinor: 0,
+      },
+      {
+        businessId: "biz-a",
+        employeeId: "emp-4",
+        periodEnd: "2026-06-30",
+        rulesetId: null,
+        rulesetVersion: null,
+        countryCode: "PH",
+        field: "SHADOW_ERROR",
+        legacyMinor: 85000,
+        packMinor: 0,
+      },
     ];
 
     const report = buildShadowMismatchReport(entries);
@@ -499,7 +523,15 @@ describe("Phase 3 payroll orchestrator: shadow mode, cutover, legacy-compat & wa
       {
         businessId: "biz-a",
         totalMismatches: 3,
-        affectedEmployeeCount: 2,
+        timeoutCount: 1,
+        errorCount: 1,
+        blockedCount: 0,
+        totalEvaluations: 5,
+        comparedCount: 0,
+        comparedCoveragePct: 0,
+        timeoutRatePct: 20,
+        timeoutThresholdPct: DEFAULT_SHADOW_TIMEOUT_THRESHOLD_PCT,
+        affectedEmployeeCount: 4,
         periodEnds: ["2026-06-15", "2026-06-30"],
         byField: [
           {
@@ -517,10 +549,25 @@ describe("Phase 3 payroll orchestrator: shadow mode, cutover, legacy-compat & wa
             maxAbsDeltaMinor: 5,
           },
         ],
+        meetsExitCriteria: false,
+        exitBlockers: [
+          "MISSING_EVALUATION_TELEMETRY",
+          "UNEXPLAINED_MISMATCHES",
+          "SHADOW_ERRORS",
+          "TIMEOUT_RATE_EXCEEDED",
+        ],
       },
       {
         businessId: "biz-b",
         totalMismatches: 1,
+        timeoutCount: 0,
+        errorCount: 0,
+        blockedCount: 0,
+        totalEvaluations: 1,
+        comparedCount: 0,
+        comparedCoveragePct: 0,
+        timeoutRatePct: 0,
+        timeoutThresholdPct: DEFAULT_SHADOW_TIMEOUT_THRESHOLD_PCT,
         affectedEmployeeCount: 1,
         periodEnds: ["2026-06-30"],
         byField: [
@@ -532,12 +579,231 @@ describe("Phase 3 payroll orchestrator: shadow mode, cutover, legacy-compat & wa
             maxAbsDeltaMinor: 10,
           },
         ],
+        meetsExitCriteria: false,
+        exitBlockers: [
+          "MISSING_EVALUATION_TELEMETRY",
+          "INSUFFICIENT_PAY_CYCLES",
+          "UNEXPLAINED_MISMATCHES",
+        ],
       },
     ]);
 
     const serialized = JSON.stringify(report);
     expect(serialized).not.toContain("emp-1");
     expect(serialized).not.toContain("emp-2");
+    expect(serialized).not.toContain("emp-3");
+    expect(serialized).not.toContain("emp-4");
     expect(serialized).not.toContain("emp-9");
+  });
+
+  it("evaluates SHADOW -> PACK exit rule with compared coverage, zero errors, and timeout threshold", async () => {
+    const evals: ShadowEvaluationEvent[] = [];
+    const logged: ShadowMismatchEntry[] = [];
+    const registry = makeRegistry();
+    const repo = makeRepo();
+
+    // Two clean cycles emitted through orchestrator telemetry
+    const r1 = await computeEmployeePayrollStatutory({
+      request: {
+        businessId: "biz-clean",
+        employeeId: "emp-1",
+        periodEnd: "2026-06-15",
+        periodGrossPay: 17000,
+        periodFactor: 0.5,
+        config: { mode: "auto", taxStatus: "Regular" },
+        workCountry: "PH",
+        tenantEngineMode: "SHADOW",
+      },
+      registry,
+      rulesetRepository: repo,
+      shadowLogger: {
+        logMismatch: (entry) => logged.push(entry),
+        logEvaluation: (event) => evals.push(event),
+      },
+    });
+    const r2 = await computeEmployeePayrollStatutory({
+      request: {
+        businessId: "biz-clean",
+        employeeId: "emp-1",
+        periodEnd: "2026-06-30",
+        periodGrossPay: 17000,
+        periodFactor: 0.5,
+        config: { mode: "auto", taxStatus: "Regular" },
+        workCountry: "PH",
+        tenantEngineMode: "SHADOW",
+      },
+      registry,
+      rulesetRepository: repo,
+      shadowLogger: {
+        logMismatch: (entry) => logged.push(entry),
+        logEvaluation: (event) => evals.push(event),
+      },
+    });
+
+    expect(r1.shadowOutcome).toBe("compared_match");
+    expect(r2.shadowOutcome).toBe("compared_match");
+    expect(logged).toEqual([]);
+
+    const passReport = buildShadowMismatchReport(logged, { evaluations: evals });
+    expect(passReport).toHaveLength(1);
+    expect(passReport[0]).toMatchObject({
+      businessId: "biz-clean",
+      totalMismatches: 0,
+      timeoutCount: 0,
+      errorCount: 0,
+      blockedCount: 0,
+      totalEvaluations: 2,
+      comparedCount: 2,
+      comparedCoveragePct: 100,
+      timeoutRatePct: 0,
+      timeoutThresholdPct: 1,
+      periodEnds: ["2026-06-15", "2026-06-30"],
+      meetsExitCriteria: true,
+      exitBlockers: [],
+    });
+
+    // 199 matches + 1 timeout = 200 evals (0.5% timeout rate < 1.0% threshold, 99.5% coverage) -> PASS
+    const belowThresholdEvals: ShadowEvaluationEvent[] = [
+      ...Array.from({ length: 100 }, (_, i) => ({
+        businessId: "biz-tol",
+        employeeId: `emp-${i}`,
+        periodEnd: "2026-06-15",
+        countryCode: "PH",
+        rulesetId: "r-1",
+        rulesetVersion: "2025.1",
+        outcome: "compared_match" as const,
+        mismatchCount: 0,
+        durationMs: 1,
+      })),
+      ...Array.from({ length: 99 }, (_, i) => ({
+        businessId: "biz-tol",
+        employeeId: `emp-${i}`,
+        periodEnd: "2026-06-30",
+        countryCode: "PH",
+        rulesetId: "r-1",
+        rulesetVersion: "2025.1",
+        outcome: "compared_match" as const,
+        mismatchCount: 0,
+        durationMs: 1,
+      })),
+      {
+        businessId: "biz-tol",
+        employeeId: "emp-timeout",
+        periodEnd: "2026-06-30",
+        countryCode: "PH",
+        rulesetId: null,
+        rulesetVersion: null,
+        outcome: "timeout",
+        mismatchCount: 0,
+        durationMs: 251,
+      },
+    ];
+    const [belowReport] = buildShadowMismatchReport(
+      [
+        {
+          businessId: "biz-tol",
+          employeeId: "emp-timeout",
+          periodEnd: "2026-06-30",
+          rulesetId: null,
+          rulesetVersion: null,
+          countryCode: "PH",
+          field: "SHADOW_TIMEOUT",
+          legacyMinor: 85000,
+          packMinor: 0,
+        },
+      ],
+      { evaluations: belowThresholdEvals },
+    );
+    expect(belowReport).toMatchObject({
+      totalMismatches: 0,
+      timeoutCount: 1,
+      errorCount: 0,
+      totalEvaluations: 200,
+      comparedCount: 199,
+      comparedCoveragePct: 99.5,
+      timeoutRatePct: 0.5,
+      meetsExitCriteria: true,
+      exitBlockers: [],
+    });
+
+    // 99 matches + 1 timeout = 100 evals (1.0% timeout rate, NOT strictly below 1.0%) -> FAIL
+    const atThresholdEvals: ShadowEvaluationEvent[] = [
+      ...Array.from({ length: 50 }, (_, i) => ({
+        businessId: "biz-at",
+        employeeId: `emp-${i}`,
+        periodEnd: "2026-06-15",
+        countryCode: "PH",
+        rulesetId: "r-1",
+        rulesetVersion: "2025.1",
+        outcome: "compared_match" as const,
+        mismatchCount: 0,
+        durationMs: 1,
+      })),
+      ...Array.from({ length: 49 }, (_, i) => ({
+        businessId: "biz-at",
+        employeeId: `emp-${i}`,
+        periodEnd: "2026-06-30",
+        countryCode: "PH",
+        rulesetId: "r-1",
+        rulesetVersion: "2025.1",
+        outcome: "compared_match" as const,
+        mismatchCount: 0,
+        durationMs: 1,
+      })),
+      {
+        businessId: "biz-at",
+        employeeId: "emp-timeout",
+        periodEnd: "2026-06-30",
+        countryCode: "PH",
+        rulesetId: null,
+        rulesetVersion: null,
+        outcome: "timeout",
+        mismatchCount: 0,
+        durationMs: 251,
+      },
+    ];
+    const [atReport] = buildShadowMismatchReport([], { evaluations: atThresholdEvals });
+    expect(atReport).toMatchObject({
+      timeoutCount: 1,
+      totalEvaluations: 100,
+      comparedCount: 99,
+      comparedCoveragePct: 99,
+      timeoutRatePct: 1,
+      meetsExitCriteria: false,
+      exitBlockers: ["TIMEOUT_RATE_EXCEEDED"],
+    });
+  });
+
+  it("isolates throwing logEvaluation callback without altering legacy output", async () => {
+    const oracle = computePhStatutoryDeductions({
+      periodGrossPay: 17000,
+      periodFactor: 0.5,
+      config: { mode: "auto", taxStatus: "Regular" },
+    });
+
+    const result = await computeEmployeePayrollStatutory({
+      request: {
+        businessId: "biz-eval-throw",
+        employeeId: "emp-1",
+        periodEnd: "2026-06-15",
+        periodGrossPay: 17000,
+        periodFactor: 0.5,
+        config: { mode: "auto", taxStatus: "Regular" },
+        workCountry: "PH",
+        tenantEngineMode: "SHADOW",
+      },
+      registry: makeRegistry(),
+      rulesetRepository: makeRepo(),
+      shadowLogger: {
+        logMismatch: () => {},
+        logEvaluation: () => {
+          throw new Error("telemetry sink down");
+        },
+      },
+    });
+
+    expect(result.servedBy).toBe("LEGACY");
+    expect(result.statutory).toEqual(oracle);
+    expect(result.shadowOutcome).toBe("compared_match");
   });
 });

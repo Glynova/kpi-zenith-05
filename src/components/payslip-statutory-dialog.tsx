@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Calculator, RotateCcw, ShieldCheck } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { AlertTriangle, Calculator, RotateCcw, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -20,9 +21,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { formatExactPayCurrency } from "@/lib/employee-id";
 import {
-  DEFAULT_TAX_STATUS_OPTIONS,
+  createDefaultPackRegistry,
+  formatEntityCurrency,
+  resolveStatutoryDialogMeta,
+  type EmployeePayrollContext,
+} from "@/lib/payroll";
+import {
   computePhStatutoryDeductions,
   type EnrichedPayslipRow,
   type StatutoryDeductionMode,
@@ -47,6 +52,7 @@ export function PayslipStatutoryDialog({
   endDate,
   periodFactor,
   currency,
+  payrollContext,
   onSaved,
 }: {
   open: boolean;
@@ -56,9 +62,28 @@ export function PayslipStatutoryDialog({
   endDate: string;
   periodFactor: number;
   currency: string;
+  payrollContext?: EmployeePayrollContext | null;
   onSaved?: () => void;
 }) {
   const { setPayslipPayAdjustment, saveStaffStatutoryConfig } = useShopStore();
+  const packRegistry = useMemo(() => createDefaultPackRegistry(), []);
+
+  const dialogMeta = useMemo(
+    () =>
+      resolveStatutoryDialogMeta({
+        registry: packRegistry,
+        workCountry: payrollContext?.employment?.workCountry ?? null,
+        taxResidency: payrollContext?.employment?.taxResidency ?? null,
+        legalEntityCountryCode: payrollContext?.legalEntity?.countryCode ?? null,
+        legacySource: payrollContext?.legacySource ?? null,
+      }),
+    [packRegistry, payrollContext],
+  );
+
+  const entityCurrency = payrollContext?.legalEntity?.currencyCode || currency;
+  const entityLocale = payrollContext?.legalEntity?.locale || null;
+  const fmt = (amount: number) =>
+    formatEntityCurrency(amount, entityCurrency, currency, entityLocale);
 
   const [basePayOverride, setBasePayOverride] = useState("");
   const [addition, setAddition] = useState("");
@@ -174,6 +199,13 @@ export function PayslipStatutoryDialog({
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (!row) return;
+    if (mode === "auto" && dialogMeta.autoDisabled) {
+      toast.error(
+        dialogMeta.autoDisabledReason ||
+          "Automatic statutory calculation is unavailable. Switch to Manual or Off, or confirm the legal entity's payroll country.",
+      );
+      return;
+    }
     setBusy(true);
     try {
       await setPayslipPayAdjustment({
@@ -257,7 +289,7 @@ export function PayslipStatutoryDialog({
                 Earnings & Adjustments
               </p>
               <span className="text-xs text-muted-foreground tabular-nums">
-                Shift-computed: {formatExactPayCurrency(row.calculatedPay, currency)}
+                Shift-computed: {fmt(row.calculatedPay)}
               </span>
             </div>
 
@@ -287,9 +319,9 @@ export function PayslipStatutoryDialog({
                     <SelectValue placeholder="Select tax status" />
                   </SelectTrigger>
                   <SelectContent>
-                    {DEFAULT_TAX_STATUS_OPTIONS.map((opt) => (
-                      <SelectItem key={opt} value={opt}>
-                        {opt === "MWE" ? "MWE (Tax-Exempt)" : opt}
+                    {dialogMeta.taxStatusOptions.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -311,7 +343,7 @@ export function PayslipStatutoryDialog({
 
               <div className="space-y-1.5">
                 <Label htmlFor="ps-allowance" className="text-xs">
-                  Allowance / Additions ({currency})
+                  Allowance / Additions ({entityCurrency})
                 </Label>
                 <Input
                   id="ps-allowance"
@@ -340,7 +372,7 @@ export function PayslipStatutoryDialog({
 
               <div className="space-y-1.5">
                 <Label htmlFor="ps-other-ded" className="text-xs">
-                  Other Deductions ({currency})
+                  Other Deductions ({entityCurrency})
                 </Label>
                 <Input
                   id="ps-other-ded"
@@ -377,27 +409,34 @@ export function PayslipStatutoryDialog({
             </label>
           </div>
 
-          {/* PH Statutory & Withholding Tax */}
+          {/* Data-driven Country Pack Statutory & Withholding Tax */}
           <div className="space-y-3 rounded-xl border border-border bg-card p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                 <ShieldCheck className="size-3.5 text-primary" />
-                PH Statutory &amp; BIR Withholding Tax
+                {dialogMeta.sectionTitle}
               </p>
               <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
                 {(
                   [
-                    { id: "off", label: "Off" },
-                    { id: "auto", label: "Auto (PH)" },
-                    { id: "manual", label: "Manual" },
+                    { id: "off", label: "Off", disabled: false },
+                    {
+                      id: "auto",
+                      label: dialogMeta.autoButtonLabel,
+                      disabled: dialogMeta.autoDisabled,
+                    },
+                    { id: "manual", label: "Manual", disabled: false },
                   ] as const
                 ).map((item) => (
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setMode(item.id)}
+                    disabled={item.disabled}
+                    title={item.disabled ? (dialogMeta.autoDisabledReason ?? undefined) : undefined}
+                    onClick={() => !item.disabled && setMode(item.id)}
                     className={cn(
                       "rounded-md px-3 py-1 text-xs font-semibold transition-colors",
+                      item.disabled && "cursor-not-allowed opacity-50",
                       mode === item.id
                         ? "bg-card text-foreground shadow-sm"
                         : "text-muted-foreground hover:text-foreground",
@@ -409,136 +448,154 @@ export function PayslipStatutoryDialog({
               </div>
             </div>
 
-            {mode === "off" ? (
-              <p className="text-xs text-muted-foreground">
-                SSS, PhilHealth, Pag-IBIG, and BIR withholding tax are disabled for this employee.
-                Switch to Auto (PH) to calculate using 2025/2026 Philippine contribution tables, or
-                Manual to enter exact amounts.
-              </p>
-            ) : (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5 rounded-lg border border-border/70 p-2.5">
-                  <label className="flex items-center justify-between gap-2 text-xs font-medium">
-                    <span className="flex items-center gap-2">
-                      <Checkbox
-                        checked={includeSss}
-                        onCheckedChange={(v) => setIncludeSss(v === true)}
-                      />
-                      SSS Contribution
+            {dialogMeta.warnings.length > 0 ? (
+              <div className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                {dialogMeta.warnings.map((w) => (
+                  <p key={`${w.code}:${w.message}`} className="flex items-start gap-1.5">
+                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <span>
+                      <strong>{w.code}:</strong> {w.message}
                     </span>
-                    <span className="text-[11px] text-muted-foreground tabular-nums">
-                      EE: {formatExactPayCurrency(preview.statutory.sssEmployee, currency)}
-                    </span>
-                  </label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    disabled={!includeSss}
-                    placeholder={mode === "auto" ? "Auto-calculated (blank)" : "0.00"}
-                    value={manualSss}
-                    onChange={(e) => setManualSss(e.target.value)}
-                    className="h-8 text-xs tabular-nums"
-                  />
-                </div>
-
-                <div className="space-y-1.5 rounded-lg border border-border/70 p-2.5">
-                  <label className="flex items-center justify-between gap-2 text-xs font-medium">
-                    <span className="flex items-center gap-2">
-                      <Checkbox
-                        checked={includePhilHealth}
-                        onCheckedChange={(v) => setIncludePhilHealth(v === true)}
-                      />
-                      PhilHealth
-                    </span>
-                    <span className="text-[11px] text-muted-foreground tabular-nums">
-                      EE: {formatExactPayCurrency(preview.statutory.philHealthEmployee, currency)}
-                    </span>
-                  </label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    disabled={!includePhilHealth}
-                    placeholder={mode === "auto" ? "Auto-calculated (blank)" : "0.00"}
-                    value={manualPhilHealth}
-                    onChange={(e) => setManualPhilHealth(e.target.value)}
-                    className="h-8 text-xs tabular-nums"
-                  />
-                </div>
-
-                <div className="space-y-1.5 rounded-lg border border-border/70 p-2.5">
-                  <label className="flex items-center justify-between gap-2 text-xs font-medium">
-                    <span className="flex items-center gap-2">
-                      <Checkbox
-                        checked={includePagIbig}
-                        onCheckedChange={(v) => setIncludePagIbig(v === true)}
-                      />
-                      Pag-IBIG Fund
-                    </span>
-                    <span className="text-[11px] text-muted-foreground tabular-nums">
-                      EE: {formatExactPayCurrency(preview.statutory.pagIbigEmployee, currency)}
-                    </span>
-                  </label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    disabled={!includePagIbig}
-                    placeholder={mode === "auto" ? "Auto-calculated (blank)" : "0.00"}
-                    value={manualPagIbig}
-                    onChange={(e) => setManualPagIbig(e.target.value)}
-                    className="h-8 text-xs tabular-nums"
-                  />
-                </div>
-
-                <div className="space-y-1.5 rounded-lg border border-border/70 p-2.5">
-                  <label className="flex items-center justify-between gap-2 text-xs font-medium">
-                    <span className="flex items-center gap-2">
-                      <Checkbox
-                        checked={includeWithholdingTax}
-                        onCheckedChange={(v) => setIncludeWithholdingTax(v === true)}
-                      />
-                      Withholding Tax (BIR)
-                    </span>
-                    <span className="text-[11px] text-muted-foreground tabular-nums">
-                      {formatExactPayCurrency(preview.statutory.withholdingTax, currency)}
-                    </span>
-                  </label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    disabled={!includeWithholdingTax}
-                    placeholder={
-                      mode === "auto"
-                        ? taxStatus.toUpperCase() === "MWE"
-                          ? "MWE exempt"
-                          : "Auto-calculated (blank)"
-                        : "0.00"
-                    }
-                    value={manualWithholdingTax}
-                    onChange={(e) => setManualWithholdingTax(e.target.value)}
-                    className="h-8 text-xs tabular-nums"
-                  />
-                </div>
+                  </p>
+                ))}
+                {dialogMeta.requiresCountryConfirmation ? (
+                  <Link
+                    to="/settings"
+                    search={{ tab: "entities" }}
+                    onClick={onClose}
+                    className="inline-block pl-5 font-semibold underline"
+                  >
+                    Confirm payroll country in Settings → Legal entities
+                  </Link>
+                ) : null}
               </div>
+            ) : null}
+
+            {dialogMeta.autoDisabled && dialogMeta.autoDisabledReason ? (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                <p>{dialogMeta.autoDisabledReason}</p>
+                {dialogMeta.requiresCountryConfirmation ? (
+                  <Link
+                    to="/settings"
+                    search={{ tab: "entities" }}
+                    onClick={onClose}
+                    className="mt-1 inline-block font-semibold underline"
+                  >
+                    Go to Settings → Legal entities
+                  </Link>
+                ) : null}
+              </div>
+            ) : null}
+
+            {mode === "off" ? (
+              <p className="text-xs text-muted-foreground">{dialogMeta.offModeHelpText}</p>
+            ) : dialogMeta.components.length > 0 ? (
+              <>
+                <p className="text-xs text-muted-foreground">
+                  {mode === "auto" ? dialogMeta.autoModeHelpText : dialogMeta.manualModeHelpText}
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {dialogMeta.components.map((comp) => {
+                    const checked =
+                      comp.flagKey === "includeSss"
+                        ? includeSss
+                        : comp.flagKey === "includePhilHealth"
+                          ? includePhilHealth
+                          : comp.flagKey === "includePagIbig"
+                            ? includePagIbig
+                            : includeWithholdingTax;
+                    const setChecked = (val: boolean) => {
+                      if (comp.flagKey === "includeSss") setIncludeSss(val);
+                      else if (comp.flagKey === "includePhilHealth") setIncludePhilHealth(val);
+                      else if (comp.flagKey === "includePagIbig") setIncludePagIbig(val);
+                      else setIncludeWithholdingTax(val);
+                    };
+                    const manualValue =
+                      comp.manualKey === "manualSss"
+                        ? manualSss
+                        : comp.manualKey === "manualPhilHealth"
+                          ? manualPhilHealth
+                          : comp.manualKey === "manualPagIbig"
+                            ? manualPagIbig
+                            : manualWithholdingTax;
+                    const setManualValue = (val: string) => {
+                      if (comp.manualKey === "manualSss") setManualSss(val);
+                      else if (comp.manualKey === "manualPhilHealth") setManualPhilHealth(val);
+                      else if (comp.manualKey === "manualPagIbig") setManualPagIbig(val);
+                      else setManualWithholdingTax(val);
+                    };
+                    const previewVal =
+                      comp.employeeLineCode === "SSS_EE"
+                        ? preview.statutory.sssEmployee
+                        : comp.employeeLineCode === "PHILHEALTH_EE"
+                          ? preview.statutory.philHealthEmployee
+                          : comp.employeeLineCode === "PAGIBIG_EE"
+                            ? preview.statutory.pagIbigEmployee
+                            : preview.statutory.withholdingTax;
+                    const isExempt = Boolean(
+                      comp.exemptTaxStatuses?.some(
+                        (s) => s.toUpperCase() === taxStatus.toUpperCase(),
+                      ),
+                    );
+
+                    return (
+                      <div
+                        key={comp.employeeLineCode}
+                        className="space-y-1.5 rounded-lg border border-border/70 p-2.5"
+                      >
+                        <label className="flex items-center justify-between gap-2 text-xs font-medium">
+                          <span className="flex items-center gap-2">
+                            <Checkbox
+                              checked={checked}
+                              onCheckedChange={(v) => setChecked(v === true)}
+                            />
+                            {comp.label}
+                          </span>
+                          <span className="text-[11px] text-muted-foreground tabular-nums">
+                            {comp.isTax ? fmt(previewVal) : `EE: ${fmt(previewVal)}`}
+                          </span>
+                        </label>
+                        <Input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          disabled={!checked}
+                          placeholder={
+                            mode === "auto"
+                              ? isExempt
+                                ? comp.exemptPlaceholder || "Exempt"
+                                : "Auto-calculated (blank)"
+                              : "0.00"
+                          }
+                          value={manualValue}
+                          onChange={(e) => setManualValue(e.target.value)}
+                          className="h-8 text-xs tabular-nums"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {mode === "auto" ? dialogMeta.autoModeHelpText : dialogMeta.manualModeHelpText}
+              </p>
             )}
           </div>
 
           {/* Live Summary Banner */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-navy px-4 py-3 text-white">
             <div className="space-y-0.5 text-xs text-white/75 tabular-nums">
-              <span>Gross {formatExactPayCurrency(preview.grossEarnings, currency)}</span>
+              <span>Gross {fmt(preview.grossEarnings)}</span>
               <span className="mx-1.5">·</span>
-              <span>Deductions {formatExactPayCurrency(preview.totalDeductions, currency)}</span>
+              <span>Deductions {fmt(preview.totalDeductions)}</span>
             </div>
             <div className="text-right">
               <div className="text-[10px] font-bold uppercase tracking-wider text-white/70">
                 Net Take-Home Pay
               </div>
               <div className="text-xl font-extrabold tabular-nums">
-                {formatExactPayCurrency(preview.netTakeHomePay, currency)}
+                {fmt(preview.netTakeHomePay)}
               </div>
             </div>
           </div>

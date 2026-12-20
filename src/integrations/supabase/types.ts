@@ -4512,6 +4512,8 @@ export type Database = {
       };
       statutory_rulesets: {
         Row: {
+          activated_at: string | null;
+          activated_by: string | null;
           business_id: string | null;
           code: string;
           country_code: string;
@@ -4523,11 +4525,16 @@ export type Database = {
           id: string;
           is_active: boolean;
           legal_entity_id: string | null;
+          retired_at: string | null;
+          retired_by: string | null;
+          status: "draft" | "active" | "retired";
           updated_at: string;
           version: string;
         };
         ComputedFields: never;
         Insert: {
+          activated_at?: string | null;
+          activated_by?: string | null;
           business_id?: string | null;
           code: string;
           country_code: string;
@@ -4537,12 +4544,16 @@ export type Database = {
           effective_from: string;
           effective_to?: string | null;
           id?: string;
-          is_active?: boolean;
           legal_entity_id?: string | null;
+          retired_at?: string | null;
+          retired_by?: string | null;
+          status?: "draft" | "active" | "retired";
           updated_at?: string;
           version: string;
         };
         Update: {
+          activated_at?: string | null;
+          activated_by?: string | null;
           business_id?: string | null;
           code?: string;
           country_code?: string;
@@ -4552,8 +4563,10 @@ export type Database = {
           effective_from?: string;
           effective_to?: string | null;
           id?: string;
-          is_active?: boolean;
           legal_entity_id?: string | null;
+          retired_at?: string | null;
+          retired_by?: string | null;
+          status?: "draft" | "active" | "retired";
           updated_at?: string;
           version?: string;
         };

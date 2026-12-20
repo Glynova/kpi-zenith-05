@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { ConfirmPayrollCountryBanner } from "@/components/payroll/confirm-payroll-country-banner";
 import { PayslipFullBreakdownDialog } from "@/components/payslip-full-breakdown-dialog";
 import {
   PayrollPayoutDialog,
@@ -84,9 +85,16 @@ import { db } from "@/lib/db";
 import {
   aggregateRunWarnings,
   attachWarningsToPrintablePayslipsHtml,
+  buildPayrollRulesDeepLink,
+  canConfirmPayrollCountry,
   computeEmployeePayrollStatutory,
   createDefaultPackRegistry,
+  getUnconfirmedPayrollCountrySummary,
+  listLegalEntitiesWithCounts,
+  renderPayslipDocumentHtml,
+  shouldLinkWarningToPayrollRules,
   SupabaseStatutoryRulesetRepository,
+  type LegalEntitySummary,
   type OrchestratedPayrollResult,
   type PayrollWarning,
 } from "@/lib/payroll";
@@ -400,6 +408,31 @@ function EmployeePayslipManagementPage() {
     return aggregateRunWarnings(results);
   }, [orchestratedByStaffId]);
 
+  const [legalEntities, setLegalEntities] = useState<LegalEntitySummary[]>([]);
+
+  useEffect(() => {
+    if (!isReady || !state.businessId || !canViewPayroll || !hasConfiguredSupabaseEnv()) {
+      setLegalEntities([]);
+      return;
+    }
+    let active = true;
+    listLegalEntitiesWithCounts(db as never, state.businessId)
+      .then((rows) => {
+        if (active) setLegalEntities(rows);
+      })
+      .catch(() => {
+        if (active) setLegalEntities([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isReady, state.businessId, canViewPayroll, refreshTick]);
+
+  const unconfirmedCountrySummary = useMemo(
+    () => getUnconfirmedPayrollCountrySummary(legalEntities),
+    [legalEntities],
+  );
+
   const previousTotalNet = useMemo(() => {
     if (previousLogs.length === 0 && Object.keys(state.payslipAdjustments).length === 0) return 0;
     const prevFactor = resolveStatutoryPeriodFactor(
@@ -640,19 +673,73 @@ function EmployeePayslipManagementPage() {
       toast.error("No payslips selected to print or save as PDF.");
       return;
     }
-    const baseHtml = buildPrintablePayslipsHtml({
-      rows: rowsToPrint,
-      businessName: state.shopName || "Daraven",
-      businessAddress: state.address || null,
-      businessTin: state.tin || null,
-      currency: state.currency,
-      startDate,
-      endDate,
+    const usesMultiCountryTemplate = rowsToPrint.some((r) => {
+      const orchestrated = orchestratedByStaffId[r.staffId];
+      const entityCountry = state.payrollContexts?.[r.staffId]?.legalEntity?.countryCode;
+      const effectiveCountry = (orchestrated?.countryCode ?? entityCountry ?? "")
+        .trim()
+        .toUpperCase();
+      return Boolean(effectiveCountry && effectiveCountry !== "PH");
     });
-    const html = attachWarningsToPrintablePayslipsHtml(
-      baseHtml,
-      rowsToPrint.map((r) => orchestratedByStaffId[r.staffId]?.warnings),
-    );
+
+    let html: string;
+    if (usesMultiCountryTemplate) {
+      html = renderPayslipDocumentHtml({
+        documentTitle: `Payslips ${startDate} to ${endDate}`,
+        slips: rowsToPrint.map((r) => {
+          const orchestrated = orchestratedByStaffId[r.staffId];
+          const entity = state.payrollContexts?.[r.staffId]?.legalEntity;
+          const countryCode = orchestrated?.countryCode ?? entity?.countryCode ?? null;
+          const currencyCode = orchestrated?.currencyCode || entity?.currencyCode || state.currency;
+          const locale = orchestrated?.locale ?? entity?.locale ?? null;
+          return {
+            name: r.name,
+            role: r.role,
+            employeeCode: r.employeeCode || "",
+            taxStatus: r.statutory.taxStatus,
+            refCode: r.refCode,
+            startDate,
+            endDate,
+            basicPay: r.effectiveBasePay,
+            isBasePayOverridden: r.isBasePayOverridden,
+            overtimePay: r.overtimePay,
+            overtimeMinutes: r.overtimeMinutes,
+            allowanceLabel: r.allowanceLabel,
+            allowanceAmount: r.additionAmount,
+            grossEarnings: r.grossEarnings,
+            otherDeductionLabel: r.deductionLabel,
+            otherDeductions: r.deductionAmount,
+            totalDeductions: r.totalDeductions,
+            netTakeHomePay: r.netTakeHomePay,
+            lines: orchestrated?.lines ?? [],
+            warnings: orchestrated?.warnings ?? [],
+            entity: {
+              legalName: entity?.legalName || state.shopName || "Daraven",
+              countryCode,
+              address: state.address || null,
+              taxId: state.tin || null,
+              currencyCode,
+              locale,
+            },
+          };
+        }),
+      });
+    } else {
+      const baseHtml = buildPrintablePayslipsHtml({
+        rows: rowsToPrint,
+        businessName: state.shopName || "Daraven",
+        businessAddress: state.address || null,
+        businessTin: state.tin || null,
+        currency: state.currency,
+        startDate,
+        endDate,
+      });
+      html = attachWarningsToPrintablePayslipsHtml(
+        baseHtml,
+        rowsToPrint.map((r) => orchestratedByStaffId[r.staffId]?.warnings),
+      );
+    }
+
     const ok = openPrintablePayslips(html);
     if (!ok) {
       toast.error("Could not open print preview for this browser.");
@@ -1081,6 +1168,14 @@ function EmployeePayslipManagementPage() {
         </div>
       </header>
 
+      {unconfirmedCountrySummary.hasUnconfirmedCountry ? (
+        <ConfirmPayrollCountryBanner
+          unconfirmedCount={unconfirmedCountrySummary.unconfirmedEntities.length}
+          affectedEmployeeCount={unconfirmedCountrySummary.affectedEmployeeCount}
+          canConfirm={canConfirmPayrollCountry(resolvedRole)}
+        />
+      ) : null}
+
       {runWarnings.length > 0 ? (
         <section
           role="status"
@@ -1092,7 +1187,15 @@ function EmployeePayslipManagementPage() {
             <div className="space-y-1">
               {runWarnings.map((warning) => (
                 <p key={`${warning.code}:${warning.message}`}>
-                  <span className="font-semibold">{warning.code}:</span> {warning.message}
+                  <span className="font-semibold">{warning.code}:</span> {warning.message}{" "}
+                  {shouldLinkWarningToPayrollRules(warning.code) ? (
+                    <a
+                      href={buildPayrollRulesDeepLink()}
+                      className="underline underline-offset-2 hover:opacity-80"
+                    >
+                      Manage payroll rules
+                    </a>
+                  ) : null}
                 </p>
               ))}
             </div>
@@ -2046,7 +2149,12 @@ function EmployeePayslipManagementPage() {
         startDate={startDate}
         endDate={endDate}
         periodFactor={periodFactor}
-        currency={state.currency}
+        currency={
+          (editingRow
+            ? state.payrollContexts?.[editingRow.staffId]?.legalEntity?.currencyCode
+            : null) || state.currency
+        }
+        payrollContext={editingRow ? (state.payrollContexts?.[editingRow.staffId] ?? null) : null}
         onSaved={() => setRefreshTick((t) => t + 1)}
       />
 
@@ -2061,7 +2169,35 @@ function EmployeePayslipManagementPage() {
         }
         startDate={startDate}
         endDate={endDate}
-        currency={state.currency}
+        currency={
+          (breakdownRow
+            ? (orchestratedByStaffId[breakdownRow.staffId]?.currencyCode ??
+              state.payrollContexts?.[breakdownRow.staffId]?.legalEntity?.currencyCode)
+            : null) || state.currency
+        }
+        entityCountryCode={
+          breakdownRow
+            ? (orchestratedByStaffId[breakdownRow.staffId]?.countryCode ??
+              state.payrollContexts?.[breakdownRow.staffId]?.legalEntity?.countryCode ??
+              null)
+            : null
+        }
+        entityLocale={
+          breakdownRow
+            ? (orchestratedByStaffId[breakdownRow.staffId]?.locale ??
+              state.payrollContexts?.[breakdownRow.staffId]?.legalEntity?.locale ??
+              null)
+            : null
+        }
+        entityLegalName={
+          breakdownRow
+            ? (state.payrollContexts?.[breakdownRow.staffId]?.legalEntity?.legalName ?? null)
+            : null
+        }
+        lines={breakdownRow ? (orchestratedByStaffId[breakdownRow.staffId]?.lines ?? null) : null}
+        warnings={
+          breakdownRow ? (orchestratedByStaffId[breakdownRow.staffId]?.warnings ?? null) : null
+        }
         overlappingPayouts={
           breakdownRow
             ? findOverlappingPayrollPayouts({

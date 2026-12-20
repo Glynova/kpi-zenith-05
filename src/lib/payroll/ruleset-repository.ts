@@ -1,5 +1,7 @@
 import type {
   RulesetResolutionResult,
+  RulesetStatus,
+  StatutoryRulesetListQuery,
   StatutoryRulesetQuery,
   StatutoryRulesetRecord,
   StatutoryRulesetRepository,
@@ -23,10 +25,15 @@ function normalizeIsoDate(raw: string): string {
   return value;
 }
 
+export const STATUTORY_RULESET_SELECT_COLUMNS =
+  "id, business_id, legal_entity_id, country_code, code, version, effective_from, effective_to, status, activated_at, activated_by, retired_at, retired_by, data_json";
+
 /**
- * Matches active rulesets using the exact inclusive semantics of the database
- * exclusion constraint `daterange(effective_from, effective_to, '[]')`:
+ * Matches active rulesets (`status === "active"`) using the exact inclusive semantics
+ * of the database exclusion constraint `daterange(effective_from, effective_to, '[]')`:
  *   effectiveFrom <= periodEnd && (effectiveTo === null || periodEnd <= effectiveTo)
+ *
+ * Drafts and retired rows NEVER compute payroll.
  *
  * Precedence (highest to lowest):
  *   1. Legal-entity scope (`businessId` + `legalEntityId` both match)
@@ -46,7 +53,7 @@ export function resolveRulesetFromRecords(
   const legalEntityId = query.legalEntityId ?? null;
 
   const eligible = records.filter((rec) => {
-    if (!rec.isActive) return false;
+    if (rec.status !== "active") return false;
     if (normalizeCountry(rec.countryCode) !== countryCode) return false;
     if (normalizeCode(rec.code) !== code) return false;
     if (rec.effectiveFrom > periodEnd) return false;
@@ -103,6 +110,40 @@ export class InMemoryStatutoryRulesetRepository implements StatutoryRulesetRepos
   async resolveRuleset(query: StatutoryRulesetQuery): Promise<RulesetResolutionResult> {
     return resolveRulesetFromRecords(this.records, query);
   }
+
+  async listRulesets(query: StatutoryRulesetListQuery): Promise<StatutoryRulesetRecord[]> {
+    const countryFilter = query.countryCode ? normalizeCountry(query.countryCode) : null;
+    const codeFilter = query.code ? normalizeCode(query.code) : null;
+    const includeDrafts = Boolean(query.includeDrafts);
+
+    return this.records
+      .filter((r) => {
+        if (r.businessId !== query.businessId || r.legalEntityId !== query.legalEntityId) {
+          return false;
+        }
+        if (countryFilter && normalizeCountry(r.countryCode) !== countryFilter) return false;
+        if (codeFilter && normalizeCode(r.code) !== codeFilter) return false;
+        if (!includeDrafts && r.status === "draft") return false;
+        return true;
+      })
+      .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom));
+  }
+
+  async getDraft(params: {
+    businessId: string;
+    legalEntityId: string;
+    rulesetId: string;
+  }): Promise<StatutoryRulesetRecord | null> {
+    return (
+      this.records.find(
+        (r) =>
+          r.id === params.rulesetId &&
+          r.businessId === params.businessId &&
+          r.legalEntityId === params.legalEntityId &&
+          r.status === "draft",
+      ) ?? null
+    );
+  }
 }
 
 export interface SupabaseRulesetRow {
@@ -114,7 +155,11 @@ export interface SupabaseRulesetRow {
   version: string;
   effective_from: string;
   effective_to: string | null;
-  is_active: boolean;
+  status: RulesetStatus;
+  activated_at?: string | null;
+  activated_by?: string | null;
+  retired_at?: string | null;
+  retired_by?: string | null;
   data_json: unknown;
 }
 
@@ -149,7 +194,7 @@ export interface SupabaseRulesetQueryClient {
   };
 }
 
-function mapSupabaseRow(row: SupabaseRulesetRow): StatutoryRulesetRecord {
+export function mapSupabaseRulesetRow(row: SupabaseRulesetRow): StatutoryRulesetRecord {
   return {
     id: row.id,
     businessId: row.business_id,
@@ -159,14 +204,18 @@ function mapSupabaseRow(row: SupabaseRulesetRow): StatutoryRulesetRecord {
     version: row.version,
     effectiveFrom: row.effective_from,
     effectiveTo: row.effective_to,
-    isActive: row.is_active,
+    status: row.status,
+    activatedAt: row.activated_at ?? null,
+    activatedBy: row.activated_by ?? null,
+    retiredAt: row.retired_at ?? null,
+    retiredBy: row.retired_by ?? null,
     data: row.data_json,
   };
 }
 
 /**
  * Production repository adapter reading `public.statutory_rulesets` from Supabase.
- * Precedence and inclusive `period_end` matching are enforced via `resolveRulesetFromRecords`.
+ * Reads `status = 'active'` exclusively for computation; drafts never compute payroll.
  */
 export class SupabaseStatutoryRulesetRepository implements StatutoryRulesetRepository {
   private readonly client: SupabaseRulesetQueryClient;
@@ -182,12 +231,10 @@ export class SupabaseStatutoryRulesetRepository implements StatutoryRulesetRepos
 
     const { data, error } = await this.client
       .from("statutory_rulesets")
-      .select(
-        "id, business_id, legal_entity_id, country_code, code, version, effective_from, effective_to, is_active, data_json",
-      )
+      .select(STATUTORY_RULESET_SELECT_COLUMNS)
       .eq("country_code", countryCode)
       .eq("code", code)
-      .eq("is_active", true)
+      .eq("status", "active")
       .lte("effective_from", periodEnd)
       .or(`effective_to.is.null,effective_to.gte.${periodEnd}`);
 
@@ -195,7 +242,7 @@ export class SupabaseStatutoryRulesetRepository implements StatutoryRulesetRepos
       throw new Error(`Failed to query statutory_rulesets: ${error.message}`);
     }
 
-    const records = (data ?? []).map(mapSupabaseRow);
+    const records = (data ?? []).map(mapSupabaseRulesetRow);
     return resolveRulesetFromRecords(records, {
       ...query,
       countryCode,

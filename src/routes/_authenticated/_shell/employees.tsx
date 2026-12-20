@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 
 import { BarcodeGraphic } from "@/components/barcode-preview";
+import { EmployeeGovIdsSection } from "@/components/payroll/employee-gov-ids-section";
 import {
   BackHeader,
   GroupCard,
@@ -52,6 +53,8 @@ import {
   type OvertimeRateMode,
   type StaffDefaultAvatar,
 } from "@/lib/employee-id";
+import { useBusiness } from "@/lib/business-context";
+import { createDefaultPackRegistry, resolveStatutoryDialogMeta } from "@/lib/payroll";
 import { printHtmlDocument } from "@/lib/print-frame";
 import { useShopStore, type StaffMember } from "@/lib/shop-store";
 import { generateRandomStaffPin, sanitizeStaffPinInput, validateStaffPin } from "@/lib/staff-pins";
@@ -64,10 +67,15 @@ export const Route = createFileRoute("/_authenticated/_shell/employees")({
 
 const ROLES: StaffMember["role"][] = ["Cashier", "Manager", "Stock person", "Regular", "Owner"];
 
+const GOV_ID_ROLES = new Set(["owner", "admin", "hr"]);
+
 function StaffPage() {
+  const { role: bizRole } = useBusiness();
   const { state, loading, addStaffMember, updateStaffMember, setStaffPin, formatPhp } =
     useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
+  const resolvedRole = (bizRole ?? state.businessRole ?? "").toLowerCase();
+  const canAccessGovIds = GOV_ID_ROLES.has(resolvedRole);
 
   // Add staff modal state
   const [openAdd, setOpenAdd] = useState(false);
@@ -1028,6 +1036,27 @@ function StaffPage() {
                 {editBusy ? "Saving..." : "Save changes"}
               </PrimaryButton>
             </form>
+            {(() => {
+              const ctx = state.payrollContexts?.[editingStaff.id];
+              const meta = resolveStatutoryDialogMeta({
+                registry: createDefaultPackRegistry(),
+                workCountry: ctx?.employment?.workCountry ?? null,
+                taxResidency: ctx?.employment?.taxResidency ?? null,
+                legalEntityCountryCode: ctx?.legalEntity?.countryCode ?? null,
+                legacySource: ctx?.legacySource ?? null,
+              });
+              return (
+                <div className="mt-4 border-t border-divider pt-4">
+                  <EmployeeGovIdsSection
+                    businessId={state.businessId}
+                    employeeId={editingStaff.id}
+                    countryCode={meta.resolvedCountryCode}
+                    fields={meta.employeeFields}
+                    canAccessGovIds={canAccessGovIds}
+                  />
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

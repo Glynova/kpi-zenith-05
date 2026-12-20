@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Clock, Download, Mail, Pencil, ReceiptText, Trash2 } from "lucide-react";
+import { AlertTriangle, Clock, Download, Mail, Pencil, ReceiptText, Trash2 } from "lucide-react";
 
 import { StaffAvatar } from "@/components/staff-avatar";
 import { Badge } from "@/components/ui/badge";
@@ -11,7 +11,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { formatExactPayCurrency, formatShiftDuration } from "@/lib/employee-id";
+import { formatShiftDuration } from "@/lib/employee-id";
+import {
+  formatEntityCurrency,
+  getPayslipTemplate,
+  parseDecimalToMinor,
+  type PayrollWarning,
+  type StatutoryLine,
+} from "@/lib/payroll";
 import { type EnrichedPayslipRow } from "@/lib/payroll-statutory";
 import {
   formatDateRangeLabel,
@@ -39,6 +46,11 @@ export function PayslipFullBreakdownDialog({
   onVoidPayout,
   onDownloadPdf,
   onSendEmail,
+  entityCountryCode,
+  entityLocale,
+  entityLegalName,
+  lines,
+  warnings,
 }: {
   open: boolean;
   onClose: () => void;
@@ -46,6 +58,11 @@ export function PayslipFullBreakdownDialog({
   startDate: string;
   endDate: string;
   currency: string;
+  entityCountryCode?: string | null;
+  entityLocale?: string | null;
+  entityLegalName?: string | null;
+  lines?: readonly StatutoryLine[] | null;
+  warnings?: readonly PayrollWarning[] | null;
   overlappingPayouts: readonly PayrollPayoutRecord[];
   canAdjustOvertime: boolean;
   canManagePay: boolean;
@@ -72,6 +89,116 @@ export function PayslipFullBreakdownDialog({
   const basicPay = row.isBasePayOverridden ? row.effectiveBasePay : row.regularPay;
   const otPay = row.isBasePayOverridden ? 0 : row.overtimePay;
   const otHours = (row.overtimeMinutes / 60).toFixed(1);
+  const fmt = (amount: number) => formatEntityCurrency(amount, currency, currency, entityLocale);
+
+  const effectiveLines: StatutoryLine[] =
+    lines && lines.length > 0
+      ? [...lines]
+      : (() => {
+          const toMinor = (v: number) => parseDecimalToMinor(v, currency, "HALF_UP_ORACLE");
+          return [
+            {
+              componentCode: "SSS_EE",
+              label: "SSS Contribution",
+              side: "employee_deduction" as const,
+              amountMinor: toMinor(row.statutory.sssEmployee),
+              currencyCode: currency,
+              currencyMinorUnit: 2,
+              isManualOverride: false,
+              jurisdiction: "work" as const,
+            },
+            {
+              componentCode: "SSS_ER",
+              label: "SSS Contribution (Employer)",
+              side: "employer_contribution" as const,
+              amountMinor: toMinor(row.statutory.sssEmployer),
+              currencyCode: currency,
+              currencyMinorUnit: 2,
+              isManualOverride: false,
+              jurisdiction: "work" as const,
+            },
+            {
+              componentCode: "PHILHEALTH_EE",
+              label: "PhilHealth",
+              side: "employee_deduction" as const,
+              amountMinor: toMinor(row.statutory.philHealthEmployee),
+              currencyCode: currency,
+              currencyMinorUnit: 2,
+              isManualOverride: false,
+              jurisdiction: "work" as const,
+            },
+            {
+              componentCode: "PHILHEALTH_ER",
+              label: "PhilHealth (Employer)",
+              side: "employer_contribution" as const,
+              amountMinor: toMinor(row.statutory.philHealthEmployer),
+              currencyCode: currency,
+              currencyMinorUnit: 2,
+              isManualOverride: false,
+              jurisdiction: "work" as const,
+            },
+            {
+              componentCode: "PAGIBIG_EE",
+              label: "Pag-IBIG Fund",
+              side: "employee_deduction" as const,
+              amountMinor: toMinor(row.statutory.pagIbigEmployee),
+              currencyCode: currency,
+              currencyMinorUnit: 2,
+              isManualOverride: false,
+              jurisdiction: "work" as const,
+            },
+            {
+              componentCode: "PAGIBIG_ER",
+              label: "Pag-IBIG Fund (Employer)",
+              side: "employer_contribution" as const,
+              amountMinor: toMinor(row.statutory.pagIbigEmployer),
+              currencyCode: currency,
+              currencyMinorUnit: 2,
+              isManualOverride: false,
+              jurisdiction: "work" as const,
+            },
+            {
+              componentCode: "BIR_WHT",
+              label: "Withholding Tax (BIR)",
+              side: "tax" as const,
+              amountMinor: toMinor(row.statutory.withholdingTax),
+              currencyCode: currency,
+              currencyMinorUnit: 2,
+              isManualOverride: false,
+              jurisdiction: "work" as const,
+            },
+          ];
+        })();
+
+  const template = getPayslipTemplate(entityCountryCode ?? "PH");
+  const deductionRows = template.buildDeductionRows({
+    name: row.name,
+    role: row.role,
+    employeeCode: row.employeeCode,
+    taxStatus: row.statutory.taxStatus,
+    refCode: row.refCode,
+    startDate,
+    endDate,
+    basicPay,
+    isBasePayOverridden: row.isBasePayOverridden,
+    overtimePay: otPay,
+    overtimeMinutes: row.overtimeMinutes,
+    allowanceLabel: row.allowanceLabel,
+    allowanceAmount: row.additionAmount,
+    grossEarnings: row.grossEarnings,
+    otherDeductionLabel: row.otherDeductionLabel,
+    otherDeductions: row.otherDeductions,
+    totalDeductions: row.totalDeductions,
+    netTakeHomePay: row.netTakeHomePay,
+    lines: effectiveLines,
+    warnings: warnings ?? undefined,
+    entity: {
+      legalName: entityLegalName || "Daraven",
+      countryCode: entityCountryCode ?? "PH",
+      currencyCode: currency,
+      locale: entityLocale ?? null,
+    },
+  });
 
   async function handleConfirmVoid(payoutId: string) {
     setVoidingId(payoutId);
@@ -204,6 +331,19 @@ export function PayslipFullBreakdownDialog({
           <div
             className={cn("space-y-2.5 sm:space-y-3", mobileTab !== "summary" && "hidden md:block")}
           >
+            {warnings && warnings.length > 0 ? (
+              <div className="space-y-1 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                {warnings.map((w) => (
+                  <p key={`${w.code}:${w.message}`} className="flex items-start gap-1.5">
+                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <span>
+                      <strong>{w.code}:</strong> {w.message}
+                    </span>
+                  </p>
+                ))}
+              </div>
+            ) : null}
+
             <div className="grid grid-cols-2 gap-2 md:gap-3">
               <div className="flex flex-col rounded-xl border border-border bg-card p-2.5 md:p-4">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground md:text-[11px]">
@@ -216,23 +356,19 @@ export function PayslipFullBreakdownDialog({
                       <span className="hidden sm:inline">Basic Pay</span>
                       {row.isBasePayOverridden ? "*" : ""}
                     </span>
-                    <span className="shrink-0 font-medium tabular-nums">
-                      {formatExactPayCurrency(basicPay, currency)}
-                    </span>
+                    <span className="shrink-0 font-medium tabular-nums">{fmt(basicPay)}</span>
                   </div>
                   <div className="flex items-baseline justify-between gap-1.5">
                     <span className="truncate text-muted-foreground">
                       <span className="sm:hidden">OT ({otHours}h)</span>
                       <span className="hidden sm:inline">Overtime ({otHours} hrs)</span>
                     </span>
-                    <span className="shrink-0 font-medium tabular-nums">
-                      {formatExactPayCurrency(otPay, currency)}
-                    </span>
+                    <span className="shrink-0 font-medium tabular-nums">{fmt(otPay)}</span>
                   </div>
                   <div className="flex items-baseline justify-between gap-1.5">
                     <span className="truncate text-muted-foreground">{row.allowanceLabel}</span>
                     <span className="shrink-0 font-medium tabular-nums">
-                      {formatExactPayCurrency(row.additionAmount, currency)}
+                      {fmt(row.additionAmount)}
                     </span>
                   </div>
                   <div className="mt-auto flex items-baseline justify-between gap-1.5 border-t border-border pt-1.5 font-bold md:pt-2">
@@ -240,9 +376,7 @@ export function PayslipFullBreakdownDialog({
                       <span className="sm:hidden">Gross</span>
                       <span className="hidden sm:inline">Total Gross Earnings</span>
                     </span>
-                    <span className="shrink-0 tabular-nums">
-                      {formatExactPayCurrency(row.grossEarnings, currency)}
-                    </span>
+                    <span className="shrink-0 tabular-nums">{fmt(row.grossEarnings)}</span>
                   </div>
                 </div>
               </div>
@@ -253,74 +387,40 @@ export function PayslipFullBreakdownDialog({
                   <span className="hidden sm:inline">Statutory &amp; Tax Deductions</span>
                 </p>
                 <div className="mt-1.5 flex flex-1 flex-col gap-1 text-[11px] leading-tight sm:text-sm md:mt-2 md:gap-1.5">
-                  <div className="flex items-baseline justify-between gap-1.5">
-                    <span className="truncate text-muted-foreground">
-                      <span className="sm:hidden">SSS</span>
-                      <span className="hidden sm:inline">SSS Contribution</span>
-                      {row.statutory.sssEmployer > 0 ? (
-                        <span className="ml-1 hidden text-[10px] sm:inline">
-                          (ER {formatExactPayCurrency(row.statutory.sssEmployer, currency)})
+                  {deductionRows.length > 0 ? (
+                    deductionRows.map((item) => (
+                      <div key={item.key} className="flex items-baseline justify-between gap-1.5">
+                        <span className="truncate text-muted-foreground">
+                          <span className="sm:hidden">{item.shortLabel || item.label}</span>
+                          <span className="hidden sm:inline">{item.label}</span>
+                          {item.employerNote ? (
+                            <span className="ml-1 hidden text-[10px] sm:inline">
+                              ({item.employerNote})
+                            </span>
+                          ) : null}
+                          {template.key !== "PH" && item.jurisdiction ? (
+                            <span className="ml-1 hidden rounded bg-muted px-1 py-0.5 text-[9px] uppercase sm:inline">
+                              {item.jurisdiction}
+                            </span>
+                          ) : null}
                         </span>
-                      ) : null}
-                    </span>
-                    <span className="shrink-0 font-medium tabular-nums">
-                      {formatExactPayCurrency(row.statutory.sssEmployee, currency)}
-                    </span>
-                  </div>
-                  <div className="flex items-baseline justify-between gap-1.5">
-                    <span className="truncate text-muted-foreground">
-                      PhilHealth
-                      {row.statutory.philHealthEmployer > 0 ? (
-                        <span className="ml-1 hidden text-[10px] sm:inline">
-                          (ER {formatExactPayCurrency(row.statutory.philHealthEmployer, currency)})
+                        <span className="shrink-0 font-medium tabular-nums">
+                          {item.amountFormatted}
                         </span>
-                      ) : null}
-                    </span>
-                    <span className="shrink-0 font-medium tabular-nums">
-                      {formatExactPayCurrency(row.statutory.philHealthEmployee, currency)}
-                    </span>
-                  </div>
-                  <div className="flex items-baseline justify-between gap-1.5">
-                    <span className="truncate text-muted-foreground">
-                      <span className="sm:hidden">Pag-IBIG</span>
-                      <span className="hidden sm:inline">Pag-IBIG Fund</span>
-                      {row.statutory.pagIbigEmployer > 0 ? (
-                        <span className="ml-1 hidden text-[10px] sm:inline">
-                          (ER {formatExactPayCurrency(row.statutory.pagIbigEmployer, currency)})
-                        </span>
-                      ) : null}
-                    </span>
-                    <span className="shrink-0 font-medium tabular-nums">
-                      {formatExactPayCurrency(row.statutory.pagIbigEmployee, currency)}
-                    </span>
-                  </div>
-                  <div className="flex items-baseline justify-between gap-1.5">
-                    <span className="truncate text-muted-foreground">
-                      <span className="sm:hidden">Tax (BIR)</span>
-                      <span className="hidden sm:inline">Withholding Tax (BIR)</span>
-                    </span>
-                    <span className="shrink-0 font-medium tabular-nums">
-                      {formatExactPayCurrency(row.statutory.withholdingTax, currency)}
-                    </span>
-                  </div>
-                  {row.otherDeductions > 0 ? (
-                    <div className="flex items-baseline justify-between gap-1.5">
-                      <span className="truncate text-muted-foreground">
-                        {row.otherDeductionLabel}
-                      </span>
-                      <span className="shrink-0 font-medium tabular-nums">
-                        {formatExactPayCurrency(row.otherDeductions, currency)}
-                      </span>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="flex items-baseline justify-between gap-1.5 text-muted-foreground">
+                      <span>No deductions applied</span>
+                      <span className="tabular-nums">{fmt(0)}</span>
                     </div>
-                  ) : null}
+                  )}
                   <div className="mt-auto flex items-baseline justify-between gap-1.5 border-t border-border pt-1.5 font-bold md:pt-2">
                     <span className="truncate">
                       <span className="sm:hidden">Total Ded.</span>
                       <span className="hidden sm:inline">Total Deductions</span>
                     </span>
-                    <span className="shrink-0 tabular-nums">
-                      {formatExactPayCurrency(row.totalDeductions, currency)}
-                    </span>
+                    <span className="shrink-0 tabular-nums">{fmt(row.totalDeductions)}</span>
                   </div>
                 </div>
               </div>
@@ -338,7 +438,7 @@ export function PayslipFullBreakdownDialog({
                 Net Take-Home Pay
               </span>
               <span className="text-lg font-extrabold tabular-nums md:text-2xl">
-                {formatExactPayCurrency(row.netTakeHomePay, currency)}
+                {fmt(row.netTakeHomePay)}
               </span>
             </div>
           </div>
@@ -377,8 +477,7 @@ export function PayslipFullBreakdownDialog({
                             {formatPayrollPaymentMethodLabel(payout.paymentMethod)}
                           </p>
                           <p className="text-muted-foreground tabular-nums">
-                            Paid {payout.payoutDate} · Total{" "}
-                            {formatExactPayCurrency(payout.totalAmount, currency)}
+                            Paid {payout.payoutDate} · Total {fmt(payout.totalAmount)}
                           </p>
                         </div>
                         {canManagePay ? (

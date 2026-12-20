@@ -81,7 +81,7 @@ export function loadPhSeedRulesetRecord(rootDir = process.cwd()): StatutoryRules
     version: seed.version,
     effectiveFrom: seed.effectiveFrom,
     effectiveTo: seed.effectiveTo,
-    isActive: true,
+    status: "active",
     data: seed.data,
   };
 }

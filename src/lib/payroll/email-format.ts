@@ -289,15 +289,26 @@ export function buildGenericPayslipPlainText(params: {
 
 /**
  * Attaches escaped statutory warning banners (`CROSS_BORDER`, `COUNTRY_INFERRED`,
- * `LEGACY_COUNTRY_UNCONFIRMED`, `KNOWN_QUIRK_APPLIED`) to each `<section class="slip">`
+ * `LEGACY_COUNTRY_UNCONFIRMED`, `KNOWN_QUIRK_APPLIED`, `GENERIC_RULES_UNVERIFIED`) to each `<section class="slip">`
  * inside printable payslip HTML without modifying frozen `src/lib/payroll-statutory.ts`.
+ *
+ * Fails loudly by throwing if printable markup changes or anchor count mismatches `warningsPerSlip.length`.
  */
 export function attachWarningsToPrintablePayslipsHtml(
   printableHtml: string,
   warningsPerSlip: ReadonlyArray<readonly PayrollWarning[] | undefined>,
 ): string {
+  const headerPattern = /<header class="slip-head">[\s\S]*?<\/header>/g;
+  const matchedHeaders = printableHtml.match(headerPattern)?.length ?? 0;
+
+  if (matchedHeaders !== warningsPerSlip.length) {
+    throw new Error(
+      `Cannot attach payslip warnings: expected ${warningsPerSlip.length} <header class="slip-head"> anchor(s) in printable HTML, found ${matchedHeaders}.`,
+    );
+  }
+
   let slipIndex = 0;
-  return printableHtml.replace(/<header class="slip-head">[\s\S]*?<\/header>/g, (headerHtml) => {
+  return printableHtml.replace(headerPattern, (headerHtml) => {
     const warnings = warningsPerSlip[slipIndex];
     slipIndex += 1;
     if (!warnings || warnings.length === 0) return headerHtml;

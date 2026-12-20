@@ -194,6 +194,9 @@ describe("generic payslip email formatting & legacy PH backward compatibility", 
       endDate: "2026-06-15",
     });
 
+    // Confirm real buildPrintablePayslipsHtml output contains the exact expected anchor.
+    expect(baseHtml.match(/<header class="slip-head">[\s\S]*?<\/header>/g)).toHaveLength(1);
+
     const withWarnings = attachWarningsToPrintablePayslipsHtml(baseHtml, [
       [
         { code: "CROSS_BORDER", message: "Work country (PH) != residency (SG)." },
@@ -217,5 +220,21 @@ describe("generic payslip email formatting & legacy PH backward compatibility", 
     expect(withWarnings).toContain("KNOWN_QUIRK_APPLIED");
     expect(withWarnings).not.toContain("<script>alert(1)</script>");
     expect(withWarnings).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+
+    // Fail loudly if printable HTML markup changes its anchor element/class.
+    const alteredMarkup = baseHtml.replace('class="slip-head"', 'class="slip-header-renamed"');
+    expect(() =>
+      attachWarningsToPrintablePayslipsHtml(alteredMarkup, [
+        [{ code: "CROSS_BORDER", message: "Must not be silently dropped." }],
+      ]),
+    ).toThrow(/expected 1 <header class="slip-head"> anchor\(s\) in printable HTML, found 0/i);
+
+    // Fail loudly if warning array length does not match number of printable slips.
+    expect(() =>
+      attachWarningsToPrintablePayslipsHtml(baseHtml, [
+        [{ code: "CROSS_BORDER", message: "Slip 1" }],
+        [{ code: "COUNTRY_INFERRED", message: "Slip 2 missing" }],
+      ]),
+    ).toThrow(/expected 2 <header class="slip-head"> anchor\(s\) in printable HTML, found 1/i);
   });
 });

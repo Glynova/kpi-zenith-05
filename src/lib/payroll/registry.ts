@@ -1,8 +1,11 @@
+import { createGenericPack, GENERIC_RULESET_CODE } from "./packs/generic-pack";
 import type {
   CountryPayrollPack,
   PackResolutionContext,
   PackResolutionResult,
   PayrollWarning,
+  StatutoryRulesetRecord,
+  StatutoryRulesetRepository,
 } from "./types";
 
 function normalizeCountryCode(raw?: string | null): string | null {
@@ -121,5 +124,63 @@ export function resolvePack(
     pack,
     resolvedCountryCode,
     warnings,
+  };
+}
+
+/**
+ * Resolves a real country pack first; ONLY when `UNSUPPORTED_COUNTRY_PACK` occurs for an
+ * identified legal entity with an active `GENERIC` ruleset does it return a `GenericPack`.
+ * Real packs (such as `PH`) are NEVER shadowed by `GENERIC` rulesets.
+ */
+export async function resolvePackWithGenericFallback(params: {
+  registry: PackRegistry;
+  rulesetRepository: StatutoryRulesetRepository;
+  context: PackResolutionContext;
+  periodEnd: string;
+  businessId: string;
+  legalEntityId?: string | null;
+  fallbackCurrencyCode?: string | null;
+}): Promise<PackResolutionResult & { genericRuleset?: StatutoryRulesetRecord }> {
+  const realResolution = resolvePack(params.registry, params.context);
+  if (
+    realResolution.pack ||
+    realResolution.blockedReason !== "UNSUPPORTED_COUNTRY_PACK" ||
+    !realResolution.resolvedCountryCode ||
+    !params.legalEntityId
+  ) {
+    return realResolution;
+  }
+
+  const match = await params.rulesetRepository.resolveRuleset({
+    countryCode: realResolution.resolvedCountryCode,
+    code: GENERIC_RULESET_CODE,
+    periodEnd: params.periodEnd,
+    businessId: params.businessId,
+    legalEntityId: params.legalEntityId,
+  });
+
+  if (!match.ok) {
+    return realResolution;
+  }
+
+  const parsedCurrency =
+    match.ruleset.data &&
+    typeof match.ruleset.data === "object" &&
+    "currencyCode" in match.ruleset.data &&
+    typeof (match.ruleset.data as { currencyCode?: unknown }).currencyCode === "string"
+      ? (match.ruleset.data as { currencyCode: string }).currencyCode
+      : params.fallbackCurrencyCode || "USD";
+
+  const genericPack = createGenericPack({
+    countryCode: realResolution.resolvedCountryCode,
+    currencyCode: parsedCurrency,
+    version: match.ruleset.version,
+  });
+
+  return {
+    pack: genericPack,
+    resolvedCountryCode: realResolution.resolvedCountryCode,
+    warnings: realResolution.warnings,
+    genericRuleset: match.ruleset,
   };
 }

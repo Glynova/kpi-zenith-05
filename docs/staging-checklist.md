@@ -112,10 +112,35 @@ Using two real staging tenant accounts (Tenant A owner, Tenant B owner) and one 
 ## 7. Phase 3 Rollout & `SHADOW -> PACK` Exit Criteria
 
 - [ ] **Emergency kill switch verified:** Confirm `PAYROLL_ENGINE_MAX_MODE` is configured server-side (read per request, never cached at boot). Flipping it to `LEGACY` immediately caps all tenants to `LEGACY` on the next request without restarting or redeploying.
-- [ ] **Dual-write rollback verified:** Edit a test employee's statutory config in `PACK`, confirm both `public.payroll_profiles` and `business_settings.extra.staff_statutory_configs` updated, flip tenant mode back to `LEGACY`, and confirm calculation output matches pre-rollback output identically.
-- [ ] **Shadow isolation confirmed:** Confirm `SHADOW` mode executes no DB writes other than the optional mismatch log, and any pack/lookup/logger error or timeout leaves the served legacy output unchanged.
-- [ ] **Exit gate (`SHADOW -> PACK`):** Run **at least 2 full pay cycles** in `SHADOW` per tenant. Generate the PII-free per-tenant report via `buildShadowMismatchReport(entries)` and confirm:
-  - Total unexplained mismatches: **0**.
+- [ ] **Dual-write rollback & failure handling verified:**
+  - Edit a test employee's statutory config in `PACK`, confirm both `public.payroll_profiles` and `business_settings.extra.staff_statutory_configs` updated, flip tenant mode back to `LEGACY`, and confirm calculation output matches pre-rollback output identically.
+  - Simulate a partial write failure (either `payroll_profiles` succeeds / `legacy_json` fails, or reverse) and confirm a `PayrollDualWriteError` surfaces to the caller, a PII-free `[payroll:dual-write-failure]` event is logged, and `reconcilePayrollDualWrite({ sourceStore })` restores parity cleanly.
+- [ ] **Shadow isolation confirmed:** Confirm `SHADOW` mode executes no DB writes other than optional telemetry logs (`logMismatch` / `logEvaluation`), and any pack/lookup/logger error or timeout leaves the served legacy output unchanged.
+- [ ] **Exit gate (`SHADOW -> PACK`):** Run **at least 2 full pay cycles** in `SHADOW` per tenant. Generate the PII-free per-tenant report via `buildShadowMismatchReport(entries, { evaluations })` and confirm:
+  - `totalMismatches` (unexplained value/tag diffs): **0**.
+  - `errorCount` (`SHADOW_ERROR`): **0**.
+  - `timeoutRatePct` (`SHADOW_TIMEOUT` / `totalEvaluations`): **strictly below `< 1.0%`** (proposed default threshold; confirm agreed threshold before promotion).
+  - `comparedCoveragePct` is recorded alongside sign-off (`meetsExitCriteria === true`, `exitBlockers` empty).
   - Every explained mismatch (if any) is documented with field, minor-unit delta, root cause, and **accountant sign-off** before advancing `payroll_engine_mode` to `PACK`.
-- [ ] **Warning visibility verified:** Confirm `CROSS_BORDER`, `COUNTRY_INFERRED`, `LEGACY_COUNTRY_UNCONFIRMED`, and `KNOWN_QUIRK_APPLIED` appear on the payroll run header, payslip UI rows, emailed payslips (HTML + plain text), and printable payslip HTML.
+- [ ] **Warning visibility verified:** Confirm `CROSS_BORDER`, `COUNTRY_INFERRED`, `LEGACY_COUNTRY_UNCONFIRMED`, and `KNOWN_QUIRK_APPLIED` appear on the payroll run header, payslip UI rows, emailed payslips (HTML + plain text), and printable payslip HTML (and confirm `attachWarningsToPrintablePayslipsHtml` throws if slip-head markup changes).
 - [ ] **Legacy JSON retained:** Do **not** remove `business_settings.extra.staff_statutory_configs` during Phase 3. Retiring legacy JSON is a separate, explicit post-cutover step.
+
+## 8. Phase 4 Role Alignment & Verification Follow-Ups
+
+- [ ] Apply forward migration `supabase/migrations/20261220000300_payroll_role_alignment.sql` (do not modify `20261220000100` or `20261220000200`) and verify rollback `supabase/migrations/rollbacks/20261220000300_payroll_role_alignment.down.sql` on staging:
+  - `public.log_gov_id_reveal` must allow **`owner`, `admin`, and `hr` only** (rejecting `manager`, `accountant`, `cashier`, and `anon`), matching `public.employee_government_ids` RLS, server functions, and UI.
+  - `public.legal_entities` writes (`legal_entities_write` RLS) must allow **`owner` and `admin` only**, matching `settings.tsx`, `ConfirmPayrollCountryBanner`, and `confirmLegalEntityCountryFn`.
+- [ ] **Government ID 30s auto re-mask test coverage (known limitation):** The 30-second auto re-mask for revealed government IDs is currently verified **only by a timer-contract test** (`src/lib/payroll/phase4-contracts.test.ts`), not by mounting the React component. Adding full component tests for `EmployeeGovIdsSection` (covering reveal, hide, 30s auto re-mask, and immediate unmount cleanup) is a follow-up task once `jsdom` and React Testing Library are installed.
+
+## 9. Phase 5 Generic Fallback Payroll Engine (`20261220000400`)
+
+- [ ] Apply forward migration `supabase/migrations/20261220000400_generic_payroll_rulesets.sql` after `20261220000300` (do **not** edit `20261220000100`, `20261220000200`, or `20261220000300`):
+  - Confirm `statutory_rulesets.status` backfills `is_active = true -> 'active'`, `false -> 'retired'`, and seeded `PH_STATUTORY` remains `'active'`.
+  - Confirm `statutory_rulesets.is_active` is a stored generated column derived from `status = 'active'` and rejects direct writes.
+  - Confirm `statutory_rulesets_no_overlap_excl` applies strictly `WHERE (status = 'active')` (overlapping drafts allowed; overlapping active rows rejected; global `PH_STATUTORY` protected).
+  - Confirm `statutory_rulesets_select` hides `draft` rows from non-admin roles and `statutory_rulesets_write` allows `owner` and `admin` only (`accountant` dropped).
+  - Confirm `audit_statutory_rulesets_safe` writes explicit columns + `payload_bytes` only and **never** logs `data_json`.
+  - Confirm `payslip_lines.ruleset_id` foreign key remains `ON DELETE RESTRICT`.
+- [ ] Verify rollback `supabase/migrations/rollbacks/20261220000400_generic_payroll_rulesets.down.sql` on staging (restores `000100` RLS policies **before** dropping `status`, converts `is_active` back to a writable boolean preserving active state, and rebuilds the `WHERE (is_active = true)` exclusion constraint).
+- [ ] **Generic ruleset builder UI test coverage (known limitation):** `jsdom` and React Testing Library are not installed in this repository. UI visibility gating, warning link predicates, and deep-link URLs are verified via pure helper tests (`src/lib/payroll/packs/generic-pack.test.ts`), not mounted React component tests. Full interactive component tests for `GenericRulesetsPanel` and `LegalEntitiesPanel` are a follow-up once `jsdom` and React Testing Library are installed.
+- [ ] **Deferred items:** `employments.employment_type` (`NULL = unspecified`) and a second real country pack (chosen by customer demand) are tracked in `roadmap.md` and intentionally excluded from Phase 5.
