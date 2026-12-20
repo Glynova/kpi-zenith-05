@@ -73,7 +73,7 @@ export function PublicPricingHeader({ onUsePromo }: { onUsePromo?: (code: string
             type="button"
             onClick={toggleTheme}
             aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-            className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors hover:border-primary/60 sm:size-10"
+            className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors hover:border-primary/60 sm:size-10"
           >
             {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
@@ -81,7 +81,7 @@ export function PublicPricingHeader({ onUsePromo }: { onUsePromo?: (code: string
           {state.signedIn ? (
             <Link
               to="/dashboard"
-              className="inline-flex h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 sm:h-10 sm:px-4 sm:text-sm"
+              className="inline-flex h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-lg bg-primary px-3.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 sm:h-10 sm:px-4"
             >
               Open shop
             </Link>
@@ -89,7 +89,7 @@ export function PublicPricingHeader({ onUsePromo }: { onUsePromo?: (code: string
             <Link
               to="/auth"
               search={{ mode: "signin" }}
-              className="inline-flex h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 sm:h-10 sm:px-4 sm:text-sm"
+              className="inline-flex h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-lg bg-primary px-3.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 sm:h-10 sm:px-4"
             >
               Login
             </Link>

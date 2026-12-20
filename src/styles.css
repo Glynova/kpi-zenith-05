@@ -221,6 +221,17 @@ html.text-scale-xl {
     outline: 2px solid hsl(var(--ring));
     outline-offset: 2px;
   }
+
+  /* Mobile-first input zoom guard: prevent iOS Safari auto-zoom on focus (< 16px) */
+  @media (max-width: 639.98px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not(
+        [type="color"]
+      ),
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
 }
 
 .tabular-nums {

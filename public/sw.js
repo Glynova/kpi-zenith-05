@@ -1,10 +1,10 @@
 /* Daraven Offline-First Service Worker */
-const SHELL_CACHE = "daraven-shell-v4";
-const STATIC_CACHE = "daraven-static-v4";
-const PAGE_CACHE = "daraven-pages-v4";
+const SHELL_CACHE = "daraven-shell-v6";
+const STATIC_CACHE = "daraven-static-v6";
+const PAGE_CACHE = "daraven-pages-v6";
+const CACHE_VERSION = "v6";
 const EXPECTED_CACHES = new Set([SHELL_CACHE, STATIC_CACHE, PAGE_CACHE]);
-
-const PRECACHE_URLS = [
+const DEFAULT_CORE_ROUTES = [
   "/",
   "/pricing",
   "/auth",
@@ -33,21 +33,18 @@ const PRECACHE_URLS = [
   "/daily-close",
   "/offline-queue",
   "/settings",
-  "/site.webmanifest",
-  "/icon-192.png",
-  "/icon-512.png",
-  "/icon-maskable-512.png",
-  "/apple-touch-icon.png",
-  "/favicon-32x32.png",
-  "/favicon-16x16.png",
-  "/favicon.png",
-  "/favicon.ico",
 ];
 
 function isCacheableResponse(response) {
   return Boolean(
     response && response.ok && (response.type === "basic" || response.type === "cors"),
   );
+}
+
+function isCacheableModuleResponse(response) {
+  if (!isCacheableResponse(response)) return false;
+  const contentType = (response.headers.get("content-type") || "").toLowerCase();
+  return !contentType.includes("text/html");
 }
 
 function normalizedPageKey(url) {
@@ -266,13 +263,25 @@ self.addEventListener("install", (event) => {
     caches
       .open(SHELL_CACHE)
       .then(async (cache) => {
+        const coreInstallUrls = [
+          "/",
+          "/site.webmanifest",
+          "/icon-192.png",
+          "/icon-512.png",
+          "/icon-maskable-512.png",
+          "/apple-touch-icon.png",
+          "/favicon-32x32.png",
+          "/favicon-16x16.png",
+          "/favicon.png",
+          "/favicon.ico",
+        ];
         await Promise.allSettled(
-          PRECACHE_URLS.map(async (path) => {
+          coreInstallUrls.map(async (path) => {
             try {
-              const res = await fetchWithTimeout(path, 5000, { credentials: "same-origin" });
+              const res = await fetchWithTimeout(path, 8000, { credentials: "same-origin" });
               if (res && res.ok) {
                 await cache.put(path, res.clone());
-                if (path === "/" || path === "/auth" || path === "/dashboard" || path === "/pos") {
+                if (path === "/") {
                   await cacheAssetsFromHtmlResponse(res.clone(), self.location.origin);
                 }
               }
@@ -281,7 +290,6 @@ self.addEventListener("install", (event) => {
             }
           }),
         );
-        await warmFromManifest();
       })
       .then(() => self.skipWaiting()),
   );
@@ -302,14 +310,130 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+async function computeCacheStatus(routesInput) {
+  const routes =
+    Array.isArray(routesInput) && routesInput.length > 0
+      ? routesInput.filter((r) => typeof r === "string" && r.startsWith("/"))
+      : DEFAULT_CORE_ROUTES;
+  const pageCache = await caches.open(PAGE_CACHE);
+  const shellCache = await caches.open(SHELL_CACHE);
+  const staticCache = await caches.open(STATIC_CACHE);
+
+  let cachedRouteCount = 0;
+  for (const route of routes) {
+    const routeUrl = new URL(route, self.location.origin);
+    const cacheKey = normalizedPageKey(routeUrl);
+    const hit =
+      (await pageCache.match(cacheKey, { ignoreVary: true })) ||
+      (await shellCache.match(routeUrl.pathname, { ignoreVary: true }));
+    if (hit) cachedRouteCount += 1;
+  }
+
+  const staticKeys = await staticCache.keys();
+  const shellKeys = await shellCache.keys();
+  return {
+    cachedRouteCount,
+    totalCoreRoutes: routes.length,
+    cachedAssetCount: staticKeys.length + shellKeys.length,
+    cacheVersion: CACHE_VERSION,
+  };
+}
+
+async function broadcastToClients(payload, directSource) {
+  try {
+    if (directSource && typeof directSource.postMessage === "function") {
+      directSource.postMessage(payload);
+    }
+    const allClients = await self.clients.matchAll({ includeUncontrolled: true, type: "window" });
+    for (const client of allClients) {
+      if (client !== directSource) {
+        client.postMessage(payload);
+      }
+    }
+  } catch {
+    // Ignore client messaging errors
+  }
+}
+
+async function warmRouteListWithProgress(routes, assets, directSource) {
+  const cleanRoutes =
+    Array.isArray(routes) && routes.length > 0
+      ? routes.filter((r) => typeof r === "string" && r.startsWith("/"))
+      : DEFAULT_CORE_ROUTES;
+
+  if (Array.isArray(assets) && assets.length > 0) {
+    await warmStaticAssetList(assets);
+  }
+  await warmFromManifest();
+
+  const cache = await caches.open(PAGE_CACHE);
+  const BATCH_SIZE = 4;
+  for (let i = 0; i < cleanRoutes.length; i += BATCH_SIZE) {
+    const slice = cleanRoutes.slice(i, i + BATCH_SIZE);
+    await Promise.allSettled(
+      slice.map(async (route) => {
+        try {
+          const routeUrl = new URL(route, self.location.origin);
+          const cacheKey = normalizedPageKey(routeUrl);
+          const res = await fetchWithTimeout(routeUrl.pathname, 6000, {
+            credentials: "same-origin",
+          });
+          if (isCacheableResponse(res)) {
+            await cache.put(cacheKey, res.clone());
+            await cacheAssetsFromHtmlResponse(res.clone(), self.location.origin);
+          }
+        } catch {
+          // Ignore individual offline misses
+        }
+      }),
+    );
+    const progressStatus = await computeCacheStatus(cleanRoutes);
+    await broadcastToClients(
+      { type: "OFFLINE_WARM_PROGRESS", ...progressStatus, done: false },
+      directSource,
+    );
+  }
+
+  const finalStatus = await computeCacheStatus(cleanRoutes);
+  await broadcastToClients(
+    { type: "OFFLINE_CACHE_STATUS", ...finalStatus, done: true },
+    directSource,
+  );
+}
+
 self.addEventListener("message", (event) => {
   if (!event.data || typeof event.data !== "object") return;
   if (event.data.type === "SKIP_WAITING") {
     self.skipWaiting();
     return;
   }
+  if (event.data.type === "GET_CACHE_STATUS") {
+    event.waitUntil(
+      computeCacheStatus(event.data.routes).then(async (status) => {
+        const payload = { type: "OFFLINE_CACHE_STATUS", ...status, done: true };
+        if (event.ports && event.ports[0]) {
+          event.ports[0].postMessage(payload);
+        } else {
+          await broadcastToClients(payload, event.source);
+        }
+      }),
+    );
+    return;
+  }
+  if (event.data.type === "WARM_ALL_NOW") {
+    event.waitUntil(warmRouteListWithProgress(event.data.routes, event.data.assets, event.source));
+    return;
+  }
   if (event.data.type === "WARM_MANIFEST") {
-    event.waitUntil(warmFromManifest());
+    event.waitUntil(
+      warmFromManifest().then(async () => {
+        const status = await computeCacheStatus(DEFAULT_CORE_ROUTES);
+        await broadcastToClients(
+          { type: "OFFLINE_CACHE_STATUS", ...status, done: true },
+          event.source,
+        );
+      }),
+    );
     return;
   }
   if (event.data.type === "WARM_ASSETS" && Array.isArray(event.data.assets)) {
@@ -317,7 +441,15 @@ self.addEventListener("message", (event) => {
     return;
   }
   if (event.data.type === "WARM_ROUTES" && Array.isArray(event.data.routes)) {
-    event.waitUntil(warmRouteList(event.data.routes));
+    event.waitUntil(
+      warmRouteList(event.data.routes).then(async () => {
+        const status = await computeCacheStatus(event.data.routes);
+        await broadcastToClients(
+          { type: "OFFLINE_CACHE_STATUS", ...status, done: true },
+          event.source,
+        );
+      }),
+    );
   }
 });
 
@@ -447,29 +579,65 @@ async function staleWhileRevalidateAsset(request) {
   return networkRes || new Response("", { status: 504 });
 }
 
+function isViteDevModulePath(pathname) {
+  return (
+    pathname.startsWith("/@") ||
+    pathname.startsWith("/__vite_ping") ||
+    pathname.startsWith("/node_modules/") ||
+    pathname.startsWith("/src/")
+  );
+}
+
 async function networkFirstModule(request, url) {
+  // Never abort live Vite dev module transforms/imports with a short timeout —
+  // doing so returns HTTP 504 and breaks dynamic imports (e.g. client.tsx).
+  if (isViteDevModulePath(url.pathname)) {
+    const cache = await caches.open(STATIC_CACHE);
+    try {
+      const networkRes = await fetch(request);
+      if (isCacheableModuleResponse(networkRes)) {
+        void cache.put(request, networkRes.clone());
+        return networkRes;
+      }
+      if (networkRes && networkRes.status >= 500) {
+        const cached = await cache.match(request, { ignoreVary: true });
+        if (cached && isCacheableModuleResponse(cached)) return cached;
+      }
+      return networkRes;
+    } catch {
+      const cached = await cache.match(request, { ignoreVary: true });
+      if (cached && isCacheableModuleResponse(cached)) return cached;
+      if (url.pathname.startsWith("/__vite_ping")) {
+        return new Response("{}", {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.pathname.startsWith("/@vite/") || url.pathname.startsWith("/@react-refresh")) {
+        return new Response("export {};\n", {
+          status: 200,
+          headers: { "Content-Type": "application/javascript; charset=utf-8" },
+        });
+      }
+      return new Response("", { status: 504 });
+    }
+  }
+
   const cache = await caches.open(STATIC_CACHE);
   try {
-    const networkRes = await fetchWithTimeout(request, 3500);
-    if (isCacheableResponse(networkRes)) {
+    const networkRes = await fetchWithTimeout(request, 8000);
+    if (isCacheableModuleResponse(networkRes)) {
       await cache.put(request, networkRes.clone());
+      return networkRes;
+    }
+    if (networkRes && networkRes.status >= 500) {
+      const cached = await cache.match(request, { ignoreVary: true });
+      if (cached && isCacheableModuleResponse(cached)) return cached;
     }
     return networkRes;
   } catch {
     const cached = await cache.match(request, { ignoreVary: true });
-    if (cached) return cached;
-    if (url.pathname.startsWith("/__vite_ping")) {
-      return new Response("{}", {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
-    if (url.pathname.startsWith("/@vite/") || url.pathname.startsWith("/@react-refresh")) {
-      return new Response("export {};\n", {
-        status: 200,
-        headers: { "Content-Type": "application/javascript; charset=utf-8" },
-      });
-    }
+    if (cached && isCacheableModuleResponse(cached)) return cached;
     return new Response("", { status: 504 });
   }
 }

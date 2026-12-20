@@ -256,10 +256,14 @@ export function PhCwtCollectionModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 backdrop-blur-xs sm:items-center">
-      <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-lg border border-border bg-background p-5">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <div>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+      <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 sm:rounded-[14px] sm:border sm:p-5">
+        <div
+          aria-hidden="true"
+          className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-muted-foreground/25 sm:hidden"
+        />
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div className="min-w-0">
             <h2 className="text-balance font-display text-lg font-semibold text-foreground">
               Record payment collection
             </h2>
@@ -272,7 +276,8 @@ export function PhCwtCollectionModal({
           <button
             type="button"
             onClick={onClose}
-            className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-card text-foreground hover:bg-muted"
+            aria-label="Close modal"
+            className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card text-foreground hover:bg-muted sm:size-9 sm:rounded-lg"
           >
             <X className="size-4" />
           </button>
@@ -327,7 +332,7 @@ export function PhCwtCollectionModal({
                     type="button"
                     onClick={() => setMethod(m)}
                     className={cn(
-                      "h-8 rounded-lg border px-3 text-xs font-semibold transition-colors",
+                      "min-h-11 rounded-lg border px-3 text-xs font-semibold transition-colors sm:min-h-8",
                       method.toLowerCase() === m.toLowerCase()
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-border bg-background text-muted-foreground hover:text-foreground",
@@ -343,7 +348,7 @@ export function PhCwtCollectionModal({
                     value={newMethodName}
                     onChange={(e) => setNewMethodName(e.target.value)}
                     placeholder="e.g. Maya, Check, BDO Transfer"
-                    className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="h-11 min-w-0 flex-1 rounded-lg border border-border bg-input-bg px-3 text-base text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:text-xs"
                   />
                   <button
                     type="button"
@@ -371,7 +376,7 @@ export function PhCwtCollectionModal({
                         setSavingMethod(false);
                       }
                     }}
-                    className="h-9 shrink-0 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                    className="h-11 shrink-0 rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50 sm:h-9 sm:px-3"
                   >
                     {savingMethod ? "Saving..." : "Save"}
                   </button>

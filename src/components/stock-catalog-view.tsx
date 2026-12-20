@@ -376,22 +376,22 @@ export function StockCatalogView() {
   return (
     <PageStage size="wide">
       {/* Top header: Stock title + Bulk import + Add item */}
-      <div className="flex flex-nowrap items-center justify-between gap-2 sm:gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:flex-nowrap sm:gap-3">
         <div className="min-w-0">
           <h1 className="shop-title-fluid truncate font-display font-bold text-foreground">
             Stock
           </h1>
         </div>
-        <div className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2">
+        <div className="flex max-w-full shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             disabled={isReadOnly}
             title={readOnlyTitle}
             onClick={() => setBulkImportOpen(true)}
-            className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs transition hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50 sm:h-11 sm:gap-1.5 sm:px-4 sm:text-sm"
+            className="inline-flex h-9 shrink-0 cursor-pointer flex-row flex-nowrap items-center gap-1 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs transition hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50 sm:h-11 sm:gap-1.5 sm:px-4 sm:text-sm"
           >
-            <Upload className="size-3.5 text-primary sm:size-4" />
-            Bulk import
+            <Upload className="size-3.5 shrink-0 text-primary sm:size-4" />
+            <span className="whitespace-nowrap">Bulk import</span>
           </button>
           {isReadOnly ? (
             <button

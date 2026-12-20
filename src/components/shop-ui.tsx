@@ -696,8 +696,12 @@ export function ManagerPinModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-5 backdrop-blur-xs sm:items-center sm:p-6">
-      <div className="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-[14px] border border-border bg-card p-6 text-card-foreground shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-0 backdrop-blur-xs sm:items-center sm:p-6">
+      <div className="max-h-[92dvh] w-full max-w-sm overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border bg-card px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 text-card-foreground shadow-2xl sm:rounded-[14px] sm:border sm:p-6">
+        <div
+          aria-hidden="true"
+          className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25 sm:hidden"
+        />
         <div className="text-center">
           <h2 className="font-display text-xl font-extrabold text-foreground">{title}</h2>
           {reason && (
@@ -824,8 +828,12 @@ export function PermissionPromptModal({
   const Icon = copy.icon;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 p-4 backdrop-blur-xs">
-      <div className="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-[14px] border border-border bg-card p-7 text-center text-card-foreground shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+      <div className="max-h-[92dvh] w-full max-w-sm overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border bg-card px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 text-center text-card-foreground shadow-2xl sm:rounded-[14px] sm:border sm:p-7">
+        <div
+          aria-hidden="true"
+          className="mx-auto mb-4 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25 sm:hidden"
+        />
         <div className={cn("mx-auto grid size-16 place-items-center rounded-[12px]", copy.tone)}>
           <Icon className="size-8" />
         </div>
@@ -843,9 +851,53 @@ export function PermissionPromptModal({
 
 export function ShopLoadingState({ label = "Getting your numbers..." }: { label?: string }) {
   return (
-    <div className="flex min-h-[55vh] flex-col items-center justify-center gap-4 text-center">
-      <div className="grid size-14 animate-spin place-items-center rounded-full border-4 border-secondary border-t-primary" />
-      <span className="font-display text-base font-bold text-foreground">{label}</span>
+    <div
+      role="status"
+      aria-live="polite"
+      aria-label={label}
+      className="mx-auto w-full min-w-0 max-w-[960px] space-y-5 py-2 sm:space-y-6"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="space-y-2">
+          <div className="h-7 w-40 animate-pulse rounded-lg bg-muted" />
+          <div className="h-4 w-56 max-w-[65vw] animate-pulse rounded-md bg-muted/70" />
+        </div>
+        <div className="h-11 w-28 shrink-0 animate-pulse rounded-[10px] bg-muted" />
+      </div>
+
+      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 sm:gap-4">
+        <div className="h-24 animate-pulse rounded-[14px] border border-border/60 bg-card/80 p-4">
+          <div className="h-3.5 w-20 rounded bg-muted" />
+          <div className="mt-3 h-7 w-24 rounded-md bg-muted/80" />
+        </div>
+        <div className="h-24 animate-pulse rounded-[14px] border border-border/60 bg-card/80 p-4">
+          <div className="h-3.5 w-24 rounded bg-muted" />
+          <div className="mt-3 h-7 w-20 rounded-md bg-muted/80" />
+        </div>
+        <div className="hidden h-24 animate-pulse rounded-[14px] border border-border/60 bg-card/80 p-4 sm:block">
+          <div className="h-3.5 w-20 rounded bg-muted" />
+          <div className="mt-3 h-7 w-24 rounded-md bg-muted/80" />
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-[14px] border border-border/60 bg-card/80">
+        {[0, 1, 2, 3].map((row) => (
+          <div
+            key={row}
+            className="flex items-center justify-between gap-3 border-b border-border/50 px-4 py-3.5 last:border-b-0"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <div className="size-10 shrink-0 animate-pulse rounded-[10px] bg-muted" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="h-4 w-40 max-w-[60%] animate-pulse rounded bg-muted" />
+                <div className="h-3 w-28 max-w-[45%] animate-pulse rounded bg-muted/70" />
+              </div>
+            </div>
+            <div className="h-6 w-16 shrink-0 animate-pulse rounded-[8px] bg-muted/80" />
+          </div>
+        ))}
+      </div>
+      <span className="sr-only">{label}</span>
     </div>
   );
 }

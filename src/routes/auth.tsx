@@ -279,7 +279,7 @@ function AuthPage() {
   }
 
   return (
-    <div className="public-jakarta min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
+    <div className="public-jakarta min-h-dvh bg-background px-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
       <div className="mx-auto w-full max-w-[440px]">
         <BackHeader
           title={mode === "signin" ? "Sign in" : "Create account"}
@@ -345,8 +345,8 @@ function AuthPage() {
             }}
             className={
               mode === "signin"
-                ? "h-10 rounded-xl bg-pill-active text-sm font-semibold text-pill-active-foreground"
-                : "h-10 rounded-xl text-sm font-semibold text-muted-foreground hover:text-foreground"
+                ? "h-11 rounded-xl bg-pill-active text-sm font-semibold text-pill-active-foreground sm:h-10"
+                : "h-11 rounded-xl text-sm font-semibold text-muted-foreground hover:text-foreground sm:h-10"
             }
           >
             Sign in
@@ -359,8 +359,8 @@ function AuthPage() {
             }}
             className={
               mode === "signup"
-                ? "h-10 rounded-xl bg-pill-active text-sm font-semibold text-pill-active-foreground"
-                : "h-10 rounded-xl text-sm font-semibold text-muted-foreground hover:text-foreground"
+                ? "h-11 rounded-xl bg-pill-active text-sm font-semibold text-pill-active-foreground sm:h-10"
+                : "h-11 rounded-xl text-sm font-semibold text-muted-foreground hover:text-foreground sm:h-10"
             }
           >
             New account
@@ -392,7 +392,7 @@ function AuthPage() {
                   if (authError) setAuthError(null);
                 }}
                 placeholder="Enter your full name"
-                className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
+                className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none sm:text-[15px]"
               />
             </div>
           )}
@@ -407,7 +407,7 @@ function AuthPage() {
                 if (authError) setAuthError(null);
               }}
               placeholder="you@example.com"
-              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
+              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none sm:text-[15px]"
             />
           </div>
 
@@ -416,7 +416,7 @@ function AuthPage() {
               <label className="text-sm font-semibold text-foreground">Password</label>
               <Link
                 to="/forgot-password"
-                className="text-xs font-semibold text-primary dark:text-blue-400"
+                className="inline-flex min-h-9 items-center text-xs font-semibold text-primary dark:text-blue-400"
               >
                 Forgot password?
               </Link>
@@ -430,13 +430,13 @@ function AuthPage() {
                   if (authError) setAuthError(null);
                 }}
                 placeholder="Enter your password"
-                className="h-12 w-full rounded-2xl border border-border bg-input-bg pl-4 pr-12 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
+                className="h-12 w-full rounded-2xl border border-border bg-input-bg pl-4 pr-12 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none sm:text-[15px]"
               />
               <button
                 type="button"
                 onClick={() => setShowPass((v) => !v)}
                 aria-label="Toggle password visibility"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+                className="absolute right-1 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-xl text-muted-foreground hover:text-foreground"
               >
                 {showPass ? <EyeOff className="size-4.5" /> : <Eye className="size-4.5" />}
               </button>
@@ -469,7 +469,7 @@ function AuthPage() {
             <div className="border-t border-border pt-3 text-center">
               <Link
                 to="/auth/staff"
-                className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-primary hover:underline dark:text-blue-400"
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 text-xs font-semibold text-primary hover:underline dark:text-blue-400 sm:min-h-8"
               >
                 <KeyRound className="size-3.5 shrink-0" />
                 <span>Staff member? Sign in with PIN</span>

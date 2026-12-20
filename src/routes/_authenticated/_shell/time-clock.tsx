@@ -39,6 +39,7 @@ import {
 import { useBusiness } from "@/lib/business-context";
 import { canAccessRoute } from "@/lib/permissions";
 import { useShopStore, type StaffMember } from "@/lib/shop-store";
+import { useLiveClockMs } from "@/lib/use-live-clock";
 import {
   isManagementWorkspaceRole,
   isRegularTimeClockOnly,
@@ -107,19 +108,12 @@ function TimeClockPage() {
   const [scanError, setScanError] = useState<string | null>(null);
   const [lastScan, setLastScan] = useState<LastScanBanner | null>(null);
   const [shiftFilter, setShiftFilter] = useState<ShiftFilter>("all");
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const nowMs = useLiveClockMs(1000, true);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const busyRef = useRef(false);
   const lastInputKeyMsRef = useRef<number | null>(null);
   const redirectTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, []);
 
   useEffect(() => {
     return () => {

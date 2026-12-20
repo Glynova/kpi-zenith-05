@@ -39,7 +39,7 @@ function toMinimalAuthUser(u: {
   return {
     id: u.id,
     email: u.email ?? "",
-    name: String((u.user_metadata?.full_name ?? u.email ?? "").trim()),
+    name: String(u.user_metadata?.full_name ?? u.email ?? "").trim(),
   };
 }
 

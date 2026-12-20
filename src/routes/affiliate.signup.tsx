@@ -83,7 +83,7 @@ function PartnerSignupPage() {
   }
 
   return (
-    <div className="min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
+    <div className="min-h-dvh bg-background px-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
       <div className="mx-auto w-full max-w-[440px] space-y-4">
         <BackHeader
           title="Become a partner"
@@ -96,28 +96,32 @@ function PartnerSignupPage() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Full name"
-              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground"
+              autoComplete="name"
+              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground sm:text-sm"
             />
             <input
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="Email address"
-              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground"
+              autoComplete="email"
+              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground sm:text-sm"
             />
             <input
               type="text"
               value={company}
               onChange={(e) => setCompany(e.target.value)}
               placeholder="Company or channel (optional)"
-              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground"
+              autoComplete="organization"
+              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground sm:text-sm"
             />
             <input
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Create a password (if new)"
-              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground"
+              autoComplete="new-password"
+              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground sm:text-sm"
             />
           </GroupCard>
           <PrimaryButton type="submit" disabled={submitting}>

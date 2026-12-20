@@ -684,19 +684,19 @@ type OverlayRegister = {
   name: string;
   status: string;
   openingCash: number;
-  openedAt: string;
+  openedAt?: string | null;
 };
 
 type OverlayXReading = {
   id: string;
   xNumber: number;
   readingDate: string;
-  registerId: string | null;
-  registerName: string;
+  registerId?: string | null;
+  registerName?: string;
   periodStart: string;
   periodEnd: string;
-  beginningInvoice: string | null;
-  endingInvoice: string | null;
+  beginningInvoice?: string | null;
+  endingInvoice?: string | null;
   transactionCount: number;
   beginningGrandTotal: number;
   endingGrandTotal: number;

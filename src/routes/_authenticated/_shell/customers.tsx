@@ -306,16 +306,21 @@ function CustomersPage() {
         )}
 
         {openEditTax && isPhilippines && (
-          <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-4 backdrop-blur-xs sm:items-center">
-            <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[14px] border border-border bg-background p-5 shadow-2xl">
-              <div className="mb-4 flex items-center justify-between">
+          <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+            <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[14px] sm:border sm:p-5">
+              <div
+                aria-hidden="true"
+                className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25 sm:hidden"
+              />
+              <div className="mb-4 flex items-center justify-between gap-2">
                 <h2 className="font-display text-lg font-bold text-foreground">
                   Edit Customer Tax Profile
                 </h2>
                 <button
                   type="button"
                   onClick={() => setOpenEditTax(false)}
-                  className="grid size-9 place-items-center rounded-[10px] bg-card text-foreground ring-1 ring-border hover:bg-muted"
+                  aria-label="Close modal"
+                  className="grid size-11 shrink-0 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border hover:bg-muted sm:size-9 sm:rounded-[10px]"
                 >
                   <X className="size-4" />
                 </button>
@@ -461,14 +466,19 @@ function CustomersPage() {
       </GroupCard>
 
       {openAdd && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-4 backdrop-blur-xs sm:items-center">
-          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[14px] border border-border bg-background p-5 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[14px] sm:border sm:p-5">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25 sm:hidden"
+            />
+            <div className="mb-4 flex items-center justify-between gap-2">
               <h2 className="font-display text-xl font-bold text-foreground">Add customer</h2>
               <button
                 type="button"
                 onClick={() => setOpenAdd(false)}
-                className="grid size-10 place-items-center rounded-[10px] bg-card text-foreground ring-1 ring-border"
+                aria-label="Close modal"
+                className="grid size-11 shrink-0 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border hover:bg-muted sm:size-9 sm:rounded-[10px]"
               >
                 <X className="size-5" />
               </button>

@@ -24,6 +24,8 @@ import {
   Wifi,
   WifiOff,
   CloudOff,
+  CheckCircle2,
+  HardDriveDownload,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -100,7 +102,7 @@ function SettingsPage() {
     offlineSyncing,
     offlineLastSyncedAt,
   } = useShopStore();
-  const { isOnline } = usePwa();
+  const { isOnline, offlineReadiness, prepareForOffline } = usePwa();
   const { isStandalone, isIos, hasNativePrompt, promptInstall } = usePWAInstall();
   const { isReadOnly } = useWorkspaceWriteAccess();
   const { theme, toggle: toggleTheme } = useTheme();
@@ -1369,6 +1371,62 @@ function SettingsPage() {
                 </StatusPill>
               }
               showChevron
+            />
+            <ListRow
+              onClick={
+                !isOnline || offlineReadiness.isPreparing
+                  ? undefined
+                  : () => {
+                      void prepareForOffline().then((ok) => {
+                        if (ok) toast.success("App saved for offline launch.");
+                        else toast.error("Could not finish saving offline copy right now.");
+                      });
+                    }
+              }
+              leading={
+                <IconTile
+                  tone={
+                    offlineReadiness.status === "ready"
+                      ? "green"
+                      : offlineReadiness.isPreparing
+                        ? "blue"
+                        : "amber"
+                  }
+                >
+                  {offlineReadiness.isPreparing ? (
+                    <RefreshCw className="size-5 animate-spin" />
+                  ) : offlineReadiness.status === "ready" ? (
+                    <CheckCircle2 className="size-5" />
+                  ) : (
+                    <HardDriveDownload className="size-5" />
+                  )}
+                </IconTile>
+              }
+              title="Save offline copy"
+              subtitle={
+                offlineReadiness.isPreparing
+                  ? `Saving ${offlineReadiness.cachedRouteCount}/${offlineReadiness.totalCoreRoutes} pages for offline launch...`
+                  : offlineReadiness.status === "ready"
+                    ? `Ready offline · ${offlineReadiness.cachedRouteCount}/${offlineReadiness.totalCoreRoutes} pages saved`
+                    : `${offlineReadiness.cachedRouteCount}/${offlineReadiness.totalCoreRoutes} pages cached · Tap to prepare`
+              }
+              trailing={
+                <StatusPill
+                  tone={
+                    offlineReadiness.status === "ready"
+                      ? "green"
+                      : offlineReadiness.isPreparing
+                        ? "blue"
+                        : "amber"
+                  }
+                >
+                  {offlineReadiness.isPreparing
+                    ? "Saving..."
+                    : offlineReadiness.status === "ready"
+                      ? "Ready"
+                      : "Prepare"}
+                </StatusPill>
+              }
             />
             <ListRow
               onClick={isStandalone ? undefined : () => void promptInstall()}

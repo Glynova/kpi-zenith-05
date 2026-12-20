@@ -1581,6 +1581,28 @@ const ShopStoreContext: Context<ShopStoreCtx | null> =
   (((globalThis as Record<string, unknown>)[GLOBAL_SHOP_STORE_CTX_KEY] =
     createContext<ShopStoreCtx | null>(null)) as Context<ShopStoreCtx | null>);
 
+export type PosCartCtx = {
+  cart: SaleItemLine[];
+  activeDiscount: ActiveDiscount | null;
+  addToCart: (item: ShopItem, note?: string, extraPrice?: number) => void;
+  setCartQty: (itemId: string, delta: number, note?: string) => void;
+  setCartLineSerials: (
+    itemId: string,
+    serials: Array<{ id: string; serialNumber: string }>,
+    note?: string,
+  ) => void;
+  setActiveDiscount: (discount: ActiveDiscount | null) => void;
+  removeCartLine: (itemId: string, note?: string) => void;
+  clearCart: () => void;
+};
+
+const GLOBAL_POS_CART_CTX_KEY = "__daraven_pos_cart_ctx__" as const;
+const PosCartContext: Context<PosCartCtx | null> =
+  ((globalThis as Record<string, unknown>)[GLOBAL_POS_CART_CTX_KEY] as
+    Context<PosCartCtx | null> | undefined) ??
+  (((globalThis as Record<string, unknown>)[GLOBAL_POS_CART_CTX_KEY] =
+    createContext<PosCartCtx | null>(null)) as Context<PosCartCtx | null>);
+
 export function ShopStoreProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [authUser, setAuthUser] = useState<{ id: string; email: string; name: string } | null>(
@@ -1687,7 +1709,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         | undefined,
     ) => {
       if (!u?.id) return null;
-      const metaName = String((u.user_metadata?.full_name ?? u.email ?? "").trim());
+      const metaName = String(u.user_metadata?.full_name ?? u.email ?? "").trim();
       return { id: u.id, email: u.email ?? "", name: metaName };
     };
 
@@ -1751,7 +1773,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       active = false;
       sub.subscription.unsubscribe();
     };
-  }, []);
+  }, [queryClient]);
 
   const workspaceQuery = useQuery({
     queryKey: ["shop-workspace", authUser?.id, selectedBusinessId],
@@ -4045,7 +4067,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     };
   }, [reloadOfflineQueues]);
 
-  const state: ShopState = useMemo(() => {
+  const coreState: ShopState = useMemo(() => {
     const bizId = baseState.businessId;
     const sessionCashierOverride =
       bizId && Object.prototype.hasOwnProperty.call(sessionCashierByBiz, bizId)
@@ -4065,8 +4087,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         : {}),
       activePosCashier:
         sessionCashierOverride !== undefined ? sessionCashierOverride : baseState.activePosCashier,
-      cart: localCart,
-      activeDiscount: localDiscount,
+      cart: EMPTY_STATE.cart,
+      activeDiscount: null,
     };
     const resolvedState =
       hasConfiguredSupabaseEnv() && (offlineSales.length > 0 || offlineMutations.length > 0)
@@ -4109,12 +4131,19 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     baseState,
     localUiOverrides,
     sessionCashierByBiz,
-    localCart,
-    localDiscount,
     offlineSales,
     offlineMutations,
     liveTodayKey,
   ]);
+
+  const state: ShopState = useMemo(
+    () => ({
+      ...coreState,
+      cart: localCart,
+      activeDiscount: localDiscount,
+    }),
+    [coreState, localCart, localDiscount],
+  );
 
   const offlinePendingCount = offlineSales.length + offlineMutations.length;
 
@@ -4807,7 +4836,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
               // Resolve active warehouse id reliably, preferring stocked warehouse when "All locations" is active
               let resolvedLocationId = await resolveConcreteWarehouseId(
-                state.businessId,
+                state.businessId!,
                 state.activeWarehouseId ?? state.defaultWarehouseId,
               );
 
@@ -5014,7 +5043,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
               await createAndCompletePosSale({
                 saleId,
-                businessId: state.businessId,
+                businessId: state.businessId!,
                 customerId: input.customerId ?? null,
                 locationId: resolvedLocationId,
                 registerId: resolvedRegisterId,
@@ -6456,6 +6485,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       state.activeWarehouseId,
       state.defaultWarehouseId,
       state.items,
+      state.timezone,
       refresh,
       reloadOfflineQueues,
     ],
@@ -8017,7 +8047,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
       const cur = state.items.find((i) => i.id === itemId);
       const resolvedCatName =
-        patch.categoryName ??
+        patch.category ??
         (patch.categoryId !== undefined
           ? state.categories.find((c) => c.id === patch.categoryId)?.name
           : undefined);
@@ -11860,8 +11890,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         // Non-fatal if RLS prevents direct delete on payroll table
       }
 
+      const utcToday = new Date().toISOString().slice(0, 10);
       const paidSameDay =
-        target.payoutDate === localToday || target.createdAt.slice(0, 10) === utcToday;
+        target.payoutDate === shopToday ||
+        isoDateKey(target.createdAt, activeTz) === shopToday ||
+        target.createdAt.slice(0, 10) === utcToday;
       if (
         state.cashDrawerOpen &&
         target.cashDrawerDeducted &&
@@ -11874,7 +11907,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             type: "cash_in",
             amount: roundCents(Number(target.cashDrawerAmount)),
             description: `Void payroll payout (${formatDateRangeLabel(target.startDate, target.endDate)})`,
-            transaction_date: utcToday,
+            transaction_date: shopToday,
             created_by: state.userId,
           });
         } catch {
@@ -11885,7 +11918,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       refresh();
       return target;
     },
-    [state.businessId, state.businessRole, state.userId, state.cashDrawerOpen, refresh],
+    [
+      state.businessId,
+      state.businessRole,
+      state.userId,
+      state.cashDrawerOpen,
+      state.timezone,
+      refresh,
+    ],
   );
 
   const fetchAttendanceHistory = useCallback(
@@ -14547,7 +14587,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         queryClient.refetchQueries({ queryKey: ["memberships"] }),
       ]).catch(() => {});
     },
-    [authUser?.id, authUser?.email, state.businessId, queryClient, refresh],
+    [authUser?.id, authUser?.email, state.businessId, queryClient],
   );
 
   const formatPhp = useCallback(
@@ -14796,7 +14836,51 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     formatPhp,
   ]);
 
-  return <ShopStoreContext.Provider value={contextValue}>{children}</ShopStoreContext.Provider>;
+  const posCartValue = useMemo<PosCartCtx>(() => {
+    const guardSync = <Args extends unknown[]>(fn: (...args: Args) => void) => {
+      return (...args: Args): void => {
+        if (isSubscriptionReadOnly) {
+          toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+          return;
+        }
+        fn(...args);
+      };
+    };
+    return {
+      cart: localCart,
+      activeDiscount: localDiscount,
+      addToCart: guardSync(addToCart),
+      setCartQty: guardSync(setCartQty),
+      setCartLineSerials: guardSync(setCartLineSerials),
+      setActiveDiscount: guardSync(setLocalDiscount),
+      removeCartLine: guardSync(removeCartLine),
+      clearCart: guardSync(clearCart),
+    };
+  }, [
+    isSubscriptionReadOnly,
+    localCart,
+    localDiscount,
+    addToCart,
+    setCartQty,
+    setCartLineSerials,
+    setLocalDiscount,
+    removeCartLine,
+    clearCart,
+  ]);
+
+  return (
+    <PosCartContext.Provider value={posCartValue}>
+      <ShopStoreContext.Provider value={contextValue}>{children}</ShopStoreContext.Provider>
+    </PosCartContext.Provider>
+  );
+}
+
+export function usePosCart(): PosCartCtx {
+  const ctx = useContext(PosCartContext);
+  if (!ctx) {
+    throw new Error("usePosCart must be used inside ShopStoreProvider");
+  }
+  return ctx;
 }
 
 export function useShopStore() {

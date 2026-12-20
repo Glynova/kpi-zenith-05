@@ -897,14 +897,18 @@ function AdminAffiliatesPage() {
 
       {/* Partner Detail, Bank Details, Split Override & Payout Batch Modal */}
       {selectedPartner && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 backdrop-blur-xs sm:items-center">
-          <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-[24px] border border-border/80 bg-background p-5 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border/80 bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[16px] sm:border sm:p-5">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-muted-foreground/25 sm:hidden"
+            />
             <div className="mb-4 flex items-start justify-between gap-3">
-              <div>
+              <div className="min-w-0">
                 <h2 className="font-display text-xl font-bold text-foreground">
                   {selectedPartner.display_name}
                 </h2>
-                <p className="text-xs text-muted-foreground tabular-nums">
+                <p className="break-words text-xs text-muted-foreground tabular-nums">
                   {selectedPartner.email} ·{" "}
                   {selectedPartner.referral_slug ? `@${selectedPartner.referral_slug} · ` : ""}Code{" "}
                   {selectedPartner.referral_code}
@@ -913,7 +917,7 @@ function AdminAffiliatesPage() {
               <button
                 type="button"
                 onClick={() => setSelectedPartnerId(null)}
-                className="grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-card text-foreground"
+                className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card text-foreground hover:bg-muted sm:size-9 sm:rounded-lg"
                 aria-label="Close modal"
               >
                 <X className="size-4" />
@@ -1201,11 +1205,15 @@ function AdminAffiliatesPage() {
 
       {/* Global Commission Defaults & Payout Schedule Modal */}
       {scheduleModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 backdrop-blur-xs sm:items-center">
-          <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-[24px] border border-border/80 bg-background p-5 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border/80 bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[16px] sm:border sm:p-5">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-muted-foreground/25 sm:hidden"
+            />
             <div className="mb-4 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <CalendarClock className="size-5 text-primary" />
+              <div className="flex min-w-0 items-center gap-2">
+                <CalendarClock className="size-5 shrink-0 text-primary" />
                 <h2 className="font-display text-xl font-bold text-foreground">
                   Defaults &amp; payout schedule
                 </h2>
@@ -1213,7 +1221,7 @@ function AdminAffiliatesPage() {
               <button
                 type="button"
                 onClick={() => setScheduleModalOpen(false)}
-                className="grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-card text-foreground"
+                className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card text-foreground hover:bg-muted sm:size-9 sm:rounded-lg"
                 aria-label="Close modal"
               >
                 <X className="size-4" />
@@ -1225,7 +1233,7 @@ function AdminAffiliatesPage() {
                 <h3 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
                   New partner commission defaults
                 </h3>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-muted-foreground">
                       Default split (%)
@@ -1403,10 +1411,14 @@ function AdminAffiliatesPage() {
 
       {/* Payout Batch Settlement Modal */}
       {selectedPayout && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 backdrop-blur-xs sm:items-center">
-          <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-[24px] border border-border/80 bg-background p-5 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <div>
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border/80 bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[16px] sm:border sm:p-5">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-muted-foreground/25 sm:hidden"
+            />
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div className="min-w-0">
                 <h2 className="font-display text-lg font-bold text-foreground">
                   Update payout batch
                 </h2>
@@ -1421,7 +1433,7 @@ function AdminAffiliatesPage() {
               <button
                 type="button"
                 onClick={() => setSelectedPayout(null)}
-                className="grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-card text-foreground"
+                className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card text-foreground hover:bg-muted sm:size-9 sm:rounded-lg"
                 aria-label="Close modal"
               >
                 <X className="size-4" />

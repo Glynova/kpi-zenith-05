@@ -129,8 +129,11 @@ function SupplierHubPage() {
     },
   });
 
-  const suppliers = catalogQuery.data?.suppliers ?? [];
-  const entries = catalogQuery.data?.entries ?? [];
+  const suppliers = useMemo(
+    () => catalogQuery.data?.suppliers ?? [],
+    [catalogQuery.data?.suppliers],
+  );
+  const entries = useMemo(() => catalogQuery.data?.entries ?? [], [catalogQuery.data?.entries]);
   const preferredCount = entries.filter(({ offer }) => offer.is_preferred).length;
   const supplierOptions = useMemo(
     () =>

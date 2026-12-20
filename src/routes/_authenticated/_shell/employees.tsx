@@ -74,9 +74,6 @@ function StaffPage() {
   const [overtimeMode, setOvertimeMode] = useState<OvertimeRateMode>("multiplier");
   const [overtimeMultiplier, setOvertimeMultiplier] = useState(String(DEFAULT_OVERTIME_MULTIPLIER));
   const [overtimeHourlyRate, setOvertimeHourlyRate] = useState("");
-  const [defaultAddition, setDefaultAddition] = useState("");
-  const [defaultDeduction, setDefaultDeduction] = useState("");
-  const [defaultAdjustmentNote, setDefaultAdjustmentNote] = useState("");
   const [role, setRole] = useState<StaffMember["role"]>("Cashier");
   const [pin, setPin] = useState("");
   const [showPin, setShowPin] = useState(false);
@@ -94,9 +91,6 @@ function StaffPage() {
     String(DEFAULT_OVERTIME_MULTIPLIER),
   );
   const [editOvertimeHourlyRate, setEditOvertimeHourlyRate] = useState("");
-  const [editDefaultAddition, setEditDefaultAddition] = useState("");
-  const [editDefaultDeduction, setEditDefaultDeduction] = useState("");
-  const [editDefaultAdjustmentNote, setEditDefaultAdjustmentNote] = useState("");
   const [editRole, setEditRole] = useState<StaffMember["role"]>("Cashier");
   const [editPin, setEditPin] = useState("");
   const [showEditPin, setShowEditPin] = useState(false);
@@ -120,9 +114,6 @@ function StaffPage() {
     setOvertimeMode("multiplier");
     setOvertimeMultiplier(String(DEFAULT_OVERTIME_MULTIPLIER));
     setOvertimeHourlyRate("");
-    setDefaultAddition("");
-    setDefaultDeduction("");
-    setDefaultAdjustmentNote("");
     setRole("Cashier");
     setPin("");
     setShowPin(false);
@@ -142,9 +133,6 @@ function StaffPage() {
         ? String(member.overtimeHourlyRate)
         : "",
     );
-    setEditDefaultAddition(member.defaultAddition > 0 ? String(member.defaultAddition) : "");
-    setEditDefaultDeduction(member.defaultDeduction > 0 ? String(member.defaultDeduction) : "");
-    setEditDefaultAdjustmentNote(member.defaultAdjustmentNote || "");
     setEditRole(member.role);
     setEditPin("");
     setShowEditPin(false);
@@ -227,17 +215,6 @@ function StaffPage() {
       toast.error("Enter a valid fixed overtime hourly rate.");
       return;
     }
-    const parsedDefaultAddition = defaultAddition.trim() === "" ? 0 : Number(defaultAddition);
-    const parsedDefaultDeduction = defaultDeduction.trim() === "" ? 0 : Number(defaultDeduction);
-    if (
-      !Number.isFinite(parsedDefaultAddition) ||
-      parsedDefaultAddition < 0 ||
-      !Number.isFinite(parsedDefaultDeduction) ||
-      parsedDefaultDeduction < 0
-    ) {
-      toast.error("Enter valid recurring addition and deduction amounts (0 or higher).");
-      return;
-    }
 
     setBusy(true);
     try {
@@ -256,9 +233,6 @@ function StaffPage() {
             : Number.isFinite(parsedFixedHourly) && parsedFixedHourly >= 0
               ? parsedFixedHourly
               : null,
-        defaultAddition: parsedDefaultAddition,
-        defaultDeduction: parsedDefaultDeduction,
-        defaultAdjustmentNote: defaultAdjustmentNote.trim() || null,
         ...(cleanPin ? { pin: cleanPin } : {}),
       });
       toast.success(
@@ -320,19 +294,6 @@ function StaffPage() {
       toast.error("Enter a valid fixed overtime hourly rate.");
       return;
     }
-    const parsedEditDefaultAddition =
-      editDefaultAddition.trim() === "" ? 0 : Number(editDefaultAddition);
-    const parsedEditDefaultDeduction =
-      editDefaultDeduction.trim() === "" ? 0 : Number(editDefaultDeduction);
-    if (
-      !Number.isFinite(parsedEditDefaultAddition) ||
-      parsedEditDefaultAddition < 0 ||
-      !Number.isFinite(parsedEditDefaultDeduction) ||
-      parsedEditDefaultDeduction < 0
-    ) {
-      toast.error("Enter valid recurring addition and deduction amounts (0 or higher).");
-      return;
-    }
 
     setEditBusy(true);
     try {
@@ -352,9 +313,6 @@ function StaffPage() {
             : Number.isFinite(parsedEditFixedHourly) && parsedEditFixedHourly >= 0
               ? parsedEditFixedHourly
               : null,
-        defaultAddition: parsedEditDefaultAddition,
-        defaultDeduction: parsedEditDefaultDeduction,
-        defaultAdjustmentNote: editDefaultAdjustmentNote.trim() || null,
         ...(cleanPin ? { pin: cleanPin } : {}),
       });
       toast.success(
@@ -468,14 +426,14 @@ function StaffPage() {
             return (
               <div
                 key={st.id}
-                className="flex w-full min-w-0 max-w-full items-center border-b border-divider last:border-b-0"
+                className="flex w-full min-w-0 max-w-full items-start border-b border-divider last:border-b-0 sm:items-center"
               >
                 <button
                   type="button"
                   disabled={isReadOnly}
                   onClick={isReadOnly ? undefined : () => openEditModal(st)}
                   className={cn(
-                    "flex min-w-0 flex-1 items-center justify-between gap-3 py-3.5 pl-4 text-left sm:pl-5",
+                    "flex min-w-0 flex-1 flex-col items-stretch gap-2.5 py-3.5 pl-4 text-left sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:pl-5",
                     st.employeeCode ? "pr-2.5" : "pr-4 sm:pr-5",
                     !isReadOnly
                       ? "cursor-pointer hover:bg-muted/50 active:bg-muted"
@@ -527,28 +485,31 @@ function StaffPage() {
                       </span>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center justify-end gap-2 text-right">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2 pl-14 sm:flex-nowrap sm:justify-end sm:pl-0 sm:text-right">
                     <span
                       className={cn(
-                        "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
                         st.hasPin
                           ? "bg-primary/10 text-primary dark:text-blue-300"
                           : "bg-muted text-muted-foreground",
                       )}
                     >
-                      <KeyRound className="size-3" />
+                      <KeyRound className="size-3 shrink-0" />
                       {st.hasPin ? "PIN set" : "No PIN"}
                     </span>
-                    <StatusPill tone={st.status === "On shift" ? "green" : "slate"}>
+                    <StatusPill
+                      tone={st.status === "On shift" ? "green" : "slate"}
+                      className="whitespace-nowrap"
+                    >
                       {st.invitePending ? "Invited" : st.status}
                     </StatusPill>
                     {!isReadOnly && (
-                      <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                      <ChevronRight className="size-4 shrink-0 text-muted-foreground sm:ml-0 ml-auto" />
                     )}
                   </div>
                 </button>
                 {st.employeeCode && (
-                  <div className="flex shrink-0 items-center py-2 pr-4 pl-1 sm:pr-5">
+                  <div className="flex shrink-0 items-center py-3.5 pr-4 pl-1 sm:py-2 sm:pr-5">
                     <button
                       type="button"
                       title={`Print ID badge for ${st.name}`}
@@ -560,7 +521,7 @@ function StaffPage() {
                           employeeCode: st.employeeCode,
                         })
                       }
-                      className="grid size-8 cursor-pointer place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                      className="grid size-9 cursor-pointer place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:bg-muted hover:text-foreground sm:size-8"
                     >
                       <Printer className="size-3.5" />
                     </button>
@@ -574,14 +535,19 @@ function StaffPage() {
 
       {/* Add staff */}
       {openAdd && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-4 backdrop-blur-xs sm:items-center sm:p-6">
-          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[28px] border border-border/80 bg-background p-5 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-6">
+          <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border/80 bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[16px] sm:border sm:p-5">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25 sm:hidden"
+            />
+            <div className="mb-4 flex items-center justify-between gap-2">
               <h2 className="font-display text-xl font-bold text-foreground">Add staff</h2>
               <button
                 type="button"
                 onClick={() => setOpenAdd(false)}
-                className="grid size-10 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border hover:bg-muted"
+                aria-label="Close modal"
+                className="grid size-11 shrink-0 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border hover:bg-muted sm:size-9 sm:rounded-[10px]"
               >
                 <X className="size-5" />
               </button>
@@ -674,16 +640,6 @@ function StaffPage() {
                   onModeChange={setOvertimeMode}
                   onMultiplierChange={setOvertimeMultiplier}
                   onHourlyRateChange={setOvertimeHourlyRate}
-                />
-                <RecurringPayDefaultsControl
-                  idPrefix="add-staff-pay"
-                  currency={state.currency || "₱"}
-                  addition={defaultAddition}
-                  deduction={defaultDeduction}
-                  note={defaultAdjustmentNote}
-                  onAdditionChange={setDefaultAddition}
-                  onDeductionChange={setDefaultDeduction}
-                  onNoteChange={setDefaultAdjustmentNote}
                 />
                 <div>
                   <label className="text-xs font-semibold text-muted-foreground">
@@ -782,10 +738,14 @@ function StaffPage() {
 
       {/* Edit staff & manage dedicated PIN */}
       {editingStaff && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-4 backdrop-blur-xs sm:items-center sm:p-6">
-          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[28px] border border-border/80 bg-background p-5 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between">
-              <div>
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-6">
+          <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border/80 bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[16px] sm:border sm:p-5">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25 sm:hidden"
+            />
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <div className="min-w-0">
                 <h2 className="font-display text-xl font-bold text-foreground">
                   Edit staff &amp; PIN
                 </h2>
@@ -794,7 +754,8 @@ function StaffPage() {
               <button
                 type="button"
                 onClick={() => setEditingStaff(null)}
-                className="grid size-10 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border hover:bg-muted"
+                aria-label="Close modal"
+                className="grid size-11 shrink-0 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border hover:bg-muted sm:size-9 sm:rounded-[10px]"
               >
                 <X className="size-5" />
               </button>
@@ -892,16 +853,6 @@ function StaffPage() {
                   onModeChange={setEditOvertimeMode}
                   onMultiplierChange={setEditOvertimeMultiplier}
                   onHourlyRateChange={setEditOvertimeHourlyRate}
-                />
-                <RecurringPayDefaultsControl
-                  idPrefix="edit-staff-pay"
-                  currency={state.currency || "₱"}
-                  addition={editDefaultAddition}
-                  deduction={editDefaultDeduction}
-                  note={editDefaultAdjustmentNote}
-                  onAdditionChange={setEditDefaultAddition}
-                  onDeductionChange={setEditDefaultDeduction}
-                  onNoteChange={setEditDefaultAdjustmentNote}
                 />
                 <div>
                   <label className="text-xs font-semibold text-muted-foreground">
@@ -1087,7 +1038,7 @@ function StaffEmployeeIdBadgePreview({
         <button
           type="button"
           onClick={handleDownloadSvg}
-          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-foreground transition hover:bg-muted"
+          className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-3 text-xs font-bold text-foreground transition hover:bg-muted sm:h-8 sm:min-h-0 sm:px-2.5"
         >
           <FileCode className="size-3.5 text-primary" />
           SVG
@@ -1095,7 +1046,7 @@ function StaffEmployeeIdBadgePreview({
         <button
           type="button"
           onClick={() => void handleDownloadPng()}
-          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-foreground transition hover:bg-muted"
+          className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-3 text-xs font-bold text-foreground transition hover:bg-muted sm:h-8 sm:min-h-0 sm:px-2.5"
         >
           <Download className="size-3.5 text-primary" />
           PNG
@@ -1103,7 +1054,7 @@ function StaffEmployeeIdBadgePreview({
         <button
           type="button"
           onClick={onPrint}
-          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-bold text-primary-foreground transition hover:bg-primary/90"
+          className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground transition hover:bg-primary/90 sm:h-8 sm:min-h-0 sm:px-2.5"
         >
           <Printer className="size-3.5" />
           Print badge
@@ -1243,91 +1194,6 @@ function OvertimeRateControl({
         </span>{" "}
         ({formatExactPayCurrency(preview.overtimePerMinuteRate, currency)}/min) after 8h/day
       </p>
-    </div>
-  );
-}
-
-function RecurringPayDefaultsControl({
-  idPrefix,
-  currency,
-  addition,
-  deduction,
-  note,
-  onAdditionChange,
-  onDeductionChange,
-  onNoteChange,
-}: {
-  idPrefix: string;
-  currency: string;
-  addition: string;
-  deduction: string;
-  note: string;
-  onAdditionChange: (next: string) => void;
-  onDeductionChange: (next: string) => void;
-  onNoteChange: (next: string) => void;
-}) {
-  return (
-    <div className="space-y-2 border-t border-divider pt-3">
-      <div>
-        <span className="text-xs font-semibold text-muted-foreground">
-          Recurring payslip defaults (optional)
-        </span>
-        <span className="block text-[11px] text-muted-foreground">
-          Applied automatically to each payslip period unless overridden
-        </span>
-      </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div>
-          <label
-            htmlFor={`${idPrefix}-add`}
-            className="text-xs font-semibold text-muted-foreground"
-          >
-            Default addition ({currency})
-          </label>
-          <input
-            id={`${idPrefix}-add`}
-            type="number"
-            min={0}
-            step="any"
-            value={addition}
-            onChange={(e) => onAdditionChange(e.target.value)}
-            placeholder="0.00"
-            className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 font-mono text-sm font-bold tabular-nums text-foreground"
-          />
-        </div>
-        <div>
-          <label
-            htmlFor={`${idPrefix}-ded`}
-            className="text-xs font-semibold text-muted-foreground"
-          >
-            Default deduction ({currency})
-          </label>
-          <input
-            id={`${idPrefix}-ded`}
-            type="number"
-            min={0}
-            step="any"
-            value={deduction}
-            onChange={(e) => onDeductionChange(e.target.value)}
-            placeholder="0.00"
-            className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 font-mono text-sm font-bold tabular-nums text-foreground"
-          />
-        </div>
-      </div>
-      <div>
-        <label htmlFor={`${idPrefix}-note`} className="text-xs font-semibold text-muted-foreground">
-          Default adjustment note
-        </label>
-        <input
-          id={`${idPrefix}-note`}
-          type="text"
-          maxLength={200}
-          value={note}
-          onChange={(e) => onNoteChange(e.target.value)}
-          placeholder="e.g. Meal allowance / Cash advance"
-          className="mt-1 h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-sm text-foreground"
-        />
-      </div>
     </div>
   );
 }

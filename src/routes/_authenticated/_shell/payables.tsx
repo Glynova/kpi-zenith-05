@@ -566,14 +566,19 @@ function BillsToPayPage() {
 
       {/* Add a bill modal */}
       {openAdd && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 backdrop-blur-xs sm:items-center">
-          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-lg border border-border bg-background p-5">
-            <div className="mb-4 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[14px] sm:border sm:p-5">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25 sm:hidden"
+            />
+            <div className="mb-4 flex items-center justify-between gap-2">
               <h2 className="font-display text-lg font-semibold text-foreground">Add a bill</h2>
               <button
                 type="button"
                 onClick={() => setOpenAdd(false)}
-                className="grid size-9 place-items-center rounded-lg border border-border bg-card text-foreground hover:bg-muted"
+                aria-label="Close modal"
+                className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card text-foreground hover:bg-muted sm:size-9 sm:rounded-lg"
               >
                 <X className="size-4" />
               </button>
@@ -687,10 +692,14 @@ function BillsToPayPage() {
 
       {/* Bill Payment / Form 2307 Modal */}
       {selectedBill && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 backdrop-blur-xs sm:items-center">
-          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-lg border border-border bg-background p-5">
-            <div className="mb-4 flex items-center justify-between">
-              <div>
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[14px] sm:border sm:p-5">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25 sm:hidden"
+            />
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <div className="min-w-0">
                 <h2 className="font-display text-lg font-semibold text-foreground">
                   {selectedBill.status === "Paid" ? "Bill details" : "Pay bill & post GL"}
                 </h2>
@@ -701,7 +710,8 @@ function BillsToPayPage() {
               <button
                 type="button"
                 onClick={() => setSelectedBill(null)}
-                className="grid size-9 place-items-center rounded-lg border border-border bg-card text-foreground hover:bg-muted"
+                aria-label="Close modal"
+                className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card text-foreground hover:bg-muted sm:size-9 sm:rounded-lg"
               >
                 <X className="size-4" />
               </button>

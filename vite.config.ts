@@ -39,6 +39,44 @@ const suppressUseClientDirectiveWarnings: Plugin = {
   },
 };
 
+// With router.codeSplittingOptions.defaultBehavior = [], TanStack Router's
+// code-splitter still runs full Babel AST parses across all 114+ route files in
+// both client and SSR builds just to return null for routes without
+// `codeSplitGroupings` or `ssr`/`server`/`headers` handlers. Skipping those
+// provably no-op files saves ~15s and avoids large AST heap spikes on build.
+const ROUTE_SPLIT_KEYWORDS_RE = /\b(?:ssr|server|headers)\b/;
+const skipNoopRouteCodeSplitter: Plugin = {
+  name: "daraven:skip-noop-route-code-splitter",
+  apply: "build",
+  configResolved(config) {
+    for (const plugin of config.plugins) {
+      if (plugin?.name !== "tanstack-router:code-splitter:compile-reference-file") continue;
+      const hook = plugin.transform;
+      if (!hook) continue;
+      const shouldSkip = (envName: string | undefined, code: string) => {
+        if (code.includes("codeSplitGroupings")) return false;
+        if (envName === "client") {
+          return !ROUTE_SPLIT_KEYWORDS_RE.test(code);
+        }
+        return true;
+      };
+      if (typeof hook === "function") {
+        const orig = hook;
+        plugin.transform = function (code, id, ...rest) {
+          if (shouldSkip(this.environment?.name, code)) return null;
+          return orig.call(this, code, id, ...rest);
+        };
+      } else if (typeof hook === "object" && typeof hook.handler === "function") {
+        const orig = hook.handler;
+        hook.handler = function (code, id, ...rest) {
+          if (shouldSkip(this.environment?.name, code)) return null;
+          return orig.call(this, code, id, ...rest);
+        };
+      }
+    }
+  },
+};
+
 const nitroPreviewBridge: Plugin = {
   name: "daraven:nitro-preview",
   apply: (_config, env) => Boolean(env.isPreview),
@@ -146,12 +184,33 @@ const pwaAssetManifestPlugin: Plugin = {
 };
 
 export default defineConfig({
-  plugins: [suppressUseClientDirectiveWarnings, nitroPreviewBridge, pwaAssetManifestPlugin],
+  plugins: [
+    suppressUseClientDirectiveWarnings,
+    skipNoopRouteCodeSplitter,
+    nitroPreviewBridge,
+    pwaAssetManifestPlugin,
+  ],
   vite: {
     server: {
       host: "0.0.0.0",
       port: 3000,
       allowedHosts: true,
+      watch: {
+        ignored: [
+          "**/.output/**",
+          "**/e2e/**",
+          "**/drizzle/**",
+          "**/supabase/**",
+          "**/docs/**",
+          "**/public/demo-videos/**",
+          "**/public/assets/**",
+          "**/*.md",
+        ],
+      },
+    },
+    build: {
+      reportCompressedSize: false,
+      chunkSizeWarningLimit: 5000,
     },
   },
   nitro: {

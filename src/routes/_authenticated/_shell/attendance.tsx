@@ -37,6 +37,7 @@ import {
 } from "@/lib/permissions";
 import { useShopStore, type StaffMember } from "@/lib/shop-store";
 import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
+import { useLiveClockMs } from "@/lib/use-live-clock";
 
 type AttendanceTab = "shifts" | "pay" | "history";
 
@@ -76,7 +77,8 @@ function TimeAndPayPage() {
   const [pinTargetStaff, setPinTargetStaff] = useState<StaffMember | null>(null);
   const [quickPinOpen, setQuickPinOpen] = useState(false);
   const [overtimeTarget, setOvertimeTarget] = useState<ShiftOvertimeTarget | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const hasOpenShift = state.staff.some((s) => s.status === "On shift");
+  const nowMs = useLiveClockMs(15_000, hasOpenShift);
 
   useEffect(() => {
     if (routeTab) {
@@ -87,15 +89,6 @@ function TimeAndPayPage() {
       }
     }
   }, [routeTab, canViewHistory]);
-
-  const hasOpenShift = state.staff.some((s) => s.status === "On shift");
-  useEffect(() => {
-    if (!hasOpenShift) return;
-    const id = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 15_000);
-    return () => window.clearInterval(id);
-  }, [hasOpenShift]);
 
   function handleTabChange(next: AttendanceTab) {
     if (next === "history" && !canViewHistory) return;

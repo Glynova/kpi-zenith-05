@@ -35,6 +35,7 @@ import {
   type ShopItem,
 } from "@/lib/shop-store";
 import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
+import { useLiveClockMs } from "@/lib/use-live-clock";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { cn } from "@/lib/utils";
 
@@ -105,7 +106,6 @@ export function TablesProductionWorkspace({
   const [activeTableId, setActiveTableId] = useState<string | null>(initialTableId);
   const [kitchenNote, setKitchenNote] = useState("");
   const [menuSearch, setMenuSearch] = useState("");
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [busyTableId, setBusyTableId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -139,20 +139,15 @@ export function TablesProductionWorkspace({
     [productionTables],
   );
 
-  // Live 1-second timer tick whenever production orders exist or Production Overview is open
-  useEffect(() => {
-    if (productionTables.length === 0) return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [productionTables.length]);
+  // Visibility-aware 1-second timer tick whenever production orders exist
+  const nowMs = useLiveClockMs(1000, productionTables.length > 0);
 
-  // Periodic background sync on Production Overview so other staff see updates promptly
+  // Periodic background sync on Production Overview (paused when hidden or offline)
   useEffect(() => {
     if (tab !== "production") return;
     const id = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (typeof navigator !== "undefined" && !navigator.onLine) return;
       refresh();
     }, 15_000);
     return () => window.clearInterval(id);

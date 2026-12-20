@@ -5,11 +5,18 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 
 import { extractLoadedSameOriginAssetPaths } from "@/lib/offline-resilience";
+
+export function formatOfflineBytes(bytes: number | null): string | null {
+  if (bytes === null || !Number.isFinite(bytes) || bytes <= 0) return null;
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 export interface BeforeInstallPromptEvent extends Event {
   readonly platforms?: string[];
@@ -48,6 +55,28 @@ const CORE_ROUTES_TO_WARM = [
   "/settings",
 ];
 
+const LAST_PREPARED_STORAGE_KEY = "daraven:offline-last-prepared-at";
+
+export type OfflineReadinessState = {
+  status: "preparing" | "ready" | "partial" | "offline";
+  cachedRouteCount: number;
+  totalCoreRoutes: number;
+  cachedAssetCount: number;
+  lastPreparedAt: number | null;
+  storageEstimateBytes: number | null;
+  isPreparing: boolean;
+};
+
+const DEFAULT_READINESS: OfflineReadinessState = {
+  status: "preparing",
+  cachedRouteCount: 0,
+  totalCoreRoutes: CORE_ROUTES_TO_WARM.length,
+  cachedAssetCount: 0,
+  lastPreparedAt: null,
+  storageEstimateBytes: null,
+  isPreparing: false,
+};
+
 type PwaContextValue = {
   isOnline: boolean;
   isStandalone: boolean;
@@ -58,6 +87,9 @@ type PwaContextValue = {
   setInstallGuideOpen: (open: boolean) => void;
   promptInstall: () => Promise<"accepted" | "dismissed" | "guide">;
   swReady: boolean;
+  offlineReadiness: OfflineReadinessState;
+  prepareForOffline: () => Promise<boolean>;
+  refreshOfflineReadiness: () => Promise<void>;
 };
 
 const PwaContext = createContext<PwaContextValue>({
@@ -70,6 +102,9 @@ const PwaContext = createContext<PwaContextValue>({
   setInstallGuideOpen: () => {},
   promptInstall: async () => "guide",
   swReady: false,
+  offlineReadiness: DEFAULT_READINESS,
+  prepareForOffline: async () => false,
+  refreshOfflineReadiness: async () => {},
 });
 
 export function detectIsStandalone(): boolean {
@@ -98,8 +133,64 @@ export function PwaProvider({ children }: { children: ReactNode }) {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [swReady, setSwReady] = useState(false);
+  const [readinessMetrics, setReadinessMetrics] = useState<{
+    cachedRouteCount: number;
+    totalCoreRoutes: number;
+    cachedAssetCount: number;
+    lastPreparedAt: number | null;
+    storageEstimateBytes: number | null;
+    isPreparing: boolean;
+  }>({
+    cachedRouteCount: 0,
+    totalCoreRoutes: CORE_ROUTES_TO_WARM.length,
+    cachedAssetCount: 0,
+    lastPreparedAt: null,
+    storageEstimateBytes: null,
+    isPreparing: false,
+  });
+  const prepareResolverRef = useRef<((ok: boolean) => void) | null>(null);
+  const prepareTimeoutRef = useRef<number | null>(null);
+
+  const updateStorageEstimate = useCallback(async () => {
+    try {
+      if (typeof navigator !== "undefined" && navigator.storage?.estimate) {
+        const est = await navigator.storage.estimate();
+        if (typeof est.usage === "number") {
+          setReadinessMetrics((prev) => ({ ...prev, storageEstimateBytes: est.usage ?? null }));
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+  }, []);
+
+  const refreshOfflineReadiness = useCallback(async () => {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const target = reg.active || navigator.serviceWorker.controller;
+      if (target) {
+        target.postMessage({ type: "GET_CACHE_STATUS", routes: CORE_ROUTES_TO_WARM });
+      }
+    } catch {
+      // Non-fatal
+    }
+    await updateStorageEstimate();
+  }, [updateStorageEstimate]);
 
   useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(LAST_PREPARED_STORAGE_KEY);
+      if (raw) {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed) && parsed > 0) {
+          setReadinessMetrics((prev) => ({ ...prev, lastPreparedAt: parsed }));
+        }
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+
     setIsOnline(
       typeof navigator === "undefined" || typeof navigator.onLine !== "boolean"
         ? true
@@ -157,6 +248,8 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       }
     };
 
+    const isDevServer = Boolean(import.meta.env?.DEV);
+
     const scheduleLoadedAssetWarm = () => {
       if (
         !navigator.onLine ||
@@ -168,14 +261,17 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       if (flushTimer !== null) {
         window.clearTimeout(flushTimer);
       }
-      flushTimer = window.setTimeout(() => {
-        flushTimer = null;
-        void navigator.serviceWorker.ready
-          .then((reg) => {
-            warmRoutesAndLoadedAssets(reg.active || navigator.serviceWorker.controller);
-          })
-          .catch(() => {});
-      }, 300);
+      flushTimer = window.setTimeout(
+        () => {
+          flushTimer = null;
+          void navigator.serviceWorker.ready
+            .then((reg) => {
+              warmRoutesAndLoadedAssets(reg.active || navigator.serviceWorker.controller);
+            })
+            .catch(() => {});
+        },
+        isDevServer ? 2500 : 300,
+      );
     };
 
     const handleOnline = () => {
@@ -242,16 +338,84 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       }
     }
 
+    const handleSwMessage = (event: MessageEvent) => {
+      const data = event.data as
+        | {
+            type?: string;
+            cachedRouteCount?: number;
+            totalCoreRoutes?: number;
+            cachedAssetCount?: number;
+            done?: boolean;
+          }
+        | undefined;
+      if (!data || typeof data !== "object") return;
+      if (data.type === "OFFLINE_WARM_PROGRESS" || data.type === "OFFLINE_CACHE_STATUS") {
+        const cachedRouteCount = Number(data.cachedRouteCount ?? 0);
+        const totalCoreRoutes = Math.max(
+          1,
+          Number(data.totalCoreRoutes ?? CORE_ROUTES_TO_WARM.length),
+        );
+        const cachedAssetCount = Number(data.cachedAssetCount ?? 0);
+        const isDone = data.type === "OFFLINE_CACHE_STATUS" || Boolean(data.done);
+        const isFullyReady = cachedRouteCount >= Math.max(1, totalCoreRoutes - 2);
+        const nowTs = isDone && isFullyReady ? Date.now() : null;
+        if (nowTs) {
+          try {
+            window.localStorage.setItem(LAST_PREPARED_STORAGE_KEY, String(nowTs));
+          } catch {
+            // Ignore storage errors
+          }
+        }
+        setReadinessMetrics((prev) => ({
+          ...prev,
+          cachedRouteCount,
+          totalCoreRoutes,
+          cachedAssetCount,
+          isPreparing: isDone ? false : true,
+          lastPreparedAt: nowTs ?? prev.lastPreparedAt,
+        }));
+        if (isDone) {
+          void updateStorageEstimate();
+          if (prepareTimeoutRef.current !== null) {
+            window.clearTimeout(prepareTimeoutRef.current);
+            prepareTimeoutRef.current = null;
+          }
+          if (prepareResolverRef.current) {
+            const resolve = prepareResolverRef.current;
+            prepareResolverRef.current = null;
+            resolve(cachedRouteCount > 0);
+          }
+        }
+      }
+    };
+
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.addEventListener("message", handleSwMessage);
       navigator.serviceWorker.addEventListener("controllerchange", handleControllerChange);
       navigator.serviceWorker
         .register("/sw.js", { scope: "/" })
         .then((reg) => {
           setSwReady(true);
-          warmRoutesAndLoadedAssets(reg.active || reg.waiting);
-          void navigator.serviceWorker.ready
-            .then((readyReg) => warmRoutesAndLoadedAssets(readyReg.active))
-            .catch(() => {});
+          const target = reg.active || reg.waiting;
+          if (target) {
+            target.postMessage({ type: "GET_CACHE_STATUS", routes: CORE_ROUTES_TO_WARM });
+          }
+          if (!isDevServer) {
+            warmRoutesAndLoadedAssets(target);
+            void navigator.serviceWorker.ready
+              .then((readyReg) => {
+                warmRoutesAndLoadedAssets(readyReg.active);
+                readyReg.active?.postMessage({
+                  type: "GET_CACHE_STATUS",
+                  routes: CORE_ROUTES_TO_WARM,
+                });
+              })
+              .catch(() => {});
+          } else {
+            // In dev mode, warm gently after boot so initial module transforms aren't starved
+            scheduleLoadedAssetWarm();
+          }
+          void updateStorageEstimate();
         })
         .catch(() => {
           // Non-fatal in environments restricting SW registration
@@ -262,8 +426,13 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       if (flushTimer !== null) {
         window.clearTimeout(flushTimer);
       }
+      if (prepareTimeoutRef.current !== null) {
+        window.clearTimeout(prepareTimeoutRef.current);
+        prepareTimeoutRef.current = null;
+      }
       resourceObserver?.disconnect();
       if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("message", handleSwMessage);
         navigator.serviceWorker.removeEventListener("controllerchange", handleControllerChange);
       }
       window.removeEventListener("online", handleOnline);
@@ -273,7 +442,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("load", scheduleLoadedAssetWarm);
       mediaQuery?.removeEventListener?.("change", handleDisplayChange);
     };
-  }, []);
+  }, [updateStorageEstimate]);
 
   const promptInstall = useCallback(async (): Promise<"accepted" | "dismissed" | "guide"> => {
     if (deferredPrompt) {
@@ -294,6 +463,81 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     return "guide";
   }, [deferredPrompt]);
 
+  const prepareForOffline = useCallback(async (): Promise<boolean> => {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return false;
+    if (!navigator.onLine) return false;
+    setReadinessMetrics((prev) => ({ ...prev, isPreparing: true }));
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const target = reg.active || navigator.serviceWorker.controller;
+      if (!target) {
+        setReadinessMetrics((prev) => ({ ...prev, isPreparing: false }));
+        return false;
+      }
+      let assets: string[] = [];
+      if (
+        typeof performance !== "undefined" &&
+        typeof performance.getEntriesByType === "function"
+      ) {
+        const resourceUrls = performance.getEntriesByType("resource").map((entry) => entry.name);
+        assets = extractLoadedSameOriginAssetPaths(resourceUrls, window.location.origin);
+      }
+      return await new Promise<boolean>((resolve) => {
+        prepareResolverRef.current = resolve;
+        if (prepareTimeoutRef.current !== null) {
+          window.clearTimeout(prepareTimeoutRef.current);
+        }
+        prepareTimeoutRef.current = window.setTimeout(() => {
+          prepareTimeoutRef.current = null;
+          setReadinessMetrics((prev) => ({ ...prev, isPreparing: false }));
+          if (prepareResolverRef.current) {
+            const done = prepareResolverRef.current;
+            prepareResolverRef.current = null;
+            done(false);
+          }
+        }, 45_000);
+        target.postMessage({
+          type: "WARM_ALL_NOW",
+          routes: CORE_ROUTES_TO_WARM,
+          assets,
+        });
+      });
+    } catch {
+      setReadinessMetrics((prev) => ({ ...prev, isPreparing: false }));
+      return false;
+    }
+  }, []);
+
+  const offlineReadiness = useMemo<OfflineReadinessState>(() => {
+    const {
+      cachedRouteCount,
+      totalCoreRoutes,
+      cachedAssetCount,
+      lastPreparedAt,
+      storageEstimateBytes,
+      isPreparing,
+    } = readinessMetrics;
+    const threshold = Math.max(1, totalCoreRoutes - 2);
+    const status: OfflineReadinessState["status"] = isPreparing
+      ? "preparing"
+      : !isOnline
+        ? "offline"
+        : cachedRouteCount >= threshold
+          ? "ready"
+          : cachedRouteCount > 0
+            ? "partial"
+            : "preparing";
+    return {
+      status,
+      cachedRouteCount,
+      totalCoreRoutes,
+      cachedAssetCount,
+      lastPreparedAt,
+      storageEstimateBytes,
+      isPreparing,
+    };
+  }, [isOnline, readinessMetrics]);
+
   const value = useMemo<PwaContextValue>(
     () => ({
       isOnline,
@@ -305,8 +549,22 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       setInstallGuideOpen,
       promptInstall,
       swReady,
+      offlineReadiness,
+      prepareForOffline,
+      refreshOfflineReadiness,
     }),
-    [isOnline, isStandalone, isIos, deferredPrompt, installGuideOpen, promptInstall, swReady],
+    [
+      isOnline,
+      isStandalone,
+      isIos,
+      deferredPrompt,
+      installGuideOpen,
+      promptInstall,
+      swReady,
+      offlineReadiness,
+      prepareForOffline,
+      refreshOfflineReadiness,
+    ],
   );
 
   return <PwaContext.Provider value={value}>{children}</PwaContext.Provider>;

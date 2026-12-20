@@ -29,14 +29,7 @@ function probeDurationSec(filePath) {
   return Number.isFinite(sec) && sec > 0 ? sec : 0;
 }
 
-export function muxTutorialMedia({
-  mode,
-  rawWebmPath,
-  cues,
-  chapters,
-  outputDir,
-  targetSize,
-}) {
+export function muxTutorialMedia({ mode, rawWebmPath, cues, chapters, outputDir, targetSize }) {
   fs.mkdirSync(outputDir, { recursive: true });
   const totalDurationSec = probeDurationSec(rawWebmPath);
   const outMp4 = path.join(outputDir, `daraven-tutorial-${mode}.mp4`);
@@ -75,9 +68,7 @@ export function muxTutorialMedia({
     const inputIdx = idx + 1;
     inputArgs.push("-i", cue.audioFile);
     const delayMs = Math.max(0, Math.round(cue.startMs));
-    filterLines.push(
-      `[${inputIdx}:a]aresample=48000,adelay=${delayMs}|${delayMs}[a${inputIdx}]`,
-    );
+    filterLines.push(`[${inputIdx}:a]aresample=48000,adelay=${delayMs}|${delayMs}[a${inputIdx}]`);
     mixInputs.push(`[a${inputIdx}]`);
   });
 

@@ -84,7 +84,8 @@ export const TUTORIAL_BEATS: TutorialBeat[] = [
   {
     id: "c1_pricing",
     chapterId: "signup",
-    caption: "Simple all-access pricing includes a 14-day free trial with unlimited users and stores.",
+    caption:
+      "Simple all-access pricing includes a 14-day free trial with unlimited users and stores.",
     narration:
       "From the public site, shop owners can review transparent pricing with a fourteen day free trial covering offline point of sale, inventory, accounting, and supplier tools.",
   },
@@ -130,7 +131,8 @@ export const TUTORIAL_BEATS: TutorialBeat[] = [
   {
     id: "c3_stock",
     chapterId: "catalog",
-    caption: "Stock catalog shows real-time quantities, unit costs, selling prices, and profit margins.",
+    caption:
+      "Stock catalog shows real-time quantities, unit costs, selling prices, and profit margins.",
     narration:
       "Opening Stock gives instant visibility into every menu item, ingredient, and retail bag. You see remaining quantities, low-stock alerts like Butter Croissant running low, and exact profit per unit.",
   },
@@ -167,7 +169,8 @@ export const TUTORIAL_BEATS: TutorialBeat[] = [
   {
     id: "c4_badges",
     chapterId: "team",
-    caption: "Each staff profile includes a scannable barcode ID badge for quick counter clock-ins.",
+    caption:
+      "Each staff profile includes a scannable barcode ID badge for quick counter clock-ins.",
     narration:
       "Owners can preview and print scannable Code 128 barcode badges right from each profile, so staff can clock in with a handheld scanner or type their Employee ID manually.",
   },
@@ -183,7 +186,8 @@ export const TUTORIAL_BEATS: TutorialBeat[] = [
   {
     id: "c5_timeclock_open",
     chapterId: "timeclock",
-    caption: "Right after sign-in, the Time-in / Time-out scanner captures attendance automatically.",
+    caption:
+      "Right after sign-in, the Time-in / Time-out scanner captures attendance automatically.",
     narration:
       "Immediately after PIN sign-in, Daraven opens the dedicated Time-in and Time-out screen. Any staff member can scan their printed barcode badge or enter their Employee ID here.",
   },
@@ -206,7 +210,8 @@ export const TUTORIAL_BEATS: TutorialBeat[] = [
   {
     id: "c6_pos_open",
     chapterId: "pos",
-    caption: "Start a POS shift by entering the opening cash float to track drawer balance accurately.",
+    caption:
+      "Start a POS shift by entering the opening cash float to track drawer balance accurately.",
     narration:
       "Now let's head to the front counter in Point of Sale. When prompted, the cashier enters an opening drawer float of one thousand pesos and opens the till for the shift.",
   },
@@ -252,7 +257,8 @@ export const TUTORIAL_BEATS: TutorialBeat[] = [
   {
     id: "c8_money",
     chapterId: "finance",
-    caption: "Money combines cash vaults, e-wallets, and bank accounts with live cashflow projection.",
+    caption:
+      "Money combines cash vaults, e-wallets, and bank accounts with live cashflow projection.",
     narration:
       "Moving to the Money module, the metallic Account Deck brings together store cash, GCash wallet, and bank balances alongside a thirty, sixty, and ninety day cash projection chart.",
   },
@@ -294,7 +300,5 @@ export const TUTORIAL_BEATS: TutorialBeat[] = [
 ];
 
 export function getChapterForId(chapterId: string): TutorialChapterDef {
-  return (
-    TUTORIAL_CHAPTERS.find((c) => c.id === chapterId) ?? TUTORIAL_CHAPTERS[0]
-  );
+  return TUTORIAL_CHAPTERS.find((c) => c.id === chapterId) ?? TUTORIAL_CHAPTERS[0];
 }

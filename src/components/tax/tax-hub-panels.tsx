@@ -874,11 +874,15 @@ export function BooksOfAccountsPanel() {
           role="dialog"
           aria-modal="true"
           aria-label={`Receipt snapshot ${selectedSnapshot.invoiceNo}`}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-xs sm:items-center sm:p-4"
         >
-          <LedgerSurface className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto p-5">
+          <LedgerSurface className="max-h-[92dvh] w-full max-w-2xl space-y-4 overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 sm:rounded-[14px] sm:border sm:p-5">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-muted-foreground/25 sm:hidden"
+            />
             <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
-              <div>
+              <div className="min-w-0">
                 <span className="block text-xs font-medium uppercase tracking-wider text-muted-foreground">
                   {selectedSnapshot.invoiceTitle} · Original Receipt Snapshot
                 </span>
@@ -895,9 +899,9 @@ export function BooksOfAccountsPanel() {
               </div>
               <button
                 type="button"
-                aria-label="Close receipt snapshot"
+                aria-label="Close modal"
                 onClick={() => setSelectedSnapshot(null)}
-                className="grid size-8 place-items-center rounded-lg border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="grid size-11 shrink-0 place-items-center rounded-xl border border-border text-muted-foreground hover:bg-muted hover:text-foreground sm:size-9 sm:rounded-lg"
               >
                 <X className="size-4" />
               </button>

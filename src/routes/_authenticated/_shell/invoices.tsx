@@ -657,10 +657,14 @@ function InvoicesPage() {
 
       {/* Invoice / Quotation Detail Modal */}
       {selectedInvoice && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 backdrop-blur-xs sm:items-center">
-          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-lg border border-border bg-background p-5">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[14px] sm:border sm:p-5">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25 sm:hidden"
+            />
             <div className="mb-4 flex items-center justify-between gap-2">
-              <div>
+              <div className="min-w-0">
                 <h2 className="font-display text-lg font-semibold text-foreground">
                   {selectedInvoice.invoiceNumber}
                 </h2>
@@ -671,7 +675,8 @@ function InvoicesPage() {
               <button
                 type="button"
                 onClick={() => setSelectedInvoice(null)}
-                className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-card text-foreground hover:bg-muted"
+                aria-label="Close modal"
+                className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card text-foreground hover:bg-muted sm:size-9 sm:rounded-lg"
               >
                 <X className="size-4" />
               </button>
@@ -872,11 +877,11 @@ function InvoicesPage() {
                       )}
                     </div>
                   )}
-                  <div className="flex justify-end gap-2">
+                  <div className="flex flex-col-reverse gap-2.5 [&>*]:w-full sm:flex-row sm:justify-end sm:gap-2 [&>*]:sm:w-auto">
                     <button
                       type="button"
                       onClick={() => setConvertOpen(false)}
-                      className="h-9 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
+                      className="h-11 rounded-lg border border-border bg-card px-3 text-sm font-semibold text-foreground hover:bg-muted sm:h-9 sm:text-xs"
                     >
                       Cancel
                     </button>
@@ -884,7 +889,7 @@ function InvoicesPage() {
                       type="button"
                       disabled={isReadOnly || detailBusy}
                       onClick={() => void handleConvertQuotation(selectedInvoice)}
-                      className="h-9 rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                      className="h-11 rounded-lg bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50 sm:h-9 sm:text-xs"
                     >
                       {detailBusy ? "Converting..." : "Confirm conversion"}
                     </button>
@@ -904,11 +909,11 @@ function InvoicesPage() {
                     placeholder="Reason for voiding (e.g. Wrong items, cancelled order)"
                     className="h-9 w-full rounded-lg border border-border bg-input-bg px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive"
                   />
-                  <div className="flex justify-end gap-2">
+                  <div className="flex flex-col-reverse gap-2.5 [&>*]:w-full sm:flex-row sm:justify-end sm:gap-2 [&>*]:sm:w-auto">
                     <button
                       type="button"
                       onClick={() => setVoidOpen(false)}
-                      className="h-9 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
+                      className="h-11 rounded-lg border border-border bg-card px-3 text-sm font-semibold text-foreground hover:bg-muted sm:h-9 sm:text-xs"
                     >
                       Cancel
                     </button>
@@ -916,7 +921,7 @@ function InvoicesPage() {
                       type="button"
                       disabled={isReadOnly || detailBusy}
                       onClick={() => void handleVoidInvoice(selectedInvoice)}
-                      className="h-9 rounded-lg bg-destructive px-3.5 text-xs font-semibold text-destructive-foreground hover:bg-destructive/90 disabled:opacity-50"
+                      className="h-11 rounded-lg bg-destructive px-3.5 text-sm font-semibold text-destructive-foreground hover:bg-destructive/90 disabled:opacity-50 sm:h-9 sm:text-xs"
                     >
                       {detailBusy ? "Voiding..." : "Confirm Void"}
                     </button>
@@ -994,14 +999,19 @@ function InvoicesPage() {
 
       {/* New invoice / quotation modal */}
       {openNew && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 backdrop-blur-xs sm:items-center">
-          <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-lg border border-border bg-background p-5">
-            <div className="mb-4 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[14px] sm:border sm:p-5">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25 sm:hidden"
+            />
+            <div className="mb-4 flex items-center justify-between gap-2">
               <h2 className="font-display text-lg font-semibold text-foreground">New invoice</h2>
               <button
                 type="button"
                 onClick={() => setOpenNew(false)}
-                className="grid size-9 place-items-center rounded-lg border border-border bg-card text-foreground hover:bg-muted"
+                aria-label="Close modal"
+                className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card text-foreground hover:bg-muted sm:size-9 sm:rounded-lg"
               >
                 <X className="size-4" />
               </button>
@@ -1088,7 +1098,7 @@ function InvoicesPage() {
                       <button
                         type="button"
                         onClick={handleAddCustomLine}
-                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-foreground hover:bg-muted"
+                        className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-border bg-background px-3 text-xs font-semibold text-foreground hover:bg-muted sm:h-8 sm:min-h-0 sm:px-2.5"
                       >
                         <Plus className="size-3.5" />
                         Custom line
@@ -1103,7 +1113,7 @@ function InvoicesPage() {
                             aria-label="Select product or item from catalog"
                             value={effectiveCatalogId}
                             onChange={(e) => setSelectedCatalogId(e.target.value)}
-                            className="h-9 w-full rounded-lg border border-border bg-input-bg px-3 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="min-h-11 w-full rounded-lg border border-border bg-input-bg px-3 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:min-h-0"
                           >
                             {state.items.map((item) => (
                               <option key={item.id} value={item.id}>

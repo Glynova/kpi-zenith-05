@@ -1376,15 +1376,19 @@ function OrdersToSuppliersPage() {
 
       {/* Multi-Item New Purchase Order Modal */}
       {openNew && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-4 backdrop-blur-xs sm:items-center sm:p-6">
-          <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-[16px] border border-border bg-background p-5 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-6">
+          <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[16px] sm:border sm:p-5">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25 sm:hidden"
+            />
+            <div className="mb-4 flex items-center justify-between gap-2">
               <h2 className="font-display text-xl font-bold text-foreground">New purchase order</h2>
               <button
                 type="button"
                 onClick={() => setOpenNew(false)}
                 aria-label="Close modal"
-                className="grid size-10 place-items-center rounded-[10px] bg-card text-foreground ring-1 ring-border hover:bg-muted"
+                className="grid size-11 shrink-0 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border hover:bg-muted sm:size-9 sm:rounded-[10px]"
               >
                 <X className="size-5" />
               </button>

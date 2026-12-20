@@ -456,7 +456,7 @@ export async function loadBusinessTaxWorkspace(
   for (const cat of SEEDED_WITHHOLDING_CATEGORIES) seededByCode.set(cat.atcCode, cat);
   for (const cat of dbSeededWht) seededByCode.set(cat.atcCode, cat);
 
-  const businessWithholdingAtcs: BusinessWithholdingAtc[] = businessAtcRows.map((a) => ({
+  const businessWithholdingAtcs: BusinessWithholdingAtc[] = businessAtcRows.map((a: any) => ({
     id: a.id,
     businessId: a.business_id,
     presetCategoryId: a.preset_category_id ?? null,
@@ -478,7 +478,7 @@ export async function loadBusinessTaxWorkspace(
     businessWithholdingAtcs,
   );
 
-  const cwtCollections: CwtCollectionRecord[] = cwtCollectionRows.map((c) => ({
+  const cwtCollections: CwtCollectionRecord[] = cwtCollectionRows.map((c: any) => ({
     id: c.id,
     businessId: c.business_id,
     sourceType: c.source_type === "ar_balance" ? "ar_balance" : "invoice",
@@ -519,7 +519,7 @@ export async function loadBusinessTaxWorkspace(
     complianceRow: compRow,
   });
 
-  const countryPacks = rawCountryPacks.map((pack) => {
+  const countryPacks = rawCountryPacks.map((pack: any) => {
     if (pack.countryCode === resolvedCountryCode) {
       return {
         ...pack,
@@ -657,8 +657,8 @@ export async function loadBusinessTaxWorkspace(
       })
     : baseProfile;
 
-  const ruleMap = new Map(rules.map((r) => [r.id, r]));
-  const rawStoredCodes: BusinessTaxCode[] = codeRows.map((c) => {
+  const ruleMap = new Map<string, any>(rules.map((r: any) => [r.id, r]));
+  const rawStoredCodes: BusinessTaxCode[] = codeRows.map((c: any) => {
     const linkedRule = c.preset_rule_id ? ruleMap.get(c.preset_rule_id) : undefined;
     return {
       id: c.id,
@@ -683,7 +683,7 @@ export async function loadBusinessTaxWorkspace(
 
   const businessTaxCodes = buildPackTaxCodesForProfile(profile, rawStoredCodes, rules, regimes);
 
-  const overrides: TaxOverride[] = overrideRows.map((o) => ({
+  const overrides: TaxOverride[] = overrideRows.map((o: any) => ({
     id: o.id,
     businessId: o.business_id,
     targetType: o.target_type,
@@ -699,7 +699,7 @@ export async function loadBusinessTaxWorkspace(
     createdAt: o.created_at ?? undefined,
   }));
 
-  const snapshots: DocumentTaxSnapshot[] = snapshotRows.map((s) => ({
+  const snapshots: DocumentTaxSnapshot[] = snapshotRows.map((s: any) => ({
     id: s.id,
     businessId: s.business_id,
     documentType: s.document_type,
@@ -723,7 +723,7 @@ export async function loadBusinessTaxWorkspace(
     isVoided: !!s.is_voided,
   }));
 
-  const auditLogs: SettingsAuditEntry[] = auditRows.map((a) => ({
+  const auditLogs: SettingsAuditEntry[] = auditRows.map((a: any) => ({
     id: a.id,
     businessId: a.business_id ?? null,
     actorUserId: a.actor_user_id ?? null,
@@ -739,7 +739,7 @@ export async function loadBusinessTaxWorkspace(
     manilaCreatedAt: a.manila_created_at ?? formatManilaTimestamp(a.created_at),
   }));
 
-  const periods: AccountingPeriod[] = periodRows.map((p) => ({
+  const periods: AccountingPeriod[] = periodRows.map((p: any) => ({
     id: p.id,
     businessId: p.business_id,
     periodStart: String(p.period_start),
@@ -751,7 +751,7 @@ export async function loadBusinessTaxWorkspace(
     notes: p.notes ?? null,
   }));
 
-  const voidLogs: DocumentVoidLog[] = voidRows.map((v) => ({
+  const voidLogs: DocumentVoidLog[] = voidRows.map((v: any) => ({
     id: v.id,
     businessId: v.business_id,
     documentType: v.document_type,
@@ -764,7 +764,7 @@ export async function loadBusinessTaxWorkspace(
     manilaVoidedAt: v.manila_voided_at ?? formatManilaTimestamp(v.voided_at),
   }));
 
-  const eisTransmissions: EisTransmissionRecord[] = eisRows.map((e) => ({
+  const eisTransmissions: EisTransmissionRecord[] = eisRows.map((e: any) => ({
     id: e.id,
     businessId: e.business_id,
     documentType: e.document_type,
@@ -781,8 +781,8 @@ export async function loadBusinessTaxWorkspace(
     updatedAt: e.updated_at,
   }));
 
-  const entryMap = new Map(journalEntryRows.map((j) => [j.id, j]));
-  const journalRows = journalLineRows.map((jl) => {
+  const entryMap = new Map<string, any>(journalEntryRows.map((j: any) => [j.id, j]));
+  const journalRows = journalLineRows.map((jl: any) => {
     const header = entryMap.get(jl.journal_entry_id);
     return {
       entryNumber: header?.entry_number ?? "JRNL",

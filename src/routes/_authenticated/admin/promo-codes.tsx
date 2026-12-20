@@ -477,8 +477,12 @@ function AdminPromoCodesPage() {
       {canManagePromos && <FabPill label="New promo" onClick={openCreateModal} />}
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 backdrop-blur-xs sm:items-center">
-          <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-[28px] border border-border/80 bg-background p-5 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border/80 bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[16px] sm:border sm:p-5">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-muted-foreground/25 sm:hidden"
+            />
             <div className="mb-4 flex items-center justify-between gap-3">
               <h2 className="font-display text-xl font-bold text-foreground">
                 {editingId ? "Edit promo code" : "New promo code"}
@@ -486,10 +490,10 @@ function AdminPromoCodesPage() {
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="grid size-10 shrink-0 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border"
-                aria-label="Close dialog"
+                className="grid size-11 shrink-0 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border hover:bg-muted sm:size-9 sm:rounded-lg"
+                aria-label="Close modal"
               >
-                <X className="size-5" />
+                <X className="size-5 sm:size-4" />
               </button>
             </div>
 
@@ -514,7 +518,7 @@ function AdminPromoCodesPage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-muted-foreground">
                       Discount type
@@ -654,7 +658,7 @@ function AdminPromoCodesPage() {
                         type="button"
                         onClick={() => toggleTerm(term.slug)}
                         className={cn(
-                          "h-9 rounded-xl border px-1.5 text-xs font-bold whitespace-nowrap transition",
+                          "min-h-11 rounded-xl border px-1.5 text-xs font-bold whitespace-nowrap transition sm:min-h-9",
                           selected
                             ? "border-primary bg-primary text-primary-foreground"
                             : "border-border bg-input-bg text-muted-foreground hover:text-foreground",

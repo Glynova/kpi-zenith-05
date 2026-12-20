@@ -51,17 +51,16 @@ export function describeExpiredSubscription(input: {
   };
 }
 
+export type SubscriptionLike = {
+  status?: string | null;
+  trial_ends_at?: string | null;
+  current_period_end?: string | null;
+  cancel_at_period_end?: boolean | null;
+  paymongo_subscription_id?: string | null;
+};
+
 export function isSubscriptionWriteAllowed(
-  sub:
-    | {
-        status?: string | null;
-        trial_ends_at?: string | null;
-        current_period_end?: string | null;
-        cancel_at_period_end?: boolean | null;
-        paymongo_subscription_id?: string | null;
-      }
-    | null
-    | undefined,
+  sub: SubscriptionLike | null | undefined,
   now: Date = new Date(),
 ): boolean {
   return hasEntitledSubscriptionRow(sub, now);

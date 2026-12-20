@@ -334,7 +334,7 @@ export function PayrollPayoutDialog({
                 type="button"
                 onClick={() => setEntryMode("per_staff")}
                 className={cn(
-                  "rounded-md px-3 py-1.5 text-xs font-semibold transition-colors",
+                  "min-h-11 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors sm:min-h-8",
                   entryMode === "per_staff"
                     ? "bg-background text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground",
@@ -345,19 +345,19 @@ export function PayrollPayoutDialog({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+          <div className="flex flex-col-reverse gap-2.5 pt-2 [&>*]:w-full sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:gap-2 [&>*]:sm:w-auto">
             <button
               type="button"
               onClick={onClose}
               disabled={busy}
-              className="h-10 rounded-lg border border-border bg-background px-4 text-xs font-semibold text-foreground hover:bg-muted/60"
+              className="h-11 rounded-lg border border-border bg-background px-4 text-sm font-semibold text-foreground hover:bg-muted/60 sm:h-10 sm:text-xs"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={busy || payableStaff.length === 0 || totals.netPay <= 0}
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              className="inline-flex h-11 items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50 sm:h-10 sm:text-xs"
             >
               <CheckCircle2 className="size-3.5" />
               {busy

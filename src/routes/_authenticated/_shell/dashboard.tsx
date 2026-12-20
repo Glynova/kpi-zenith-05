@@ -35,6 +35,7 @@ import {
   isoDateKey,
   useBusinessDateKey,
 } from "@/lib/date-range";
+import { usePwa } from "@/lib/pwa";
 import { useShopStore } from "@/lib/shop-store";
 import { recentSearchesStorageKey } from "@/lib/tenant-isolation";
 import { cn } from "@/lib/utils";
@@ -171,7 +172,7 @@ function greetingForHour() {
 function HomeDashboardPage() {
   const navigate = useNavigate();
   const { state, loading, t, formatPhp } = useShopStore();
-  const [isOnline, setIsOnline] = useState(true);
+  const { isOnline } = usePwa();
   const [greeting, setGreeting] = useState("Hello");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -187,15 +188,6 @@ function HomeDashboardPage() {
 
   useEffect(() => {
     setGreeting(greetingForHour());
-    setIsOnline(typeof navigator === "undefined" ? true : navigator.onLine);
-    const goOnline = () => setIsOnline(true);
-    const goOffline = () => setIsOnline(false);
-    window.addEventListener("online", goOnline);
-    window.addEventListener("offline", goOffline);
-    return () => {
-      window.removeEventListener("online", goOnline);
-      window.removeEventListener("offline", goOffline);
-    };
   }, []);
 
   useEffect(() => {

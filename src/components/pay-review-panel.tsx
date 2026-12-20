@@ -745,12 +745,12 @@ export function PayReviewPanel({
                 </ul>
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-2">
+              <div className="flex flex-col-reverse gap-2.5 [&>*]:w-full sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:gap-2 [&>*]:sm:w-auto">
                 <button
                   type="button"
                   disabled={voidBusy}
                   onClick={() => setVoidTarget(null)}
-                  className="h-9 rounded-lg border border-border bg-background px-3.5 text-xs font-semibold text-foreground hover:bg-muted/60"
+                  className="h-11 rounded-lg border border-border bg-background px-3.5 text-sm font-semibold text-foreground hover:bg-muted/60 sm:h-9 sm:text-xs"
                 >
                   Keep payout
                 </button>
@@ -774,7 +774,7 @@ export function PayReviewPanel({
                       setVoidBusy(false);
                     }
                   }}
-                  className="h-9 rounded-lg bg-rose-600 px-3.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                  className="h-11 rounded-lg bg-rose-600 px-3.5 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50 sm:h-9 sm:text-xs"
                 >
                   {voidBusy ? "Voiding..." : "Void payout"}
                 </button>

@@ -2,8 +2,10 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   AlertCircle,
+  CheckCircle2,
   CloudOff,
   Download,
+  HardDriveDownload,
   RefreshCw,
   Share,
   Smartphone,
@@ -199,7 +201,7 @@ export function PWAInstallButton({
 }
 
 export function SidebarConnectivityControl({ isCompact }: { isCompact: boolean }) {
-  const { isOnline } = usePwa();
+  const { isOnline, offlineReadiness, prepareForOffline } = usePwa();
   const { offlinePendingCount, offlineSyncing } = useShopStore();
 
   const statusText = offlineSyncing
@@ -208,7 +210,17 @@ export function SidebarConnectivityControl({ isCompact }: { isCompact: boolean }
       ? "Offline mode"
       : offlinePendingCount > 0
         ? "Pending sync"
-        : "Online";
+        : offlineReadiness.status === "ready"
+          ? "Ready offline"
+          : "Online";
+
+  const handlePrepare = () => {
+    if (!isOnline || offlineReadiness.isPreparing) return;
+    void prepareForOffline().then((ok) => {
+      if (ok) toast.success("App saved for offline launch.");
+      else toast.error("Could not finish saving offline copy right now.");
+    });
+  };
 
   if (isCompact) {
     return (
@@ -232,6 +244,28 @@ export function SidebarConnectivityControl({ isCompact }: { isCompact: boolean }
             </span>
           )}
         </Link>
+        {isOnline && (
+          <button
+            type="button"
+            onClick={handlePrepare}
+            disabled={offlineReadiness.isPreparing}
+            title={
+              offlineReadiness.status === "ready"
+                ? `Ready offline (${offlineReadiness.cachedRouteCount}/${offlineReadiness.totalCoreRoutes} pages) · Tap to refresh`
+                : `Save offline copy (${offlineReadiness.cachedRouteCount}/${offlineReadiness.totalCoreRoutes} pages)`
+            }
+            aria-label="Save offline copy"
+            className="grid size-10 place-items-center rounded-xl text-white/80 transition hover:bg-white/10 hover:text-white disabled:opacity-60"
+          >
+            {offlineReadiness.isPreparing ? (
+              <RefreshCw className="size-4 animate-spin text-gold" />
+            ) : offlineReadiness.status === "ready" ? (
+              <CheckCircle2 className="size-4 text-emerald-400" />
+            ) : (
+              <HardDriveDownload className="size-4 text-white/75" />
+            )}
+          </button>
+        )}
         <PWAInstallButton variant="sidebar-compact" />
       </div>
     );
@@ -258,11 +292,45 @@ export function SidebarConnectivityControl({ isCompact }: { isCompact: boolean }
             {offlinePendingCount}
           </span>
         ) : (
-          <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold text-white/75">
-            {isOnline ? "Synced" : "Local"}
+          <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold text-white/75 tabular-nums">
+            {!isOnline
+              ? "Local"
+              : offlineReadiness.status === "ready"
+                ? `${offlineReadiness.cachedRouteCount}/${offlineReadiness.totalCoreRoutes}`
+                : "Synced"}
           </span>
         )}
       </Link>
+      {isOnline && (
+        <button
+          type="button"
+          onClick={handlePrepare}
+          disabled={offlineReadiness.isPreparing}
+          className="flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-[11px] font-semibold text-white/75 transition hover:bg-white/10 hover:text-white disabled:opacity-60"
+        >
+          <span className="flex items-center gap-2">
+            {offlineReadiness.isPreparing ? (
+              <RefreshCw className="size-3.5 shrink-0 animate-spin text-gold" />
+            ) : offlineReadiness.status === "ready" ? (
+              <CheckCircle2 className="size-3.5 shrink-0 text-emerald-400" />
+            ) : (
+              <HardDriveDownload className="size-3.5 shrink-0 text-white/70" />
+            )}
+            <span className="whitespace-nowrap">
+              {offlineReadiness.isPreparing
+                ? `Saving ${offlineReadiness.cachedRouteCount}/${offlineReadiness.totalCoreRoutes}...`
+                : offlineReadiness.status === "ready"
+                  ? "Refresh offline copy"
+                  : "Save offline copy"}
+            </span>
+          </span>
+          {!offlineReadiness.isPreparing && (
+            <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-white/70 tabular-nums">
+              {offlineReadiness.cachedRouteCount}/{offlineReadiness.totalCoreRoutes}
+            </span>
+          )}
+        </button>
+      )}
       <PWAInstallButton variant="sidebar" />
     </div>
   );

@@ -182,7 +182,7 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
       window.removeEventListener(BUSINESS_CHANGED_EVENT, handleBusinessChange);
       window.removeEventListener("storage", handleStorage);
     };
-  }, []);
+  }, [queryClient]);
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ["memberships", userId],

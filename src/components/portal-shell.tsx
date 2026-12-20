@@ -92,7 +92,7 @@ export function PortalShell({
                   <Link
                     to={item.url}
                     className={cn(
-                      "flex items-center gap-2 whitespace-nowrap rounded-[10px] px-3 py-1.5 text-sm font-medium transition-colors",
+                      "flex min-h-11 items-center gap-2 whitespace-nowrap rounded-[10px] px-3 py-2 text-sm font-medium transition-colors sm:min-h-9 sm:py-1.5",
                       active
                         ? "bg-primary text-primary-foreground shadow-[var(--shadow-fab)]"
                         : "text-white/70 hover:bg-white/10 hover:text-white",

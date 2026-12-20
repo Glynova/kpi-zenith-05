@@ -804,10 +804,14 @@ export function WithholdingCompliancePanel() {
 
       {/* Attach Form 2307 Modal */}
       {attachingRow && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 backdrop-blur-xs sm:items-center">
-          <div className="w-full max-w-md rounded-lg border border-border bg-background p-5">
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <div>
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 sm:rounded-[14px] sm:border sm:p-5">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-muted-foreground/25 sm:hidden"
+            />
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div className="min-w-0">
                 <h2 className="text-balance font-display text-lg font-semibold text-foreground">
                   Attach Customer Form 2307
                 </h2>
@@ -818,7 +822,8 @@ export function WithholdingCompliancePanel() {
               <button
                 type="button"
                 onClick={() => setAttachingRow(null)}
-                className="grid size-9 place-items-center rounded-lg border border-border bg-card text-foreground hover:bg-muted"
+                aria-label="Close modal"
+                className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card text-foreground hover:bg-muted sm:size-9 sm:rounded-lg"
               >
                 <X className="size-4" />
               </button>
@@ -876,19 +881,24 @@ export function WithholdingCompliancePanel() {
 
       {/* Preview Uploaded Form 2307 Modal */}
       {previewUrl && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <LedgerSurface className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto p-5">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <div className="flex items-center gap-2">
-                <Scale className="size-4 text-muted-foreground" />
-                <h3 className="text-sm font-semibold text-foreground">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <LedgerSurface className="max-h-[92dvh] w-full max-w-2xl space-y-4 overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 sm:rounded-[14px] sm:border sm:p-5">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-muted-foreground/25 sm:hidden"
+            />
+            <div className="flex items-center justify-between gap-3 border-b border-border pb-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <Scale className="size-4 shrink-0 text-muted-foreground" />
+                <h3 className="truncate text-sm font-semibold text-foreground">
                   Form 2307 Preview — {previewLabel}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setPreviewUrl(null)}
-                className="grid size-8 place-items-center rounded-lg border border-border hover:bg-muted"
+                aria-label="Close modal"
+                className="grid size-11 shrink-0 place-items-center rounded-xl border border-border hover:bg-muted sm:size-9 sm:rounded-lg"
               >
                 <X className="size-4" />
               </button>

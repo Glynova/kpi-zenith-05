@@ -235,7 +235,7 @@ function StaffLoginPage() {
   }
 
   return (
-    <div className="public-jakarta min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
+    <div className="public-jakarta min-h-dvh bg-background px-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
       <div className="mx-auto w-full max-w-[440px]">
         <BackHeader
           title={workspaces ? "Choose workspace" : "Staff sign in"}
@@ -363,7 +363,7 @@ function StaffLoginPage() {
                   if (authError) setAuthError(null);
                 }}
                 placeholder="staff@company.com"
-                className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
+                className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none sm:text-[15px]"
               />
             </div>
 
@@ -384,13 +384,13 @@ function StaffLoginPage() {
                     if (authError) setAuthError(null);
                   }}
                   placeholder="Enter your 4 to 6 digit PIN"
-                  className="h-12 w-full rounded-2xl border border-border bg-input-bg pl-4 pr-12 text-[15px] font-bold tracking-[0.25em] tabular-nums text-foreground placeholder:font-normal placeholder:tracking-normal focus:border-primary focus:bg-card focus:outline-none"
+                  className="h-12 w-full rounded-2xl border border-border bg-input-bg pl-4 pr-12 text-base font-bold tracking-[0.25em] tabular-nums text-foreground placeholder:font-normal placeholder:tracking-normal focus:border-primary focus:bg-card focus:outline-none sm:text-[15px]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPin((v) => !v)}
                   aria-label={showPin ? "Hide PIN" : "Show PIN"}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  className="absolute right-1 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-xl text-muted-foreground hover:text-foreground"
                 >
                   {showPin ? <EyeOff className="size-4.5" /> : <Eye className="size-4.5" />}
                 </button>

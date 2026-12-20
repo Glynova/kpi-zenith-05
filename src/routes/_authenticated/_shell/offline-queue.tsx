@@ -2,7 +2,9 @@ import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   AlertCircle,
+  CheckCircle2,
   CloudOff,
+  HardDriveDownload,
   Package,
   Receipt,
   RefreshCw,
@@ -31,7 +33,7 @@ import {
 } from "@/components/shop-ui";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { listOfflineSales } from "@/lib/pos-queue";
-import { usePwa } from "@/lib/pwa";
+import { formatOfflineBytes, usePwa } from "@/lib/pwa";
 import { useShopStore } from "@/lib/shop-store";
 import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 
@@ -73,10 +75,11 @@ function WaitingToSendPage() {
     discardOfflineMutationItem,
     formatPhp,
   } = useShopStore();
-  const { isOnline } = usePwa();
+  const { isOnline, offlineReadiness, prepareForOffline } = usePwa();
   const { isReadOnly } = useWorkspaceWriteAccess();
   const [backOnlineCount, setBackOnlineCount] = useState<number | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const savedSizeLabel = formatOfflineBytes(offlineReadiness.storageEstimateBytes);
 
   if (loading) {
     return <ShopLoadingState label="Checking offline queue..." />;
@@ -128,7 +131,7 @@ function WaitingToSendPage() {
 
       <ReadOnlyUpgradeNotice actionLabel="sync queued updates" />
 
-      <GroupCard className="flex items-center justify-between gap-3 px-4 py-3.5">
+      <GroupCard className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:flex-nowrap">
         <div className="flex min-w-0 items-center gap-3">
           <IconTile tone={isOnline ? "green" : "amber"}>
             {isOnline ? <Wifi className="size-5" /> : <WifiOff className="size-5" />}
@@ -149,6 +152,78 @@ function WaitingToSendPage() {
         <StatusPill tone={isOnline ? "green" : "amber"}>
           {isOnline ? "Online" : "Offline"}
         </StatusPill>
+      </GroupCard>
+
+      <GroupCard className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-3">
+          <IconTile
+            tone={
+              offlineReadiness.status === "ready"
+                ? "green"
+                : offlineReadiness.isPreparing
+                  ? "blue"
+                  : "amber"
+            }
+          >
+            {offlineReadiness.isPreparing ? (
+              <RefreshCw className="size-5 animate-spin" />
+            ) : offlineReadiness.status === "ready" ? (
+              <CheckCircle2 className="size-5" />
+            ) : (
+              <HardDriveDownload className="size-5" />
+            )}
+          </IconTile>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold text-foreground">Offline launch copy</span>
+              <StatusPill
+                tone={
+                  offlineReadiness.status === "ready"
+                    ? "green"
+                    : offlineReadiness.isPreparing
+                      ? "blue"
+                      : "amber"
+                }
+              >
+                {offlineReadiness.isPreparing
+                  ? `Saving ${offlineReadiness.cachedRouteCount}/${offlineReadiness.totalCoreRoutes}`
+                  : offlineReadiness.status === "ready"
+                    ? "Ready offline"
+                    : `${offlineReadiness.cachedRouteCount}/${offlineReadiness.totalCoreRoutes} pages`}
+              </StatusPill>
+            </div>
+            <span className="mt-0.5 block text-xs text-muted-foreground tabular-nums">
+              {offlineReadiness.cachedRouteCount}/{offlineReadiness.totalCoreRoutes} pages ·{" "}
+              {offlineReadiness.cachedAssetCount} files saved
+              {savedSizeLabel ? ` · ${savedSizeLabel} stored` : ""}
+              {offlineReadiness.lastPreparedAt
+                ? ` · Updated ${new Date(offlineReadiness.lastPreparedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                : ""}
+            </span>
+          </div>
+        </div>
+        <button
+          type="button"
+          disabled={!isOnline || offlineReadiness.isPreparing}
+          onClick={() => {
+            void prepareForOffline().then((ok) => {
+              if (ok) toast.success("App saved for offline launch.");
+              else toast.error("Reconnect briefly to finish saving offline pages.");
+            });
+          }}
+          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-card px-3.5 text-xs font-bold text-foreground transition hover:bg-muted disabled:opacity-50 sm:min-h-9"
+        >
+          {offlineReadiness.isPreparing ? (
+            <RefreshCw className="size-3.5 animate-spin" />
+          ) : (
+            <HardDriveDownload className="size-3.5" />
+          )}
+          {offlineReadiness.isPreparing
+            ? "Saving..."
+            : offlineReadiness.status === "ready"
+              ? "Refresh offline copy"
+              : "Save offline copy"}
+        </button>
       </GroupCard>
 
       {backOnlineCount !== null && backOnlineCount > 0 && (
@@ -209,7 +284,7 @@ function WaitingToSendPage() {
                         type="button"
                         disabled={isBusy || offlineSyncing}
                         onClick={() => void handleRetrySale(sale.id)}
-                        className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50"
+                        className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-3 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50 sm:h-8 sm:min-h-0 sm:px-2.5"
                       >
                         <RefreshCw className={`size-3 ${isBusy ? "animate-spin" : ""}`} />
                         Retry
@@ -227,7 +302,7 @@ function WaitingToSendPage() {
                           setBusyId(null);
                         }
                       }}
-                      className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                      className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-3 text-xs font-bold text-destructive hover:bg-destructive/10 disabled:opacity-50 sm:h-8 sm:min-h-0 sm:px-2.5"
                     >
                       <Trash2 className="size-3" />
                       Discard
@@ -293,7 +368,7 @@ function WaitingToSendPage() {
                             setBusyId(null);
                           }
                         }}
-                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50"
+                        className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-border bg-card px-3 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50 sm:h-8 sm:min-h-0 sm:px-2.5"
                       >
                         <RefreshCw className={`size-3 ${isBusy ? "animate-spin" : ""}`} />
                         Retry
@@ -311,7 +386,7 @@ function WaitingToSendPage() {
                           setBusyId(null);
                         }
                       }}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                      className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-border bg-card px-3 text-xs font-bold text-destructive hover:bg-destructive/10 disabled:opacity-50 sm:h-8 sm:min-h-0 sm:px-2.5"
                     >
                       <Trash2 className="size-3" />
                       Discard

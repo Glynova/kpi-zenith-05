@@ -505,16 +505,17 @@ function SellPosPage() {
     return map;
   }, [state.items]);
 
+  const stateSerials = state.serials;
   const inStockSerialsByProduct = useMemo(() => {
-    const map = new Map<string, typeof state.serials>();
-    for (const s of state.serials) {
+    const map = new Map<string, typeof stateSerials>();
+    for (const s of stateSerials) {
       if (s.status !== "in_stock") continue;
       const list = map.get(s.productId) ?? [];
       list.push(s);
       map.set(s.productId, list);
     }
     return map;
-  }, [state.serials]);
+  }, [stateSerials]);
 
   const openSerialPicker = useCallback((line: SaleItemLine) => {
     setSerialScanInput("");
@@ -3119,10 +3120,10 @@ function SellPosPage() {
         disabled={isReadOnly}
         title={readOnlyTitle}
         onClick={() => setCameraScannerOpen(true)}
-        className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50 md:gap-1 md:px-2.5 xl:gap-1.5 xl:px-3"
+        className="inline-flex h-10 shrink-0 cursor-pointer flex-row flex-nowrap items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-xs hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50 md:gap-1 md:px-2.5 xl:gap-1.5 xl:px-3"
       >
         <ScanLine className="size-4 shrink-0 text-primary md:size-3.5 xl:size-4" />
-        Scan
+        <span className="whitespace-nowrap">Scan</span>
       </button>
       <button
         type="button"
@@ -3265,7 +3266,7 @@ function SellPosPage() {
         </div>
 
         {/* Mobile quick utilities */}
-        <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0 md:hidden">
+        <div className="no-scrollbar flex w-full min-w-0 flex-nowrap items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0 md:hidden">
           {scanControls}
           {registerFeatureControls(true)}
           {canAccessRoute(state.businessRole, "/notifications") && (
@@ -4427,16 +4428,20 @@ function SellPosPage() {
 
       {/* Quick Size / Add-on Picker Sheet */}
       {optionPickerItem && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-4 backdrop-blur-xs sm:items-center">
-          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[14px] bg-background p-5 text-foreground shadow-2xl ring-1 ring-border">
-            <div className="mb-4 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 text-foreground shadow-2xl sm:rounded-[14px] sm:border sm:p-5">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25 sm:hidden"
+            />
+            <div className="mb-4 flex items-center justify-between gap-2">
               <h2 className="font-display text-xl font-bold text-foreground">
                 {optionPickerItem.name}
               </h2>
               <button
                 type="button"
                 onClick={() => setOptionPickerItem(null)}
-                className="grid size-10 place-items-center rounded-[10px] bg-card text-foreground ring-1 ring-border"
+                className="grid size-11 shrink-0 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border hover:bg-muted sm:size-9 sm:rounded-[10px]"
                 aria-label="Close options"
               >
                 <X className="size-5" />
