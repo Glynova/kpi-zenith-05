@@ -801,12 +801,59 @@ export function formatExactPayCurrency(amount: number, currency = "₱"): string
   return `${currency}${formatted}`;
 }
 
+export type StaffDefaultAvatar = "unspecified" | "male" | "female";
+
+export type StaffProfileMedia = {
+  avatarUrl: string | null;
+  defaultAvatar: StaffDefaultAvatar;
+};
+
+export function normalizeStaffDefaultAvatar(value: unknown): StaffDefaultAvatar {
+  const clean = String(value ?? "")
+    .trim()
+    .toLowerCase();
+  if (clean === "male") return "male";
+  if (clean === "female") return "female";
+  return "unspecified";
+}
+
+export function normalizeStaffAvatarUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  // Allow relative storage paths, root-relative bundled URLs, http(s), blob, or safe data:image URLs.
+  if (/^javascript:/i.test(trimmed) || /^data:(?!image\/(?:png|jpeg|jpg|webp);)/i.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
+export function normalizeStaffProfileMedia(
+  raw?: { avatarUrl?: unknown; defaultAvatar?: unknown } | null,
+): StaffProfileMedia {
+  return {
+    avatarUrl: normalizeStaffAvatarUrl(raw?.avatarUrl),
+    defaultAvatar: normalizeStaffDefaultAvatar(raw?.defaultAvatar),
+  };
+}
+
+function getBadgeInitials(name: string): string {
+  const parts = String(name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "ST";
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0] ?? ""}${parts[parts.length - 1]![0] ?? ""}`.toUpperCase();
+}
+
 export function buildStaffBadgePrintHtml(params: {
   shopName: string;
   entries: ReadonlyArray<{
     name: string;
     role: string;
     employeeCode: string;
+    avatarSrc?: string | null;
   }>;
 }): string {
   const esc = (v: string) =>
@@ -823,14 +870,25 @@ export function buildStaffBadgePrintHtml(params: {
             includeText: true,
           })
         : null;
+      const safeAvatar = normalizeStaffAvatarUrl(entry.avatarSrc);
+      const isAllowedPrintableSrc =
+        safeAvatar && /^(https?:\/\/|data:image\/(?:png|jpeg|jpg|webp);|\/)/i.test(safeAvatar);
+      const avatarHtml = isAllowedPrintableSrc
+        ? `<img class="badge-avatar" src="${esc(safeAvatar)}" alt="${esc(entry.name || "Staff member")}" />`
+        : `<div class="badge-avatar-fallback">${esc(getBadgeInitials(entry.name))}</div>`;
 
       return `<div class="badge-card">
         <div class="badge-top">
           <div class="shop-name">${esc(params.shopName || "Daraven")}</div>
           <div class="badge-tag">STAFF ID</div>
         </div>
-        <div class="staff-name">${esc(entry.name || "Staff member")}</div>
-        <div class="staff-role">${esc(entry.role || "Staff")} · <span class="staff-id">${esc(cleanCode)}</span></div>
+        <div class="badge-identity">
+          ${avatarHtml}
+          <div class="badge-meta">
+            <div class="staff-name">${esc(entry.name || "Staff member")}</div>
+            <div class="staff-role">${esc(entry.role || "Staff")} · <span class="staff-id">${esc(cleanCode)}</span></div>
+          </div>
+        </div>
         <div class="barcode-box">
           ${rendered ? rendered.svg : `<div class="fallback-code">${esc(cleanCode)}</div>`}
         </div>
@@ -849,8 +907,12 @@ export function buildStaffBadgePrintHtml(params: {
       .badge-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid #E2E8F0}
       .shop-name{font-size:11px;font-weight:800;color:#0B1437;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .badge-tag{font-size:10px;font-weight:800;color:#3446D4;letter-spacing:.06em;white-space:nowrap}
-      .staff-name{font-size:17px;font-weight:800;color:#0F172A;margin-top:10px;line-height:1.2}
-      .staff-role{font-size:12px;font-weight:600;color:#475569;margin-top:3px}
+      .badge-identity{display:flex;align-items:center;gap:12px;margin-top:10px}
+      .badge-avatar{width:46px;height:46px;border-radius:999px;object-fit:cover;object-position:50% 24%;border:1px solid #CBD5E1;flex-shrink:0;background:#F1F5F9}
+      .badge-avatar-fallback{width:46px;height:46px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;color:#1D4ED8;background:#DBEAFE;border:1px solid #BFDBFE;flex-shrink:0}
+      .badge-meta{min-width:0;flex:1}
+      .staff-name{font-size:16px;font-weight:800;color:#0F172A;line-height:1.2}
+      .staff-role{font-size:12px;font-weight:600;color:#475569;margin-top:2px}
       .staff-id{font-family:'Courier New',monospace;font-weight:700;color:#0F172A}
       .barcode-box{margin-top:12px;padding:8px;border:1px solid #E2E8F0;border-radius:10px;background:#FFFFFF;display:flex;justify-content:center;align-items:center}
       .barcode-box svg{width:100%;height:74px;display:block}

@@ -4,6 +4,7 @@ import type {
   PayslipPeriodAdjustment,
 } from "@/lib/employee-id";
 import type { PayrollPayoutRecord } from "@/lib/payslip";
+import type { StaffStatutoryConfig } from "@/lib/payroll-statutory";
 import type { OrderFulfillmentType } from "@/lib/pos-order-details";
 import type { XReadingRecord, ZReadingRecord } from "@/lib/pos-readings";
 import { getCountryEntry, getCurrencySymbol, resolvePackCountryCode } from "../locale-catalog";
@@ -1381,10 +1382,13 @@ export type LocalPreviewShop = {
     hoursThisPeriod: number;
     salesThisPeriod: number;
     invitePending?: boolean;
+    avatarUrl?: string | null;
+    defaultAvatar?: "unspecified" | "male" | "female";
   }>;
   attendanceLogs?: AttendanceShiftRecord[];
   payslipAdjustments?: Record<string, PayslipPeriodAdjustment>;
   payrollPayouts?: PayrollPayoutRecord[];
+  statutoryConfigs?: Record<string, StaffStatutoryConfig>;
   staffPinCredentials?: Array<{
     employeeId: string;
     pinDigest: string;

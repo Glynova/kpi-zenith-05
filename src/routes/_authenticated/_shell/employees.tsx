@@ -19,13 +19,17 @@ import { BarcodeGraphic } from "@/components/barcode-preview";
 import {
   BackHeader,
   GroupCard,
-  IconTile,
   InlineAddButton,
   PageStage,
   PrimaryButton,
   ShopLoadingState,
   StatusPill,
 } from "@/components/shop-ui";
+import {
+  resolvePrintableStaffAvatarSrc,
+  StaffAvatar,
+  StaffAvatarField,
+} from "@/components/staff-avatar";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import {
   buildBarcodeSvgMarkup,
@@ -46,6 +50,7 @@ import {
   suggestNextEmployeeId,
   validateEmployeeId,
   type OvertimeRateMode,
+  type StaffDefaultAvatar,
 } from "@/lib/employee-id";
 import { printHtmlDocument } from "@/lib/print-frame";
 import { useShopStore, type StaffMember } from "@/lib/shop-store";
@@ -77,6 +82,8 @@ function StaffPage() {
   const [role, setRole] = useState<StaffMember["role"]>("Cashier");
   const [pin, setPin] = useState("");
   const [showPin, setShowPin] = useState(false);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [defaultAvatar, setDefaultAvatar] = useState<StaffDefaultAvatar>("unspecified");
   const [busy, setBusy] = useState(false);
 
   // Edit staff & PIN modal state
@@ -94,6 +101,8 @@ function StaffPage() {
   const [editRole, setEditRole] = useState<StaffMember["role"]>("Cashier");
   const [editPin, setEditPin] = useState("");
   const [showEditPin, setShowEditPin] = useState(false);
+  const [editAvatarUrl, setEditAvatarUrl] = useState<string | null>(null);
+  const [editDefaultAvatar, setEditDefaultAvatar] = useState<StaffDefaultAvatar>("unspecified");
   const [editBusy, setEditBusy] = useState(false);
 
   if (loading) {
@@ -117,6 +126,8 @@ function StaffPage() {
     setRole("Cashier");
     setPin("");
     setShowPin(false);
+    setAvatarUrl(null);
+    setDefaultAvatar("unspecified");
   }
 
   function openEditModal(member: StaffMember) {
@@ -136,17 +147,36 @@ function StaffPage() {
     setEditRole(member.role);
     setEditPin("");
     setShowEditPin(false);
+    setEditAvatarUrl(member.avatarUrl ?? null);
+    setEditDefaultAvatar(member.defaultAvatar ?? "unspecified");
   }
 
-  async function printStaffBadge(entry: { name: string; role: string; employeeCode: string }) {
+  async function printStaffBadge(entry: {
+    name: string;
+    role: string;
+    employeeCode: string;
+    avatarUrl?: string | null;
+    defaultAvatar?: StaffDefaultAvatar;
+  }) {
     const cleanCode = normalizeEmployeeId(entry.employeeCode);
     if (!cleanCode) {
       toast.error("Assign an Employee ID first to print a badge.");
       return;
     }
+    const avatarSrc = await resolvePrintableStaffAvatarSrc({
+      avatarUrl: entry.avatarUrl,
+      defaultAvatar: entry.defaultAvatar,
+    });
     const html = buildStaffBadgePrintHtml({
       shopName: state.shopName || "Daraven",
-      entries: [{ name: entry.name, role: entry.role, employeeCode: cleanCode }],
+      entries: [
+        {
+          name: entry.name,
+          role: entry.role,
+          employeeCode: cleanCode,
+          avatarSrc,
+        },
+      ],
     });
     const ok = await printHtmlDocument(html);
     if (!ok) {
@@ -160,13 +190,20 @@ function StaffPage() {
       toast.error("Assign at least one Employee ID first to print badges.");
       return;
     }
-    const html = buildStaffBadgePrintHtml({
-      shopName: state.shopName || "Daraven",
-      entries: badged.map((s) => ({
+    const resolvedEntries = await Promise.all(
+      badged.map(async (s) => ({
         name: s.name,
         role: s.role,
         employeeCode: s.employeeCode,
+        avatarSrc: await resolvePrintableStaffAvatarSrc({
+          avatarUrl: s.avatarUrl,
+          defaultAvatar: s.defaultAvatar,
+        }),
       })),
+    );
+    const html = buildStaffBadgePrintHtml({
+      shopName: state.shopName || "Daraven",
+      entries: resolvedEntries,
     });
     const ok = await printHtmlDocument(html);
     if (!ok) {
@@ -233,6 +270,8 @@ function StaffPage() {
             : Number.isFinite(parsedFixedHourly) && parsedFixedHourly >= 0
               ? parsedFixedHourly
               : null,
+        avatarUrl,
+        defaultAvatar,
         ...(cleanPin ? { pin: cleanPin } : {}),
       });
       toast.success(
@@ -313,6 +352,8 @@ function StaffPage() {
             : Number.isFinite(parsedEditFixedHourly) && parsedEditFixedHourly >= 0
               ? parsedEditFixedHourly
               : null,
+        avatarUrl: editAvatarUrl,
+        defaultAvatar: editDefaultAvatar,
         ...(cleanPin ? { pin: cleanPin } : {}),
       });
       toast.success(
@@ -373,7 +414,7 @@ function StaffPage() {
               to="/attendance"
               className="inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-full bg-secondary px-3.5 text-xs font-semibold text-primary dark:text-blue-300"
             >
-              Time &amp; pay
+              Payslips
             </Link>
             <InlineAddButton
               label="Add staff"
@@ -416,13 +457,7 @@ function StaffPage() {
           <div className="border-b border-divider px-4 py-2.5 text-xs font-semibold text-muted-foreground">
             Tap any staff member to edit details, Employee ID barcode, or dedicated PIN
           </div>
-          {state.staff.map((st, idx) => {
-            const initials = st.name
-              .split(" ")
-              .slice(0, 2)
-              .map((w) => w[0])
-              .join("")
-              .toUpperCase();
+          {state.staff.map((st) => {
             return (
               <div
                 key={st.id}
@@ -441,9 +476,13 @@ function StaffPage() {
                   )}
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-3.5">
-                    <IconTile tone={idx % 2 === 0 ? "blue" : "green"} rounded="full">
-                      {initials || "ST"}
-                    </IconTile>
+                    <StaffAvatar
+                      name={st.name}
+                      avatarUrl={st.avatarUrl}
+                      defaultAvatar={st.defaultAvatar}
+                      seed={st.id}
+                      size="md"
+                    />
                     <div className="min-w-0 flex-1">
                       <span className="block break-words text-[15px] font-bold leading-snug text-foreground">
                         {st.name}
@@ -519,6 +558,8 @@ function StaffPage() {
                           name: st.name,
                           role: st.role,
                           employeeCode: st.employeeCode,
+                          avatarUrl: st.avatarUrl,
+                          defaultAvatar: st.defaultAvatar,
                         })
                       }
                       className="grid size-9 cursor-pointer place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:bg-muted hover:text-foreground sm:size-8"
@@ -554,6 +595,16 @@ function StaffPage() {
             </div>
             <form onSubmit={handleAddStaff} className="space-y-4">
               <GroupCard className="space-y-3 p-4">
+                <StaffAvatarField
+                  idPrefix="add-staff-avatar"
+                  name={name}
+                  avatarUrl={avatarUrl}
+                  defaultAvatar={defaultAvatar}
+                  businessId={state.businessId}
+                  disabled={busy || isReadOnly}
+                  onAvatarUrlChange={setAvatarUrl}
+                  onDefaultAvatarChange={setDefaultAvatar}
+                />
                 <div>
                   <label className="text-xs font-semibold text-muted-foreground">Name</label>
                   <input
@@ -595,12 +646,16 @@ function StaffPage() {
                     employeeCode={employeeCode}
                     staffName={name || "New staff"}
                     role={role}
+                    avatarUrl={avatarUrl}
+                    defaultAvatar={defaultAvatar}
                     existingStaff={state.staff}
                     onPrint={() =>
                       void printStaffBadge({
                         name: name.trim() || "New staff",
                         role,
                         employeeCode,
+                        avatarUrl,
+                        defaultAvatar,
                       })
                     }
                   />
@@ -762,6 +817,16 @@ function StaffPage() {
             </div>
             <form onSubmit={handleSaveEdit} className="space-y-4">
               <GroupCard className="space-y-3 p-4">
+                <StaffAvatarField
+                  idPrefix="edit-staff-avatar"
+                  name={editName || editingStaff.name}
+                  avatarUrl={editAvatarUrl}
+                  defaultAvatar={editDefaultAvatar}
+                  businessId={state.businessId}
+                  disabled={editBusy || isReadOnly}
+                  onAvatarUrlChange={setEditAvatarUrl}
+                  onDefaultAvatarChange={setEditDefaultAvatar}
+                />
                 <div>
                   <label className="text-xs font-semibold text-muted-foreground">Name</label>
                   <input
@@ -807,6 +872,8 @@ function StaffPage() {
                     employeeCode={editEmployeeCode}
                     staffName={editName || editingStaff.name}
                     role={editRole}
+                    avatarUrl={editAvatarUrl}
+                    defaultAvatar={editDefaultAvatar}
                     existingStaff={state.staff}
                     currentEmployeeId={editingStaff.id}
                     onPrint={() =>
@@ -814,6 +881,8 @@ function StaffPage() {
                         name: editName.trim() || editingStaff.name,
                         role: editRole,
                         employeeCode: editEmployeeCode,
+                        avatarUrl: editAvatarUrl,
+                        defaultAvatar: editDefaultAvatar,
                       })
                     }
                   />
@@ -970,6 +1039,8 @@ function StaffEmployeeIdBadgePreview({
   employeeCode,
   staffName,
   role,
+  avatarUrl,
+  defaultAvatar,
   existingStaff,
   currentEmployeeId,
   onPrint,
@@ -977,6 +1048,8 @@ function StaffEmployeeIdBadgePreview({
   employeeCode: string;
   staffName: string;
   role: string;
+  avatarUrl?: string | null;
+  defaultAvatar?: StaffDefaultAvatar;
   existingStaff: ReadonlyArray<{ id: string; employeeCode?: string | null }>;
   currentEmployeeId?: string;
   onPrint: () => void;
@@ -1026,10 +1099,19 @@ function StaffEmployeeIdBadgePreview({
 
   return (
     <div className="mt-2.5 flex flex-col gap-2.5 rounded-xl border border-border/80 bg-muted/35 p-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex flex-col items-start gap-1">
-        <span className="text-[11px] font-semibold text-muted-foreground">
-          ID badge preview · {role}
-        </span>
+      <div className="flex flex-col items-start gap-1.5">
+        <div className="flex items-center gap-2">
+          <StaffAvatar
+            name={staffName}
+            avatarUrl={avatarUrl}
+            defaultAvatar={defaultAvatar}
+            seed={currentEmployeeId || staffName}
+            size="xs"
+          />
+          <span className="text-[11px] font-semibold text-muted-foreground">
+            ID badge preview · {role}
+          </span>
+        </div>
         <div className="rounded-lg bg-white p-1.5 ring-1 ring-border/50">
           <BarcodeGraphic format="code128" value={barcodeCheck.value} compact />
         </div>

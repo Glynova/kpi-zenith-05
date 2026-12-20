@@ -1,50 +1,110 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { KeyRound, ScanBarcode } from "lucide-react";
+import {
+  AlertTriangle,
+  Banknote,
+  Calendar as CalendarIcon,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Columns3,
+  Download,
+  Eye,
+  FileText,
+  Landmark,
+  Mail,
+  MoreHorizontal,
+  Pencil,
+  Printer,
+  Search,
+  Send,
+  SlidersHorizontal,
+  UserCheck,
+  Users,
+  Wallet,
+} from "lucide-react";
 import { toast } from "sonner";
 
-import { LedgerSurface, SegmentedBar } from "@/components/financial-ui";
-import { PayReviewPanel } from "@/components/pay-review-panel";
+import { PayslipFullBreakdownDialog } from "@/components/payslip-full-breakdown-dialog";
 import {
-  BackHeader,
-  GroupCard,
-  IconTile,
-  ListRow,
-  ManagerPinModal,
-  PageStage,
-  PrimaryButton,
-  ShopLoadingState,
-  StatusPill,
-} from "@/components/shop-ui";
+  PayrollPayoutDialog,
+  type PayrollDuplicateNotice,
+} from "@/components/payroll-payout-dialog";
+import { PayslipStatutoryDialog } from "@/components/payslip-statutory-dialog";
 import { ShiftOvertimeDialog, type ShiftOvertimeTarget } from "@/components/shift-overtime-dialog";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
-import { TimeHistoryPayslipsPanel } from "@/components/time-history-payslips";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { StaffAvatar } from "@/components/staff-avatar";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useBusiness } from "@/lib/business-context";
+import { formatExactPayCurrency, type AttendanceShiftRecord } from "@/lib/employee-id";
+import { sendPayslipEmail } from "@/lib/payslip-email.functions";
 import {
-  computePayrollBreakdown,
-  computeShiftDurationMs,
-  formatExactPayCurrency,
-  formatShiftClockTime,
-  formatShiftDuration,
-  resolveDailyShiftOvertimeAllocations,
-  resolveStaffRegularAndOvertimeMinutes,
-  STANDARD_WORKDAY_HOURS,
-} from "@/lib/employee-id";
+  buildPayslipBankExportCsv,
+  buildPrintablePayslipsHtml,
+  enrichPayslipRow,
+  formatPeriodDeltaPercent,
+  getPayPeriodPresets,
+  getPreviousEquivalentPeriod,
+  inferCadenceFromRange,
+  openPrintablePayslips,
+  resolveStatutoryPeriodFactor,
+  type EnrichedPayslipRow,
+  type PayslipStatus,
+} from "@/lib/payroll-statutory";
 import {
+  buildTimeHistoryReport,
+  findOverlappingPayrollPayouts,
+  formatDateRangeLabel,
+  type PayrollPayoutRecord,
+  type StaffPayslipData,
+} from "@/lib/payslip";
+import {
+  canAdjustPayslipPay,
   canAdjustShiftOvertime,
   canViewTimeHistoryAndPayslips,
-  ROLE_LABEL,
 } from "@/lib/permissions";
-import { useShopStore, type StaffMember } from "@/lib/shop-store";
+import { hasConfiguredSupabaseEnv } from "@/lib/env";
+import { useShopStore } from "@/lib/shop-store";
 import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
-import { useLiveClockMs } from "@/lib/use-live-clock";
+import { cn } from "@/lib/utils";
 
-type AttendanceTab = "shifts" | "pay" | "history";
+type LegacyAttendanceTab = "shifts" | "pay" | "history";
+
+const PAGE_SIZE = 12;
 
 export const Route = createFileRoute("/_authenticated/_shell/attendance")({
   validateSearch: (
     search: Record<string, unknown>,
-  ): { tab?: AttendanceTab; from?: string; to?: string; staffId?: string } => ({
+  ): { tab?: LegacyAttendanceTab; from?: string; to?: string; staffId?: string } => ({
     ...(search.tab === "shifts" || search.tab === "pay" || search.tab === "history"
       ? { tab: search.tab }
       : {}),
@@ -58,499 +118,1820 @@ export const Route = createFileRoute("/_authenticated/_shell/attendance")({
       ? { staffId: search.staffId.trim() }
       : {}),
   }),
-  component: TimeAndPayPage,
+  component: EmployeePayslipManagementPage,
 });
 
-function TimeAndPayPage() {
+function toPayoutPayslipData(row: EnrichedPayslipRow): StaffPayslipData {
+  return {
+    ...row,
+    deductionAmount: row.totalDeductions,
+    netPayBeforeClamp:
+      Math.round((row.grossEarnings - row.totalDeductions + Number.EPSILON) * 100) / 100,
+    netPay: row.netTakeHomePay,
+  };
+}
+
+function downloadCsvFile(filename: string, csv: string) {
+  const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function EmployeePayslipManagementPage() {
   const navigate = useNavigate();
-  const { tab: routeTab, from: routeFrom, to: routeTo, staffId: routeStaffId } = Route.useSearch();
-  const { role } = useBusiness();
-  const { state, loading, toggleClockIn, verifyStaffPin } = useShopStore();
-  const { isReadOnly } = useWorkspaceWriteAccess();
-  const canViewHistory = canViewTimeHistoryAndPayslips(role);
-  const canAdjustOt = canAdjustShiftOvertime(role);
-  const resolvedInitialTab: AttendanceTab =
-    routeTab === "history" && !canViewHistory
-      ? "shifts"
-      : (routeTab ?? (role === "accountant" ? "history" : "shifts"));
-  const [tab, setTab] = useState<AttendanceTab>(resolvedInitialTab);
-  const [pinTargetStaff, setPinTargetStaff] = useState<StaffMember | null>(null);
-  const [quickPinOpen, setQuickPinOpen] = useState(false);
-  const [overtimeTarget, setOvertimeTarget] = useState<ShiftOvertimeTarget | null>(null);
-  const hasOpenShift = state.staff.some((s) => s.status === "On shift");
-  const nowMs = useLiveClockMs(15_000, hasOpenShift);
+  const searchParams = Route.useSearch();
+  const { role: bizRole, loading: bizLoading } = useBusiness();
+  const {
+    state,
+    loading: shopLoading,
+    fetchAttendanceHistory,
+    voidPayrollPayout,
+    bulkSaveStaffStatutoryConfigs,
+  } = useShopStore();
+  const { isReadOnly: isSubscriptionReadOnly } = useWorkspaceWriteAccess();
+
+  const isReady = !bizLoading && !shopLoading;
+  const resolvedRole = bizRole ?? state.businessRole;
+  const canViewPayroll = canViewTimeHistoryAndPayslips(resolvedRole);
+  const canManagePay = canAdjustPayslipPay(resolvedRole) && !isSubscriptionReadOnly;
+  const canAdjustOt = canAdjustShiftOvertime(resolvedRole) && !isSubscriptionReadOnly;
+
+  const presets = useMemo(() => getPayPeriodPresets(), []);
+  const defaultPreset = presets[0]!;
+  const startDate = searchParams.from || defaultPreset.startDate;
+  const endDate = searchParams.to || defaultPreset.endDate;
+
+  const cadenceInfo = useMemo(
+    () => inferCadenceFromRange(startDate, endDate),
+    [startDate, endDate],
+  );
+  const periodFactor = useMemo(
+    () => resolveStatutoryPeriodFactor(startDate, endDate, cadenceInfo.cadence),
+    [startDate, endDate, cadenceInfo.cadence],
+  );
+  const previousPeriod = useMemo(
+    () => getPreviousEquivalentPeriod(startDate, endDate),
+    [startDate, endDate],
+  );
+
+  // Date selector popover state
+  const [periodPopoverOpen, setPeriodPopoverOpen] = useState(false);
+  const [customFrom, setCustomFrom] = useState(startDate);
+  const [customTo, setCustomTo] = useState(endDate);
 
   useEffect(() => {
-    if (routeTab) {
-      if (routeTab === "history" && !canViewHistory) {
-        setTab("shifts");
-      } else {
-        setTab(routeTab);
+    setCustomFrom(startDate);
+    setCustomTo(endDate);
+  }, [startDate, endDate]);
+
+  // Fetch attendance history for current + previous periods
+  const [currentLogs, setCurrentLogs] = useState<AttendanceShiftRecord[]>([]);
+  const [previousLogs, setPreviousLogs] = useState<AttendanceShiftRecord[]>([]);
+  const [loadingLogs, setLoadingLogs] = useState(true);
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  useEffect(() => {
+    if (!isReady || !state.businessId || !canViewPayroll) return;
+    let active = true;
+    setLoadingLogs(true);
+    Promise.all([
+      fetchAttendanceHistory({ startDate, endDate }),
+      fetchAttendanceHistory({
+        startDate: previousPeriod.startDate,
+        endDate: previousPeriod.endDate,
+      }),
+    ])
+      .then(([curr, prev]) => {
+        if (!active) return;
+        setCurrentLogs(curr);
+        setPreviousLogs(prev);
+      })
+      .catch(() => {
+        if (!active) return;
+        setCurrentLogs(state.attendanceLogs);
+        setPreviousLogs([]);
+      })
+      .finally(() => {
+        if (active) setLoadingLogs(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    isReady,
+    state.businessId,
+    state.attendanceLogs,
+    canViewPayroll,
+    fetchAttendanceHistory,
+    startDate,
+    endDate,
+    previousPeriod.startDate,
+    previousPeriod.endDate,
+    refreshTick,
+  ]);
+
+  const setPeriod = useCallback(
+    (nextFrom: string, nextTo: string) => {
+      void navigate({
+        to: "/attendance",
+        search: {
+          from: nextFrom,
+          to: nextTo,
+          ...(searchParams.staffId ? { staffId: searchParams.staffId } : {}),
+        },
+        replace: true,
+      });
+      setSelectedIds(new Set());
+      setPeriodPopoverOpen(false);
+    },
+    [navigate, searchParams.staffId],
+  );
+
+  // Build live enriched payslip rows
+  const currentRows = useMemo<EnrichedPayslipRow[]>(() => {
+    const report = buildTimeHistoryReport({
+      staff: state.staff,
+      attendanceLogs: currentLogs,
+      payslipAdjustments: state.payslipAdjustments,
+      startDate,
+      endDate,
+    });
+    const baseById = new Map(report.payslips.map((p) => [p.staffId, p]));
+
+    return state.staff
+      .map((member) => {
+        const base =
+          baseById.get(member.id) ??
+          buildTimeHistoryReport({
+            staff: [member],
+            attendanceLogs: [],
+            payslipAdjustments: state.payslipAdjustments,
+            startDate,
+            endDate,
+          }).payslips[0];
+        if (!base) return null;
+
+        const overlaps = findOverlappingPayrollPayouts({
+          payouts: state.payrollPayouts,
+          staffId: member.id,
+          startDate,
+          endDate,
+        });
+
+        return enrichPayslipRow({
+          base,
+          email: member.email || "",
+          phone: member.phone || "",
+          avatarUrl: member.avatarUrl ?? null,
+          defaultAvatar: member.defaultAvatar ?? "unspecified",
+          startDate,
+          endDate,
+          periodFactor,
+          hasPaidPayout: overlaps.length > 0,
+          statutoryConfig: state.statutoryConfigs?.[member.id],
+        });
+      })
+      .filter((r): r is EnrichedPayslipRow => Boolean(r))
+      .sort((a, b) => {
+        if (b.netTakeHomePay !== a.netTakeHomePay) return b.netTakeHomePay - a.netTakeHomePay;
+        return a.name.localeCompare(b.name);
+      });
+  }, [
+    state.staff,
+    state.payslipAdjustments,
+    state.payrollPayouts,
+    state.statutoryConfigs,
+    currentLogs,
+    startDate,
+    endDate,
+    periodFactor,
+  ]);
+
+  const previousTotalNet = useMemo(() => {
+    if (previousLogs.length === 0 && Object.keys(state.payslipAdjustments).length === 0) return 0;
+    const prevFactor = resolveStatutoryPeriodFactor(
+      previousPeriod.startDate,
+      previousPeriod.endDate,
+    );
+    const prevReport = buildTimeHistoryReport({
+      staff: state.staff,
+      attendanceLogs: previousLogs,
+      payslipAdjustments: state.payslipAdjustments,
+      startDate: previousPeriod.startDate,
+      endDate: previousPeriod.endDate,
+    });
+    return prevReport.payslips.reduce((sum, base) => {
+      const enriched = enrichPayslipRow({
+        base,
+        email: "",
+        phone: "",
+        startDate: previousPeriod.startDate,
+        endDate: previousPeriod.endDate,
+        periodFactor: prevFactor,
+        hasPaidPayout: false,
+        statutoryConfig: state.statutoryConfigs?.[base.staffId],
+      });
+      return sum + enriched.netTakeHomePay;
+    }, 0);
+  }, [
+    state.staff,
+    state.payslipAdjustments,
+    state.statutoryConfigs,
+    previousLogs,
+    previousPeriod.startDate,
+    previousPeriod.endDate,
+  ]);
+
+  // Period-level KPIs
+  const kpis = useMemo(() => {
+    const totalNet = currentRows.reduce((s, r) => s + r.netTakeHomePay, 0);
+    const totalStatutory = currentRows.reduce((s, r) => s + r.statutory.totalEmployeeStatutory, 0);
+    const paidCount = currentRows.filter((r) => r.status === "released").length;
+    const pendingCount = currentRows.filter((r) => r.status === "pending").length;
+    const draftCount = currentRows.filter((r) => r.status === "draft").length;
+    const delta = formatPeriodDeltaPercent(totalNet, previousTotalNet);
+    return {
+      totalNet,
+      totalStatutory,
+      paidCount,
+      pendingCount,
+      draftCount,
+      totalStaff: currentRows.length,
+      delta,
+    };
+  }, [currentRows, previousTotalNet]);
+
+  const periodStatusBadge = useMemo(() => {
+    if (kpis.totalStaff > 0 && kpis.paidCount === kpis.totalStaff) {
+      return { label: "All Released", dotClass: "bg-emerald-500" };
+    }
+    if (kpis.pendingCount > 0) {
+      return { label: "Processing Period", dotClass: "bg-blue-500" };
+    }
+    return { label: "Draft Period", dotClass: "bg-slate-400" };
+  }, [kpis.totalStaff, kpis.paidCount, kpis.pendingCount]);
+
+  // Filters, search, columns, selection, pagination
+  const [query, setQuery] = useState("");
+  const [roleFilter, setRoleFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | PayslipStatus>("all");
+  const [onlyOvertime, setOnlyOvertime] = useState(false);
+  const [onlyStatutory, setOnlyStatutory] = useState(false);
+  const [onlyPayable, setOnlyPayable] = useState(false);
+  const [visibleCols, setVisibleCols] = useState({
+    gross: true,
+    deductions: true,
+    tags: true,
+    status: true,
+  });
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [page, setPage] = useState(1);
+
+  const roleOptions = useMemo(() => {
+    const roles = new Set(currentRows.map((r) => r.role).filter(Boolean));
+    return Array.from(roles).sort((a, b) => a.localeCompare(b));
+  }, [currentRows]);
+
+  const filteredRows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return currentRows.filter((row) => {
+      if (roleFilter !== "all" && row.role !== roleFilter) return false;
+      if (statusFilter !== "all" && row.status !== statusFilter) return false;
+      if (onlyOvertime && row.overtimeMinutes <= 0) return false;
+      if (onlyStatutory && row.statutory.totalEmployeeStatutory <= 0) return false;
+      if (onlyPayable && row.netTakeHomePay <= 0) return false;
+      if (!q) return true;
+      return (
+        row.name.toLowerCase().includes(q) ||
+        row.role.toLowerCase().includes(q) ||
+        (row.employeeCode || "").toLowerCase().includes(q)
+      );
+    });
+  }, [currentRows, query, roleFilter, statusFilter, onlyOvertime, onlyStatutory, onlyPayable]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
+  useEffect(() => {
+    setPage(1);
+  }, [
+    query,
+    roleFilter,
+    statusFilter,
+    onlyOvertime,
+    onlyStatutory,
+    onlyPayable,
+    startDate,
+    endDate,
+  ]);
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  const paginatedRows = useMemo(() => {
+    const start = (page - 1) * PAGE_SIZE;
+    return filteredRows.slice(start, start + PAGE_SIZE);
+  }, [filteredRows, page]);
+
+  // Active row & slide-out drawer state for Payslip Preview
+  const [activeStaffId, setActiveStaffId] = useState<string | null>(searchParams.staffId ?? null);
+  const [previewOpen, setPreviewOpen] = useState<boolean>(Boolean(searchParams.staffId));
+
+  useEffect(() => {
+    if (searchParams.staffId) {
+      setActiveStaffId(searchParams.staffId);
+      setPreviewOpen(true);
+    }
+  }, [searchParams.staffId]);
+
+  const activeRow = useMemo(() => {
+    if (activeStaffId) {
+      const exact = filteredRows.find((r) => r.staffId === activeStaffId);
+      if (exact) return exact;
+      const globalMatch = currentRows.find((r) => r.staffId === activeStaffId);
+      if (globalMatch && filteredRows.length === 0) return globalMatch;
+    }
+    return filteredRows[0] ?? currentRows[0] ?? null;
+  }, [activeStaffId, filteredRows, currentRows]);
+
+  const activeOverlappingPayouts = useMemo<PayrollPayoutRecord[]>(() => {
+    if (!activeRow) return [];
+    return findOverlappingPayrollPayouts({
+      payouts: state.payrollPayouts,
+      staffId: activeRow.staffId,
+      startDate,
+      endDate,
+    }).map((m) => m.payout);
+  }, [activeRow, state.payrollPayouts, startDate, endDate]);
+
+  // Modals & action states
+  const [editingRow, setEditingRow] = useState<EnrichedPayslipRow | null>(null);
+  const [breakdownRow, setBreakdownRow] = useState<EnrichedPayslipRow | null>(null);
+  const [otTarget, setOtTarget] = useState<ShiftOvertimeTarget | null>(null);
+  const [generateDialogOpen, setGenerateDialogOpen] = useState(false);
+  const [payoutRows, setPayoutRows] = useState<EnrichedPayslipRow[] | null>(null);
+  const [sendingStaffId, setSendingStaffId] = useState<string | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
+
+  const selectedRows = useMemo(
+    () => currentRows.filter((r) => selectedIds.has(r.staffId)),
+    [currentRows, selectedIds],
+  );
+
+  const duplicateNotices = useMemo<PayrollDuplicateNotice[]>(() => {
+    const target = payoutRows ?? [];
+    const notices: PayrollDuplicateNotice[] = [];
+    for (const row of target) {
+      const matches = findOverlappingPayrollPayouts({
+        payouts: state.payrollPayouts,
+        staffId: row.staffId,
+        startDate,
+        endDate,
+      });
+      if (matches[0]) {
+        notices.push({
+          staffId: row.staffId,
+          staffName: row.name,
+          priorPeriodLabel: formatDateRangeLabel(
+            matches[0].payout.startDate,
+            matches[0].payout.endDate,
+          ),
+          priorMethod: matches[0].payout.paymentMethod,
+          isExactMatch: matches[0].isExactMatch,
+        });
       }
     }
-  }, [routeTab, canViewHistory]);
+    return notices;
+  }, [payoutRows, state.payrollPayouts, startDate, endDate]);
 
-  function handleTabChange(next: AttendanceTab) {
-    if (next === "history" && !canViewHistory) return;
-    setTab(next);
-    navigate({
-      to: "/attendance",
-      search: next === "shifts" ? {} : { tab: next },
-      replace: true,
+  const toggleRowChecked = (staffId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(staffId)) next.delete(staffId);
+      else next.add(staffId);
+      return next;
     });
-  }
+  };
 
-  const handleHistoryFilterChange = useCallback(
-    (next: { from: string; to: string; staffId: string }) => {
-      if (tab !== "history") return;
-      navigate({
-        to: "/attendance",
-        search: {
-          tab: "history",
-          from: next.from,
-          to: next.to,
-          ...(next.staffId !== "all" ? { staffId: next.staffId } : {}),
+  const allPageChecked =
+    paginatedRows.length > 0 && paginatedRows.every((r) => selectedIds.has(r.staffId));
+  const togglePageChecked = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allPageChecked) {
+        for (const r of paginatedRows) next.delete(r.staffId);
+      } else {
+        for (const r of paginatedRows) next.add(r.staffId);
+      }
+      return next;
+    });
+  };
+
+  const handleExportBankCsv = () => {
+    const target = selectedRows.length > 0 ? selectedRows : filteredRows;
+    if (target.length === 0) {
+      toast.error("No employee payslips available to export.");
+      return;
+    }
+    const csv = buildPayslipBankExportCsv({
+      rows: target,
+      startDate,
+      endDate,
+      businessName: state.shopName || "Daraven",
+      currency: state.currency,
+    });
+    downloadCsvFile(`payslips-${startDate}-to-${endDate}.csv`, csv);
+    toast.success(`Exported ${target.length} payslip${target.length === 1 ? "" : "s"} to CSV.`);
+  };
+
+  const handlePrintPdf = (rowsToPrint: readonly EnrichedPayslipRow[]) => {
+    if (rowsToPrint.length === 0) {
+      toast.error("No payslips selected to print or save as PDF.");
+      return;
+    }
+    const html = buildPrintablePayslipsHtml({
+      rows: rowsToPrint,
+      businessName: state.shopName || "Daraven",
+      businessAddress: state.address || null,
+      businessTin: state.tin || null,
+      currency: state.currency,
+      startDate,
+      endDate,
+    });
+    const ok = openPrintablePayslips(html);
+    if (!ok) {
+      toast.error("Could not open print preview for this browser.");
+    }
+  };
+
+  const handleSendSingleEmail = async (row: EnrichedPayslipRow) => {
+    if (!state.businessId) return;
+    if (!row.email) {
+      toast.error(`${row.name} has no saved email address. Add one in Employees first.`);
+      return;
+    }
+    if (!hasConfiguredSupabaseEnv()) {
+      toast.info(
+        "Email sending requires a connected server email provider (RESEND_API_KEY). Use Download PDF instead.",
+      );
+      return;
+    }
+    setSendingStaffId(row.staffId);
+    try {
+      const result = await sendPayslipEmail({
+        data: {
+          businessId: state.businessId,
+          staffId: row.staffId,
+          startDate,
+          endDate,
+          recipientEmail: row.email,
+          payslip: {
+            name: row.name,
+            role: row.role,
+            employeeCode: row.employeeCode || "",
+            taxStatus: row.statutory.taxStatus,
+            refCode: row.refCode,
+            regularPay: row.regularPay,
+            overtimePay: row.overtimePay,
+            overtimeMinutes: row.overtimeMinutes,
+            effectiveBasePay: row.effectiveBasePay,
+            isBasePayOverridden: row.isBasePayOverridden,
+            additionAmount: row.additionAmount,
+            allowanceLabel: row.allowanceLabel,
+            grossEarnings: row.grossEarnings,
+            sssEmployee: row.statutory.sssEmployee,
+            philHealthEmployee: row.statutory.philHealthEmployee,
+            pagIbigEmployee: row.statutory.pagIbigEmployee,
+            withholdingTax: row.statutory.withholdingTax,
+            otherDeductions: row.otherDeductions,
+            otherDeductionLabel: row.otherDeductionLabel,
+            totalDeductions: row.totalDeductions,
+            netTakeHomePay: row.netTakeHomePay,
+          },
         },
-        replace: true,
       });
-    },
-    [navigate, tab],
-  );
+      if (result.sent) {
+        toast.success(`Payslip emailed to ${row.email}.`);
+      } else {
+        toast.warning(result.message);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not send payslip email.");
+    } finally {
+      setSendingStaffId(null);
+    }
+  };
 
-  const handlePayPeriodChange = useCallback(
-    (next: { from: string; to: string }) => {
-      if (tab !== "pay") return;
-      navigate({
-        to: "/attendance",
-        search: {
-          tab: "pay",
-          from: next.from,
-          to: next.to,
-        },
-        replace: true,
-      });
-    },
-    [navigate, tab],
-  );
+  const handleBatchSendEmails = async (rows: readonly EnrichedPayslipRow[]) => {
+    if (!state.businessId) return;
+    if (!hasConfiguredSupabaseEnv()) {
+      toast.info(
+        "Server email sending requires RESEND_API_KEY. Use Print / Save PDF to distribute payslips.",
+      );
+      return;
+    }
+    const withEmail = rows.filter((r) => r.email.includes("@"));
+    if (withEmail.length === 0) {
+      toast.error("None of the selected employees have a saved email address.");
+      return;
+    }
+    setBatchBusy(true);
+    let sent = 0;
+    let skipped = rows.length - withEmail.length;
+    let unconfigured = false;
+    try {
+      for (const row of withEmail) {
+        try {
+          const res = await sendPayslipEmail({
+            data: {
+              businessId: state.businessId,
+              staffId: row.staffId,
+              startDate,
+              endDate,
+              recipientEmail: row.email,
+              payslip: {
+                name: row.name,
+                role: row.role,
+                employeeCode: row.employeeCode || "",
+                taxStatus: row.statutory.taxStatus,
+                refCode: row.refCode,
+                regularPay: row.regularPay,
+                overtimePay: row.overtimePay,
+                overtimeMinutes: row.overtimeMinutes,
+                effectiveBasePay: row.effectiveBasePay,
+                isBasePayOverridden: row.isBasePayOverridden,
+                additionAmount: row.additionAmount,
+                allowanceLabel: row.allowanceLabel,
+                grossEarnings: row.grossEarnings,
+                sssEmployee: row.statutory.sssEmployee,
+                philHealthEmployee: row.statutory.philHealthEmployee,
+                pagIbigEmployee: row.statutory.pagIbigEmployee,
+                withholdingTax: row.statutory.withholdingTax,
+                otherDeductions: row.otherDeductions,
+                otherDeductionLabel: row.otherDeductionLabel,
+                totalDeductions: row.totalDeductions,
+                netTakeHomePay: row.netTakeHomePay,
+              },
+            },
+          });
+          if (res.sent) sent += 1;
+          else if (res.reason === "not_configured") {
+            unconfigured = true;
+            break;
+          } else {
+            skipped += 1;
+          }
+        } catch {
+          skipped += 1;
+        }
+      }
+      if (unconfigured) {
+        toast.warning("Email provider is not configured yet (RESEND_API_KEY).");
+      } else {
+        toast.success(
+          `Sent ${sent} payslip email${sent === 1 ? "" : "s"}${skipped > 0 ? ` (${skipped} skipped)` : ""}.`,
+        );
+      }
+    } finally {
+      setBatchBusy(false);
+    }
+  };
 
-  if (loading) {
+  const handleBulkStatutoryMode = async (mode: "auto" | "off") => {
+    if (!canManagePay) {
+      toast.error(isSubscriptionReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : "Permission required.");
+      return;
+    }
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    setBatchBusy(true);
+    try {
+      await bulkSaveStaffStatutoryConfigs(ids, { mode });
+      toast.success(
+        mode === "auto"
+          ? `Enabled PH auto-statutory deductions for ${ids.length} employee${ids.length === 1 ? "" : "s"}.`
+          : `Disabled statutory deductions for ${ids.length} employee${ids.length === 1 ? "" : "s"}.`,
+      );
+      setRefreshTick((t) => t + 1);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update statutory settings.");
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const handleOpenReleasePayout = (rows: EnrichedPayslipRow[]) => {
+    if (!canManagePay) {
+      toast.error(isSubscriptionReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : "Permission required.");
+      return;
+    }
+    const payable = rows.filter((r) => r.netTakeHomePay > 0);
+    if (payable.length === 0) {
+      toast.error("No employees have a positive net take-home pay to release.");
+      return;
+    }
+    setPayoutRows(payable);
+  };
+
+  const handleVoidPayout = async (payoutId: string) => {
+    try {
+      await voidPayrollPayout(payoutId);
+      toast.success("Payroll payout voided.");
+      setRefreshTick((t) => t + 1);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not void payout.");
+    }
+  };
+
+  const hasActiveFilters =
+    query.trim() !== "" ||
+    roleFilter !== "all" ||
+    statusFilter !== "all" ||
+    onlyOvertime ||
+    onlyStatutory ||
+    onlyPayable;
+
+  const clearFilters = () => {
+    setQuery("");
+    setRoleFilter("all");
+    setStatusFilter("all");
+    setOnlyOvertime(false);
+    setOnlyStatutory(false);
+    setOnlyPayable(false);
+  };
+
+  const activePeriodLabel = formatDateRangeLabel(startDate, endDate);
+  const targetForGenerate = selectedRows.length > 0 ? selectedRows : currentRows;
+
+  // Loading & unauthorized guards
+  if (!isReady) {
     return (
-      <PageStage size="balanced">
-        <BackHeader title="Time and pay" backTo="/more" />
-        <ShopLoadingState />
-      </PageStage>
+      <div className="w-full max-w-none space-y-2.5 px-3 py-2.5 sm:px-4 lg:px-5">
+        <Skeleton className="h-[76px] w-full rounded-xl" />
+        <div className="grid grid-cols-2 gap-2.5 xl:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="h-[62px] rounded-xl" />
+          ))}
+        </div>
+        <Skeleton className="h-[540px] w-full rounded-xl" />
+      </div>
     );
   }
 
-  const hasAnyPin = state.staff.some((s) => s.hasPin);
-  const shiftAllocations = resolveDailyShiftOvertimeAllocations(state.attendanceLogs, nowMs);
-  const rows = state.staff.map((st) => {
-    const { workedMinutes, overtimeMinutes } = resolveStaffRegularAndOvertimeMinutes({
-      employeeId: st.id,
-      attendanceLogs: state.attendanceLogs,
-      allocations: shiftAllocations,
-      fallbackHours: st.hoursThisPeriod,
-      nowMs,
-    });
-    const breakdown = computePayrollBreakdown({
-      dailyRate: st.dailyRate,
-      workedMinutes,
-      overtimeMinutes,
-      overtimeMode: st.overtimeMode,
-      overtimeMultiplier: st.overtimeMultiplier,
-      overtimeHourlyRate: st.overtimeHourlyRate,
-    });
-    return {
-      ...st,
-      ...breakdown,
-    };
-  });
-  const totalRegularPayroll =
-    Math.round((rows.reduce((sum, s) => sum + s.regularPay, 0) + Number.EPSILON) * 100) / 100;
-  const totalOvertimePayroll =
-    Math.round((rows.reduce((sum, s) => sum + s.overtimePay, 0) + Number.EPSILON) * 100) / 100;
-  const totalPayroll =
-    Math.round((rows.reduce((sum, s) => sum + s.pay, 0) + Number.EPSILON) * 100) / 100;
-
-  async function performClockToggle(st: StaffMember) {
-    try {
-      const outcome = await toggleClockIn(st.id);
-      toast.success(
-        outcome.action === "time_out" ? `Clocked out ${st.name}` : `Clocked in ${st.name}`,
-      );
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not update shift.");
-    }
+  if (!canViewPayroll) {
+    return (
+      <div className="mx-auto flex max-w-lg flex-col items-center justify-center px-6 py-20 text-center">
+        <div className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
+          <Users className="size-6" />
+        </div>
+        <h1 className="text-xl font-bold text-foreground">Payroll Access Restricted</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Employee payslip management is available to workspace owners, admins, managers, HR, and
+          accountants.
+        </p>
+        <Button asChild className="mt-5" variant="outline">
+          <Link to="/dashboard">Back to Dashboard</Link>
+        </Button>
+      </div>
+    );
   }
 
-  const tabOptions: Array<{ id: AttendanceTab; label: string }> = canViewHistory
-    ? [
-        { id: "shifts", label: "Shifts" },
-        { id: "pay", label: "Pay Review" },
-        { id: "history", label: "History & Payslips" },
-      ]
-    : [
-        { id: "shifts", label: "Shifts" },
-        { id: "pay", label: "Pay Review" },
-      ];
-
   return (
-    <PageStage size={tab === "history" || tab === "pay" ? "wide" : "balanced"}>
-      <BackHeader
-        title="Time and pay"
-        backTo="/more"
-        right={
-          <div className="flex flex-wrap items-center gap-2">
-            {tab === "shifts" && (
-              <Link
-                to="/time-clock"
-                className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-secondary px-3.5 text-xs font-semibold text-primary hover:bg-secondary/80 dark:text-blue-300"
-              >
-                <ScanBarcode className="size-3.5" />
-                ID scanner
-              </Link>
-            )}
-            {tab === "shifts" && hasAnyPin && !isReadOnly && (
-              <button
-                type="button"
-                onClick={() => setQuickPinOpen(true)}
-                className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
-              >
-                <KeyRound className="size-3.5" />
-                Clock in with PIN
-              </button>
-            )}
-            {tab === "shifts" && <StatusPill tone="blue">Current period</StatusPill>}
-          </div>
-        }
-      />
+    <div className="w-full max-w-none space-y-2.5 px-3 py-2.5 sm:px-4 lg:px-5">
+      {isSubscriptionReadOnly ? <ReadOnlyUpgradeNotice /> : null}
 
-      <ReadOnlyUpgradeNotice actionLabel="clock staff in or out or confirm pay" />
-
-      <SegmentedBar
-        variant="underline"
-        value={tab}
-        onChange={handleTabChange}
-        options={tabOptions}
-      />
-
-      {state.staff.length === 0 ? (
-        <GroupCard className="p-8 text-center">
-          <h3 className="font-display text-lg font-bold text-foreground">
-            No staff on your roster
-          </h3>
-          <div className="mt-5 flex justify-center">
-            <PrimaryButton inline onClick={() => navigate({ to: "/employees" })}>
-              Go to Staff
-            </PrimaryButton>
-          </div>
-        </GroupCard>
-      ) : tab === "history" ? (
-        canViewHistory ? (
-          <TimeHistoryPayslipsPanel
-            initialStartDate={routeFrom}
-            initialEndDate={routeTo}
-            initialStaffId={routeStaffId}
-            preparedByRoleLabel={(role && ROLE_LABEL[role]) || "Management"}
-            nowMs={nowMs}
-            onFilterChange={handleHistoryFilterChange}
-          />
-        ) : (
-          <LedgerSurface className="p-6 text-center">
-            <h3 className="font-display text-base font-bold text-foreground">Restricted access</h3>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Time history &amp; payslips require management access.
+      {/* Clean two-row Header & Toolbar */}
+      <header className="flex flex-col gap-2">
+        {/* Row 1: Identity & Primary Actions */}
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
+              <span className="truncate">{(state.shopName || "Daraven").toUpperCase()}</span>
+              <span aria-hidden="true">·</span>
+              <span>{cadenceInfo.label.toUpperCase()}</span>
             </p>
-          </LedgerSurface>
-        )
-      ) : tab === "shifts" ? (
-        <div className="grid gap-5 md:grid-cols-[1.15fr_0.85fr] md:items-start">
-          <div className="space-y-4">
-            <GroupCard>
-              <div className="border-b border-divider px-4 py-2.5 text-xs font-semibold text-muted-foreground">
-                {isReadOnly
-                  ? "Today · View-only"
-                  : hasAnyPin
-                    ? "Today · Verify staff PIN"
-                    : "Today · Tap staff to clock in/out"}
-              </div>
-              {rows.map((st, idx) => {
-                const initials = st.name
-                  .split(" ")
-                  .slice(0, 2)
-                  .map((w) => w[0])
-                  .join("")
-                  .toUpperCase();
-                const latestShift = state.attendanceLogs.find((a) => a.employeeId === st.id);
-                const latestDuration = latestShift?.timeIn
-                  ? formatShiftDuration(
-                      computeShiftDurationMs(latestShift.timeIn, latestShift.timeOut, nowMs),
-                    )
-                  : null;
-                return (
-                  <ListRow
-                    key={st.id}
-                    disabled={isReadOnly}
-                    onClick={
-                      isReadOnly
-                        ? undefined
-                        : () => {
-                            if (st.hasPin) {
-                              setPinTargetStaff(st);
-                              return;
-                            }
-                            void performClockToggle(st);
-                          }
-                    }
-                    leading={
-                      <IconTile
-                        tone={idx % 3 === 0 ? "blue" : idx % 3 === 1 ? "green" : "amber"}
-                        rounded="full"
-                      >
-                        {initials || "ST"}
-                      </IconTile>
-                    }
-                    title={st.name}
-                    subtitle={
-                      <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-                        {st.employeeCode ? (
-                          <>
-                            <span className="font-mono font-semibold tabular-nums text-foreground">
-                              {st.employeeCode}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                          </>
-                        ) : null}
-                        <span>
-                          {st.status === "On shift"
-                            ? `In ${latestShift?.timeIn ? formatShiftClockTime(latestShift.timeIn) : (st.clockedInAt ?? "Today")}${latestDuration ? ` (${latestDuration})` : ""}`
-                            : latestShift?.timeIn && latestShift.timeOut
-                              ? `Last ${formatShiftClockTime(latestShift.timeIn)}–${formatShiftClockTime(latestShift.timeOut)} (${latestDuration})`
-                              : "Off shift"}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="tabular-nums">
-                          {formatShiftDuration(st.workedMinutes * 60_000)} ({st.workedMinutes} min)
-                        </span>
-                        {st.overtimeMinutes > 0 ? (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono font-semibold tabular-nums text-amber-600 dark:text-amber-400">
-                              {formatShiftDuration(st.overtimeMinutes * 60_000)} OT
-                            </span>
-                          </>
-                        ) : null}
-                        {st.hasPin ? (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>PIN required</span>
-                          </>
-                        ) : null}
-                      </span>
-                    }
-                    trailing={
-                      <div className="flex items-center gap-2">
-                        {st.hasPin && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary dark:text-blue-300">
-                            <KeyRound className="size-3" />
-                            PIN
-                          </span>
-                        )}
-                        <StatusPill tone={st.status === "On shift" ? "green" : "slate"}>
-                          {st.status}
-                        </StatusPill>
-                      </div>
-                    }
-                  />
-                );
-              })}
-            </GroupCard>
+            <h1 className="mt-0.5 truncate text-lg font-extrabold tracking-tight text-foreground sm:text-xl">
+              Employee Payslip Management
+            </h1>
+          </div>
 
-            {state.attendanceLogs.length > 0 && (
-              <GroupCard>
-                <div className="border-b border-divider px-4 py-2.5 text-xs font-semibold text-muted-foreground">
-                  Recent time-in &amp; time-out shifts
-                </div>
-                {state.attendanceLogs.slice(0, 10).map((log) => {
-                  const emp = state.staff.find((s) => s.id === log.employeeId);
-                  const durMs = computeShiftDurationMs(log.timeIn, log.timeOut, nowMs);
-                  const alloc = shiftAllocations.get(log.id);
-                  const otMinutes = alloc?.overtimeMinutes ?? 0;
-                  const otSource = alloc?.overtimeSource ?? "auto";
-                  const workedMinutes = alloc?.workedMinutes ?? Math.floor(durMs / 60_000);
-                  const showOtMeta = otMinutes > 0 || otSource === "manual";
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-8 gap-1.5 rounded-lg border-border bg-card px-3 text-xs font-semibold shadow-none hover:bg-muted/50 whitespace-nowrap"
+              onClick={handleExportBankCsv}
+            >
+              <Download className="size-3.5" />
+              Export Bank File
+            </Button>
+            <Button
+              type="button"
+              className="h-8 gap-1.5 rounded-lg px-3 text-xs font-semibold whitespace-nowrap"
+              onClick={() => setGenerateDialogOpen(true)}
+            >
+              <Send className="size-3.5" />
+              Generate &amp; Send
+              {selectedRows.length > 0 ? ` (${selectedRows.length})` : ""}
+            </Button>
+          </div>
+        </div>
+
+        {/* Row 2: Compact Period Toolbar */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <Popover open={periodPopoverOpen} onOpenChange={setPeriodPopoverOpen}>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-8 gap-1.5 rounded-lg border-border bg-card px-2.5 text-xs font-medium text-foreground shadow-none hover:bg-muted/50"
+              >
+                <CalendarIcon className="size-3.5 text-muted-foreground" />
+                <span className="whitespace-nowrap">{activePeriodLabel}</span>
+                <ChevronDown className="size-3 text-muted-foreground" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-80 space-y-3 p-3.5">
+              <div className="space-y-1">
+                <p className="px-2 pb-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Pay Period Presets
+                </p>
+                {presets.map((preset) => {
+                  const isActive = preset.startDate === startDate && preset.endDate === endDate;
                   return (
-                    <ListRow
-                      key={log.id}
-                      title={emp?.name || "Staff member"}
-                      subtitle={
-                        <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground tabular-nums">
-                          {emp?.employeeCode ? (
-                            <>
-                              <span className="font-mono font-semibold text-foreground">
-                                {emp.employeeCode}
-                              </span>
-                              <span aria-hidden="true">·</span>
-                            </>
-                          ) : null}
-                          <span>{log.workDate}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            In {formatShiftClockTime(log.timeIn)}
-                            {log.timeOut ? ` · Out ${formatShiftClockTime(log.timeOut)}` : ""}
-                          </span>
-                          {showOtMeta ? (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span
-                                className={
-                                  otMinutes > 0
-                                    ? "font-mono font-semibold text-amber-600 dark:text-amber-400"
-                                    : "font-mono font-medium text-muted-foreground"
-                                }
-                              >
-                                {otMinutes > 0
-                                  ? `${formatShiftDuration(otMinutes * 60_000)} OT`
-                                  : "0m OT"}{" "}
-                                · {otSource === "manual" ? "Manual" : "Auto"}
-                              </span>
-                            </>
-                          ) : null}
-                        </span>
-                      }
-                      trailing={
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={
-                              log.timeOut
-                                ? "font-mono text-xs font-bold tabular-nums text-foreground"
-                                : "font-mono text-xs font-bold tabular-nums text-[#16A34A]"
-                            }
-                          >
-                            {log.timeOut ? formatShiftDuration(durMs) : "On shift"}
-                          </span>
-                          {canAdjustOt && !isReadOnly ? (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setOvertimeTarget({
-                                  shiftId: log.id,
-                                  employeeName: emp?.name || "Staff member",
-                                  workDate: log.workDate,
-                                  clockInLabel: formatShiftClockTime(log.timeIn),
-                                  clockOutLabel: log.timeOut
-                                    ? formatShiftClockTime(log.timeOut)
-                                    : "On shift",
-                                  workedMinutes,
-                                  currentOvertimeMinutes: otMinutes,
-                                  overtimeSource: otSource,
-                                });
-                              }}
-                              className="inline-flex h-7 shrink-0 items-center rounded-md border border-border bg-background px-2 text-[11px] font-semibold text-foreground hover:bg-muted/60"
-                            >
-                              Adjust OT
-                            </button>
-                          ) : null}
-                        </div>
-                      }
-                    />
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setPeriod(preset.startDate, preset.endDate)}
+                      className={cn(
+                        "flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors",
+                        isActive
+                          ? "bg-primary/10 font-semibold text-primary"
+                          : "text-foreground hover:bg-muted/60",
+                      )}
+                    >
+                      <span>{preset.label}</span>
+                      {isActive ? <Check className="size-3.5" /> : null}
+                    </button>
                   );
                 })}
-              </GroupCard>
+              </div>
+              <div className="border-t border-border pt-3 space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Custom Date Range
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <Label htmlFor="pay-from" className="text-[11px]">
+                      From
+                    </Label>
+                    <Input
+                      id="pay-from"
+                      type="date"
+                      value={customFrom}
+                      onChange={(e) => setCustomFrom(e.target.value)}
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="pay-to" className="text-[11px]">
+                      To
+                    </Label>
+                    <Input
+                      id="pay-to"
+                      type="date"
+                      value={customTo}
+                      onChange={(e) => setCustomTo(e.target.value)}
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="w-full h-8 text-xs"
+                  disabled={!customFrom || !customTo || customFrom > customTo}
+                  onClick={() => setPeriod(customFrom, customTo)}
+                >
+                  Apply Range
+                </Button>
+              </div>
+            </PopoverContent>
+          </Popover>
+
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground whitespace-nowrap">
+            <span className={cn("size-1.5 rounded-full shrink-0", periodStatusBadge.dotClass)} />
+            {periodStatusBadge.label}
+          </span>
+        </div>
+      </header>
+
+      {/* Slim 4-column KPI strip */}
+      <section className="grid grid-cols-2 gap-2.5 xl:grid-cols-4">
+        <div className="flex flex-col justify-center rounded-xl border border-border bg-card px-3.5 py-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-muted-foreground">Total Net Pay</span>
+            <Banknote className="size-3.5 text-muted-foreground/75" />
+          </div>
+          <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+            <span className="text-lg font-extrabold tracking-tight text-foreground tabular-nums">
+              {formatExactPayCurrency(kpis.totalNet, state.currency)}
+            </span>
+            {kpis.delta ? (
+              <span
+                className={cn(
+                  "text-[11px] font-semibold tabular-nums whitespace-nowrap",
+                  kpis.delta.isPositive && "text-emerald-600 dark:text-emerald-400",
+                  kpis.delta.isNegative && "text-rose-600 dark:text-rose-400",
+                  !kpis.delta.isPositive && !kpis.delta.isNegative && "text-muted-foreground",
+                )}
+              >
+                {kpis.delta.label}
+              </span>
+            ) : (
+              <span className="text-[11px] text-muted-foreground whitespace-nowrap">
+                Current period
+              </span>
             )}
           </div>
-
-          <GroupCard className="space-y-4 p-5">
-            <dl>
-              <dt className="text-xs font-medium text-muted-foreground">Current pay period</dt>
-              <dd className="mt-1 font-display text-3xl font-extrabold tabular-nums text-foreground">
-                {formatExactPayCurrency(totalPayroll, state.currency)}
-              </dd>
-              <dd className="text-xs text-muted-foreground">
-                For {state.staff.length} {state.staff.length === 1 ? "person" : "people"} ·{" "}
-                {STANDARD_WORKDAY_HOURS}h standard workday
-              </dd>
-              {totalOvertimePayroll > 0 ? (
-                <dd className="mt-1 font-mono text-[11px] text-muted-foreground tabular-nums">
-                  Reg {formatExactPayCurrency(totalRegularPayroll, state.currency)} · OT{" "}
-                  {formatExactPayCurrency(totalOvertimePayroll, state.currency)}
-                </dd>
-              ) : null}
-            </dl>
-
-            <PrimaryButton variant="white" onClick={() => handleTabChange("pay")}>
-              Review pay
-            </PrimaryButton>
-          </GroupCard>
         </div>
-      ) : (
-        <PayReviewPanel
-          initialStartDate={routeFrom}
-          initialEndDate={routeTo}
-          nowMs={nowMs}
-          onPeriodChange={handlePayPeriodChange}
-        />
-      )}
 
-      {/* Individual staff PIN verification for row tap */}
-      <ManagerPinModal
-        open={Boolean(pinTargetStaff)}
-        title={pinTargetStaff?.status === "On shift" ? "Clock out" : "Clock in"}
-        reason={
-          pinTargetStaff ? `Enter ${pinTargetStaff.name}'s 4 to 6 digit PIN` : "Enter staff PIN"
+        <div className="flex flex-col justify-center rounded-xl border border-border bg-card px-3.5 py-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-muted-foreground">Employees Paid</span>
+            <UserCheck className="size-3.5 text-muted-foreground/75" />
+          </div>
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+            <span className="text-lg font-extrabold tracking-tight text-foreground tabular-nums">
+              {kpis.paidCount} / {kpis.totalStaff}
+            </span>
+            <span className="inline-flex items-center rounded-full border border-border bg-muted/60 px-2 py-0 text-[10px] font-semibold text-foreground/80 tabular-nums whitespace-nowrap">
+              {kpis.pendingCount} Pending
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-col justify-center rounded-xl border border-border bg-card px-3.5 py-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-muted-foreground">Pending Review</span>
+            <FileText className="size-3.5 text-muted-foreground/75" />
+          </div>
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+            <span className="text-lg font-extrabold tracking-tight text-foreground tabular-nums">
+              {kpis.pendingCount} {kpis.pendingCount === 1 ? "Employee" : "Employees"}
+            </span>
+            {kpis.pendingCount > 0 ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0 text-[10px] font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 whitespace-nowrap">
+                <AlertTriangle className="size-2.5" />
+                Needs approval
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 whitespace-nowrap">
+                All reviewed
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-col justify-center rounded-xl border border-border bg-card px-3.5 py-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-muted-foreground">
+              Gov&apos;t Contributions
+            </span>
+            <Landmark className="size-3.5 text-muted-foreground/75" />
+          </div>
+          <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+            <span className="text-lg font-extrabold tracking-tight text-foreground tabular-nums">
+              {formatExactPayCurrency(kpis.totalStatutory, state.currency)}
+            </span>
+            <span className="text-[10px] text-muted-foreground whitespace-nowrap">
+              SSS · PH · HDMF · BIR
+            </span>
+          </div>
+        </div>
+      </section>
+
+      {/* Full-width ultra-compact employee table (slide-out preview drawer opens on click) */}
+      <section className="w-full min-w-0">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-card">
+          {/* Compact filter toolbar inside card */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+            <div className="relative min-w-[200px] flex-1 max-w-sm">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search employee name or ID..."
+                className="h-8 rounded-lg border-border bg-background pl-8 text-xs"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Select value={roleFilter} onValueChange={setRoleFilter}>
+                <SelectTrigger className="h-8 w-auto min-w-[118px] gap-1 rounded-lg border-border bg-card px-2.5 text-xs font-medium">
+                  <span className="text-muted-foreground">Role:</span>
+                  <SelectValue placeholder="All" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All</SelectItem>
+                  {roleOptions.map((role) => (
+                    <SelectItem key={role} value={role}>
+                      {role}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <Select
+                value={statusFilter}
+                onValueChange={(v) => setStatusFilter(v as "all" | PayslipStatus)}
+              >
+                <SelectTrigger className="h-8 w-auto min-w-[118px] gap-1 rounded-lg border-border bg-card px-2.5 text-xs font-medium">
+                  <span className="text-muted-foreground">Status:</span>
+                  <SelectValue placeholder="All" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All</SelectItem>
+                  <SelectItem value="pending">Pending</SelectItem>
+                  <SelectItem value="released">Released</SelectItem>
+                  <SelectItem value="draft">Draft</SelectItem>
+                </SelectContent>
+              </Select>
+
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className={cn(
+                      "h-8 gap-1.5 rounded-lg border-border bg-card px-2.5 text-xs font-medium shadow-none",
+                      (onlyOvertime || onlyStatutory || onlyPayable) &&
+                        "border-primary/40 text-primary",
+                    )}
+                  >
+                    <SlidersHorizontal className="size-3.5" />
+                    Filters
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-56 space-y-2.5 p-3">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Filter Rows
+                  </p>
+                  <label className="flex items-center gap-2 text-xs text-foreground">
+                    <Checkbox
+                      checked={onlyOvertime}
+                      onCheckedChange={(v) => setOnlyOvertime(v === true)}
+                    />
+                    Has overtime hours
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-foreground">
+                    <Checkbox
+                      checked={onlyStatutory}
+                      onCheckedChange={(v) => setOnlyStatutory(v === true)}
+                    />
+                    Statutory deductions active
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-foreground">
+                    <Checkbox
+                      checked={onlyPayable}
+                      onCheckedChange={(v) => setOnlyPayable(v === true)}
+                    />
+                    Payable net pay &gt; 0
+                  </label>
+                  {hasActiveFilters ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 w-full text-xs"
+                      onClick={clearFilters}
+                    >
+                      Clear all filters
+                    </Button>
+                  ) : null}
+                </PopoverContent>
+              </Popover>
+
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 gap-1.5 rounded-lg border-border bg-card px-2.5 text-xs font-medium shadow-none"
+                  >
+                    <Columns3 className="size-3.5" />
+                    Columns
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-48 space-y-2.5 p-3">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Visible Columns
+                  </p>
+                  <label className="flex items-center gap-2 text-xs text-foreground">
+                    <Checkbox
+                      checked={visibleCols.gross}
+                      onCheckedChange={(v) =>
+                        setVisibleCols((prev) => ({ ...prev, gross: v === true }))
+                      }
+                    />
+                    Gross Pay
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-foreground">
+                    <Checkbox
+                      checked={visibleCols.deductions}
+                      onCheckedChange={(v) =>
+                        setVisibleCols((prev) => ({ ...prev, deductions: v === true }))
+                      }
+                    />
+                    Deductions
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-foreground">
+                    <Checkbox
+                      checked={visibleCols.tags}
+                      disabled={!visibleCols.deductions}
+                      onCheckedChange={(v) =>
+                        setVisibleCols((prev) => ({ ...prev, tags: v === true }))
+                      }
+                    />
+                    Breakdown tags
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-foreground">
+                    <Checkbox
+                      checked={visibleCols.status}
+                      onCheckedChange={(v) =>
+                        setVisibleCols((prev) => ({ ...prev, status: v === true }))
+                      }
+                    />
+                    Status
+                  </label>
+                </PopoverContent>
+              </Popover>
+            </div>
+          </div>
+
+          {/* Contextual bulk bar */}
+          {selectedRows.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary/20 bg-primary/[0.06] px-4 py-2 text-xs">
+              <span className="font-semibold text-primary tabular-nums">
+                {selectedRows.length} selected
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {canManagePay ? (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2.5 text-xs bg-card"
+                      disabled={batchBusy}
+                      onClick={() => handleOpenReleasePayout(selectedRows)}
+                    >
+                      <Wallet className="mr-1 size-3" />
+                      Release selected
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2.5 text-xs bg-card"
+                      disabled={batchBusy}
+                      onClick={() => handleBulkStatutoryMode("auto")}
+                    >
+                      Auto PH on
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2.5 text-xs bg-card"
+                      disabled={batchBusy}
+                      onClick={() => handleBulkStatutoryMode("off")}
+                    >
+                      Statutory off
+                    </Button>
+                  </>
+                ) : null}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-xs bg-card"
+                  disabled={batchBusy}
+                  onClick={() => handleBatchSendEmails(selectedRows)}
+                >
+                  <Mail className="mr-1 size-3" />
+                  Send emails
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs text-muted-foreground"
+                  onClick={() => setSelectedIds(new Set())}
+                >
+                  Clear
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {/* Table body */}
+          {loadingLogs && currentRows.length === 0 ? (
+            <div className="space-y-3 p-5">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Skeleton key={i} className="h-14 w-full rounded-xl" />
+              ))}
+            </div>
+          ) : state.staff.length === 0 ? (
+            <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+              <div className="mb-3 flex size-11 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
+                <Users className="size-5" />
+              </div>
+              <h2 className="text-base font-bold text-foreground">No employees yet</h2>
+              <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+                Add staff members with daily rates to start computing employee payslips and
+                statutory contributions.
+              </p>
+              <Button asChild size="sm" className="mt-4">
+                <Link to="/employees">Go to Employees</Link>
+              </Button>
+            </div>
+          ) : filteredRows.length === 0 ? (
+            <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+              <p className="text-sm font-semibold text-foreground">No matching employee payslips</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Try adjusting your search or filter selections.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-4"
+                onClick={clearFilters}
+              >
+                Clear filters
+              </Button>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-border bg-muted/30 text-[10px] font-bold uppercase tracking-[0.06em] text-muted-foreground">
+                    <th className="w-9 px-3 py-2">
+                      <Checkbox
+                        aria-label="Select all rows on page"
+                        checked={allPageChecked}
+                        onCheckedChange={togglePageChecked}
+                      />
+                    </th>
+                    <th className="px-2.5 py-2">Employee</th>
+                    {visibleCols.gross ? (
+                      <th className="px-2.5 py-2 text-right whitespace-nowrap">Gross Pay</th>
+                    ) : null}
+                    {visibleCols.deductions ? (
+                      <th className="px-2.5 py-2 whitespace-nowrap">Deductions</th>
+                    ) : null}
+                    <th className="px-2.5 py-2 text-right whitespace-nowrap">Net Pay</th>
+                    {visibleCols.status ? (
+                      <th className="px-2.5 py-2 whitespace-nowrap">Status</th>
+                    ) : null}
+                    <th className="px-3 py-2 text-right whitespace-nowrap">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/70">
+                  {paginatedRows.map((row) => {
+                    const isSelected = previewOpen && activeRow?.staffId === row.staffId;
+                    const isChecked = selectedIds.has(row.staffId);
+                    return (
+                      <tr
+                        key={row.staffId}
+                        onClick={() => {
+                          setActiveStaffId(row.staffId);
+                          setPreviewOpen(true);
+                        }}
+                        className={cn(
+                          "cursor-pointer transition-colors hover:bg-muted/40",
+                          isSelected &&
+                            "bg-primary/[0.05] shadow-[inset_3px_0_0_hsl(var(--primary))]",
+                        )}
+                      >
+                        <td className="px-3 py-1.5" onClick={(e) => e.stopPropagation()}>
+                          <Checkbox
+                            aria-label={`Select ${row.name}`}
+                            checked={isChecked}
+                            onCheckedChange={() => toggleRowChecked(row.staffId)}
+                          />
+                        </td>
+                        <td className="px-2.5 py-1.5">
+                          <div className="flex items-center gap-2.5">
+                            <StaffAvatar
+                              name={row.name}
+                              avatarUrl={row.avatarUrl}
+                              defaultAvatar={row.defaultAvatar}
+                              seed={row.staffId}
+                              size="xs"
+                            />
+                            <div className="flex min-w-0 flex-col md:flex-row md:items-center md:gap-2">
+                              <span className="truncate text-[13px] font-semibold text-foreground leading-tight">
+                                {row.name}
+                              </span>
+                              <span className="truncate text-[11px] text-muted-foreground leading-tight">
+                                {row.role} · {row.employeeCode || row.staffId.slice(0, 8)}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                        {visibleCols.gross ? (
+                          <td className="px-2.5 py-1.5 text-right text-[13px] font-medium text-foreground tabular-nums whitespace-nowrap">
+                            {formatExactPayCurrency(row.grossEarnings, state.currency)}
+                          </td>
+                        ) : null}
+                        {visibleCols.deductions ? (
+                          <td className="px-2.5 py-1.5 whitespace-nowrap">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[13px] font-medium text-foreground tabular-nums">
+                                {formatExactPayCurrency(row.totalDeductions, state.currency)}
+                              </span>
+                              {visibleCols.tags && row.statutory.activeTags.length > 0 ? (
+                                <div className="flex items-center gap-1">
+                                  {row.statutory.activeTags.map((tag) => (
+                                    <span
+                                      key={tag}
+                                      className="inline-flex items-center rounded border border-border/80 bg-muted/60 px-1 py-0 text-[9px] font-medium text-muted-foreground leading-4 whitespace-nowrap"
+                                    >
+                                      {tag}
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : null}
+                            </div>
+                          </td>
+                        ) : null}
+                        <td className="px-2.5 py-1.5 text-right text-[13px] font-bold text-foreground tabular-nums whitespace-nowrap">
+                          {formatExactPayCurrency(row.netTakeHomePay, state.currency)}
+                        </td>
+                        {visibleCols.status ? (
+                          <td className="px-2.5 py-1.5 whitespace-nowrap">
+                            <span
+                              className={cn(
+                                "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize leading-none",
+                                row.status === "released" &&
+                                  "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
+                                row.status === "pending" &&
+                                  "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300",
+                                row.status === "draft" &&
+                                  "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
+                              )}
+                            >
+                              {row.status}
+                            </span>
+                          </td>
+                        ) : null}
+                        <td
+                          className="px-3 py-1.5 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center gap-0.5">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="size-7 text-muted-foreground hover:text-foreground"
+                              title="Preview payslip"
+                              onClick={() => {
+                                setActiveStaffId(row.staffId);
+                                setPreviewOpen(true);
+                              }}
+                            >
+                              <Eye className="size-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="size-7 text-muted-foreground hover:text-foreground"
+                              title={row.email ? `Email ${row.email}` : "No saved email"}
+                              disabled={sendingStaffId === row.staffId}
+                              onClick={() => handleSendSingleEmail(row)}
+                            >
+                              <Mail className="size-3.5" />
+                            </Button>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="size-7 text-muted-foreground hover:text-foreground"
+                                  title="More actions"
+                                >
+                                  <MoreHorizontal className="size-3.5" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-48">
+                                {canManagePay ? (
+                                  <DropdownMenuItem onClick={() => setEditingRow(row)}>
+                                    <Pencil className="mr-2 size-3.5" />
+                                    Edit pay &amp; deductions
+                                  </DropdownMenuItem>
+                                ) : null}
+                                <DropdownMenuItem onClick={() => setBreakdownRow(row)}>
+                                  <Eye className="mr-2 size-3.5" />
+                                  Full breakdown
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => handlePrintPdf([row])}>
+                                  <Download className="mr-2 size-3.5" />
+                                  Download PDF
+                                </DropdownMenuItem>
+                                {canManagePay ? (
+                                  <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                      onClick={() => handleOpenReleasePayout([row])}
+                                    >
+                                      <Wallet className="mr-2 size-3.5" />
+                                      {row.hasPaidPayout
+                                        ? "Record additional payout"
+                                        : "Release payout"}
+                                    </DropdownMenuItem>
+                                    {row.hasPaidPayout ? (
+                                      <DropdownMenuItem
+                                        className="text-destructive focus:text-destructive"
+                                        onClick={() => {
+                                          setActiveStaffId(row.staffId);
+                                          setBreakdownRow(row);
+                                        }}
+                                      >
+                                        <AlertTriangle className="mr-2 size-3.5" />
+                                        Void payout…
+                                      </DropdownMenuItem>
+                                    ) : null}
+                                  </>
+                                ) : null}
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Footer pagination */}
+          {filteredRows.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground">
+              <span className="tabular-nums">
+                Showing {(page - 1) * PAGE_SIZE + 1}–
+                {Math.min(page * PAGE_SIZE, filteredRows.length)} of {filteredRows.length} employee
+                {filteredRows.length === 1 ? "" : "s"}
+              </span>
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  aria-label="Previous page"
+                >
+                  <ChevronLeft className="size-3.5" />
+                </Button>
+                {Array.from({ length: totalPages })
+                  .slice(0, 6)
+                  .map((_, idx) => {
+                    const pNum = idx + 1;
+                    return (
+                      <button
+                        key={pNum}
+                        type="button"
+                        onClick={() => setPage(pNum)}
+                        className={cn(
+                          "flex size-7 items-center justify-center rounded-md text-xs font-semibold tabular-nums transition-colors",
+                          page === pNum
+                            ? "bg-primary/10 text-primary"
+                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                        )}
+                      >
+                        {pNum}
+                      </button>
+                    );
+                  })}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7"
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  aria-label="Next page"
+                >
+                  <ChevronRight className="size-3.5" />
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </section>
+
+      {/* Slide-out Payslip Preview Drawer */}
+      <Sheet open={previewOpen} onOpenChange={setPreviewOpen}>
+        <SheetContent
+          side="right"
+          className="w-[min(94vw,440px)] bg-card p-5 sm:max-w-[440px] sm:p-5"
+        >
+          <div className="flex items-center justify-between gap-2 pr-8">
+            <SheetTitle className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
+              Payslip Preview
+            </SheetTitle>
+            {activeRow ? (
+              <div className="flex items-center gap-1.5">
+                {canManagePay ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-7 text-muted-foreground hover:text-foreground"
+                    title="Edit pay & statutory deductions"
+                    onClick={() => setEditingRow(activeRow)}
+                  >
+                    <Pencil className="size-3.5" />
+                  </Button>
+                ) : null}
+                <Badge
+                  variant="outline"
+                  className="rounded-full bg-muted/50 px-2.5 py-0.5 text-[11px] font-semibold text-foreground/80 whitespace-nowrap"
+                >
+                  {activeRow.refCode}
+                </Badge>
+              </div>
+            ) : null}
+          </div>
+          <SheetDescription className="sr-only">
+            Itemized employee payslip preview with earnings, statutory deductions, PDF download, and
+            email delivery actions.
+          </SheetDescription>
+
+          {!activeRow ? (
+            <div className="py-16 text-center text-xs text-muted-foreground">
+              Select an employee row to preview their payslip.
+            </div>
+          ) : (
+            <div className="mt-4 space-y-4">
+              {/* Identity */}
+              <div className="flex items-center gap-3.5">
+                <StaffAvatar
+                  name={activeRow.name}
+                  avatarUrl={activeRow.avatarUrl}
+                  defaultAvatar={activeRow.defaultAvatar}
+                  seed={activeRow.staffId}
+                  size="lg"
+                />
+                <div className="min-w-0">
+                  <h2 className="truncate text-base font-bold text-foreground">{activeRow.name}</h2>
+                  <p className="truncate text-xs text-muted-foreground">{activeRow.role}</p>
+                  <p className="truncate text-[11px] text-muted-foreground">
+                    Employee ID: {activeRow.employeeCode || "—"} | Tax Status:{" "}
+                    {activeRow.statutory.taxStatus}
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-xs font-medium text-foreground">
+                Pay Period: {activePeriodLabel}{" "}
+                <span className="text-muted-foreground">
+                  ({cadenceInfo.label.replace(" Payroll", "")})
+                </span>
+              </p>
+
+              {/* EARNINGS box */}
+              <div className="space-y-2 rounded-xl border border-border bg-background/60 p-3.5">
+                <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
+                  Earnings
+                </p>
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">
+                      Basic Pay{activeRow.isBasePayOverridden ? " (Override)" : ""}
+                    </span>
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {formatExactPayCurrency(
+                        activeRow.isBasePayOverridden
+                          ? activeRow.effectiveBasePay
+                          : activeRow.regularPay,
+                        state.currency,
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">
+                      Overtime ({(activeRow.overtimeMinutes / 60).toFixed(1)} hrs)
+                    </span>
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {formatExactPayCurrency(
+                        activeRow.isBasePayOverridden ? 0 : activeRow.overtimePay,
+                        state.currency,
+                      )}
+                    </span>
+                  </div>
+                  {activeRow.additionAmount > 0 ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">{activeRow.allowanceLabel}</span>
+                      <span className="font-semibold text-foreground tabular-nums">
+                        {formatExactPayCurrency(activeRow.additionAmount, state.currency)}
+                      </span>
+                    </div>
+                  ) : null}
+                  <div className="flex items-center justify-between gap-2 border-t border-border pt-2 text-xs font-bold text-foreground">
+                    <span>Total Gross Earnings</span>
+                    <span className="tabular-nums">
+                      {formatExactPayCurrency(activeRow.grossEarnings, state.currency)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* STATUTORY & TAX DEDUCTIONS box */}
+              <div className="space-y-2 rounded-xl border border-border bg-background/60 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
+                    Statutory &amp; Tax Deductions
+                  </p>
+                  {canManagePay ? (
+                    <button
+                      type="button"
+                      onClick={() => setEditingRow(activeRow)}
+                      className="text-[11px] font-semibold text-primary hover:underline"
+                    >
+                      {activeRow.statutory.mode === "off" ? "Enable" : "Edit"}
+                    </button>
+                  ) : null}
+                </div>
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">SSS Contribution</span>
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {formatExactPayCurrency(activeRow.statutory.sssEmployee, state.currency)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">PhilHealth</span>
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {formatExactPayCurrency(
+                        activeRow.statutory.philHealthEmployee,
+                        state.currency,
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Pag-IBIG Fund</span>
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {formatExactPayCurrency(activeRow.statutory.pagIbigEmployee, state.currency)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Withholding Tax (BIR)</span>
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {formatExactPayCurrency(activeRow.statutory.withholdingTax, state.currency)}
+                    </span>
+                  </div>
+                  {activeRow.otherDeductions > 0 ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">{activeRow.otherDeductionLabel}</span>
+                      <span className="font-semibold text-foreground tabular-nums">
+                        {formatExactPayCurrency(activeRow.otherDeductions, state.currency)}
+                      </span>
+                    </div>
+                  ) : null}
+                  <div className="flex items-center justify-between gap-2 border-t border-border pt-2 text-xs font-bold text-foreground">
+                    <span>Total Deductions</span>
+                    <span className="tabular-nums">
+                      {formatExactPayCurrency(activeRow.totalDeductions, state.currency)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Deep-navy Net Take-Home Pay Banner */}
+              <div className="flex items-center justify-between gap-3 rounded-xl bg-navy px-4 py-3.5 text-white">
+                <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-white/90">
+                  Net Take-Home Pay
+                </span>
+                <span className="text-xl font-extrabold tabular-nums">
+                  {formatExactPayCurrency(activeRow.netTakeHomePay, state.currency)}
+                </span>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-10 gap-1.5 rounded-xl text-xs font-semibold"
+                  onClick={() => handlePrintPdf([activeRow])}
+                >
+                  <Download className="size-3.5" />
+                  Download PDF
+                </Button>
+                <Button
+                  type="button"
+                  className="h-10 gap-1.5 rounded-xl text-xs font-semibold"
+                  disabled={sendingStaffId === activeRow.staffId}
+                  onClick={() => handleSendSingleEmail(activeRow)}
+                >
+                  <Send className="size-3.5" />
+                  {sendingStaffId === activeRow.staffId ? "Sending..." : "Send via Email"}
+                </Button>
+              </div>
+
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewOpen(false);
+                    setBreakdownRow(activeRow);
+                  }}
+                  className="text-xs font-semibold text-primary hover:underline"
+                >
+                  View Full Payroll Breakdown
+                </button>
+              </div>
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
+
+      {/* Generate & Send Payslips Modal */}
+      <Dialog open={generateDialogOpen} onOpenChange={setGenerateDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Generate &amp; Send Payslips</DialogTitle>
+            <DialogDescription>
+              {selectedRows.length > 0
+                ? `${selectedRows.length} selected employee${selectedRows.length === 1 ? "" : "s"}`
+                : `All ${currentRows.length} employee${currentRows.length === 1 ? "" : "s"}`}{" "}
+              for {activePeriodLabel}.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2.5">
+            {canManagePay ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setGenerateDialogOpen(false);
+                  handleOpenReleasePayout(
+                    selectedRows.length > 0
+                      ? selectedRows
+                      : currentRows.filter((r) => r.status !== "released" && r.netTakeHomePay > 0),
+                  );
+                }}
+                className="flex w-full items-start gap-3 rounded-xl border border-border bg-card p-3.5 text-left transition-colors hover:bg-muted/40"
+              >
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <Wallet className="size-4" />
+                </div>
+                <div>
+                  <div className="text-sm font-semibold text-foreground">
+                    Release Payroll Payout
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Mark payslips as released and post net take-home totals to Expenses and Cash
+                    Drawer.
+                  </p>
+                </div>
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              disabled={batchBusy}
+              onClick={() => {
+                setGenerateDialogOpen(false);
+                void handleBatchSendEmails(targetForGenerate);
+              }}
+              className="flex w-full items-start gap-3 rounded-xl border border-border bg-card p-3.5 text-left transition-colors hover:bg-muted/40 disabled:opacity-60"
+            >
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                <Mail className="size-4" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-foreground">Send Payslip Emails</div>
+                <p className="text-xs text-muted-foreground">
+                  Email formatted payslips to every targeted employee with a saved email address.
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setGenerateDialogOpen(false);
+                handlePrintPdf(targetForGenerate);
+              }}
+              className="flex w-full items-start gap-3 rounded-xl border border-border bg-card p-3.5 text-left transition-colors hover:bg-muted/40"
+            >
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
+                <Printer className="size-4" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-foreground">
+                  Print / Download All as PDF
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Open clean, print-ready payslip sheets for all targeted employees.
+                </p>
+              </div>
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Pay & Statutory Deductions Dialog */}
+      <PayslipStatutoryDialog
+        open={Boolean(editingRow)}
+        onClose={() => setEditingRow(null)}
+        row={editingRow}
+        startDate={startDate}
+        endDate={endDate}
+        periodFactor={periodFactor}
+        currency={state.currency}
+        onSaved={() => setRefreshTick((t) => t + 1)}
+      />
+
+      {/* Full Payroll Breakdown Dialog */}
+      <PayslipFullBreakdownDialog
+        open={Boolean(breakdownRow)}
+        onClose={() => setBreakdownRow(null)}
+        row={
+          breakdownRow
+            ? (currentRows.find((r) => r.staffId === breakdownRow.staffId) ?? breakdownRow)
+            : null
         }
-        confirmLabel={
-          pinTargetStaff?.status === "On shift" ? "Confirm clock out" : "Confirm clock in"
+        startDate={startDate}
+        endDate={endDate}
+        currency={state.currency}
+        overlappingPayouts={
+          breakdownRow
+            ? findOverlappingPayrollPayouts({
+                payouts: state.payrollPayouts,
+                staffId: breakdownRow.staffId,
+                startDate,
+                endDate,
+              }).map((m) => m.payout)
+            : activeOverlappingPayouts
         }
-        onClose={() => setPinTargetStaff(null)}
-        onVerifyPin={async (enteredPin) => {
-          if (!pinTargetStaff) return false;
-          const res = await verifyStaffPin({
-            pin: enteredPin,
-            employeeId: pinTargetStaff.id,
+        canAdjustOvertime={canAdjustOt}
+        canManagePay={canManagePay}
+        sendingEmail={sendingStaffId === breakdownRow?.staffId}
+        onEditAdjustments={(row) => setEditingRow(row)}
+        onAdjustShiftOvertime={(shift) => {
+          setOtTarget({
+            shiftId: shift.id,
+            employeeName: shift.employeeName,
+            workDate: shift.workDate,
+            clockInLabel: shift.clockInLabel,
+            clockOutLabel: shift.clockOutLabel,
+            workedMinutes: shift.workedMinutes,
+            currentOvertimeMinutes: shift.overtimeMinutes,
+            overtimeSource: shift.overtimeSource,
           });
-          return res.verified ? true : res.message || "Incorrect PIN for this staff member.";
         }}
-        onApproved={() => {
-          const target = pinTargetStaff;
-          setPinTargetStaff(null);
-          if (target) {
-            void performClockToggle(target);
-          }
-        }}
+        onVoidPayout={handleVoidPayout}
+        onDownloadPdf={(row) => handlePrintPdf([row])}
+        onSendEmail={(row) => void handleSendSingleEmail(row)}
       />
 
-      {/* Quick PIN clock-in/out across any team member */}
-      <ManagerPinModal
-        open={quickPinOpen}
-        title="Quick PIN"
-        reason="Enter staff PIN"
-        confirmLabel="Confirm"
-        onClose={() => setQuickPinOpen(false)}
-        onVerifyPin={async (enteredPin) => {
-          const res = await verifyStaffPin({ pin: enteredPin });
-          if (!res.verified || !res.employeeId) {
-            return res.message || "Invalid staff PIN.";
-          }
-          const matched = state.staff.find((s) => s.id === res.employeeId);
-          if (!matched) {
-            return "Staff member not found in roster.";
-          }
-          await toggleClockIn(matched.id);
-          toast.success(
-            matched.status === "On shift"
-              ? `Clocked out ${matched.name}`
-              : `Clocked in ${matched.name}`,
-          );
-          return true;
-        }}
-        onApproved={() => {
-          setQuickPinOpen(false);
-        }}
+      {/* Shift Overtime Override Dialog */}
+      <ShiftOvertimeDialog
+        target={otTarget}
+        onClose={() => setOtTarget(null)}
+        onSaved={() => setRefreshTick((t) => t + 1)}
       />
 
-      <ShiftOvertimeDialog target={overtimeTarget} onClose={() => setOvertimeTarget(null)} />
-    </PageStage>
+      {/* Payroll Payout Release Dialog */}
+      <PayrollPayoutDialog
+        open={Boolean(payoutRows)}
+        onClose={() => setPayoutRows(null)}
+        onConfirmed={() => {
+          setPayoutRows(null);
+          setSelectedIds(new Set());
+          setRefreshTick((t) => t + 1);
+        }}
+        startDate={startDate}
+        endDate={endDate}
+        currency={state.currency}
+        selectedPayslips={(payoutRows ?? []).map(toPayoutPayslipData)}
+        duplicateMatches={duplicateNotices}
+      />
+    </div>
   );
 }

@@ -117,6 +117,7 @@ import {
   type PayrollPayoutItem,
   type PayrollPayoutRecord,
 } from "@/lib/payslip";
+import { normalizeStaffStatutoryConfig, type StaffStatutoryConfig } from "@/lib/payroll-statutory";
 import {
   computeReceivingLineInspection,
   computeReceivingSummary,
@@ -178,6 +179,7 @@ import {
   normalizeEmployeeId,
   normalizePayslipPeriodAdjustment,
   normalizeStaffOvertimeConfig,
+  normalizeStaffProfileMedia,
   normalizeStaffRecurringPayConfig,
   resolveAttendanceShiftMinutes,
   validateEmployeeId,
@@ -188,7 +190,9 @@ import {
   type NormalizedStaffRecurringPayConfig,
   type OvertimeRateMode,
   type PayslipPeriodAdjustment,
+  type StaffDefaultAvatar,
   type StaffOvertimeConfig,
+  type StaffProfileMedia,
   type StaffRecurringPayConfig,
 } from "@/lib/employee-id";
 
@@ -614,6 +618,8 @@ export type StaffMember = {
   invitePending?: boolean;
   hasPin?: boolean;
   pinUpdatedAt?: string | null;
+  avatarUrl?: string | null;
+  defaultAvatar?: StaffDefaultAvatar;
 };
 
 export type ExpenseEntry = {
@@ -802,6 +808,7 @@ export type ShopState = {
   attendanceLogs: AttendanceShiftRecord[];
   payslipAdjustments: Record<string, PayslipPeriodAdjustment>;
   payrollPayouts: PayrollPayoutRecord[];
+  statutoryConfigs: Record<string, StaffStatutoryConfig>;
   activePosCashier: ActivePosCashier | null;
   discountLimitPercent: number;
   expenses: ExpenseEntry[];
@@ -964,6 +971,7 @@ export const EMPTY_STATE: ShopState = {
   attendanceLogs: [],
   payslipAdjustments: {},
   payrollPayouts: [],
+  statutoryConfigs: {},
   activePosCashier: null,
   discountLimitPercent: 20,
   expenses: [],
@@ -1365,6 +1373,8 @@ type ShopStoreCtx = {
     defaultDeduction?: number;
     defaultAdjustmentNote?: string | null;
     pin?: string;
+    avatarUrl?: string | null;
+    defaultAvatar?: StaffDefaultAvatar;
   }) => Promise<void>;
   updateStaffMember: (input: {
     id: string;
@@ -1381,6 +1391,8 @@ type ShopStoreCtx = {
     defaultDeduction?: number;
     defaultAdjustmentNote?: string | null;
     pin?: string | null;
+    avatarUrl?: string | null;
+    defaultAvatar?: StaffDefaultAvatar;
   }) => Promise<void>;
   setStaffPin: (input: { employeeId: string; pin: string | null }) => Promise<void>;
   verifyStaffPin: (input: {
@@ -1417,6 +1429,14 @@ type ShopStoreCtx = {
     note?: string | null;
     saveAsRecurringDefault?: boolean;
   }) => Promise<void>;
+  saveStaffStatutoryConfig: (
+    staffId: string,
+    config: Partial<StaffStatutoryConfig>,
+  ) => Promise<void>;
+  bulkSaveStaffStatutoryConfigs: (
+    staffIds: string[],
+    patch: Partial<StaffStatutoryConfig>,
+  ) => Promise<void>;
   confirmPayrollPayout: (input: {
     startDate: string;
     endDate: string;
@@ -2099,6 +2119,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               const cred = credByEmp.get(st.id);
               const otConfig = normalizeStaffOvertimeConfig(st);
               const payDefaults = normalizeStaffRecurringPayConfig(st);
+              const media = normalizeStaffProfileMedia(st);
               const computedHours =
                 previewLogs.length > 0
                   ? computePeriodHoursForEmployee(st.id, previewLogs)
@@ -2107,6 +2128,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 ...st,
                 ...otConfig,
                 ...payDefaults,
+                ...media,
                 employeeCode: normalizeEmployeeId(st.employeeCode),
                 hoursThisPeriod: computedHours,
                 hasPin: Boolean(cred),
@@ -2131,6 +2153,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             .map((p) => normalizePayrollPayoutRecord(p))
             .filter((p): p is PayrollPayoutRecord => Boolean(p))
             .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+          statutoryConfigs: (() => {
+            const rawMap = shop.statutoryConfigs ?? {};
+            const normalized: Record<string, StaffStatutoryConfig> = {};
+            for (const [empId, cfg] of Object.entries(rawMap)) {
+              if (!empId || !cfg || typeof cfg !== "object") continue;
+              normalized[empId] = normalizeStaffStatutoryConfig(cfg);
+            }
+            return normalized;
+          })(),
           activePosCashier: loadActivePosCashier(shop.businessId),
           discountLimitPercent: 20,
           cart: localCart,
@@ -2145,6 +2176,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           return {
             ...EMPTY_STATE,
             ...(offlineSnap.shopState as ShopState),
+            statutoryConfigs: (offlineSnap.shopState as ShopState).statutoryConfigs ?? {},
             cart: localCart,
             activeDiscount: localDiscount,
           };
@@ -3480,6 +3512,19 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .filter((row): row is PayrollPayoutRecord => Boolean(row))
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
+        const rawStatutoryConfigs =
+          extra.staff_statutory_configs && typeof extra.staff_statutory_configs === "object"
+            ? (extra.staff_statutory_configs as Record<
+                string,
+                Partial<StaffStatutoryConfig> | undefined
+              >)
+            : {};
+        const statutoryConfigs: Record<string, StaffStatutoryConfig> = {};
+        for (const [empId, rawCfg] of Object.entries(rawStatutoryConfigs)) {
+          if (!empId || !rawCfg || typeof rawCfg !== "object") continue;
+          statutoryConfigs[empId] = normalizeStaffStatutoryConfig(rawCfg);
+        }
+
         const payrollNoteByExpenseId = new Map<string, string>();
         for (const payout of payrollPayouts) {
           const noteText = buildPayrollExpenseNote({
@@ -3492,6 +3537,16 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           for (const eid of payout.expenseIds) {
             if (eid) payrollNoteByExpenseId.set(eid, noteText);
           }
+        }
+
+        const rawStaffProfiles =
+          extra.staff_profiles && typeof extra.staff_profiles === "object"
+            ? (extra.staff_profiles as Record<string, Partial<StaffProfileMedia> | undefined>)
+            : {};
+        const staffProfiles = new Map<string, StaffProfileMedia>();
+        for (const [empId, rawProf] of Object.entries(rawStaffProfiles)) {
+          if (!empId || !rawProf || typeof rawProf !== "object") continue;
+          staffProfiles.set(empId, normalizeStaffProfileMedia(rawProf));
         }
 
         const staff: StaffMember[] = staffRows.map((e) => {
@@ -3507,6 +3562,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           const pinMeta = pinStatusByEmployeeId.get(eid);
           const otConfig = normalizeStaffOvertimeConfig(staffOtRates.get(eid));
           const payDefaults = normalizeStaffRecurringPayConfig(staffPayDefaults.get(eid));
+          const profileMedia = normalizeStaffProfileMedia(staffProfiles.get(eid));
           return {
             id: eid,
             userId: e.user_id ? String(e.user_id) : null,
@@ -3518,6 +3574,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             dailyRate: Number(e.salary ?? 0),
             ...otConfig,
             ...payDefaults,
+            ...profileMedia,
             clockedInAt: openShift?.timeIn
               ? formatShortDate(openShift.timeIn)
               : todayAtt?.timeIn
@@ -3981,6 +4038,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           attendanceLogs,
           payslipAdjustments,
           payrollPayouts,
+          statutoryConfigs,
           activePosCashier: loadActivePosCashier(businessId),
           discountLimitPercent: (() => {
             const configured = Number(settings?.discount_limit_percent ?? 0);
@@ -10538,6 +10596,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       defaultDeduction?: number;
       defaultAdjustmentNote?: string | null;
       pin?: string;
+      avatarUrl?: string | null;
+      defaultAvatar?: StaffDefaultAvatar;
     }) => {
       if (!state.businessId) return;
       const cleanCode = normalizeEmployeeId(input.employeeCode);
@@ -10553,6 +10613,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         defaultAddition: input.defaultAddition,
         defaultDeduction: input.defaultDeduction,
         defaultAdjustmentNote: input.defaultAdjustmentNote,
+      });
+      const profileMedia = normalizeStaffProfileMedia({
+        avatarUrl: input.avatarUrl,
+        defaultAvatar: input.defaultAvatar,
       });
 
       const cleanPin = input.pin ? input.pin.trim() : "";
@@ -10584,6 +10648,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             dailyRate: input.dailyRate,
             ...otConfig,
             ...payDefaults,
+            ...profileMedia,
             status: "Off today" as const,
             hoursThisPeriod: 0,
             salesThisPeriod: 0,
@@ -10666,6 +10731,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         currentExtra.staff_pay_defaults && typeof currentExtra.staff_pay_defaults === "object"
           ? (currentExtra.staff_pay_defaults as Record<string, unknown>)
           : {};
+      const currentProfiles =
+        currentExtra.staff_profiles && typeof currentExtra.staff_profiles === "object"
+          ? (currentExtra.staff_profiles as Record<string, unknown>)
+          : {};
       const { error: settingsErr } = await db
         .from("business_settings")
         .update({
@@ -10678,6 +10747,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             staff_pay_defaults: {
               ...currentPayDefaults,
               [String(inserted.id)]: payDefaults,
+            },
+            staff_profiles: {
+              ...currentProfiles,
+              [String(inserted.id)]: profileMedia,
             },
           },
         })
@@ -10753,6 +10826,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       defaultDeduction?: number;
       defaultAdjustmentNote?: string | null;
       pin?: string | null;
+      avatarUrl?: string | null;
+      defaultAvatar?: StaffDefaultAvatar;
     }) => {
       if (!state.businessId) return;
       const cleanCode =
@@ -10770,6 +10845,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         input.defaultAddition !== undefined ||
         input.defaultDeduction !== undefined ||
         input.defaultAdjustmentNote !== undefined;
+      const hasProfileMediaPatch =
+        input.avatarUrl !== undefined || input.defaultAvatar !== undefined;
       const existingMember = state.staff.find((s) => s.id === input.id);
       const otConfig = hasOtPatch
         ? normalizeStaffOvertimeConfig({
@@ -10789,6 +10866,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               input.defaultAdjustmentNote !== undefined
                 ? input.defaultAdjustmentNote
                 : existingMember?.defaultAdjustmentNote,
+          })
+        : null;
+      const profileMedia = hasProfileMediaPatch
+        ? normalizeStaffProfileMedia({
+            avatarUrl: input.avatarUrl !== undefined ? input.avatarUrl : existingMember?.avatarUrl,
+            defaultAvatar:
+              input.defaultAvatar !== undefined
+                ? input.defaultAvatar
+                : existingMember?.defaultAvatar,
           })
         : null;
 
@@ -10823,6 +10909,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 dailyRate: input.dailyRate,
                 ...(otConfig ?? {}),
                 ...(payDefaults ?? {}),
+                ...(profileMedia ?? {}),
               }
             : st,
         );
@@ -10873,7 +10960,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         throw new Error(extractErrorMessage(error, "Could not update staff member."));
       }
 
-      if (otConfig || payDefaults) {
+      if (otConfig || payDefaults || profileMedia) {
         const { data: currentSet } = await db
           .from("business_settings")
           .select("extra")
@@ -10887,6 +10974,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         const currentPayDefaults =
           currentExtra.staff_pay_defaults && typeof currentExtra.staff_pay_defaults === "object"
             ? (currentExtra.staff_pay_defaults as Record<string, unknown>)
+            : {};
+        const currentProfiles =
+          currentExtra.staff_profiles && typeof currentExtra.staff_profiles === "object"
+            ? (currentExtra.staff_profiles as Record<string, unknown>)
             : {};
         const { error: settingsErr } = await db
           .from("business_settings")
@@ -10906,6 +10997,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                     staff_pay_defaults: {
                       ...currentPayDefaults,
                       [input.id]: payDefaults,
+                    },
+                  }
+                : {}),
+              ...(profileMedia
+                ? {
+                    staff_profiles: {
+                      ...currentProfiles,
+                      [input.id]: profileMedia,
                     },
                   }
                 : {}),
@@ -11482,6 +11581,130 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       refresh();
     },
     [state.businessId, state.businessRole, state.staff, refresh],
+  );
+
+  const saveStaffStatutoryConfig = useCallback(
+    async (staffId: string, config: Partial<StaffStatutoryConfig>) => {
+      if (!state.businessId || !staffId) return;
+      if (!canAdjustPayslipPay(state.businessRole)) {
+        throw new Error(
+          "Only owners, admins, managers, HR, or accountants can update statutory deductions.",
+        );
+      }
+      const clean = normalizeStaffStatutoryConfig(config);
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          statutoryConfigs: {
+            ...(curShop.statutoryConfigs ?? {}),
+            [staffId]: clean,
+          },
+        });
+        refresh();
+        return;
+      }
+
+      const { data: currentSet, error: setErr } = await db
+        .from("business_settings")
+        .select("extra")
+        .eq("business_id", state.businessId)
+        .maybeSingle();
+      if (setErr) {
+        throw new Error(extractErrorMessage(setErr, "Could not load business settings."));
+      }
+      const currentExtra = (currentSet?.extra as Record<string, any>) ?? {};
+      const currentConfigs =
+        currentExtra.staff_statutory_configs &&
+        typeof currentExtra.staff_statutory_configs === "object"
+          ? { ...(currentExtra.staff_statutory_configs as Record<string, unknown>) }
+          : {};
+      currentConfigs[staffId] = clean;
+
+      const { error: updateErr } = await db
+        .from("business_settings")
+        .update({
+          extra: {
+            ...currentExtra,
+            staff_statutory_configs: currentConfigs,
+          },
+        })
+        .eq("business_id", state.businessId);
+      if (updateErr) {
+        throw new Error(
+          extractErrorMessage(updateErr, "Could not save employee statutory configuration."),
+        );
+      }
+      refresh();
+    },
+    [state.businessId, state.businessRole, refresh],
+  );
+
+  const bulkSaveStaffStatutoryConfigs = useCallback(
+    async (staffIds: string[], patch: Partial<StaffStatutoryConfig>) => {
+      if (!state.businessId || staffIds.length === 0) return;
+      if (!canAdjustPayslipPay(state.businessRole)) {
+        throw new Error(
+          "Only owners, admins, managers, HR, or accountants can update statutory deductions.",
+        );
+      }
+      const uniqueIds = Array.from(new Set(staffIds.filter(Boolean)));
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const nextConfigs = { ...(curShop.statutoryConfigs ?? {}) };
+        for (const id of uniqueIds) {
+          nextConfigs[id] = normalizeStaffStatutoryConfig({
+            ...(nextConfigs[id] ?? {}),
+            ...patch,
+          });
+        }
+        updateLocalPreviewShop({ statutoryConfigs: nextConfigs });
+        refresh();
+        return;
+      }
+
+      const { data: currentSet, error: setErr } = await db
+        .from("business_settings")
+        .select("extra")
+        .eq("business_id", state.businessId)
+        .maybeSingle();
+      if (setErr) {
+        throw new Error(extractErrorMessage(setErr, "Could not load business settings."));
+      }
+      const currentExtra = (currentSet?.extra as Record<string, any>) ?? {};
+      const currentConfigs =
+        currentExtra.staff_statutory_configs &&
+        typeof currentExtra.staff_statutory_configs === "object"
+          ? {
+              ...(currentExtra.staff_statutory_configs as Record<
+                string,
+                Partial<StaffStatutoryConfig>
+              >),
+            }
+          : {};
+      for (const id of uniqueIds) {
+        currentConfigs[id] = normalizeStaffStatutoryConfig({
+          ...(currentConfigs[id] ?? {}),
+          ...patch,
+        });
+      }
+
+      const { error: updateErr } = await db
+        .from("business_settings")
+        .update({
+          extra: {
+            ...currentExtra,
+            staff_statutory_configs: currentConfigs,
+          },
+        })
+        .eq("business_id", state.businessId);
+      if (updateErr) {
+        throw new Error(extractErrorMessage(updateErr, "Could not update statutory deductions."));
+      }
+      refresh();
+    },
+    [state.businessId, state.businessRole, refresh],
   );
 
   const confirmPayrollPayout = useCallback(
@@ -14697,6 +14920,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       undoAttendanceScan: guardAsync(undoAttendanceScan),
       setShiftOvertimeOverride: guardAsync(setShiftOvertimeOverride),
       setPayslipPayAdjustment: guardAsync(setPayslipPayAdjustment),
+      saveStaffStatutoryConfig: guardAsync(saveStaffStatutoryConfig),
+      bulkSaveStaffStatutoryConfigs: guardAsync(bulkSaveStaffStatutoryConfigs),
       confirmPayrollPayout: guardAsync(confirmPayrollPayout),
       voidPayrollPayout: guardAsync(voidPayrollPayout),
       fetchAttendanceHistory,
@@ -14808,6 +15033,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     undoAttendanceScan,
     setShiftOvertimeOverride,
     setPayslipPayAdjustment,
+    saveStaffStatutoryConfig,
+    bulkSaveStaffStatutoryConfigs,
     confirmPayrollPayout,
     voidPayrollPayout,
     fetchAttendanceHistory,

@@ -179,7 +179,7 @@ function MoreDirectoryPage() {
             statusTone: currentStaff ? (shiftSummary.isOnShift ? "green" : "amber") : undefined,
           },
           {
-            label: "Time and pay",
+            label: "Employee payslips",
             icon: CalendarClock,
             tone: "green",
             to: "/attendance",

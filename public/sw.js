@@ -1,8 +1,8 @@
 /* Daraven Offline-First Service Worker */
-const SHELL_CACHE = "daraven-shell-v6";
-const STATIC_CACHE = "daraven-static-v6";
-const PAGE_CACHE = "daraven-pages-v6";
-const CACHE_VERSION = "v6";
+const SHELL_CACHE = "daraven-shell-v7";
+const STATIC_CACHE = "daraven-static-v7";
+const PAGE_CACHE = "daraven-pages-v7";
+const CACHE_VERSION = "v7";
 const EXPECTED_CACHES = new Set([SHELL_CACHE, STATIC_CACHE, PAGE_CACHE]);
 const DEFAULT_CORE_ROUTES = [
   "/",

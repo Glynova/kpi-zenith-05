@@ -7,7 +7,6 @@ import {
   Clock,
   RotateCcw,
   ScanBarcode,
-  UserCheck,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -16,11 +15,11 @@ import { toast } from "sonner";
 import {
   BackHeader,
   GroupCard,
-  IconTile,
   PageStage,
   PrimaryButton,
   ShopLoadingState,
 } from "@/components/shop-ui";
+import { StaffAvatar } from "@/components/staff-avatar";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import {
   DEFAULT_SCANNER_CONFIG,
@@ -77,7 +76,7 @@ function labelForWorkspaceRoute(path: string): string {
   if (path.startsWith("/pos")) return "POS";
   if (path.startsWith("/stock")) return "Stock";
   if (path.startsWith("/employees")) return "Staff";
-  if (path.startsWith("/attendance")) return "Time & Pay";
+  if (path.startsWith("/attendance")) return "Employee Payslips";
   if (path.startsWith("/dashboard")) return "Home";
   return "workspace";
 }
@@ -463,9 +462,18 @@ function TimeClockPage() {
       {(showManagementControls || isRegularOnly) && signedInStaff && (
         <GroupCard className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
-            <IconTile tone={signedInStaff.status === "On shift" ? "green" : "blue"} rounded="full">
-              <UserCheck className="size-5" />
-            </IconTile>
+            <StaffAvatar
+              name={signedInStaff.name}
+              avatarUrl={signedInStaff.avatarUrl}
+              defaultAvatar={signedInStaff.defaultAvatar}
+              seed={signedInStaff.id}
+              size="md"
+              className={
+                signedInStaff.status === "On shift"
+                  ? "ring-2 ring-emerald-500/70 ring-offset-2 ring-offset-card"
+                  : undefined
+              }
+            />
             <div>
               <div className="text-sm font-bold text-foreground">
                 Signed in as {signedInStaff.name}
@@ -803,19 +811,17 @@ function TimeClockPage() {
               </div>
             ) : (
               <div className="divide-y divide-divider">
-                {filteredStaff.map((st, idx) => {
-                  const initials = st.name
-                    .split(" ")
-                    .slice(0, 2)
-                    .map((w) => w[0])
-                    .join("")
-                    .toUpperCase();
+                {filteredStaff.map((st) => {
                   return (
                     <div key={st.id} className="flex items-center justify-between gap-3 px-4 py-3">
                       <div className="flex min-w-0 items-center gap-3">
-                        <IconTile tone={idx % 2 === 0 ? "blue" : "green"} rounded="full">
-                          {initials || "ST"}
-                        </IconTile>
+                        <StaffAvatar
+                          name={st.name}
+                          avatarUrl={st.avatarUrl}
+                          defaultAvatar={st.defaultAvatar}
+                          seed={st.id}
+                          size="md"
+                        />
                         <div className="min-w-0">
                           <div className="truncate text-sm font-bold text-foreground">
                             {st.name}
