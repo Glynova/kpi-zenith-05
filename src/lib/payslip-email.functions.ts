@@ -9,9 +9,37 @@ import {
   buildEmployeePayslipPlainText,
   type EnrichedPayslipRow,
 } from "@/lib/payroll-statutory";
+import {
+  buildGenericPayslipEmailHtml,
+  buildGenericPayslipPlainText,
+  legacyPhFieldsToEmailLines,
+} from "@/lib/payroll/email-format";
+import { PAYROLL_TABLES } from "@/lib/payroll/engine-flag";
 import { formatDateRangeLabel } from "@/lib/payslip";
 
 const PAYSLIP_SENDER_ROLES = new Set(["owner", "admin", "manager", "hr", "accountant"]);
+
+const PayslipLineInputSchema = z.object({
+  componentCode: z.string().trim().min(1).max(64),
+  label: z.string().trim().min(1).max(120),
+  side: z.enum(["earning", "employee_deduction", "employer_contribution", "tax"]),
+  amountMinor: z.number().int().finite(),
+  currencyCode: z
+    .string()
+    .trim()
+    .regex(/^[A-Z]{3}$/),
+  currencyMinorUnit: z.number().int().min(0).max(4),
+});
+
+const PayslipWarningInputSchema = z.object({
+  code: z.enum([
+    "COUNTRY_INFERRED",
+    "CROSS_BORDER",
+    "LEGACY_COUNTRY_UNCONFIRMED",
+    "KNOWN_QUIRK_APPLIED",
+  ]),
+  message: z.string().trim().min(1).max(400),
+});
 
 const PayslipEmailInputSchema = z.object({
   businessId: z.string().uuid(),
@@ -33,10 +61,25 @@ const PayslipEmailInputSchema = z.object({
     additionAmount: z.number().finite().min(0),
     allowanceLabel: z.string().trim().max(60).optional().default("Allowance / Additions"),
     grossEarnings: z.number().finite().min(0),
-    sssEmployee: z.number().finite().min(0),
-    philHealthEmployee: z.number().finite().min(0),
-    pagIbigEmployee: z.number().finite().min(0),
-    withholdingTax: z.number().finite().min(0),
+    /** @deprecated Use generic `lines[]` for multi-country payslips. */
+    sssEmployee: z.number().finite().min(0).optional().default(0),
+    /** @deprecated Use generic `lines[]` for multi-country payslips. */
+    philHealthEmployee: z.number().finite().min(0).optional().default(0),
+    /** @deprecated Use generic `lines[]` for multi-country payslips. */
+    pagIbigEmployee: z.number().finite().min(0).optional().default(0),
+    /** @deprecated Use generic `lines[]` for multi-country payslips. */
+    withholdingTax: z.number().finite().min(0).optional().default(0),
+    /** Generic country-agnostic statutory/tax/earning lines. */
+    lines: z.array(PayslipLineInputSchema).max(64).optional(),
+    /** Optional currency override; server prefers employing legal entity currency. */
+    currencyCode: z
+      .string()
+      .trim()
+      .regex(/^[A-Z]{3}$/)
+      .optional(),
+    /** Optional locale override; server prefers employing legal entity locale. */
+    locale: z.string().trim().max(24).optional(),
+    warnings: z.array(PayslipWarningInputSchema).max(16).optional(),
     otherDeductions: z.number().finite().min(0),
     otherDeductionLabel: z.string().trim().max(60).optional().default("Other Deductions"),
     totalDeductions: z.number().finite().min(0),
@@ -52,6 +95,9 @@ export type SendPayslipEmailResult =
  * Sends a formatted employee payslip email via Resend.
  * Requires an authenticated business member with payroll permissions and verifies
  * that the recipient matches the employee's saved email address on record.
+ *
+ * Accepts both generic `lines[]` (multi-country) and deprecated legacy PH flat fields,
+ * resolving currency and locale from the employee's employing legal entity first.
  */
 export const sendPayslipEmail = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -70,6 +116,7 @@ export const sendPayslipEmail = createServerFn({ method: "POST" })
       { data: business, error: bizError },
       { data: employee, error: empError },
       { data: compliance },
+      employmentRes,
     ] = await Promise.all([
       supabase
         .from("businesses")
@@ -87,6 +134,16 @@ export const sendPayslipEmail = createServerFn({ method: "POST" })
         .select("business_address, tin, base_currency")
         .eq("business_id", data.businessId)
         .maybeSingle(),
+      Promise.resolve(
+        supabase
+          .from(PAYROLL_TABLES.employments)
+          .select("legal_entity_id, is_primary")
+          .eq("business_id", data.businessId)
+          .eq("employee_id", data.staffId)
+          .order("is_primary", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ).catch(() => ({ data: null, error: null })),
     ]);
 
     if (bizError || !business) {
@@ -112,53 +169,155 @@ export const sendPayslipEmail = createServerFn({ method: "POST" })
       };
     }
 
+    // Prefer employing legal entity currency & locale when available.
+    let entityCurrency: string | null = null;
+    let entityLocale: string | null = null;
+    const legalEntityId = employmentRes?.data?.legal_entity_id;
+    if (typeof legalEntityId === "string" && legalEntityId.length > 0) {
+      const entityRes = await Promise.resolve(
+        supabase
+          .from(PAYROLL_TABLES.legalEntities)
+          .select("currency_code, locale")
+          .eq("business_id", data.businessId)
+          .eq("id", legalEntityId)
+          .maybeSingle(),
+      ).catch(() => ({ data: null }));
+      if (
+        typeof entityRes?.data?.currency_code === "string" &&
+        entityRes.data.currency_code.trim()
+      ) {
+        entityCurrency = entityRes.data.currency_code.trim().toUpperCase();
+      }
+      if (typeof entityRes?.data?.locale === "string" && entityRes.data.locale.trim()) {
+        entityLocale = entityRes.data.locale.trim();
+      }
+    }
+
     const currency =
+      entityCurrency ||
+      data.payslip.currencyCode ||
       (typeof compliance?.base_currency === "string" && compliance.base_currency.trim()) ||
       (typeof business.currency === "string" && business.currency.trim()) ||
       "PHP";
+    const locale = entityLocale || data.payslip.locale || null;
 
     const businessName = String(business.name || "Daraven");
     const periodLabel = formatDateRangeLabel(data.startDate, data.endDate);
+    const hasGenericLines = Array.isArray(data.payslip.lines);
+    const hasWarnings = Array.isArray(data.payslip.warnings) && data.payslip.warnings.length > 0;
+    const useGenericBuilder = hasGenericLines || hasWarnings || Boolean(entityLocale);
 
-    const rowForEmail = {
-      staffId: String(employee.id),
-      name: String(employee.name || data.payslip.name),
-      employeeCode: String(employee.employee_code || data.payslip.employeeCode || ""),
-      role: data.payslip.role,
-      email: savedEmail,
-      phone: "",
-      regularPay: data.payslip.regularPay,
-      overtimePay: data.payslip.overtimePay,
-      overtimeMinutes: data.payslip.overtimeMinutes,
-      effectiveBasePay: data.payslip.effectiveBasePay,
-      isBasePayOverridden: data.payslip.isBasePayOverridden,
-      additionAmount: data.payslip.additionAmount,
-      allowanceLabel: data.payslip.allowanceLabel,
-      otherDeductions: data.payslip.otherDeductions,
-      otherDeductionLabel: data.payslip.otherDeductionLabel,
-      grossEarnings: data.payslip.grossEarnings,
-      totalDeductions: data.payslip.totalDeductions,
-      netTakeHomePay: data.payslip.netTakeHomePay,
-      refCode: data.payslip.refCode,
-      statutory: {
-        mode: "auto",
+    let html: string;
+    let text: string;
+
+    if (useGenericBuilder) {
+      const resolvedLines =
+        data.payslip.lines && data.payslip.lines.length > 0
+          ? data.payslip.lines
+          : legacyPhFieldsToEmailLines({
+              currencyCode: currency,
+              sssEmployee: data.payslip.sssEmployee,
+              philHealthEmployee: data.payslip.philHealthEmployee,
+              pagIbigEmployee: data.payslip.pagIbigEmployee,
+              withholdingTax: data.payslip.withholdingTax,
+            });
+      const genericPayload = {
+        name: String(employee.name || data.payslip.name),
+        role: data.payslip.role,
+        employeeCode: String(employee.employee_code || data.payslip.employeeCode || ""),
         taxStatus: data.payslip.taxStatus,
-        sssEmployee: data.payslip.sssEmployee,
-        sssEmployer: 0,
-        philHealthEmployee: data.payslip.philHealthEmployee,
-        philHealthEmployer: 0,
-        pagIbigEmployee: data.payslip.pagIbigEmployee,
-        pagIbigEmployer: 0,
-        withholdingTax: data.payslip.withholdingTax,
-        totalEmployeeStatutory:
-          data.payslip.sssEmployee +
-          data.payslip.philHealthEmployee +
-          data.payslip.pagIbigEmployee +
-          data.payslip.withholdingTax,
-        totalEmployerStatutory: 0,
-        activeTags: [],
-      },
-    } as unknown as EnrichedPayslipRow;
+        refCode: data.payslip.refCode,
+        regularPay: data.payslip.regularPay,
+        overtimePay: data.payslip.overtimePay,
+        overtimeMinutes: data.payslip.overtimeMinutes,
+        effectiveBasePay: data.payslip.effectiveBasePay,
+        isBasePayOverridden: data.payslip.isBasePayOverridden,
+        additionAmount: data.payslip.additionAmount,
+        allowanceLabel: data.payslip.allowanceLabel,
+        grossEarnings: data.payslip.grossEarnings,
+        otherDeductions: data.payslip.otherDeductions,
+        otherDeductionLabel: data.payslip.otherDeductionLabel,
+        totalDeductions: data.payslip.totalDeductions,
+        netTakeHomePay: data.payslip.netTakeHomePay,
+        lines: resolvedLines,
+        warnings: data.payslip.warnings,
+      };
+      html = buildGenericPayslipEmailHtml({
+        payload: genericPayload,
+        businessName,
+        businessAddress: compliance?.business_address || business.address || null,
+        businessTaxId: compliance?.tin || null,
+        currencyCode: currency,
+        locale,
+        startDate: data.startDate,
+        endDate: data.endDate,
+      });
+      text = buildGenericPayslipPlainText({
+        payload: genericPayload,
+        businessName,
+        currencyCode: currency,
+        locale,
+        startDate: data.startDate,
+        endDate: data.endDate,
+      });
+    } else {
+      const rowForEmail = {
+        staffId: String(employee.id),
+        name: String(employee.name || data.payslip.name),
+        employeeCode: String(employee.employee_code || data.payslip.employeeCode || ""),
+        role: data.payslip.role,
+        email: savedEmail,
+        phone: "",
+        regularPay: data.payslip.regularPay,
+        overtimePay: data.payslip.overtimePay,
+        overtimeMinutes: data.payslip.overtimeMinutes,
+        effectiveBasePay: data.payslip.effectiveBasePay,
+        isBasePayOverridden: data.payslip.isBasePayOverridden,
+        additionAmount: data.payslip.additionAmount,
+        allowanceLabel: data.payslip.allowanceLabel,
+        otherDeductions: data.payslip.otherDeductions,
+        otherDeductionLabel: data.payslip.otherDeductionLabel,
+        grossEarnings: data.payslip.grossEarnings,
+        totalDeductions: data.payslip.totalDeductions,
+        netTakeHomePay: data.payslip.netTakeHomePay,
+        refCode: data.payslip.refCode,
+        statutory: {
+          mode: "auto",
+          taxStatus: data.payslip.taxStatus,
+          sssEmployee: data.payslip.sssEmployee,
+          sssEmployer: 0,
+          philHealthEmployee: data.payslip.philHealthEmployee,
+          philHealthEmployer: 0,
+          pagIbigEmployee: data.payslip.pagIbigEmployee,
+          pagIbigEmployer: 0,
+          withholdingTax: data.payslip.withholdingTax,
+          totalEmployeeStatutory:
+            data.payslip.sssEmployee +
+            data.payslip.philHealthEmployee +
+            data.payslip.pagIbigEmployee +
+            data.payslip.withholdingTax,
+          totalEmployerStatutory: 0,
+          activeTags: [],
+        },
+      } as unknown as EnrichedPayslipRow;
+
+      html = buildEmployeePayslipEmailHtml({
+        row: rowForEmail,
+        businessName,
+        businessAddress: compliance?.business_address || business.address || null,
+        businessTin: compliance?.tin || null,
+        currency,
+        startDate: data.startDate,
+        endDate: data.endDate,
+      });
+      text = buildEmployeePayslipPlainText({
+        row: rowForEmail,
+        businessName,
+        currency,
+        startDate: data.startDate,
+        endDate: data.endDate,
+      });
+    }
 
     const fromAddress =
       readServerEnv("RECEIPT_FROM_EMAIL") ?? "Daraven Payroll <onboarding@resend.dev>";
@@ -166,23 +325,6 @@ export const sendPayslipEmail = createServerFn({ method: "POST" })
       typeof business.email === "string" && business.email.includes("@")
         ? business.email.trim()
         : undefined;
-
-    const html = buildEmployeePayslipEmailHtml({
-      row: rowForEmail,
-      businessName,
-      businessAddress: compliance?.business_address || business.address || null,
-      businessTin: compliance?.tin || null,
-      currency,
-      startDate: data.startDate,
-      endDate: data.endDate,
-    });
-    const text = buildEmployeePayslipPlainText({
-      row: rowForEmail,
-      businessName,
-      currency,
-      startDate: data.startDate,
-      endDate: data.endDate,
-    });
 
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",

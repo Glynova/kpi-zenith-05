@@ -39,3 +39,9 @@ dist-ssr
 test-results/
 playwright-report/
 
+# Caches & local git exports
+.vite/
+.turbo/
+coverage/
+*.bundle
+*.tar.gz

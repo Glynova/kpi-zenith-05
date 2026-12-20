@@ -1,0 +1,579 @@
+import { normalizeStaffStatutoryConfig, type StaffStatutoryConfig } from "@/lib/payroll-statutory";
+
+import { PAYROLL_TABLES, type PayrollEngineMode } from "./engine-flag";
+import type { StatutoryDeductionMode } from "./types";
+
+export type PayrollProfileSource = "payroll_profiles" | "legacy_json" | "default";
+
+export interface LegalEntityContext {
+  id: string;
+  businessId: string;
+  code: string;
+  legalName: string;
+  countryCode: string | null;
+  currencyCode: string | null;
+  locale: string | null;
+}
+
+export interface EmploymentContext {
+  id: string;
+  businessId: string;
+  employeeId: string;
+  legalEntityId: string;
+  workCountry: string | null;
+  taxResidency: string | null;
+  payFrequency: string;
+  isPrimary: boolean;
+}
+
+export interface PayrollProfileRecord {
+  id: string;
+  businessId: string;
+  employmentId: string;
+  statutoryMode: StatutoryDeductionMode;
+  countryPackVersion: string | null;
+  taxStatus: string;
+  componentFlags: Record<string, boolean>;
+  manualOverrides: Record<string, number | null>;
+  labels: Record<string, string | null>;
+  legacySource: string | null;
+}
+
+export interface EmployeePayrollContext {
+  businessId: string;
+  employeeId: string;
+  source: PayrollProfileSource;
+  config: StaffStatutoryConfig;
+  legacySource: string | null;
+  legalEntity: LegalEntityContext | null;
+  employment: EmploymentContext | null;
+  profile: PayrollProfileRecord | null;
+}
+
+export function legacyModeToCanonical(mode: StaffStatutoryConfig["mode"]): StatutoryDeductionMode {
+  if (mode === "auto") return "AUTO";
+  if (mode === "manual") return "MANUAL";
+  return "OFF";
+}
+
+export function canonicalModeToLegacy(mode: StatutoryDeductionMode): StaffStatutoryConfig["mode"] {
+  if (mode === "AUTO") return "auto";
+  if (mode === "MANUAL") return "manual";
+  return "off";
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function readNullableString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function readNullableNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
+/**
+ * Converts a `public.payroll_profiles` database row into the normalized
+ * `StaffStatutoryConfig` shape consumed by existing callers and golden snapshots.
+ */
+export function payrollProfileRowToStaffConfig(row: {
+  statutory_mode?: unknown;
+  tax_status?: unknown;
+  component_flags?: unknown;
+  manual_overrides?: unknown;
+  labels?: unknown;
+}): StaffStatutoryConfig {
+  const modeRaw = String(row.statutory_mode ?? "OFF").toUpperCase();
+  const mode: StaffStatutoryConfig["mode"] =
+    modeRaw === "AUTO" ? "auto" : modeRaw === "MANUAL" ? "manual" : "off";
+
+  const flags = asRecord(row.component_flags);
+  const manuals = asRecord(row.manual_overrides);
+  const labels = asRecord(row.labels);
+
+  return normalizeStaffStatutoryConfig({
+    mode,
+    taxStatus: readNullableString(row.tax_status) ?? "Regular",
+    includeSss: flags.includeSss !== false,
+    includePhilHealth: flags.includePhilHealth !== false,
+    includePagIbig: flags.includePagIbig !== false,
+    includeWithholdingTax: flags.includeWithholdingTax !== false,
+    manualSss: readNullableNumber(manuals.manualSss),
+    manualPhilHealth: readNullableNumber(manuals.manualPhilHealth),
+    manualPagIbig: readNullableNumber(manuals.manualPagIbig),
+    manualWithholdingTax: readNullableNumber(manuals.manualWithholdingTax),
+    allowanceLabel: readNullableString(labels.allowanceLabel),
+    otherDeductionLabel: readNullableString(labels.otherDeductionLabel),
+  });
+}
+
+/**
+ * Serializes a normalized `StaffStatutoryConfig` into a `public.payroll_profiles` write payload.
+ */
+export function staffConfigToPayrollProfilePayload(params: {
+  businessId: string;
+  employmentId: string;
+  config: Partial<StaffStatutoryConfig>;
+  countryPackVersion?: string | null;
+  updatedBy?: string | null;
+}): {
+  business_id: string;
+  employment_id: string;
+  statutory_mode: StatutoryDeductionMode;
+  country_pack_version: string | null;
+  tax_status: string;
+  component_flags: Record<string, boolean>;
+  manual_overrides: Record<string, number | null>;
+  labels: Record<string, string | null>;
+  updated_by: string | null;
+} {
+  const clean = normalizeStaffStatutoryConfig(params.config);
+  return {
+    business_id: params.businessId,
+    employment_id: params.employmentId,
+    statutory_mode: legacyModeToCanonical(clean.mode),
+    country_pack_version: params.countryPackVersion ?? null,
+    tax_status: clean.taxStatus,
+    component_flags: {
+      includeSss: clean.includeSss,
+      includePhilHealth: clean.includePhilHealth,
+      includePagIbig: clean.includePagIbig,
+      includeWithholdingTax: clean.includeWithholdingTax,
+    },
+    manual_overrides: {
+      manualSss: clean.manualSss,
+      manualPhilHealth: clean.manualPhilHealth,
+      manualPagIbig: clean.manualPagIbig,
+      manualWithholdingTax: clean.manualWithholdingTax,
+    },
+    labels: {
+      allowanceLabel: clean.allowanceLabel,
+      otherDeductionLabel: clean.otherDeductionLabel,
+    },
+    updated_by: params.updatedBy ?? null,
+  };
+}
+
+export interface PayrollProfileDbClient {
+  from(table: string): any; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
+function mapLegalEntity(row: Record<string, unknown>): LegalEntityContext {
+  return {
+    id: String(row.id),
+    businessId: String(row.business_id),
+    code: String(row.code ?? "DEFAULT"),
+    legalName: String(row.legal_name ?? ""),
+    countryCode: readNullableString(row.country_code),
+    currencyCode: readNullableString(row.currency_code),
+    locale: readNullableString(row.locale),
+  };
+}
+
+function mapEmployment(row: Record<string, unknown>): EmploymentContext {
+  return {
+    id: String(row.id),
+    businessId: String(row.business_id),
+    employeeId: String(row.employee_id),
+    legalEntityId: String(row.legal_entity_id),
+    workCountry: readNullableString(row.work_country),
+    taxResidency: readNullableString(row.tax_residency),
+    payFrequency: String(row.pay_frequency ?? "semi_monthly"),
+    isPrimary: Boolean(row.is_primary),
+  };
+}
+
+function mapProfile(row: Record<string, unknown>): PayrollProfileRecord {
+  const modeRaw = String(row.statutory_mode ?? "OFF").toUpperCase();
+  const statutoryMode: StatutoryDeductionMode =
+    modeRaw === "AUTO" ? "AUTO" : modeRaw === "MANUAL" ? "MANUAL" : "OFF";
+  const flags = asRecord(row.component_flags);
+  const manuals = asRecord(row.manual_overrides);
+  const labels = asRecord(row.labels);
+
+  return {
+    id: String(row.id),
+    businessId: String(row.business_id),
+    employmentId: String(row.employment_id),
+    statutoryMode,
+    countryPackVersion: readNullableString(row.country_pack_version),
+    taxStatus: readNullableString(row.tax_status) ?? "Regular",
+    componentFlags: {
+      includeSss: flags.includeSss !== false,
+      includePhilHealth: flags.includePhilHealth !== false,
+      includePagIbig: flags.includePagIbig !== false,
+      includeWithholdingTax: flags.includeWithholdingTax !== false,
+    },
+    manualOverrides: {
+      manualSss: readNullableNumber(manuals.manualSss),
+      manualPhilHealth: readNullableNumber(manuals.manualPhilHealth),
+      manualPagIbig: readNullableNumber(manuals.manualPagIbig),
+      manualWithholdingTax: readNullableNumber(manuals.manualWithholdingTax),
+    },
+    labels: {
+      allowanceLabel: readNullableString(labels.allowanceLabel),
+      otherDeductionLabel: readNullableString(labels.otherDeductionLabel),
+    },
+    legacySource: readNullableString(row.legacy_source),
+  };
+}
+
+/**
+ * Mode-aware dual-read loader for a single business:
+ * - In `LEGACY` mode: reads `legacyJsonConfigs` (`business_settings.extra.staff_statutory_configs`)
+ *   FIRST, falling back to `payroll_profiles` only when no legacy JSON entry exists.
+ * - In `SHADOW` / `PACK` mode (default): reads `payroll_profiles` FIRST, falling back to
+ *   `legacyJsonConfigs` when no `payroll_profiles` row exists.
+ */
+export function mergeDualReadPayrollContexts(params: {
+  businessId: string;
+  employeeIds: readonly string[];
+  legalEntityRows: readonly Record<string, unknown>[];
+  employmentRows: readonly Record<string, unknown>[];
+  profileRows: readonly Record<string, unknown>[];
+  legacyJsonConfigs?: Record<string, Partial<StaffStatutoryConfig> | undefined> | null;
+  engineMode?: PayrollEngineMode;
+}): Record<string, EmployeePayrollContext> {
+  const entitiesById = new Map<string, LegalEntityContext>();
+  for (const row of params.legalEntityRows) {
+    if (String(row.business_id) !== params.businessId) continue;
+    const entity = mapLegalEntity(row);
+    entitiesById.set(entity.id, entity);
+  }
+
+  const primaryEmploymentByEmp = new Map<string, EmploymentContext>();
+  for (const row of params.employmentRows) {
+    if (String(row.business_id) !== params.businessId) continue;
+    const emp = mapEmployment(row);
+    const prev = primaryEmploymentByEmp.get(emp.employeeId);
+    if (!prev || (emp.isPrimary && !prev.isPrimary)) {
+      primaryEmploymentByEmp.set(emp.employeeId, emp);
+    }
+  }
+
+  const profileByEmploymentId = new Map<string, PayrollProfileRecord>();
+  const rawProfileRowByEmploymentId = new Map<string, Record<string, unknown>>();
+  for (const row of params.profileRows) {
+    if (String(row.business_id) !== params.businessId) continue;
+    const profile = mapProfile(row);
+    profileByEmploymentId.set(profile.employmentId, profile);
+    rawProfileRowByEmploymentId.set(profile.employmentId, row);
+  }
+
+  const allEmployeeIds = new Set<string>(params.employeeIds);
+  for (const empId of primaryEmploymentByEmp.keys()) allEmployeeIds.add(empId);
+  for (const empId of Object.keys(params.legacyJsonConfigs ?? {})) allEmployeeIds.add(empId);
+
+  const preferLegacyJson = params.engineMode === "LEGACY";
+
+  const out: Record<string, EmployeePayrollContext> = {};
+  for (const employeeId of allEmployeeIds) {
+    if (!employeeId) continue;
+    const employment = primaryEmploymentByEmp.get(employeeId) ?? null;
+    const legalEntity = employment ? (entitiesById.get(employment.legalEntityId) ?? null) : null;
+    const profile = employment ? (profileByEmploymentId.get(employment.id) ?? null) : null;
+    const rawProfile = employment ? (rawProfileRowByEmploymentId.get(employment.id) ?? null) : null;
+    const legacyCfg = params.legacyJsonConfigs?.[employeeId];
+    const hasLegacyCfg = Boolean(legacyCfg && typeof legacyCfg === "object");
+
+    const buildLegacyContext = (): EmployeePayrollContext => ({
+      businessId: params.businessId,
+      employeeId,
+      source: "legacy_json",
+      config: normalizeStaffStatutoryConfig(legacyCfg),
+      legacySource: "staff_statutory_configs",
+      legalEntity,
+      employment,
+      profile,
+    });
+
+    const buildProfileContext = (): EmployeePayrollContext => ({
+      businessId: params.businessId,
+      employeeId,
+      source: "payroll_profiles",
+      config: payrollProfileRowToStaffConfig(rawProfile!),
+      legacySource: profile!.legacySource,
+      legalEntity,
+      employment,
+      profile,
+    });
+
+    if (preferLegacyJson) {
+      if (hasLegacyCfg) {
+        out[employeeId] = buildLegacyContext();
+        continue;
+      }
+      if (profile && rawProfile) {
+        out[employeeId] = buildProfileContext();
+        continue;
+      }
+    } else {
+      if (profile && rawProfile) {
+        out[employeeId] = buildProfileContext();
+        continue;
+      }
+      if (hasLegacyCfg) {
+        out[employeeId] = buildLegacyContext();
+        continue;
+      }
+    }
+
+    out[employeeId] = {
+      businessId: params.businessId,
+      employeeId,
+      source: "default",
+      config: normalizeStaffStatutoryConfig(null),
+      legacySource: null,
+      legalEntity,
+      employment,
+      profile: null,
+    };
+  }
+
+  return out;
+}
+
+/**
+ * Dual-read loader backed by Supabase (or compatible mock/client).
+ * Gracefully degrades to legacy JSON reads if Phase 1 tables are not yet present in an
+ * environment during rollout.
+ */
+export async function loadBusinessPayrollContexts(params: {
+  client: PayrollProfileDbClient;
+  businessId: string;
+  employeeIds?: readonly string[];
+  legacyJsonConfigs?: Record<string, Partial<StaffStatutoryConfig> | undefined> | null;
+  engineMode?: PayrollEngineMode;
+}): Promise<Record<string, EmployeePayrollContext>> {
+  const [entitiesRes, employmentsRes, profilesRes] = await Promise.all([
+    Promise.resolve(
+      params.client
+        .from(PAYROLL_TABLES.legalEntities)
+        .select("id, business_id, code, legal_name, country_code, currency_code, locale")
+        .eq("business_id", params.businessId),
+    ).catch(() => ({ data: null, error: { message: "unavailable" } })),
+    Promise.resolve(
+      params.client
+        .from(PAYROLL_TABLES.employments)
+        .select(
+          "id, business_id, employee_id, legal_entity_id, work_country, tax_residency, pay_frequency, is_primary",
+        )
+        .eq("business_id", params.businessId),
+    ).catch(() => ({ data: null, error: { message: "unavailable" } })),
+    Promise.resolve(
+      params.client
+        .from(PAYROLL_TABLES.payrollProfiles)
+        .select(
+          "id, business_id, employment_id, statutory_mode, country_pack_version, tax_status, component_flags, manual_overrides, labels, legacy_source",
+        )
+        .eq("business_id", params.businessId),
+    ).catch(() => ({ data: null, error: { message: "unavailable" } })),
+  ]);
+
+  const legalEntityRows =
+    !entitiesRes.error && Array.isArray(entitiesRes.data)
+      ? (entitiesRes.data as Record<string, unknown>[])
+      : [];
+  const employmentRows =
+    !employmentsRes.error && Array.isArray(employmentsRes.data)
+      ? (employmentsRes.data as Record<string, unknown>[])
+      : [];
+  const profileRows =
+    !profilesRes.error && Array.isArray(profilesRes.data)
+      ? (profilesRes.data as Record<string, unknown>[])
+      : [];
+
+  return mergeDualReadPayrollContexts({
+    businessId: params.businessId,
+    employeeIds: params.employeeIds ?? [],
+    legalEntityRows,
+    employmentRows,
+    profileRows,
+    legacyJsonConfigs: params.legacyJsonConfigs,
+    engineMode: params.engineMode,
+  });
+}
+
+async function resolveOrThrowEmploymentId(params: {
+  client: PayrollProfileDbClient;
+  businessId: string;
+  employeeId: string;
+}): Promise<string> {
+  const { data: employment, error } = await params.client
+    .from(PAYROLL_TABLES.employments)
+    .select("id, is_primary")
+    .eq("business_id", params.businessId)
+    .eq("employee_id", params.employeeId)
+    .order("is_primary", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Could not resolve employment record: ${error.message}`);
+  }
+  if (!employment?.id) {
+    throw new Error(
+      `No employment record found for employee ${params.employeeId}. Run the payroll backfill or create an employment before updating statutory settings.`,
+    );
+  }
+  return String(employment.id);
+}
+
+/**
+ * Mirrors saved employee statutory configs into `business_settings.extra.staff_statutory_configs`
+ * while preserving all unrelated `extra` keys. Required during dual-write rollout so rolling
+ * back from `SHADOW`/`PACK` to `LEGACY` never reads stale config.
+ * Retiring the legacy JSON mirror is a separate, explicit post-cutover step.
+ */
+export async function dualWriteLegacyJsonConfigs(params: {
+  client: PayrollProfileDbClient;
+  businessId: string;
+  updates: Record<string, StaffStatutoryConfig>;
+}): Promise<void> {
+  const employeeIds = Object.keys(params.updates);
+  if (employeeIds.length === 0) return;
+
+  const { data: settingsRow, error: readErr } = await params.client
+    .from(PAYROLL_TABLES.businessSettings)
+    .select("extra")
+    .eq("business_id", params.businessId)
+    .maybeSingle();
+
+  if (readErr) {
+    throw new Error(`Could not read business_settings for dual-write: ${readErr.message}`);
+  }
+
+  const currentExtra = asRecord(settingsRow?.extra);
+  const currentConfigs = asRecord(currentExtra.staff_statutory_configs);
+  const nextConfigs: Record<string, unknown> = { ...currentConfigs };
+
+  for (const [employeeId, cfg] of Object.entries(params.updates)) {
+    nextConfigs[employeeId] = normalizeStaffStatutoryConfig(cfg);
+  }
+
+  const { error: writeErr } = await params.client
+    .from(PAYROLL_TABLES.businessSettings)
+    .update({
+      extra: {
+        ...currentExtra,
+        staff_statutory_configs: nextConfigs,
+      },
+    })
+    .eq("business_id", params.businessId);
+
+  if (writeErr) {
+    throw new Error(`Could not dual-write legacy staff_statutory_configs: ${writeErr.message}`);
+  }
+}
+
+/**
+ * Dual-write persistence for a single employee's statutory config.
+ * Upserts `public.payroll_profiles` and (by default while any tenant runs `SHADOW` or `PACK`)
+ * mirrors the normalized config into `business_settings.extra.staff_statutory_configs` so
+ * rolling back to `LEGACY` never reads stale config.
+ */
+export async function savePayrollProfile(params: {
+  client: PayrollProfileDbClient;
+  businessId: string;
+  employeeId: string;
+  config: Partial<StaffStatutoryConfig>;
+  employmentId?: string | null;
+  updatedBy?: string | null;
+  dualWriteLegacyJson?: boolean;
+}): Promise<PayrollProfileRecord> {
+  const cleanConfig = normalizeStaffStatutoryConfig(params.config);
+  const employmentId =
+    params.employmentId ??
+    (await resolveOrThrowEmploymentId({
+      client: params.client,
+      businessId: params.businessId,
+      employeeId: params.employeeId,
+    }));
+
+  const payload = staffConfigToPayrollProfilePayload({
+    businessId: params.businessId,
+    employmentId,
+    config: cleanConfig,
+    updatedBy: params.updatedBy,
+  });
+
+  const { data, error } = await params.client
+    .from(PAYROLL_TABLES.payrollProfiles)
+    .upsert(payload, { onConflict: "employment_id" })
+    .select(
+      "id, business_id, employment_id, statutory_mode, country_pack_version, tax_status, component_flags, manual_overrides, labels, legacy_source",
+    )
+    .single();
+
+  if (error) {
+    throw new Error(`Could not save payroll profile: ${error.message}`);
+  }
+
+  if (params.dualWriteLegacyJson !== false) {
+    await dualWriteLegacyJsonConfigs({
+      client: params.client,
+      businessId: params.businessId,
+      updates: { [params.employeeId]: cleanConfig },
+    });
+  }
+
+  return mapProfile(data as Record<string, unknown>);
+}
+
+/**
+ * Dual-write bulk update for multiple employees' statutory configs.
+ * Merges `patch` over each employee's current config, upserts `public.payroll_profiles`,
+ * and mirrors all updates in one `business_settings.extra.staff_statutory_configs` write
+ * so rolling back to `LEGACY` never reads stale config.
+ */
+export async function bulkSavePayrollProfiles(params: {
+  client: PayrollProfileDbClient;
+  businessId: string;
+  employeeIds: readonly string[];
+  patch: Partial<StaffStatutoryConfig>;
+  existingContexts?: Record<string, EmployeePayrollContext>;
+  updatedBy?: string | null;
+  dualWriteLegacyJson?: boolean;
+}): Promise<number> {
+  const uniqueIds = Array.from(new Set(params.employeeIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return 0;
+
+  const legacyUpdates: Record<string, StaffStatutoryConfig> = {};
+  let saved = 0;
+  for (const employeeId of uniqueIds) {
+    const existing = params.existingContexts?.[employeeId];
+    const merged = normalizeStaffStatutoryConfig({
+      ...(existing?.config ?? {}),
+      ...params.patch,
+    });
+    await savePayrollProfile({
+      client: params.client,
+      businessId: params.businessId,
+      employeeId,
+      employmentId: existing?.employment?.id ?? null,
+      config: merged,
+      updatedBy: params.updatedBy,
+      dualWriteLegacyJson: false,
+    });
+    legacyUpdates[employeeId] = merged;
+    saved += 1;
+  }
+
+  if (params.dualWriteLegacyJson !== false) {
+    await dualWriteLegacyJsonConfigs({
+      client: params.client,
+      businessId: params.businessId,
+      updates: legacyUpdates,
+    });
+  }
+
+  return saved;
+}

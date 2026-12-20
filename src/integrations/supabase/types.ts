@@ -1,3 +1,7 @@
+// NOTE: Phase 1 multi-country payroll tables/columns were hand-edited below.
+// Regenerate via Supabase CLI (`supabase gen types typescript`) after applying
+// 20261220000100_multi_country_payroll_schema.sql and
+// 20261220000200_multi_country_payroll_backfill.sql on staging.
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 export type Database = {
@@ -2747,6 +2751,138 @@ export type Database = {
           },
         ];
       };
+      employee_government_ids: {
+        Row: {
+          business_id: string;
+          ciphertext: string;
+          country_code: string;
+          created_at: string;
+          employee_id: string;
+          id: string;
+          id_type: string;
+          key_id: string;
+          masked_last4: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          business_id: string;
+          ciphertext: string;
+          country_code: string;
+          created_at?: string;
+          employee_id: string;
+          id?: string;
+          id_type: string;
+          key_id: string;
+          masked_last4: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          business_id?: string;
+          ciphertext?: string;
+          country_code?: string;
+          created_at?: string;
+          employee_id?: string;
+          id?: string;
+          id_type?: string;
+          key_id?: string;
+          masked_last4?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "employee_government_ids_business_id_fkey";
+            columns: ["business_id"];
+            isOneToOne: false;
+            referencedRelation: "businesses";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "employee_government_ids_employee_id_fkey";
+            columns: ["employee_id"];
+            isOneToOne: false;
+            referencedRelation: "employees";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      employments: {
+        Row: {
+          backfill_batch_id: string | null;
+          business_id: string;
+          created_at: string;
+          created_by_backfill: boolean;
+          employee_id: string;
+          hire_date: string | null;
+          id: string;
+          is_primary: boolean;
+          legal_entity_id: string;
+          pay_frequency: string;
+          tax_residency: string | null;
+          termination_date: string | null;
+          updated_at: string;
+          work_country: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          backfill_batch_id?: string | null;
+          business_id: string;
+          created_at?: string;
+          created_by_backfill?: boolean;
+          employee_id: string;
+          hire_date?: string | null;
+          id?: string;
+          is_primary?: boolean;
+          legal_entity_id: string;
+          pay_frequency?: string;
+          tax_residency?: string | null;
+          termination_date?: string | null;
+          updated_at?: string;
+          work_country?: string | null;
+        };
+        Update: {
+          backfill_batch_id?: string | null;
+          business_id?: string;
+          created_at?: string;
+          created_by_backfill?: boolean;
+          employee_id?: string;
+          hire_date?: string | null;
+          id?: string;
+          is_primary?: boolean;
+          legal_entity_id?: string;
+          pay_frequency?: string;
+          tax_residency?: string | null;
+          termination_date?: string | null;
+          updated_at?: string;
+          work_country?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "employments_business_id_fkey";
+            columns: ["business_id"];
+            isOneToOne: false;
+            referencedRelation: "businesses";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "employments_employee_id_fkey";
+            columns: ["employee_id"];
+            isOneToOne: false;
+            referencedRelation: "employees";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "employments_legal_entity_id_fkey";
+            columns: ["legal_entity_id"];
+            isOneToOne: false;
+            referencedRelation: "legal_entities";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       expenses: {
         Row: {
           amount: number;
@@ -4049,16 +4185,91 @@ export type Database = {
           },
         ];
       };
+      legal_entities: {
+        Row: {
+          backfill_batch_id: string | null;
+          business_id: string;
+          code: string;
+          country_code: string | null;
+          created_at: string;
+          created_by_backfill: boolean;
+          currency_code: string | null;
+          fiscal_year_start_day: number;
+          fiscal_year_start_month: number;
+          id: string;
+          is_default: boolean;
+          legal_name: string;
+          locale: string | null;
+          tax_id_encrypted: string | null;
+          tax_id_key_id: string | null;
+          tax_id_last4: string | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          backfill_batch_id?: string | null;
+          business_id: string;
+          code?: string;
+          country_code?: string | null;
+          created_at?: string;
+          created_by_backfill?: boolean;
+          currency_code?: string | null;
+          fiscal_year_start_day?: number;
+          fiscal_year_start_month?: number;
+          id?: string;
+          is_default?: boolean;
+          legal_name: string;
+          locale?: string | null;
+          tax_id_encrypted?: string | null;
+          tax_id_key_id?: string | null;
+          tax_id_last4?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          backfill_batch_id?: string | null;
+          business_id?: string;
+          code?: string;
+          country_code?: string | null;
+          created_at?: string;
+          created_by_backfill?: boolean;
+          currency_code?: string | null;
+          fiscal_year_start_day?: number;
+          fiscal_year_start_month?: number;
+          id?: string;
+          is_default?: boolean;
+          legal_name?: string;
+          locale?: string | null;
+          tax_id_encrypted?: string | null;
+          tax_id_key_id?: string | null;
+          tax_id_last4?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "legal_entities_business_id_fkey";
+            columns: ["business_id"];
+            isOneToOne: false;
+            referencedRelation: "businesses";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       payroll: {
         Row: {
           allowances: number;
           basic_pay: number;
           business_id: string;
           created_at: string;
+          cross_border_warning: string | null;
+          currency_code: string | null;
           deductions: number;
           employee_id: string;
+          employment_id: string | null;
+          finalized_at: string | null;
           holiday_pay: number;
           id: string;
+          is_legacy: boolean;
+          legal_entity_id: string | null;
           loans: number;
           net_pay: number;
           overtime_pay: number;
@@ -4073,10 +4284,16 @@ export type Database = {
           basic_pay?: number;
           business_id: string;
           created_at?: string;
+          cross_border_warning?: string | null;
+          currency_code?: string | null;
           deductions?: number;
           employee_id: string;
+          employment_id?: string | null;
+          finalized_at?: string | null;
           holiday_pay?: number;
           id?: string;
+          is_legacy?: boolean;
+          legal_entity_id?: string | null;
           loans?: number;
           net_pay?: number;
           overtime_pay?: number;
@@ -4090,10 +4307,16 @@ export type Database = {
           basic_pay?: number;
           business_id?: string;
           created_at?: string;
+          cross_border_warning?: string | null;
+          currency_code?: string | null;
           deductions?: number;
           employee_id?: string;
+          employment_id?: string | null;
+          finalized_at?: string | null;
           holiday_pay?: number;
           id?: string;
+          is_legacy?: boolean;
+          legal_entity_id?: string | null;
           loans?: number;
           net_pay?: number;
           overtime_pay?: number;
@@ -4115,6 +4338,238 @@ export type Database = {
             columns: ["employee_id"];
             isOneToOne: false;
             referencedRelation: "employees";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "payroll_employment_id_fkey";
+            columns: ["employment_id"];
+            isOneToOne: false;
+            referencedRelation: "employments";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "payroll_legal_entity_id_fkey";
+            columns: ["legal_entity_id"];
+            isOneToOne: false;
+            referencedRelation: "legal_entities";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      payroll_profiles: {
+        Row: {
+          backfill_batch_id: string | null;
+          business_id: string;
+          component_flags: NonNullable<Json>;
+          country_pack_version: string | null;
+          created_at: string;
+          created_by_backfill: boolean;
+          employment_id: string;
+          id: string;
+          labels: NonNullable<Json>;
+          legacy_source: string | null;
+          manual_overrides: NonNullable<Json>;
+          statutory_mode: string;
+          tax_status: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          backfill_batch_id?: string | null;
+          business_id: string;
+          component_flags?: NonNullable<Json>;
+          country_pack_version?: string | null;
+          created_at?: string;
+          created_by_backfill?: boolean;
+          employment_id: string;
+          id?: string;
+          labels?: NonNullable<Json>;
+          legacy_source?: string | null;
+          manual_overrides?: NonNullable<Json>;
+          statutory_mode?: string;
+          tax_status?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          backfill_batch_id?: string | null;
+          business_id?: string;
+          component_flags?: NonNullable<Json>;
+          country_pack_version?: string | null;
+          created_at?: string;
+          created_by_backfill?: boolean;
+          employment_id?: string;
+          id?: string;
+          labels?: NonNullable<Json>;
+          legacy_source?: string | null;
+          manual_overrides?: NonNullable<Json>;
+          statutory_mode?: string;
+          tax_status?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "payroll_profiles_business_id_fkey";
+            columns: ["business_id"];
+            isOneToOne: false;
+            referencedRelation: "businesses";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "payroll_profiles_employment_id_fkey";
+            columns: ["employment_id"];
+            isOneToOne: true;
+            referencedRelation: "employments";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      payslip_lines: {
+        Row: {
+          amount_minor: number;
+          business_id: string;
+          component_code: string;
+          created_at: string;
+          currency_code: string;
+          currency_minor_unit: number;
+          employment_id: string | null;
+          id: string;
+          is_finalized: boolean;
+          is_manual_override: boolean;
+          label: string;
+          metadata_json: NonNullable<Json>;
+          payroll_id: string;
+          ruleset_id: string | null;
+          side: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_minor: number;
+          business_id: string;
+          component_code: string;
+          created_at?: string;
+          currency_code: string;
+          currency_minor_unit?: number;
+          employment_id?: string | null;
+          id?: string;
+          is_finalized?: boolean;
+          is_manual_override?: boolean;
+          label: string;
+          metadata_json?: NonNullable<Json>;
+          payroll_id: string;
+          ruleset_id?: string | null;
+          side: string;
+        };
+        Update: {
+          amount_minor?: number;
+          business_id?: string;
+          component_code?: string;
+          created_at?: string;
+          currency_code?: string;
+          currency_minor_unit?: number;
+          employment_id?: string | null;
+          id?: string;
+          is_finalized?: boolean;
+          is_manual_override?: boolean;
+          label?: string;
+          metadata_json?: NonNullable<Json>;
+          payroll_id?: string;
+          ruleset_id?: string | null;
+          side?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "payslip_lines_business_id_fkey";
+            columns: ["business_id"];
+            isOneToOne: false;
+            referencedRelation: "businesses";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "payslip_lines_employment_id_fkey";
+            columns: ["employment_id"];
+            isOneToOne: false;
+            referencedRelation: "employments";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "payslip_lines_payroll_id_fkey";
+            columns: ["payroll_id"];
+            isOneToOne: false;
+            referencedRelation: "payroll";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "payslip_lines_ruleset_id_fkey";
+            columns: ["ruleset_id"];
+            isOneToOne: false;
+            referencedRelation: "statutory_rulesets";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      statutory_rulesets: {
+        Row: {
+          business_id: string | null;
+          code: string;
+          country_code: string;
+          created_at: string;
+          created_by: string | null;
+          data_json: NonNullable<Json>;
+          effective_from: string;
+          effective_to: string | null;
+          id: string;
+          is_active: boolean;
+          legal_entity_id: string | null;
+          updated_at: string;
+          version: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          business_id?: string | null;
+          code: string;
+          country_code: string;
+          created_at?: string;
+          created_by?: string | null;
+          data_json: NonNullable<Json>;
+          effective_from: string;
+          effective_to?: string | null;
+          id?: string;
+          is_active?: boolean;
+          legal_entity_id?: string | null;
+          updated_at?: string;
+          version: string;
+        };
+        Update: {
+          business_id?: string | null;
+          code?: string;
+          country_code?: string;
+          created_at?: string;
+          created_by?: string | null;
+          data_json?: NonNullable<Json>;
+          effective_from?: string;
+          effective_to?: string | null;
+          id?: string;
+          is_active?: boolean;
+          legal_entity_id?: string | null;
+          updated_at?: string;
+          version?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "statutory_rulesets_business_id_fkey";
+            columns: ["business_id"];
+            isOneToOne: false;
+            referencedRelation: "businesses";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "statutory_rulesets_legal_entity_id_fkey";
+            columns: ["legal_entity_id"];
+            isOneToOne: false;
+            referencedRelation: "legal_entities";
             referencedColumns: ["id"];
           },
         ];
@@ -8369,6 +8824,20 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      log_gov_id_reveal: {
+        Args: {
+          _business_id: string;
+          _employee_id: string;
+          _id_type: string;
+        };
+        Returns: undefined;
+      };
+      payroll_backfill_run: {
+        Args: {
+          p_dry?: boolean;
+        };
+        Returns: Json;
+      };
       _audit: {
         Args: {
           _action: string;

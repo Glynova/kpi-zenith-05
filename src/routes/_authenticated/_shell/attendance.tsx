@@ -80,6 +80,16 @@ import {
   type EnrichedPayslipRow,
   type PayslipStatus,
 } from "@/lib/payroll-statutory";
+import { db } from "@/lib/db";
+import {
+  aggregateRunWarnings,
+  attachWarningsToPrintablePayslipsHtml,
+  computeEmployeePayrollStatutory,
+  createDefaultPackRegistry,
+  SupabaseStatutoryRulesetRepository,
+  type OrchestratedPayrollResult,
+  type PayrollWarning,
+} from "@/lib/payroll";
 import {
   buildTimeHistoryReport,
   findOverlappingPayrollPayouts,
@@ -312,6 +322,83 @@ function EmployeePayslipManagementPage() {
     endDate,
     periodFactor,
   ]);
+
+  // Phase 3 orchestration hook: runs only when tenant flag is SHADOW or PACK.
+  // In LEGACY mode (default), zero extra DB calls run and legacy values are served directly.
+  const [orchestratedByStaffId, setOrchestratedByStaffId] = useState<
+    Record<string, OrchestratedPayrollResult>
+  >({});
+
+  useEffect(() => {
+    if (
+      !state.businessId ||
+      state.payrollEngineMode === "LEGACY" ||
+      !hasConfiguredSupabaseEnv() ||
+      currentRows.length === 0
+    ) {
+      setOrchestratedByStaffId({});
+      return;
+    }
+
+    let cancelled = false;
+    const registry = createDefaultPackRegistry();
+    const rulesetRepository = new SupabaseStatutoryRulesetRepository(db as never);
+
+    Promise.all(
+      currentRows.map(async (row) => {
+        const ctx = state.payrollContexts?.[row.staffId];
+        const res = await computeEmployeePayrollStatutory({
+          request: {
+            businessId: state.businessId!,
+            employeeId: row.staffId,
+            periodEnd: endDate,
+            periodGrossPay: row.grossEarnings,
+            periodFactor,
+            config: row.statutoryConfig,
+            legacySource: ctx?.legacySource ?? null,
+            workCountry: ctx?.employment?.workCountry ?? null,
+            taxResidency: ctx?.employment?.taxResidency ?? null,
+            legalEntityId: ctx?.legalEntity?.id ?? null,
+            legalEntityCountryCode: ctx?.legalEntity?.countryCode ?? null,
+            legalEntityCurrencyCode: ctx?.legalEntity?.currencyCode ?? null,
+            legalEntityLocale: ctx?.legalEntity?.locale ?? null,
+            tenantEngineMode: state.payrollEngineMode,
+          },
+          registry,
+          rulesetRepository,
+        });
+        return [row.staffId, res] as const;
+      }),
+    )
+      .then((entries) => {
+        if (cancelled) return;
+        const map: Record<string, OrchestratedPayrollResult> = {};
+        for (const [id, res] of entries) {
+          map[id] = res;
+        }
+        setOrchestratedByStaffId(map);
+      })
+      .catch(() => {
+        if (!cancelled) setOrchestratedByStaffId({});
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    state.businessId,
+    state.payrollEngineMode,
+    state.payrollContexts,
+    currentRows,
+    endDate,
+    periodFactor,
+  ]);
+
+  const runWarnings = useMemo<PayrollWarning[]>(() => {
+    const results = Object.values(orchestratedByStaffId);
+    if (results.length === 0) return [];
+    return aggregateRunWarnings(results);
+  }, [orchestratedByStaffId]);
 
   const previousTotalNet = useMemo(() => {
     if (previousLogs.length === 0 && Object.keys(state.payslipAdjustments).length === 0) return 0;
@@ -553,7 +640,7 @@ function EmployeePayslipManagementPage() {
       toast.error("No payslips selected to print or save as PDF.");
       return;
     }
-    const html = buildPrintablePayslipsHtml({
+    const baseHtml = buildPrintablePayslipsHtml({
       rows: rowsToPrint,
       businessName: state.shopName || "Daraven",
       businessAddress: state.address || null,
@@ -562,6 +649,10 @@ function EmployeePayslipManagementPage() {
       startDate,
       endDate,
     });
+    const html = attachWarningsToPrintablePayslipsHtml(
+      baseHtml,
+      rowsToPrint.map((r) => orchestratedByStaffId[r.staffId]?.warnings),
+    );
     const ok = openPrintablePayslips(html);
     if (!ok) {
       toast.error("Could not open print preview for this browser.");
@@ -582,6 +673,8 @@ function EmployeePayslipManagementPage() {
     }
     setSendingStaffId(row.staffId);
     try {
+      const orchestrated = orchestratedByStaffId[row.staffId];
+      const staffCtx = state.payrollContexts?.[row.staffId];
       const result = await sendPayslipEmail({
         data: {
           businessId: state.businessId,
@@ -607,6 +700,33 @@ function EmployeePayslipManagementPage() {
             philHealthEmployee: row.statutory.philHealthEmployee,
             pagIbigEmployee: row.statutory.pagIbigEmployee,
             withholdingTax: row.statutory.withholdingTax,
+            ...(orchestrated
+              ? {
+                  lines: orchestrated.lines.map((l) => ({
+                    componentCode: l.componentCode,
+                    label: l.label,
+                    side: l.side,
+                    amountMinor: l.amountMinor,
+                    currencyCode: l.currencyCode,
+                    currencyMinorUnit: l.currencyMinorUnit,
+                  })),
+                  currencyCode: orchestrated.currencyCode,
+                  ...(orchestrated.locale ? { locale: orchestrated.locale } : {}),
+                  ...(orchestrated.warnings.length > 0
+                    ? {
+                        warnings: orchestrated.warnings.map((w) => ({
+                          code: w.code,
+                          message: w.message,
+                        })),
+                      }
+                    : {}),
+                }
+              : staffCtx?.legalEntity?.currencyCode
+                ? {
+                    currencyCode: staffCtx.legalEntity.currencyCode,
+                    ...(staffCtx.legalEntity.locale ? { locale: staffCtx.legalEntity.locale } : {}),
+                  }
+                : {}),
             otherDeductions: row.otherDeductions,
             otherDeductionLabel: row.otherDeductionLabel,
             totalDeductions: row.totalDeductions,
@@ -646,6 +766,8 @@ function EmployeePayslipManagementPage() {
     try {
       for (const row of withEmail) {
         try {
+          const orchestrated = orchestratedByStaffId[row.staffId];
+          const staffCtx = state.payrollContexts?.[row.staffId];
           const res = await sendPayslipEmail({
             data: {
               businessId: state.businessId,
@@ -671,6 +793,35 @@ function EmployeePayslipManagementPage() {
                 philHealthEmployee: row.statutory.philHealthEmployee,
                 pagIbigEmployee: row.statutory.pagIbigEmployee,
                 withholdingTax: row.statutory.withholdingTax,
+                ...(orchestrated
+                  ? {
+                      lines: orchestrated.lines.map((l) => ({
+                        componentCode: l.componentCode,
+                        label: l.label,
+                        side: l.side,
+                        amountMinor: l.amountMinor,
+                        currencyCode: l.currencyCode,
+                        currencyMinorUnit: l.currencyMinorUnit,
+                      })),
+                      currencyCode: orchestrated.currencyCode,
+                      ...(orchestrated.locale ? { locale: orchestrated.locale } : {}),
+                      ...(orchestrated.warnings.length > 0
+                        ? {
+                            warnings: orchestrated.warnings.map((w) => ({
+                              code: w.code,
+                              message: w.message,
+                            })),
+                          }
+                        : {}),
+                    }
+                  : staffCtx?.legalEntity?.currencyCode
+                    ? {
+                        currencyCode: staffCtx.legalEntity.currencyCode,
+                        ...(staffCtx.legalEntity.locale
+                          ? { locale: staffCtx.legalEntity.locale }
+                          : {}),
+                      }
+                    : {}),
                 otherDeductions: row.otherDeductions,
                 otherDeductionLabel: row.otherDeductionLabel,
                 totalDeductions: row.totalDeductions,
@@ -929,6 +1080,25 @@ function EmployeePayslipManagementPage() {
           </span>
         </div>
       </header>
+
+      {runWarnings.length > 0 ? (
+        <section
+          role="status"
+          aria-label="Payroll statutory warnings"
+          className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-900 dark:text-amber-200"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <div className="space-y-1">
+              {runWarnings.map((warning) => (
+                <p key={`${warning.code}:${warning.message}`}>
+                  <span className="font-semibold">{warning.code}:</span> {warning.message}
+                </p>
+              ))}
+            </div>
+          </div>
+        </section>
+      ) : null}
 
       {/* Slim 4-column KPI strip */}
       <section className="grid grid-cols-2 gap-2.5 xl:grid-cols-4">
@@ -1358,7 +1528,9 @@ function EmployeePayslipManagementPage() {
                               <span className="text-[13px] font-medium text-foreground tabular-nums">
                                 {formatExactPayCurrency(row.totalDeductions, state.currency)}
                               </span>
-                              {visibleCols.tags && row.statutory.activeTags.length > 0 ? (
+                              {visibleCols.tags &&
+                              (row.statutory.activeTags.length > 0 ||
+                                (orchestratedByStaffId[row.staffId]?.warnings.length ?? 0) > 0) ? (
                                 <div className="flex items-center gap-1">
                                   {row.statutory.activeTags.map((tag) => (
                                     <span
@@ -1368,6 +1540,17 @@ function EmployeePayslipManagementPage() {
                                       {tag}
                                     </span>
                                   ))}
+                                  {(orchestratedByStaffId[row.staffId]?.warnings ?? []).map(
+                                    (warning) => (
+                                      <span
+                                        key={`${warning.code}:${warning.message}`}
+                                        title={warning.message}
+                                        className="inline-flex items-center rounded border border-amber-500/50 bg-amber-500/10 px-1 py-0 text-[9px] font-semibold text-amber-800 dark:text-amber-200 leading-4 whitespace-nowrap"
+                                      >
+                                        {warning.code}
+                                      </span>
+                                    ),
+                                  )}
                                 </div>
                               ) : null}
                             </div>

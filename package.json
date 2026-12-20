@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "db:sync": "tsx scripts/supabase-sync.ts",
-    "db:sync:apply": "tsx scripts/supabase-sync.ts --apply"
+    "db:sync:apply": "tsx scripts/supabase-sync.ts --apply",
+    "payroll:verify": "sha256sum -c docs/phase-manifest.sha256 && npx vitest run src/lib/payroll-statutory.golden.test.ts src/lib/payroll-crypto.test.ts src/lib/payroll-backfill.test.ts src/lib/payroll-e2e.test.ts src/lib/payroll/money.test.ts src/lib/payroll/ruleset-repository.test.ts src/lib/payroll/registry.test.ts src/lib/payroll/packs/ph-seed-drift.test.ts src/lib/payroll/packs/ph-pack.differential.test.ts src/lib/payroll/packs/ph-pack.exhaustive.test.ts src/lib/payroll/engine-flag.test.ts src/lib/payroll/orchestrator.test.ts src/lib/payroll/profile-repository.test.ts src/lib/payroll/payslip-snapshot.test.ts src/lib/payroll/email-format.test.ts && npx tsx --test src/lib/payroll-statutory.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.11.0",
@@ -75,6 +76,7 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@eslint/js": "^9.32.0",
     "@lovable.dev/vite-tanstack-config": "2.28.0",
     "@playwright/test": "^1.66.1",

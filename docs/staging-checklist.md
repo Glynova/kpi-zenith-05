@@ -1,0 +1,121 @@
+# Multi-Country Payroll Staging Checklist
+
+Run this checklist on **staging** before applying Phase 1 migrations to production. Do **not** execute `payroll_backfill_run(false)` directly against production before completing every section below.
+
+> Note: Local PGlite verification (`src/lib/payroll-backfill.test.ts`) stubs Supabase auth and membership helpers. Passing PGlite does **not** replace running these checks on real staging Postgres.
+
+## 1. Prerequisites & Extensions
+
+- [ ] Confirm `btree_gist` is installed/available in staging Postgres:
+  ```sql
+  SELECT extname, extversion FROM pg_extension WHERE extname = 'btree_gist';
+  ```
+- [ ] Confirm `pgcrypto` / `gen_random_uuid()` is available (built in on Postgres 13+).
+- [ ] Take a staging snapshot/backup (or verify point-in-time recovery window) before applying migrations.
+- [ ] Confirm `drizzle/migrations/0057_harden_selected_tenant_access.sql` is untouched and neither Phase 1 table is modified in `drizzle/`.
+
+## 2. Schema Migration & Role/Helper Cast Verification
+
+Apply `supabase/migrations/20261220000100_multi_country_payroll_schema.sql` and `supabase/migrations/20261220000200_multi_country_payroll_backfill.sql`, then verify:
+
+- [ ] Production role enum values match policy checks (`'owner'`, `'admin'`, `'manager'`, `'hr'`, `'accountant'`):
+  ```sql
+  SELECT enumlabel FROM pg_enum
+  WHERE enumtypid = (
+    SELECT t.oid FROM pg_type t
+    JOIN pg_namespace n ON n.oid = t.typnamespace
+    WHERE n.nspname = 'public' AND t.typname LIKE '%role%'
+    LIMIT 1
+  )
+  ORDER BY enumsortorder;
+  ```
+  - Adjust policy role lists if production uses different names (e.g., `'staff'`/`'cashier'` must remain read-only or blocked from payroll writes).
+- [ ] Helper function signatures and return casts match policies:
+  ```sql
+  SELECT p.proname, pg_get_function_identity_arguments(p.oid) AS args,
+         pg_get_function_result(p.oid) AS returns
+  FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname = 'public'
+    AND p.proname IN ('is_business_member', 'business_role', 'can_manage_sensitive');
+  ```
+- [ ] Verify default table privileges for `authenticated` and `service_role` on all 6 new tables (`legal_entities`, `employments`, `payroll_profiles`, `employee_government_ids`, `statutory_rulesets`, `payslip_lines`):
+  ```sql
+  SELECT table_name, grantee, privilege_type
+  FROM information_schema.role_table_grants
+  WHERE table_schema = 'public'
+    AND table_name IN (
+      'legal_entities', 'employments', 'payroll_profiles',
+      'employee_government_ids', 'statutory_rulesets', 'payslip_lines'
+    )
+    AND grantee IN ('anon', 'authenticated', 'service_role')
+  ORDER BY table_name, grantee, privilege_type;
+  ```
+  - `anon` must have **no** privileges on these tables.
+  - `authenticated` relies on RLS policies to restrict rows.
+- [ ] Verify `public.payroll_backfill_run(boolean)` was **not** executed at migration time (`legal_entities`, `employments`, `payroll_profiles` are all 0 rows).
+- [ ] Verify `public.payroll_backfill_run(boolean)` execute privileges are `service_role` only:
+  ```sql
+  SELECT grantee, privilege_type
+  FROM information_schema.routine_privileges
+  WHERE routine_schema = 'public' AND routine_name = 'payroll_backfill_run';
+  ```
+- [ ] Verify `public.payroll.is_legacy` marked pre-existing rows `true` and defaults to `false` for new rows.
+- [ ] Verify `statutory_rulesets` seed row exists (`country_code = 'PH'`, `code = 'PH_STATUTORY'`, `version = '2025.1'`, `effective_from = '2025-01-01'`, `effective_to IS NULL`) and overlapping insert is rejected by `statutory_rulesets_no_overlap_excl`.
+
+## 3. Backfill Dry-Run & Review (Service Role Only)
+
+- [ ] Run dry-run as `service_role` (or postgres admin in SQL Editor):
+  ```sql
+  SELECT jsonb_pretty(public.payroll_backfill_run(true));
+  ```
+- [ ] Inspect `counts`:
+  - `businesses_total` == `legal_entities_to_create` (on first run)
+  - `employees_total` == `employments_to_create` == `payroll_profiles_to_create`
+  - `profiles_auto + profiles_manual + profiles_off == payroll_profiles_to_create`
+- [ ] Review **every** entry in `manual_review_flags`:
+  - For `HIGH_PRIORITY` (missing country + existing `AUTO` configs): verify `applied_country` is `null` (never auto-set to `'PH'`). Record business IDs for Phase 4 `"Confirm payroll country"` banner follow-up.
+  - For `REVIEW` (missing country, no `AUTO` configs): confirm `applied_country` is `null`.
+- [ ] Run real backfill (`service_role`):
+  ```sql
+  SELECT jsonb_pretty(public.payroll_backfill_run(false));
+  ```
+- [ ] Re-run `public.payroll_backfill_run(false)` immediately and confirm idempotency (`*_to_create` counts are all `0`).
+- [ ] Confirm `business_settings.extra -> 'staff_statutory_configs'` is still present untouched for dual-read transition.
+
+## 4. Real-Tenant RLS & Immutability Checks
+
+Using two real staging tenant accounts (Tenant A owner, Tenant B owner) and one non-payroll role (e.g. `cashier` / `staff` in Tenant A):
+
+- [ ] **Cross-tenant isolation (all 6 tables):** Tenant A JWT cannot `SELECT`, `INSERT`, `UPDATE`, or `DELETE` Tenant B rows in `legal_entities`, `employments`, `payroll_profiles`, `employee_government_ids`, `statutory_rulesets` (tenant rows), or `payslip_lines`.
+- [ ] **Non-payroll role write denial:** Tenant A `cashier`/`staff` JWT is rejected on writes to all 6 tables, and cannot read `employee_government_ids` or `payroll_profiles`.
+- [ ] **Global rulesets read-only:** Tenant A owner JWT can `SELECT` `PH_STATUTORY` (`business_id IS NULL`), but `INSERT`, `UPDATE`, and `DELETE` on global rows fail RLS.
+- [ ] **Reveal RPC protection:** `public.log_gov_id_reveal` fails for `anon`, non-members, and non-payroll roles; succeeds and logs for `owner`/`admin`/`hr`.
+- [ ] **Finalized payslip immutability:** On a row with `is_finalized = true`, `UPDATE` (including `is_finalized = false`), `DELETE`, and parent `payroll` delete are blocked.
+- [ ] **Audit log safety:** Insert/update a row in `employee_government_ids` and confirm `audit_logs.new_value` contains `masked_last4` and `key_id` only — **never** `ciphertext`.
+
+## 5. Encryption Key Secrets & Runtime Verification
+
+- [ ] Provision server-only environment variables in staging (never `VITE_*`, never exposed to browser bundle):
+  - `PAYROLL_ID_ACTIVE_KEY_ID` (e.g., `v1`)
+  - `PAYROLL_ID_ENCRYPTION_KEYS` (JSON object mapping `key_id` -> base64-encoded 32-byte AES-256 key, generated with `openssl rand -base64 32`)
+- [ ] Confirm keys are stored in the secret manager / host env (and backed up securely; losing a key makes existing ciphertexts unrecoverable).
+- [ ] Confirm key rotation procedure in `docs/payroll-encryption.md` is understood by ops.
+- [ ] Verify build output contains no secret key values or `PAYROLL_ID_ENCRYPTION_KEYS` references in client JS chunks.
+
+## 6. Rollback Drill (Staging Only)
+
+- [ ] Verify `supabase/migrations/rollbacks/20261220000200_multi_country_payroll_backfill.down.sql` deletes **only** rows with `created_by_backfill = true` and leaves manually created rows intact.
+- [ ] Verify `supabase/migrations/rollbacks/20261220000100_multi_country_payroll_schema.down.sql` reverses cleanly after backfill rollback (when no finalized `payslip_lines` block drop/delete).
+- [ ] Record sign-off date, staging DB version, and reviewer name before scheduling production rollout.
+
+## 7. Phase 3 Rollout & `SHADOW -> PACK` Exit Criteria
+
+- [ ] **Emergency kill switch verified:** Confirm `PAYROLL_ENGINE_MAX_MODE` is configured server-side (read per request, never cached at boot). Flipping it to `LEGACY` immediately caps all tenants to `LEGACY` on the next request without restarting or redeploying.
+- [ ] **Dual-write rollback verified:** Edit a test employee's statutory config in `PACK`, confirm both `public.payroll_profiles` and `business_settings.extra.staff_statutory_configs` updated, flip tenant mode back to `LEGACY`, and confirm calculation output matches pre-rollback output identically.
+- [ ] **Shadow isolation confirmed:** Confirm `SHADOW` mode executes no DB writes other than the optional mismatch log, and any pack/lookup/logger error or timeout leaves the served legacy output unchanged.
+- [ ] **Exit gate (`SHADOW -> PACK`):** Run **at least 2 full pay cycles** in `SHADOW` per tenant. Generate the PII-free per-tenant report via `buildShadowMismatchReport(entries)` and confirm:
+  - Total unexplained mismatches: **0**.
+  - Every explained mismatch (if any) is documented with field, minor-unit delta, root cause, and **accountant sign-off** before advancing `payroll_engine_mode` to `PACK`.
+- [ ] **Warning visibility verified:** Confirm `CROSS_BORDER`, `COUNTRY_INFERRED`, `LEGACY_COUNTRY_UNCONFIRMED`, and `KNOWN_QUIRK_APPLIED` appear on the payroll run header, payslip UI rows, emailed payslips (HTML + plain text), and printable payslip HTML.
+- [ ] **Legacy JSON retained:** Do **not** remove `business_settings.extra.staff_statutory_configs` during Phase 3. Retiring legacy JSON is a separate, explicit post-cutover step.

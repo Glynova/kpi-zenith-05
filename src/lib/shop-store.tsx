@@ -119,6 +119,14 @@ import {
 } from "@/lib/payslip";
 import { normalizeStaffStatutoryConfig, type StaffStatutoryConfig } from "@/lib/payroll-statutory";
 import {
+  bulkSavePayrollProfiles,
+  loadBusinessPayrollContexts,
+  readTenantPayrollEngineModeFromExtra,
+  savePayrollProfile,
+  type EmployeePayrollContext,
+  type PayrollEngineMode,
+} from "@/lib/payroll";
+import {
   computeReceivingLineInspection,
   computeReceivingSummary,
   isPoOutreachUnlocked,
@@ -809,6 +817,8 @@ export type ShopState = {
   payslipAdjustments: Record<string, PayslipPeriodAdjustment>;
   payrollPayouts: PayrollPayoutRecord[];
   statutoryConfigs: Record<string, StaffStatutoryConfig>;
+  payrollEngineMode: PayrollEngineMode;
+  payrollContexts: Record<string, EmployeePayrollContext>;
   activePosCashier: ActivePosCashier | null;
   discountLimitPercent: number;
   expenses: ExpenseEntry[];
@@ -972,6 +982,8 @@ export const EMPTY_STATE: ShopState = {
   payslipAdjustments: {},
   payrollPayouts: [],
   statutoryConfigs: {},
+  payrollEngineMode: "LEGACY",
+  payrollContexts: {},
   activePosCashier: null,
   discountLimitPercent: 20,
   expenses: [],
@@ -3519,10 +3531,18 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 Partial<StaffStatutoryConfig> | undefined
               >)
             : {};
+        const payrollEngineMode = readTenantPayrollEngineModeFromExtra(extra);
+        const payrollContexts = await loadBusinessPayrollContexts({
+          client: db,
+          businessId,
+          legacyJsonConfigs: rawStatutoryConfigs,
+          engineMode: payrollEngineMode,
+        });
         const statutoryConfigs: Record<string, StaffStatutoryConfig> = {};
-        for (const [empId, rawCfg] of Object.entries(rawStatutoryConfigs)) {
-          if (!empId || !rawCfg || typeof rawCfg !== "object") continue;
-          statutoryConfigs[empId] = normalizeStaffStatutoryConfig(rawCfg);
+        for (const [empId, ctx] of Object.entries(payrollContexts)) {
+          if (ctx.source !== "default") {
+            statutoryConfigs[empId] = ctx.config;
+          }
         }
 
         const payrollNoteByExpenseId = new Map<string, string>();
@@ -4039,6 +4059,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           payslipAdjustments,
           payrollPayouts,
           statutoryConfigs,
+          payrollEngineMode,
+          payrollContexts,
           activePosCashier: loadActivePosCashier(businessId),
           discountLimitPercent: (() => {
             const configured = Number(settings?.discount_limit_percent ?? 0);
@@ -11605,39 +11627,20 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const { data: currentSet, error: setErr } = await db
-        .from("business_settings")
-        .select("extra")
-        .eq("business_id", state.businessId)
-        .maybeSingle();
-      if (setErr) {
-        throw new Error(extractErrorMessage(setErr, "Could not load business settings."));
-      }
-      const currentExtra = (currentSet?.extra as Record<string, any>) ?? {};
-      const currentConfigs =
-        currentExtra.staff_statutory_configs &&
-        typeof currentExtra.staff_statutory_configs === "object"
-          ? { ...(currentExtra.staff_statutory_configs as Record<string, unknown>) }
-          : {};
-      currentConfigs[staffId] = clean;
-
-      const { error: updateErr } = await db
-        .from("business_settings")
-        .update({
-          extra: {
-            ...currentExtra,
-            staff_statutory_configs: currentConfigs,
-          },
-        })
-        .eq("business_id", state.businessId);
-      if (updateErr) {
-        throw new Error(
-          extractErrorMessage(updateErr, "Could not save employee statutory configuration."),
-        );
-      }
+      // Dual-write: persist to public.payroll_profiles and mirror to legacy JSON
+      // so rolling back from SHADOW/PACK to LEGACY never reads stale config.
+      const existingCtx = state.payrollContexts?.[staffId];
+      await savePayrollProfile({
+        client: db,
+        businessId: state.businessId,
+        employeeId: staffId,
+        employmentId: existingCtx?.employment?.id ?? null,
+        config: clean,
+        dualWriteLegacyJson: true,
+      });
       refresh();
     },
-    [state.businessId, state.businessRole, refresh],
+    [state.businessId, state.businessRole, state.payrollContexts, refresh],
   );
 
   const bulkSaveStaffStatutoryConfigs = useCallback(
@@ -11664,47 +11667,19 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const { data: currentSet, error: setErr } = await db
-        .from("business_settings")
-        .select("extra")
-        .eq("business_id", state.businessId)
-        .maybeSingle();
-      if (setErr) {
-        throw new Error(extractErrorMessage(setErr, "Could not load business settings."));
-      }
-      const currentExtra = (currentSet?.extra as Record<string, any>) ?? {};
-      const currentConfigs =
-        currentExtra.staff_statutory_configs &&
-        typeof currentExtra.staff_statutory_configs === "object"
-          ? {
-              ...(currentExtra.staff_statutory_configs as Record<
-                string,
-                Partial<StaffStatutoryConfig>
-              >),
-            }
-          : {};
-      for (const id of uniqueIds) {
-        currentConfigs[id] = normalizeStaffStatutoryConfig({
-          ...(currentConfigs[id] ?? {}),
-          ...patch,
-        });
-      }
-
-      const { error: updateErr } = await db
-        .from("business_settings")
-        .update({
-          extra: {
-            ...currentExtra,
-            staff_statutory_configs: currentConfigs,
-          },
-        })
-        .eq("business_id", state.businessId);
-      if (updateErr) {
-        throw new Error(extractErrorMessage(updateErr, "Could not update statutory deductions."));
-      }
+      // Dual-write: persist to public.payroll_profiles and mirror to legacy JSON
+      // so rolling back from SHADOW/PACK to LEGACY never reads stale config.
+      await bulkSavePayrollProfiles({
+        client: db,
+        businessId: state.businessId,
+        employeeIds: uniqueIds,
+        patch,
+        existingContexts: state.payrollContexts,
+        dualWriteLegacyJson: true,
+      });
       refresh();
     },
-    [state.businessId, state.businessRole, refresh],
+    [state.businessId, state.businessRole, state.payrollContexts, refresh],
   );
 
   const confirmPayrollPayout = useCallback(

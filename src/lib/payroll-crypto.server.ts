@@ -1,0 +1,187 @@
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+
+/**
+ * Server-only AES-256-GCM encryption helper for employee government IDs
+ * (and legal-entity tax IDs).
+ *
+ * Security invariants:
+ * - Never import this module into browser/client bundles.
+ * - Uses versioned key IDs (`PAYROLL_ID_ACTIVE_KEY_ID` + `PAYROLL_ID_ENCRYPTION_KEYS`).
+ * - Binds every ciphertext to its owning row via AAD:
+ *     `${businessId}|${employeeId}|${idType}`
+ *   so moving ciphertext across tenants, employees, or ID types fails authentication.
+ * - Plaintext government IDs must never be logged or written to audit_logs; UI displays
+ *   `masked_last4` only.
+ */
+
+export type GovernmentIdAadContext = {
+  businessId: string;
+  employeeId: string;
+  idType: string;
+};
+
+export type EncryptedGovernmentIdPayload = {
+  /** Base64-encoded `iv(12) || authTag(16) || ciphertext` */
+  ciphertext: string;
+  /** Versioned key identifier used to encrypt this payload */
+  keyId: string;
+  /** Masked display string exposing at most the last 4 alphanumeric characters */
+  maskedLast4: string;
+};
+
+export type PayrollKeyRing = {
+  activeKeyId: string;
+  keys: ReadonlyMap<string, Buffer>;
+};
+
+const IV_LENGTH_BYTES = 12;
+const AUTH_TAG_LENGTH_BYTES = 16;
+const REQUIRED_KEY_BYTES = 32;
+
+function decodeKeyMaterial(raw: string, keyId: string): Buffer {
+  const clean = raw.trim();
+  if (!clean) {
+    throw new Error(`Encryption key "${keyId}" is empty.`);
+  }
+  const buf = /^[0-9a-fA-F]{64}$/.test(clean)
+    ? Buffer.from(clean, "hex")
+    : Buffer.from(clean, "base64");
+  if (buf.length !== REQUIRED_KEY_BYTES) {
+    throw new Error(
+      `Encryption key "${keyId}" must decode to ${REQUIRED_KEY_BYTES} bytes (got ${buf.length}).`,
+    );
+  }
+  return buf;
+}
+
+/**
+ * Loads the versioned AES-256-GCM keyring from server-side environment variables:
+ *   PAYROLL_ID_ACTIVE_KEY_ID="v2"
+ *   PAYROLL_ID_ENCRYPTION_KEYS='{"v1":"<base64-or-hex-32b>","v2":"<base64-or-hex-32b>"}'
+ */
+export function loadPayrollKeyRingFromEnv(env: NodeJS.ProcessEnv = process.env): PayrollKeyRing {
+  const activeKeyId = (env.PAYROLL_ID_ACTIVE_KEY_ID ?? "").trim();
+  const rawJson = (env.PAYROLL_ID_ENCRYPTION_KEYS ?? "").trim();
+  if (!activeKeyId) {
+    throw new Error("Missing PAYROLL_ID_ACTIVE_KEY_ID environment variable.");
+  }
+  if (!rawJson) {
+    throw new Error("Missing PAYROLL_ID_ENCRYPTION_KEYS environment variable.");
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error("PAYROLL_ID_ENCRYPTION_KEYS must be valid JSON mapping keyId -> 32-byte key.");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("PAYROLL_ID_ENCRYPTION_KEYS must be a JSON object.");
+  }
+
+  const keys = new Map<string, Buffer>();
+  for (const [keyId, value] of Object.entries(parsed as Record<string, unknown>)) {
+    const cleanId = keyId.trim();
+    if (!cleanId || typeof value !== "string") {
+      throw new Error(`Invalid keyring entry for key "${keyId}".`);
+    }
+    keys.set(cleanId, decodeKeyMaterial(value, cleanId));
+  }
+
+  if (!keys.has(activeKeyId)) {
+    throw new Error(
+      `PAYROLL_ID_ACTIVE_KEY_ID "${activeKeyId}" is not present in PAYROLL_ID_ENCRYPTION_KEYS.`,
+    );
+  }
+
+  return { activeKeyId, keys };
+}
+
+export function buildGovernmentIdAad(ctx: GovernmentIdAadContext): Buffer {
+  const businessId = ctx.businessId.trim();
+  const employeeId = ctx.employeeId.trim();
+  const idType = ctx.idType.trim();
+  if (!businessId || !employeeId || !idType) {
+    throw new Error("AAD context requires non-empty businessId, employeeId, and idType.");
+  }
+  return Buffer.from(`${businessId}|${employeeId}|${idType}`, "utf8");
+}
+
+/**
+ * Returns a UI-safe masked value showing at most the last 4 alphanumeric characters
+ * (e.g., `"123-456-789-000"` -> `"••••0000"` / `"••••9000"`).
+ */
+export function maskGovernmentId(plaintext: string): string {
+  const alnum = plaintext.replace(/[^a-zA-Z0-9]/g, "");
+  if (!alnum) return "••••";
+  if (alnum.length <= 4) {
+    return `${"•".repeat(Math.max(2, alnum.length))}${alnum.slice(-1)}`;
+  }
+  return `••••${alnum.slice(-4)}`;
+}
+
+export function encryptGovernmentId(
+  plaintext: string,
+  aadContext: GovernmentIdAadContext,
+  keyRing: PayrollKeyRing = loadPayrollKeyRingFromEnv(),
+): EncryptedGovernmentIdPayload {
+  const cleanValue = plaintext.trim();
+  if (!cleanValue) {
+    throw new Error("Cannot encrypt an empty government ID value.");
+  }
+  const key = keyRing.keys.get(keyRing.activeKeyId);
+  if (!key) {
+    throw new Error(`Active encryption key "${keyRing.activeKeyId}" not found in keyring.`);
+  }
+
+  const iv = randomBytes(IV_LENGTH_BYTES);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  cipher.setAAD(buildGovernmentIdAad(aadContext));
+
+  const encrypted = Buffer.concat([cipher.update(cleanValue, "utf8"), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  const packed = Buffer.concat([iv, authTag, encrypted]);
+
+  return {
+    ciphertext: packed.toString("base64"),
+    keyId: keyRing.activeKeyId,
+    maskedLast4: maskGovernmentId(cleanValue),
+  };
+}
+
+export function decryptGovernmentId(
+  payload: { ciphertext: string; keyId: string },
+  aadContext: GovernmentIdAadContext,
+  keyRing: PayrollKeyRing = loadPayrollKeyRingFromEnv(),
+): string {
+  const key = keyRing.keys.get(payload.keyId);
+  if (!key) {
+    throw new Error(`Decryption key "${payload.keyId}" not found in keyring.`);
+  }
+  const packed = Buffer.from(payload.ciphertext, "base64");
+  if (packed.length <= IV_LENGTH_BYTES + AUTH_TAG_LENGTH_BYTES) {
+    throw new Error("Ciphertext payload is truncated or malformed.");
+  }
+
+  const iv = packed.subarray(0, IV_LENGTH_BYTES);
+  const authTag = packed.subarray(IV_LENGTH_BYTES, IV_LENGTH_BYTES + AUTH_TAG_LENGTH_BYTES);
+  const data = packed.subarray(IV_LENGTH_BYTES + AUTH_TAG_LENGTH_BYTES);
+
+  const decipher = createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAAD(buildGovernmentIdAad(aadContext));
+  decipher.setAuthTag(authTag);
+
+  return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
+}
+
+/**
+ * Re-encrypts an existing payload under the keyring's currently active key version.
+ */
+export function rotateGovernmentIdCiphertext(
+  payload: { ciphertext: string; keyId: string },
+  aadContext: GovernmentIdAadContext,
+  keyRing: PayrollKeyRing,
+): EncryptedGovernmentIdPayload {
+  const plaintext = decryptGovernmentId(payload, aadContext, keyRing);
+  return encryptGovernmentId(plaintext, aadContext, keyRing);
+}
