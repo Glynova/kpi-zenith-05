@@ -1623,8 +1623,8 @@ function OrdersToSuppliersPage() {
             <GmailComposeDialog
               open={Boolean(gmailDialogPo)}
               onOpenChange={(next) => !next && setGmailDialogPo(null)}
-              title="Send purchase order via Gmail"
-              description="Review the approved PO email before sending directly from your Gmail account."
+              title="Send purchase order"
+              description="Review the formatted PO layout below, then click Send to save it directly in Gmail Drafts."
               initialTo={payload.to}
               initialSubject={payload.subject}
               initialBodyText={payload.bodyText}

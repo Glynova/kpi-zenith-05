@@ -245,7 +245,7 @@ export function SendReceiptModal({
           {fallbackMode ? (
             <div className="space-y-3 rounded-2xl bg-muted/80 p-4 text-left ring-1 ring-border">
               <span className="block text-xs font-semibold leading-snug text-foreground">
-                Send directly from your own Gmail account, use your email app, or copy below.
+                Open a pre-filled draft in Gmail, use your email app, or copy below.
               </span>
               <div className="flex flex-col gap-2">
                 <button
@@ -257,7 +257,7 @@ export function SendReceiptModal({
                   className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-bold text-primary-foreground shadow-sm hover:opacity-95"
                 >
                   <Mail className="size-4 shrink-0" />
-                  Send via Gmail
+                  Send email
                 </button>
                 <div className="flex flex-col gap-2 sm:flex-row">
                   {mailtoUrl && (
@@ -295,7 +295,7 @@ export function SendReceiptModal({
                 className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 font-display text-[15px] font-bold text-primary-foreground shadow-xs hover:opacity-95"
               >
                 <Mail className="size-4 shrink-0" />
-                Send via my Gmail
+                Send email
               </button>
               <PrimaryButton
                 type="submit"
@@ -346,8 +346,8 @@ export function SendReceiptModal({
       <GmailComposeDialog
         open={gmailOpen}
         onOpenChange={setGmailOpen}
-        title="Send receipt via Gmail"
-        description="Review the receipt email and send directly from your connected Gmail account."
+        title="Send receipt email"
+        description="Review the formatted receipt layout below, then click Send to save it directly in Gmail Drafts."
         initialTo={gmailPayload.to}
         initialSubject={gmailPayload.subject}
         initialBodyText={gmailPayload.bodyText}

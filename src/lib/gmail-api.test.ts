@@ -15,13 +15,8 @@ import { encodeBase64UrlUtf8 } from "@/lib/po-workflow";
 import { GMAIL_OAUTH_SCOPES } from "@/lib/gmail-oauth";
 
 describe("Gmail OAuth scopes", () => {
-  it("contains all 14 approved Gmail scopes", () => {
-    expect(GMAIL_OAUTH_SCOPES).toHaveLength(14);
-    expect(GMAIL_OAUTH_SCOPES).toContain("https://mail.google.com/");
-    expect(GMAIL_OAUTH_SCOPES).toContain("https://www.googleapis.com/auth/gmail.send");
-    expect(GMAIL_OAUTH_SCOPES).toContain("https://www.googleapis.com/auth/gmail.compose");
-    expect(GMAIL_OAUTH_SCOPES).toContain("https://www.googleapis.com/auth/gmail.readonly");
-    expect(GMAIL_OAUTH_SCOPES).toContain("https://www.googleapis.com/auth/gmail.modify");
+  it("requests only the gmail.compose scope", () => {
+    expect(GMAIL_OAUTH_SCOPES).toEqual(["https://www.googleapis.com/auth/gmail.compose"]);
   });
 });
 

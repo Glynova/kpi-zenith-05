@@ -18,6 +18,7 @@ import { toast } from "sonner";
 
 import { InlineStatus, LedgerRow, LedgerSurface, SegmentedBar } from "@/components/financial-ui";
 import { GmailComposeDialog } from "@/components/gmail/gmail-compose-dialog";
+import { GmailWebDraftLink } from "@/components/gmail/gmail-web-draft-link";
 import {
   BackHeader,
   InlineAddButton,
@@ -978,8 +979,32 @@ function InvoicesPage() {
                   className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
                 >
                   <Mail className="size-4" />
-                  Send via Gmail
+                  Send email
                 </button>
+
+                {(() => {
+                  const detailCust = state.customers.find(
+                    (c) => c.id === selectedInvoice.customerId,
+                  );
+                  const draftPayload = buildInvoiceGmailPayload({
+                    invoice: selectedInvoice,
+                    customerEmail: detailCust?.email ?? "",
+                    businessName: state.shopName,
+                    businessAddress: state.address,
+                    businessPhone: state.userPhone,
+                    businessTin: state.tin,
+                    currencyCode: state.currencyCode,
+                  });
+                  return (
+                    <GmailWebDraftLink
+                      to={draftPayload.to}
+                      subject={draftPayload.subject}
+                      body={draftPayload.bodyText}
+                      variant="outline"
+                      size="md"
+                    />
+                  );
+                })()}
 
                 {selectedInvoice.status === "Quotation" && (
                   <button
@@ -1570,12 +1595,8 @@ function InvoicesPage() {
             <GmailComposeDialog
               open={Boolean(gmailInvoice)}
               onOpenChange={(next) => !next && setGmailInvoice(null)}
-              title={
-                gmailInvoice.status === "Quotation"
-                  ? "Send quotation via Gmail"
-                  : "Send invoice via Gmail"
-              }
-              description="Send directly from your connected Gmail account or save as a draft."
+              title={gmailInvoice.status === "Quotation" ? "Send quotation" : "Send invoice"}
+              description="Review the formatted document layout below, then click Send to save it directly in Gmail Drafts."
               initialTo={payload.to}
               initialSubject={payload.subject}
               initialBodyText={payload.bodyText}

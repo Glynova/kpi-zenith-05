@@ -256,3 +256,65 @@ export function buildPayslipGmailPayload(input: {
     documentLabel: `Payslip · ${input.row.name}`,
   };
 }
+
+export type StatementGmailEntry = {
+  title: string;
+  dateLabel: string;
+  amount: number;
+  unpaid: boolean;
+};
+
+export function buildStatementGmailPayload(input: {
+  customerName: string;
+  customerEmail?: string | null;
+  balanceOwed: number;
+  daysOverdue?: number;
+  businessName: string;
+  currencyCode: string;
+  entries: StatementGmailEntry[];
+}): GmailDocumentPayload {
+  const shopName = input.businessName.trim() || "Our Shop";
+  const money = (amount: number) => formatCurrency(amount, input.currencyCode);
+  const daysOverdue = Math.max(0, Math.floor(input.daysOverdue ?? 0));
+  const statusLine =
+    daysOverdue > 0
+      ? `${daysOverdue} day${daysOverdue === 1 ? "" : "s"} overdue`
+      : input.balanceOwed > 0
+        ? "Balance due"
+        : "Settled";
+
+  const subject = `Statement for ${input.customerName} — ${shopName}`;
+
+  const entryLines =
+    input.entries.length === 0
+      ? ["No transactions recorded yet."]
+      : input.entries.map((entry) => {
+          const tag = entry.unpaid ? " [Unpaid]" : "";
+          return `- ${entry.title} (${entry.dateLabel}): ${money(entry.amount)}${tag}`;
+        });
+
+  const textLines: string[] = [
+    `Hi ${input.customerName},`,
+    "",
+    `Here is your latest account statement from ${shopName}.`,
+    "",
+    `Balance owed: ${input.balanceOwed > 0 ? money(input.balanceOwed) : `${money(0)} (Paid up)`}`,
+    `Status: ${statusLine}`,
+    "",
+    "Transactions:",
+    ...entryLines,
+    "",
+    "Please let us know if you have any questions about this statement.",
+    "",
+    `Thank you,`,
+    shopName,
+  ];
+
+  return {
+    to: String(input.customerEmail ?? "").trim(),
+    subject,
+    bodyText: textLines.join("\n"),
+    bodyHtml: null,
+    documentLabel: `Statement · ${input.customerName}`,
+  };
+}

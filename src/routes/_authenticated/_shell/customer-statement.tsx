@@ -3,6 +3,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Printer, Receipt, ArrowDownLeft, Users } from "lucide-react";
 import { toast } from "sonner";
 
+import { GmailWebDraftLink } from "@/components/gmail/gmail-web-draft-link";
 import {
   ActionBar,
   BackHeader,
@@ -15,6 +16,7 @@ import {
   ShopLogoBadge,
   StatusPill,
 } from "@/components/shop-ui";
+import { buildStatementGmailPayload } from "@/lib/gmail-document-payloads";
 import { printHtmlDocument } from "@/lib/print-frame";
 import { resolveImageSrc } from "@/lib/storage-images";
 import { useShopStore } from "@/lib/shop-store";
@@ -72,6 +74,24 @@ function CustomerStatementPage() {
 
     return [...invEntries, ...saleEntries];
   }, [activeCustomer, state.sales, state.invoices]);
+
+  const statementGmailPayload = useMemo(() => {
+    if (!activeCustomer) return null;
+    return buildStatementGmailPayload({
+      customerName: activeCustomer.name,
+      customerEmail: activeCustomer.email ?? "",
+      balanceOwed: activeCustomer.balanceOwed,
+      daysOverdue: activeCustomer.daysOverdue,
+      businessName: state.shopName || "Daraven Shop",
+      currencyCode: state.currencyCode,
+      entries: statementEntries.map(({ title, dateLabel, amount, unpaid }) => ({
+        title,
+        dateLabel,
+        amount,
+        unpaid,
+      })),
+    });
+  }, [activeCustomer, state.shopName, state.currencyCode, statementEntries]);
 
   if (loading) {
     return (
@@ -236,6 +256,16 @@ function CustomerStatementPage() {
               <Printer className="size-4" />
               Print statement
             </PrimaryButton>
+            {statementGmailPayload && (
+              <GmailWebDraftLink
+                to={statementGmailPayload.to}
+                subject={statementGmailPayload.subject}
+                body={statementGmailPayload.bodyText}
+                variant="secondary"
+                size="lg"
+                className="h-12 px-5"
+              />
+            )}
             {activeCustomer.balanceOwed > 0 && (
               <PrimaryButton inline onClick={() => navigate({ to: "/receivables" })}>
                 <ArrowDownLeft className="size-4" />

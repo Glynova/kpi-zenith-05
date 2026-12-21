@@ -2274,8 +2274,8 @@ function EmployeePayslipManagementPage() {
             <GmailComposeDialog
               open={Boolean(gmailPayslipRow)}
               onOpenChange={(next) => !next && setGmailPayslipRow(null)}
-              title="Send payslip via Gmail"
-              description="Send this employee's payslip directly from your connected Gmail account."
+              title="Send payslip"
+              description="Review the formatted payslip layout below, then click Send to save it directly in Gmail Drafts."
               initialTo={payload.to}
               initialSubject={payload.subject}
               initialBodyText={payload.bodyText}

@@ -22,25 +22,10 @@ import firebaseConfig from "../../firebase-applet-config.json";
 import { fetchGmailProfile, isGmailReconnectError } from "@/lib/gmail-api";
 
 /**
- * Exact set of approved Gmail OAuth scopes configured for this project.
+ * Minimum Gmail OAuth scope required to create and update formatted HTML drafts.
  * Keep strictly in sync with the OAuth configuration.
  */
-export const GMAIL_OAUTH_SCOPES = [
-  "https://mail.google.com/",
-  "https://www.googleapis.com/auth/gmail.addons.current.action.compose",
-  "https://www.googleapis.com/auth/gmail.addons.current.message.action",
-  "https://www.googleapis.com/auth/gmail.addons.current.message.metadata",
-  "https://www.googleapis.com/auth/gmail.addons.current.message.readonly",
-  "https://www.googleapis.com/auth/gmail.compose",
-  "https://www.googleapis.com/auth/gmail.insert",
-  "https://www.googleapis.com/auth/gmail.labels",
-  "https://www.googleapis.com/auth/gmail.metadata",
-  "https://www.googleapis.com/auth/gmail.modify",
-  "https://www.googleapis.com/auth/gmail.readonly",
-  "https://www.googleapis.com/auth/gmail.send",
-  "https://www.googleapis.com/auth/gmail.settings.basic",
-  "https://www.googleapis.com/auth/gmail.settings.sharing",
-] as const;
+export const GMAIL_OAUTH_SCOPES = ["https://www.googleapis.com/auth/gmail.compose"] as const;
 
 export type GmailConnectionStatus = "disconnected" | "connecting" | "connected" | "needs_reconnect";
 
@@ -50,6 +35,7 @@ export type GmailAuthContextValue = {
   accessToken: string | null;
   isBusy: boolean;
   error: string | null;
+  getLastError: () => string | null;
   connect: () => Promise<string | null>;
   reconnect: () => Promise<string | null>;
   disconnect: () => Promise<void>;
@@ -63,6 +49,8 @@ const GmailAuthContext = createContext<GmailAuthContextValue | null>(null);
 // Access token lives strictly in JS memory — never localStorage or sessionStorage.
 let memoryAccessToken: string | null = null;
 let memoryConnectedEmail: string | null = null;
+let memoryLastAuthError: string | null = null;
+let memoryNeedsConsentPrompt = false;
 let cachedFirebaseApp: FirebaseApp | null = null;
 let cachedFirebaseAuth: Auth | null = null;
 
@@ -89,13 +77,16 @@ function getFirebaseAuthInstance(): Auth {
   return cachedFirebaseAuth;
 }
 
-function buildGoogleGmailProvider(loginHint?: string | null): GoogleAuthProvider {
+function buildGoogleGmailProvider(
+  loginHint?: string | null,
+  forceConsent = false,
+): GoogleAuthProvider {
   const provider = new GoogleAuthProvider();
   for (const scope of GMAIL_OAUTH_SCOPES) {
     provider.addScope(scope);
   }
   provider.setCustomParameters({
-    prompt: "select_account",
+    prompt: forceConsent ? "consent select_account" : "select_account",
     ...(loginHint ? { login_hint: loginHint } : {}),
   });
   return provider;
@@ -171,49 +162,57 @@ export function GmailAuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const performConnect = useCallback(async (hint?: string | null): Promise<string | null> => {
-    if (typeof window === "undefined") return null;
-    if (connectingRef.current) return null;
+    if (typeof window === "undefined") {
+      memoryLastAuthError = "Google sign-in is only available in the browser.";
+      return null;
+    }
+    if (connectingRef.current) {
+      memoryLastAuthError = "A Google sign-in window is already open. Finish or close it first.";
+      return null;
+    }
     connectingRef.current = true;
+    memoryLastAuthError = null;
     setError(null);
     setStatus("connecting");
     try {
       const auth = getFirebaseAuthInstance();
-      const provider = buildGoogleGmailProvider(hint ?? authUserEmailRef.current);
+      const provider = buildGoogleGmailProvider(
+        hint ?? authUserEmailRef.current,
+        memoryNeedsConsentPrompt,
+      );
       const result = await signInWithPopup(auth, provider);
       const credential = GoogleAuthProvider.credentialFromResult(result);
       const token = credential?.accessToken?.trim() || null;
 
       if (!token) {
         clearMemorySession();
+        memoryNeedsConsentPrompt = true;
+        const msg =
+          "Google sign-in finished, but no Gmail draft access token was returned. Click Send again and approve Gmail draft permission.";
+        memoryLastAuthError = msg;
         setAccessToken(null);
         setConnectedEmail(result.user.email ?? null);
         setStatus("needs_reconnect");
-        setError(
-          "Google sign-in succeeded, but no Gmail access token was returned. Please reconnect and allow Gmail access.",
-        );
+        setError(msg);
         return null;
       }
 
+      // Best-effort profile enrichment: never discard a valid gmail.compose token
+      // if /users/me/profile returns 403 or is unavailable under compose-only scope.
       let resolvedEmail = result.user.email ?? null;
       try {
         const profile = await fetchGmailProfile(token);
         if (profile.emailAddress) {
           resolvedEmail = profile.emailAddress;
         }
-      } catch (profileErr) {
-        if (isGmailReconnectError(profileErr)) {
-          clearMemorySession();
-          setAccessToken(null);
-          setStatus("needs_reconnect");
-          setError(
-            "Gmail permission was not granted. Click Reconnect and approve Gmail access to send emails.",
-          );
-          return null;
-        }
+      } catch {
+        // Keep token active and use the signed-in Google account email.
       }
 
       memoryAccessToken = token;
       memoryConnectedEmail = resolvedEmail;
+      memoryLastAuthError = null;
+      memoryNeedsConsentPrompt = false;
       authUserEmailRef.current = resolvedEmail;
       setAccessToken(token);
       setConnectedEmail(resolvedEmail);
@@ -222,6 +221,7 @@ export function GmailAuthProvider({ children }: { children: ReactNode }) {
       return token;
     } catch (err) {
       const message = formatGoogleAuthError(err);
+      memoryLastAuthError = message;
       setError(message);
       setStatus(authUserEmailRef.current ? "needs_reconnect" : "disconnected");
       return null;
@@ -253,20 +253,31 @@ export function GmailAuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const clearError = useCallback(() => setError(null), []);
+  const clearError = useCallback(() => {
+    memoryLastAuthError = null;
+    setError(null);
+  }, []);
+
+  const getLastError = useCallback(() => memoryLastAuthError, []);
 
   const markUnauthorized = useCallback((message?: string) => {
     memoryAccessToken = null;
+    memoryNeedsConsentPrompt = true;
+    const msg =
+      message ?? "Your Gmail session expired. Click Send again to reconnect and continue.";
+    memoryLastAuthError = msg;
     setAccessToken(null);
     setStatus("needs_reconnect");
-    setError(message ?? "Your Gmail session expired. Reconnect your Google account to continue.");
+    setError(msg);
   }, []);
 
   const handleApiError = useCallback(
     (err: unknown): boolean => {
       if (isGmailReconnectError(err)) {
         markUnauthorized(
-          err instanceof Error ? err.message : "Your Gmail session expired. Reconnect to continue.",
+          err instanceof Error
+            ? err.message
+            : "Your Gmail session expired. Click Send again to reconnect.",
         );
         return true;
       }
@@ -282,6 +293,7 @@ export function GmailAuthProvider({ children }: { children: ReactNode }) {
       accessToken,
       isBusy: status === "connecting",
       error,
+      getLastError,
       connect,
       reconnect,
       disconnect,
@@ -294,6 +306,7 @@ export function GmailAuthProvider({ children }: { children: ReactNode }) {
       connectedEmail,
       accessToken,
       error,
+      getLastError,
       connect,
       reconnect,
       disconnect,

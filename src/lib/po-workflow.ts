@@ -1,4 +1,5 @@
 import { formatCurrency } from "@/lib/format";
+import { buildGmailWebComposeUrl as buildSharedGmailWebComposeUrl } from "@/lib/gmail-web-compose";
 import { roundMoney2, roundQty4 } from "@/lib/recipes-bom";
 import { normalizeUnit, toStockUnit, type UnitConversionRule } from "@/lib/units";
 
@@ -410,22 +411,13 @@ export function buildGmailWebComposeUrl(
   currencyCode: string,
 ): string {
   const { to, subject, bodyText } = buildPurchaseOrderEmailPayload(po, businessName, currencyCode);
-  const maxBodyLength = 1800;
-  const safeBody =
-    bodyText.length > maxBodyLength
-      ? `${bodyText.slice(0, maxBodyLength).trimEnd()}\n\n... (List truncated for browser link — use Copy PO summary or Print/PDF PO if needed.)`
-      : bodyText;
-
-  const params = new URLSearchParams({
-    view: "cm",
-    fs: "1",
-    su: subject,
-    body: safeBody,
+  return buildSharedGmailWebComposeUrl({
+    to,
+    subject,
+    body: bodyText,
+    truncationNote:
+      "... (List truncated for browser link — use Copy PO summary or Print/PDF PO if needed.)",
   });
-  if (to) {
-    params.set("to", to);
-  }
-  return `https://mail.google.com/mail/?${params.toString()}`;
 }
 
 export function buildGmailDraftOpenUrl(draftOrMessageId?: string | null): string {
