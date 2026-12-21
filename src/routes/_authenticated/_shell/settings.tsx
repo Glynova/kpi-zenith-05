@@ -36,6 +36,7 @@ import { ImageUpload } from "@/components/image-upload";
 import { ConfirmPayrollCountryBanner } from "@/components/payroll/confirm-payroll-country-banner";
 import { LegalEntitiesPanel } from "@/components/payroll/legal-entities-panel";
 import { ReceiptPaperPreview } from "@/components/receipt/receipt-paper-preview";
+import { BirSeriesSettingsPanel } from "@/components/bir-series-settings-panel";
 import { TaxSettingsPanel } from "@/components/tax/tax-settings-panel";
 import { TeamAccess } from "@/components/team-access";
 import {
@@ -99,6 +100,7 @@ type SettingsSubView =
   | "menu"
   | "shop"
   | "tax"
+  | "bir"
   | "entities"
   | "team"
   | "printer"
@@ -690,6 +692,15 @@ function SettingsPage() {
     );
   }
 
+  /* BIR & Invoice Series settings */
+  if (sub === "bir") {
+    return (
+      <PageStage size="wide">
+        <BirSeriesSettingsPanel businessId={state.businessId} onBack={() => setSub("menu")} />
+      </PageStage>
+    );
+  }
+
   /* Legal entities & payroll country */
   if (sub === "entities") {
     return (
@@ -1268,6 +1279,17 @@ function SettingsPage() {
                   </StatusPill>
                 );
               })()}
+              showChevron
+            />
+            <ListRow
+              onClick={() => setSub("bir")}
+              leading={
+                <IconTile tone="blue">
+                  <FileText className="size-5" />
+                </IconTile>
+              }
+              title="BIR & Invoice Series"
+              subtitle="POS/Invoicing prefixes, permits & E-Journal"
               showChevron
             />
             <ListRow

@@ -17,9 +17,12 @@ import { db, callRpc, type Row } from "@/lib/db";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import { createAndCompletePosSale, orderTotals } from "@/lib/sales";
 import {
+  drainPendingBirFinalizations,
   enqueueOfflineSale,
+  enqueuePendingBirFinalization,
   listOfflineSales,
   removeOfflineSale,
+  removePendingBirFinalization,
   syncOfflineSalesQueue,
   type OfflineSaleRecord,
 } from "@/lib/pos-queue";
@@ -58,6 +61,11 @@ import {
 } from "@/lib/pos-order-details";
 import { mergeTableOrderLines } from "@/lib/production-bom";
 import { logDocumentEvent, logPrintEvent } from "@/lib/audit";
+import { PENDING_INVOICE_LABEL } from "@/lib/unified-sales";
+import {
+  finalizePosBirDocumentRpc,
+  isMissingUnifiedBirRpcError,
+} from "@/lib/unified-sales.service";
 import {
   buildReadingPreviewFromSales,
   computeAccumulatingGrandTotalSummary,
@@ -568,6 +576,10 @@ export type ShopSale = {
   grandTotalBefore?: number | null;
   grandTotalAfter?: number | null;
   receiptSnapshot?: ReceiptPresentationSnapshot | null;
+  pendingInvoiceNumber?: boolean;
+  birDocumentNumber?: string | null;
+  paymentReferenceNo?: string | null;
+  reprintCount?: number;
 };
 
 export type { ActiveDiscount, ActiveDiscountSource };
@@ -5129,6 +5141,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         payments,
         total,
         offline: true,
+        pendingInvoiceNumber: true,
       });
 
       if (shouldQueue) {
@@ -5424,6 +5437,49 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      let assignedBirDocNo: string | null = null;
+      let assignedPayRef: string | null = null;
+      let pendingBirNumber = shouldQueue;
+      if (!shouldQueue && !isLocalPreview) {
+        try {
+          const birRes = await withOfflineTimeout(
+            finalizePosBirDocumentRpc({
+              saleId,
+              clientTxId: saleId,
+              terminalId: state.activeRegisterId ?? null,
+              customerRegisteredName: input.customerName?.trim() || attachedCust?.name || null,
+              customerTin: taxEval.buyerTaxId ?? null,
+              customerAddress: attachedCust?.address?.trim() || null,
+              customerBusinessStyle: null,
+            }),
+            6000,
+            "BIR Sales Invoice numbering timed out",
+          );
+          if (birRes?.document_number) {
+            assignedBirDocNo = birRes.document_number;
+            assignedPayRef = birRes.payment_reference_no ?? null;
+            pendingBirNumber = false;
+            removePendingBirFinalization(state.businessId, saleId);
+          }
+        } catch (birErr) {
+          if (!isMissingUnifiedBirRpcError(birErr)) {
+            pendingBirNumber = true;
+            enqueuePendingBirFinalization({
+              saleId,
+              businessId: state.businessId,
+              clientTxId: saleId,
+              terminalId: state.activeRegisterId ?? null,
+              customerRegisteredName: input.customerName?.trim() || attachedCust?.name || null,
+              customerTin: taxEval.buyerTaxId ?? null,
+              customerAddress: attachedCust?.address?.trim() || null,
+              customerBusinessStyle: null,
+              lastError: birErr instanceof Error ? birErr.message : String(birErr),
+            });
+            toast.warning("Sale saved. Invoice number queued for FIFO retry when back online.");
+          }
+        }
+      }
+
       if (input.tableId && (!useCart || (table && table.items.length === 0))) {
         const nextTables = state.tables.map((tb) =>
           tb.id === input.tableId
@@ -5528,9 +5584,16 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         hour: "numeric",
         minute: "2-digit",
       });
+      const effectiveReceiptNo = pendingBirNumber
+        ? PENDING_INVOICE_LABEL
+        : assignedBirDocNo || cleanInvoiceNo;
       const completedSale: ShopSale = {
         id: saleId,
-        receiptNo: cleanInvoiceNo,
+        receiptNo: effectiveReceiptNo,
+        ...(assignedBirDocNo ? { birDocumentNumber: assignedBirDocNo } : {}),
+        ...(assignedPayRef ? { paymentReferenceNo: assignedPayRef } : {}),
+        ...(pendingBirNumber ? { pendingInvoiceNumber: true } : {}),
+        reprintCount: 0,
         createdAt: new Date().toISOString(),
         timeLabel: `Today, ${nowTime}`,
         customerId: input.customerId,
@@ -6799,11 +6862,58 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                   .eq("business_id", bizId)
                   .neq("status", "sold");
               }
+              try {
+                await finalizePosBirDocumentRpc({
+                  saleId: rec.id,
+                  clientTxId: rec.id,
+                  terminalId: resolvedRegisterId ?? null,
+                  customerRegisteredName: rec.statutoryBuyerName || rec.customerName || null,
+                  customerTin: rec.statutoryBuyerTin ?? null,
+                });
+                removePendingBirFinalization(bizId, rec.id);
+              } catch (birErr) {
+                if (!isMissingUnifiedBirRpcError(birErr)) {
+                  enqueuePendingBirFinalization({
+                    saleId: rec.id,
+                    businessId: bizId,
+                    clientTxId: rec.id,
+                    terminalId: resolvedRegisterId ?? null,
+                    customerRegisteredName: rec.statutoryBuyerName || rec.customerName || null,
+                    customerTin: rec.statutoryBuyerTin ?? null,
+                    lastError: birErr instanceof Error ? birErr.message : String(birErr),
+                  });
+                }
+              }
               return result;
             },
           });
           totalSent += saleRes.sent;
         }
+
+        // Drain any deferred BIR Sales Invoice finalizations strictly FIFO with backoff
+        const birDrain = await drainPendingBirFinalizations({
+          businessId: bizId,
+          ignoreBackoff: opts?.onlyQueued === false,
+          finalize: async (pending) => {
+            try {
+              return await finalizePosBirDocumentRpc({
+                saleId: pending.saleId,
+                clientTxId: pending.clientTxId,
+                terminalId: pending.terminalId ?? null,
+                customerRegisteredName: pending.customerRegisteredName ?? null,
+                customerTin: pending.customerTin ?? null,
+                customerAddress: pending.customerAddress ?? null,
+                customerBusinessStyle: pending.customerBusinessStyle ?? null,
+              });
+            } catch (birErr) {
+              if (isMissingUnifiedBirRpcError(birErr)) {
+                return undefined;
+              }
+              throw birErr;
+            }
+          },
+        });
+        totalSent += birDrain.finalized;
 
         if (totalSent > 0) {
           setOfflineLastSyncedAt(new Date().toISOString());
@@ -6831,10 +6941,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
   const discardOfflineSaleItem = useCallback(
     async (saleId: string) => {
+      if (state.businessId) {
+        removePendingBirFinalization(state.businessId, saleId);
+      }
       await removeOfflineSale(saleId);
       await reloadOfflineQueues();
     },
-    [reloadOfflineQueues],
+    [reloadOfflineQueues, state.businessId],
   );
 
   const discardOfflineMutationItem = useCallback(

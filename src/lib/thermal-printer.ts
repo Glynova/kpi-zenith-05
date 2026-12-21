@@ -106,6 +106,8 @@ export type ThermalReceiptPayload = {
   currencyCode?: string;
   showVat?: boolean;
   footer?: string;
+  reprintCount?: number;
+  pendingInvoiceNumber?: boolean;
 };
 
 function resolveDisplayAddressLines(receipt: ThermalReceiptPayload): string[] {
@@ -637,9 +639,11 @@ export async function buildThermalReceiptHtml(
     ${taxIdLines.map((line) => `<div class="muted">${escHtml(line)}</div>`).join("")}
     ${taxStatusLine ? `<div class="muted">Tax status: ${escHtml(taxStatusLine)}</div>` : ""}
     ${receipt.invoiceTitle?.trim() ? `<div class="title-badge">${escHtml(receipt.invoiceTitle.trim())}</div>` : ""}
+    ${(receipt.reprintCount ?? 0) > 0 ? `<div class="title-badge">REPRINT #${escHtml(receipt.reprintCount)}</div>` : ""}
+    ${receipt.pendingInvoiceNumber ? `<div class="muted">Pending Invoice No. — assigns on sync</div>` : ""}
   </div>
   <hr />
-  <div class="kv"><span>Receipt:</span><span>${escHtml(receipt.receiptNo)}</span></div>
+  <div class="kv"><span>${receipt.pendingInvoiceNumber ? "Invoice:" : "Receipt:"}</span><span>${escHtml(receipt.receiptNo)}</span></div>
   <div class="kv"><span>Date &amp; time:</span><span>${escHtml(resolveReceiptDateTimeLabel(receipt))}</span></div>
   ${receipt.cashierName ? `<div class="kv"><span>Cashier:</span><span>${escHtml(receipt.cashierName)}</span></div>` : ""}
   <div class="kv"><span>Customer:</span><span>${escHtml(receipt.customerName || "Walk-in")}</span></div>

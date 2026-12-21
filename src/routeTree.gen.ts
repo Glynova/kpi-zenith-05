@@ -55,6 +55,7 @@ import { Route as AuthenticatedShellDashboardRouteImport } from './routes/_authe
 import { Route as AuthenticatedShellEmployeesRouteImport } from './routes/_authenticated/_shell/employees'
 import { Route as AuthenticatedShellExpensesRouteImport } from './routes/_authenticated/_shell/expenses'
 import { Route as AuthenticatedShellGiftCardsRouteImport } from './routes/_authenticated/_shell/gift-cards'
+import { Route as AuthenticatedShellGmailRouteImport } from './routes/_authenticated/_shell/gmail'
 import { Route as AuthenticatedShellHelpRouteImport } from './routes/_authenticated/_shell/help'
 import { Route as AuthenticatedShellInventoryRouteImport } from './routes/_authenticated/_shell/inventory'
 import { Route as AuthenticatedShellInvoicesRouteImport } from './routes/_authenticated/_shell/invoices'
@@ -373,6 +374,11 @@ const AuthenticatedShellGiftCardsRoute =
     path: '/gift-cards',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
+const AuthenticatedShellGmailRoute = AuthenticatedShellGmailRouteImport.update({
+  id: '/gmail',
+  path: '/gmail',
+  getParentRoute: () => AuthenticatedShellRouteRoute,
+} as any)
 const AuthenticatedShellHelpRoute = AuthenticatedShellHelpRouteImport.update({
   id: '/help',
   path: '/help',
@@ -808,6 +814,7 @@ export interface FileRoutesByFullPath {
   '/employees': typeof AuthenticatedShellEmployeesRoute
   '/expenses': typeof AuthenticatedShellExpensesRoute
   '/gift-cards': typeof AuthenticatedShellGiftCardsRoute
+  '/gmail': typeof AuthenticatedShellGmailRoute
   '/help': typeof AuthenticatedShellHelpRoute
   '/inventory': typeof AuthenticatedShellInventoryRoute
   '/invoices': typeof AuthenticatedShellInvoicesRoute
@@ -919,6 +926,7 @@ export interface FileRoutesByTo {
   '/employees': typeof AuthenticatedShellEmployeesRoute
   '/expenses': typeof AuthenticatedShellExpensesRoute
   '/gift-cards': typeof AuthenticatedShellGiftCardsRoute
+  '/gmail': typeof AuthenticatedShellGmailRoute
   '/help': typeof AuthenticatedShellHelpRoute
   '/inventory': typeof AuthenticatedShellInventoryRoute
   '/invoices': typeof AuthenticatedShellInvoicesRoute
@@ -1035,6 +1043,7 @@ export interface FileRoutesById {
   '/_authenticated/_shell/employees': typeof AuthenticatedShellEmployeesRoute
   '/_authenticated/_shell/expenses': typeof AuthenticatedShellExpensesRoute
   '/_authenticated/_shell/gift-cards': typeof AuthenticatedShellGiftCardsRoute
+  '/_authenticated/_shell/gmail': typeof AuthenticatedShellGmailRoute
   '/_authenticated/_shell/help': typeof AuthenticatedShellHelpRoute
   '/_authenticated/_shell/inventory': typeof AuthenticatedShellInventoryRoute
   '/_authenticated/_shell/invoices': typeof AuthenticatedShellInvoicesRoute
@@ -1150,6 +1159,7 @@ export interface FileRouteTypes {
     | '/employees'
     | '/expenses'
     | '/gift-cards'
+    | '/gmail'
     | '/help'
     | '/inventory'
     | '/invoices'
@@ -1261,6 +1271,7 @@ export interface FileRouteTypes {
     | '/employees'
     | '/expenses'
     | '/gift-cards'
+    | '/gmail'
     | '/help'
     | '/inventory'
     | '/invoices'
@@ -1376,6 +1387,7 @@ export interface FileRouteTypes {
     | '/_authenticated/_shell/employees'
     | '/_authenticated/_shell/expenses'
     | '/_authenticated/_shell/gift-cards'
+    | '/_authenticated/_shell/gmail'
     | '/_authenticated/_shell/help'
     | '/_authenticated/_shell/inventory'
     | '/_authenticated/_shell/invoices'
@@ -1793,6 +1805,13 @@ declare module '@tanstack/react-router' {
       path: '/gift-cards'
       fullPath: '/gift-cards'
       preLoaderRoute: typeof AuthenticatedShellGiftCardsRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/gmail': {
+      id: '/_authenticated/_shell/gmail'
+      path: '/gmail'
+      fullPath: '/gmail'
+      preLoaderRoute: typeof AuthenticatedShellGmailRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
     '/_authenticated/_shell/help': {
@@ -2288,6 +2307,7 @@ interface AuthenticatedShellRouteRouteChildren {
   AuthenticatedShellEmployeesRoute: typeof AuthenticatedShellEmployeesRoute
   AuthenticatedShellExpensesRoute: typeof AuthenticatedShellExpensesRoute
   AuthenticatedShellGiftCardsRoute: typeof AuthenticatedShellGiftCardsRoute
+  AuthenticatedShellGmailRoute: typeof AuthenticatedShellGmailRoute
   AuthenticatedShellHelpRoute: typeof AuthenticatedShellHelpRoute
   AuthenticatedShellInventoryRoute: typeof AuthenticatedShellInventoryRoute
   AuthenticatedShellInvoicesRoute: typeof AuthenticatedShellInvoicesRoute
@@ -2358,6 +2378,7 @@ const AuthenticatedShellRouteRouteChildren: AuthenticatedShellRouteRouteChildren
     AuthenticatedShellEmployeesRoute: AuthenticatedShellEmployeesRoute,
     AuthenticatedShellExpensesRoute: AuthenticatedShellExpensesRoute,
     AuthenticatedShellGiftCardsRoute: AuthenticatedShellGiftCardsRoute,
+    AuthenticatedShellGmailRoute: AuthenticatedShellGmailRoute,
     AuthenticatedShellHelpRoute: AuthenticatedShellHelpRoute,
     AuthenticatedShellInventoryRoute: AuthenticatedShellInventoryRoute,
     AuthenticatedShellInvoicesRoute: AuthenticatedShellInvoicesRoute,

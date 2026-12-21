@@ -18,12 +18,30 @@ import { cn } from "@/lib/utils";
 export function ReceiptPaperPreview({
   payload,
   compact = false,
+  paperWidth,
+  reprintCount,
+  pendingInvoice,
   className,
 }: {
   payload: ThermalReceiptPayload;
   compact?: boolean;
+  paperWidth?: "58mm" | "80mm";
+  reprintCount?: number;
+  pendingInvoice?: boolean;
   className?: string;
 }) {
+  const effectiveReprintCount = reprintCount ?? payload.reprintCount ?? 0;
+  const isPendingInvoice = Boolean(pendingInvoice ?? payload.pendingInvoiceNumber);
+  const widthClass =
+    paperWidth === "58mm"
+      ? "max-w-[260px] p-3 text-[10.5px]"
+      : paperWidth === "80mm"
+        ? compact
+          ? "max-w-[320px] p-4 text-[11px]"
+          : "max-w-[340px] p-5 text-xs"
+        : compact
+          ? "max-w-[300px] p-4 text-[11px]"
+          : "max-w-[340px] p-5 text-xs";
   const [logoFailed, setLogoFailed] = useState(false);
   const currency = payload.currencyCode || "PHP";
   const money = (amount: number) => formatReceiptPaperMoney(amount, currency);
@@ -89,8 +107,8 @@ export function ReceiptPaperPreview({
   return (
     <div
       className={cn(
-        "mx-auto w-full rounded-xl border border-slate-200/90 bg-white font-mono text-slate-900 shadow-xs",
-        compact ? "max-w-[300px] p-4 text-[11px]" : "max-w-[340px] p-5 text-xs",
+        "mx-auto w-full rounded-xl border border-slate-200/90 bg-white font-mono text-slate-900 shadow-xs transition-[max-width,padding] duration-150",
+        widthClass,
         className,
       )}
     >
@@ -129,11 +147,21 @@ export function ReceiptPaperPreview({
             {payload.invoiceTitle.trim()}
           </p>
         )}
+        {effectiveReprintCount > 0 && (
+          <p className="pt-0.5 text-[10px] font-bold tracking-[0.14em] text-slate-700">
+            REPRINT · COPY #{effectiveReprintCount}
+          </p>
+        )}
+        {isPendingInvoice && (
+          <p className="pt-0.5 text-[10px] font-semibold text-amber-800">
+            Pending Invoice No. · Will assign on sync
+          </p>
+        )}
       </div>
 
       <div className="space-y-1 border-b border-dashed border-slate-300 py-2.5 text-[11px] text-slate-700">
         <div className="flex justify-between gap-2">
-          <span>Receipt</span>
+          <span>{isPendingInvoice ? "Invoice" : "Receipt"}</span>
           <span className="font-bold tabular-nums text-slate-950">{payload.receiptNo}</span>
         </div>
         {dateLabel && (

@@ -56,7 +56,8 @@ export const Route = createFileRoute("/_authenticated/_shell/sales")({
 });
 
 function SalesHistoryPage() {
-  const { state, loading, refundSale, verifyStaffPin, formatPhp } = useShopStore();
+  const { state, loading, refundSale, discardOfflineSaleItem, verifyStaffPin, formatPhp } =
+    useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
   const readOnlyTitle = isReadOnly ? "Renew in Billing to refund sales" : undefined;
   const [search, setSearch] = useState("");
@@ -68,6 +69,9 @@ function SalesHistoryPage() {
   const [refundReason, setRefundReason] = useState("Customer changed mind");
   const [refunding, setRefunding] = useState(false);
   const [refundPinOpen, setRefundPinOpen] = useState(false);
+  const [cancelPendingOpen, setCancelPendingOpen] = useState(false);
+  const [cancelPendingReason, setCancelPendingReason] = useState("Canceled before sync");
+  const [cancelingPending, setCancelingPending] = useState(false);
   const [printingReceipt, setPrintingReceipt] = useState(false);
 
   const tz = state.timezone || DEFAULT_BUSINESS_TIMEZONE;
@@ -343,19 +347,92 @@ function SalesHistoryPage() {
                 <Printer className="size-4" />
                 {printingReceipt ? "Printing..." : "Print receipt"}
               </PrimaryButton>
-              {selected.status !== "Refunded" && !selected.queuedOffline && (
-                <PrimaryButton
-                  inline
-                  variant="white"
-                  disabled={isReadOnly}
-                  title={readOnlyTitle}
-                  onClick={() => setRefundMode(true)}
-                >
-                  <RotateCcw className="size-4 text-destructive" />
-                  Refund this sale
-                </PrimaryButton>
-              )}
+              {selected.status !== "Refunded" &&
+                !selected.queuedOffline &&
+                !selected.pendingInvoiceNumber && (
+                  <PrimaryButton
+                    inline
+                    variant="white"
+                    disabled={isReadOnly}
+                    title={readOnlyTitle}
+                    onClick={() => setRefundMode(true)}
+                  >
+                    <RotateCcw className="size-4 text-destructive" />
+                    Refund this sale
+                  </PrimaryButton>
+                )}
+              {selected.status !== "Refunded" &&
+                (selected.queuedOffline || selected.pendingInvoiceNumber) && (
+                  <PrimaryButton
+                    inline
+                    variant="white"
+                    disabled={isReadOnly || cancelingPending}
+                    title="Cancels this offline order locally without using an official BIR Sales Invoice number"
+                    onClick={() => {
+                      setCancelPendingReason("Canceled before sync");
+                      setCancelPendingOpen(true);
+                    }}
+                  >
+                    <RotateCcw className="size-4 text-amber-700 dark:text-amber-300" />
+                    Cancel local order
+                  </PrimaryButton>
+                )}
             </ActionBar>
+            {selected.queuedOffline || selected.pendingInvoiceNumber ? (
+              <p className="text-xs text-muted-foreground">
+                Pending Sync · Official BIR void is blocked until synced. Cancel locally to avoid
+                consuming an invoice number.
+              </p>
+            ) : selected.status === "Refunded" ? (
+              <p className="text-xs text-muted-foreground">
+                This record is already refunded/voided and locked for audit compliance.
+              </p>
+            ) : null}
+            {cancelPendingOpen && (
+              <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+                <div className="text-sm font-semibold text-foreground">
+                  Cancel unsynced order locally?
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Removes this pending order from the sync queue so no official BIR Sales Invoice
+                  number is wasted.
+                </p>
+                <input
+                  value={cancelPendingReason}
+                  onChange={(e) => setCancelPendingReason(e.target.value)}
+                  placeholder="Reason (e.g. Duplicate ring-up)"
+                  className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <PrimaryButton inline variant="white" onClick={() => setCancelPendingOpen(false)}>
+                    Keep order
+                  </PrimaryButton>
+                  <PrimaryButton
+                    inline
+                    disabled={cancelingPending || !cancelPendingReason.trim()}
+                    onClick={async () => {
+                      setCancelingPending(true);
+                      try {
+                        await discardOfflineSaleItem(selected.id);
+                        toast.success(
+                          `Canceled local order (${cancelPendingReason.trim()}). No invoice number used.`,
+                        );
+                        setCancelPendingOpen(false);
+                        setSelected(null);
+                      } catch (err) {
+                        toast.error(
+                          err instanceof Error ? err.message : "Could not cancel local order.",
+                        );
+                      } finally {
+                        setCancelingPending(false);
+                      }
+                    }}
+                  >
+                    {cancelingPending ? "Canceling..." : "Confirm local cancel"}
+                  </PrimaryButton>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="space-y-4">

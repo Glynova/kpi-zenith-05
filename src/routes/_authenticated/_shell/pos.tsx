@@ -92,6 +92,7 @@ const TablesProductionWorkspace = lazy(() =>
 );
 import { financeTrackerQueryKey, loadFinanceTrackerSettings } from "@/lib/finance-settings";
 import { getEwalletFinanceCards, getPosWalletQrCards } from "@/lib/money-projection";
+import { isMissingUnifiedBirRpcError, logDocumentReprintRpc } from "@/lib/unified-sales.service";
 import {
   loadScannerConfig,
   playScanTone,
@@ -221,6 +222,10 @@ function SellPosPage() {
   const [search, setSearch] = useState("");
   const [cat, setCat] = useState("All");
   const [busy, setBusy] = useState(false);
+  const [receiptPreviewWidth, setReceiptPreviewWidth] = useState<"58mm" | "80mm">(() =>
+    state.receiptSettings?.paperWidth === "58mm" ? "58mm" : "80mm",
+  );
+  const [salePrintCounts, setSalePrintCounts] = useState<Record<string, number>>({});
   const [openRegisterModalOpen, setOpenRegisterModalOpen] = useState(false);
   const [cashInOutModalOpen, setCashInOutModalOpen] = useState(false);
   const [registerBannerDismissed, setRegisterBannerDismissed] = useState(() => {
@@ -2878,6 +2883,13 @@ function SellPosPage() {
           </GroupCard>
         )}
 
+        {totalDue >= 1000 && !checkoutCustomerId && payMethod !== "Pay later" && (
+          <div className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-2.5 text-xs font-medium text-foreground">
+            Total is ₱1,000 or more. Select a customer above to include their name and TIN on the
+            Sales Invoice.
+          </div>
+        )}
+
         {/* Payment Method Selector */}
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {[
@@ -3177,7 +3189,10 @@ function SellPosPage() {
     const serialLookupById = new Map(
       state.serials.filter((s) => s.id && s.serialNumber).map((s) => [s.id, s.serialNumber]),
     );
-    return buildThermalReceiptPayloadFromSaleAndSnapshots({
+    const localPrints = salePrintCounts[sale.id] ?? 0;
+    const baseReprints = sale.reprintCount ?? 0;
+    const effectiveReprintCount = Math.max(baseReprints, localPrints > 1 ? localPrints - 1 : 0);
+    const basePayload = buildThermalReceiptPayloadFromSaleAndSnapshots({
       sale,
       activeProfile: taxWorkspace?.profile ?? null,
       shopFallback: {
@@ -3200,17 +3215,48 @@ function SellPosPage() {
       },
       serialLookupById,
     });
+    return {
+      ...basePayload,
+      reprintCount: effectiveReprintCount,
+      pendingInvoiceNumber: Boolean(sale.pendingInvoiceNumber),
+    };
   }
 
   async function handlePrintSaleReceipt(sale: ShopSale) {
     setPrintingReceipt(true);
     try {
-      const payload = buildSaleReceiptPayload(sale);
-      const result = await printThermalReceipt(payload, state.receiptSettings);
+      const priorPrints = salePrintCounts[sale.id] ?? 0;
+      let nextReprintCount = sale.reprintCount ?? 0;
+      if (priorPrints > 0) {
+        nextReprintCount = Math.max(nextReprintCount + 1, priorPrints);
+        if (sale.birDocumentNumber && !sale.pendingInvoiceNumber && !sale.queuedOffline) {
+          try {
+            const logRes = await logDocumentReprintRpc(sale.id);
+            if (typeof logRes?.reprint_count === "number") {
+              nextReprintCount = logRes.reprint_count;
+            }
+          } catch (reprintErr) {
+            if (!isMissingUnifiedBirRpcError(reprintErr)) {
+              toast.warning("Reprint printed locally. Audit log will update when online.");
+            }
+          }
+        }
+      }
+      const payload = {
+        ...buildSaleReceiptPayload(sale),
+        reprintCount: priorPrints > 0 ? Math.max(1, nextReprintCount) : 0,
+      };
+      const result = await printThermalReceipt(payload, {
+        ...state.receiptSettings,
+        paperWidth: receiptPreviewWidth,
+      });
+      setSalePrintCounts((prev) => ({ ...prev, [sale.id]: priorPrints + 1 }));
       toast.success(
-        result.mode === "system"
-          ? "Thermal receipt opened for printing"
-          : `Printed on ${result.printerLabel ?? "thermal printer"}`,
+        priorPrints > 0
+          ? `Reprint #${Math.max(1, nextReprintCount)} opened (${receiptPreviewWidth})`
+          : result.mode === "system"
+            ? `Thermal receipt opened (${receiptPreviewWidth})`
+            : `Printed on ${result.printerLabel ?? "thermal printer"}`,
       );
     } catch (err) {
       toast.error(extractErrorMessage(err, "Could not print receipt."));
@@ -3322,13 +3368,41 @@ function SellPosPage() {
           </div>
 
           <div className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-xs lg:sticky lg:top-20">
-            <div className="flex items-center justify-between gap-2 px-1">
-              <h2 className="font-display text-sm font-bold text-foreground">Invoice receipt</h2>
-              <span className="truncate text-xs text-muted-foreground">
-                {receiptHeadingParts.join(" · ")}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+              <div className="min-w-0">
+                <h2 className="font-display text-sm font-bold text-foreground">Invoice receipt</h2>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {receiptHeadingParts.join(" · ")}
+                </span>
+              </div>
+              <div
+                role="group"
+                aria-label="Thermal paper width"
+                className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-muted p-0.5"
+              >
+                {(["58mm", "80mm"] as const).map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => setReceiptPreviewWidth(w)}
+                    className={`min-h-[44px] cursor-pointer whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors sm:min-h-[32px] ${
+                      receiptPreviewWidth === w
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {w}
+                  </button>
+                ))}
+              </div>
             </div>
-            <ReceiptPaperPreview payload={receiptPayload} compact />
+            <ReceiptPaperPreview
+              payload={receiptPayload}
+              paperWidth={receiptPreviewWidth}
+              reprintCount={receiptPayload.reprintCount}
+              pendingInvoice={lastSale.pendingInvoiceNumber}
+              compact
+            />
           </div>
         </div>
 
@@ -3368,7 +3442,42 @@ function SellPosPage() {
 
         <BackHeader title={`Receipt ${lastSale.receiptNo}`} onBack={() => setView("complete")} />
 
-        <ReceiptPaperPreview payload={receiptPayload} />
+        <div className="flex items-center justify-between gap-2 px-1">
+          <span className="text-xs text-muted-foreground">
+            {lastSale.pendingInvoiceNumber
+              ? "Offline queue · Assigns number on sync"
+              : (salePrintCounts[lastSale.id] ?? 0) > 0
+                ? "Next print logs as REPRINT"
+                : "Original copy"}
+          </span>
+          <div
+            role="group"
+            aria-label="Thermal paper width"
+            className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-muted p-0.5"
+          >
+            {(["58mm", "80mm"] as const).map((w) => (
+              <button
+                key={w}
+                type="button"
+                onClick={() => setReceiptPreviewWidth(w)}
+                className={`min-h-[44px] cursor-pointer whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors sm:min-h-[34px] ${
+                  receiptPreviewWidth === w
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {w}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <ReceiptPaperPreview
+          payload={receiptPayload}
+          paperWidth={receiptPreviewWidth}
+          reprintCount={receiptPayload.reprintCount}
+          pendingInvoice={lastSale.pendingInvoiceNumber}
+        />
 
         <ActionBar>
           <PrimaryButton

@@ -13,6 +13,7 @@ import {
 import { buildReceiptEmailHtml, buildReceiptEmailSubject } from "@/lib/receipt-email";
 import type { ShopInvoice } from "@/lib/shop-store";
 import { buildReceiptPlainText, type ThermalReceiptPayload } from "@/lib/thermal-printer";
+export { buildBirSalesInvoiceGmailPayload } from "@/lib/unified-sales";
 
 export type GmailDocumentPayload = {
   to: string;
