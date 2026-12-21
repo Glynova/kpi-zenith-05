@@ -75,6 +75,9 @@ describe("payment-reference", () => {
     expect(isValidPaymentReferenceToken("2026-12-16")).toBe(false);
     expect(isValidPaymentReferenceToken("123")).toBe(false);
     expect(detectPaymentProvider("Paid via GoTyme Bank InstaPay")).toBe("InstaPay");
+    expect(detectPaymentProvider("BDO TERMINAL VISA CONTACTLESS")).toBe("Visa");
+    expect(detectPaymentProvider("MASTERCARD SALE APPR 123456")).toBe("Mastercard");
+    expect(detectPaymentProvider("AMEX CHIP SALE")).toBe("Amex");
   });
 
   it("parses and normalizes structured Gemini receipt JSON cleanly", () => {

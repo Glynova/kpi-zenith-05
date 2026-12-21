@@ -1,6 +1,10 @@
 import { GoogleGenAI } from "@google/genai";
 
-import { parseGeminiReceiptJson, type ReceiptAiExtractionResult } from "@/lib/payment-reference";
+import {
+  parseGeminiReceiptJson,
+  type PaymentReferenceKind,
+  type ReceiptAiExtractionResult,
+} from "@/lib/payment-reference";
 
 export const ALLOWED_RECEIPT_MIME_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 export type AllowedReceiptMimeType = (typeof ALLOWED_RECEIPT_MIME_TYPES)[number];
@@ -53,6 +57,7 @@ export async function extractReceiptReferenceWithGemini(input: {
   imageBase64: string;
   mimeType: AllowedReceiptMimeType;
   expectedAmountPhp?: number;
+  paymentKind?: PaymentReferenceKind;
 }): Promise<ReceiptAiExtractionResult> {
   const cleanBase64 = input.imageBase64.replace(/^data:[^;]+;base64,/i, "").replace(/\s+/g, "");
   if (!cleanBase64 || estimateBase64Bytes(cleanBase64) > MAX_IMAGE_BYTES) {
@@ -60,21 +65,30 @@ export async function extractReceiptReferenceWithGemini(input: {
   }
 
   const ai = getGeminiClient();
+  const isCardSlip = input.paymentKind === "card";
 
   const amountHint =
     typeof input.expectedAmountPhp === "number" && input.expectedAmountPhp > 0
       ? `The POS checkout total is PHP ${input.expectedAmountPhp.toFixed(2)}.`
-      : "Extract the payment transfer amount if shown.";
+      : "Extract the payment amount if shown.";
 
-  const systemInstruction =
-    "You extract payment transaction reference numbers from photos or screenshots of mobile wallets and bank transfer receipts " +
-    "(such as GCash, Maya, InstaPay, PESONet, QR Ph, GoTyme, SeaBank, BPI, BDO, UnionBank). " +
-    "Always pick the transaction/reference/trace number (for example 'Ref. No.', 'Ref No', 'Reference ID', 'Trace No', 'RRN', 'Approval Code'). " +
-    "NEVER return a mobile phone number (09xxxxxxxxx / +639...), merchant code, account ending digits, date/time, or currency amount as referenceNumber. " +
-    "Strip internal spaces between digit groups inside referenceNumber (e.g. '9012 345 678901' becomes '9012345678901'). " +
-    "If no payment reference number is legible or present in the image, return an empty string for referenceNumber and explain briefly in reason.";
+  const systemInstruction = isCardSlip
+    ? "You extract transaction reference numbers from photos of credit/debit card terminal charge slips and receipts " +
+      "(such as Visa, Mastercard, JCB, Amex, UnionPay, BancNet, BDO, BPI, Maya Terminal, Metrobank). " +
+      "Always prioritize the retrieval reference / approval / trace code (in order: 'REF NO' / 'REF#' / 'RRN', 'APPROVAL CODE' / 'AUTH CODE' / 'APPR CODE', or 'TRACE NO'). " +
+      "NEVER return a masked card number (such as ****1234 or 4111-XXXX), terminal ID (TID), merchant ID (MID), batch number, invoice number, date/time, or currency amount as referenceNumber. " +
+      "Strip internal spaces between digit groups inside referenceNumber (e.g. '0012 3456 7890' becomes '001234567890'). " +
+      "If no card reference or approval code is legible in the image, return an empty string for referenceNumber and explain briefly in reason."
+    : "You extract payment transaction reference numbers from photos or screenshots of mobile wallets and bank transfer receipts " +
+      "(such as GCash, Maya, InstaPay, PESONet, QR Ph, GoTyme, SeaBank, BPI, BDO, UnionBank). " +
+      "Always pick the transaction/reference/trace number (for example 'Ref. No.', 'Ref No', 'Reference ID', 'Trace No', 'RRN', 'Approval Code'). " +
+      "NEVER return a mobile phone number (09xxxxxxxxx / +639...), merchant code, account ending digits, date/time, or currency amount as referenceNumber. " +
+      "Strip internal spaces between digit groups inside referenceNumber (e.g. '9012 345 678901' becomes '9012345678901'). " +
+      "If no payment reference number is legible or present in the image, return an empty string for referenceNumber and explain briefly in reason.";
 
-  const promptText = `${amountHint} Read this payment confirmation image and extract the exact payment reference number, e-wallet/bank provider name, and amount paid in PHP.`;
+  const promptText = isCardSlip
+    ? `${amountHint} Read this card terminal slip photo and extract the exact reference / RRN / approval number, card network or terminal bank name, and total amount charged.`
+    : `${amountHint} Read this payment confirmation image and extract the exact payment reference number, e-wallet/bank provider name, and amount paid in PHP.`;
 
   let rawOutputText = "";
   try {
@@ -103,17 +117,19 @@ export async function extractReceiptReferenceWithGemini(input: {
           properties: {
             referenceNumber: {
               type: "string",
-              description:
-                "Payment transaction reference or trace number with spaces removed, or empty string if not legible.",
+              description: isCardSlip
+                ? "Card terminal reference number, RRN, or approval/auth code with spaces removed, or empty string if not legible."
+                : "Payment transaction reference or trace number with spaces removed, or empty string if not legible.",
             },
             provider: {
               type: "string",
-              description:
-                "Wallet or bank name (e.g. GCash, Maya, InstaPay, BPI), or empty string if unclear.",
+              description: isCardSlip
+                ? "Card network or bank terminal name (e.g. Visa, Mastercard, BDO, BPI, Maya), or empty string if unclear."
+                : "Wallet or bank name (e.g. GCash, Maya, InstaPay, BPI), or empty string if unclear.",
             },
             amountPhp: {
               type: "number",
-              description: "Transfer amount in PHP if visible, otherwise 0.",
+              description: "Payment amount if visible, otherwise 0.",
             },
             confidence: {
               type: "string",

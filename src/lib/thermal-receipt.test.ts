@@ -128,6 +128,41 @@ describe("thermal printer receipt builders", () => {
     expect(text).toContain("TOTAL:");
     expect(text).toContain("Thank you for visiting!");
   });
+
+  it("prints Card ref for single Card receipts and Reference for E-wallet receipts", async () => {
+    const cardReceipt: ThermalReceiptPayload = {
+      ...sampleReceipt,
+      paymentMethod: "Card",
+      cashGiven: undefined,
+      changeGiven: undefined,
+      gcashRef: "AUTH-774411",
+    };
+    const cardEsc = new TextDecoder().decode(buildEscPosReceiptBytes(cardReceipt));
+    const cardHtml = await buildThermalReceiptHtml(cardReceipt, {
+      paperWidth: "58mm",
+      showBusinessLogo: false,
+    });
+    const cardText = buildReceiptPlainText(cardReceipt);
+    const cardEmail = buildReceiptEmailHtml(cardReceipt);
+    const cardPreview = renderToStaticMarkup(
+      createElement(ReceiptPaperPreview, { payload: cardReceipt }),
+    );
+
+    expect(cardEsc).toContain("Card ref:");
+    expect(cardEsc).toContain("AUTH-774411");
+    expect(cardHtml).toContain("<span>Card ref</span>");
+    expect(cardText).toContain("Card ref: AUTH-774411");
+    expect(cardEmail).toContain("<td>Card ref</td>");
+    expect(cardPreview).toContain("<span>Card ref</span>");
+
+    const walletReceipt: ThermalReceiptPayload = {
+      ...cardReceipt,
+      paymentMethod: "GCash",
+      gcashRef: "GC-901234",
+    };
+    const walletText = buildReceiptPlainText(walletReceipt);
+    expect(walletText).toContain("Reference: GC-901234");
+  });
 });
 
 import { buildTaxPostingArtifacts, calculateTax } from "./tax/engine";
@@ -1109,6 +1144,28 @@ describe("country-pack receipt templates, migration, and frozen snapshots", () =
       expect(out).toContain("Card");
       expect(out).toContain("QR-7788");
       expect(out).toContain("AUTH-4455");
+    }
+
+    const namedWalletSplit: ThermalReceiptPayload = {
+      ...splitReceipt,
+      paymentMethod: "Split (E-wallet (Maya) + Card)",
+      paymentBreakdown: [
+        { method: "GCash", amount: 150, reference: "QR-7788", walletAccountName: "Maya" },
+        { method: "Card", amount: 187, reference: "AUTH-4455" },
+      ],
+    };
+    const namedHtml = await buildThermalReceiptHtml(namedWalletSplit, {
+      paperWidth: "80mm",
+      showBusinessLogo: false,
+    });
+    const namedPlain = buildReceiptPlainText(namedWalletSplit);
+    const namedEmail = buildReceiptEmailHtml(namedWalletSplit);
+    const namedEsc = new TextDecoder().decode(buildEscPosReceiptBytes(namedWalletSplit));
+    const namedPreview = renderToStaticMarkup(
+      createElement(ReceiptPaperPreview, { payload: namedWalletSplit }),
+    );
+    for (const out of [namedHtml, namedPlain, namedEmail, namedEsc, namedPreview]) {
+      expect(out).toContain("E-wallet (Maya)");
     }
   });
 

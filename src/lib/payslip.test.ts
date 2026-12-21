@@ -11,6 +11,7 @@ import {
   buildTimeHistoryCsv,
   buildTimeHistoryReport,
   findOverlappingPayrollPayouts,
+  formatPayrollPaymentMethodLabel,
   getAttendanceDatePresets,
   getPayrollPaymentMethodChannel,
   normalizePayrollPaymentMethod,
@@ -621,5 +622,54 @@ describe("time history & payslip engine", () => {
     });
     expect(gcashCannotDeductDrawer?.cashDrawerDeducted).toBe(false);
     expect(gcashCannotDeductDrawer?.cashDrawerAmount).toBe(0);
+
+    expect(formatPayrollPaymentMethodLabel("GCash")).toBe("E-wallet / GCash");
+    expect(formatPayrollPaymentMethodLabel("GCash", "Maya")).toBe("E-wallet · Maya");
+    expect(formatPayrollPaymentMethodLabel("Bank", "Maya")).toBe("Bank transfer");
+
+    const gcashWithWallet = normalizePayrollPayoutRecord({
+      id: "pay-gcash-wallet",
+      startDate: "2026-12-01",
+      endDate: "2026-12-15",
+      payoutDate: "2026-12-17",
+      paymentMethod: "GCash",
+      walletAccountId: "wallet-maya",
+      walletAccountName: "Maya",
+      entryMode: "combined",
+      totalAmount: 1850,
+      staffCount: 2,
+      expenseIds: ["exp-gcash-wallet"],
+      items: [],
+    });
+    expect(gcashWithWallet?.walletAccountId).toBe("wallet-maya");
+    expect(gcashWithWallet?.walletAccountName).toBe("Maya");
+
+    const bankIgnoresWallet = normalizePayrollPayoutRecord({
+      id: "pay-bank-wallet",
+      startDate: "2026-12-01",
+      endDate: "2026-12-15",
+      payoutDate: "2026-12-17",
+      paymentMethod: "Bank",
+      walletAccountId: "wallet-maya",
+      walletAccountName: "Maya",
+      entryMode: "combined",
+      totalAmount: 1850,
+      staffCount: 2,
+      expenseIds: ["exp-bank-wallet"],
+      items: [],
+    });
+    expect(bankIgnoresWallet?.walletAccountId).toBeUndefined();
+    expect(bankIgnoresWallet?.walletAccountName).toBeUndefined();
+
+    expect(
+      buildPayrollExpenseNote({
+        startDate: "2026-12-01",
+        endDate: "2026-12-15",
+        payoutDate: "2026-12-17",
+        staffNames: ["Jose Abad"],
+        walletAccountName: "Maya",
+        userNote: "Ref 4401",
+      }),
+    ).toContain("Account: Maya");
   });
 });

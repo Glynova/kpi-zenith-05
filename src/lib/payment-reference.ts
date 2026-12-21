@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export type PaymentReferenceKind = "ewallet" | "card";
+
 export type PaymentReferenceSource = "qr_url" | "labeled_text" | "raw_code" | "ai_receipt";
 
 export type PaymentReferenceExtraction = {
@@ -17,6 +19,11 @@ export type ReceiptAiExtractionResult = {
 };
 
 const PROVIDER_KEYWORDS: Array<{ pattern: RegExp; label: string }> = [
+  { pattern: /\bvisa\b/i, label: "Visa" },
+  { pattern: /\bmaster\s*card\b/i, label: "Mastercard" },
+  { pattern: /\b(?:amex|american\s+express)\b/i, label: "Amex" },
+  { pattern: /\bjcb\b/i, label: "JCB" },
+  { pattern: /\bunion\s*pay\b/i, label: "UnionPay" },
   { pattern: /\bgcash\b/i, label: "GCash" },
   { pattern: /\b(?:maya|paymaya)\b/i, label: "Maya" },
   { pattern: /\binstapay\b/i, label: "InstaPay" },

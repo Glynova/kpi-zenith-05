@@ -293,6 +293,8 @@ import {
 import type { BulkImportItemInput } from "@/lib/stock-bulk-import";
 import type { UnitConversionRule } from "@/lib/units";
 import {
+  appendWalletAccountToSaleNotes,
+  extractWalletAccountFromSaleNotes,
   roundSplitMoney,
   type SalePaymentBreakdownEntry,
   type SplitPaymentLeg,
@@ -545,6 +547,8 @@ export type ShopSale = {
   cashGiven?: number;
   changeGiven?: number;
   gcashRef?: string;
+  walletAccountId?: string;
+  walletAccountName?: string;
   status: "Paid" | "Pay later" | "Refunded";
   queuedOffline?: boolean;
   orderType?: OrderFulfillmentType;
@@ -1135,6 +1139,8 @@ type ShopStoreCtx = {
     customerId?: string;
     cashGiven?: number;
     gcashRef?: string;
+    walletAccountId?: string;
+    walletAccountName?: string;
     splitPayments?: SplitPaymentLeg[];
     tableId?: string;
     useCartLines?: boolean;
@@ -1233,6 +1239,12 @@ type ShopStoreCtx = {
   removeOptionGroupFromItem: (itemId: string, groupId: string) => Promise<void>;
   createCategory: (name: string) => Promise<{ id: string; name: string } | undefined>;
   createUnit: (name: string, short: string) => Promise<void>;
+  saveItemUnitConversions: (
+    productId: string,
+    variantId: string | null,
+    baseUnit: string,
+    rules: Array<{ id?: string; fromUnit: string; factor: number }>,
+  ) => Promise<void>;
   createCustomer: (input: {
     name: string;
     phone?: string;
@@ -1454,6 +1466,8 @@ type ShopStoreCtx = {
     endDate: string;
     payoutDate: string;
     paymentMethod: PayrollPaymentMethod;
+    walletAccountId?: string | null;
+    walletAccountName?: string | null;
     entryMode: PayrollEntryMode;
     deductFromCashDrawer?: boolean;
     note?: string | null;
@@ -2683,6 +2697,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         const unitConversions: UnitConversionRule[] = (
           (unitConversionsRes?.data ?? []) as Row[]
         ).map((u) => ({
+          id: u.id ? String(u.id) : undefined,
           product_id: u.product_id ? String(u.product_id) : null,
           variant_id: u.variant_id ? String(u.variant_id) : null,
           from_unit: String(u.from_unit),
@@ -3258,10 +3273,30 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             };
           });
           const sidPayments = salePaymentsBySale.get(sid);
+          const parsedWallet = extractWalletAccountFromSaleNotes(
+            typeof s.notes === "string" ? s.notes : null,
+          );
+          const resolvedPayments = sidPayments?.map((p) =>
+            p.method === "GCash" && (parsedWallet.walletAccountName || parsedWallet.walletAccountId)
+              ? {
+                  ...p,
+                  ...(parsedWallet.walletAccountId
+                    ? { walletAccountId: parsedWallet.walletAccountId }
+                    : {}),
+                  ...(parsedWallet.walletAccountName
+                    ? { walletAccountName: parsedWallet.walletAccountName }
+                    : {}),
+                }
+              : p,
+          );
           const resolvedMethod: ShopSale["method"] =
-            sidPayments && sidPayments.length > 1 ? "Split" : mapSaleMethod(s.payment_method);
+            resolvedPayments && resolvedPayments.length > 1
+              ? "Split"
+              : mapSaleMethod(s.payment_method);
           const singleNonCashRef =
-            sidPayments && sidPayments.length === 1 ? sidPayments[0]?.reference : undefined;
+            resolvedPayments && resolvedPayments.length === 1
+              ? resolvedPayments[0]?.reference
+              : undefined;
           return {
             id: sid,
             receiptNo: String(s.sale_number || `#${sid.slice(0, 6)}`),
@@ -3275,8 +3310,16 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               staffByUserId.get(String(s.created_by ?? "")) ??
               ownerName,
             method: resolvedMethod,
-            ...(sidPayments && sidPayments.length > 0 ? { paymentBreakdown: sidPayments } : {}),
+            ...(resolvedPayments && resolvedPayments.length > 0
+              ? { paymentBreakdown: resolvedPayments }
+              : {}),
             ...(singleNonCashRef ? { gcashRef: singleNonCashRef } : {}),
+            ...(parsedWallet.walletAccountId
+              ? { walletAccountId: parsedWallet.walletAccountId }
+              : {}),
+            ...(parsedWallet.walletAccountName
+              ? { walletAccountName: parsedWallet.walletAccountName }
+              : {}),
             items: itemsWithTaxCode,
             subtotal: Number(s.subtotal ?? s.total ?? 0),
             discountLabel: s.statutory_discount_type
@@ -3317,17 +3360,29 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             0,
           );
           const qDiscount = q.lines.reduce((sum, l) => sum + Number(l.discount ?? 0), 0);
+          const qParsedWallet = extractWalletAccountFromSaleNotes(q.notes ?? null);
           const qPaymentBreakdown: SalePaymentBreakdownEntry[] = (q.payments ?? [])
             .filter((p) => Number(p.amount ?? 0) > 0)
-            .map((p) => ({
-              method: mapSaleMethod(p.method),
-              amount: roundSplitMoney(Number(p.amount ?? 0)),
-              ...(typeof p.reference === "string" && p.reference.trim()
-                ? { reference: p.reference.trim() }
-                : {}),
-            }));
+            .map((p) => {
+              const mappedMethod = mapSaleMethod(p.method);
+              return {
+                method: mappedMethod,
+                amount: roundSplitMoney(Number(p.amount ?? 0)),
+                ...(typeof p.reference === "string" && p.reference.trim()
+                  ? { reference: p.reference.trim() }
+                  : {}),
+                ...(mappedMethod === "GCash" && qParsedWallet.walletAccountId
+                  ? { walletAccountId: qParsedWallet.walletAccountId }
+                  : {}),
+                ...(mappedMethod === "GCash" && qParsedWallet.walletAccountName
+                  ? { walletAccountName: qParsedWallet.walletAccountName }
+                  : {}),
+              };
+            });
           const qMethod: ShopSale["method"] =
             qPaymentBreakdown.length > 1 ? "Split" : mapSaleMethod(q.payments[0]?.method);
+          const qSingleRef =
+            qPaymentBreakdown.length === 1 ? qPaymentBreakdown[0]?.reference : undefined;
           return {
             id: q.id,
             receiptNo: `QUEUED-${q.id.slice(0, 4).toUpperCase()}`,
@@ -3338,6 +3393,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             cashierName: ownerName,
             method: qMethod,
             ...(qPaymentBreakdown.length > 0 ? { paymentBreakdown: qPaymentBreakdown } : {}),
+            ...(qSingleRef ? { gcashRef: qSingleRef } : {}),
+            ...(qParsedWallet.walletAccountId
+              ? { walletAccountId: qParsedWallet.walletAccountId }
+              : {}),
+            ...(qParsedWallet.walletAccountName
+              ? { walletAccountName: qParsedWallet.walletAccountName }
+              : {}),
             items: q.lines.map((l, idx) => {
               const code = parsedSnap?.itemTaxCodes?.[idx]?.trim();
               const qSerialIds =
@@ -4691,9 +4753,28 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         tableLabel: resolvedTableLabel,
         fulfillmentNote: resolvedFulfillmentNote,
       });
-      const saleNotes = state.activePosCashier?.name
+      const splitWalletLeg =
+        input.method === "Split"
+          ? (input.splitPayments ?? []).find((leg) => leg.method === "GCash")
+          : undefined;
+      const resolvedWalletAccountId =
+        input.method === "GCash"
+          ? input.walletAccountId?.trim() || undefined
+          : splitWalletLeg?.walletAccountId?.trim() || undefined;
+      const resolvedWalletAccountName =
+        input.method === "GCash"
+          ? input.walletAccountName?.trim() || undefined
+          : splitWalletLeg?.walletAccountName?.trim() || undefined;
+      const notesWithCashier = state.activePosCashier?.name
         ? appendCashierToSaleNotes(baseSaleNotes, resolvedCashierName)
         : baseSaleNotes;
+      const saleNotes =
+        resolvedWalletAccountName || resolvedWalletAccountId
+          ? appendWalletAccountToSaleNotes(notesWithCashier, {
+              walletAccountId: resolvedWalletAccountId,
+              walletAccountName: resolvedWalletAccountName,
+            })
+          : notesWithCashier;
 
       const appliedDiscount = localDiscount;
       const saleId = crypto.randomUUID();
@@ -4818,12 +4899,24 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                     ...(positive[0].method !== "Cash" && positive[0].reference?.trim()
                       ? { reference: positive[0].reference.trim() }
                       : {}),
+                    ...(positive[0].method === "GCash" && positive[0].walletAccountId?.trim()
+                      ? { walletAccountId: positive[0].walletAccountId.trim() }
+                      : {}),
+                    ...(positive[0].method === "GCash" && positive[0].walletAccountName?.trim()
+                      ? { walletAccountName: positive[0].walletAccountName.trim() }
+                      : {}),
                   },
                   {
                     method: positive[1].method,
                     amount: secondAmt,
                     ...(positive[1].method !== "Cash" && positive[1].reference?.trim()
                       ? { reference: positive[1].reference.trim() }
+                      : {}),
+                    ...(positive[1].method === "GCash" && positive[1].walletAccountId?.trim()
+                      ? { walletAccountId: positive[1].walletAccountId.trim() }
+                      : {}),
+                    ...(positive[1].method === "GCash" && positive[1].walletAccountName?.trim()
+                      ? { walletAccountName: positive[1].walletAccountName.trim() }
                       : {}),
                   },
                 ];
@@ -4833,6 +4926,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 amount: roundSplitMoney(p.amount),
                 ...(p.method !== "Cash" && p.reference?.trim()
                   ? { reference: p.reference.trim() }
+                  : {}),
+                ...(p.method === "GCash" && p.walletAccountId?.trim()
+                  ? { walletAccountId: p.walletAccountId.trim() }
+                  : {}),
+                ...(p.method === "GCash" && p.walletAccountName?.trim()
+                  ? { walletAccountName: p.walletAccountName.trim() }
                   : {}),
               }));
             })()
@@ -4852,8 +4951,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                   method: dbMethod,
                   amount: paymentAmount,
                   tendered: input.cashGiven ?? null,
-                  ...(input.method === "GCash" && input.gcashRef
-                    ? { reference: input.gcashRef }
+                  ...((input.method === "GCash" || input.method === "Card") &&
+                  input.gcashRef?.trim()
+                    ? { reference: input.gcashRef.trim() }
                     : {}),
                 },
               ];
@@ -5313,7 +5413,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           input.method === "Cash" && input.cashGiven
             ? Math.max(0, input.cashGiven - total)
             : undefined,
-        gcashRef: input.gcashRef,
+        ...(input.gcashRef?.trim() ? { gcashRef: input.gcashRef.trim() } : {}),
+        ...(resolvedWalletAccountId ? { walletAccountId: resolvedWalletAccountId } : {}),
+        ...(resolvedWalletAccountName ? { walletAccountName: resolvedWalletAccountName } : {}),
         status: input.method === "Pay later" ? "Pay later" : "Paid",
         queuedOffline: shouldQueue,
         orderType: resolvedOrderType,
@@ -8544,6 +8646,112 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [state.businessId, refresh],
   );
 
+  const saveItemUnitConversions = useCallback(
+    async (
+      productId: string,
+      variantId: string | null,
+      baseUnit: string,
+      rules: Array<{ id?: string; fromUnit: string; factor: number }>,
+    ) => {
+      const normalizedBase = baseUnit.trim() || "pcs";
+      const sanitized = rules.map((r) => ({
+        id: r.id,
+        from_unit: r.fromUnit.trim(),
+        to_unit: normalizedBase,
+        factor: Math.round(Number(r.factor) * 10000) / 10000,
+      }));
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const others = (curShop.unitConversions ?? []).filter(
+          (u) => !(u.product_id === productId && (u.variant_id ?? null) === variantId),
+        );
+        const nextForScope = sanitized.map((r, idx) => ({
+          id: r.id || `preview-uc-${productId}-${variantId ?? "all"}-${Date.now()}-${idx}`,
+          product_id: productId,
+          variant_id: variantId,
+          from_unit: r.from_unit,
+          to_unit: r.to_unit,
+          factor: r.factor,
+        }));
+        updateLocalPreviewShop({ unitConversions: [...others, ...nextForScope] });
+        refresh();
+        return;
+      }
+
+      if (!state.businessId) return;
+
+      // Load current rows for this exact (product, variant) scope so we only diff what changed
+      let existingQuery = db
+        .from("unit_conversions")
+        .select("id, from_unit, to_unit, factor")
+        .eq("business_id", state.businessId)
+        .eq("product_id", productId);
+      existingQuery = variantId
+        ? existingQuery.eq("variant_id", variantId)
+        : existingQuery.is("variant_id", null);
+
+      const { data: existingRows, error: loadErr } = await existingQuery;
+      if (loadErr) throw loadErr;
+
+      const existingList = (existingRows ?? []) as Array<{
+        id: string;
+        from_unit: string;
+        to_unit: string;
+        factor: number;
+      }>;
+      const existingById = new Map(existingList.map((row) => [row.id, row]));
+
+      // Delete explicitly removed rows first so unique unit names can be re-added cleanly
+      const toKeep = new Set(sanitized.map((r) => r.id).filter(Boolean) as string[]);
+      for (const row of existingList) {
+        if (!toKeep.has(row.id)) {
+          const { error: delErr } = await db
+            .from("unit_conversions")
+            .delete()
+            .eq("id", row.id)
+            .eq("business_id", state.businessId);
+          if (delErr) throw delErr;
+        }
+      }
+
+      for (const row of sanitized) {
+        if (row.id && existingById.has(row.id)) {
+          const prev = existingById.get(row.id)!;
+          if (
+            prev.from_unit !== row.from_unit ||
+            prev.to_unit !== row.to_unit ||
+            Number(prev.factor) !== row.factor
+          ) {
+            const { error: updErr } = await db
+              .from("unit_conversions")
+              .update({
+                from_unit: row.from_unit,
+                to_unit: row.to_unit,
+                factor: row.factor,
+              })
+              .eq("id", row.id)
+              .eq("business_id", state.businessId);
+            if (updErr) throw updErr;
+          }
+        } else {
+          const { error: insErr } = await db.from("unit_conversions").insert({
+            business_id: state.businessId,
+            product_id: productId,
+            variant_id: variantId,
+            from_unit: row.from_unit,
+            to_unit: row.to_unit,
+            factor: row.factor,
+          });
+          if (insErr) throw insErr;
+        }
+      }
+
+      refresh();
+    },
+    [state.businessId, refresh],
+  );
+
   const createCustomer = useCallback(
     async (input: {
       name: string;
@@ -11688,6 +11896,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       endDate: string;
       payoutDate: string;
       paymentMethod: PayrollPaymentMethod;
+      walletAccountId?: string | null;
+      walletAccountName?: string | null;
       entryMode: PayrollEntryMode;
       deductFromCashDrawer?: boolean;
       note?: string | null;
@@ -11728,6 +11938,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         Boolean(input.deductFromCashDrawer) &&
         state.cashDrawerOpen;
 
+      const resolvedPayoutWalletId =
+        input.paymentMethod === "GCash" && input.walletAccountId?.trim()
+          ? input.walletAccountId.trim()
+          : null;
+      const resolvedPayoutWalletName =
+        input.paymentMethod === "GCash" && input.walletAccountName?.trim()
+          ? input.walletAccountName.trim().slice(0, 80)
+          : null;
+
       const expenseDrafts =
         input.entryMode === "per_staff"
           ? payableItems.map((it) => ({
@@ -11746,6 +11965,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 endDate,
                 payoutDate,
                 staffNames: [it.staffName],
+                walletAccountName: resolvedPayoutWalletName,
                 userNote: cleanNote,
               }),
             }))
@@ -11765,6 +11985,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                   endDate,
                   payoutDate,
                   staffNames: payableItems.map((it) => it.staffName),
+                  walletAccountName: resolvedPayoutWalletName,
                   userNote: cleanNote,
                 }),
               },
@@ -11776,6 +11997,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         endDate,
         payoutDate,
         paymentMethod: input.paymentMethod,
+        ...(resolvedPayoutWalletId ? { walletAccountId: resolvedPayoutWalletId } : {}),
+        ...(resolvedPayoutWalletName ? { walletAccountName: resolvedPayoutWalletName } : {}),
         entryMode: input.entryMode,
         totalAmount,
         staffCount: payableItems.length,
@@ -14865,6 +15088,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       removeOptionGroupFromItem: guardAsync(removeOptionGroupFromItem),
       createCategory: guardAsync(createCategory),
       createUnit: guardAsync(createUnit),
+      saveItemUnitConversions: guardAsync(saveItemUnitConversions),
       createCustomer: guardAsync(createCustomer),
       updateCustomer: guardAsync(updateCustomer),
       updateCustomerEmail: guardAsync(updateCustomerEmail),
@@ -14978,6 +15202,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     removeOptionGroupFromItem,
     createCategory,
     createUnit,
+    saveItemUnitConversions,
     createCustomer,
     updateCustomer,
     updateCustomerEmail,

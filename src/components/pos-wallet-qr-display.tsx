@@ -47,8 +47,7 @@ export function PosWalletQrDisplay({
               No store QR code uploaded yet
             </span>
             <span className="block text-xs text-muted-foreground">
-              Add a payment QR code to an E-Wallet or Bank card in Money so customers can scan it
-              here.
+              Add a payment QR code to an E-Wallet card in Money so customers can scan it here.
             </span>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">

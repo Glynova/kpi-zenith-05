@@ -19,6 +19,7 @@ import {
   extractPaymentReferenceFromCodeOrText,
   normalizePaymentReference,
   type PaymentReferenceExtraction,
+  type PaymentReferenceKind,
 } from "@/lib/payment-reference";
 import { cn } from "@/lib/utils";
 
@@ -133,12 +134,14 @@ function readFileAsJpegBase64(file: File): Promise<{ base64: string; previewUrl:
 
 export function PosPaymentReferenceCapture({
   mode = "upload",
+  paymentKind = "ewallet",
   businessId,
   expectedAmountPhp,
   disabled = false,
   onReferenceDetected,
 }: {
   mode?: ReferenceCaptureMode;
+  paymentKind?: PaymentReferenceKind;
   businessId: string | null;
   expectedAmountPhp: number;
   disabled?: boolean;
@@ -148,6 +151,7 @@ export function PosPaymentReferenceCapture({
     amountPhp?: number | null;
   }) => void;
 }) {
+  const isCardSlip = paymentKind === "card";
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraState, setCameraState] = useState<"idle" | "starting" | "ready" | "error">("idle");
   const [cameraError, setCameraError] = useState("");
@@ -395,8 +399,12 @@ export function PosPaymentReferenceCapture({
       if (!hasConfiguredSupabaseEnv() || !businessId) {
         setFeedback({
           status: "warning",
-          message: "AI receipt photo reading requires an active cloud session",
-          detail: "Type the e-wallet reference number manually below.",
+          message: isCardSlip
+            ? "Card slip photo reading requires an active cloud session"
+            : "AI receipt photo reading requires an active cloud session",
+          detail: isCardSlip
+            ? "Type the card terminal reference number manually below."
+            : "Type the e-wallet reference number manually below.",
         });
         return;
       }
@@ -407,6 +415,7 @@ export function PosPaymentReferenceCapture({
           mimeType: "image/jpeg",
           imageBase64: base64,
           expectedAmountPhp: expectedAmountPhp > 0 ? expectedAmountPhp : undefined,
+          paymentKind,
         },
       });
 
@@ -454,7 +463,7 @@ export function PosPaymentReferenceCapture({
       await extractReferenceFromPreparedImage({
         dataUrl,
         base64,
-        sourceLabel: "Camera AI receipt read",
+        sourceLabel: isCardSlip ? "Camera card slip read" : "Camera AI receipt read",
         allowQrDecode: false,
       });
     } catch (err) {
@@ -481,7 +490,7 @@ export function PosPaymentReferenceCapture({
       await extractReferenceFromPreparedImage({
         dataUrl: previewUrl,
         base64,
-        sourceLabel: "Uploaded screenshot read",
+        sourceLabel: isCardSlip ? "Uploaded card slip read" : "Uploaded screenshot read",
         allowQrDecode: true,
       });
     } catch (err) {
@@ -595,7 +604,11 @@ export function PosPaymentReferenceCapture({
               <div className="relative overflow-hidden rounded-xl border border-border bg-muted/30">
                 <img
                   src={snapshotPreviewUrl}
-                  alt="Captured payment receipt preview"
+                  alt={
+                    isCardSlip
+                      ? "Captured card terminal slip preview"
+                      : "Captured payment receipt preview"
+                  }
                   referrerPolicy="no-referrer"
                   className="mx-auto max-h-48 w-full object-contain"
                 />
@@ -634,7 +647,9 @@ export function PosPaymentReferenceCapture({
                       void extractReferenceFromPreparedImage({
                         dataUrl: snapshotPreviewUrl,
                         base64,
-                        sourceLabel: "Camera AI receipt read",
+                        sourceLabel: isCardSlip
+                          ? "Camera card slip read"
+                          : "Camera AI receipt read",
                         allowQrDecode: false,
                       });
                     }
@@ -650,11 +665,14 @@ export function PosPaymentReferenceCapture({
             <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-muted/25 px-4 py-5 text-center">
               <div className="space-y-1">
                 <span className="block text-sm font-semibold text-foreground">
-                  Snap customer payment confirmation
+                  {isCardSlip
+                    ? "Snap card terminal charge slip"
+                    : "Snap customer payment confirmation"}
                 </span>
                 <span className="block text-xs text-muted-foreground">
-                  Take a clear photo of the receipt screen or slip to auto-fill the reference
-                  number.
+                  {isCardSlip
+                    ? "Photograph the approval code, RRN, or reference line on the terminal slip."
+                    : "Take a clear photo of the receipt screen or slip to auto-fill the reference number."}
                 </span>
               </div>
               <button
@@ -695,7 +713,11 @@ export function PosPaymentReferenceCapture({
               <div className="relative overflow-hidden rounded-xl border border-border bg-muted/30">
                 <img
                   src={uploadedPreviewUrl}
-                  alt="Uploaded payment receipt preview"
+                  alt={
+                    isCardSlip
+                      ? "Uploaded card terminal slip preview"
+                      : "Uploaded payment receipt preview"
+                  }
                   referrerPolicy="no-referrer"
                   className="mx-auto max-h-48 w-full object-contain"
                 />
@@ -730,7 +752,9 @@ export function PosPaymentReferenceCapture({
                       void extractReferenceFromPreparedImage({
                         dataUrl: uploadedPreviewUrl,
                         base64,
-                        sourceLabel: "Uploaded screenshot read",
+                        sourceLabel: isCardSlip
+                          ? "Uploaded card slip read"
+                          : "Uploaded screenshot read",
                         allowQrDecode: true,
                       });
                     }
@@ -767,10 +791,14 @@ export function PosPaymentReferenceCapture({
             >
               <ImagePlus className="size-6 text-primary" />
               <span className="text-sm font-semibold text-foreground">
-                Upload payment receipt screenshot or photo
+                {isCardSlip
+                  ? "Upload card terminal slip photo"
+                  : "Upload payment receipt screenshot or photo"}
               </span>
               <span className="text-xs text-muted-foreground">
-                Drop an image here or click to browse · PNG, JPG, or WebP
+                {isCardSlip
+                  ? "Drop a slip photo here or click to browse · PNG, JPG, or WebP"
+                  : "Drop an image here or click to browse · PNG, JPG, or WebP"}
               </span>
             </button>
           )}
@@ -784,7 +812,11 @@ export function PosPaymentReferenceCapture({
           className="flex items-center gap-2 text-xs font-medium text-muted-foreground"
         >
           <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
-          <span>Reading payment reference number...</span>
+          <span>
+            {isCardSlip
+              ? "Reading card terminal reference number..."
+              : "Reading payment reference number..."}
+          </span>
         </div>
       )}
 

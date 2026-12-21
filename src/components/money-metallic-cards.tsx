@@ -338,7 +338,7 @@ export function FinanceCardDialog({
       setHolderName(initialCard.holderName ?? "");
       setOpeningBalance(String(initialCard.openingBalance ?? 0));
       setFinish(initialCard.finish);
-      setQrCodeUrl(initialCard.qrCodeUrl ?? null);
+      setQrCodeUrl(cardSupportsQrCode(initialCard.kind) ? (initialCard.qrCodeUrl ?? null) : null);
     } else {
       setName("");
       setKind("bank");
@@ -382,171 +382,208 @@ export function FinanceCardDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[460px]">
+      <DialogContent className="max-h-[92vh] gap-4 overflow-y-auto p-5 sm:p-6 md:max-w-[780px] md:overflow-visible">
         <DialogHeader>
-          <DialogTitle className="font-display">
+          <DialogTitle className="font-display text-lg font-bold">
             {initialCard ? "Edit card & finish" : "Add bank card"}
           </DialogTitle>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Live metallic preview */}
-          <div
-            className={cn(
-              "relative flex h-[128px] w-full flex-col justify-between overflow-hidden rounded-2xl border p-4",
-              previewTheme.surfaceClass,
-              previewTheme.borderClass,
-              previewTheme.textClass,
-            )}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p
-                  className={cn("truncate text-[11px] font-semibold", previewTheme.mutedTextClass)}
-                >
-                  {institution.trim() || KIND_LABELS[kind]}
-                </p>
-                <p className="truncate font-display text-sm font-bold">
-                  {name.trim() || "Account name"}
-                </p>
-              </div>
-              <span className={cn("text-[11px] font-semibold", previewTheme.mutedTextClass)}>
-                {previewTheme.label}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <EmvChip fill={previewTheme.chipFill} />
-                <span className="font-display text-lg font-extrabold tabular-nums">
-                  {formatMoney(
-                    Number.isFinite(Number(openingBalance)) ? Number(openingBalance) : 0,
-                  )}
-                </span>
-              </div>
-              <span className={cn("text-xs tabular-nums", previewTheme.mutedTextClass)}>
-                {last4.replace(/\D/g, "").slice(-4)
-                  ? `•••• ${last4.replace(/\D/g, "").slice(-4)}`
-                  : holderName.trim() || KIND_LABELS[kind]}
-              </span>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <Label>Metallic finish</Label>
-            <div className="grid grid-cols-6 gap-2">
-              {METALLIC_FINISH_KEYS.map((key) => {
-                const preset = METALLIC_FINISHES[key];
-                const active = finish === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setFinish(key)}
-                    title={preset.label}
-                    aria-label={preset.label}
-                    aria-pressed={active}
-                    className={cn(
-                      "h-9 w-full cursor-pointer rounded-lg border transition",
-                      preset.swatchClass,
-                      active
-                        ? "border-primary ring-2 ring-primary ring-offset-2 ring-offset-background"
-                        : "border-border opacity-85 hover:opacity-100",
-                    )}
-                  />
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="col-span-2 space-y-1.5 sm:col-span-1">
-              <Label htmlFor="finance-card-name">Card / wallet name</Label>
-              <Input
-                id="finance-card-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. BDO Operating"
-                required
-              />
-            </div>
-            <div className="col-span-2 space-y-1.5 sm:col-span-1">
-              <Label htmlFor="finance-card-kind">Account type</Label>
-              <select
-                id="finance-card-kind"
-                value={kind}
-                onChange={(e) => setKind(e.target.value as FinanceCardKind)}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-[296px_1fr] md:items-start">
+            {/* Left column: live metallic preview, finish swatches, and optional E-Wallet QR */}
+            <div className="space-y-3.5">
+              <div
+                className={cn(
+                  "relative flex h-[144px] w-full flex-col justify-between overflow-hidden rounded-2xl border p-4",
+                  previewTheme.surfaceClass,
+                  previewTheme.borderClass,
+                  previewTheme.textClass,
+                )}
               >
-                <option value="bank">Bank account</option>
-                <option value="ewallet">E-Wallet</option>
-                <option value="cash">Cash drawer</option>
-                <option value="credit">Credit card</option>
-              </select>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 opacity-55"
+                  style={{
+                    backgroundImage: `linear-gradient(115deg, transparent 22%, ${previewTheme.sheenColor} 45%, transparent 62%), repeating-linear-gradient(0deg, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 1px, transparent 1px, transparent 3px)`,
+                  }}
+                />
+                <div className="relative z-10 flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p
+                      className={cn(
+                        "truncate text-[11px] font-semibold",
+                        previewTheme.mutedTextClass,
+                      )}
+                    >
+                      {institution.trim() || KIND_LABELS[kind]}
+                    </p>
+                    <p className="truncate font-display text-sm font-bold">
+                      {name.trim() || "Account name"}
+                    </p>
+                  </div>
+                  <span
+                    className={cn(
+                      "shrink-0 text-[11px] font-semibold",
+                      previewTheme.mutedTextClass,
+                    )}
+                  >
+                    {previewTheme.label}
+                  </span>
+                </div>
+                <div className="relative z-10 flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <EmvChip fill={previewTheme.chipFill} />
+                    <span className="truncate font-display text-lg font-extrabold tabular-nums">
+                      {formatMoney(
+                        Number.isFinite(Number(openingBalance)) ? Number(openingBalance) : 0,
+                      )}
+                    </span>
+                  </div>
+                  <span
+                    className={cn(
+                      "shrink-0 text-xs font-medium tabular-nums",
+                      previewTheme.mutedTextClass,
+                    )}
+                  >
+                    {last4.replace(/\D/g, "").slice(-4)
+                      ? `•••• ${last4.replace(/\D/g, "").slice(-4)}`
+                      : holderName.trim() || KIND_LABELS[kind]}
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label>Metallic finish</Label>
+                <div className="grid grid-cols-6 gap-2">
+                  {METALLIC_FINISH_KEYS.map((key) => {
+                    const preset = METALLIC_FINISHES[key];
+                    const active = finish === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setFinish(key)}
+                        title={preset.label}
+                        aria-label={preset.label}
+                        aria-pressed={active}
+                        className={cn(
+                          "h-9 w-full cursor-pointer rounded-lg border transition",
+                          preset.swatchClass,
+                          active
+                            ? "border-primary ring-2 ring-primary ring-offset-2 ring-offset-background"
+                            : "border-border opacity-85 hover:opacity-100",
+                        )}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+
+              {supportsQr && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="finance-card-qr">Payment QR code (optional)</Label>
+                  <ImageUpload
+                    id="finance-card-qr"
+                    variant="dropzone"
+                    compact
+                    businessId={businessId}
+                    value={qrCodeUrl}
+                    onChange={setQrCodeUrl}
+                    pathPrefix="card-qr"
+                    hint="Upload payment QR"
+                    subHint="PNG, JPG, or WEBP"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Right column: account details in 3 balanced rows */}
+            <div className="space-y-3.5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="finance-card-name">Card / wallet name</Label>
+                  <Input
+                    id="finance-card-name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. BDO Operating"
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="finance-card-kind">Account type</Label>
+                  <select
+                    id="finance-card-kind"
+                    value={kind}
+                    onChange={(e) => setKind(e.target.value as FinanceCardKind)}
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="bank">Bank account</option>
+                    <option value="ewallet">E-Wallet</option>
+                    <option value="cash">Cash drawer</option>
+                    <option value="credit">Credit card</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="finance-card-inst">Bank / provider</Label>
+                  <Input
+                    id="finance-card-inst"
+                    value={institution}
+                    onChange={(e) => setInstitution(e.target.value)}
+                    placeholder="e.g. BPI, UnionBank"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="finance-card-last4">Last 4 digits (optional)</Label>
+                  <Input
+                    id="finance-card-last4"
+                    value={last4}
+                    inputMode="numeric"
+                    maxLength={4}
+                    onChange={(e) => setLast4(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                    placeholder="4829"
+                    className="tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="finance-card-holder">Label / cardholder</Label>
+                  <Input
+                    id="finance-card-holder"
+                    value={holderName}
+                    onChange={(e) => setHolderName(e.target.value)}
+                    placeholder="e.g. Main branch"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="finance-card-opening">Opening balance</Label>
+                  <Input
+                    id="finance-card-opening"
+                    type="number"
+                    step="0.01"
+                    value={openingBalance}
+                    onChange={(e) => setOpeningBalance(e.target.value)}
+                    className="tabular-nums"
+                  />
+                </div>
+              </div>
+
+              {supportsQr && (
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  This wallet appears in POS E-wallet and Payroll dropdowns even without a QR code.
+                  Uploading a QR shows it for customer scanning during POS checkout.
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="finance-card-inst">Bank / provider</Label>
-              <Input
-                id="finance-card-inst"
-                value={institution}
-                onChange={(e) => setInstitution(e.target.value)}
-                placeholder="e.g. BPI, UnionBank"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="finance-card-last4">Last 4 digits (optional)</Label>
-              <Input
-                id="finance-card-last4"
-                value={last4}
-                inputMode="numeric"
-                maxLength={4}
-                onChange={(e) => setLast4(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                placeholder="4829"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="finance-card-holder">Label / cardholder</Label>
-              <Input
-                id="finance-card-holder"
-                value={holderName}
-                onChange={(e) => setHolderName(e.target.value)}
-                placeholder="e.g. Main branch"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="finance-card-opening">Opening balance</Label>
-              <Input
-                id="finance-card-opening"
-                type="number"
-                step="0.01"
-                value={openingBalance}
-                onChange={(e) => setOpeningBalance(e.target.value)}
-              />
-            </div>
-          </div>
-
-          {supportsQr && (
-            <div className="space-y-1.5">
-              <Label htmlFor="finance-card-qr">Payment QR code (optional)</Label>
-              <ImageUpload
-                id="finance-card-qr"
-                variant="dropzone"
-                businessId={businessId}
-                value={qrCodeUrl}
-                onChange={setQrCodeUrl}
-                pathPrefix="card-qr"
-                hint="Upload payment QR code"
-                subHint="Shown at POS E-wallet checkout for customer scanning · PNG, JPG, or WEBP"
-              />
-            </div>
-          )}
-
-          <DialogFooter className="flex-row items-center justify-between gap-2 pt-2 sm:justify-between">
+          <DialogFooter className="flex-row items-center justify-between gap-2 border-t border-border pt-4 sm:justify-between">
             {initialCard && !initialCard.isDefault && onDelete ? (
               <Button
                 type="button"
@@ -556,7 +593,7 @@ export function FinanceCardDialog({
                   onDelete(initialCard.id);
                   onOpenChange(false);
                 }}
-                className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                className="gap-1.5 whitespace-nowrap text-destructive hover:bg-destructive/10 hover:text-destructive"
               >
                 <Trash2 className="size-4" />
                 Remove
@@ -565,10 +602,17 @@ export function FinanceCardDialog({
               <span />
             )}
             <div className="flex items-center gap-2">
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                className="whitespace-nowrap"
+                onClick={() => onOpenChange(false)}
+              >
                 Cancel
               </Button>
-              <Button type="submit">{initialCard ? "Save changes" : "Add card"}</Button>
+              <Button type="submit" className="whitespace-nowrap">
+                {initialCard ? "Save changes" : "Add card"}
+              </Button>
             </div>
           </DialogFooter>
         </form>

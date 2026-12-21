@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Ruler, X } from "lucide-react";
+import { ArrowRightLeft, Ruler, X } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -15,23 +15,92 @@ import {
   StatusPill,
 } from "@/components/shop-ui";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
+import { UnitConversionDialog } from "@/components/unit-conversion-dialog";
 import { useShopStore } from "@/lib/shop-store";
 import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
+import { normalizeUnit } from "@/lib/units";
 
 export const Route = createFileRoute("/_authenticated/_shell/units")({
   component: WaysToSellPage,
 });
 
+function formatRuleFactor(value: number): string {
+  if (!Number.isFinite(value)) return "0";
+  return String(Math.round(value * 10000) / 10000);
+}
+
 function WaysToSellPage() {
   const { state, loading, createUnit } = useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
   const [openAdd, setOpenAdd] = useState(false);
+  const [conversionOpen, setConversionOpen] = useState(false);
+  const [conversionProductId, setConversionProductId] = useState<string | undefined>(undefined);
+  const [conversionVariantId, setConversionVariantId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [short, setShort] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const conversionGroups = useMemo(() => {
+    const itemsById = new Map(state.items.map((it) => [it.id, it]));
+    const groups = new Map<
+      string,
+      {
+        productId: string;
+        variantId: string | null;
+        itemName: string;
+        variantName: string | null;
+        baseUnit: string;
+        rulesText: string[];
+      }
+    >();
+
+    for (const rule of state.unitConversions) {
+      if (!rule.product_id) continue;
+      const item = itemsById.get(rule.product_id);
+      if (!item) continue;
+      const variantId = rule.variant_id ?? null;
+      const variantName = variantId
+        ? (item.variants?.find((v) => v.id === variantId)?.name ?? null)
+        : null;
+      const baseUnit = normalizeUnit(item.sellBy || "pcs");
+      const fromNorm = normalizeUnit(rule.from_unit);
+      const toNorm = normalizeUnit(rule.to_unit);
+      const rawFactor = Number(rule.factor);
+      const eq =
+        toNorm === baseUnit
+          ? `1 ${rule.from_unit} = ${formatRuleFactor(rawFactor)} ${baseUnit}`
+          : fromNorm === baseUnit && rawFactor > 0
+            ? `1 ${rule.to_unit} = ${formatRuleFactor(1 / rawFactor)} ${baseUnit}`
+            : `1 ${rule.from_unit} = ${formatRuleFactor(rawFactor)} ${rule.to_unit}`;
+
+      const key = `${rule.product_id}::${variantId ?? ""}`;
+      const current = groups.get(key) ?? {
+        productId: rule.product_id,
+        variantId,
+        itemName: item.name,
+        variantName,
+        baseUnit,
+        rulesText: [],
+      };
+      current.rulesText.push(eq);
+      groups.set(key, current);
+    }
+
+    return [...groups.values()].sort((a, b) => {
+      const byName = a.itemName.localeCompare(b.itemName);
+      if (byName !== 0) return byName;
+      return (a.variantName ?? "").localeCompare(b.variantName ?? "");
+    });
+  }, [state.items, state.unitConversions]);
+
   if (loading) {
     return <ShopLoadingState label="Loading units..." />;
+  }
+
+  function openConversionModal(productId?: string, variantId: string | null = null) {
+    setConversionProductId(productId);
+    setConversionVariantId(variantId);
+    setConversionOpen(true);
   }
 
   async function addUnit(e: React.FormEvent) {
@@ -64,16 +133,28 @@ function WaysToSellPage() {
         title="Ways to sell"
         backTo="/stock"
         right={
-          <InlineAddButton
-            label="Add way"
-            disabled={isReadOnly}
-            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
-            onClick={() => setOpenAdd(true)}
-          />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={isReadOnly}
+              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+              onClick={() => openConversionModal()}
+              className="inline-flex h-11 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-border bg-card px-3.5 text-[13px] font-semibold text-foreground shadow-[var(--shadow-card)] transition hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50 sm:px-4 sm:text-sm"
+            >
+              <ArrowRightLeft className="size-4 shrink-0 text-primary" />
+              <span>Unit conversion</span>
+            </button>
+            <InlineAddButton
+              label="Add way"
+              disabled={isReadOnly}
+              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+              onClick={() => setOpenAdd(true)}
+            />
+          </div>
         }
       />
 
-      <ReadOnlyUpgradeNotice actionLabel="add ways to sell" />
+      <ReadOnlyUpgradeNotice actionLabel="add ways to sell or edit unit conversions" />
 
       <GroupCard>
         {state.units.length === 0 ? (
@@ -98,6 +179,80 @@ function WaysToSellPage() {
           ))
         )}
       </GroupCard>
+
+      {/* Per-item conversions quick-scan summary */}
+      <GroupCard>
+        <div className="flex items-center justify-between gap-3 border-b border-divider px-4 py-3.5 sm:px-5">
+          <div className="min-w-0">
+            <h2 className="font-display text-sm font-bold text-foreground sm:text-base">
+              Item unit conversions ({conversionGroups.length})
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Custom base-to-conversion rules used in recipes, POs, stock counts, and transfers.
+            </p>
+          </div>
+        </div>
+
+        {conversionGroups.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-3 p-6 text-center">
+            <p className="text-sm text-muted-foreground">No per-item conversions configured yet.</p>
+            <button
+              type="button"
+              disabled={isReadOnly}
+              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+              onClick={() => openConversionModal()}
+              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] bg-secondary px-3.5 text-xs font-bold text-primary transition hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <ArrowRightLeft className="size-3.5" />
+              <span>Set unit conversion</span>
+            </button>
+          </div>
+        ) : (
+          <div className="divide-y divide-divider">
+            {conversionGroups.map((group) => (
+              <div
+                key={`${group.productId}::${group.variantId ?? "all"}`}
+                className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="truncate text-sm font-bold text-foreground">
+                      {group.itemName}
+                    </span>
+                    {group.variantName && (
+                      <span className="text-xs font-medium text-primary">
+                        ({group.variantName})
+                      </span>
+                    )}
+                    <span className="text-xs font-medium text-muted-foreground">
+                      · Base: {group.baseUnit}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs font-medium tabular-nums text-muted-foreground">
+                    {group.rulesText.join(" · ")}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isReadOnly}
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                  onClick={() => openConversionModal(group.productId, group.variantId)}
+                  className="inline-flex h-9 shrink-0 cursor-pointer items-center rounded-[10px] border border-border bg-card px-3 text-xs font-semibold text-foreground transition hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Edit
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </GroupCard>
+
+      <UnitConversionDialog
+        open={conversionOpen}
+        onOpenChange={setConversionOpen}
+        initialProductId={conversionProductId}
+        initialVariantId={conversionVariantId}
+      />
 
       {openAdd && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">

@@ -15,6 +15,7 @@ export const extractPaymentReferenceFromReceiptImage = createServerFn({ method: 
         mimeType: z.enum(["image/png", "image/jpeg", "image/webp"]),
         imageBase64: z.string().min(16).max(8_500_000),
         expectedAmountPhp: z.number().nonnegative().optional(),
+        paymentKind: z.enum(["ewallet", "card"]).optional(),
       })
       .parse(input),
   )
@@ -36,5 +37,6 @@ export const extractPaymentReferenceFromReceiptImage = createServerFn({ method: 
       imageBase64: data.imageBase64,
       mimeType: data.mimeType,
       expectedAmountPhp: data.expectedAmountPhp,
+      paymentKind: data.paymentKind,
     });
   });

@@ -970,6 +970,7 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
       paymentMethod: formatPaymentMethodSummaryLabel(
         sale.method,
         sale.paymentBreakdown as SalePaymentBreakdownEntry[] | undefined,
+        sale.walletAccountName,
       ),
       ...(sale.paymentBreakdown && sale.paymentBreakdown.length > 0
         ? { paymentBreakdown: sale.paymentBreakdown }
@@ -1237,6 +1238,7 @@ export function buildThermalReceiptPayloadFromSaleAndSnapshots(input: {
     paymentMethod: formatPaymentMethodSummaryLabel(
       sale.method,
       sale.paymentBreakdown as SalePaymentBreakdownEntry[] | undefined,
+      sale.walletAccountName,
     ),
     ...(sale.paymentBreakdown && sale.paymentBreakdown.length > 0
       ? { paymentBreakdown: sale.paymentBreakdown }

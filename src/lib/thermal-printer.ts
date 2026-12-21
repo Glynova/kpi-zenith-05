@@ -1,5 +1,8 @@
 import { formatCurrency, formatExactReceiptDateTime } from "@/lib/format";
-import { getPaymentMethodDisplayLabel } from "@/lib/pos-split-payment";
+import {
+  getPaymentMethodDisplayLabel,
+  getSinglePaymentReferenceLabel,
+} from "@/lib/pos-split-payment";
 import { printHtmlDocument } from "@/lib/print-frame";
 import {
   normalizeReceiptSettings,
@@ -58,6 +61,7 @@ export type ThermalReceiptPaymentEntry = {
   method: string;
   amount: number;
   reference?: string;
+  walletAccountName?: string;
 };
 
 export type ThermalReceiptPayload = {
@@ -488,7 +492,7 @@ export function buildEscPosReceiptBytes(
 
   if (receipt.paymentBreakdown && receipt.paymentBreakdown.length > 1) {
     for (const part of receipt.paymentBreakdown) {
-      const label = getPaymentMethodDisplayLabel(part.method);
+      const label = getPaymentMethodDisplayLabel(part.method, part.walletAccountName);
       pushLine(padColumns(label, formatEscPosMoney(part.amount, currency), cols));
       if (part.reference?.trim()) {
         pushLine(padColumns(`${label} ref:`, part.reference.trim(), cols));
@@ -502,7 +506,9 @@ export function buildEscPosReceiptBytes(
     pushLine(padColumns("Change", formatEscPosMoney(receipt.changeGiven, currency), cols));
   }
   if (receipt.gcashRef) {
-    pushLine(padColumns("Ref no.:", receipt.gcashRef, cols));
+    const refLabel =
+      receipt.paymentMethod.trim().toLowerCase() === "card" ? "Card ref:" : "Ref no.:";
+    pushLine(padColumns(refLabel, receipt.gcashRef, cols));
   }
 
   const complianceLines = (receipt.complianceLines ?? []).map((l) => l.trim()).filter(Boolean);
@@ -675,7 +681,7 @@ export async function buildThermalReceiptHtml(
     receipt.paymentBreakdown && receipt.paymentBreakdown.length > 1
       ? receipt.paymentBreakdown
           .map((part) => {
-            const label = getPaymentMethodDisplayLabel(part.method);
+            const label = getPaymentMethodDisplayLabel(part.method, part.walletAccountName);
             const refRow = part.reference?.trim()
               ? `<div class="kv muted"><span>${escHtml(label)} ref</span><span>${escHtml(part.reference.trim())}</span></div>`
               : "";
@@ -696,7 +702,7 @@ export async function buildThermalReceiptHtml(
   }
   ${
     receipt.gcashRef
-      ? `<div class="kv muted"><span>Reference</span><span>${escHtml(receipt.gcashRef)}</span></div>`
+      ? `<div class="kv muted"><span>${escHtml(getSinglePaymentReferenceLabel(receipt.paymentMethod))}</span><span>${escHtml(receipt.gcashRef)}</span></div>`
       : ""
   }
   ${
@@ -772,7 +778,7 @@ export function buildReceiptPlainText(receipt: ThermalReceiptPayload): string {
     `TOTAL: ${money(receipt.total)}`,
     ...(receipt.paymentBreakdown && receipt.paymentBreakdown.length > 1
       ? receipt.paymentBreakdown.flatMap((part) => {
-          const label = getPaymentMethodDisplayLabel(part.method);
+          const label = getPaymentMethodDisplayLabel(part.method, part.walletAccountName);
           return [
             `${label}: ${money(part.amount)}`,
             ...(part.reference?.trim() ? [`${label} ref: ${part.reference.trim()}`] : []),
@@ -785,7 +791,9 @@ export function buildReceiptPlainText(receipt: ThermalReceiptPayload): string {
     ...(receipt.changeGiven !== undefined && receipt.changeGiven > 0
       ? [`Change: ${money(receipt.changeGiven)}`]
       : []),
-    ...(receipt.gcashRef ? [`Reference: ${receipt.gcashRef}`] : []),
+    ...(receipt.gcashRef
+      ? [`${getSinglePaymentReferenceLabel(receipt.paymentMethod)}: ${receipt.gcashRef}`]
+      : []),
     ...((receipt.complianceLines ?? []).map((l) => l.trim()).filter(Boolean).length > 0
       ? [
           "--------------------------------",

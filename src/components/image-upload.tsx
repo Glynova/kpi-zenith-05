@@ -131,6 +131,8 @@ type Props = {
   disabled?: boolean;
   /** Optional filename prefix inside `{businessId}/`, e.g. `"logo"`. */
   pathPrefix?: string;
+  /** Tighter vertical sizing for single-screen dialogs. */
+  compact?: boolean;
 };
 
 const ACCEPTED = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
@@ -147,6 +149,7 @@ export function ImageUpload({
   subHint,
   disabled = false,
   pathPrefix,
+  compact = false,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -217,8 +220,16 @@ export function ImageUpload({
       <div>
         {input}
         {value ? (
-          <div className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-sm">
-            <div className="size-14 shrink-0 overflow-hidden rounded-md border bg-muted">
+          <div
+            className={`flex items-center gap-2.5 rounded-xl border border-border bg-card shadow-sm ${
+              compact ? "p-2.5" : "p-3"
+            }`}
+          >
+            <div
+              className={`${
+                compact ? "size-11" : "size-14"
+              } shrink-0 overflow-hidden rounded-md border bg-muted`}
+            >
               {src ? (
                 <img src={src} alt="Attachment" className="size-full object-cover" />
               ) : (
@@ -228,15 +239,19 @@ export function ImageUpload({
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex min-w-0 items-center gap-1.5">
                 <span className="truncate text-sm font-medium">{displayName}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">· Attached</span>
+                {!compact && (
+                  <span className="shrink-0 text-xs text-muted-foreground">· Attached</span>
+                )}
               </div>
+              {compact && <p className="text-xs text-muted-foreground">QR attached</p>}
             </div>
             <Button
               type="button"
               variant="outline"
               size="sm"
+              className="shrink-0 whitespace-nowrap"
               disabled={disabled || uploading}
               onClick={() => inputRef.current?.click()}
             >
@@ -246,6 +261,7 @@ export function ImageUpload({
               type="button"
               variant="ghost"
               size="icon"
+              className="shrink-0"
               aria-label="Remove attachment"
               disabled={disabled || uploading}
               onClick={() => {
@@ -271,17 +287,29 @@ export function ImageUpload({
               setDragging(false);
               pick(e.dataTransfer.files?.[0]);
             }}
-            className={`flex w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-4 py-7 text-center transition-colors press ${
-              dragging ? "border-primary bg-accent/40" : "bg-muted/30 hover:bg-accent/30"
-            }`}
+            className={`flex w-full flex-col items-center justify-center rounded-xl border border-dashed text-center transition-colors press ${
+              compact ? "gap-1 px-3 py-3" : "gap-1.5 px-4 py-7"
+            } ${dragging ? "border-primary bg-accent/40" : "bg-muted/30 hover:bg-accent/30"}`}
           >
             {uploading ? (
-              <Loader2 className="size-5 animate-spin text-muted-foreground" />
+              <Loader2 className="size-4 animate-spin text-muted-foreground" />
             ) : (
-              <UploadCloud className="size-5 text-muted-foreground" />
+              <UploadCloud
+                className={
+                  compact ? "size-4 text-muted-foreground" : "size-5 text-muted-foreground"
+                }
+              />
             )}
-            <span className="text-sm font-medium">{uploading ? "Uploading…" : hint}</span>
-            <span className="text-xs text-muted-foreground">
+            <span className={compact ? "text-xs font-semibold" : "text-sm font-medium"}>
+              {uploading ? "Uploading…" : hint}
+            </span>
+            <span
+              className={
+                compact
+                  ? "text-[11px] leading-tight text-muted-foreground"
+                  : "text-xs text-muted-foreground"
+              }
+            >
               {subHint ?? `PNG, JPG, WEBP up to ${maxSizeMB}MB`}
             </span>
           </button>

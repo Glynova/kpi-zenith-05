@@ -5,6 +5,7 @@ import {
   DEFAULT_FINANCE_CARDS,
   deriveCardBalances,
   expandRecurringOccurrences,
+  getEwalletFinanceCards,
   getPosWalletQrCards,
   normalizeFinanceSettings,
   sanitizeCardQrCodeUrl,
@@ -172,9 +173,9 @@ describe("money-projection", () => {
     expect(result30.points.find((p) => p.date === "2026-12-25")?.events).toContain("Store Rent");
   });
 
-  it("validates, normalizes, and prioritizes E-Wallet and Bank card QR codes for POS checkout", () => {
+  it("validates, normalizes, and restricts payment QR codes to E-Wallet cards for POS checkout", () => {
     expect(cardSupportsQrCode("ewallet")).toBe(true);
-    expect(cardSupportsQrCode("bank")).toBe(true);
+    expect(cardSupportsQrCode("bank")).toBe(false);
     expect(cardSupportsQrCode("cash")).toBe(false);
     expect(cardSupportsQrCode("credit")).toBe(false);
 
@@ -204,6 +205,11 @@ describe("money-projection", () => {
           qrCodeUrl: "biz-1/card-qr-gcash.png",
         },
         {
+          id: "c-ewallet-no-qr",
+          name: "Maya Business",
+          kind: "ewallet",
+        },
+        {
           id: "c-bank-empty",
           name: "UnionBank",
           kind: "bank",
@@ -212,11 +218,15 @@ describe("money-projection", () => {
     });
 
     expect(normalized.cards[0].qrCodeUrl).toBeUndefined();
-    expect(normalized.cards[1].qrCodeUrl).toBe("biz-1/card-qr-bpi.png");
+    expect(normalized.cards[1].qrCodeUrl).toBeUndefined();
     expect(normalized.cards[2].qrCodeUrl).toBe("biz-1/card-qr-gcash.png");
 
-    // E-wallet QR cards are ordered before bank QR cards, and empty/cash cards are excluded
+    // All E-wallet cards appear in POS / Payroll E-wallet account pickers even without QR codes
+    const allEwallets = getEwalletFinanceCards(normalized.cards);
+    expect(allEwallets.map((c) => c.id)).toEqual(["c-ewallet", "c-ewallet-no-qr"]);
+
+    // Only E-wallet cards with QR codes appear in POS store QR checkout
     const posQrCards = getPosWalletQrCards(normalized.cards);
-    expect(posQrCards.map((c) => c.id)).toEqual(["c-ewallet", "c-bank"]);
+    expect(posQrCards.map((c) => c.id)).toEqual(["c-ewallet"]);
   });
 });

@@ -1,5 +1,8 @@
 import { formatCurrency } from "@/lib/format";
-import { getPaymentMethodDisplayLabel } from "@/lib/pos-split-payment";
+import {
+  getPaymentMethodDisplayLabel,
+  getSinglePaymentReferenceLabel,
+} from "@/lib/pos-split-payment";
 import {
   buildReceiptPlainText,
   formatReceiptSerialSubline,
@@ -188,7 +191,10 @@ export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
                   receipt.paymentBreakdown && receipt.paymentBreakdown.length > 1
                     ? receipt.paymentBreakdown
                         .map((part) => {
-                          const label = getPaymentMethodDisplayLabel(part.method);
+                          const label = getPaymentMethodDisplayLabel(
+                            part.method,
+                            part.walletAccountName,
+                          );
                           const refRow = part.reference?.trim()
                             ? `<tr style="color:#64748b;"><td>${escHtml(label)} ref</td><td align="right">${escHtml(part.reference.trim())}</td></tr>`
                             : "";
@@ -209,7 +215,7 @@ export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
                 }
                 ${
                   receipt.gcashRef
-                    ? `<tr style="color:#64748b;"><td>Reference</td><td align="right">${escHtml(receipt.gcashRef)}</td></tr>`
+                    ? `<tr style="color:#64748b;"><td>${escHtml(getSinglePaymentReferenceLabel(receipt.paymentMethod))}</td><td align="right">${escHtml(receipt.gcashRef)}</td></tr>`
                     : ""
                 }
               </table>

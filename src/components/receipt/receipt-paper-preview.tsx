@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 
 import { useImageSrc } from "@/components/image-upload";
-import { getPaymentMethodDisplayLabel } from "@/lib/pos-split-payment";
+import {
+  getPaymentMethodDisplayLabel,
+  getSinglePaymentReferenceLabel,
+} from "@/lib/pos-split-payment";
 import { formatReceiptPaperMoney } from "@/lib/tax/receipt-template";
 import {
   formatReceiptSerialSubline,
@@ -235,7 +238,7 @@ export function ReceiptPaperPreview({
         {payload.paymentBreakdown &&
           payload.paymentBreakdown.length > 1 &&
           payload.paymentBreakdown.map((part, idx) => {
-            const label = getPaymentMethodDisplayLabel(part.method);
+            const label = getPaymentMethodDisplayLabel(part.method, part.walletAccountName);
             return (
               <div key={`${part.method}-${idx}`} className="space-y-0.5">
                 <div className="flex justify-between gap-2 text-slate-700">
@@ -265,7 +268,7 @@ export function ReceiptPaperPreview({
         )}
         {payload.gcashRef && (
           <div className="flex justify-between gap-2 text-slate-600">
-            <span>Reference</span>
+            <span>{getSinglePaymentReferenceLabel(payload.paymentMethod)}</span>
             <span className="tabular-nums">{payload.gcashRef}</span>
           </div>
         )}

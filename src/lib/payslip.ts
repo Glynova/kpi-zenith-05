@@ -1439,6 +1439,8 @@ export type PayrollPayoutRecord = {
   endDate: string;
   payoutDate: string;
   paymentMethod: PayrollPaymentMethod;
+  walletAccountId?: string | null;
+  walletAccountName?: string | null;
   entryMode: PayrollEntryMode;
   totalAmount: number;
   staffCount: number;
@@ -1475,8 +1477,14 @@ export function getPayrollPaymentMethodChannel(
   return "cash";
 }
 
-export function formatPayrollPaymentMethodLabel(method: PayrollPaymentMethod): string {
-  if (method === "GCash") return "E-wallet / GCash";
+export function formatPayrollPaymentMethodLabel(
+  method: PayrollPaymentMethod,
+  walletAccountName?: string | null,
+): string {
+  if (method === "GCash") {
+    const cleanWallet = walletAccountName?.trim();
+    return cleanWallet ? `E-wallet · ${cleanWallet}` : "E-wallet / GCash";
+  }
   if (method === "Bank") return "Bank transfer";
   return method;
 }
@@ -1532,12 +1540,27 @@ export function normalizePayrollPayoutRecord(raw: unknown): PayrollPayoutRecord 
       : totalAmount
     : 0;
 
+  const walletAccountId =
+    paymentMethod === "GCash" &&
+    typeof obj.walletAccountId === "string" &&
+    obj.walletAccountId.trim()
+      ? obj.walletAccountId.trim()
+      : null;
+  const walletAccountName =
+    paymentMethod === "GCash" &&
+    typeof obj.walletAccountName === "string" &&
+    obj.walletAccountName.trim()
+      ? obj.walletAccountName.trim().slice(0, 80)
+      : null;
+
   return {
     id,
     startDate,
     endDate,
     payoutDate: /^\d{4}-\d{2}-\d{2}$/.test(payoutDate) ? payoutDate : toLocalIsoDate(),
     paymentMethod,
+    ...(walletAccountId ? { walletAccountId } : {}),
+    ...(walletAccountName ? { walletAccountName } : {}),
     entryMode,
     totalAmount,
     staffCount: Math.max(items.length, Math.floor(Number(obj.staffCount) || 0)),
@@ -1597,6 +1620,7 @@ export function buildPayrollExpenseNote(params: {
   endDate: string;
   payoutDate: string;
   staffNames: readonly string[];
+  walletAccountName?: string | null;
   userNote?: string | null;
 }): string {
   const rangeLabel = formatDateRangeLabel(params.startDate, params.endDate);
@@ -1608,6 +1632,7 @@ export function buildPayrollExpenseNote(params: {
   const parts = [
     `Pay period: ${rangeLabel}`,
     `Paid: ${formatIsoDateDisplay(params.payoutDate)}`,
+    ...(params.walletAccountName?.trim() ? [`Account: ${params.walletAccountName.trim()}`] : []),
     ...(namesSummary ? [`Staff: ${namesSummary}`] : []),
     ...(params.userNote?.trim() ? [`Ref: ${params.userNote.trim()}`] : []),
   ];

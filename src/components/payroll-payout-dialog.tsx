@@ -4,12 +4,14 @@ import {
   AlertTriangle,
   Building2,
   CheckCircle2,
+  ChevronDown,
   CreditCard,
   Smartphone,
   Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { EwalletAccountMenuItems } from "@/components/ewallet-account-picker";
 import {
   Dialog,
   DialogContent,
@@ -17,9 +19,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { formatExactPayCurrency } from "@/lib/employee-id";
 import { financeTrackerQueryKey, loadFinanceTrackerSettings } from "@/lib/finance-settings";
-import { DEFAULT_FINANCE_CARDS } from "@/lib/money-projection";
+import { DEFAULT_FINANCE_CARDS, getEwalletFinanceCards } from "@/lib/money-projection";
 import {
   formatDateRangeLabel,
   formatPayrollPaymentMethodLabel,
@@ -73,6 +80,7 @@ export function PayrollPayoutDialog({
 }) {
   const { state, confirmPayrollPayout } = useShopStore();
   const [paymentMethod, setPaymentMethod] = useState<PayrollPaymentMethod>("Cash");
+  const [selectedWalletCardId, setSelectedWalletCardId] = useState("");
   const [payoutDate, setPayoutDate] = useState(() => toLocalIsoDate());
   const [deductFromCashDrawer, setDeductFromCashDrawer] = useState(true);
   const [entryMode, setEntryMode] = useState<PayrollEntryMode>("combined");
@@ -85,15 +93,36 @@ export function PayrollPayoutDialog({
     queryFn: () => loadFinanceTrackerSettings(state.businessId!),
   });
 
+  const ewalletCards = useMemo(
+    () => getEwalletFinanceCards(financeQuery.data?.cards ?? DEFAULT_FINANCE_CARDS),
+    [financeQuery.data?.cards],
+  );
+
+  const selectedWalletCard = useMemo(
+    () => ewalletCards.find((c) => c.id === selectedWalletCardId) ?? ewalletCards[0] ?? null,
+    [ewalletCards, selectedWalletCardId],
+  );
+
   useEffect(() => {
     if (!open) return;
     const todayIso = toLocalIsoDate();
     setPaymentMethod("Cash");
+    setSelectedWalletCardId("");
     setPayoutDate(todayIso);
     setDeductFromCashDrawer(Boolean(state.cashDrawerOpen));
     setEntryMode("combined");
     setNote("");
   }, [open, state.cashDrawerOpen]);
+
+  useEffect(() => {
+    if (ewalletCards.length === 0) {
+      setSelectedWalletCardId("");
+      return;
+    }
+    setSelectedWalletCardId((prev) =>
+      ewalletCards.some((card) => card.id === prev) ? prev : ewalletCards[0]!.id,
+    );
+  }, [ewalletCards]);
 
   const payableStaff = useMemo(
     () => selectedPayslips.filter((p) => p.netPay > 0),
@@ -110,15 +139,19 @@ export function PayrollPayoutDialog({
     };
   }, [payableStaff]);
 
+  const activeWalletName = paymentMethod === "GCash" ? (selectedWalletCard?.name ?? null) : null;
+  const activeWalletId = paymentMethod === "GCash" ? (selectedWalletCard?.id ?? null) : null;
+
   const linkedCardName = useMemo(() => {
     const cards = financeQuery.data?.cards ?? DEFAULT_FINANCE_CARDS;
+    if (paymentMethod === "GCash" && selectedWalletCard) return selectedWalletCard.name;
     const targetChannel = getPayrollPaymentMethodChannel(paymentMethod);
     const matched = cards.find((c) => c.linkedChannel === targetChannel);
     if (matched) return matched.name;
     if (targetChannel === "ewallet") return "GCash / E-Wallet";
     if (targetChannel === "bank") return "Bank / Card";
     return "Cash Drawer";
-  }, [financeQuery.data?.cards, paymentMethod]);
+  }, [financeQuery.data?.cards, paymentMethod, selectedWalletCard]);
 
   const showCashDrawerOption = paymentMethod === "Cash" && state.cashDrawerOpen;
 
@@ -137,6 +170,8 @@ export function PayrollPayoutDialog({
         endDate,
         payoutDate,
         paymentMethod,
+        walletAccountId: activeWalletId,
+        walletAccountName: activeWalletName,
         entryMode,
         deductFromCashDrawer: showCashDrawerOption ? deductFromCashDrawer : false,
         note: note.trim() || null,
@@ -155,10 +190,11 @@ export function PayrollPayoutDialog({
           netPay: p.netPay,
         })),
       });
+      const methodLabel = formatPayrollPaymentMethodLabel(paymentMethod, record.walletAccountName);
       toast.success(
         record.cashDrawerDeducted
-          ? `Confirmed ${formatExactPayCurrency(record.totalAmount, currency)} payroll via ${formatPayrollPaymentMethodLabel(paymentMethod)} — logged to Cashflow, Finance & Cash Drawer.`
-          : `Confirmed ${formatExactPayCurrency(record.totalAmount, currency)} payroll via ${formatPayrollPaymentMethodLabel(paymentMethod)} — logged to Cashflow & Finance.`,
+          ? `Confirmed ${formatExactPayCurrency(record.totalAmount, currency)} payroll via ${methodLabel} — logged to Cashflow, Finance & Cash Drawer.`
+          : `Confirmed ${formatExactPayCurrency(record.totalAmount, currency)} payroll via ${methodLabel} — logged to Cashflow & Finance.`,
       );
       onConfirmed?.(record);
       onClose();
@@ -236,6 +272,45 @@ export function PayrollPayoutDialog({
               {PAYMENT_METHODS.map((m) => {
                 const Icon = m.icon;
                 const active = paymentMethod === m.id;
+                const isMultiWallet = m.id === "GCash" && ewalletCards.length > 1;
+                if (isMultiWallet) {
+                  const triggerLabel =
+                    active && selectedWalletCard ? selectedWalletCard.name : m.label;
+                  return (
+                    <DropdownMenu key={m.id}>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label="Choose E-wallet account for payroll payout"
+                          className={cn(
+                            "flex h-10 min-w-0 cursor-pointer items-center justify-center gap-1 rounded-lg border px-2 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                            active
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-background text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          <Icon className="size-3.5 shrink-0" />
+                          <span className="truncate">{triggerLabel}</span>
+                          <ChevronDown className="size-3 shrink-0 opacity-80" aria-hidden="true" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="w-60">
+                        <EwalletAccountMenuItems
+                          cards={ewalletCards}
+                          selectedCardId={active ? selectedWalletCard?.id : null}
+                          onSelectCard={(card) => {
+                            setPaymentMethod("GCash");
+                            setSelectedWalletCardId(card.id);
+                          }}
+                        />
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  );
+                }
+                const singleWalletLabel =
+                  m.id === "GCash" && ewalletCards.length === 1 && ewalletCards[0]!.name.trim()
+                    ? ewalletCards[0]!.name
+                    : m.label;
                 return (
                   <button
                     key={m.id}
@@ -249,18 +324,19 @@ export function PayrollPayoutDialog({
                       }
                     }}
                     className={cn(
-                      "flex h-10 items-center justify-center gap-1.5 rounded-lg border px-2 text-xs font-semibold whitespace-nowrap transition-colors",
+                      "flex h-10 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                       active
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-border bg-background text-muted-foreground hover:text-foreground",
                     )}
                   >
                     <Icon className="size-3.5 shrink-0" />
-                    <span>{m.label}</span>
+                    <span className="truncate">{singleWalletLabel}</span>
                   </button>
                 );
               })}
             </div>
+            <p className="text-[11px] text-muted-foreground">Account: {linkedCardName}</p>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">

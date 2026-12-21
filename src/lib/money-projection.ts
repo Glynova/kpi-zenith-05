@@ -21,7 +21,7 @@ export type FinanceCard = {
 };
 
 export function cardSupportsQrCode(kind: FinanceCardKind): boolean {
-  return kind === "ewallet" || kind === "bank";
+  return kind === "ewallet";
 }
 
 export function sanitizeCardQrCodeUrl(raw: unknown): string | undefined {
@@ -47,14 +47,14 @@ export function sanitizeCardQrCodeUrl(raw: unknown): string | undefined {
   return undefined;
 }
 
+export function getEwalletFinanceCards(cards: FinanceCard[]): FinanceCard[] {
+  return cards.filter((card) => card.kind === "ewallet");
+}
+
 export function getPosWalletQrCards(cards: FinanceCard[]): FinanceCard[] {
-  const eligible = cards.filter(
-    (card) => cardSupportsQrCode(card.kind) && Boolean(sanitizeCardQrCodeUrl(card.qrCodeUrl)),
+  return getEwalletFinanceCards(cards).filter((card) =>
+    Boolean(sanitizeCardQrCodeUrl(card.qrCodeUrl)),
   );
-  return [
-    ...eligible.filter((card) => card.kind === "ewallet"),
-    ...eligible.filter((card) => card.kind === "bank"),
-  ];
 }
 
 export type RecurringFrequency = "weekly" | "monthly" | "quarterly";

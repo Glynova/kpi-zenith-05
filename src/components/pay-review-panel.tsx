@@ -272,7 +272,10 @@ export function PayReviewPanel({
         staffId: row.staffId,
         staffName: row.name,
         priorPeriodLabel: formatDateRangeLabel(latest.payout.startDate, latest.payout.endDate),
-        priorMethod: formatPayrollPaymentMethodLabel(latest.payout.paymentMethod),
+        priorMethod: formatPayrollPaymentMethodLabel(
+          latest.payout.paymentMethod,
+          latest.payout.walletAccountName,
+        ),
         isExactMatch: latest.isExactMatch,
       });
     }
@@ -450,8 +453,11 @@ export function PayReviewPanel({
                       </div>
                       <div className="truncate text-[11px] text-muted-foreground tabular-nums">
                         Paid {formatIsoDateDisplay(payout.payoutDate)} ·{" "}
-                        {formatPayrollPaymentMethodLabel(payout.paymentMethod)} ·{" "}
-                        {payout.staffCount} {payout.staffCount === 1 ? "staff" : "staff"} ·{" "}
+                        {formatPayrollPaymentMethodLabel(
+                          payout.paymentMethod,
+                          payout.walletAccountName,
+                        )}{" "}
+                        · {payout.staffCount} {payout.staffCount === 1 ? "staff" : "staff"} ·{" "}
                         {payout.entryMode === "per_staff" ? "Per-staff entries" : "Combined entry"}
                         {payout.cashDrawerDeducted ? " · Drawer deducted" : ""}
                       </div>
@@ -571,7 +577,12 @@ export function PayReviewPanel({
                             latestOverlap.payout.startDate,
                             latestOverlap.payout.endDate,
                           )}{" "}
-                          via {formatPayrollPaymentMethodLabel(latestOverlap.payout.paymentMethod)})
+                          via{" "}
+                          {formatPayrollPaymentMethodLabel(
+                            latestOverlap.payout.paymentMethod,
+                            latestOverlap.payout.walletAccountName,
+                          )}
+                          )
                         </span>
                       ) : null}
                     </div>
@@ -705,7 +716,7 @@ export function PayReviewPanel({
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               {voidTarget
-                ? `${formatDateRangeLabel(voidTarget.startDate, voidTarget.endDate)} · Paid ${formatIsoDateDisplay(voidTarget.payoutDate)} via ${formatPayrollPaymentMethodLabel(voidTarget.paymentMethod)}`
+                ? `${formatDateRangeLabel(voidTarget.startDate, voidTarget.endDate)} · Paid ${formatIsoDateDisplay(voidTarget.payoutDate)} via ${formatPayrollPaymentMethodLabel(voidTarget.paymentMethod, voidTarget.walletAccountName)}`
                 : ""}
             </DialogDescription>
           </DialogHeader>

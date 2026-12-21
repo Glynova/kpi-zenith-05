@@ -39,7 +39,10 @@ import {
 import { formatExactReceiptDateTime } from "@/lib/format";
 import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { formatOrderFulfillmentSummary, getOrderFulfillmentLabel } from "@/lib/pos-order-details";
-import { formatPaymentMethodSummaryLabel } from "@/lib/pos-split-payment";
+import {
+  formatPaymentMethodSummaryLabel,
+  formatSalePaymentReferenceSummary,
+} from "@/lib/pos-split-payment";
 import { useShopStore, type ShopSale } from "@/lib/shop-store";
 import { isManagerOrOwnerStaffRole } from "@/lib/staff-pins";
 import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
@@ -103,6 +106,13 @@ function SalesHistoryPage() {
       (getOrderFulfillmentLabel(s.orderType) ?? "").toLowerCase().includes(q) ||
       (s.tableLabel ?? "").toLowerCase().includes(q) ||
       (s.fulfillmentNote ?? "").toLowerCase().includes(q) ||
+      (s.gcashRef ?? "").toLowerCase().includes(q) ||
+      (s.walletAccountName ?? "").toLowerCase().includes(q) ||
+      (s.paymentBreakdown ?? []).some(
+        (p) =>
+          (p.reference ?? "").toLowerCase().includes(q) ||
+          (p.walletAccountName ?? "").toLowerCase().includes(q),
+      ) ||
       s.items.some((i) => i.name.toLowerCase().includes(q))
     );
   });
@@ -277,7 +287,11 @@ function SalesHistoryPage() {
             <dl className="shop-navy-card p-6 text-center">
               <dt className="text-xs text-white/70">
                 {[
-                  formatPaymentMethodSummaryLabel(selected.method, selected.paymentBreakdown),
+                  formatPaymentMethodSummaryLabel(
+                    selected.method,
+                    selected.paymentBreakdown,
+                    selected.walletAccountName,
+                  ),
                   getOrderFulfillmentLabel(selected.orderType),
                   selected.tableLabel,
                 ]
@@ -288,6 +302,18 @@ function SalesHistoryPage() {
                 {formatPhp(selected.total)}
               </dd>
               <dd className="mt-1 text-xs text-white/75">{selected.customerName}</dd>
+              {(() => {
+                const refSummary = formatSalePaymentReferenceSummary({
+                  method: selected.method,
+                  singleRef: selected.gcashRef,
+                  paymentBreakdown: selected.paymentBreakdown,
+                });
+                return refSummary ? (
+                  <dd className="mt-1.5 font-mono text-xs tabular-nums text-white/80">
+                    {refSummary}
+                  </dd>
+                ) : null;
+              })()}
               {selected.fulfillmentNote && (
                 <dd className="mt-1 text-xs text-white/70">Note: {selected.fulfillmentNote}</dd>
               )}
@@ -471,7 +497,16 @@ function SalesHistoryPage() {
                       timeZone: tz,
                       todayKey,
                     }),
-                formatPaymentMethodSummaryLabel(sale.method, sale.paymentBreakdown),
+                formatPaymentMethodSummaryLabel(
+                  sale.method,
+                  sale.paymentBreakdown,
+                  sale.walletAccountName,
+                ),
+                formatSalePaymentReferenceSummary({
+                  method: sale.method,
+                  singleRef: sale.gcashRef,
+                  paymentBreakdown: sale.paymentBreakdown,
+                }),
                 formatOrderFulfillmentSummary({
                   orderType: sale.orderType,
                   tableLabel: sale.tableLabel,

@@ -75,6 +75,7 @@ import {
   MobileCameraScannerDialog,
   type ScanLookupOutcome,
 } from "@/components/pos-barcode-modals";
+import { EwalletAccountMenuItems } from "@/components/ewallet-account-picker";
 import { CashInOutDialog, OpenRegisterDialog } from "@/components/cash-drawer-dialog";
 import { PosPaymentReferenceCapture } from "@/components/pos-payment-reference-capture";
 import { PosWalletQrDisplay } from "@/components/pos-wallet-qr-display";
@@ -90,7 +91,7 @@ const TablesProductionWorkspace = lazy(() =>
   })),
 );
 import { financeTrackerQueryKey, loadFinanceTrackerSettings } from "@/lib/finance-settings";
-import { getPosWalletQrCards } from "@/lib/money-projection";
+import { getEwalletFinanceCards, getPosWalletQrCards } from "@/lib/money-projection";
 import {
   loadScannerConfig,
   playScanTone,
@@ -132,6 +133,7 @@ import {
   getSplitReferencePlaceholder,
   isReferenceSupportedMethod,
   selectDistinctSplitMethodPair,
+  validateSplitPaymentReferences,
   type SplitPaymentLeg,
   type SplitPaymentMethod,
 } from "@/lib/pos-split-payment";
@@ -342,6 +344,14 @@ function SellPosPage() {
   const [walletPayModeTouched, setWalletPayModeTouched] = useState(false);
   const [selectedWalletQrCardId, setSelectedWalletQrCardId] = useState("");
 
+  // Required card terminal reference & slip scan state
+  const [cardRef, setCardRef] = useState("");
+  const [cardScanMode, setCardScanMode] = useState<"upload" | "camera">("upload");
+  const [splitScanLeg, setSplitScanLeg] = useState<{
+    leg: "first" | "second";
+    mode: "upload" | "camera";
+  } | null>(null);
+
   const retailQuery = useQuery({
     queryKey: ["retail-modules", state.businessId],
     enabled: !!state.businessId,
@@ -354,10 +364,42 @@ function SellPosPage() {
     queryFn: () => loadFinanceTrackerSettings(state.businessId!),
   });
 
+  const [selectedWalletCardId, setSelectedWalletCardId] = useState("");
+  const [splitFirstWalletCardId, setSplitFirstWalletCardId] = useState("");
+  const [splitSecondWalletCardId, setSplitSecondWalletCardId] = useState("");
+
+  const ewalletCards = useMemo(
+    () => getEwalletFinanceCards(financeQuery.data?.cards ?? []),
+    [financeQuery.data?.cards],
+  );
+
+  const selectedWalletCard = useMemo(
+    () => ewalletCards.find((card) => card.id === selectedWalletCardId) ?? ewalletCards[0] ?? null,
+    [ewalletCards, selectedWalletCardId],
+  );
+
   const walletQrCards = useMemo(
     () => getPosWalletQrCards(financeQuery.data?.cards ?? []),
     [financeQuery.data?.cards],
   );
+
+  useEffect(() => {
+    if (ewalletCards.length === 0) {
+      setSelectedWalletCardId("");
+      setSplitFirstWalletCardId("");
+      setSplitSecondWalletCardId("");
+      return;
+    }
+    setSelectedWalletCardId((prev) =>
+      ewalletCards.some((card) => card.id === prev) ? prev : ewalletCards[0]!.id,
+    );
+    setSplitFirstWalletCardId((prev) =>
+      ewalletCards.some((card) => card.id === prev) ? prev : ewalletCards[0]!.id,
+    );
+    setSplitSecondWalletCardId((prev) =>
+      ewalletCards.some((card) => card.id === prev) ? prev : ewalletCards[0]!.id,
+    );
+  }, [ewalletCards]);
 
   useEffect(() => {
     if (walletQrCards.length > 0) {
@@ -666,6 +708,8 @@ function SellPosPage() {
       extra?: {
         cashGiven?: number;
         gcashRef?: string;
+        walletAccountId?: string;
+        walletAccountName?: string;
         splitPayments?: SplitPaymentLeg[];
         pin?: string;
       },
@@ -693,6 +737,24 @@ function SellPosPage() {
         toast.error(msg);
         return;
       }
+      if (method === "Card" && !extra?.gcashRef?.trim()) {
+        const msg = "Enter the reference number from the card terminal before completing the sale.";
+        setCheckoutError({ error: { message: msg }, method, extra });
+        toast.error(msg);
+        return;
+      }
+      if (method === "Split") {
+        const missingCardRef = (extra?.splitPayments ?? []).some(
+          (leg) => leg.method === "Card" && !leg.reference?.trim(),
+        );
+        if (missingCardRef) {
+          const msg =
+            "Enter the card terminal reference number for the Card split payment before completing the sale.";
+          setCheckoutError({ error: { message: msg }, method, extra });
+          toast.error(msg);
+          return;
+        }
+      }
       setCheckoutError(null);
       setBusy(true);
       try {
@@ -702,6 +764,8 @@ function SellPosPage() {
           customerId: customer?.id,
           cashGiven: extra?.cashGiven,
           gcashRef: extra?.gcashRef,
+          walletAccountId: extra?.walletAccountId,
+          walletAccountName: extra?.walletAccountName,
           splitPayments: extra?.splitPayments,
           tableId: activeTable?.id,
           tableLabel: orderType === "dine_in" ? activeTable?.number : undefined,
@@ -772,8 +836,11 @@ function SellPosPage() {
         setReceiptSentEmail(null);
         setSendReceiptOpen(false);
         setManualGcashRef("");
+        setCardRef("");
+        setCardScanMode("upload");
         setSplitFirstRef("");
         setSplitSecondRef("");
+        setSplitScanLeg(null);
         setWalletPayModeTouched(false);
         setApprovedDiscountPin(null);
         setView("complete");
@@ -1879,6 +1946,23 @@ function SellPosPage() {
 
   /* Y3 Pay with GCash / E-wallet */
   if (view === "gcash") {
+    const selectedWalletHasQr = Boolean(
+      selectedWalletCard && walletQrCards.some((c) => c.id === selectedWalletCard.id),
+    );
+    const activeWalletLabel = selectedWalletCard?.name || "e-wallet";
+    const selectWalletAndSyncMode = (card: (typeof ewalletCards)[number]) => {
+      setCheckoutError(null);
+      setSelectedWalletCardId(card.id);
+      const hasQr = walletQrCards.some((c) => c.id === card.id);
+      setWalletPayModeTouched(true);
+      if (hasQr) {
+        setSelectedWalletQrCardId(card.id);
+        setWalletPayMode("store-qr");
+      } else {
+        setWalletPayMode("upload");
+      }
+    };
+
     return (
       <PageStage size="narrow">
         <BackHeader
@@ -1887,6 +1971,31 @@ function SellPosPage() {
             setCheckoutError(null);
             setView("charge");
           }}
+          right={
+            ewalletCards.length > 1 ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Change E-wallet account"
+                    className="inline-flex h-10 max-w-[11rem] cursor-pointer items-center gap-1.5 rounded-full bg-secondary px-3.5 text-xs font-semibold text-primary dark:text-blue-300"
+                  >
+                    <Smartphone className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{activeWalletLabel}</span>
+                    <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-60">
+                  <EwalletAccountMenuItems
+                    cards={ewalletCards}
+                    selectedCardId={selectedWalletCard?.id}
+                    onSelectCard={selectWalletAndSyncMode}
+                    showQrHint
+                  />
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : undefined
+          }
         />
 
         <ReadOnlyUpgradeNotice actionLabel="complete e-wallet payments" />
@@ -1894,7 +2003,9 @@ function SellPosPage() {
 
         <GroupCard className="space-y-4 p-5 text-center sm:p-6">
           <dl>
-            <dt className="text-sm font-medium text-muted-foreground">Amount due via e-wallet</dt>
+            <dt className="text-sm font-medium text-muted-foreground">
+              Amount due via {activeWalletLabel}
+            </dt>
             <dd className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums text-foreground">
               {formatPhp(totalDue)}
             </dd>
@@ -1962,16 +2073,71 @@ function SellPosPage() {
           </div>
 
           {walletPayMode === "store-qr" ? (
-            <PosWalletQrDisplay
-              cards={walletQrCards}
-              selectedCardId={selectedWalletQrCardId}
-              onSelectCard={setSelectedWalletQrCardId}
-              loading={financeQuery.isLoading}
-              onSwitchToCaptureRef={() => {
-                setWalletPayModeTouched(true);
-                setWalletPayMode("upload");
-              }}
-            />
+            selectedWalletCard && !selectedWalletHasQr ? (
+              <div className="space-y-3 border-t border-border/80 pt-4">
+                <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-muted/25 px-4 py-6 text-center">
+                  <span className="grid size-11 place-items-center rounded-xl bg-muted text-muted-foreground">
+                    <QrCode className="size-5" />
+                  </span>
+                  <div className="space-y-1">
+                    <span className="block text-sm font-semibold text-foreground">
+                      No QR code uploaded for {selectedWalletCard.name}
+                    </span>
+                    <span className="block text-xs text-muted-foreground">
+                      Upload a payment screenshot below, pick another E-wallet with a QR code, or
+                      add a QR in Money.
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWalletPayModeTouched(true);
+                        setWalletPayMode("upload");
+                      }}
+                      className="inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-xs hover:opacity-95"
+                    >
+                      <ImagePlus className="size-3.5" />
+                      Upload payment screenshot
+                    </button>
+                    {walletQrCards.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedWalletCardId(walletQrCards[0]!.id);
+                          setSelectedWalletQrCardId(walletQrCards[0]!.id);
+                        }}
+                        className="inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted/60"
+                      >
+                        <QrCode className="size-3.5" />
+                        Use {walletQrCards[0]!.name} QR
+                      </button>
+                    )}
+                    <Link
+                      to="/money"
+                      className="inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted/60"
+                    >
+                      <Wallet className="size-3.5" />
+                      Open Money
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <PosWalletQrDisplay
+                cards={walletQrCards}
+                selectedCardId={selectedWalletQrCardId}
+                onSelectCard={(cardId) => {
+                  setSelectedWalletQrCardId(cardId);
+                  setSelectedWalletCardId(cardId);
+                }}
+                loading={financeQuery.isLoading}
+                onSwitchToCaptureRef={() => {
+                  setWalletPayModeTouched(true);
+                  setWalletPayMode("upload");
+                }}
+              />
+            )
           ) : (
             <PosPaymentReferenceCapture
               mode={walletPayMode}
@@ -1988,7 +2154,9 @@ function SellPosPage() {
 
         <GroupCard className="space-y-3 p-4">
           <label htmlFor="pos-gcash-ref" className="text-xs font-semibold text-muted-foreground">
-            E-wallet reference number
+            {selectedWalletCard
+              ? `${selectedWalletCard.name} reference number`
+              : "E-wallet reference number"}
           </label>
           <input
             id="pos-gcash-ref"
@@ -2006,6 +2174,8 @@ function SellPosPage() {
             onClick={() =>
               void finalizePayment("GCash", {
                 gcashRef: manualGcashRef.trim(),
+                walletAccountId: selectedWalletCard?.id,
+                walletAccountName: selectedWalletCard?.name,
               })
             }
           >
@@ -2039,6 +2209,12 @@ function SellPosPage() {
       totalDue,
       firstAmountInput: splitFirstAmount,
     });
+    const splitRefCheck = validateSplitPaymentReferences({
+      firstMethod: splitFirstMethod,
+      secondMethod: splitSecondMethod,
+      firstReference: splitFirstRef,
+      secondReference: splitSecondRef,
+    });
     const methodIconMap: Record<SplitPaymentMethod, typeof Banknote> = {
       Cash: Banknote,
       GCash: Smartphone,
@@ -2062,11 +2238,26 @@ function SellPosPage() {
       if (swapped) {
         const prevFirstRef = splitFirstRef;
         const prevSecondRef = splitSecondRef;
+        const prevFirstWalletId = splitFirstWalletCardId;
+        const prevSecondWalletId = splitSecondWalletCardId;
         setSplitFirstRef(isReferenceSupportedMethod(nextPair.first) ? prevSecondRef : "");
         setSplitSecondRef(isReferenceSupportedMethod(nextPair.second) ? prevFirstRef : "");
+        setSplitFirstWalletCardId(prevSecondWalletId);
+        setSplitSecondWalletCardId(prevFirstWalletId);
+        setSplitScanLeg((prev) => {
+          if (!prev) return null;
+          const flippedLeg = prev.leg === "first" ? "second" : "first";
+          const flippedMethod = flippedLeg === "first" ? nextPair.first : nextPair.second;
+          return flippedMethod === "Card" ? { ...prev, leg: flippedLeg } : null;
+        });
       } else {
         if (!isReferenceSupportedMethod(nextPair.first)) setSplitFirstRef("");
         if (!isReferenceSupportedMethod(nextPair.second)) setSplitSecondRef("");
+        setSplitScanLeg((prev) => {
+          if (!prev) return null;
+          const activeMethod = prev.leg === "first" ? nextPair.first : nextPair.second;
+          return activeMethod === "Card" ? prev : null;
+        });
       }
     }
 
@@ -2091,13 +2282,63 @@ function SellPosPage() {
                 Payment 1
               </span>
               <span className="text-xs font-semibold text-foreground">
-                {getPaymentMethodDisplayLabel(splitFirstMethod)}
+                {getPaymentMethodDisplayLabel(
+                  splitFirstMethod,
+                  splitFirstMethod === "GCash"
+                    ? (ewalletCards.find((c) => c.id === splitFirstWalletCardId)?.name ?? null)
+                    : null,
+                )}
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2">
               {SPLIT_PAYMENT_METHOD_OPTIONS.map((opt) => {
                 const Icon = methodIconMap[opt.id];
                 const active = splitFirstMethod === opt.id;
+                const isMultiWallet = opt.id === "GCash" && ewalletCards.length > 1;
+                if (isMultiWallet) {
+                  const chosen =
+                    ewalletCards.find((c) => c.id === splitFirstWalletCardId) ?? ewalletCards[0];
+                  return (
+                    <DropdownMenu key={opt.id}>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label="Choose E-wallet account for Payment 1"
+                          className={cn(
+                            "flex h-13 min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl px-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                            active
+                              ? "bg-pill-active text-pill-active-foreground shadow-sm"
+                              : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
+                          )}
+                        >
+                          <Icon className="size-4 shrink-0" />
+                          <span className="inline-flex max-w-full items-center gap-0.5 truncate">
+                            <span className="truncate">
+                              {active && chosen ? chosen.name : opt.label}
+                            </span>
+                            <ChevronDown
+                              className="size-3 shrink-0 opacity-80"
+                              aria-hidden="true"
+                            />
+                          </span>
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="w-60">
+                        <EwalletAccountMenuItems
+                          cards={ewalletCards}
+                          selectedCardId={active ? chosen?.id : null}
+                          onSelectCard={(card) => {
+                            if (splitFirstMethod !== "GCash") {
+                              handleSelectSplitMethod("first", "GCash");
+                            }
+                            setSplitFirstWalletCardId(card.id);
+                          }}
+                          showQrHint
+                        />
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  );
+                }
                 return (
                   <button
                     key={opt.id}
@@ -2105,14 +2346,18 @@ function SellPosPage() {
                     aria-pressed={active}
                     onClick={() => handleSelectSplitMethod("first", opt.id)}
                     className={cn(
-                      "flex h-13 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl text-xs font-semibold transition",
+                      "flex h-13 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl px-2 text-xs font-semibold transition",
                       active
                         ? "bg-pill-active text-pill-active-foreground shadow-sm"
                         : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
                     )}
                   >
                     <Icon className="size-4" />
-                    {opt.label}
+                    <span className="truncate">
+                      {opt.id === "GCash" && ewalletCards.length === 1
+                        ? ewalletCards[0]!.name
+                        : opt.label}
+                    </span>
                   </button>
                 );
               })}
@@ -2124,7 +2369,13 @@ function SellPosPage() {
               htmlFor="pos-split-first-amount"
               className="text-xs font-semibold text-muted-foreground"
             >
-              {getPaymentMethodDisplayLabel(splitFirstMethod)} amount ({state.currency})
+              {getPaymentMethodDisplayLabel(
+                splitFirstMethod,
+                splitFirstMethod === "GCash"
+                  ? (ewalletCards.find((c) => c.id === splitFirstWalletCardId)?.name ?? null)
+                  : null,
+              )}{" "}
+              amount ({state.currency})
             </label>
             <input
               id="pos-split-first-amount"
@@ -2145,24 +2396,88 @@ function SellPosPage() {
           </div>
 
           {isReferenceSupportedMethod(splitFirstMethod) && (
-            <div>
-              <label
-                htmlFor="pos-split-first-ref"
-                className="text-xs font-semibold text-muted-foreground"
-              >
-                {getSplitReferenceLabel(splitFirstMethod)}
-              </label>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="pos-split-first-ref"
+                  className="text-xs font-semibold text-muted-foreground"
+                >
+                  {getSplitReferenceLabel(splitFirstMethod)}
+                </label>
+                {splitFirstMethod === "Card" && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSplitScanLeg((prev) =>
+                        prev?.leg === "first" ? null : { leg: "first", mode: "upload" },
+                      )
+                    }
+                    className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-primary hover:underline dark:text-blue-300"
+                  >
+                    <ScanLine className="size-3.5" aria-hidden="true" />
+                    {splitScanLeg?.leg === "first" ? "Hide scanner" : "Scan slip"}
+                  </button>
+                )}
+              </div>
               <input
                 id="pos-split-first-ref"
                 type="text"
                 value={splitFirstRef}
+                required={splitFirstMethod === "Card"}
+                aria-invalid={Boolean(splitRefCheck.firstError)}
                 onChange={(e) => {
                   setCheckoutError(null);
                   setSplitFirstRef(e.target.value);
                 }}
                 placeholder={getSplitReferencePlaceholder(splitFirstMethod)}
-                className="mt-1 h-11 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-medium text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+                className="h-11 w-full rounded-2xl border border-border bg-input-bg px-4 font-mono text-sm font-medium tabular-nums text-foreground placeholder:font-sans placeholder:text-muted-foreground focus:border-primary focus:outline-none"
               />
+              {splitFirstMethod === "Card" && splitRefCheck.firstError && (
+                <p className="text-xs font-medium text-destructive">{splitRefCheck.firstError}</p>
+              )}
+              {splitFirstMethod === "Card" && splitScanLeg?.leg === "first" && (
+                <div className="space-y-2.5 rounded-2xl border border-border bg-muted/30 p-3">
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted p-1">
+                    <button
+                      type="button"
+                      onClick={() => setSplitScanLeg({ leg: "first", mode: "upload" })}
+                      className={cn(
+                        "inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition",
+                        splitScanLeg.mode === "upload"
+                          ? "bg-card text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <ImagePlus className="size-3.5" aria-hidden="true" />
+                      Upload slip
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSplitScanLeg({ leg: "first", mode: "camera" })}
+                      className={cn(
+                        "inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition",
+                        splitScanLeg.mode === "camera"
+                          ? "bg-card text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <Camera className="size-3.5" aria-hidden="true" />
+                      Camera scan
+                    </button>
+                  </div>
+                  <PosPaymentReferenceCapture
+                    paymentKind="card"
+                    mode={splitScanLeg.mode}
+                    businessId={state.businessId}
+                    expectedAmountPhp={splitCalc.firstAmount}
+                    disabled={isReadOnly || busy}
+                    onReferenceDetected={({ referenceNumber }) => {
+                      setCheckoutError(null);
+                      setSplitFirstRef(referenceNumber);
+                    }}
+                  />
+                </div>
+              )}
             </div>
           )}
         </GroupCard>
@@ -2179,6 +2494,51 @@ function SellPosPage() {
               {SPLIT_PAYMENT_METHOD_OPTIONS.map((opt) => {
                 const Icon = methodIconMap[opt.id];
                 const active = splitSecondMethod === opt.id;
+                const isMultiWallet = opt.id === "GCash" && ewalletCards.length > 1;
+                if (isMultiWallet) {
+                  const chosen =
+                    ewalletCards.find((c) => c.id === splitSecondWalletCardId) ?? ewalletCards[0];
+                  return (
+                    <DropdownMenu key={opt.id}>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label="Choose E-wallet account for Payment 2"
+                          className={cn(
+                            "flex h-13 min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl px-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                            active
+                              ? "bg-pill-active text-pill-active-foreground shadow-sm"
+                              : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
+                          )}
+                        >
+                          <Icon className="size-4 shrink-0" />
+                          <span className="inline-flex max-w-full items-center gap-0.5 truncate">
+                            <span className="truncate">
+                              {active && chosen ? chosen.name : opt.label}
+                            </span>
+                            <ChevronDown
+                              className="size-3 shrink-0 opacity-80"
+                              aria-hidden="true"
+                            />
+                          </span>
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="w-60">
+                        <EwalletAccountMenuItems
+                          cards={ewalletCards}
+                          selectedCardId={active ? chosen?.id : null}
+                          onSelectCard={(card) => {
+                            if (splitSecondMethod !== "GCash") {
+                              handleSelectSplitMethod("second", "GCash");
+                            }
+                            setSplitSecondWalletCardId(card.id);
+                          }}
+                          showQrHint
+                        />
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  );
+                }
                 return (
                   <button
                     key={opt.id}
@@ -2186,14 +2546,18 @@ function SellPosPage() {
                     aria-pressed={active}
                     onClick={() => handleSelectSplitMethod("second", opt.id)}
                     className={cn(
-                      "flex h-13 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl text-xs font-semibold transition",
+                      "flex h-13 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl px-2 text-xs font-semibold transition",
                       active
                         ? "bg-pill-active text-pill-active-foreground shadow-sm"
                         : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
                     )}
                   >
                     <Icon className="size-4" />
-                    {opt.label}
+                    <span className="truncate">
+                      {opt.id === "GCash" && ewalletCards.length === 1
+                        ? ewalletCards[0]!.name
+                        : opt.label}
+                    </span>
                   </button>
                 );
               })}
@@ -2202,7 +2566,13 @@ function SellPosPage() {
 
           <div className="flex items-center justify-between rounded-2xl bg-secondary p-4">
             <span className="text-sm font-semibold text-foreground">
-              Remaining by {getPaymentMethodDisplayLabel(splitSecondMethod)}
+              Remaining by{" "}
+              {getPaymentMethodDisplayLabel(
+                splitSecondMethod,
+                splitSecondMethod === "GCash"
+                  ? (ewalletCards.find((c) => c.id === splitSecondWalletCardId)?.name ?? null)
+                  : null,
+              )}
             </span>
             <span className="font-display text-xl font-bold tabular-nums text-primary dark:text-blue-300">
               {formatPhp(splitCalc.secondAmount)}
@@ -2210,32 +2580,108 @@ function SellPosPage() {
           </div>
 
           {isReferenceSupportedMethod(splitSecondMethod) && (
-            <div>
-              <label
-                htmlFor="pos-split-second-ref"
-                className="text-xs font-semibold text-muted-foreground"
-              >
-                {getSplitReferenceLabel(splitSecondMethod)}
-              </label>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="pos-split-second-ref"
+                  className="text-xs font-semibold text-muted-foreground"
+                >
+                  {getSplitReferenceLabel(splitSecondMethod)}
+                </label>
+                {splitSecondMethod === "Card" && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSplitScanLeg((prev) =>
+                        prev?.leg === "second" ? null : { leg: "second", mode: "upload" },
+                      )
+                    }
+                    className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-primary hover:underline dark:text-blue-300"
+                  >
+                    <ScanLine className="size-3.5" aria-hidden="true" />
+                    {splitScanLeg?.leg === "second" ? "Hide scanner" : "Scan slip"}
+                  </button>
+                )}
+              </div>
               <input
                 id="pos-split-second-ref"
                 type="text"
                 value={splitSecondRef}
+                required={splitSecondMethod === "Card"}
+                aria-invalid={Boolean(splitRefCheck.secondError)}
                 onChange={(e) => {
                   setCheckoutError(null);
                   setSplitSecondRef(e.target.value);
                 }}
                 placeholder={getSplitReferencePlaceholder(splitSecondMethod)}
-                className="mt-1 h-11 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-medium text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+                className="h-11 w-full rounded-2xl border border-border bg-input-bg px-4 font-mono text-sm font-medium tabular-nums text-foreground placeholder:font-sans placeholder:text-muted-foreground focus:border-primary focus:outline-none"
               />
+              {splitSecondMethod === "Card" && splitRefCheck.secondError && (
+                <p className="text-xs font-medium text-destructive">{splitRefCheck.secondError}</p>
+              )}
+              {splitSecondMethod === "Card" && splitScanLeg?.leg === "second" && (
+                <div className="space-y-2.5 rounded-2xl border border-border bg-muted/30 p-3">
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted p-1">
+                    <button
+                      type="button"
+                      onClick={() => setSplitScanLeg({ leg: "second", mode: "upload" })}
+                      className={cn(
+                        "inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition",
+                        splitScanLeg.mode === "upload"
+                          ? "bg-card text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <ImagePlus className="size-3.5" aria-hidden="true" />
+                      Upload slip
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSplitScanLeg({ leg: "second", mode: "camera" })}
+                      className={cn(
+                        "inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition",
+                        splitScanLeg.mode === "camera"
+                          ? "bg-card text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <Camera className="size-3.5" aria-hidden="true" />
+                      Camera scan
+                    </button>
+                  </div>
+                  <PosPaymentReferenceCapture
+                    paymentKind="card"
+                    mode={splitScanLeg.mode}
+                    businessId={state.businessId}
+                    expectedAmountPhp={splitCalc.secondAmount}
+                    disabled={isReadOnly || busy}
+                    onReferenceDetected={({ referenceNumber }) => {
+                      setCheckoutError(null);
+                      setSplitSecondRef(referenceNumber);
+                    }}
+                  />
+                </div>
+              )}
             </div>
           )}
         </GroupCard>
 
         <div className="flex items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 text-xs font-semibold text-muted-foreground">
           <span>
-            {getPaymentMethodDisplayLabel(splitFirstMethod)} {formatPhp(splitCalc.firstAmount)} +{" "}
-            {getPaymentMethodDisplayLabel(splitSecondMethod)} {formatPhp(splitCalc.secondAmount)}
+            {getPaymentMethodDisplayLabel(
+              splitFirstMethod,
+              splitFirstMethod === "GCash"
+                ? (ewalletCards.find((c) => c.id === splitFirstWalletCardId)?.name ?? null)
+                : null,
+            )}{" "}
+            {formatPhp(splitCalc.firstAmount)} +{" "}
+            {getPaymentMethodDisplayLabel(
+              splitSecondMethod,
+              splitSecondMethod === "GCash"
+                ? (ewalletCards.find((c) => c.id === splitSecondWalletCardId)?.name ?? null)
+                : null,
+            )}{" "}
+            {formatPhp(splitCalc.secondAmount)}
           </span>
           <span className="font-display text-sm font-bold tabular-nums text-foreground">
             {formatPhp(splitCalc.totalDue)}
@@ -2243,9 +2689,17 @@ function SellPosPage() {
         </div>
 
         <PrimaryButton
-          disabled={isReadOnly || busy || !splitCalc.isValid}
+          disabled={isReadOnly || busy || !splitCalc.isValid || !splitRefCheck.isValid}
           title={readOnlyTitle}
-          onClick={() =>
+          onClick={() => {
+            const firstWallet =
+              splitFirstMethod === "GCash"
+                ? (ewalletCards.find((c) => c.id === splitFirstWalletCardId) ?? ewalletCards[0])
+                : undefined;
+            const secondWallet =
+              splitSecondMethod === "GCash"
+                ? (ewalletCards.find((c) => c.id === splitSecondWalletCardId) ?? ewalletCards[0])
+                : undefined;
             void finalizePayment("Split", {
               splitPayments: buildSplitPaymentLegs({
                 firstMethod: splitFirstMethod,
@@ -2254,9 +2708,13 @@ function SellPosPage() {
                 secondAmount: splitCalc.secondAmount,
                 firstReference: splitFirstRef,
                 secondReference: splitSecondRef,
+                firstWalletAccountId: firstWallet?.id,
+                firstWalletAccountName: firstWallet?.name,
+                secondWalletAccountId: secondWallet?.id,
+                secondWalletAccountName: secondWallet?.name,
               }),
-            })
-          }
+            });
+          }}
         >
           {busy ? "Saving..." : `Complete split sale · ${formatPhp(splitCalc.totalDue)}`}
         </PrimaryButton>
@@ -2415,6 +2873,55 @@ function SellPosPage() {
           ].map((m) => {
             const Icon = m.icon;
             const active = payMethod === m.id;
+            const isMultiWallet = m.id === "GCash" && ewalletCards.length > 1;
+            if (isMultiWallet) {
+              return (
+                <DropdownMenu key={m.id}>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Choose E-wallet account"
+                      className={cn(
+                        "flex min-h-[4.75rem] cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl px-3 py-2 text-xs font-semibold whitespace-nowrap transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                        active
+                          ? "bg-pill-active text-pill-active-foreground shadow-sm"
+                          : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
+                      )}
+                    >
+                      <Icon className="size-4.5 shrink-0" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1">
+                        <span>{m.label}</span>
+                        <ChevronDown className="size-3.5 shrink-0 opacity-80" aria-hidden="true" />
+                      </span>
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-60">
+                    <EwalletAccountMenuItems
+                      cards={ewalletCards}
+                      selectedCardId={selectedWalletCard?.id}
+                      onSelectCard={(card) => {
+                        setCheckoutError(null);
+                        setSelectedWalletCardId(card.id);
+                        const hasQr = walletQrCards.some((c) => c.id === card.id);
+                        setWalletPayModeTouched(true);
+                        if (hasQr) {
+                          setSelectedWalletQrCardId(card.id);
+                          setWalletPayMode("store-qr");
+                        } else {
+                          setWalletPayMode("upload");
+                        }
+                        setView("gcash");
+                      }}
+                      showQrHint
+                    />
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              );
+            }
+            const singleWalletLabel =
+              m.id === "GCash" && ewalletCards.length === 1 && ewalletCards[0]!.name.trim()
+                ? ewalletCards[0]!.name
+                : m.label;
             return (
               <button
                 key={m.id}
@@ -2422,9 +2929,14 @@ function SellPosPage() {
                 onClick={() => {
                   setCheckoutError(null);
                   if (m.id === "GCash") {
+                    const onlyCard = ewalletCards[0] ?? null;
+                    setSelectedWalletCardId(onlyCard?.id ?? "");
+                    const hasQr = Boolean(
+                      onlyCard && walletQrCards.some((c) => c.id === onlyCard.id),
+                    );
                     setWalletPayModeTouched(false);
-                    setWalletPayMode(walletQrCards.length > 0 ? "store-qr" : "upload");
-                    setSelectedWalletQrCardId(walletQrCards[0]?.id ?? "");
+                    setWalletPayMode(hasQr ? "store-qr" : "upload");
+                    setSelectedWalletQrCardId(hasQr && onlyCard ? onlyCard.id : "");
                     setView("gcash");
                     return;
                   }
@@ -2434,20 +2946,23 @@ function SellPosPage() {
                     setSplitFirstAmount(getDefaultSplitFirstAmount(totalDue));
                     setSplitFirstRef("");
                     setSplitSecondRef("");
+                    setSplitFirstWalletCardId(ewalletCards[0]?.id ?? "");
+                    setSplitSecondWalletCardId(ewalletCards[0]?.id ?? "");
+                    setSplitScanLeg(null);
                     setView("split");
                     return;
                   }
                   setPayMethod(m.id);
                 }}
                 className={cn(
-                  "flex min-h-[4.75rem] flex-col items-center justify-center gap-1 rounded-2xl px-3 py-2 text-xs font-semibold whitespace-nowrap transition",
+                  "flex min-h-[4.75rem] cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl px-3 py-2 text-xs font-semibold whitespace-nowrap transition",
                   active
                     ? "bg-pill-active text-pill-active-foreground shadow-sm"
                     : "bg-card text-muted-foreground ring-1 ring-border hover:text-foreground",
                 )}
               >
                 <Icon className="size-4.5 shrink-0" aria-hidden="true" />
-                <span>{m.label}</span>
+                <span className="max-w-full truncate">{singleWalletLabel}</span>
               </button>
             );
           })}
@@ -2507,6 +3022,77 @@ function SellPosPage() {
           </GroupCard>
         )}
 
+        {payMethod === "Card" && (
+          <GroupCard className="space-y-4 p-5">
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-muted p-1">
+                <button
+                  type="button"
+                  onClick={() => setCardScanMode("upload")}
+                  className={cn(
+                    "inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition",
+                    cardScanMode === "upload"
+                      ? "bg-card text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <ImagePlus className="size-3.5" aria-hidden="true" />
+                  Upload slip photo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCardScanMode("camera")}
+                  className={cn(
+                    "inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition",
+                    cardScanMode === "camera"
+                      ? "bg-card text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <Camera className="size-3.5" aria-hidden="true" />
+                  Capture via camera
+                </button>
+              </div>
+              <PosPaymentReferenceCapture
+                paymentKind="card"
+                mode={cardScanMode}
+                businessId={state.businessId}
+                expectedAmountPhp={totalDue}
+                disabled={isReadOnly || busy}
+                onReferenceDetected={({ referenceNumber }) => {
+                  setCheckoutError(null);
+                  setCardRef(referenceNumber);
+                }}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="pos-card-ref" className="text-xs font-semibold text-muted-foreground">
+                Card terminal reference number (required)
+              </label>
+              <input
+                id="pos-card-ref"
+                type="text"
+                required
+                aria-invalid={!cardRef.trim()}
+                value={cardRef}
+                onChange={(e) => {
+                  setCheckoutError(null);
+                  setCardRef(e.target.value);
+                }}
+                placeholder="Enter approval code, RRN, or ref no."
+                className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 font-mono text-sm font-semibold tabular-nums text-foreground placeholder:font-sans placeholder:font-normal placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+              />
+              {!cardRef.trim() && (
+                <p className="text-xs font-medium text-muted-foreground">
+                  Enter the reference number printed on the card terminal slip before completing the
+                  sale.
+                </p>
+              )}
+            </div>
+          </GroupCard>
+        )}
+
         {payMethod === "Pay later" && (
           <GroupCard className="space-y-3 p-5">
             <label className="text-xs font-semibold text-muted-foreground">
@@ -2538,11 +3124,12 @@ function SellPosPage() {
         <ActionBar>
           <PrimaryButton
             inline
-            disabled={isReadOnly || busy}
+            disabled={isReadOnly || busy || (payMethod === "Card" && !cardRef.trim())}
             title={readOnlyTitle}
             onClick={() =>
               void finalizePayment(payMethod, {
                 cashGiven: payMethod === "Cash" ? numericCash : undefined,
+                gcashRef: payMethod === "Card" ? cardRef.trim() : undefined,
               })
             }
           >
@@ -2647,7 +3234,11 @@ function SellPosPage() {
               <span className="mt-1 block text-sm text-muted-foreground">
                 {[
                   `${receiptPayload.invoiceTitle || "Receipt"} ${lastSale.receiptNo}`,
-                  formatPaymentMethodSummaryLabel(lastSale.method, lastSale.paymentBreakdown),
+                  formatPaymentMethodSummaryLabel(
+                    lastSale.method,
+                    lastSale.paymentBreakdown,
+                    lastSale.walletAccountName,
+                  ),
                   getOrderFulfillmentLabel(lastSale.orderType),
                   lastSale.tableLabel,
                   lastSale.customerName && lastSale.customerName !== "Walk-in"
@@ -2666,7 +3257,8 @@ function SellPosPage() {
                       key={`${part.method}-${idx}`}
                       className="rounded-xl bg-muted/70 px-2.5 py-1 text-foreground tabular-nums"
                     >
-                      {getPaymentMethodDisplayLabel(part.method)} {formatPhp(part.amount)}
+                      {getPaymentMethodDisplayLabel(part.method, part.walletAccountName)}{" "}
+                      {formatPhp(part.amount)}
                       {part.reference ? ` · Ref ${part.reference}` : ""}
                     </span>
                   ))}

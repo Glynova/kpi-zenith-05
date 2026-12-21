@@ -474,7 +474,10 @@ export function PayslipFullBreakdownDialog({
                         <div className="min-w-0">
                           <p className="font-semibold text-foreground">
                             {formatDateRangeLabel(payout.startDate, payout.endDate)} ·{" "}
-                            {formatPayrollPaymentMethodLabel(payout.paymentMethod)}
+                            {formatPayrollPaymentMethodLabel(
+                              payout.paymentMethod,
+                              payout.walletAccountName,
+                            )}
                           </p>
                           <p className="text-muted-foreground tabular-nums">
                             Paid {payout.payoutDate} · Total {fmt(payout.totalAmount)}
