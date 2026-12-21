@@ -63,6 +63,20 @@ Apply `supabase/migrations/20261220000100_multi_country_payroll_schema.sql` and 
 - [ ] Verify `public.payroll.is_legacy` marked pre-existing rows `true` and defaults to `false` for new rows.
 - [ ] Verify `statutory_rulesets` seed row exists (`country_code = 'PH'`, `code = 'PH_STATUTORY'`, `version = '2025.1'`, `effective_from = '2025-01-01'`, `effective_to IS NULL`) and overlapping insert is rejected by `statutory_rulesets_no_overlap_excl`.
 
+> **WARNING — Seed Comment `"verified unchanged for 2025 and 2026"` Is UNVERIFIED:**
+> The comment at `supabase/migrations/20261220000100_multi_country_payroll_schema.sql:202` is **not a verification** and must not be treated as proof of statutory accuracy; it has **not** been independently verified against official government issuances in this workspace. Do **not** move any PH tenant to `PACK` until a Philippine accountant signs off on every row below (migration `20261220000100` intentionally left untouched):
+>
+> - [ ] **SSS** (cited: `RA 11199 / SSS Circular No. 2024-006`) — **unverified**: `employeeRate: 0.05` (5%), `employerRate: 0.10` (10%), `mscFloor: ₱5,000`, `mscCeiling: ₱35,000`, `mscStep: ₱500`; deferred EC (`₱10` if MSC < `₱15,000`, `₱30` if >= `₱15,000`) and WISP/MPF above `₱20,000`.
+> - [ ] **PhilHealth** (cited: `RA 11223`) — **unverified**: `employeeRate: 0.025` (2.5%), `employerRate: 0.025` (2.5%), `salaryFloor: ₱10,000`, `salaryCeiling: ₱100,000`.
+> - [ ] **Pag-IBIG** (cited: `HDMF Circular No. 460 effective Feb 2024`) — **unverified**: `lowIncomeThreshold: ₱1,500`, `employeeRateLow: 0.01` (1%), `employeeRateStandard: 0.02` (2%), `employerRate: 0.02` (2%), `mfsCeiling: ₱10,000`.
+> - [ ] **BIR WHT Semi-Monthly** (cited: `RA 10963 / BIR RR No. 11-2018`) — **unverified**: `exemptTaxStatuses: ["MWE"]`, `exemptThreshold: ₱10,417`:
+>   - Bracket 1: `> ₱10,417` to `<= ₱16,666` → base `₱0`, excess over `₱10,417`, rate `15%` (**unverified**)
+>   - Bracket 2: `> ₱16,666` to `<= ₱33,332` → base `₱937.50`, excess over `₱16,667` *(quirk gap `16,666.01–16,666.99`)*, rate `20%` (**unverified**)
+>   - Bracket 3: `> ₱33,332` to `<= ₱83,332` → base `₱4,270.70`, excess over `₱33,333`, rate `25%` (**unverified**)
+>   - Bracket 4: `> ₱83,332` to `<= ₱333,332` → base `₱16,770.70`, excess over `₱83,333`, rate `30%` (**unverified**)
+>   - Bracket 5: `> ₱333,332` (`maxInclusive: null`) → base `₱91,770.70`, excess over `₱333,333`, rate `35%` (**unverified**)
+> - [ ] **Effective years** (`[2025, 2026]`, `effective_from: 2025-01-01`, `effective_to: null`) — **unverified**, needs accountant sign-off.
+
 ## 3. Backfill Dry-Run & Review (Service Role Only)
 
 - [ ] Run dry-run as `service_role` (or postgres admin in SQL Editor):
@@ -116,12 +130,18 @@ Using two real staging tenant accounts (Tenant A owner, Tenant B owner) and one 
   - Edit a test employee's statutory config in `PACK`, confirm both `public.payroll_profiles` and `business_settings.extra.staff_statutory_configs` updated, flip tenant mode back to `LEGACY`, and confirm calculation output matches pre-rollback output identically.
   - Simulate a partial write failure (either `payroll_profiles` succeeds / `legacy_json` fails, or reverse) and confirm a `PayrollDualWriteError` surfaces to the caller, a PII-free `[payroll:dual-write-failure]` event is logged, and `reconcilePayrollDualWrite({ sourceStore })` restores parity cleanly.
 - [ ] **Shadow isolation confirmed:** Confirm `SHADOW` mode executes no DB writes other than optional telemetry logs (`logMismatch` / `logEvaluation`), and any pack/lookup/logger error or timeout leaves the served legacy output unchanged.
-- [ ] **Exit gate (`SHADOW -> PACK`):** Run **at least 2 full pay cycles** in `SHADOW` per tenant. Generate the PII-free per-tenant report via `buildShadowMismatchReport(entries, { evaluations })` and confirm:
-  - `totalMismatches` (unexplained value/tag diffs): **0**.
-  - `errorCount` (`SHADOW_ERROR`): **0**.
-  - `timeoutRatePct` (`SHADOW_TIMEOUT` / `totalEvaluations`): **strictly below `< 1.0%`** (proposed default threshold; confirm agreed threshold before promotion).
-  - `comparedCoveragePct` is recorded alongside sign-off (`meetsExitCriteria === true`, `exitBlockers` empty).
+- [ ] **Exit gate (`SHADOW -> PACK`):** Run **at least 2 full pay cycles** in `SHADOW` per tenant. Generate the PII-free per-tenant report via internal server helper `buildServerShadowMismatchReport` (derives headcount directly from `public.employments` stored dates and `public.payroll_profiles.statutory_mode = 'AUTO'`, never client input; catches `RangeError` as `INVALID_HEADCOUNT`) and confirm:
+  - `headcountKnown === true` (otherwise `HEADCOUNT_UNKNOWN`, never suppressed by explicit `minEvaluations` override).
+  - `missingHireDateCount === 0` (otherwise `EMPLOYMENT_DATES_MISSING`; counts only, zero identities).
+  - `evaluationsCounted >= requiredMinEvaluations` (otherwise `INSUFFICIENT_EVALUATIONS`): `clamp(sum of expected employees across counted cycles, 10, 20)`; explicit `minEvaluations` overrides threshold only and sets `minEvaluationsOverridden: true`.
+  - Every counted cycle (`periodStart..periodEnd`) has `missingEmployeeCount === 0` in `distinctEmployeesByCycle` (otherwise `EMPLOYEE_COVERAGE_INCOMPLETE`; mid-cycle hires/terminations included when `hire_date <= periodEnd AND (termination_date IS NULL OR termination_date >= periodStart)`).
+  - `totalMismatches` (unexplained value/tag diffs): **0** (`UNEXPLAINED_MISMATCHES`).
+  - `errorCount` (`SHADOW_ERROR`): **0** (`SHADOW_ERRORS`).
+  - `comparedCoveragePct >= 95%` (configurable `minComparedCoveragePct`, default **`95`**; otherwise `LOW_COMPARED_COVERAGE`, suppressed for pure `no_legacy_baseline` tenants).
+  - `timeoutRatePct` (`SHADOW_TIMEOUT` / `totalEvaluations`): **strictly below `< 1.0%`** (`TIMEOUT_RATE_EXCEEDED`).
+  - `meetsExitCriteria === true`, `exitBlockers` empty.
   - Every explained mismatch (if any) is documented with field, minor-unit delta, root cause, and **accountant sign-off** before advancing `payroll_engine_mode` to `PACK`.
+  - **Required pre-`PACK` blocker:** Finalized-payslip correction/reversal workflow (see `roadmap.md`) and accountant sign-off on the PH statutory parameters above.
 - [ ] **Warning visibility verified:** Confirm `CROSS_BORDER`, `COUNTRY_INFERRED`, `LEGACY_COUNTRY_UNCONFIRMED`, and `KNOWN_QUIRK_APPLIED` appear on the payroll run header, payslip UI rows, emailed payslips (HTML + plain text), and printable payslip HTML (and confirm `attachWarningsToPrintablePayslipsHtml` throws if slip-head markup changes).
 - [ ] **Legacy JSON retained:** Do **not** remove `business_settings.extra.staff_statutory_configs` during Phase 3. Retiring legacy JSON is a separate, explicit post-cutover step.
 
@@ -143,4 +163,8 @@ Using two real staging tenant accounts (Tenant A owner, Tenant B owner) and one 
   - Confirm `payslip_lines.ruleset_id` foreign key remains `ON DELETE RESTRICT`.
 - [ ] Verify rollback `supabase/migrations/rollbacks/20261220000400_generic_payroll_rulesets.down.sql` on staging (restores `000100` RLS policies **before** dropping `status`, converts `is_active` back to a writable boolean preserving active state, and rebuilds the `WHERE (is_active = true)` exclusion constraint).
 - [ ] **Generic ruleset builder UI test coverage (known limitation):** `jsdom` and React Testing Library are not installed in this repository. UI visibility gating, warning link predicates, and deep-link URLs are verified via pure helper tests (`src/lib/payroll/packs/generic-pack.test.ts`), not mounted React component tests. Full interactive component tests for `GenericRulesetsPanel` and `LegalEntitiesPanel` are a follow-up once `jsdom` and React Testing Library are installed.
+- [ ] **Non-PH `SHADOW -> PACK` exit rule (`no_legacy_baseline`, PH criteria in Section 7 unchanged):** Non-PH / `GenericPack` entities emit `shadowOutcome: "no_legacy_baseline"` (excluded from `totalMismatches` and `comparedCount`, tracked in `noLegacyBaselineCount`, and raising `NO_LEGACY_BASELINE` when `comparedCount === 0 && noLegacyBaselineCount > 0`). Before promoting a non-PH tenant from `SHADOW` to `PACK`, record:
+  - Accountant sign-off on simulator output for representative sample employees (covering pay frequencies, bands, floors/caps, and taxability flags).
+  - One side-by-side first payroll period reconciled against the accountant's manual calculation with zero unexplained variances.
 - [ ] **Deferred items:** `employments.employment_type` (`NULL = unspecified`) and a second real country pack (chosen by customer demand) are tracked in `roadmap.md` and intentionally excluded from Phase 5.
+- [ ] **Plan approval record (unconfirmed):** Prior user approval of the Phase 5 implementation plan before coding **cannot be confirmed** from available repository or conversation history; review and explicitly sign off before promoting Phase 5 to staging or production.

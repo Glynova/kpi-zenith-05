@@ -32,6 +32,7 @@ import { Route as AdminLoginRouteImport } from './routes/admin.login'
 import { Route as AffiliateLoginRouteImport } from './routes/affiliate.login'
 import { Route as AffiliateSignupRouteImport } from './routes/affiliate.signup'
 import { Route as AuthCallbackRouteImport } from './routes/auth_.callback'
+import { Route as AuthStaffRouteImport } from './routes/auth_.staff'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as RCodeRouteImport } from './routes/r.$code'
 import { Route as AuthenticatedShellAnalyticsRouteImport } from './routes/_authenticated/_shell/analytics'
@@ -86,6 +87,7 @@ import { Route as AuthenticatedShellSuppliersRouteImport } from './routes/_authe
 import { Route as AuthenticatedShellTablesRouteImport } from './routes/_authenticated/_shell/tables'
 import { Route as AuthenticatedShellTaxRouteImport } from './routes/_authenticated/_shell/tax'
 import { Route as AuthenticatedShellTextSizeRouteImport } from './routes/_authenticated/_shell/text-size'
+import { Route as AuthenticatedShellTimeClockRouteImport } from './routes/_authenticated/_shell/time-clock'
 import { Route as AuthenticatedShellTransfersRouteImport } from './routes/_authenticated/_shell/transfers'
 import { Route as AuthenticatedShellUnitsRouteImport } from './routes/_authenticated/_shell/units'
 import { Route as AuthenticatedShellUpgradeRouteImport } from './routes/_authenticated/_shell/upgrade'
@@ -234,6 +236,11 @@ const AffiliateSignupRoute = AffiliateSignupRouteImport.update({
 const AuthCallbackRoute = AuthCallbackRouteImport.update({
   id: '/auth_/callback',
   path: '/auth/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthStaffRoute = AuthStaffRouteImport.update({
+  id: '/auth_/staff',
+  path: '/auth/staff',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InviteTokenRoute = InviteTokenRouteImport.update({
@@ -551,6 +558,12 @@ const AuthenticatedShellTextSizeRoute =
     path: '/text-size',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
+const AuthenticatedShellTimeClockRoute =
+  AuthenticatedShellTimeClockRouteImport.update({
+    id: '/time-clock',
+    path: '/time-clock',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
 const AuthenticatedShellTransfersRoute =
   AuthenticatedShellTransfersRouteImport.update({
     id: '/transfers',
@@ -772,6 +785,7 @@ export interface FileRoutesByFullPath {
   '/affiliate/login': typeof AffiliateLoginRoute
   '/affiliate/signup': typeof AffiliateSignupRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/auth/staff': typeof AuthStaffRoute
   '/invite/$token': typeof InviteTokenRoute
   '/r/$code': typeof RCodeRoute
   '/analytics': typeof AuthenticatedShellAnalyticsRoute
@@ -826,6 +840,7 @@ export interface FileRoutesByFullPath {
   '/tables': typeof AuthenticatedShellTablesRoute
   '/tax': typeof AuthenticatedShellTaxRoute
   '/text-size': typeof AuthenticatedShellTextSizeRoute
+  '/time-clock': typeof AuthenticatedShellTimeClockRoute
   '/transfers': typeof AuthenticatedShellTransfersRoute
   '/units': typeof AuthenticatedShellUnitsRoute
   '/upgrade': typeof AuthenticatedShellUpgradeRoute
@@ -881,6 +896,7 @@ export interface FileRoutesByTo {
   '/affiliate/login': typeof AffiliateLoginRoute
   '/affiliate/signup': typeof AffiliateSignupRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/auth/staff': typeof AuthStaffRoute
   '/invite/$token': typeof InviteTokenRoute
   '/r/$code': typeof RCodeRoute
   '/analytics': typeof AuthenticatedShellAnalyticsRoute
@@ -935,6 +951,7 @@ export interface FileRoutesByTo {
   '/tables': typeof AuthenticatedShellTablesRoute
   '/tax': typeof AuthenticatedShellTaxRoute
   '/text-size': typeof AuthenticatedShellTextSizeRoute
+  '/time-clock': typeof AuthenticatedShellTimeClockRoute
   '/transfers': typeof AuthenticatedShellTransfersRoute
   '/units': typeof AuthenticatedShellUnitsRoute
   '/upgrade': typeof AuthenticatedShellUpgradeRoute
@@ -995,6 +1012,7 @@ export interface FileRoutesById {
   '/affiliate/login': typeof AffiliateLoginRoute
   '/affiliate/signup': typeof AffiliateSignupRoute
   '/auth_/callback': typeof AuthCallbackRoute
+  '/auth_/staff': typeof AuthStaffRoute
   '/invite/$token': typeof InviteTokenRoute
   '/r/$code': typeof RCodeRoute
   '/_authenticated/_shell/analytics': typeof AuthenticatedShellAnalyticsRoute
@@ -1049,6 +1067,7 @@ export interface FileRoutesById {
   '/_authenticated/_shell/tables': typeof AuthenticatedShellTablesRoute
   '/_authenticated/_shell/tax': typeof AuthenticatedShellTaxRoute
   '/_authenticated/_shell/text-size': typeof AuthenticatedShellTextSizeRoute
+  '/_authenticated/_shell/time-clock': typeof AuthenticatedShellTimeClockRoute
   '/_authenticated/_shell/transfers': typeof AuthenticatedShellTransfersRoute
   '/_authenticated/_shell/units': typeof AuthenticatedShellUnitsRoute
   '/_authenticated/_shell/upgrade': typeof AuthenticatedShellUpgradeRoute
@@ -1108,6 +1127,7 @@ export interface FileRouteTypes {
     | '/affiliate/login'
     | '/affiliate/signup'
     | '/auth/callback'
+    | '/auth/staff'
     | '/invite/$token'
     | '/r/$code'
     | '/analytics'
@@ -1162,6 +1182,7 @@ export interface FileRouteTypes {
     | '/tables'
     | '/tax'
     | '/text-size'
+    | '/time-clock'
     | '/transfers'
     | '/units'
     | '/upgrade'
@@ -1217,6 +1238,7 @@ export interface FileRouteTypes {
     | '/affiliate/login'
     | '/affiliate/signup'
     | '/auth/callback'
+    | '/auth/staff'
     | '/invite/$token'
     | '/r/$code'
     | '/analytics'
@@ -1271,6 +1293,7 @@ export interface FileRouteTypes {
     | '/tables'
     | '/tax'
     | '/text-size'
+    | '/time-clock'
     | '/transfers'
     | '/units'
     | '/upgrade'
@@ -1330,6 +1353,7 @@ export interface FileRouteTypes {
     | '/affiliate/login'
     | '/affiliate/signup'
     | '/auth_/callback'
+    | '/auth_/staff'
     | '/invite/$token'
     | '/r/$code'
     | '/_authenticated/_shell/analytics'
@@ -1384,6 +1408,7 @@ export interface FileRouteTypes {
     | '/_authenticated/_shell/tables'
     | '/_authenticated/_shell/tax'
     | '/_authenticated/_shell/text-size'
+    | '/_authenticated/_shell/time-clock'
     | '/_authenticated/_shell/transfers'
     | '/_authenticated/_shell/units'
     | '/_authenticated/_shell/upgrade'
@@ -1438,6 +1463,7 @@ export interface RootRouteChildren {
   AffiliateLoginRoute: typeof AffiliateLoginRoute
   AffiliateSignupRoute: typeof AffiliateSignupRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
+  AuthStaffRoute: typeof AuthStaffRoute
   InviteTokenRoute: typeof InviteTokenRoute
   RCodeRoute: typeof RCodeRoute
   AdminInviteTokenRoute: typeof AdminInviteTokenRoute
@@ -1606,6 +1632,13 @@ declare module '@tanstack/react-router' {
       path: '/auth/callback'
       fullPath: '/auth/callback'
       preLoaderRoute: typeof AuthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth_/staff': {
+      id: '/auth_/staff'
+      path: '/auth/staff'
+      fullPath: '/auth/staff'
+      preLoaderRoute: typeof AuthStaffRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/invite/$token': {
@@ -1986,6 +2019,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedShellTextSizeRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
+    '/_authenticated/_shell/time-clock': {
+      id: '/_authenticated/_shell/time-clock'
+      path: '/time-clock'
+      fullPath: '/time-clock'
+      preLoaderRoute: typeof AuthenticatedShellTimeClockRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
     '/_authenticated/_shell/transfers': {
       id: '/_authenticated/_shell/transfers'
       path: '/transfers'
@@ -2280,6 +2320,7 @@ interface AuthenticatedShellRouteRouteChildren {
   AuthenticatedShellTablesRoute: typeof AuthenticatedShellTablesRoute
   AuthenticatedShellTaxRoute: typeof AuthenticatedShellTaxRoute
   AuthenticatedShellTextSizeRoute: typeof AuthenticatedShellTextSizeRoute
+  AuthenticatedShellTimeClockRoute: typeof AuthenticatedShellTimeClockRoute
   AuthenticatedShellTransfersRoute: typeof AuthenticatedShellTransfersRoute
   AuthenticatedShellUnitsRoute: typeof AuthenticatedShellUnitsRoute
   AuthenticatedShellUpgradeRoute: typeof AuthenticatedShellUpgradeRoute
@@ -2352,6 +2393,7 @@ const AuthenticatedShellRouteRouteChildren: AuthenticatedShellRouteRouteChildren
     AuthenticatedShellTablesRoute: AuthenticatedShellTablesRoute,
     AuthenticatedShellTaxRoute: AuthenticatedShellTaxRoute,
     AuthenticatedShellTextSizeRoute: AuthenticatedShellTextSizeRoute,
+    AuthenticatedShellTimeClockRoute: AuthenticatedShellTimeClockRoute,
     AuthenticatedShellTransfersRoute: AuthenticatedShellTransfersRoute,
     AuthenticatedShellUnitsRoute: AuthenticatedShellUnitsRoute,
     AuthenticatedShellUpgradeRoute: AuthenticatedShellUpgradeRoute,
@@ -2482,6 +2524,7 @@ const rootRouteChildren: RootRouteChildren = {
   AffiliateLoginRoute: AffiliateLoginRoute,
   AffiliateSignupRoute: AffiliateSignupRoute,
   AuthCallbackRoute: AuthCallbackRoute,
+  AuthStaffRoute: AuthStaffRoute,
   InviteTokenRoute: InviteTokenRoute,
   RCodeRoute: RCodeRoute,
   AdminInviteTokenRoute: AdminInviteTokenRoute,

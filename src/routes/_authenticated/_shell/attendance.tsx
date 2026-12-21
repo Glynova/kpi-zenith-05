@@ -82,18 +82,16 @@ import {
   type PayslipStatus,
 } from "@/lib/payroll-statutory";
 import { db } from "@/lib/db";
+import { computePayrollBatchFn } from "@/lib/payroll-orchestrator.functions";
 import {
   aggregateRunWarnings,
   attachWarningsToPrintablePayslipsHtml,
   buildPayrollRulesDeepLink,
   canConfirmPayrollCountry,
-  computeEmployeePayrollStatutory,
-  createDefaultPackRegistry,
   getUnconfirmedPayrollCountrySummary,
   listLegalEntitiesWithCounts,
   renderPayslipDocumentHtml,
   shouldLinkWarningToPayrollRules,
-  SupabaseStatutoryRulesetRepository,
   type LegalEntitySummary,
   type OrchestratedPayrollResult,
   type PayrollWarning,
@@ -349,15 +347,12 @@ function EmployeePayslipManagementPage() {
     }
 
     let cancelled = false;
-    const registry = createDefaultPackRegistry();
-    const rulesetRepository = new SupabaseStatutoryRulesetRepository(db as never);
-
-    Promise.all(
-      currentRows.map(async (row) => {
-        const ctx = state.payrollContexts?.[row.staffId];
-        const res = await computeEmployeePayrollStatutory({
-          request: {
-            businessId: state.businessId!,
+    computePayrollBatchFn({
+      data: {
+        businessId: state.businessId,
+        items: currentRows.map((row) => {
+          const ctx = state.payrollContexts?.[row.staffId];
+          return {
             employeeId: row.staffId,
             periodEnd: endDate,
             periodGrossPay: row.grossEarnings,
@@ -370,21 +365,13 @@ function EmployeePayslipManagementPage() {
             legalEntityCountryCode: ctx?.legalEntity?.countryCode ?? null,
             legalEntityCurrencyCode: ctx?.legalEntity?.currencyCode ?? null,
             legalEntityLocale: ctx?.legalEntity?.locale ?? null,
-            tenantEngineMode: state.payrollEngineMode,
-          },
-          registry,
-          rulesetRepository,
-        });
-        return [row.staffId, res] as const;
-      }),
-    )
-      .then((entries) => {
+          };
+        }),
+      },
+    })
+      .then((res) => {
         if (cancelled) return;
-        const map: Record<string, OrchestratedPayrollResult> = {};
-        for (const [id, res] of entries) {
-          map[id] = res;
-        }
-        setOrchestratedByStaffId(map);
+        setOrchestratedByStaffId(res.results);
       })
       .catch(() => {
         if (!cancelled) setOrchestratedByStaffId({});

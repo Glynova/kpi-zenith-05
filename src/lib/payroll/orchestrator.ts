@@ -44,7 +44,7 @@ export interface ShadowMismatchEntry {
 }
 
 export type ShadowEvaluationOutcome =
-  "compared_match" | "compared_mismatch" | "timeout" | "error" | "blocked";
+  "compared_match" | "compared_mismatch" | "no_legacy_baseline" | "timeout" | "error" | "blocked";
 
 /**
  * Structured, PII-free per-evaluation telemetry event emitted during `SHADOW` mode.
@@ -54,6 +54,8 @@ export type ShadowEvaluationOutcome =
 export interface ShadowEvaluationEvent {
   businessId: string;
   employeeId: string;
+  /** Optional inclusive cycle start date (YYYY-MM-DD). Combined with `periodEnd` as `periodStart..periodEnd`. */
+  periodStart?: string;
   periodEnd: string;
   countryCode: string | null;
   rulesetId: string | null;
@@ -67,6 +69,12 @@ export interface ShadowEvaluationEvent {
 export const MIN_SHADOW_PAY_CYCLES = 2;
 /** Proposed default timeout-rate threshold (< 1.0%) for `SHADOW -> PACK` promotion. */
 export const DEFAULT_SHADOW_TIMEOUT_THRESHOLD_PCT = 1;
+/** Default minimum compared-evaluation coverage percentage (`>= 95%`) for `SHADOW -> PACK` promotion. */
+export const DEFAULT_MIN_SHADOW_COMPARED_COVERAGE_PCT = 95;
+/** Default minimum total SHADOW evaluations required before `SHADOW -> PACK` promotion. */
+export const DEFAULT_MIN_SHADOW_EVALUATIONS = 20;
+/** Floor for headcount-scaled minimum SHADOW evaluations (`max(10, min(20, activeEmployees * minPayCycles))`). */
+export const MIN_SHADOW_EVALUATIONS_FLOOR = 10;
 
 export interface ShadowMismatchLogger {
   logMismatch(entry: ShadowMismatchEntry): void;
@@ -664,18 +672,28 @@ export async function computeEmployeePayrollStatutory(params: {
       } else {
         packOutcome = outcomeOrTimeout.value;
         if (packOutcome.packResult && packOutcome.packResult.rulesetCode !== "OFF") {
-          const diffs = diffLegacyVsPack({
-            businessId: request.businessId,
-            employeeId: request.employeeId,
-            periodEnd: request.periodEnd,
-            legacy,
-            pack: packOutcome.packResult,
-          });
-          shadowMismatchCount = diffs.length;
-          shadowOutcome = diffs.length > 0 ? "compared_mismatch" : "compared_match";
-          for (const entry of diffs) {
-            mismatches.push(entry);
-            safeLog(entry);
+          // Non-PH packs and GenericPack have no legacy PH statutory baseline; never diff
+          // them against computePhStatutoryDeductions or count them as mismatches.
+          if (
+            packOutcome.packResult.countryCode !== "PH" ||
+            packOutcome.packResult.rulesetCode === GENERIC_RULESET_CODE
+          ) {
+            shadowOutcome = "no_legacy_baseline";
+            shadowMismatchCount = 0;
+          } else {
+            const diffs = diffLegacyVsPack({
+              businessId: request.businessId,
+              employeeId: request.employeeId,
+              periodEnd: request.periodEnd,
+              legacy,
+              pack: packOutcome.packResult,
+            });
+            shadowMismatchCount = diffs.length;
+            shadowOutcome = diffs.length > 0 ? "compared_mismatch" : "compared_match";
+            for (const entry of diffs) {
+              mismatches.push(entry);
+              safeLog(entry);
+            }
           }
         } else if (packOutcome.blockedReason) {
           shadowOutcome = "blocked";
@@ -865,14 +883,48 @@ export interface ShadowMismatchFieldSummary {
   maxAbsDeltaMinor: number;
 }
 
+/** Server-derived, PII-free expected headcount for one pay cycle window. */
+export interface ShadowCycleHeadcount {
+  periodStart: string;
+  periodEnd: string;
+  /** Count of distinct AUTO employees active on any day in `[periodStart, periodEnd]`. */
+  expectedEmployeeCount: number;
+  /** Count of AUTO employments missing `hire_date` (never includes employee identities). */
+  missingHireDateCount: number;
+}
+
+/** PII-free distinct employee coverage counts for a single pay cycle. */
+export interface ShadowCycleCoverageSummary {
+  cycleKey: string;
+  periodStart: string | null;
+  periodEnd: string;
+  /** Expected AUTO employees for this cycle, or `null` when headcount is unknown. */
+  expectedEmployeeCount: number | null;
+  evaluatedEmployeeCount: number;
+  /** Missing AUTO employees for this cycle, or `null` when headcount is unknown. */
+  missingEmployeeCount: number | null;
+}
+
+/** Canonical cycle key: `periodStart..periodEnd` when start is known, else `periodEnd`. */
+export function formatShadowCycleKey(periodEnd: string, periodStart?: string | null): string {
+  return periodStart ? `${periodStart}..${periodEnd}` : periodEnd;
+}
+
 /**
  * PII-free per-tenant summary of SHADOW evaluations and mismatches used to evaluate the
  * `SHADOW -> PACK` exit rule:
  * - at least `minPayCycles` (default 2) full pay cycles,
+ * - known server-derived headcount (`HEADCOUNT_UNKNOWN` emitted whenever missing, even with explicit override),
+ * - complete employment start dates (`EMPLOYMENT_DATES_MISSING` when any AUTO employment lacks `hire_date`),
+ * - at least `requiredMinEvaluations` total SHADOW evaluations: explicit `minEvaluations` override
+ *   (flagged via `minEvaluationsOverridden: true`; changes threshold only and never clears
+ *   `HEADCOUNT_UNKNOWN`, `EMPLOYMENT_DATES_MISSING`, or `EMPLOYEE_COVERAGE_INCOMPLETE`), else
+ *   `clamp(sum of expected employees across counted cycles, 10, 20)` when headcount is known,
+ * - complete per-cycle distinct employee coverage when headcount is known (`EMPLOYEE_COVERAGE_INCOMPLETE`),
  * - zero unexplained mismatches (`totalMismatches === 0`),
  * - zero shadow errors (`errorCount === 0`),
  * - timeout rate strictly below `timeoutThresholdPct` (proposed default `< 1.0%`),
- * - compared-coverage percentage reported from per-evaluation telemetry.
+ * - compared-coverage percentage `>= minComparedCoveragePct` (default `95%`) for tenants with a legacy baseline.
  */
 export interface ShadowMismatchTenantReport {
   businessId: string;
@@ -884,12 +936,30 @@ export interface ShadowMismatchTenantReport {
   errorCount: number;
   /** Separate per-tenant count of BLOCKED:* outcomes. */
   blockedCount: number;
-  /** Total SHADOW evaluations observed for this tenant. */
+  /** Evaluations for non-PH / GENERIC rulesets with no legacy PH baseline (excluded from totalMismatches and comparedCount). */
+  noLegacyBaselineCount: number;
+  /** Total SHADOW evaluations observed for this tenant (alias of `evaluationsCounted`). */
   totalEvaluations: number;
+  /** Total SHADOW evaluations counted toward the minimum evaluation gate. */
+  evaluationsCounted: number;
+  /** Minimum total SHADOW evaluations required for exit (alias of `requiredMinEvaluations`). */
+  minEvaluations: number;
+  /** Effective minimum SHADOW evaluations required for exit after scaling or explicit override. */
+  requiredMinEvaluations: number;
+  /** True when an explicit `minEvaluations` option overrode default/headcount scaling. */
+  minEvaluationsOverridden: boolean;
+  /** True when expected headcount is known for every counted cycle. */
+  headcountKnown: boolean;
+  /** Maximum count of AUTO employments missing `hire_date` across matched cycles (counts only). */
+  missingHireDateCount: number;
+  /** PII-free per-cycle distinct evaluated and missing employee counts. */
+  distinctEmployeesByCycle: ShadowCycleCoverageSummary[];
   /** Evaluations that completed legacy-vs-pack comparison (`compared_match` + `compared_mismatch`). */
   comparedCount: number;
   /** Percentage of total evaluations that completed comparison (0..100, 2 decimal places). */
   comparedCoveragePct: number;
+  /** Minimum compared-coverage percentage (`>=`) required for exit (default `95`). */
+  minComparedCoveragePct: number;
   /** Percentage of total evaluations that timed out (0..100, 2 decimal places). */
   timeoutRatePct: number;
   /** Timeout-rate threshold percentage (strictly `<`) required for exit. */
@@ -904,15 +974,31 @@ export interface ShadowMismatchTenantReport {
 export interface ShadowMismatchReportOptions {
   /** Per-evaluation telemetry events emitted by `ShadowMismatchLogger.logEvaluation`. */
   evaluations?: readonly ShadowEvaluationEvent[];
+  /** Server-derived per-cycle expected AUTO headcounts (`businessId -> cycles[]`, or `null` if unavailable). */
+  cycleHeadcountByBusiness?: Readonly<
+    Record<string, readonly ShadowCycleHeadcount[] | null | undefined>
+  >;
+  /** Legacy tenant-wide headcount fallback (`businessId -> count`). Server path uses `cycleHeadcountByBusiness`. */
+  activeEmployeeCountByBusiness?: Readonly<Record<string, number>>;
   /** Proposed default `< 1.0%`. */
   timeoutThresholdPct?: number;
   /** Minimum distinct pay periods required before cutover (default `2`). */
   minPayCycles?: number;
+  /** Minimum compared-evaluation coverage percentage (`>=`, default `95`). */
+  minComparedCoveragePct?: number;
+  /** Explicit override for required minimum total SHADOW evaluations (sets `minEvaluationsOverridden: true`). */
+  minEvaluations?: number;
 }
 
 function roundPct(numerator: number, denominator: number): number {
   if (denominator <= 0) return 0;
   return Math.round((numerator / denominator) * 10000) / 100;
+}
+
+function assertNonNegativeSafeInteger(value: unknown, label: string): asserts value is number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError(`${label} must be a non-negative safe integer.`);
+  }
 }
 
 export function buildShadowMismatchReport(
@@ -921,7 +1007,42 @@ export function buildShadowMismatchReport(
 ): ShadowMismatchTenantReport[] {
   const timeoutThresholdPct = options?.timeoutThresholdPct ?? DEFAULT_SHADOW_TIMEOUT_THRESHOLD_PCT;
   const minPayCycles = options?.minPayCycles ?? MIN_SHADOW_PAY_CYCLES;
+  const minComparedCoveragePct =
+    options?.minComparedCoveragePct ?? DEFAULT_MIN_SHADOW_COMPARED_COVERAGE_PCT;
+  const hasExplicitMinEvaluations = options?.minEvaluations !== undefined;
+  const explicitMinEvaluations = options?.minEvaluations;
+  const cycleHeadcountByBusiness = options?.cycleHeadcountByBusiness;
+  const activeEmployeeCountByBusiness = options?.activeEmployeeCountByBusiness;
   const evaluations = options?.evaluations ?? [];
+
+  if (activeEmployeeCountByBusiness !== undefined) {
+    for (const [businessId, count] of Object.entries(activeEmployeeCountByBusiness)) {
+      if (count !== undefined) {
+        assertNonNegativeSafeInteger(count, `activeEmployeeCount for "${businessId}"`);
+      }
+    }
+  }
+  if (cycleHeadcountByBusiness !== undefined) {
+    for (const [businessId, cycles] of Object.entries(cycleHeadcountByBusiness)) {
+      if (!Array.isArray(cycles)) continue;
+      for (const c of cycles) {
+        assertNonNegativeSafeInteger(
+          c.expectedEmployeeCount,
+          `expectedEmployeeCount for "${businessId}" (${c.periodStart}..${c.periodEnd})`,
+        );
+        assertNonNegativeSafeInteger(
+          c.missingHireDateCount,
+          `missingHireDateCount for "${businessId}" (${c.periodStart}..${c.periodEnd})`,
+        );
+      }
+    }
+  }
+
+  type CycleMeta = {
+    cycleKey: string;
+    periodStart: string | null;
+    periodEnd: string;
+  };
 
   type TenantBucket = {
     totalMismatches: number;
@@ -930,10 +1051,13 @@ export function buildShadowMismatchReport(
     entryBlocked: number;
     evalTotal: number;
     evalCompared: number;
+    evalNoLegacyBaseline: number;
     evalTimeouts: number;
     evalErrors: number;
     evalBlocked: number;
     employeeIds: Set<string>;
+    employeesByCycle: Map<string, Set<string>>;
+    cycles: Map<string, CycleMeta>;
     periodEnds: Set<string>;
     fields: Map<string, ShadowMismatchFieldSummary>;
   };
@@ -949,10 +1073,13 @@ export function buildShadowMismatchReport(
         entryBlocked: 0,
         evalTotal: 0,
         evalCompared: 0,
+        evalNoLegacyBaseline: 0,
         evalTimeouts: 0,
         evalErrors: 0,
         evalBlocked: 0,
         employeeIds: new Set<string>(),
+        employeesByCycle: new Map<string, Set<string>>(),
+        cycles: new Map<string, CycleMeta>(),
         periodEnds: new Set<string>(),
         fields: new Map<string, ShadowMismatchFieldSummary>(),
       };
@@ -1001,7 +1128,22 @@ export function buildShadowMismatchReport(
 
   for (const ev of evaluations) {
     const bucket = ensureBucket(ev.businessId);
+    const periodStart = ev.periodStart ?? null;
+    const cycleKey = formatShadowCycleKey(ev.periodEnd, periodStart);
     bucket.periodEnds.add(ev.periodEnd);
+    if (!bucket.cycles.has(cycleKey)) {
+      bucket.cycles.set(cycleKey, {
+        cycleKey,
+        periodStart,
+        periodEnd: ev.periodEnd,
+      });
+    }
+    let cycleEmployees = bucket.employeesByCycle.get(cycleKey);
+    if (!cycleEmployees) {
+      cycleEmployees = new Set<string>();
+      bucket.employeesByCycle.set(cycleKey, cycleEmployees);
+    }
+    cycleEmployees.add(ev.employeeId);
     bucket.evalTotal += 1;
     if (ev.outcome === "timeout") {
       bucket.evalTimeouts += 1;
@@ -1009,8 +1151,26 @@ export function buildShadowMismatchReport(
       bucket.evalErrors += 1;
     } else if (ev.outcome === "blocked") {
       bucket.evalBlocked += 1;
+    } else if (ev.outcome === "no_legacy_baseline") {
+      bucket.evalNoLegacyBaseline += 1;
     } else {
       bucket.evalCompared += 1;
+    }
+  }
+
+  // Ensure entry-only periods (no evaluation telemetry for that periodEnd) still appear as cycles.
+  for (const bucket of byBusiness.values()) {
+    for (const periodEnd of bucket.periodEnds) {
+      const hasCycleForPeriodEnd = Array.from(bucket.cycles.values()).some(
+        (c) => c.periodEnd === periodEnd,
+      );
+      if (!hasCycleForPeriodEnd) {
+        bucket.cycles.set(periodEnd, {
+          cycleKey: periodEnd,
+          periodStart: null,
+          periodEnd,
+        });
+      }
     }
   }
 
@@ -1021,27 +1181,174 @@ export function buildShadowMismatchReport(
       const timeoutCount = Math.max(bucket.entryTimeouts, bucket.evalTimeouts);
       const errorCount = Math.max(bucket.entryErrors, bucket.evalErrors);
       const blockedCount = Math.max(bucket.entryBlocked, bucket.evalBlocked);
+      const noLegacyBaselineCount = bucket.evalNoLegacyBaseline;
       const comparedCount = bucket.evalCompared;
       const totalEvaluations = hasEvalTelemetry
-        ? Math.max(bucket.evalTotal, comparedCount + timeoutCount + errorCount + blockedCount)
+        ? Math.max(
+            bucket.evalTotal,
+            comparedCount + noLegacyBaselineCount + timeoutCount + errorCount + blockedCount,
+          )
         : bucket.totalMismatches + timeoutCount + errorCount + blockedCount;
 
       const comparedCoveragePct = hasEvalTelemetry ? roundPct(comparedCount, totalEvaluations) : 0;
       const timeoutRatePct = roundPct(timeoutCount, totalEvaluations);
       const periodEnds = Array.from(bucket.periodEnds).sort();
+      const sortedCycles = Array.from(bucket.cycles.values()).sort((a, b) => {
+        if (a.periodEnd !== b.periodEnd) return a.periodEnd.localeCompare(b.periodEnd);
+        return a.cycleKey.localeCompare(b.cycleKey);
+      });
+
+      const hasCycleHeadcountProp =
+        cycleHeadcountByBusiness !== undefined &&
+        Object.prototype.hasOwnProperty.call(cycleHeadcountByBusiness, businessId);
+      const rawCycleHeadcounts = hasCycleHeadcountProp
+        ? cycleHeadcountByBusiness?.[businessId]
+        : undefined;
+      const rawActiveCount = activeEmployeeCountByBusiness?.[businessId];
+
+      const cycleHeadcountMap = new Map<string, ShadowCycleHeadcount>();
+      const cycleHeadcountByPeriodEnd = new Map<string, ShadowCycleHeadcount[]>();
+      let missingHireDateCount = 0;
+
+      if (Array.isArray(rawCycleHeadcounts)) {
+        for (const c of rawCycleHeadcounts) {
+          const key = formatShadowCycleKey(c.periodEnd, c.periodStart);
+          cycleHeadcountMap.set(key, c);
+          const existingList = cycleHeadcountByPeriodEnd.get(c.periodEnd) ?? [];
+          existingList.push(c);
+          cycleHeadcountByPeriodEnd.set(c.periodEnd, existingList);
+          if (c.missingHireDateCount > missingHireDateCount) {
+            missingHireDateCount = c.missingHireDateCount;
+          }
+        }
+      }
+
+      let headcountKnown = false;
+      let totalExpectedAcrossCycles = 0;
+      let distinctEmployeesByCycle: ShadowCycleCoverageSummary[] = [];
+
+      if (Array.isArray(rawCycleHeadcounts)) {
+        let allCyclesMatched = sortedCycles.length > 0;
+        distinctEmployeesByCycle = sortedCycles.map((cycle) => {
+          const evaluatedEmployeeCount = bucket.employeesByCycle.get(cycle.cycleKey)?.size ?? 0;
+          let matched = cycleHeadcountMap.get(cycle.cycleKey);
+          if (!matched && cycle.periodStart === null) {
+            const byEnd = cycleHeadcountByPeriodEnd.get(cycle.periodEnd);
+            if (byEnd && byEnd.length === 1) {
+              matched = byEnd[0];
+            }
+          }
+          if (!matched) {
+            allCyclesMatched = false;
+            return {
+              cycleKey: cycle.cycleKey,
+              periodStart: cycle.periodStart,
+              periodEnd: cycle.periodEnd,
+              expectedEmployeeCount: null,
+              evaluatedEmployeeCount,
+              missingEmployeeCount: null,
+            };
+          }
+          totalExpectedAcrossCycles += matched.expectedEmployeeCount;
+          return {
+            cycleKey: formatShadowCycleKey(matched.periodEnd, matched.periodStart),
+            periodStart: matched.periodStart,
+            periodEnd: matched.periodEnd,
+            expectedEmployeeCount: matched.expectedEmployeeCount,
+            evaluatedEmployeeCount,
+            missingEmployeeCount: Math.max(
+              0,
+              matched.expectedEmployeeCount - evaluatedEmployeeCount,
+            ),
+          };
+        });
+        headcountKnown = allCyclesMatched;
+      } else if (rawCycleHeadcounts === null) {
+        headcountKnown = false;
+        distinctEmployeesByCycle = sortedCycles.map((cycle) => ({
+          cycleKey: cycle.cycleKey,
+          periodStart: cycle.periodStart,
+          periodEnd: cycle.periodEnd,
+          expectedEmployeeCount: null,
+          evaluatedEmployeeCount: bucket.employeesByCycle.get(cycle.cycleKey)?.size ?? 0,
+          missingEmployeeCount: null,
+        }));
+      } else if (rawActiveCount !== undefined) {
+        headcountKnown = true;
+        totalExpectedAcrossCycles = rawActiveCount * Math.max(sortedCycles.length, minPayCycles);
+        distinctEmployeesByCycle = sortedCycles.map((cycle) => {
+          const evaluatedEmployeeCount = bucket.employeesByCycle.get(cycle.cycleKey)?.size ?? 0;
+          return {
+            cycleKey: cycle.cycleKey,
+            periodStart: cycle.periodStart,
+            periodEnd: cycle.periodEnd,
+            expectedEmployeeCount: rawActiveCount,
+            evaluatedEmployeeCount,
+            missingEmployeeCount: Math.max(0, rawActiveCount - evaluatedEmployeeCount),
+          };
+        });
+      } else {
+        headcountKnown = false;
+        distinctEmployeesByCycle = sortedCycles.map((cycle) => ({
+          cycleKey: cycle.cycleKey,
+          periodStart: cycle.periodStart,
+          periodEnd: cycle.periodEnd,
+          expectedEmployeeCount: null,
+          evaluatedEmployeeCount: bucket.employeesByCycle.get(cycle.cycleKey)?.size ?? 0,
+          missingEmployeeCount: null,
+        }));
+      }
+
+      const requiredMinEvaluations = hasExplicitMinEvaluations
+        ? (explicitMinEvaluations as number)
+        : headcountKnown
+          ? Math.max(
+              MIN_SHADOW_EVALUATIONS_FLOOR,
+              Math.min(DEFAULT_MIN_SHADOW_EVALUATIONS, totalExpectedAcrossCycles),
+            )
+          : DEFAULT_MIN_SHADOW_EVALUATIONS;
+      const minEvaluationsOverridden = hasExplicitMinEvaluations;
 
       const exitBlockers: string[] = [];
       if (!hasEvalTelemetry) {
         exitBlockers.push("MISSING_EVALUATION_TELEMETRY");
       }
+      if (!headcountKnown) {
+        exitBlockers.push("HEADCOUNT_UNKNOWN");
+      }
+      if (missingHireDateCount > 0) {
+        exitBlockers.push("EMPLOYMENT_DATES_MISSING");
+      }
       if (periodEnds.length < minPayCycles) {
         exitBlockers.push("INSUFFICIENT_PAY_CYCLES");
+      }
+      if (totalEvaluations < requiredMinEvaluations) {
+        exitBlockers.push("INSUFFICIENT_EVALUATIONS");
+      }
+      if (
+        headcountKnown &&
+        distinctEmployeesByCycle.some(
+          (cycle) => cycle.missingEmployeeCount !== null && cycle.missingEmployeeCount > 0,
+        )
+      ) {
+        exitBlockers.push("EMPLOYEE_COVERAGE_INCOMPLETE");
       }
       if (bucket.totalMismatches > 0) {
         exitBlockers.push("UNEXPLAINED_MISMATCHES");
       }
       if (errorCount > 0) {
         exitBlockers.push("SHADOW_ERRORS");
+      }
+      const isOnlyNoLegacyBaseline = comparedCount === 0 && noLegacyBaselineCount > 0;
+      if (isOnlyNoLegacyBaseline) {
+        exitBlockers.push("NO_LEGACY_BASELINE");
+      }
+      if (
+        hasEvalTelemetry &&
+        !isOnlyNoLegacyBaseline &&
+        comparedCoveragePct < minComparedCoveragePct
+      ) {
+        exitBlockers.push("LOW_COMPARED_COVERAGE");
       }
       if (totalEvaluations > 0 && timeoutRatePct >= timeoutThresholdPct) {
         exitBlockers.push("TIMEOUT_RATE_EXCEEDED");
@@ -1053,9 +1360,18 @@ export function buildShadowMismatchReport(
         timeoutCount,
         errorCount,
         blockedCount,
+        noLegacyBaselineCount,
         totalEvaluations,
+        evaluationsCounted: totalEvaluations,
+        minEvaluations: requiredMinEvaluations,
+        requiredMinEvaluations,
+        minEvaluationsOverridden,
+        headcountKnown,
+        missingHireDateCount,
+        distinctEmployeesByCycle,
         comparedCount,
         comparedCoveragePct,
+        minComparedCoveragePct,
         timeoutRatePct,
         timeoutThresholdPct,
         affectedEmployeeCount: bucket.employeeIds.size,

@@ -6,8 +6,11 @@ import {
   aggregateRunWarnings,
   buildShadowMismatchReport,
   computeEmployeePayrollStatutory,
+  DEFAULT_MIN_SHADOW_COMPARED_COVERAGE_PCT,
+  DEFAULT_MIN_SHADOW_EVALUATIONS,
   DEFAULT_SHADOW_TIMEOUT_THRESHOLD_PCT,
   LEGACY_STAFF_CONFIG_SOURCE,
+  MIN_SHADOW_EVALUATIONS_FLOOR,
   type ShadowEvaluationEvent,
   type ShadowMismatchEntry,
 } from "./orchestrator";
@@ -526,9 +529,35 @@ describe("Phase 3 payroll orchestrator: shadow mode, cutover, legacy-compat & wa
         timeoutCount: 1,
         errorCount: 1,
         blockedCount: 0,
+        noLegacyBaselineCount: 0,
         totalEvaluations: 5,
+        evaluationsCounted: 5,
+        minEvaluations: DEFAULT_MIN_SHADOW_EVALUATIONS,
+        requiredMinEvaluations: DEFAULT_MIN_SHADOW_EVALUATIONS,
+        minEvaluationsOverridden: false,
+        headcountKnown: false,
+        missingHireDateCount: 0,
+        distinctEmployeesByCycle: [
+          {
+            cycleKey: "2026-06-15",
+            periodStart: null,
+            periodEnd: "2026-06-15",
+            expectedEmployeeCount: null,
+            evaluatedEmployeeCount: 0,
+            missingEmployeeCount: null,
+          },
+          {
+            cycleKey: "2026-06-30",
+            periodStart: null,
+            periodEnd: "2026-06-30",
+            expectedEmployeeCount: null,
+            evaluatedEmployeeCount: 0,
+            missingEmployeeCount: null,
+          },
+        ],
         comparedCount: 0,
         comparedCoveragePct: 0,
+        minComparedCoveragePct: DEFAULT_MIN_SHADOW_COMPARED_COVERAGE_PCT,
         timeoutRatePct: 20,
         timeoutThresholdPct: DEFAULT_SHADOW_TIMEOUT_THRESHOLD_PCT,
         affectedEmployeeCount: 4,
@@ -552,6 +581,8 @@ describe("Phase 3 payroll orchestrator: shadow mode, cutover, legacy-compat & wa
         meetsExitCriteria: false,
         exitBlockers: [
           "MISSING_EVALUATION_TELEMETRY",
+          "HEADCOUNT_UNKNOWN",
+          "INSUFFICIENT_EVALUATIONS",
           "UNEXPLAINED_MISMATCHES",
           "SHADOW_ERRORS",
           "TIMEOUT_RATE_EXCEEDED",
@@ -563,9 +594,27 @@ describe("Phase 3 payroll orchestrator: shadow mode, cutover, legacy-compat & wa
         timeoutCount: 0,
         errorCount: 0,
         blockedCount: 0,
+        noLegacyBaselineCount: 0,
         totalEvaluations: 1,
+        evaluationsCounted: 1,
+        minEvaluations: DEFAULT_MIN_SHADOW_EVALUATIONS,
+        requiredMinEvaluations: DEFAULT_MIN_SHADOW_EVALUATIONS,
+        minEvaluationsOverridden: false,
+        headcountKnown: false,
+        missingHireDateCount: 0,
+        distinctEmployeesByCycle: [
+          {
+            cycleKey: "2026-06-30",
+            periodStart: null,
+            periodEnd: "2026-06-30",
+            expectedEmployeeCount: null,
+            evaluatedEmployeeCount: 0,
+            missingEmployeeCount: null,
+          },
+        ],
         comparedCount: 0,
         comparedCoveragePct: 0,
+        minComparedCoveragePct: DEFAULT_MIN_SHADOW_COMPARED_COVERAGE_PCT,
         timeoutRatePct: 0,
         timeoutThresholdPct: DEFAULT_SHADOW_TIMEOUT_THRESHOLD_PCT,
         affectedEmployeeCount: 1,
@@ -582,7 +631,9 @@ describe("Phase 3 payroll orchestrator: shadow mode, cutover, legacy-compat & wa
         meetsExitCriteria: false,
         exitBlockers: [
           "MISSING_EVALUATION_TELEMETRY",
+          "HEADCOUNT_UNKNOWN",
           "INSUFFICIENT_PAY_CYCLES",
+          "INSUFFICIENT_EVALUATIONS",
           "UNEXPLAINED_MISMATCHES",
         ],
       },
@@ -644,7 +695,25 @@ describe("Phase 3 payroll orchestrator: shadow mode, cutover, legacy-compat & wa
     expect(r2.shadowOutcome).toBe("compared_match");
     expect(logged).toEqual([]);
 
-    const passReport = buildShadowMismatchReport(logged, { evaluations: evals });
+    // Under missing headcount and default minEvaluations (20), both blockers fire
+    const [defaultMinReport] = buildShadowMismatchReport(logged, { evaluations: evals });
+    expect(defaultMinReport).toMatchObject({
+      businessId: "biz-clean",
+      totalEvaluations: 2,
+      minEvaluations: DEFAULT_MIN_SHADOW_EVALUATIONS,
+      headcountKnown: false,
+      comparedCount: 2,
+      comparedCoveragePct: 100,
+      minComparedCoveragePct: DEFAULT_MIN_SHADOW_COMPARED_COVERAGE_PCT,
+      meetsExitCriteria: false,
+      exitBlockers: ["HEADCOUNT_UNKNOWN", "INSUFFICIENT_EVALUATIONS"],
+    });
+
+    const passReport = buildShadowMismatchReport(logged, {
+      evaluations: evals,
+      activeEmployeeCountByBusiness: { "biz-clean": 1 },
+      minEvaluations: 2,
+    });
     expect(passReport).toHaveLength(1);
     expect(passReport[0]).toMatchObject({
       businessId: "biz-clean",
@@ -652,9 +721,14 @@ describe("Phase 3 payroll orchestrator: shadow mode, cutover, legacy-compat & wa
       timeoutCount: 0,
       errorCount: 0,
       blockedCount: 0,
+      noLegacyBaselineCount: 0,
       totalEvaluations: 2,
+      minEvaluations: 2,
+      minEvaluationsOverridden: true,
+      headcountKnown: true,
       comparedCount: 2,
       comparedCoveragePct: 100,
+      minComparedCoveragePct: 95,
       timeoutRatePct: 0,
       timeoutThresholdPct: 1,
       periodEnds: ["2026-06-15", "2026-06-30"],
@@ -712,7 +786,10 @@ describe("Phase 3 payroll orchestrator: shadow mode, cutover, legacy-compat & wa
           packMinor: 0,
         },
       ],
-      { evaluations: belowThresholdEvals },
+      {
+        evaluations: belowThresholdEvals,
+        activeEmployeeCountByBusiness: { "biz-tol": 100 },
+      },
     );
     expect(belowReport).toMatchObject({
       totalMismatches: 0,
@@ -762,7 +839,10 @@ describe("Phase 3 payroll orchestrator: shadow mode, cutover, legacy-compat & wa
         durationMs: 251,
       },
     ];
-    const [atReport] = buildShadowMismatchReport([], { evaluations: atThresholdEvals });
+    const [atReport] = buildShadowMismatchReport([], {
+      evaluations: atThresholdEvals,
+      activeEmployeeCountByBusiness: { "biz-at": 50 },
+    });
     expect(atReport).toMatchObject({
       timeoutCount: 1,
       totalEvaluations: 100,
@@ -772,6 +852,295 @@ describe("Phase 3 payroll orchestrator: shadow mode, cutover, legacy-compat & wa
       meetsExitCriteria: false,
       exitBlockers: ["TIMEOUT_RATE_EXCEEDED"],
     });
+  });
+
+  it("enforces comparedCoveragePct >= 95% and configurable minEvaluations in exitBlockers", () => {
+    const makeMatched = (businessId: string, count: number): ShadowEvaluationEvent[] =>
+      Array.from({ length: count }, (_, i) => ({
+        businessId,
+        employeeId: `emp-${i}`,
+        periodEnd: i % 2 === 0 ? "2026-06-15" : "2026-06-30",
+        countryCode: "PH",
+        rulesetId: "r-1",
+        rulesetVersion: "2025.1",
+        outcome: "compared_match" as const,
+        mismatchCount: 0,
+        durationMs: 1,
+      }));
+    const makeBlocked = (businessId: string, count: number): ShadowEvaluationEvent[] =>
+      Array.from({ length: count }, (_, i) => ({
+        businessId,
+        employeeId: `emp-blk-${i}`,
+        periodEnd: i % 2 === 0 ? "2026-06-30" : "2026-06-15",
+        countryCode: "PH",
+        rulesetId: null,
+        rulesetVersion: null,
+        outcome: "blocked" as const,
+        mismatchCount: 0,
+        durationMs: 1,
+      }));
+
+    // 19 matched + 1 blocked = 20 evals -> 95.0% coverage (PASS boundary)
+    const [exact95] = buildShadowMismatchReport([], {
+      evaluations: [...makeMatched("biz-95", 19), ...makeBlocked("biz-95", 1)],
+      activeEmployeeCountByBusiness: { "biz-95": 10 },
+    });
+    expect(exact95).toMatchObject({
+      totalEvaluations: 20,
+      minEvaluations: 20,
+      comparedCount: 19,
+      blockedCount: 1,
+      comparedCoveragePct: 95,
+      minComparedCoveragePct: 95,
+      headcountKnown: true,
+      meetsExitCriteria: true,
+      exitBlockers: [],
+    });
+
+    // 18 matched + 2 blocked = 20 evals -> 90.0% coverage (< 95%, FAIL)
+    const [lowCov] = buildShadowMismatchReport([], {
+      evaluations: [...makeMatched("biz-90", 18), ...makeBlocked("biz-90", 2)],
+      activeEmployeeCountByBusiness: { "biz-90": 10 },
+    });
+    expect(lowCov).toMatchObject({
+      totalEvaluations: 20,
+      comparedCount: 18,
+      blockedCount: 2,
+      comparedCoveragePct: 90,
+      meetsExitCriteria: false,
+      exitBlockers: ["LOW_COMPARED_COVERAGE"],
+    });
+
+    // 19 matched = 19 evals (< cap 20, FAIL) even with 100% coverage
+    const [belowDefaultMin] = buildShadowMismatchReport([], {
+      evaluations: makeMatched("biz-19", 19),
+      activeEmployeeCountByBusiness: { "biz-19": 10 },
+    });
+    expect(belowDefaultMin).toMatchObject({
+      totalEvaluations: 19,
+      minEvaluations: 20,
+      comparedCoveragePct: 100,
+      meetsExitCriteria: false,
+      exitBlockers: ["INSUFFICIENT_EVALUATIONS", "EMPLOYEE_COVERAGE_INCOMPLETE"],
+    });
+
+    // Missing headcount without override -> HEADCOUNT_UNKNOWN + INSUFFICIENT_EVALUATIONS
+    const [missingNoOverride] = buildShadowMismatchReport([], {
+      evaluations: makeMatched("biz-unk-no", 19),
+    });
+    expect(missingNoOverride).toMatchObject({
+      headcountKnown: false,
+      minEvaluationsOverridden: false,
+      requiredMinEvaluations: 20,
+      meetsExitCriteria: false,
+      exitBlockers: ["HEADCOUNT_UNKNOWN", "INSUFFICIENT_EVALUATIONS"],
+    });
+
+    // Missing headcount WITH explicit override -> still blocked with HEADCOUNT_UNKNOWN, override flagged
+    const [missingWithOverride] = buildShadowMismatchReport([], {
+      evaluations: makeMatched("biz-unk-ovr", 10),
+      minEvaluations: 10,
+    });
+    expect(missingWithOverride).toMatchObject({
+      headcountKnown: false,
+      minEvaluationsOverridden: true,
+      requiredMinEvaluations: 10,
+      meetsExitCriteria: false,
+      exitBlockers: ["HEADCOUNT_UNKNOWN"],
+    });
+
+    // Custom minEvaluations and minComparedCoveragePct override threshold cleanly when headcount is known
+    const [customPass] = buildShadowMismatchReport([], {
+      evaluations: [...makeMatched("biz-custom", 10), ...makeBlocked("biz-custom", 1)],
+      activeEmployeeCountByBusiness: { "biz-custom": 5 },
+      minEvaluations: 10,
+      minComparedCoveragePct: 90,
+    });
+    expect(customPass).toMatchObject({
+      totalEvaluations: 11,
+      evaluationsCounted: 11,
+      minEvaluations: 10,
+      requiredMinEvaluations: 10,
+      minEvaluationsOverridden: true,
+      headcountKnown: true,
+      comparedCoveragePct: 90.91,
+      minComparedCoveragePct: 90,
+      meetsExitCriteria: true,
+      exitBlockers: [],
+    });
+  });
+
+  it("scales requiredMinEvaluations by headcount with MIN_FLOOR=10, checks per-cycle employee coverage, and omits PII", () => {
+    const makeCycle = (
+      businessId: string,
+      periodEnd: string,
+      employeeIds: string[],
+    ): ShadowEvaluationEvent[] =>
+      employeeIds.map((employeeId) => ({
+        businessId,
+        employeeId,
+        periodEnd,
+        countryCode: "PH",
+        rulesetId: "r-1",
+        rulesetVersion: "2025.1",
+        outcome: "compared_match" as const,
+        mismatchCount: 0,
+        durationMs: 1,
+      }));
+
+    // 1. 5 employees x 2 cycles = 10 evaluations -> PASS (requiredMinEvaluations = 10)
+    const emp5 = ["emp-secret-1", "emp-secret-2", "emp-secret-3", "emp-secret-4", "emp-secret-5"];
+    const [fiveByTwo] = buildShadowMismatchReport([], {
+      evaluations: [
+        ...makeCycle("biz-5x2", "2026-06-15", emp5),
+        ...makeCycle("biz-5x2", "2026-06-30", emp5),
+      ],
+      activeEmployeeCountByBusiness: { "biz-5x2": 5 },
+    });
+    expect(fiveByTwo).toMatchObject({
+      evaluationsCounted: 10,
+      requiredMinEvaluations: MIN_SHADOW_EVALUATIONS_FLOOR,
+      minEvaluations: MIN_SHADOW_EVALUATIONS_FLOOR,
+      minEvaluationsOverridden: false,
+      distinctEmployeesByCycle: [
+        { periodEnd: "2026-06-15", evaluatedEmployeeCount: 5, missingEmployeeCount: 0 },
+        { periodEnd: "2026-06-30", evaluatedEmployeeCount: 5, missingEmployeeCount: 0 },
+      ],
+      meetsExitCriteria: true,
+      exitBlockers: [],
+    });
+
+    // No PII (employee IDs) anywhere in serialized report
+    const serialized5x2 = JSON.stringify(fiveByTwo);
+    for (const empId of emp5) {
+      expect(serialized5x2).not.toContain(empId);
+    }
+
+    // 2. 5 employees x 1 cycle = 5 evaluations -> FAIL (pay cycles + evaluations)
+    const [fiveByOne] = buildShadowMismatchReport([], {
+      evaluations: makeCycle("biz-5x1", "2026-06-15", emp5),
+      activeEmployeeCountByBusiness: { "biz-5x1": 5 },
+    });
+    expect(fiveByOne).toMatchObject({
+      evaluationsCounted: 5,
+      requiredMinEvaluations: 10,
+      minEvaluationsOverridden: false,
+      meetsExitCriteria: false,
+      exitBlockers: ["INSUFFICIENT_PAY_CYCLES", "INSUFFICIENT_EVALUATIONS"],
+    });
+
+    // 3. 1 employee x 2 cycles = 2 evaluations -> FAIL on MIN_FLOOR (10)
+    const [oneByTwo] = buildShadowMismatchReport([], {
+      evaluations: [
+        ...makeCycle("biz-1x2", "2026-06-15", ["emp-solo-pii"]),
+        ...makeCycle("biz-1x2", "2026-06-30", ["emp-solo-pii"]),
+      ],
+      activeEmployeeCountByBusiness: { "biz-1x2": 1 },
+    });
+    expect(oneByTwo).toMatchObject({
+      evaluationsCounted: 2,
+      requiredMinEvaluations: MIN_SHADOW_EVALUATIONS_FLOOR,
+      minEvaluationsOverridden: false,
+      meetsExitCriteria: false,
+      exitBlockers: ["INSUFFICIENT_EVALUATIONS"],
+    });
+    expect(JSON.stringify(oneByTwo)).not.toContain("emp-solo-pii");
+
+    // 4. 50 employees uses cap DEFAULT_MIN_SHADOW_EVALUATIONS (20)
+    const emp50 = Array.from({ length: 50 }, (_, i) => `emp-50-${i}`);
+    const [fiftyShort] = buildShadowMismatchReport([], {
+      evaluations: [
+        ...makeCycle("biz-50", "2026-06-15", emp50.slice(0, 10)),
+        ...makeCycle("biz-50", "2026-06-30", emp50.slice(0, 9)),
+      ],
+      activeEmployeeCountByBusiness: { "biz-50": 50 },
+    });
+    expect(fiftyShort).toMatchObject({
+      evaluationsCounted: 19,
+      requiredMinEvaluations: DEFAULT_MIN_SHADOW_EVALUATIONS,
+      minEvaluationsOverridden: false,
+      distinctEmployeesByCycle: [
+        { periodEnd: "2026-06-15", evaluatedEmployeeCount: 10, missingEmployeeCount: 40 },
+        { periodEnd: "2026-06-30", evaluatedEmployeeCount: 9, missingEmployeeCount: 41 },
+      ],
+      meetsExitCriteria: false,
+      exitBlockers: ["INSUFFICIENT_EVALUATIONS", "EMPLOYEE_COVERAGE_INCOMPLETE"],
+    });
+
+    // 5. One employee missing in a cycle triggers EMPLOYEE_COVERAGE_INCOMPLETE (even when count >= 10)
+    const [missingOne] = buildShadowMismatchReport([], {
+      evaluations: [
+        ...makeCycle("biz-miss", "2026-06-15", emp5),
+        ...makeCycle("biz-miss", "2026-06-30", emp5.slice(0, 4)),
+        // Duplicate evaluation for emp-secret-1 keeps total at 10 while emp-secret-5 is missing
+        ...makeCycle("biz-miss", "2026-06-30", ["emp-secret-1"]),
+      ],
+      activeEmployeeCountByBusiness: { "biz-miss": 5 },
+    });
+    expect(missingOne).toMatchObject({
+      evaluationsCounted: 10,
+      requiredMinEvaluations: 10,
+      distinctEmployeesByCycle: [
+        { periodEnd: "2026-06-15", evaluatedEmployeeCount: 5, missingEmployeeCount: 0 },
+        { periodEnd: "2026-06-30", evaluatedEmployeeCount: 4, missingEmployeeCount: 1 },
+      ],
+      meetsExitCriteria: false,
+      exitBlockers: ["EMPLOYEE_COVERAGE_INCOMPLETE"],
+    });
+    const serializedMiss = JSON.stringify(missingOne);
+    for (const empId of emp5) {
+      expect(serializedMiss).not.toContain(empId);
+    }
+
+    // 6. Explicit minEvaluations overrides threshold only: no HEADCOUNT_UNKNOWN when known, coverage check still runs
+    const [explicitOverride] = buildShadowMismatchReport([], {
+      evaluations: [
+        ...makeCycle("biz-ovr", "2026-06-15", ["emp-ovr-1"]),
+        ...makeCycle("biz-ovr", "2026-06-30", ["emp-ovr-1"]),
+      ],
+      activeEmployeeCountByBusiness: { "biz-ovr": 1 },
+      minEvaluations: 2,
+    });
+    expect(explicitOverride).toMatchObject({
+      evaluationsCounted: 2,
+      requiredMinEvaluations: 2,
+      minEvaluations: 2,
+      minEvaluationsOverridden: true,
+      headcountKnown: true,
+      meetsExitCriteria: true,
+      exitBlockers: [],
+    });
+
+    const [explicitOverrideMissingEmp] = buildShadowMismatchReport([], {
+      evaluations: [
+        ...makeCycle("biz-ovr-miss", "2026-06-15", ["emp-ovr-1"]),
+        ...makeCycle("biz-ovr-miss", "2026-06-30", ["emp-ovr-1"]),
+      ],
+      activeEmployeeCountByBusiness: { "biz-ovr-miss": 2 },
+      minEvaluations: 2,
+    });
+    expect(explicitOverrideMissingEmp).toMatchObject({
+      evaluationsCounted: 2,
+      requiredMinEvaluations: 2,
+      minEvaluationsOverridden: true,
+      headcountKnown: true,
+      meetsExitCriteria: false,
+      exitBlockers: ["EMPLOYEE_COVERAGE_INCOMPLETE"],
+    });
+
+    // 7. Negative or non-safe-integer activeEmployeeCount throws RangeError
+    expect(() =>
+      buildShadowMismatchReport([], {
+        evaluations: makeCycle("biz-neg", "2026-06-15", ["emp-1"]),
+        activeEmployeeCountByBusiness: { "biz-neg": -1 },
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      buildShadowMismatchReport([], {
+        evaluations: makeCycle("biz-frac", "2026-06-15", ["emp-1"]),
+        activeEmployeeCountByBusiness: { "biz-frac": 2.5 },
+      }),
+    ).toThrow(RangeError);
   });
 
   it("isolates throwing logEvaluation callback without altering legacy output", async () => {

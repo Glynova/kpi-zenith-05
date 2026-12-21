@@ -379,8 +379,10 @@ describe("GenericPack 12 hand-computed golden cases (pure BigInt HALF_UP)", () =
   });
 
   it("Case 6: Taxable basis excludes non-taxable earning and deducts pre-tax deduction", () => {
-    // Gross 5000 + non-taxable 500 + taxable 200 - pre-tax ded 300 = taxable 4900
-    // Tax 10% of 4900 = 490.00 (49000)
+    // Gross 5000.00 + taxable bonus 200.00 - pre-tax health deduction 300.00 = taxable 4900.00 (490000 minor units)
+    // Non-taxable stipend 500.00 (STIPEND_NT) is excluded from taxable income
+    // Tax 10% of 4900.00 = 490.00 (49000 minor units)
+    // Employee statutory total = PRETAX 300.00 (30000) + ITAX 490.00 (49000) = 790.00 (79000 minor units)
     const res = evaluateGenericRulesetV1(
       {
         schemaVersion: 1,
@@ -426,8 +428,9 @@ describe("GenericPack 12 hand-computed golden cases (pure BigInt HALF_UP)", () =
       { periodGrossPay: "5000", periodFactor: 1, currencyCode: "USD" },
     );
     expect(res.taxableBaseMinor).toBe(490000);
+    expect(res.lines.find((l) => l.componentCode === "PRETAX")?.amountMinor).toBe(30000); // flat 300.00 pre-tax health deduction (30000 minor units)
     expect(res.lines.find((l) => l.componentCode === "ITAX")?.amountMinor).toBe(49000);
-    expect(res.totalEmployeeStatutoryMinor).toBe(79000); // 30000 + 49000
+    expect(res.totalEmployeeStatutoryMinor).toBe(79000); // PRETAX (30000) + ITAX (49000)
   });
 
   it("Case 7: Basic basis uses periodBasicPay when provided", () => {

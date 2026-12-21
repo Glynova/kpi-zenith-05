@@ -1,7 +1,7 @@
 # ADR 0002: Generic Fallback Payroll Engine (`GenericPack`)
 
-> **Status: Implemented in Phase 5 (Draft, to be finalized alongside ADR 0001 in Phase 6)**
-> **Related:** [ADR 0001: Multi-Country Payroll Country-Pack Architecture](./0001-multi-country-payroll-packs.md)
+> **Status: Proposed (awaiting explicit acceptance)**
+> **Related:** [ADR 0001: Multi-Country Payroll Country-Pack Architecture](./0001-multi-country-payroll-packs.md) · [Operations Runbook](../payroll/operations-runbook.md)
 
 ## Context
 
@@ -39,7 +39,24 @@ Under ADR 0001, `AUTO` statutory payroll calculation is blocked (`UNSUPPORTED_CO
 - Only `owner` and `admin` may view drafts or mutate rulesets (enforced in `src/lib/payroll-generic-rulesets.server.ts` and RLS; `accountant` write access is dropped).
 - Every non-`OFF` `GenericPack` calculation emits `GENERIC_RULES_UNVERIFIED`: _"Admin-configured rules, not an official statutory table"_, propagated across Attendance, email HTML/plain text, and printable payslips.
 
-### 5. Deferred Real Country Packs
+### 5. Non-PH `SHADOW -> PACK` Exit Rule (`no_legacy_baseline`)
+
+- Because non-PH and `GenericPack` entities have no legacy PH statutory baseline, `SHADOW` emits `shadowOutcome: "no_legacy_baseline"` (excluded from `totalMismatches` and `comparedCount`, tracked in `noLegacyBaselineCount`, and flagging `NO_LEGACY_BASELINE` when `comparedCount === 0 && noLegacyBaselineCount > 0`; `LOW_COMPARED_COVERAGE` is suppressed for pure `no_legacy_baseline` tenants while `INSUFFICIENT_EVALUATIONS` still checks `minEvaluations`, default `20`).
+- To promote a non-PH tenant from `SHADOW` to `PACK`, the tenant must complete:
+  1. **Accountant sign-off on simulator output** for representative sample employees (covering applicable pay frequencies, `applies_if` bands, floors/caps, and taxability flags).
+  2. **One side-by-side first payroll period** reconciled against the accountant's independent manual calculation with zero unexplained variances and recorded sign-off.
+- PH `SHADOW -> PACK` exit criteria (see ADR 0001 and `docs/staging-checklist.md` Section 7: 2 full pay cycles, 0 unexplained mismatches, 0 errors, `< 1.0%` timeout rate) are **unchanged**.
+
+### 6. Deferred Real Country Packs
 
 - Implementing a second real country pack (`SG`, `US`, `MY`, etc.) is intentionally deferred until driven by customer demand.
 - Both `PHPack` and `GenericPack` are verified by the shared contract suite `src/lib/payroll/packs/pack-contract.test.ts`.
+
+## Limitations
+
+- **V1 `applies_if` conditions only:** `GenericRulesetV1` supports only `min_base`, `max_base`, and `pay_frequency`. `employment_type` and `tax_status` conditions are rejected by `.strict()` validation and deferred to a future V2 schema.
+- **No `employments.employment_type` column:** The database schema does not yet store `employment_type`; adding it (with `NULL = unspecified`) is tracked in `roadmap.md`.
+- **Customer-defined rules are unverified:** `GENERIC` rulesets are configured by tenant `owner`/`admin` users, not sourced from official statutory tables. Every non-`OFF` calculation carries `GENERIC_RULES_UNVERIFIED` and requires accountant review before production payroll cutover.
+- **Simulator kill-switch gap:** `simulateGenericRulesetCore` (`src/lib/payroll-generic-rulesets.server.ts`) is an `owner`/`admin`-only preview tool and does not read `PAYROLL_ENGINE_MAX_MODE`.
+- **No finalized-payslip correction workflow:** Once `payslip_lines` rows are finalized against a `GENERIC` ruleset, they are immutable; no amendment/reversal flow exists yet.
+
