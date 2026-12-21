@@ -1349,6 +1349,10 @@ export type LocalPreviewShop = {
     itemId: string;
     itemName: string;
     unit: string;
+    enteredQuantity?: number;
+    enteredUnit?: string;
+    unitCost?: number;
+    totalCost?: number;
     rawType: string;
     typeLabel: string;
     direction: "in" | "out" | "adjustment";

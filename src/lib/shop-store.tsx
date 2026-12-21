@@ -291,7 +291,8 @@ import {
   type BomItemVariant,
 } from "@/lib/recipes-bom";
 import type { BulkImportItemInput } from "@/lib/stock-bulk-import";
-import type { UnitConversionRule } from "@/lib/units";
+import { isSameSellingUnit, scaleUnitPrice, toBaseStockQty } from "@/lib/selling-units";
+import { normalizeUnit, type UnitConversionRule } from "@/lib/units";
 import {
   appendWalletAccountToSaleNotes,
   extractWalletAccountFromSaleNotes,
@@ -520,6 +521,8 @@ export type SaleItemLine = {
   name: string;
   qty: number;
   price: number;
+  unit?: string;
+  basePrice?: number;
   note?: string;
   taxCode?: string;
   serialIds?: string[];
@@ -1110,14 +1113,21 @@ type ShopStoreCtx = {
   refresh: () => void;
   updateState: (updater: (prev: ShopState) => ShopState) => void;
   signOut: () => Promise<void>;
-  addToCart: (item: ShopItem, note?: string, extraPrice?: number) => void;
-  setCartQty: (itemId: string, delta: number, note?: string) => void;
+  addToCart: (item: ShopItem, note?: string, extraPrice?: number, unit?: string) => void;
+  setCartQty: (itemId: string, delta: number, note?: string, unit?: string) => void;
+  setCartLineUnit: (
+    itemId: string,
+    note: string | undefined,
+    currentUnit: string | undefined,
+    nextUnit: string,
+  ) => void;
   setCartLineSerials: (
     itemId: string,
     serials: Array<{ id: string; serialNumber: string }>,
     note?: string,
+    unit?: string,
   ) => void;
-  removeCartLine: (itemId: string, note?: string) => void;
+  removeCartLine: (itemId: string, note?: string, unit?: string) => void;
   clearCart: () => void;
   holdCurrentOrder: (
     input:
@@ -1243,7 +1253,7 @@ type ShopStoreCtx = {
     productId: string,
     variantId: string | null,
     baseUnit: string,
-    rules: Array<{ id?: string; fromUnit: string; factor: number }>,
+    rules: Array<{ id?: string; toUnit: string; factor: number }>,
   ) => Promise<void>;
   createCustomer: (input: {
     name: string;
@@ -1630,15 +1640,22 @@ const ShopStoreContext: Context<ShopStoreCtx | null> =
 export type PosCartCtx = {
   cart: SaleItemLine[];
   activeDiscount: ActiveDiscount | null;
-  addToCart: (item: ShopItem, note?: string, extraPrice?: number) => void;
-  setCartQty: (itemId: string, delta: number, note?: string) => void;
+  addToCart: (item: ShopItem, note?: string, extraPrice?: number, unit?: string) => void;
+  setCartQty: (itemId: string, delta: number, note?: string, unit?: string) => void;
+  setCartLineUnit: (
+    itemId: string,
+    note: string | undefined,
+    currentUnit: string | undefined,
+    nextUnit: string,
+  ) => void;
   setCartLineSerials: (
     itemId: string,
     serials: Array<{ id: string; serialNumber: string }>,
     note?: string,
+    unit?: string,
   ) => void;
   setActiveDiscount: (discount: ActiveDiscount | null) => void;
-  removeCartLine: (itemId: string, note?: string) => void;
+  removeCartLine: (itemId: string, note?: string, unit?: string) => void;
   clearCart: () => void;
 };
 
@@ -4442,34 +4459,63 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     queryClient.clear();
   }, [queryClient]);
 
-  const addToCart = useCallback((item: ShopItem, note?: string, extraPrice = 0) => {
-    setLocalCart((prev) => {
-      const existing = prev.find((c) => c.itemId === item.id && (c.note ?? "") === (note ?? ""));
-      if (existing) {
-        return prev.map((c) =>
-          c.itemId === item.id && (c.note ?? "") === (note ?? "") ? { ...c, qty: c.qty + 1 } : c,
-        );
-      }
-      return [
-        ...prev,
-        {
-          itemId: item.id,
-          name: note ? `${item.name} (${note})` : item.name,
-          qty: 1,
-          price: item.price + extraPrice,
-          note,
-        },
-      ];
-    });
-  }, []);
+  const addToCart = useCallback(
+    (item: ShopItem, note?: string, extraPrice = 0, unit?: string) => {
+      const baseUnit = item.sellBy?.trim() || "pc";
+      const chosenUnit = unit?.trim() || baseUnit;
+      const chosenNorm = normalizeUnit(chosenUnit);
+      const basePrice = item.price + extraPrice;
+      const scaledPrice = scaleUnitPrice(
+        basePrice,
+        chosenUnit,
+        baseUnit,
+        state.unitConversions,
+        item.id,
+      );
+      setLocalCart((prev) => {
+        const matchesLine = (c: SaleItemLine) =>
+          c.itemId === item.id &&
+          (c.note ?? "") === (note ?? "") &&
+          normalizeUnit(c.unit ?? baseUnit) === chosenNorm;
+        const existing = prev.find(matchesLine);
+        if (existing) {
+          return prev.map((c) => (matchesLine(c) ? { ...c, qty: c.qty + 1 } : c));
+        }
+        return [
+          ...prev,
+          {
+            itemId: item.id,
+            name: note ? `${item.name} (${note})` : item.name,
+            qty: 1,
+            price: scaledPrice,
+            basePrice,
+            unit: chosenUnit,
+            note,
+          },
+        ];
+      });
+    },
+    [state.unitConversions],
+  );
 
-  const setCartQty = useCallback((itemId: string, delta: number, note?: string) => {
-    setLocalCart((prev) =>
-      prev
+  const setCartQty = useCallback((itemId: string, delta: number, note?: string, unit?: string) => {
+    setLocalCart((prev) => {
+      const unitNorm = unit !== undefined ? normalizeUnit(unit) : null;
+      const lineMatches = (c: SaleItemLine) => {
+        const matchesId = c.itemId === itemId;
+        const matchesNote = note === undefined || (c.note ?? "") === note;
+        const matchesUnit = unitNorm === null || normalizeUnit(c.unit ?? "pc") === unitNorm;
+        return matchesId && matchesNote && matchesUnit;
+      };
+      // When decreasing from a catalog tile without specifying a unit, decrement only the last matching line
+      let decrementedOnce = false;
+      return prev
         .map((c) => {
-          const matchesId = c.itemId === itemId;
-          const matchesNote = note === undefined || (c.note ?? "") === note;
-          if (!matchesId || !matchesNote) return c;
+          if (!lineMatches(c)) return c;
+          if (unitNorm === null && note === undefined && delta < 0) {
+            if (decrementedOnce) return c;
+            decrementedOnce = true;
+          }
           const nextQty = c.qty + delta;
           if (c.serialIds && c.serialIds.length > Math.max(0, nextQty)) {
             const limit = Math.max(0, Math.round(nextQty));
@@ -4482,28 +4528,126 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           }
           return { ...c, qty: nextQty };
         })
-        .filter((c) => c.qty > 0),
-    );
+        .filter((c) => c.qty > 0);
+    });
   }, []);
 
+  const setCartLineUnit = useCallback(
+    (
+      itemId: string,
+      note: string | undefined,
+      currentUnit: string | undefined,
+      nextUnit: string,
+    ) => {
+      const item = state.items.find((it) => it.id === itemId);
+      const baseUnit = item?.sellBy?.trim() || "pc";
+      const curNorm = normalizeUnit(currentUnit ?? baseUnit);
+      const nextClean = nextUnit.trim() || baseUnit;
+      const nextNorm = normalizeUnit(nextClean);
+      if (curNorm === nextNorm) return;
+
+      setLocalCart((prev) => {
+        const sourceIdx = prev.findIndex(
+          (c) =>
+            c.itemId === itemId &&
+            (c.note ?? "") === (note ?? "") &&
+            normalizeUnit(c.unit ?? baseUnit) === curNorm,
+        );
+        if (sourceIdx < 0) return prev;
+        const source = prev[sourceIdx];
+        const lineBasePrice = source.basePrice ?? item?.price ?? source.price;
+        const scaledPrice = scaleUnitPrice(
+          lineBasePrice,
+          nextClean,
+          baseUnit,
+          state.unitConversions,
+          itemId,
+        );
+
+        const targetIdx = prev.findIndex(
+          (c, idx) =>
+            idx !== sourceIdx &&
+            c.itemId === itemId &&
+            (c.note ?? "") === (note ?? "") &&
+            normalizeUnit(c.unit ?? baseUnit) === nextNorm,
+        );
+
+        if (targetIdx >= 0) {
+          const target = prev[targetIdx];
+          const mergedSerialIds = [...(target.serialIds ?? []), ...(source.serialIds ?? [])];
+          const mergedSerialNumbers = [
+            ...(target.serialNumbers ?? []),
+            ...(source.serialNumbers ?? []),
+          ];
+          return prev
+            .map((c, idx) =>
+              idx === targetIdx
+                ? {
+                    ...c,
+                    qty: roundQty4(c.qty + source.qty),
+                    price: scaledPrice,
+                    basePrice: lineBasePrice,
+                    unit: nextClean,
+                    ...(mergedSerialIds.length > 0 ? { serialIds: mergedSerialIds } : {}),
+                    ...(mergedSerialNumbers.length > 0
+                      ? { serialNumbers: mergedSerialNumbers }
+                      : {}),
+                  }
+                : c,
+            )
+            .filter((_, idx) => idx !== sourceIdx);
+        }
+
+        return prev.map((c, idx) =>
+          idx === sourceIdx
+            ? {
+                ...c,
+                unit: nextClean,
+                basePrice: lineBasePrice,
+                price: scaledPrice,
+              }
+            : c,
+        );
+      });
+    },
+    [state.items, state.unitConversions],
+  );
+
   const setCartLineSerials = useCallback(
-    (itemId: string, serials: Array<{ id: string; serialNumber: string }>, note?: string) => {
+    (
+      itemId: string,
+      serials: Array<{ id: string; serialNumber: string }>,
+      note?: string,
+      unit?: string,
+    ) => {
       const ids = serials.map((s) => s.id);
       const numbers = serials.map((s) => s.serialNumber);
+      const unitNorm = unit !== undefined ? normalizeUnit(unit) : null;
       setLocalCart((prev) =>
         prev.map((c) => {
           const matchesId = c.itemId === itemId;
           const matchesNote = note === undefined || (c.note ?? "") === note;
-          return matchesId && matchesNote ? { ...c, serialIds: ids, serialNumbers: numbers } : c;
+          const matchesUnit = unitNorm === null || normalizeUnit(c.unit ?? "pc") === unitNorm;
+          return matchesId && matchesNote && matchesUnit
+            ? { ...c, serialIds: ids, serialNumbers: numbers }
+            : c;
         }),
       );
     },
     [],
   );
 
-  const removeCartLine = useCallback((itemId: string, note?: string) => {
+  const removeCartLine = useCallback((itemId: string, note?: string, unit?: string) => {
+    const unitNorm = unit !== undefined ? normalizeUnit(unit) : null;
     setLocalCart((prev) =>
-      prev.filter((c) => !(c.itemId === itemId && (note === undefined || (c.note ?? "") === note))),
+      prev.filter(
+        (c) =>
+          !(
+            c.itemId === itemId &&
+            (note === undefined || (c.note ?? "") === note) &&
+            (unitNorm === null || normalizeUnit(c.unit ?? "pc") === unitNorm)
+          ),
+      ),
     );
   }, []);
 
@@ -4829,6 +4973,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         },
         lines,
         items: state.items,
+        unitConversions: state.unitConversions,
         customer: attachedCust
           ? {
               id: attachedCust.id,
@@ -5464,6 +5609,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         const { nextItems, movements: deductedMovements } = applyPreviewSaleStockDeduction({
           items: curShop.items,
           recipes: curShop.recipes,
+          unitConversions: curShop.unitConversions ?? state.unitConversions,
           lines: completedSale.items,
         });
         const previewSaleMovements = deductedMovements.map((m) => ({
@@ -5471,6 +5617,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           itemId: m.itemId,
           itemName: m.itemName,
           unit: m.unit,
+          ...(m.enteredQuantity !== undefined ? { enteredQuantity: m.enteredQuantity } : {}),
+          ...(m.enteredUnit !== undefined ? { enteredUnit: m.enteredUnit } : {}),
+          ...(m.unitCost !== undefined ? { unitCost: m.unitCost } : {}),
+          ...(m.totalCost !== undefined ? { totalCost: m.totalCost } : {}),
           rawType: m.rawType,
           typeLabel: m.typeLabel,
           direction: m.direction,
@@ -5564,6 +5714,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           const { nextItems, returnMovements } = applyPreviewSaleRefundStockRestore({
             items: curShop.items,
             saleLines: targetSale.items,
+            unitConversions: curShop.unitConversions ?? state.unitConversions,
             recordedSaleMovements: matchedMoves,
             reason,
           });
@@ -5578,6 +5729,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             itemId: m.itemId,
             itemName: m.itemName,
             unit: m.unit,
+            ...(m.enteredQuantity !== undefined ? { enteredQuantity: m.enteredQuantity } : {}),
+            ...(m.enteredUnit !== undefined ? { enteredUnit: m.enteredUnit } : {}),
+            ...(m.unitCost !== undefined ? { unitCost: m.unitCost } : {}),
+            ...(m.totalCost !== undefined ? { totalCost: m.totalCost } : {}),
             rawType: m.rawType,
             typeLabel: m.typeLabel,
             direction: m.direction,
@@ -8651,15 +8806,23 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       productId: string,
       variantId: string | null,
       baseUnit: string,
-      rules: Array<{ id?: string; fromUnit: string; factor: number }>,
+      rules: Array<{ id?: string; toUnit: string; factor: number }>,
     ) => {
-      const normalizedBase = baseUnit.trim() || "pcs";
-      const sanitized = rules.map((r) => ({
-        id: r.id,
-        from_unit: r.fromUnit.trim(),
-        to_unit: normalizedBase,
-        factor: Math.round(Number(r.factor) * 10000) / 10000,
-      }));
+      const normalizedBase = baseUnit.trim() || "pc";
+      const sanitized = rules.map((r) => {
+        const qty = Number(r.factor);
+        // Postgres trigger guard_unit_conversion_capability() requires item conversions
+        // to target the item's raw stock unit (to_unit = products.unit) and enforces
+        // uniqueness/delete-guards on from_unit. Store 1/qty with 12 significant digits
+        // so the UI's "1 base unit = qty conversion unit" format round-trips cleanly.
+        const dbFactor = qty > 0 && Number.isFinite(qty) ? Number((1 / qty).toPrecision(12)) : 0;
+        return {
+          id: r.id,
+          from_unit: r.toUnit.trim(),
+          to_unit: normalizedBase,
+          factor: dbFactor,
+        };
+      });
 
       if (!hasConfiguredSupabaseEnv()) {
         const curShop = loadLocalPreviewShop();
@@ -9808,16 +9971,43 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       reason: string;
     }) => {
       if (!state.businessId) return;
-      const qtyByProduct = new Map<string, number>();
+      const convertedEntries: Array<{
+        productId: string;
+        item: ShopItem;
+        enteredQty: number;
+        enteredUnit: string;
+        baseQty: number;
+        baseUnit: string;
+      }> = [];
+      const totalBaseQtyByProduct = new Map<string, number>();
+
       for (const line of params.lines) {
         if (!line.productId) continue;
         const item = state.items.find((it) => it.id === line.productId);
         if (!item || item.trackStock === false) continue;
-        const qty = Math.max(0, Number(line.qty) || 0);
-        if (qty <= 0) continue;
-        qtyByProduct.set(line.productId, roundQty4((qtyByProduct.get(line.productId) ?? 0) + qty));
+        const enteredQty = Math.max(0, Number(line.qty) || 0);
+        if (enteredQty <= 0) continue;
+        const baseUnit = item.sellBy || "pc";
+        const enteredUnit = line.unit?.trim() || baseUnit;
+        const baseQty = Math.max(
+          0,
+          toBaseStockQty(enteredQty, enteredUnit, baseUnit, state.unitConversions, item.id),
+        );
+        if (baseQty <= 0) continue;
+        convertedEntries.push({
+          productId: line.productId,
+          item,
+          enteredQty,
+          enteredUnit,
+          baseQty,
+          baseUnit,
+        });
+        totalBaseQtyByProduct.set(
+          line.productId,
+          roundQty4((totalBaseQtyByProduct.get(line.productId) ?? 0) + baseQty),
+        );
       }
-      if (qtyByProduct.size === 0) return;
+      if (convertedEntries.length === 0) return;
 
       if (!hasConfiguredSupabaseEnv()) {
         const curShop = loadLocalPreviewShop();
@@ -9827,32 +10017,43 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             fullName: state.userName || PREVIEW_AUTH_USER.name,
             email: state.userEmail || PREVIEW_AUTH_USER.email,
           }) ?? "System";
-        const moves: NonNullable<LocalPreviewShop["stockMovements"]> = [];
+        const moves: NonNullable<LocalPreviewShop["stockMovements"]> = convertedEntries.map(
+          (entry) => {
+            const unitCost = Math.max(0, Number(entry.item.cost ?? 0) || 0);
+            const hasUnitDiff = !isSameSellingUnit(entry.enteredUnit, entry.baseUnit);
+            return {
+              id: `preview-inv-${crypto.randomUUID().slice(0, 8)}`,
+              itemId: entry.productId,
+              itemName: entry.item.name,
+              unit: entry.baseUnit,
+              enteredQuantity: entry.enteredQty,
+              enteredUnit: entry.enteredUnit,
+              unitCost,
+              totalCost: roundInvoiceMoney(entry.baseQty * unitCost),
+              rawType: params.direction < 0 ? "adjustment_out" : "adjustment_in",
+              typeLabel: params.direction < 0 ? "Invoice deduction" : "Voided invoice return",
+              direction: params.direction < 0 ? "out" : "in",
+              quantity: entry.baseQty,
+              signedQuantity: params.direction < 0 ? -entry.baseQty : entry.baseQty,
+              reason: hasUnitDiff
+                ? `${params.reason} (${entry.enteredQty} ${entry.enteredUnit})`
+                : params.reason,
+              reference: params.invoiceNumber,
+              referenceType: "invoice",
+              warehouseId: "preview-wh-1",
+              date: formatShortDate(nowIso),
+              createdAt: nowIso,
+              createdById: state.userId ?? PREVIEW_AUTH_USER.id,
+              initiatedBy: actor,
+            };
+          },
+        );
         const nextItems = curShop.items.map((it) => {
-          const qty = qtyByProduct.get(it.id);
-          if (!qty) return it;
-          moves.push({
-            id: `preview-inv-${crypto.randomUUID().slice(0, 8)}`,
-            itemId: it.id,
-            itemName: it.name,
-            unit: it.sellBy || "pc",
-            rawType: params.direction < 0 ? "adjustment_out" : "adjustment_in",
-            typeLabel: params.direction < 0 ? "Invoice deduction" : "Voided invoice return",
-            direction: params.direction < 0 ? "out" : "in",
-            quantity: qty,
-            signedQuantity: params.direction < 0 ? -qty : qty,
-            reason: params.reason,
-            reference: params.invoiceNumber,
-            referenceType: "invoice",
-            warehouseId: "preview-wh-1",
-            date: formatShortDate(nowIso),
-            createdAt: nowIso,
-            createdById: state.userId ?? PREVIEW_AUTH_USER.id,
-            initiatedBy: actor,
-          });
+          const totalBaseQty = totalBaseQtyByProduct.get(it.id);
+          if (!totalBaseQty) return it;
           return {
             ...it,
-            stock: Math.max(0, roundQty4(Number(it.stock ?? 0) + params.direction * qty)),
+            stock: Math.max(0, roundQty4(Number(it.stock ?? 0) + params.direction * totalBaseQty)),
           };
         });
         updateLocalPreviewShop({
@@ -9867,21 +10068,26 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         state.activeWarehouseId ?? state.defaultWarehouseId,
       );
       const moveDate = new Date().toISOString().slice(0, 10);
-      const inserts = [...qtyByProduct.entries()].map(([productId, qty]) => {
-        const it = state.items.find((x) => x.id === productId);
-        const unitCost = Number(it?.cost ?? 0);
+      const inserts = convertedEntries.map((entry) => {
+        const unitCost = Math.max(0, Number(entry.item.cost ?? 0) || 0);
+        const hasUnitDiff = !isSameSellingUnit(entry.enteredUnit, entry.baseUnit);
         return {
           business_id: state.businessId!,
-          product_id: productId,
+          product_id: entry.productId,
           warehouse_id: warehouseId,
           type: params.direction < 0 ? "adjustment_out" : "adjustment_in",
-          quantity: qty,
-          base_quantity: qty,
+          quantity: entry.baseQty,
+          base_quantity: entry.baseQty,
+          entered_quantity: entry.enteredQty,
+          entered_unit: entry.enteredUnit,
+          unit: entry.baseUnit,
           unit_cost: unitCost,
-          total_cost: roundInvoiceMoney(qty * unitCost),
+          total_cost: roundInvoiceMoney(entry.baseQty * unitCost),
           reference: params.invoiceNumber,
           reference_type: "invoice",
-          reason: params.reason,
+          reason: hasUnitDiff
+            ? `${params.reason} (${entry.enteredQty} ${entry.enteredUnit})`
+            : params.reason,
           movement_date: moveDate,
           created_by: state.userId,
         };
@@ -9894,6 +10100,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [
       state.businessId,
       state.items,
+      state.unitConversions,
       state.activeWarehouseId,
       state.defaultWarehouseId,
       state.userId,
@@ -15052,6 +15259,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       signOut,
       addToCart: guardSync(addToCart),
       setCartQty: guardSync(setCartQty),
+      setCartLineUnit: guardSync(setCartLineUnit),
       setCartLineSerials: guardSync(setCartLineSerials),
       removeCartLine: guardSync(removeCartLine),
       clearCart: guardSync(clearCart),
@@ -15166,6 +15374,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     signOut,
     addToCart,
     setCartQty,
+    setCartLineUnit,
     setCartLineSerials,
     removeCartLine,
     clearCart,
@@ -15278,6 +15487,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       activeDiscount: localDiscount,
       addToCart: guardSync(addToCart),
       setCartQty: guardSync(setCartQty),
+      setCartLineUnit: guardSync(setCartLineUnit),
       setCartLineSerials: guardSync(setCartLineSerials),
       setActiveDiscount: guardSync(setLocalDiscount),
       removeCartLine: guardSync(removeCartLine),
@@ -15289,6 +15499,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     localDiscount,
     addToCart,
     setCartQty,
+    setCartLineUnit,
     setCartLineSerials,
     setLocalDiscount,
     removeCartLine,

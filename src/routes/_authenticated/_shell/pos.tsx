@@ -159,6 +159,15 @@ import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { buildThermalReceiptPayloadFromSaleAndSnapshots } from "@/lib/tax/receipt-template";
 import { loadBusinessTaxWorkspace } from "@/lib/tax/service";
 import { printThermalReceipt, type ThermalReceiptPayload } from "@/lib/thermal-printer";
+import {
+  convertStockToUnit,
+  formatSellingQty,
+  getSellingUnitOptions,
+  isSameSellingUnit,
+  scaleUnitPrice,
+  toBaseStockQty,
+} from "@/lib/selling-units";
+import { normalizeUnit } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/pos")({
@@ -188,6 +197,7 @@ function SellPosPage() {
     updateState,
     addToCart,
     setCartQty,
+    setCartLineUnit,
     setCartLineSerials,
     removeCartLine,
     clearCart,
@@ -249,6 +259,7 @@ function SellPosPage() {
   const [optionPickerItem, setOptionPickerItem] = useState<ShopItem | null>(null);
   const [selectedChoice, setSelectedChoice] = useState<string>("Regular");
   const [selectedChoiceDelta, setSelectedChoiceDelta] = useState(0);
+  const [selectedOptionUnit, setSelectedOptionUnit] = useState<string>("");
 
   // Serial number picker for serialized cart lines
   const [serialPickerLine, setSerialPickerLine] = useState<{
@@ -256,6 +267,7 @@ function SellPosPage() {
     itemName: string;
     qty: number;
     noteKey: string;
+    unit?: string;
     selectedIds: string[];
   } | null>(null);
   const [serialScanInput, setSerialScanInput] = useState("");
@@ -447,8 +459,8 @@ function SellPosPage() {
   }, []);
 
   const availabilityByItemId = useMemo(
-    () => buildPosAvailabilityMap(state.items, state.recipes, state.cart),
-    [state.items, state.recipes, state.cart],
+    () => buildPosAvailabilityMap(state.items, state.recipes, state.cart, state.unitConversions),
+    [state.items, state.recipes, state.cart, state.unitConversions],
   );
 
   const handleBarcodeMatch = useCallback(
@@ -566,6 +578,7 @@ function SellPosPage() {
       itemName: line.name,
       qty: Math.max(1, Math.round(line.qty)),
       noteKey: line.note ?? "",
+      unit: line.unit,
       selectedIds: [...(line.serialIds ?? [])],
     });
   }, []);
@@ -612,6 +625,7 @@ function SellPosPage() {
         },
         lines: currentLines,
         items: state.items,
+        unitConversions: state.unitConversions,
         customer: selectedCustomer
           ? {
               id: selectedCustomer.id,
@@ -631,6 +645,7 @@ function SellPosPage() {
       state.shopName,
       state.currencyCode,
       state.items,
+      state.unitConversions,
       state.activeDiscount,
       taxWorkspace,
       currentLines,
@@ -926,6 +941,7 @@ function SellPosPage() {
       setOptionPickerItem(item);
       setSelectedChoice(item.optionGroups[0].choices[0]?.label ?? "Regular");
       setSelectedChoiceDelta(item.optionGroups[0].choices[0]?.priceDelta ?? 0);
+      setSelectedOptionUnit(item.sellBy || "pc");
       return;
     }
     addToCart(item);
@@ -4044,9 +4060,23 @@ function SellPosPage() {
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
               {sellableItems.map((item) => {
-                const inCart = state.cart
-                  .filter((c) => c.itemId === item.id)
-                  .reduce((s, c) => s + c.qty, 0);
+                const itemCartLines = state.cart.filter((c) => c.itemId === item.id);
+                const inCart = itemCartLines.reduce((s, c) => s + c.qty, 0);
+                const inCartBaseQty = itemCartLines.reduce(
+                  (s, c) =>
+                    s +
+                    toBaseStockQty(
+                      c.qty,
+                      c.unit || item.sellBy,
+                      item.sellBy,
+                      state.unitConversions,
+                      item.id,
+                    ),
+                  0,
+                );
+                const hasConvertedCartLine = itemCartLines.some(
+                  (c) => c.unit && !isSameSellingUnit(c.unit, item.sellBy),
+                );
                 const avail = availabilityByItemId.get(item.id);
                 const out = avail ? avail.outOfStock : item.trackStock !== false && item.stock <= 0;
                 const cannotAddMore = avail ? avail.cannotAddMore : out;
@@ -4123,7 +4153,9 @@ function SellPosPage() {
                           <Minus className="size-3.5 stroke-[2.4]" />
                         </button>
                         <span className="font-display text-sm font-bold tabular-nums">
-                          {inCart}
+                          {hasConvertedCartLine
+                            ? `${formatSellingQty(inCartBaseQty)} ${item.sellBy}`
+                            : formatSellingQty(inCart)}
                         </span>
                         <button
                           type="button"
@@ -4196,9 +4228,29 @@ function SellPosPage() {
                   {state.cart.map((line, i) => {
                     const catalogItem = itemById.get(line.itemId);
                     const noteKey = line.note ?? "";
+                    const baseUnit = catalogItem?.sellBy?.trim() || "pc";
+                    const currentUnit = line.unit?.trim() || baseUnit;
+                    const unitOptions = catalogItem
+                      ? getSellingUnitOptions(baseUnit, state.unitConversions, catalogItem.id)
+                      : [currentUnit];
+                    const hasUnitChoices = unitOptions.length > 1;
+                    const avail = catalogItem ? availabilityByItemId.get(catalogItem.id) : null;
+                    const convertedAvailStock =
+                      catalogItem &&
+                      catalogItem.trackStock !== false &&
+                      hasUnitChoices &&
+                      (!avail || Number.isFinite(avail.totalAvailable))
+                        ? convertStockToUnit(
+                            avail?.totalAvailable ?? catalogItem.stock,
+                            currentUnit,
+                            baseUnit,
+                            state.unitConversions,
+                            catalogItem.id,
+                          )
+                        : null;
                     return (
                       <div
-                        key={`${line.itemId}-${noteKey}-${i}`}
+                        key={`${line.itemId}-${noteKey}-${normalizeUnit(currentUnit)}-${i}`}
                         className="flex items-start gap-3"
                       >
                         <div className="size-13 shrink-0 overflow-hidden rounded-xl bg-[#F6F7FB] dark:bg-muted/40">
@@ -4219,12 +4271,46 @@ function SellPosPage() {
                           </div>
                           <span className="mt-0.5 block text-[13px] font-bold tabular-nums text-foreground">
                             {formatPhp(line.price * line.qty)}
-                            {line.qty > 1 && (
+                            {line.qty > 1 || hasUnitChoices ? (
                               <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                                ({formatPhp(line.price)} ea)
+                                ({formatPhp(line.price)} / {currentUnit})
                               </span>
-                            )}
+                            ) : null}
                           </span>
+
+                          {hasUnitChoices && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                              <select
+                                aria-label={`Way to sell for ${line.name}`}
+                                disabled={isReadOnly}
+                                value={
+                                  unitOptions.find(
+                                    (opt) => normalizeUnit(opt) === normalizeUnit(currentUnit),
+                                  ) ?? unitOptions[0]
+                                }
+                                onChange={(e) =>
+                                  setCartLineUnit(
+                                    line.itemId,
+                                    line.note,
+                                    currentUnit,
+                                    e.target.value,
+                                  )
+                                }
+                                className="h-7 rounded-lg border border-border bg-input-bg px-2 text-[11px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-45"
+                              >
+                                {unitOptions.map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                              </select>
+                              {convertedAvailStock !== null && (
+                                <span className="text-[11px] font-medium tabular-nums text-muted-foreground">
+                                  {formatSellingQty(convertedAvailStock)} {currentUnit} avail
+                                </span>
+                              )}
+                            </div>
+                          )}
 
                           {(catalogItem?.trackSerials || (line.serialIds?.length ?? 0) > 0) && (
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -4262,7 +4348,7 @@ function SellPosPage() {
                                 type="button"
                                 disabled={isReadOnly}
                                 title={readOnlyTitle}
-                                onClick={() => setCartQty(line.itemId, -1, noteKey)}
+                                onClick={() => setCartQty(line.itemId, -1, noteKey, currentUnit)}
                                 aria-label={`Decrease ${line.name}`}
                                 className="grid size-6 cursor-pointer place-items-center rounded-full text-foreground/80 hover:bg-card disabled:cursor-not-allowed disabled:opacity-45"
                               >
@@ -4275,7 +4361,7 @@ function SellPosPage() {
                                 type="button"
                                 disabled={isReadOnly}
                                 title={readOnlyTitle}
-                                onClick={() => setCartQty(line.itemId, 1, noteKey)}
+                                onClick={() => setCartQty(line.itemId, 1, noteKey, currentUnit)}
                                 aria-label={`Increase ${line.name}`}
                                 className="grid size-6 cursor-pointer place-items-center rounded-full text-foreground/80 hover:bg-card disabled:cursor-not-allowed disabled:opacity-45"
                               >
@@ -4287,7 +4373,7 @@ function SellPosPage() {
                               type="button"
                               disabled={isReadOnly}
                               title={readOnlyTitle ?? "Remove item"}
-                              onClick={() => removeCartLine(line.itemId, noteKey)}
+                              onClick={() => removeCartLine(line.itemId, noteKey, currentUnit)}
                               aria-label={`Delete ${line.name}`}
                               className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-45"
                             >
@@ -4570,14 +4656,25 @@ function SellPosPage() {
               {state.cart.map((line, i) => {
                 const catalogItem = itemById.get(line.itemId);
                 const noteKey = line.note ?? "";
+                const baseUnit = catalogItem?.sellBy?.trim() || "pc";
+                const currentUnit = line.unit?.trim() || baseUnit;
+                const unitOptions = catalogItem
+                  ? getSellingUnitOptions(baseUnit, state.unitConversions, catalogItem.id)
+                  : [currentUnit];
+                const hasUnitChoices = unitOptions.length > 1;
                 const showSerialPicker =
                   Boolean(catalogItem?.trackSerials) || (line.serialIds?.length ?? 0) > 0;
                 return (
-                  <div key={`${line.itemId}-${noteKey}-${i}`}>
+                  <div key={`${line.itemId}-${noteKey}-${normalizeUnit(currentUnit)}-${i}`}>
                     <ListRow
-                      title={`${line.qty}× ${line.name}`}
+                      title={
+                        hasUnitChoices
+                          ? `${line.qty} ${currentUnit} × ${line.name}`
+                          : `${line.qty}× ${line.name}`
+                      }
                       subtitle={
                         [
+                          hasUnitChoices ? `${formatPhp(line.price)} / ${currentUnit}` : undefined,
                           line.note,
                           line.serialNumbers?.length
                             ? `Serials: ${line.serialNumbers.join(", ")}`
@@ -4793,12 +4890,16 @@ function SellPosPage() {
           {serialPickerLine &&
             (() => {
               const allInStock = inStockSerialsByProduct.get(serialPickerLine.itemId) ?? [];
+              const pickerCatalog = state.items.find((it) => it.id === serialPickerLine.itemId);
+              const pickerBaseUnit = pickerCatalog?.sellBy?.trim() || "pc";
+              const pickerUnitNorm = normalizeUnit(serialPickerLine.unit ?? pickerBaseUnit);
               const otherLineIds = new Set(
                 state.cart
                   .filter(
                     (c) =>
                       c.itemId === serialPickerLine.itemId &&
-                      (c.note ?? "") !== serialPickerLine.noteKey,
+                      ((c.note ?? "") !== serialPickerLine.noteKey ||
+                        normalizeUnit(c.unit ?? pickerBaseUnit) !== pickerUnitNorm),
                   )
                   .flatMap((c) => c.serialIds ?? []),
               );
@@ -4863,7 +4964,12 @@ function SellPosPage() {
                 const chosen = serialPickerLine.selectedIds
                   .map((id) => ({ id, serialNumber: serialMap.get(id) ?? id }))
                   .slice(0, maxPick);
-                setCartLineSerials(serialPickerLine.itemId, chosen, serialPickerLine.noteKey);
+                setCartLineSerials(
+                  serialPickerLine.itemId,
+                  chosen,
+                  serialPickerLine.noteKey,
+                  serialPickerLine.unit,
+                );
                 setSerialPickerLine(null);
                 setSerialScanInput("");
               };
@@ -5019,72 +5125,148 @@ function SellPosPage() {
       />
 
       {/* Quick Size / Add-on Picker Sheet */}
-      {optionPickerItem && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-0 backdrop-blur-xs sm:items-center sm:p-4">
-          <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 text-foreground shadow-2xl sm:rounded-[14px] sm:border sm:p-5">
-            <div
-              aria-hidden="true"
-              className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25 sm:hidden"
-            />
-            <div className="mb-4 flex items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-bold text-foreground">
-                {optionPickerItem.name}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setOptionPickerItem(null)}
-                className="grid size-11 shrink-0 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border hover:bg-muted sm:size-9 sm:rounded-[10px]"
-                aria-label="Close options"
-              >
-                <X className="size-5" />
-              </button>
-            </div>
-            <GroupCard className="space-y-4 p-4">
-              {optionPickerItem.optionGroups?.map((grp) => (
-                <div key={grp.id} className="space-y-2">
-                  <span className="block text-xs font-semibold text-muted-foreground">
-                    {grp.name}
-                  </span>
-                  <div className="grid grid-cols-2 gap-2">
-                    {grp.choices.map((ch) => (
-                      <button
-                        key={ch.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedChoice(ch.label);
-                          setSelectedChoiceDelta(ch.priceDelta);
-                        }}
-                        className={cn(
-                          "flex h-12 items-center justify-between rounded-xl px-3.5 text-sm font-semibold",
-                          selectedChoice === ch.label
-                            ? "bg-pill-active text-pill-active-foreground"
-                            : "bg-muted/70 text-foreground hover:bg-secondary",
-                        )}
-                      >
-                        <span className="truncate">{ch.label}</span>
-                        {ch.priceDelta > 0 && <span>+{formatPhp(ch.priceDelta)}</span>}
-                      </button>
-                    ))}
-                  </div>
+      {optionPickerItem &&
+        (() => {
+          const optionBaseUnit = optionPickerItem.sellBy?.trim() || "pc";
+          const optionUnits = getSellingUnitOptions(
+            optionBaseUnit,
+            state.unitConversions,
+            optionPickerItem.id,
+          );
+          const activeOptionUnit =
+            optionUnits.find(
+              (opt) => normalizeUnit(opt) === normalizeUnit(selectedOptionUnit || optionBaseUnit),
+            ) ?? optionUnits[0];
+          const optionScaledPrice = scaleUnitPrice(
+            optionPickerItem.price + selectedChoiceDelta,
+            activeOptionUnit,
+            optionBaseUnit,
+            state.unitConversions,
+            optionPickerItem.id,
+          );
+          const optionAvail = availabilityByItemId.get(optionPickerItem.id);
+          const optionStockConverted =
+            optionPickerItem.trackStock !== false &&
+            (!optionAvail || Number.isFinite(optionAvail.totalAvailable))
+              ? convertStockToUnit(
+                  optionAvail?.totalAvailable ?? optionPickerItem.stock,
+                  activeOptionUnit,
+                  optionBaseUnit,
+                  state.unitConversions,
+                  optionPickerItem.id,
+                )
+              : null;
+          return (
+            <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+              <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 text-foreground shadow-2xl sm:rounded-[14px] sm:border sm:p-5">
+                <div
+                  aria-hidden="true"
+                  className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25 sm:hidden"
+                />
+                <div className="mb-4 flex items-center justify-between gap-2">
+                  <h2 className="font-display text-xl font-bold text-foreground">
+                    {optionPickerItem.name}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setOptionPickerItem(null)}
+                    className="grid size-11 shrink-0 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border hover:bg-muted sm:size-9 sm:rounded-[10px]"
+                    aria-label="Close options"
+                  >
+                    <X className="size-5" />
+                  </button>
                 </div>
-              ))}
-            </GroupCard>
-            <div className="mt-4">
-              <PrimaryButton
-                disabled={isReadOnly}
-                title={readOnlyTitle}
-                onClick={() => {
-                  if (isReadOnly) return;
-                  addToCart(optionPickerItem, selectedChoice, selectedChoiceDelta);
-                  setOptionPickerItem(null);
-                }}
-              >
-                Add · {formatPhp(optionPickerItem.price + selectedChoiceDelta)}
-              </PrimaryButton>
+                <GroupCard className="space-y-4 p-4">
+                  {optionUnits.length > 1 && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="pos-option-way-to-sell"
+                          className="text-xs font-semibold text-muted-foreground"
+                        >
+                          Way to sell
+                        </label>
+                        {optionStockConverted !== null && (
+                          <span className="text-[11px] font-medium tabular-nums text-muted-foreground">
+                            {formatSellingQty(optionStockConverted)} {activeOptionUnit} in stock
+                          </span>
+                        )}
+                      </div>
+                      <select
+                        id="pos-option-way-to-sell"
+                        value={activeOptionUnit}
+                        onChange={(e) => setSelectedOptionUnit(e.target.value)}
+                        className="h-11 w-full rounded-xl border border-border bg-input-bg px-3 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        {optionUnits.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt} ·{" "}
+                            {formatPhp(
+                              scaleUnitPrice(
+                                optionPickerItem.price + selectedChoiceDelta,
+                                opt,
+                                optionBaseUnit,
+                                state.unitConversions,
+                                optionPickerItem.id,
+                              ),
+                            )}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {optionPickerItem.optionGroups?.map((grp) => (
+                    <div key={grp.id} className="space-y-2">
+                      <span className="block text-xs font-semibold text-muted-foreground">
+                        {grp.name}
+                      </span>
+                      <div className="grid grid-cols-2 gap-2">
+                        {grp.choices.map((ch) => (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedChoice(ch.label);
+                              setSelectedChoiceDelta(ch.priceDelta);
+                            }}
+                            className={cn(
+                              "flex h-12 items-center justify-between rounded-xl px-3.5 text-sm font-semibold",
+                              selectedChoice === ch.label
+                                ? "bg-pill-active text-pill-active-foreground"
+                                : "bg-muted/70 text-foreground hover:bg-secondary",
+                            )}
+                          >
+                            <span className="truncate">{ch.label}</span>
+                            {ch.priceDelta > 0 && <span>+{formatPhp(ch.priceDelta)}</span>}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </GroupCard>
+                <div className="mt-4">
+                  <PrimaryButton
+                    disabled={isReadOnly}
+                    title={readOnlyTitle}
+                    onClick={() => {
+                      if (isReadOnly) return;
+                      addToCart(
+                        optionPickerItem,
+                        selectedChoice,
+                        selectedChoiceDelta,
+                        activeOptionUnit,
+                      );
+                      setOptionPickerItem(null);
+                    }}
+                  >
+                    Add · {formatPhp(optionScaledPrice)}
+                    {optionUnits.length > 1 ? ` / ${activeOptionUnit}` : ""}
+                  </PrimaryButton>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          );
+        })()}
       <OpenRegisterDialog open={openRegisterModalOpen} onOpenChange={setOpenRegisterModalOpen} />
       <CashInOutDialog open={cashInOutModalOpen} onOpenChange={setCashInOutModalOpen} />
       <ManagerPinModal

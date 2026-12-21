@@ -26,7 +26,7 @@ export const Route = createFileRoute("/_authenticated/_shell/units")({
 
 function formatRuleFactor(value: number): string {
   if (!Number.isFinite(value)) return "0";
-  return String(Math.round(value * 10000) / 10000);
+  return String(Math.round(value * 1_000_000) / 1_000_000);
 }
 
 function WaysToSellPage() {
@@ -67,10 +67,10 @@ function WaysToSellPage() {
       const toNorm = normalizeUnit(rule.to_unit);
       const rawFactor = Number(rule.factor);
       const eq =
-        toNorm === baseUnit
-          ? `1 ${rule.from_unit} = ${formatRuleFactor(rawFactor)} ${baseUnit}`
-          : fromNorm === baseUnit && rawFactor > 0
-            ? `1 ${rule.to_unit} = ${formatRuleFactor(1 / rawFactor)} ${baseUnit}`
+        fromNorm === baseUnit
+          ? `1 ${baseUnit} = ${formatRuleFactor(rawFactor)} ${rule.to_unit}`
+          : toNorm === baseUnit && rawFactor > 0
+            ? `1 ${baseUnit} = ${formatRuleFactor(1 / rawFactor)} ${rule.from_unit}`
             : `1 ${rule.from_unit} = ${formatRuleFactor(rawFactor)} ${rule.to_unit}`;
 
       const key = `${rule.product_id}::${variantId ?? ""}`;

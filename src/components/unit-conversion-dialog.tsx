@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 type DraftConversionRow = {
   localId: string;
   id?: string;
-  fromUnit: string;
+  toUnit: string;
   factor: string;
 };
 
@@ -40,7 +40,7 @@ const COMMON_UNITS = [
 
 function formatFactor(value: number): string {
   if (!Number.isFinite(value)) return "";
-  return String(Math.round(value * 10000) / 10000);
+  return String(Math.round(value * 1_000_000) / 1_000_000);
 }
 
 function rulesToDraftRows(
@@ -56,27 +56,27 @@ function rulesToDraftRows(
       const fromNorm = normalizeUnit(r.from_unit);
       const toNorm = normalizeUnit(r.to_unit);
       const rawFactor = Number(r.factor);
-      // Orient every rule visually as: 1 [conversion unit] = [factor] [base unit]
-      if (toNorm === baseNorm) {
-        return {
-          localId: r.id || `existing-${idx}-${fromNorm}`,
-          id: r.id,
-          fromUnit: r.from_unit,
-          factor: formatFactor(rawFactor),
-        };
-      }
-      if (fromNorm === baseNorm && rawFactor > 0) {
+      // Orient every rule visually as: 1 [base unit] = [factor] [conversion unit]
+      if (fromNorm === baseNorm) {
         return {
           localId: r.id || `existing-${idx}-${toNorm}`,
           id: r.id,
-          fromUnit: r.to_unit,
+          toUnit: r.to_unit,
+          factor: formatFactor(rawFactor),
+        };
+      }
+      if (toNorm === baseNorm && rawFactor > 0) {
+        return {
+          localId: r.id || `existing-${idx}-${fromNorm}`,
+          id: r.id,
+          toUnit: r.from_unit,
           factor: formatFactor(1 / rawFactor),
         };
       }
       return {
-        localId: r.id || `existing-${idx}-${fromNorm}`,
+        localId: r.id || `existing-${idx}-${toNorm}`,
         id: r.id,
-        fromUnit: r.from_unit,
+        toUnit: r.to_unit,
         factor: formatFactor(rawFactor),
       };
     });
@@ -85,7 +85,7 @@ function rulesToDraftRows(
 function createEmptyRow(indexHint: number): DraftConversionRow {
   return {
     localId: `new-${Date.now()}-${indexHint}-${Math.random().toString(36).slice(2, 6)}`,
-    fromUnit: "",
+    toUnit: "",
     factor: "",
   };
 }
@@ -132,7 +132,8 @@ export function UnitConversionDialog({
     [selectedProductId, state.items],
   );
 
-  const baseUnit = selectedItem ? normalizeUnit(selectedItem.sellBy || "pcs") : "pcs";
+  const rawBaseUnit = selectedItem ? selectedItem.sellBy.trim() || "pc" : "pc";
+  const baseUnit = selectedItem ? normalizeUnit(rawBaseUnit) : "pcs";
   const itemVariants = selectedItem?.variants ?? [];
 
   const unitSuggestions = useMemo(() => {
@@ -190,10 +191,10 @@ export function UnitConversionDialog({
   const validation = useMemo(() => {
     const rowErrors = new Map<string, string>();
     const seenUnits = new Set<string>();
-    const validRows: Array<{ id?: string; fromUnit: string; factor: number }> = [];
+    const validRows: Array<{ id?: string; toUnit: string; factor: number }> = [];
 
     for (const row of rows) {
-      const unitTrim = row.fromUnit.trim();
+      const unitTrim = row.toUnit.trim();
       const factorRaw = row.factor.trim();
       // Ignore completely blank extra rows
       if (!unitTrim && !factorRaw) continue;
@@ -222,8 +223,8 @@ export function UnitConversionDialog({
 
       validRows.push({
         id: row.id,
-        fromUnit: unitTrim,
-        factor: Math.round(numericFactor * 10000) / 10000,
+        toUnit: unitTrim,
+        factor: Math.round(numericFactor * 1_000_000) / 1_000_000,
       });
     }
 
@@ -241,7 +242,7 @@ export function UnitConversionDialog({
 
   function updateRow(
     localId: string,
-    patch: Partial<Pick<DraftConversionRow, "fromUnit" | "factor">>,
+    patch: Partial<Pick<DraftConversionRow, "toUnit" | "factor">>,
   ) {
     setRows((prev) => prev.map((r) => (r.localId === localId ? { ...r, ...patch } : r)));
   }
@@ -274,7 +275,7 @@ export function UnitConversionDialog({
       await saveItemUnitConversions(
         selectedItem.id,
         selectedVariantId,
-        baseUnit,
+        rawBaseUnit,
         validation.validRows,
       );
       const count = validation.validRows.length;
@@ -285,7 +286,16 @@ export function UnitConversionDialog({
       );
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save unit conversions.");
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === "object" &&
+              err !== null &&
+              "message" in err &&
+              typeof (err as { message?: unknown }).message === "string"
+            ? (err as { message: string }).message
+            : "Could not save unit conversions.";
+      toast.error(msg || "Could not save unit conversions.");
     } finally {
       setSaving(false);
     }
@@ -300,8 +310,8 @@ export function UnitConversionDialog({
             <span>Unit conversion</span>
           </DialogTitle>
           <p className="text-xs text-muted-foreground">
-            Define how other units convert to an item&apos;s base stock unit. Add multiple units per
-            item.
+            Define how an item&apos;s base stock unit converts into other units. Add multiple units
+            per item.
           </p>
         </DialogHeader>
 
@@ -386,7 +396,7 @@ export function UnitConversionDialog({
                       Conversion rules ({rows.length})
                     </span>
                     <span className="text-[11px] text-muted-foreground">
-                      Format: 1 conversion unit = X {baseUnit}
+                      Format: 1 {baseUnit} = X unit
                     </span>
                   </div>
 
@@ -405,13 +415,6 @@ export function UnitConversionDialog({
                     <div className="space-y-2">
                       {rows.map((row) => {
                         const rowError = validation.rowErrors.get(row.localId);
-                        const numFactor = Number(row.factor);
-                        const hasPreview =
-                          row.fromUnit.trim() !== "" &&
-                          row.factor.trim() !== "" &&
-                          Number.isFinite(numFactor) &&
-                          numFactor > 0 &&
-                          !rowError;
 
                         return (
                           <div
@@ -428,17 +431,9 @@ export function UnitConversionDialog({
                                 1
                               </span>
 
-                              <input
-                                type="text"
-                                list={datalistId}
-                                value={row.fromUnit}
-                                onChange={(e) =>
-                                  updateRow(row.localId, { fromUnit: e.target.value })
-                                }
-                                placeholder="Unit (e.g. box)"
-                                aria-label="Conversion unit"
-                                className="h-10 min-w-[120px] flex-1 rounded-[8px] border border-border bg-card px-3 text-sm font-semibold text-foreground placeholder:font-normal placeholder:text-muted-foreground focus:border-primary focus:outline-none"
-                              />
+                              <span className="min-w-[38px] shrink-0 text-sm font-bold text-foreground">
+                                {baseUnit}
+                              </span>
 
                               <span className="shrink-0 text-xs font-bold text-muted-foreground">
                                 =
@@ -455,9 +450,15 @@ export function UnitConversionDialog({
                                 className="h-10 w-24 shrink-0 rounded-[8px] border border-border bg-card px-3 text-sm font-bold tabular-nums text-foreground placeholder:font-normal placeholder:text-muted-foreground focus:border-primary focus:outline-none sm:w-28"
                               />
 
-                              <span className="min-w-[38px] shrink-0 text-xs font-semibold text-muted-foreground">
-                                {baseUnit}
-                              </span>
+                              <input
+                                type="text"
+                                list={datalistId}
+                                value={row.toUnit}
+                                onChange={(e) => updateRow(row.localId, { toUnit: e.target.value })}
+                                placeholder="Unit (e.g. g, box)"
+                                aria-label="Conversion unit"
+                                className="h-10 min-w-[120px] flex-1 rounded-[8px] border border-border bg-card px-3 text-sm font-semibold text-foreground placeholder:font-normal placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+                              />
 
                               <button
                                 type="button"
@@ -471,11 +472,6 @@ export function UnitConversionDialog({
                               </button>
                             </div>
 
-                            {hasPreview && (
-                              <p className="mt-1.5 pl-4 text-[11px] font-medium tabular-nums text-muted-foreground">
-                                1 {row.fromUnit.trim()} converts to {numFactor} {baseUnit}
-                              </p>
-                            )}
                             {rowError && (
                               <p className="mt-1.5 pl-4 text-xs font-semibold text-destructive">
                                 {rowError}

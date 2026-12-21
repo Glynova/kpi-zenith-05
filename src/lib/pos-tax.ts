@@ -1,6 +1,8 @@
 import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { computeDiscountAmount, type ActiveDiscount } from "@/lib/pos-discount";
 import type { CartLine } from "@/lib/sales";
+import { scaleUnitCost } from "@/lib/selling-units";
+import type { UnitConversionRule } from "@/lib/units";
 import {
   buildPackTaxCodesForProfile,
   createDefaultBusinessTaxProfile,
@@ -36,6 +38,7 @@ export type PosTaxSaleLineInput = {
   name: string;
   qty: number;
   price: number;
+  unit?: string;
   note?: string;
   serialIds?: string[];
   serialNumbers?: string[];
@@ -266,6 +269,7 @@ export function evaluatePosOrderTax(input: {
   fallbackShop?: Partial<PosFallbackShopProfile>;
   lines: PosTaxSaleLineInput[];
   items?: PosTaxCatalogItem[];
+  unitConversions?: readonly UnitConversionRule[];
   customer?: PosTaxCustomerInput;
   activeDiscount?: ActiveDiscount | null;
 }): PosOrderTaxEvaluation {
@@ -412,14 +416,24 @@ export function evaluatePosOrderTax(input: {
         ? round2(Math.max(0, calcLine.grossAmount - calcLine.lineTotal))
         : rawLineDiscount;
 
+    const baseUnit = product?.sellBy ?? "pc";
+    const soldUnit = line.unit?.trim() || baseUnit;
+    const scaledCost = scaleUnitCost(
+      Number(product?.cost ?? 0),
+      soldUnit,
+      baseUnit,
+      input.unitConversions ?? [],
+      line.itemId,
+    );
+
     return {
       key: `${line.itemId}-${idx}`,
       product_id: line.itemId,
       product_name: line.name,
-      unit: product?.sellBy ?? "pc",
+      unit: soldUnit,
       quantity: line.qty,
       unit_price: line.price,
-      unit_cost: Number(product?.cost ?? 0),
+      unit_cost: scaledCost,
       discount: dbDiscount,
       discount_type: "amount",
       tax_rate: dbTaxRate,
@@ -447,14 +461,23 @@ export function evaluatePosOrderTax(input: {
           ? round2(calcLine.lineTotal + calcLine.statutoryDiscountAmount)
           : round2(line.qty * line.price);
         const netUnitPrice = Math.round((preDiscountNet / qty) * 10000) / 10000;
+        const baseUnit = product?.sellBy ?? "pc";
+        const soldUnit = line.unit?.trim() || baseUnit;
+        const scaledCost = scaleUnitCost(
+          Number(product?.cost ?? 0),
+          soldUnit,
+          baseUnit,
+          input.unitConversions ?? [],
+          line.itemId,
+        );
         return {
           key: `${line.itemId}-${idx}`,
           product_id: line.itemId,
           product_name: line.name,
-          unit: product?.sellBy ?? "pc",
+          unit: soldUnit,
           quantity: line.qty,
           unit_price: netUnitPrice,
-          unit_cost: Number(product?.cost ?? 0),
+          unit_cost: scaledCost,
           discount: 0,
           discount_type: "amount",
           tax_rate: 0,

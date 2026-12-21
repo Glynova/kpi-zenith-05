@@ -1,7 +1,10 @@
 import type { BomConsumptionMode, BomItemVariant } from "@/lib/recipes-bom";
+import { toBaseStockQty } from "@/lib/selling-units";
+import type { UnitConversionRule } from "@/lib/units";
 
 export type AvailabilityItemInput = {
   id: string;
+  sellBy?: string;
   stock: number;
   trackStock?: boolean;
   consumptionMode?: BomConsumptionMode;
@@ -24,6 +27,7 @@ export type AvailabilityRecipeInput = {
 export type AvailabilityCartLineInput = {
   itemId: string;
   qty: number;
+  unit?: string;
 };
 
 export type PosItemAvailability = {
@@ -99,6 +103,7 @@ export function buildPosAvailabilityMap(
   items: AvailabilityItemInput[],
   recipes: AvailabilityRecipeInput[],
   cart: AvailabilityCartLineInput[],
+  unitConversions: readonly UnitConversionRule[] = [],
 ): Map<string, PosItemAvailability> {
   const itemById = new Map<string, AvailabilityItemInput>();
   const baseStockByKey = new Map<string, number>();
@@ -128,12 +133,17 @@ export function buildPosAvailabilityMap(
     resolvedByItemId.set(item.id, resolveRecipeForItem(item, recipeByProductId));
   }
 
-  // Sum cart quantities per item
+  // Sum cart quantities per item in base stock units
   const cartQtyByItem = new Map<string, number>();
   for (const line of cart) {
-    const qty = Number(line.qty) || 0;
-    if (qty <= 0) continue;
-    cartQtyByItem.set(line.itemId, (cartQtyByItem.get(line.itemId) ?? 0) + qty);
+    const rawQty = Number(line.qty) || 0;
+    if (rawQty <= 0) continue;
+    const item = itemById.get(line.itemId);
+    const baseQty =
+      item && line.unit
+        ? toBaseStockQty(rawQty, line.unit, item.sellBy || "pc", unitConversions, item.id)
+        : rawQty;
+    cartQtyByItem.set(line.itemId, (cartQtyByItem.get(line.itemId) ?? 0) + baseQty);
   }
 
   // Reserve overflow ingredients (beyond each dish's own pre-made finished stock)

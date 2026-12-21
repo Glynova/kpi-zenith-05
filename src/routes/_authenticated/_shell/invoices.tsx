@@ -52,6 +52,14 @@ import {
   renderPhSalesInvoiceHtml,
   round2,
 } from "@/lib/tax/withholding";
+import {
+  convertStockToUnit,
+  formatSellingQty,
+  getSellingUnitOptions,
+  scaleUnitPrice,
+  toBaseStockQty,
+} from "@/lib/selling-units";
+import { normalizeUnit } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/invoices")({
@@ -64,6 +72,7 @@ type DraftInvoiceLine = {
   name: string;
   qty: string;
   price: string;
+  basePrice?: string;
   unit?: string;
   sku?: string;
   isCustom: boolean;
@@ -184,24 +193,38 @@ function InvoicesPage() {
 
   const stockWarnings = useMemo(() => {
     if (initialStatus === "Quotation") return [];
-    const warnings: Array<{ name: string; requested: number; available: number; unit?: string }> =
-      [];
+    const requestedBaseByProduct = new Map<string, number>();
     for (const line of draftLines) {
       if (!line.productId) continue;
       const item = state.items.find((p) => p.id === line.productId);
+      if (!item || item.trackStock === false) continue;
+      const rawQty = Number(line.qty) || 0;
+      if (rawQty <= 0) continue;
+      const baseQty = toBaseStockQty(
+        rawQty,
+        line.unit || item.sellBy,
+        item.sellBy,
+        state.unitConversions,
+        item.id,
+      );
+      requestedBaseByProduct.set(item.id, (requestedBaseByProduct.get(item.id) ?? 0) + baseQty);
+    }
+    const warnings: Array<{ name: string; requested: number; available: number; unit?: string }> =
+      [];
+    for (const [productId, requestedBase] of requestedBaseByProduct.entries()) {
+      const item = state.items.find((p) => p.id === productId);
       if (!item) continue;
-      const requested = Number(line.qty) || 0;
-      if (requested > item.stock) {
+      if (requestedBase > item.stock + 1e-6) {
         warnings.push({
           name: item.name,
-          requested,
+          requested: Number(requestedBase.toFixed(4)),
           available: item.stock,
           unit: item.sellBy,
         });
       }
     }
     return warnings;
-  }, [draftLines, initialStatus, state.items]);
+  }, [draftLines, initialStatus, state.items, state.unitConversions]);
 
   if (loading) {
     return (
@@ -245,7 +268,11 @@ function InvoicesPage() {
       return;
     }
     setDraftLines((prev) => {
-      const existingIdx = prev.findIndex((line) => line.productId === item.id);
+      const baseUnitNorm = normalizeUnit(item.sellBy);
+      const existingIdx = prev.findIndex(
+        (line) =>
+          line.productId === item.id && normalizeUnit(line.unit ?? item.sellBy) === baseUnitNorm,
+      );
       if (existingIdx >= 0) {
         return prev.map((line, idx) =>
           idx === existingIdx
@@ -259,6 +286,7 @@ function InvoicesPage() {
         name: item.name,
         qty: "1",
         price: String(roundInvoiceMoney(item.price)),
+        basePrice: String(roundInvoiceMoney(item.price)),
         unit: item.sellBy,
         sku: item.sku,
         isCustom: false,
@@ -1142,6 +1170,22 @@ function InvoicesPage() {
                         const linkedProduct = line.productId
                           ? state.items.find((p) => p.id === line.productId)
                           : undefined;
+                        const baseUnit = linkedProduct?.sellBy?.trim() || "pc";
+                        const currentUnit = line.unit?.trim() || baseUnit;
+                        const unitOptions = linkedProduct
+                          ? getSellingUnitOptions(baseUnit, state.unitConversions, linkedProduct.id)
+                          : [];
+                        const hasUnitChoices = unitOptions.length > 1;
+                        const convertedStock =
+                          linkedProduct && linkedProduct.trackStock !== false
+                            ? convertStockToUnit(
+                                linkedProduct.stock,
+                                currentUnit,
+                                baseUnit,
+                                state.unitConversions,
+                                linkedProduct.id,
+                              )
+                            : null;
 
                         return (
                           <div key={line.key} className="space-y-2 p-3">
@@ -1150,7 +1194,9 @@ function InvoicesPage() {
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="text-[11px] font-medium text-muted-foreground">
                                     {linkedProduct
-                                      ? `Catalog · ${linkedProduct.stock} ${linkedProduct.sellBy} in stock`
+                                      ? convertedStock !== null
+                                        ? `Catalog · ${formatSellingQty(convertedStock)} ${currentUnit} in stock`
+                                        : "Catalog item"
                                       : `Custom item #${index + 1}`}
                                   </span>
                                   <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
@@ -1176,7 +1222,52 @@ function InvoicesPage() {
                               </button>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-2">
+                            <div
+                              className={cn(
+                                "grid gap-2",
+                                hasUnitChoices ? "grid-cols-3" : "grid-cols-2",
+                              )}
+                            >
+                              {hasUnitChoices && linkedProduct && (
+                                <div>
+                                  <label className="text-[11px] font-medium text-muted-foreground">
+                                    Way to sell
+                                  </label>
+                                  <select
+                                    aria-label={`Way to sell for ${line.name}`}
+                                    value={
+                                      unitOptions.find(
+                                        (opt) => normalizeUnit(opt) === normalizeUnit(currentUnit),
+                                      ) ?? unitOptions[0]
+                                    }
+                                    onChange={(e) => {
+                                      const nextUnit = e.target.value;
+                                      const basePriceNum = Number(
+                                        line.basePrice ?? linkedProduct.price,
+                                      );
+                                      const scaled = scaleUnitPrice(
+                                        basePriceNum,
+                                        nextUnit,
+                                        baseUnit,
+                                        state.unitConversions,
+                                        linkedProduct.id,
+                                      );
+                                      updateDraftLine(line.key, {
+                                        unit: nextUnit,
+                                        basePrice: String(roundInvoiceMoney(basePriceNum)),
+                                        price: String(scaled),
+                                      });
+                                    }}
+                                    className="mt-0.5 h-9 w-full rounded-lg border border-border bg-input-bg px-2 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                  >
+                                    {unitOptions.map((opt) => (
+                                      <option key={opt} value={opt}>
+                                        {opt}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              )}
                               <div>
                                 <label className="text-[11px] font-medium text-muted-foreground">
                                   Qty{line.unit ? ` (${line.unit})` : ""}
