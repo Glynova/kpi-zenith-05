@@ -12,9 +12,9 @@ import { AlertCircle } from "lucide-react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { NotFoundView } from "@/components/not-found-view";
-import { PwaInstallGuideDialog } from "@/components/pwa-controls";
 import { PwaProvider } from "@/lib/pwa";
 import { ThemeProvider } from "@/lib/theme";
+import { GmailAuthProvider } from "@/lib/gmail-oauth";
 import { ShopStoreProvider } from "@/lib/shop-store";
 import {
   clearPersistedQueryCache,
@@ -321,11 +321,12 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <PwaProvider>
-          <ShopStoreProvider>
-            <Outlet />
-            <PwaInstallGuideDialog />
-            <Toaster position="top-center" />
-          </ShopStoreProvider>
+          <GmailAuthProvider>
+            <ShopStoreProvider>
+              <Outlet />
+              <Toaster position="top-center" />
+            </ShopStoreProvider>
+          </GmailAuthProvider>
         </PwaProvider>
       </ThemeProvider>
     </QueryClientProvider>

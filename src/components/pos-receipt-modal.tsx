@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, Copy, Mail, Send, X } from "lucide-react";
 import { toast } from "sonner";
 
+import { GmailComposeDialog } from "@/components/gmail/gmail-compose-dialog";
 import { GroupCard, PrimaryButton } from "@/components/shop-ui";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
+import { buildReceiptGmailPayload } from "@/lib/gmail-document-payloads";
 import { buildReceiptMailtoUrl } from "@/lib/receipt-email";
 import { sendReceiptEmail } from "@/lib/receipt-email.functions";
 import type { ShopCustomer, ShopSale } from "@/lib/shop-store";
@@ -54,6 +56,7 @@ export function SendReceiptModal({
   const [saveToCustomer, setSaveToCustomer] = useState(true);
   const [sending, setSending] = useState(false);
   const [fallbackMode, setFallbackMode] = useState(false);
+  const [gmailOpen, setGmailOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -63,6 +66,7 @@ export function SendReceiptModal({
     setRecipientEmail(initialEmail);
     setSaveToCustomer(true);
     setFallbackMode(false);
+    setGmailOpen(false);
   }, [open, matchedInitialCustomerId, sale.customerEmail, customers]);
 
   if (!open) return null;
@@ -152,6 +156,7 @@ export function SendReceiptModal({
   }
 
   const mailtoUrl = emailValid ? buildReceiptMailtoUrl(trimmedEmail, receiptPayload) : undefined;
+  const gmailPayload = buildReceiptGmailPayload(receiptPayload, trimmedEmail);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-0 backdrop-blur-xs sm:items-center sm:p-4">
@@ -240,45 +245,70 @@ export function SendReceiptModal({
           {fallbackMode ? (
             <div className="space-y-3 rounded-2xl bg-muted/80 p-4 text-left ring-1 ring-border">
               <span className="block text-xs font-semibold leading-snug text-foreground">
-                Direct email needs RESEND_API_KEY. Send via your email app or copy below.
+                Send directly from your own Gmail account, use your email app, or copy below.
               </span>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                {mailtoUrl && (
-                  <a
-                    href={mailtoUrl}
-                    onClick={() => {
-                      onSentSuccess(trimmedEmail);
-                      onClose();
-                    }}
-                    className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-bold text-primary-foreground shadow-sm hover:opacity-95"
-                  >
-                    <Mail className="size-4 shrink-0" />
-                    Open email app
-                  </a>
-                )}
+              <div className="flex flex-col gap-2">
                 <button
                   type="button"
-                  onClick={() => void handleCopyReceipt()}
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-card px-4 text-sm font-bold text-foreground ring-1 ring-border hover:bg-muted"
+                  onClick={() => {
+                    void persistCustomerEmailIfWanted();
+                    setGmailOpen(true);
+                  }}
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-bold text-primary-foreground shadow-sm hover:opacity-95"
                 >
-                  <Copy className="size-4 shrink-0" />
-                  Copy receipt
+                  <Mail className="size-4 shrink-0" />
+                  Send via Gmail
                 </button>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  {mailtoUrl && (
+                    <a
+                      href={mailtoUrl}
+                      onClick={() => {
+                        onSentSuccess(trimmedEmail);
+                        onClose();
+                      }}
+                      className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-card px-4 text-sm font-bold text-foreground ring-1 ring-border hover:bg-muted"
+                    >
+                      <Mail className="size-4 shrink-0" />
+                      Open email app
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyReceipt()}
+                    className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-card px-4 text-sm font-bold text-foreground ring-1 ring-border hover:bg-muted"
+                  >
+                    <Copy className="size-4 shrink-0" />
+                    Copy receipt
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void persistCustomerEmailIfWanted();
+                  setGmailOpen(true);
+                }}
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 font-display text-[15px] font-bold text-primary-foreground shadow-xs hover:opacity-95"
+              >
+                <Mail className="size-4 shrink-0" />
+                Send via my Gmail
+              </button>
               <PrimaryButton
                 type="submit"
                 disabled={sending || !emailValid || isReadOnly}
                 title={isReadOnly ? "Renew in Billing to send email receipts" : undefined}
+                className="!bg-card !text-foreground ring-1 ring-border hover:!bg-muted"
               >
                 {sending ? (
                   "Sending..."
                 ) : (
                   <>
                     <Send className="size-4 shrink-0" />
-                    Send receipt
+                    Send via Daraven email
                   </>
                 )}
               </PrimaryButton>
@@ -312,6 +342,22 @@ export function SendReceiptModal({
           )}
         </form>
       </div>
+
+      <GmailComposeDialog
+        open={gmailOpen}
+        onOpenChange={setGmailOpen}
+        title="Send receipt via Gmail"
+        description="Review the receipt email and send directly from your connected Gmail account."
+        initialTo={gmailPayload.to}
+        initialSubject={gmailPayload.subject}
+        initialBodyText={gmailPayload.bodyText}
+        initialBodyHtml={gmailPayload.bodyHtml}
+        documentLabel={gmailPayload.documentLabel}
+        onSent={(sentTo) => {
+          onSentSuccess(sentTo);
+          onClose();
+        }}
+      />
     </div>
   );
 }

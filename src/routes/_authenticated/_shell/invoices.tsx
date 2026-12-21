@@ -4,6 +4,7 @@ import {
   ArrowRightCircle,
   Ban,
   FileText,
+  Mail,
   Package,
   Plus,
   Printer,
@@ -16,6 +17,7 @@ import {
 import { toast } from "sonner";
 
 import { InlineStatus, LedgerRow, LedgerSurface, SegmentedBar } from "@/components/financial-ui";
+import { GmailComposeDialog } from "@/components/gmail/gmail-compose-dialog";
 import {
   BackHeader,
   InlineAddButton,
@@ -39,6 +41,7 @@ import {
   type InvoiceLifecycleStatus,
   type InvoiceLineItem,
 } from "@/lib/invoices";
+import { buildInvoiceGmailPayload } from "@/lib/gmail-document-payloads";
 import { printHtmlDocument } from "@/lib/print-frame";
 import { useShopStore, type ShopInvoice } from "@/lib/shop-store";
 import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
@@ -111,6 +114,7 @@ function InvoicesPage() {
   const [openNew, setOpenNew] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<ShopInvoice | null>(null);
   const [collectingInvoice, setCollectingInvoice] = useState<ShopInvoice | null>(null);
+  const [gmailInvoice, setGmailInvoice] = useState<ShopInvoice | null>(null);
 
   // New invoice draft state
   const [customerId, setCustomerId] = useState("");
@@ -968,6 +972,15 @@ function InvoicesPage() {
                   Print / PDF
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => setGmailInvoice(selectedInvoice)}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+                >
+                  <Mail className="size-4" />
+                  Send via Gmail
+                </button>
+
                 {selectedInvoice.status === "Quotation" && (
                   <button
                     type="button"
@@ -1541,6 +1554,36 @@ function InvoicesPage() {
           }}
         />
       )}
+      {gmailInvoice &&
+        (() => {
+          const gmailCust = state.customers.find((c) => c.id === gmailInvoice.customerId);
+          const payload = buildInvoiceGmailPayload({
+            invoice: gmailInvoice,
+            customerEmail: gmailCust?.email ?? "",
+            businessName: state.shopName,
+            businessAddress: state.address,
+            businessPhone: state.userPhone,
+            businessTin: state.tin,
+            currencyCode: state.currencyCode,
+          });
+          return (
+            <GmailComposeDialog
+              open={Boolean(gmailInvoice)}
+              onOpenChange={(next) => !next && setGmailInvoice(null)}
+              title={
+                gmailInvoice.status === "Quotation"
+                  ? "Send quotation via Gmail"
+                  : "Send invoice via Gmail"
+              }
+              description="Send directly from your connected Gmail account or save as a draft."
+              initialTo={payload.to}
+              initialSubject={payload.subject}
+              initialBodyText={payload.bodyText}
+              initialBodyHtml={payload.bodyHtml}
+              documentLabel={payload.documentLabel}
+            />
+          );
+        })()}
     </PageStage>
   );
 }

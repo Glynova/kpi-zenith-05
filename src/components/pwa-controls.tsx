@@ -7,118 +7,16 @@ import {
   Download,
   HardDriveDownload,
   RefreshCw,
-  Share,
-  Smartphone,
   Wifi,
   WifiOff,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { usePWAInstall, usePwa } from "@/lib/pwa";
 import { useShopStore } from "@/lib/shop-store";
 import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { cn } from "@/lib/utils";
-
-export function PwaInstallGuideDialog() {
-  const { isIos, hasNativePrompt, installGuideOpen, setInstallGuideOpen, promptInstall } =
-    usePWAInstall();
-
-  return (
-    <Dialog open={installGuideOpen} onOpenChange={setInstallGuideOpen}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-base font-bold">
-            <Smartphone className="size-4 text-primary" />
-            Install Daraven app
-          </DialogTitle>
-        </DialogHeader>
-
-        {isIos ? (
-          <ol className="space-y-2.5 text-sm text-foreground">
-            <li className="flex items-start gap-2.5">
-              <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-bold text-primary">
-                1
-              </span>
-              <span>
-                Tap the <Share className="mx-0.5 inline size-3.5 text-primary" />{" "}
-                <strong>Share</strong> button in Safari&apos;s toolbar.
-              </span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-bold text-primary">
-                2
-              </span>
-              <span>
-                Scroll down and tap <strong>Add to Home Screen</strong>.
-              </span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-bold text-primary">
-                3
-              </span>
-              <span>
-                Tap <strong>Add</strong> to launch Daraven offline anytime.
-              </span>
-            </li>
-          </ol>
-        ) : (
-          <ol className="space-y-2.5 text-sm text-foreground">
-            <li className="flex items-start gap-2.5">
-              <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-bold text-primary">
-                1
-              </span>
-              <span>Open your browser menu or click the install icon in the address bar.</span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-bold text-primary">
-                2
-              </span>
-              <span>
-                Choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.
-              </span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-bold text-primary">
-                3
-              </span>
-              <span>
-                Installed access keeps your POS and saved shop data ready even without WiFi.
-              </span>
-            </li>
-          </ol>
-        )}
-
-        <DialogFooter className="gap-2 sm:gap-2">
-          {hasNativePrompt && (
-            <button
-              type="button"
-              onClick={() => void promptInstall()}
-              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-bold text-primary-foreground hover:bg-primary/90"
-            >
-              <Download className="size-3.5" />
-              Install now
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setInstallGuideOpen(false)}
-            className="inline-flex h-10 items-center justify-center rounded-lg border border-border bg-card px-4 text-xs font-bold text-foreground hover:bg-muted"
-          >
-            Done
-          </button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 export function PWAInstallButton({
   variant = "topbar",

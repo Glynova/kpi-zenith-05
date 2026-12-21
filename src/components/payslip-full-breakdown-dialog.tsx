@@ -46,6 +46,7 @@ export function PayslipFullBreakdownDialog({
   onVoidPayout,
   onDownloadPdf,
   onSendEmail,
+  onSendGmail,
   entityCountryCode,
   entityLocale,
   entityLegalName,
@@ -72,6 +73,7 @@ export function PayslipFullBreakdownDialog({
   onVoidPayout: (payoutId: string) => Promise<void>;
   onDownloadPdf: (row: EnrichedPayslipRow) => void;
   onSendEmail: (row: EnrichedPayslipRow) => void;
+  onSendGmail?: (row: EnrichedPayslipRow) => void;
 }) {
   const [confirmVoidId, setConfirmVoidId] = useState<string | null>(null);
   const [voidingId, setVoidingId] = useState<string | null>(null);
@@ -638,14 +640,29 @@ export function PayslipFullBreakdownDialog({
 
           {/* Mobile footer: primary Email on top, Edit + PDF side-by-side below */}
           <div className="flex flex-col gap-2 border-t border-border pt-2.5 sm:hidden">
+            {onSendGmail ? (
+              <Button
+                type="button"
+                className="h-10 w-full text-xs font-semibold"
+                onClick={() => onSendGmail(row)}
+              >
+                <Mail className="mr-1.5 size-3.5" />
+                Send via Gmail
+              </Button>
+            ) : null}
             <Button
               type="button"
+              variant={onSendGmail ? "outline" : "default"}
               className="h-10 w-full text-xs font-semibold"
               disabled={sendingEmail || !row.email}
               onClick={() => onSendEmail(row)}
             >
               <Mail className="mr-1.5 size-3.5" />
-              {sendingEmail ? "Sending..." : "Send via Email"}
+              {sendingEmail
+                ? "Sending..."
+                : onSendGmail
+                  ? "Send via server email"
+                  : "Send via Email"}
             </Button>
             <div className={cn("grid gap-2", canManagePay ? "grid-cols-2" : "grid-cols-1")}>
               {canManagePay ? (
@@ -699,13 +716,20 @@ export function PayslipFullBreakdownDialog({
               </Button>
               <Button
                 type="button"
+                variant={onSendGmail ? "outline" : "default"}
                 size="sm"
                 disabled={sendingEmail || !row.email}
                 onClick={() => onSendEmail(row)}
               >
                 <Mail className="mr-1.5 size-3.5" />
-                {sendingEmail ? "Sending..." : "Send via Email"}
+                {sendingEmail ? "Sending..." : onSendGmail ? "Server Email" : "Send via Email"}
               </Button>
+              {onSendGmail ? (
+                <Button type="button" size="sm" onClick={() => onSendGmail(row)}>
+                  <Mail className="mr-1.5 size-3.5" />
+                  Send via Gmail
+                </Button>
+              ) : null}
             </div>
           </div>
         </div>

@@ -125,7 +125,7 @@ export const sendPayslipEmail = createServerFn({ method: "POST" })
         .maybeSingle(),
       supabase
         .from("employees")
-        .select("id, name, email, employee_code")
+        .select("id, full_name, email, employee_code")
         .eq("business_id", data.businessId)
         .eq("id", data.staffId)
         .maybeSingle(),
@@ -149,7 +149,10 @@ export const sendPayslipEmail = createServerFn({ method: "POST" })
     if (bizError || !business) {
       throw new Error("Could not load business details for this payslip.");
     }
-    if (empError || !employee) {
+    if (empError) {
+      throw new Error(empError.message || "Could not load employee record for this payslip.");
+    }
+    if (!employee) {
       throw new Error("Employee record not found in this workspace.");
     }
 
@@ -222,7 +225,7 @@ export const sendPayslipEmail = createServerFn({ method: "POST" })
               withholdingTax: data.payslip.withholdingTax,
             });
       const genericPayload = {
-        name: String(employee.name || data.payslip.name),
+        name: String(employee.full_name || data.payslip.name),
         role: data.payslip.role,
         employeeCode: String(employee.employee_code || data.payslip.employeeCode || ""),
         taxStatus: data.payslip.taxStatus,
@@ -263,7 +266,7 @@ export const sendPayslipEmail = createServerFn({ method: "POST" })
     } else {
       const rowForEmail = {
         staffId: String(employee.id),
-        name: String(employee.name || data.payslip.name),
+        name: String(employee.full_name || data.payslip.name),
         employeeCode: String(employee.employee_code || data.payslip.employeeCode || ""),
         role: data.payslip.role,
         email: savedEmail,

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { GmailComposeDialog } from "@/components/gmail/gmail-compose-dialog";
 import { PoReceivingInspector } from "@/components/po-receiving-inspector";
 import {
   ActionBar,
@@ -50,6 +51,7 @@ import {
 } from "@/lib/gmail-broker";
 import { createPoGmailDraft } from "@/lib/gmail-connector.functions";
 import type { GmailConnectorStatus } from "@/lib/gmail-connector.server";
+import { buildPurchaseOrderGmailPayload } from "@/lib/gmail-document-payloads";
 import { canApprovePurchaseOrders } from "@/lib/permissions";
 import {
   buildGmailWebComposeUrl,
@@ -244,6 +246,7 @@ function OrdersToSuppliersPage() {
 
   const [gmailConnectModalPo, setGmailConnectModalPo] = useState<ShopPurchaseOrder | null>(null);
   const [gmailConnectNotice, setGmailConnectNotice] = useState<string | null>(null);
+  const [gmailDialogPo, setGmailDialogPo] = useState<ShopPurchaseOrder | null>(null);
   const [draftReady, setDraftReady] = useState<{
     poId: string;
     gmailDraftUrl: string;
@@ -892,6 +895,17 @@ function OrdersToSuppliersPage() {
 
               <button
                 type="button"
+                disabled={isReadOnly}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                onClick={() => setGmailDialogPo(selectedPo)}
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-primary px-3.5 text-sm font-bold text-primary-foreground hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Mail className="size-4 shrink-0" />
+                Send via my Gmail
+              </button>
+
+              <button
+                type="button"
                 disabled={isReadOnly || gmailBusy || connectingGmail}
                 title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
                 onClick={() => handleComposeEmailClick(selectedPo)}
@@ -902,7 +916,7 @@ function OrdersToSuppliersPage() {
                 ) : (
                   <Mail className="size-4 shrink-0 text-primary" />
                 )}
-                {selectedPo.supplierEmail ? "Email supplier" : "Compose email"}
+                {selectedPo.supplierEmail ? "Draft via server" : "Compose email"}
               </button>
 
               <button
@@ -1594,6 +1608,31 @@ function OrdersToSuppliersPage() {
           </div>
         </div>
       )}
+      {gmailDialogPo &&
+        (() => {
+          const payload = buildPurchaseOrderGmailPayload({
+            po: gmailDialogPo,
+            businessName: state.shopName,
+            businessAddress: state.address,
+            businessPhone: state.userPhone,
+            businessEmail: state.userEmail,
+            businessLogoUrl: state.businessLogoUrl,
+            currencyCode: state.currencyCode,
+          });
+          return (
+            <GmailComposeDialog
+              open={Boolean(gmailDialogPo)}
+              onOpenChange={(next) => !next && setGmailDialogPo(null)}
+              title="Send purchase order via Gmail"
+              description="Review the approved PO email before sending directly from your Gmail account."
+              initialTo={payload.to}
+              initialSubject={payload.subject}
+              initialBodyText={payload.bodyText}
+              initialBodyHtml={payload.bodyHtml}
+              documentLabel={payload.documentLabel}
+            />
+          );
+        })()}
     </PageStage>
   );
 }

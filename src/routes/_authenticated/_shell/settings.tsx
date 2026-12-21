@@ -31,6 +31,7 @@ import {
 import { toast } from "sonner";
 
 import { csvTextCell } from "@/lib/csv-escape";
+import { GmailConnectionCard } from "@/components/gmail/gmail-connection-card";
 import { ImageUpload } from "@/components/image-upload";
 import { ConfirmPayrollCountryBanner } from "@/components/payroll/confirm-payroll-country-banner";
 import { LegalEntitiesPanel } from "@/components/payroll/legal-entities-panel";
@@ -1557,6 +1558,13 @@ function SettingsPage() {
               showChevron={!isStandalone}
             />
           </GroupCard>
+        </section>
+
+        <section className="space-y-2 md:col-span-2">
+          <h2 className="px-1 font-display text-sm font-bold text-muted-foreground">
+            Email &amp; Gmail
+          </h2>
+          <GmailConnectionCard />
         </section>
       </div>
 

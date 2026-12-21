@@ -75,6 +75,7 @@ export const ROUTE_SECTION: Record<string, Section> = {
   "/backup": "system",
   "/notifications": "system",
   "/audit-logs": "system",
+  "/gmail": "system",
   "/settings": "system",
   "/billing": "system",
   "/upgrade": "system",

@@ -10,6 +10,8 @@ import {
   type ReactNode,
 } from "react";
 
+import { toast } from "sonner";
+
 import { extractLoadedSameOriginAssetPaths } from "@/lib/offline-resilience";
 
 export function formatOfflineBytes(bytes: number | null): string | null {
@@ -77,15 +79,46 @@ const DEFAULT_READINESS: OfflineReadinessState = {
   isPreparing: false,
 };
 
+export type PwaInstallOutcome = "accepted" | "dismissed" | "ios_tip" | "iframe_tip" | "manual_tip";
+
+export type PwaInstallFallbackOutcome = "ios_tip" | "iframe_tip" | "manual_tip";
+
+export function detectIsEmbeddedFrame(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export function resolveFallbackInstallOutcome(env: {
+  isIos: boolean;
+  isEmbeddedFrame: boolean;
+}): PwaInstallFallbackOutcome {
+  if (env.isIos) return "ios_tip";
+  if (env.isEmbeddedFrame) return "iframe_tip";
+  return "manual_tip";
+}
+
+export function getInstallFallbackToastMessage(outcome: PwaInstallFallbackOutcome): string {
+  if (outcome === "ios_tip") {
+    return "Tap Share in Safari, then choose Add to Home Screen.";
+  }
+  if (outcome === "iframe_tip") {
+    return "Open this app in a full browser tab to install it directly.";
+  }
+  return "Use your browser menu or address bar install icon to install the app.";
+}
+
 type PwaContextValue = {
   isOnline: boolean;
   isStandalone: boolean;
   isIos: boolean;
+  isEmbeddedFrame: boolean;
   hasNativePrompt: boolean;
   canInstall: boolean;
-  installGuideOpen: boolean;
-  setInstallGuideOpen: (open: boolean) => void;
-  promptInstall: () => Promise<"accepted" | "dismissed" | "guide">;
+  promptInstall: () => Promise<PwaInstallOutcome>;
   swReady: boolean;
   offlineReadiness: OfflineReadinessState;
   prepareForOffline: () => Promise<boolean>;
@@ -96,11 +129,10 @@ const PwaContext = createContext<PwaContextValue>({
   isOnline: true,
   isStandalone: false,
   isIos: false,
+  isEmbeddedFrame: false,
   hasNativePrompt: false,
   canInstall: true,
-  installGuideOpen: false,
-  setInstallGuideOpen: () => {},
-  promptInstall: async () => "guide",
+  promptInstall: async () => "manual_tip",
   swReady: false,
   offlineReadiness: DEFAULT_READINESS,
   prepareForOffline: async () => false,
@@ -130,8 +162,8 @@ export function PwaProvider({ children }: { children: ReactNode }) {
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [isStandalone, setIsStandalone] = useState<boolean>(false);
   const [isIos, setIsIos] = useState<boolean>(false);
+  const [isEmbeddedFrame, setIsEmbeddedFrame] = useState<boolean>(false);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [swReady, setSwReady] = useState(false);
   const [readinessMetrics, setReadinessMetrics] = useState<{
     cachedRouteCount: number;
@@ -198,6 +230,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     );
     setIsStandalone(detectIsStandalone());
     setIsIos(detectIsIosDevice());
+    setIsEmbeddedFrame(detectIsEmbeddedFrame());
 
     const sentAssets = new Set<string>();
     let flushTimer: number | null = null;
@@ -292,7 +325,6 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     const handleAppInstalled = () => {
       setDeferredPrompt(null);
       setIsStandalone(true);
-      setInstallGuideOpen(false);
     };
 
     const mediaQuery =
@@ -444,24 +476,28 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     };
   }, [updateStorageEstimate]);
 
-  const promptInstall = useCallback(async (): Promise<"accepted" | "dismissed" | "guide"> => {
+  const promptInstall = useCallback(async (): Promise<PwaInstallOutcome> => {
     if (deferredPrompt) {
       try {
         await deferredPrompt.prompt();
         const choice = await deferredPrompt.userChoice;
         if (choice.outcome === "accepted") {
-          setDeferredPrompt(null);
+          toast.success("Installing Daraven app...");
           return "accepted";
         }
         return "dismissed";
       } catch {
-        setInstallGuideOpen(true);
-        return "guide";
+        const fallback = resolveFallbackInstallOutcome({ isIos, isEmbeddedFrame });
+        toast.info(getInstallFallbackToastMessage(fallback), { duration: 4500 });
+        return fallback;
+      } finally {
+        setDeferredPrompt(null);
       }
     }
-    setInstallGuideOpen(true);
-    return "guide";
-  }, [deferredPrompt]);
+    const fallback = resolveFallbackInstallOutcome({ isIos, isEmbeddedFrame });
+    toast.info(getInstallFallbackToastMessage(fallback), { duration: 4500 });
+    return fallback;
+  }, [deferredPrompt, isIos, isEmbeddedFrame]);
 
   const prepareForOffline = useCallback(async (): Promise<boolean> => {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return false;
@@ -543,10 +579,9 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       isOnline,
       isStandalone,
       isIos,
+      isEmbeddedFrame,
       hasNativePrompt: Boolean(deferredPrompt),
       canInstall: !isStandalone,
-      installGuideOpen,
-      setInstallGuideOpen,
       promptInstall,
       swReady,
       offlineReadiness,
@@ -557,8 +592,8 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       isOnline,
       isStandalone,
       isIos,
+      isEmbeddedFrame,
       deferredPrompt,
-      installGuideOpen,
       promptInstall,
       swReady,
       offlineReadiness,
@@ -585,8 +620,7 @@ export function usePWAInstall() {
     hasNativePrompt: ctx.hasNativePrompt,
     isStandalone: ctx.isStandalone,
     isIos: ctx.isIos,
-    installGuideOpen: ctx.installGuideOpen,
-    setInstallGuideOpen: ctx.setInstallGuideOpen,
+    isEmbeddedFrame: ctx.isEmbeddedFrame,
     promptInstall: ctx.promptInstall,
   };
 }

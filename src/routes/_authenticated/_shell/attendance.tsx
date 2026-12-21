@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { GmailComposeDialog } from "@/components/gmail/gmail-compose-dialog";
 import { ConfirmPayrollCountryBanner } from "@/components/payroll/confirm-payroll-country-banner";
 import { PayslipFullBreakdownDialog } from "@/components/payslip-full-breakdown-dialog";
 import {
@@ -53,6 +54,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { buildPayslipGmailPayload } from "@/lib/gmail-document-payloads";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -578,6 +580,7 @@ function EmployeePayslipManagementPage() {
   // Modals & action states
   const [editingRow, setEditingRow] = useState<EnrichedPayslipRow | null>(null);
   const [breakdownRow, setBreakdownRow] = useState<EnrichedPayslipRow | null>(null);
+  const [gmailPayslipRow, setGmailPayslipRow] = useState<EnrichedPayslipRow | null>(null);
   const [otTarget, setOtTarget] = useState<ShiftOvertimeTarget | null>(null);
   const [generateDialogOpen, setGenerateDialogOpen] = useState(false);
   const [payoutRows, setPayoutRows] = useState<EnrichedPayslipRow[] | null>(null);
@@ -1689,9 +1692,8 @@ function EmployeePayslipManagementPage() {
                               variant="ghost"
                               size="icon"
                               className="size-7 text-muted-foreground hover:text-foreground"
-                              title={row.email ? `Email ${row.email}` : "No saved email"}
-                              disabled={sendingStaffId === row.staffId}
-                              onClick={() => handleSendSingleEmail(row)}
+                              title={row.email ? `Email ${row.email} via Gmail` : "Send via Gmail"}
+                              onClick={() => setGmailPayslipRow(row)}
                             >
                               <Mail className="size-3.5" />
                             </Button>
@@ -2005,25 +2007,36 @@ function EmployeePayslipManagementPage() {
               </div>
 
               {/* Action Buttons */}
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-2">
                 <Button
                   type="button"
-                  variant="outline"
-                  className="h-10 gap-1.5 rounded-xl text-xs font-semibold"
-                  onClick={() => handlePrintPdf([activeRow])}
+                  className="h-10 w-full gap-1.5 rounded-xl text-xs font-semibold"
+                  onClick={() => setGmailPayslipRow(activeRow)}
                 >
-                  <Download className="size-3.5" />
-                  Download PDF
+                  <Mail className="size-3.5" />
+                  Send via Gmail
                 </Button>
-                <Button
-                  type="button"
-                  className="h-10 gap-1.5 rounded-xl text-xs font-semibold"
-                  disabled={sendingStaffId === activeRow.staffId}
-                  onClick={() => handleSendSingleEmail(activeRow)}
-                >
-                  <Send className="size-3.5" />
-                  {sendingStaffId === activeRow.staffId ? "Sending..." : "Send via Email"}
-                </Button>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-10 gap-1.5 rounded-xl text-xs font-semibold"
+                    onClick={() => handlePrintPdf([activeRow])}
+                  >
+                    <Download className="size-3.5" />
+                    Download PDF
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-10 gap-1.5 rounded-xl text-xs font-semibold"
+                    disabled={sendingStaffId === activeRow.staffId}
+                    onClick={() => handleSendSingleEmail(activeRow)}
+                  >
+                    <Send className="size-3.5" />
+                    {sendingStaffId === activeRow.staffId ? "Sending..." : "Server Email"}
+                  </Button>
+                </div>
               </div>
 
               <div className="text-center">
@@ -2214,6 +2227,7 @@ function EmployeePayslipManagementPage() {
         onVoidPayout={handleVoidPayout}
         onDownloadPdf={(row) => handlePrintPdf([row])}
         onSendEmail={(row) => void handleSendSingleEmail(row)}
+        onSendGmail={(row) => setGmailPayslipRow(row)}
       />
 
       {/* Shift Overtime Override Dialog */}
@@ -2238,6 +2252,38 @@ function EmployeePayslipManagementPage() {
         selectedPayslips={(payoutRows ?? []).map(toPayoutPayslipData)}
         duplicateMatches={duplicateNotices}
       />
+
+      {gmailPayslipRow &&
+        (() => {
+          const resolvedRow =
+            currentRows.find((r) => r.staffId === gmailPayslipRow.staffId) ?? gmailPayslipRow;
+          const resolvedCurrency =
+            orchestratedByStaffId[resolvedRow.staffId]?.currencyCode ??
+            state.payrollContexts?.[resolvedRow.staffId]?.legalEntity?.currencyCode ??
+            state.currencyCode;
+          const payload = buildPayslipGmailPayload({
+            row: resolvedRow,
+            businessName: state.shopName,
+            businessAddress: state.address,
+            businessTin: state.tin,
+            currencyCode: resolvedCurrency,
+            startDate,
+            endDate,
+          });
+          return (
+            <GmailComposeDialog
+              open={Boolean(gmailPayslipRow)}
+              onOpenChange={(next) => !next && setGmailPayslipRow(null)}
+              title="Send payslip via Gmail"
+              description="Send this employee's payslip directly from your connected Gmail account."
+              initialTo={payload.to}
+              initialSubject={payload.subject}
+              initialBodyText={payload.bodyText}
+              initialBodyHtml={payload.bodyHtml}
+              documentLabel={payload.documentLabel}
+            />
+          );
+        })()}
     </div>
   );
 }

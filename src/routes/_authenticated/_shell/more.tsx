@@ -19,6 +19,7 @@ import {
   Download,
   MonitorSmartphone,
   ScanBarcode,
+  Mail,
 } from "lucide-react";
 
 import {
@@ -202,6 +203,13 @@ function MoreDirectoryPage() {
         id: "settings",
         heading: "Shop settings & help",
         items: [
+          {
+            label: "Gmail",
+            sub: "Send emails, drafts & sent",
+            icon: Mail,
+            tone: "blue",
+            to: "/gmail",
+          },
           {
             label: "Settings",
             icon: Settings,
