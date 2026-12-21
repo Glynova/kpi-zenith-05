@@ -537,6 +537,7 @@ describe("Phase 3 payroll orchestrator: shadow mode, cutover, legacy-compat & wa
         minEvaluationsOverridden: false,
         headcountKnown: false,
         missingHireDateCount: 0,
+        legacyOnlyEmployeeCount: 0,
         distinctEmployeesByCycle: [
           {
             cycleKey: "2026-06-15",
@@ -602,6 +603,7 @@ describe("Phase 3 payroll orchestrator: shadow mode, cutover, legacy-compat & wa
         minEvaluationsOverridden: false,
         headcountKnown: false,
         missingHireDateCount: 0,
+        legacyOnlyEmployeeCount: 0,
         distinctEmployeesByCycle: [
           {
             cycleKey: "2026-06-30",

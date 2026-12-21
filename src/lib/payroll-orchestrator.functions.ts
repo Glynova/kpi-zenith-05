@@ -7,7 +7,9 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { PAY_FREQUENCY_VALUES } from "./payroll/packs/generic-pack";
 import {
   computePayrollBatchCore,
+  getShadowEvaluationReportCore,
   type ComputePayrollBatchResult,
+  type ShadowEvaluationReportResult,
 } from "./payroll-orchestrator.server";
 
 const IsoDateSchema = z
@@ -35,6 +37,7 @@ const StaffStatutoryConfigInputSchema = z
 
 const PayrollBatchItemSchema = z.object({
   employeeId: z.string().trim().min(1).max(128),
+  periodStart: IsoDateSchema.nullable().optional(),
   periodEnd: IsoDateSchema,
   periodGrossPay: z.number().finite(),
   periodBasicPay: z
@@ -58,6 +61,23 @@ const ComputePayrollBatchInputSchema = z.object({
   items: z.array(PayrollBatchItemSchema).max(500),
 });
 
+const ShadowCycleWindowSchema = z.object({
+  periodStart: IsoDateSchema,
+  periodEnd: IsoDateSchema,
+});
+
+const GetShadowEvaluationReportInputSchema = z.object({
+  businessId: z.string().uuid(),
+  legalEntityId: z.string().uuid(),
+  cycles: z.array(ShadowCycleWindowSchema).max(60).optional(),
+  dateFrom: IsoDateSchema.optional(),
+  dateTo: IsoDateSchema.optional(),
+  timeoutThresholdPct: z.number().finite().positive().max(100).optional(),
+  minPayCycles: z.number().int().positive().max(24).optional(),
+  minComparedCoveragePct: z.number().finite().min(0).max(100).optional(),
+  minEvaluations: z.number().int().min(0).max(100_000).optional(),
+});
+
 export const computePayrollBatchFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((raw: unknown) => ComputePayrollBatchInputSchema.parse(raw))
@@ -66,5 +86,15 @@ export const computePayrollBatchFn = createServerFn({ method: "POST" })
       supabase: context.supabase as any,
       businessId: data.businessId,
       items: data.items,
+    });
+  });
+
+export const getShadowEvaluationReportFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((raw: unknown) => GetShadowEvaluationReportInputSchema.parse(raw))
+  .handler(async ({ data, context }): Promise<ShadowEvaluationReportResult> => {
+    return getShadowEvaluationReportCore({
+      supabase: context.supabase as any,
+      input: data,
     });
   });

@@ -32,6 +32,7 @@ export const PAYROLL_TABLES = {
   payslipLines: "payslip_lines",
   payroll: "payroll",
   businessSettings: "business_settings",
+  shadowEvaluations: "shadow_evaluations",
 } as const;
 
 export function parsePayrollEngineMode(raw: unknown): PayrollEngineMode | null {

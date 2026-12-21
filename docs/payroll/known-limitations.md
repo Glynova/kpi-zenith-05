@@ -32,10 +32,10 @@
    | **Effective years** | `effectiveYears` | `[2025, 2026]` (`effective_from: 2025-01-01`, `effective_to: null`) | Seed comment only | **Unverified** — needs accountant sign-off |
 
 2. **Nothing applied to a hosted database:**
-   Migrations `20261220000100` through `20261220000400` and their `.down.sql` rollbacks have only been executed on local in-memory PostgreSQL (`@electric-sql/pglite`). Live staging/production behavior, extensions, and grants remain **unverified** on a hosted instance.
+   Migrations `20261220000100` through `20261220000500` and their `.down.sql` rollbacks have only been executed on local in-memory PostgreSQL (`@electric-sql/pglite`). Live staging/production behavior, extensions, and grants remain **unverified** on a hosted instance.
 
 3. **RLS verified only with PGlite stubs:**
-   Row-Level Security tests in `src/lib/payroll-backfill.test.ts`, `src/lib/payroll/generic-rulesets-db.test.ts`, and `src/lib/payroll/phase5-acceptance.test.ts` use PGlite with stubbed Supabase auth/helper functions (`auth.uid()`, `is_business_member`, `business_role`). Live Supabase Auth JWT claims and PostgREST behavior remain **unverified**.
+   Row-Level Security tests in `src/lib/payroll-backfill.test.ts`, `src/lib/payroll/generic-rulesets-db.test.ts`, `src/lib/payroll/phase5-acceptance.test.ts`, and `src/lib/payroll/shadow-headcount.test.ts` use PGlite with stubbed Supabase auth/helper functions (`auth.uid()`, `is_business_member`, `business_role`). Live Supabase Auth JWT claims and PostgREST behavior remain **unverified**.
 
 4. **No UI component tests (`jsdom` / React Testing Library):**
    `EmployeeGovIdsSection` (`src/components/payroll/employee-gov-ids-section.tsx`, including the 30-second auto re-mask) and `GenericRulesetsPanel` (`src/components/payroll/generic-rulesets-panel.tsx`) do not have rendered component tests. Only contract/timer tests exist (`src/lib/payroll/phase4-contracts.test.ts:415`).
@@ -61,6 +61,12 @@
 
 11. **Slow `payslip-snapshot` test suite (tracked for follow-up):**
     Listed in `roadmap.md` for future optimization.
+
+12. **`shadow_evaluations` retention is unenforced (no automated scheduler):**
+    `public.purge_expired_shadow_evaluations(p_retention_days)` exists in `supabase/migrations/20261220000500_shadow_evaluations.sql` (`service_role` only, default 180 days, minimum 90-day guard), but **nothing calls or schedules it yet** (no `pg_cron` job, edge function, or worker). Retention must be executed manually or wired to a scheduled job after hosted deployment.
+
+13. **`shadow_evaluations` `legal_entity_id` scoping on write:**
+    In `computePayrollBatchCore`, `business_id` is verified against `is_business_member` and `business_role`, and `resolveEmploymentIdBestEffort` filters `employments` by `(business_id, employee_id, legal_entity_id)`. However, if a caller supplies a valid UUID for `item.legalEntityId` belonging to a different tenant, the current single-column FK `legal_entity_id references public.legal_entities(id)` and insert path do not independently verify `legal_entities.business_id = business_id`. (Tracked honestly as a hardening follow-up — not altered during this audit.)
 
 ---
 

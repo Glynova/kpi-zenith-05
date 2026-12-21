@@ -99,6 +99,8 @@ export const consoleShadowMismatchLogger: ShadowMismatchLogger = {
 export interface OrchestratedPayrollRequest {
   businessId: string;
   employeeId: string;
+  /** Optional inclusive cycle start date (YYYY-MM-DD) for shadow telemetry cycle keying. */
+  periodStart?: string | null;
   periodEnd: string; // YYYY-MM-DD
   periodGrossPay: number;
   periodBasicPay?: number | string | null;
@@ -745,6 +747,7 @@ export async function computeEmployeePayrollStatutory(params: {
       safeLogEval({
         businessId: request.businessId,
         employeeId: request.employeeId,
+        ...(request.periodStart ? { periodStart: request.periodStart } : {}),
         periodEnd: request.periodEnd,
         countryCode: resolution.resolvedCountryCode,
         rulesetId: packOutcome.packResult?.rulesetId || null,
@@ -891,6 +894,8 @@ export interface ShadowCycleHeadcount {
   expectedEmployeeCount: number;
   /** Count of AUTO employments missing `hire_date` (never includes employee identities). */
   missingHireDateCount: number;
+  /** Optional count of employees present only in legacy `staff_statutory_configs` JSON with no `payroll_profiles` row (never includes employee identities). */
+  legacyOnlyEmployeeCount?: number;
 }
 
 /** PII-free distinct employee coverage counts for a single pay cycle. */
@@ -952,6 +957,8 @@ export interface ShadowMismatchTenantReport {
   headcountKnown: boolean;
   /** Maximum count of AUTO employments missing `hire_date` across matched cycles (counts only). */
   missingHireDateCount: number;
+  /** Maximum count of employees present only in legacy `staff_statutory_configs` JSON with no `payroll_profiles` row (counts only). */
+  legacyOnlyEmployeeCount: number;
   /** PII-free per-cycle distinct evaluated and missing employee counts. */
   distinctEmployeesByCycle: ShadowCycleCoverageSummary[];
   /** Evaluations that completed legacy-vs-pack comparison (`compared_match` + `compared_mismatch`). */
@@ -1034,6 +1041,12 @@ export function buildShadowMismatchReport(
           c.missingHireDateCount,
           `missingHireDateCount for "${businessId}" (${c.periodStart}..${c.periodEnd})`,
         );
+        if (c.legacyOnlyEmployeeCount !== undefined) {
+          assertNonNegativeSafeInteger(
+            c.legacyOnlyEmployeeCount,
+            `legacyOnlyEmployeeCount for "${businessId}" (${c.periodStart}..${c.periodEnd})`,
+          );
+        }
       }
     }
   }
@@ -1209,6 +1222,7 @@ export function buildShadowMismatchReport(
       const cycleHeadcountMap = new Map<string, ShadowCycleHeadcount>();
       const cycleHeadcountByPeriodEnd = new Map<string, ShadowCycleHeadcount[]>();
       let missingHireDateCount = 0;
+      let legacyOnlyEmployeeCount = 0;
 
       if (Array.isArray(rawCycleHeadcounts)) {
         for (const c of rawCycleHeadcounts) {
@@ -1219,6 +1233,9 @@ export function buildShadowMismatchReport(
           cycleHeadcountByPeriodEnd.set(c.periodEnd, existingList);
           if (c.missingHireDateCount > missingHireDateCount) {
             missingHireDateCount = c.missingHireDateCount;
+          }
+          if ((c.legacyOnlyEmployeeCount ?? 0) > legacyOnlyEmployeeCount) {
+            legacyOnlyEmployeeCount = c.legacyOnlyEmployeeCount ?? 0;
           }
         }
       }
@@ -1319,6 +1336,9 @@ export function buildShadowMismatchReport(
       if (missingHireDateCount > 0) {
         exitBlockers.push("EMPLOYMENT_DATES_MISSING");
       }
+      if (legacyOnlyEmployeeCount > 0) {
+        exitBlockers.push("LEGACY_PROFILES_PRESENT");
+      }
       if (periodEnds.length < minPayCycles) {
         exitBlockers.push("INSUFFICIENT_PAY_CYCLES");
       }
@@ -1368,6 +1388,7 @@ export function buildShadowMismatchReport(
         minEvaluationsOverridden,
         headcountKnown,
         missingHireDateCount,
+        legacyOnlyEmployeeCount,
         distinctEmployeesByCycle,
         comparedCount,
         comparedCoveragePct,

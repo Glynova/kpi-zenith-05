@@ -51,16 +51,26 @@ Source: `docs/adr/0001-multi-country-payroll-packs.md`, `docs/staging-checklist.
 | Full pay cycles | `>= 2` distinct `periodEnd` values (`minPayCycles`, default `2`) | **Yes** (`INSUFFICIENT_PAY_CYCLES`) |
 | Evaluation telemetry | `evalTotal > 0` present | **Yes** (`MISSING_EVALUATION_TELEMETRY`) |
 | Known headcount | Server-derived per-cycle headcount present for every counted cycle; query errors log PII-free and fail closed (never suppressed by explicit `minEvaluations` override) | **Yes** (`HEADCOUNT_UNKNOWN`) |
+| Legacy-only staff JSON | Zero employees present only in `business_settings.extra.staff_statutory_configs` without any `payroll_profiles` row (any `statutory_mode`). Count-only; never added to `expectedEmployeeCount`. JSON read or shape errors return `HEADCOUNT_UNKNOWN`. | **Yes** (`LEGACY_PROFILES_PRESENT`) |
 | Employment start dates | Zero `AUTO` employments missing `hire_date` (`missingHireDateCount === 0`) | **Yes** (`EMPLOYMENT_DATES_MISSING`) |
-| Minimum evaluation count | `evaluationsCounted >= requiredMinEvaluations`: explicit `minEvaluations` override (sets `minEvaluationsOverridden: true`; threshold only), else `clamp(sum of expected employees across counted cycles, 10, 20)` | **Yes** (`INSUFFICIENT_EVALUATIONS`) |
+| Minimum evaluation count | `evaluationsCounted >= requiredMinEvaluations`: explicit `minEvaluations` override (sets `minEvaluationsOverridden: true`; threshold only), else `clamp(sum of expected employees across counted cycles, 10, 20)`. **1-person tenant note:** under `MIN_SHADOW_EVALUATIONS_FLOOR = 10`, a 1-person tenant needs at least **10 evaluations (5 semi-monthly cycles)** to pass `INSUFFICIENT_EVALUATIONS`. | **Yes** (`INSUFFICIENT_EVALUATIONS`) |
 | Per-cycle employee coverage | Every counted cycle must evaluate at least `expectedEmployeeCount` distinct active `AUTO` employees (counts only, zero PII) | **Yes** (`EMPLOYEE_COVERAGE_INCOMPLETE`) |
 | Unexplained mismatches | `totalMismatches === 0` (or investigated, documented, accountant signed off) | **Yes** (`UNEXPLAINED_MISMATCHES`) |
 | Shadow errors | `errorCount === 0` | **Yes** (`SHADOW_ERRORS`) |
 | `comparedCoveragePct` | `>= 95%` (`minComparedCoveragePct`, default **`95`**; suppressed for pure `no_legacy_baseline` tenants) | **Yes** (`LOW_COMPARED_COVERAGE`) |
 | Timeout rate | `timeoutRatePct < 1.0%` (`timeoutThresholdPct`, default **`1`**) | **Yes** (`TIMEOUT_RATE_EXCEEDED`) |
-| Accountant sign-off | Recorded sign-off before flipping to `PACK` | **No — manual check** |
+| Accountant sign-off | Recorded sign-off before flipping to `PACK` (manual, audited action — never automated) | **No — manual check** |
 
 > **Error handling & verification default:** `buildServerShadowMismatchReport` catches `RangeError` from invalid headcounts (negative or non-safe-integer values) and returns `{ ok: false, status: "blocked", blocker: "INVALID_HEADCOUNT", error: ..., reports: [] }` with a PII-free log. `npm run payroll:verify` runs Vitest with `--pool=forks --maxWorkers=1` by default in `package.json` to prevent multi-worker PGlite hangs.
+
+### Shadow Evaluation Storage & Accountant CSV Retrieval
+- **Table:** `public.shadow_evaluations` (`supabase/migrations/20261220000500_shadow_evaluations.sql`) stores opaque UUIDs (`business_id`, `legal_entity_id`, `employment_id`), cycle key, outcome, mismatched field names, minor-unit deltas, and latency only — strictly no names, emails, salaries, or government IDs.
+- **Access & Writes:** RLS restricts `SELECT` to `owner`/`admin` members of the business. Client `INSERT`/`UPDATE`/`DELETE` are revoked; writes execute exclusively server-side via `service_role` in `SHADOW` mode using fire-and-forget inserts with a timeout (`DEFAULT_SHADOW_WRITE_TIMEOUT_MS = 500ms`) and failure counting (`getGlobalShadowWriteMetrics` + PII-free `[payroll:shadow-write-failed]` warnings). Write failures never alter or delay served legacy results and perform zero other database writes.
+- **Retrieval (Owner/Admin Only):** Call `getShadowEvaluationReportFn` (`src/lib/payroll-orchestrator.functions.ts`) with `{ businessId, legalEntityId, cycles?, dateFrom?, dateTo? }`. Returns `{ report, csv, summary }`, where `csv` is formula-neutralized via `csvCell()` for direct spreadsheet review by the accountant.
+- **Retention:** Default retention is **180 days** (minimum enforced floor of **90 days** post-`PACK` cutover for audit evidence). Purge only as `service_role`:
+  ```sql
+  SELECT public.purge_expired_shadow_evaluations(180);
+  ```
 
 ### Non-PH Tenant Exit Rule (`no_legacy_baseline`)
 Source: [ADR 0002 Section 5](../adr/0002-generic-fallback-payroll-engine.md).
@@ -76,7 +86,7 @@ Each per-business entry (`ShadowMismatchTenantReport` in `src/lib/payroll/orches
 - `totalMismatches`: value/tag discrepancies across compared PH evaluations.
 - `timeoutCount`, `errorCount`, `blockedCount`, `noLegacyBaselineCount`: isolated outcome counters (timeouts/errors/blocked are never silently merged into match counts).
 - `evaluationsCounted` (alias `totalEvaluations`), `requiredMinEvaluations` (alias `minEvaluations`), `minEvaluationsOverridden`: threshold evaluation details showing whether an explicit `minEvaluations` override was used.
-- `headcountKnown`, `missingHireDateCount`: headcount resolution status and count of `AUTO` employments missing `hire_date`.
+- `headcountKnown`, `missingHireDateCount`, `legacyOnlyEmployeeCount`: headcount resolution status, count of `AUTO` employments missing `hire_date`, and count of legacy JSON-only employees without a `payroll_profiles` row (counts only).
 - `distinctEmployeesByCycle`: per-cycle array of `{ cycleKey, periodStart, periodEnd, expectedEmployeeCount, evaluatedEmployeeCount, missingEmployeeCount }` (counts only — never contains employee IDs, names, or salaries).
 - `comparedCoveragePct`, `timeoutRatePct`: telemetry completeness and latency health.
 - `byField`: per-field count, `minDeltaMinor`, `maxDeltaMinor`, `maxAbsDeltaMinor` in integer minor units.
@@ -105,12 +115,14 @@ Each per-business entry (`ShadowMismatchTenantReport` in `src/lib/payroll/orches
 2. `supabase/migrations/20261220000200_multi_country_payroll_backfill.sql` (defines `payroll_backfill_run(boolean)` only; does **not** execute it)
 3. `supabase/migrations/20261220000300_payroll_role_alignment.sql`
 4. `supabase/migrations/20261220000400_generic_payroll_rulesets.sql`
+5. `supabase/migrations/20261220000500_shadow_evaluations.sql` (apply before enabling `SHADOW` on any hosted database)
 
 ### Reverse Rollback Order
-1. `supabase/migrations/rollbacks/20261220000400_generic_payroll_rulesets.down.sql`
-2. `supabase/migrations/rollbacks/20261220000300_payroll_role_alignment.down.sql`
-3. `supabase/migrations/rollbacks/20261220000200_multi_country_payroll_backfill.down.sql`
-4. `supabase/migrations/rollbacks/20261220000100_multi_country_payroll_schema.down.sql`
+1. `supabase/migrations/rollbacks/20261220000500_shadow_evaluations.down.sql`
+2. `supabase/migrations/rollbacks/20261220000400_generic_payroll_rulesets.down.sql`
+3. `supabase/migrations/rollbacks/20261220000300_payroll_role_alignment.down.sql`
+4. `supabase/migrations/rollbacks/20261220000200_multi_country_payroll_backfill.down.sql`
+5. `supabase/migrations/rollbacks/20261220000100_multi_country_payroll_schema.down.sql`
 
 ### Running the Backfill (`service_role` Only)
 1. Always run a dry-run first as `service_role`:
@@ -124,7 +136,7 @@ Each per-business entry (`ShadowMismatchTenantReport` in `src/lib/payroll/orches
    ```
 4. Have an `owner` or `admin` confirm each legal entity's payroll country in **Settings → Legal entities** (or via `confirmLegalEntityCountryFn`), which ends the `LEGACY_COUNTRY_UNCONFIRMED` exception.
 
-> **Status:** All four migrations (`100`–`400`) and their `.down.sql` rollbacks have been verified locally on `@electric-sql/pglite` only — **none have been applied to a hosted database**.
+> **Status:** All five migrations (`100`–`500`) and their `.down.sql` rollbacks have been verified locally on `@electric-sql/pglite` only — **none have been applied to a hosted database**.
 
 ---
 
