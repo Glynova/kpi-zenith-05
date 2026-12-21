@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildGmailDraftOpenUrl,
   buildGmailWebComposeUrl,
+  buildPurchaseOrderEmailHtml,
   buildPurchaseOrderEmailPayload,
   buildPurchaseOrderMailtoUrl,
   buildPurchaseOrderPrintHtml,
@@ -232,5 +233,31 @@ describe("purchase order lifecycle helpers", () => {
 
     const encoded = encodeBase64UrlUtf8(mime);
     expect(encoded).not.toMatch(/[+/=]/);
+  });
+
+  it("builds Gmail-safe inline-styled PO email HTML without style blocks", () => {
+    const html = buildPurchaseOrderEmailHtml({
+      po: {
+        poNumber: "PO-0205",
+        status: "approved",
+        date: "2026-12-21",
+        supplierName: "Acme <Foods> & Co",
+        supplierEmail: "orders@acmefoods.ph",
+        notes: "Deliver before 10 AM\nCall guard on arrival",
+        total: 1500,
+        items: [{ name: "Sugar <White>", ordered: 3, unit: "kg", unitCost: 500 }],
+      },
+      businessName: "Kape Central",
+      businessAddress: "123 Mabini St",
+      currencyCode: "PHP",
+    });
+
+    expect(html).not.toContain("<style");
+    expect(html).toContain("background:#0F172A");
+    expect(html).toContain("Estimated Total");
+    expect(html).toContain("Acme &lt;Foods&gt; &amp; Co");
+    expect(html).toContain("Sugar &lt;White&gt;");
+    expect(html).toContain("Deliver before 10 AM<br />Call guard on arrival");
+    expect(html).toContain("123 Mabini St");
   });
 });

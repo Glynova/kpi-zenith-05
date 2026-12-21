@@ -261,6 +261,7 @@ function CustomerStatementPage() {
                 to={statementGmailPayload.to}
                 subject={statementGmailPayload.subject}
                 body={statementGmailPayload.bodyText}
+                bodyHtml={statementGmailPayload.bodyHtml}
                 variant="secondary"
                 size="lg"
                 className="h-12 px-5"

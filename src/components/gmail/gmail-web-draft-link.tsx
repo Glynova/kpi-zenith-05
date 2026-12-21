@@ -1,10 +1,13 @@
 import type { ReactNode } from "react";
 import { ExternalLink, Mail } from "lucide-react";
+import { toast } from "sonner";
 
+import { copyRichEmailToClipboard } from "@/lib/email-clipboard";
 import { buildGmailWebComposeUrl, type GmailWebComposeOptions } from "@/lib/gmail-web-compose";
 import { cn } from "@/lib/utils";
 
 export type GmailWebDraftLinkProps = GmailWebComposeOptions & {
+  bodyHtml?: string | null;
   label?: string;
   children?: ReactNode;
   className?: string;
@@ -35,11 +38,14 @@ const SIZE_CLASSES: Record<NonNullable<GmailWebDraftLinkProps["size"]>, string> 
  * Direct anchor link opening a pre-filled draft in Gmail web in a new tab.
  * Uses a real <a target="_blank" rel="noopener noreferrer"> for popup-blocker
  * and iFrame compatibility instead of window.open.
+ * When bodyHtml is supplied, copies the styled HTML layout to the clipboard and
+ * leaves the Gmail URL body blank for one-step Ctrl+V / Cmd+V pasting.
  */
 export function GmailWebDraftLink({
   to,
   subject,
   body,
+  bodyHtml,
   cc,
   bcc,
   maxBodyLength,
@@ -52,10 +58,11 @@ export function GmailWebDraftLink({
   showExternalIcon = true,
   onClick,
 }: GmailWebDraftLinkProps) {
+  const hasHtml = Boolean(bodyHtml && bodyHtml.trim().length > 0);
   const href = buildGmailWebComposeUrl({
     to,
     subject,
-    body,
+    body: hasHtml ? undefined : body,
     cc,
     bcc,
     maxBodyLength,
@@ -64,12 +71,26 @@ export function GmailWebDraftLink({
 
   const isInline = variant === "inline";
 
+  function handleClick() {
+    onClick?.();
+    if (!hasHtml || !bodyHtml) return;
+    void copyRichEmailToClipboard(bodyHtml, body ?? "").then((result) => {
+      if (result === "rich") {
+        toast.success("HTML layout copied — press Ctrl+V (or Cmd+V) in Gmail.");
+      } else if (result === "plain") {
+        toast.warning("Copied plain text only. Press Ctrl+V (or Cmd+V) in Gmail.");
+      } else {
+        toast.error("Could not copy automatically. Use Send email to preview and copy.");
+      }
+    });
+  }
+
   return (
     <a
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      onClick={onClick}
+      onClick={handleClick}
       className={cn(
         "inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors",
         VARIANT_CLASSES[variant],

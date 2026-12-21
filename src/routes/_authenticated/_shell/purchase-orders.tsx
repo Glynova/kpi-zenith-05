@@ -44,11 +44,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
-import {
-  disconnectUserGmail,
-  fetchUserGmailStatus,
-  startLovableGmailConnect,
-} from "@/lib/gmail-broker";
+import { fetchUserGmailStatus, startLovableGmailConnect } from "@/lib/gmail-broker";
 import { createPoGmailDraft } from "@/lib/gmail-connector.functions";
 import type { GmailConnectorStatus } from "@/lib/gmail-connector.server";
 import { buildPurchaseOrderGmailPayload } from "@/lib/gmail-document-payloads";
@@ -235,7 +231,6 @@ function OrdersToSuppliersPage() {
     scope: null,
     gatewayConfigured: false,
   });
-  const [gmailStatusLoading, setGmailStatusLoading] = useState(true);
   const [gmailBusy, setGmailBusy] = useState(false);
   const [connectingGmail, setConnectingGmail] = useState(false);
 
@@ -256,14 +251,9 @@ function OrdersToSuppliersPage() {
   const canApprove = canApprovePurchaseOrders(state.businessRole);
 
   const refreshGmailStatus = useCallback(async () => {
-    setGmailStatusLoading(true);
-    try {
-      const next = await fetchUserGmailStatus();
-      setGmailStatus(next);
-      return next;
-    } finally {
-      setGmailStatusLoading(false);
-    }
+    const next = await fetchUserGmailStatus();
+    setGmailStatus(next);
+    return next;
   }, []);
 
   useEffect(() => {
@@ -602,28 +592,6 @@ function OrdersToSuppliersPage() {
     }
   }
 
-  async function handleComposeEmailClick(po: ShopPurchaseOrder) {
-    if (isReadOnly) {
-      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
-      return;
-    }
-    if (!isValidSupplierEmail(po.supplierEmail)) {
-      setSupplierEmailInput(po.supplierEmail ?? "");
-      setSupplierEmailError(null);
-      setSupplierEmailModalPo(po);
-      return;
-    }
-
-    const latestStatus = gmailStatusLoading ? await refreshGmailStatus() : gmailStatus;
-    if (!latestStatus.connected) {
-      setGmailConnectNotice(latestStatus.reason ?? null);
-      setGmailConnectModalPo(po);
-      return;
-    }
-
-    await launchGmailDraftForPo(po);
-  }
-
   async function handleSaveSupplierEmail(e: React.FormEvent) {
     e.preventDefault();
     if (!supplierEmailModalPo) return;
@@ -644,7 +612,7 @@ function OrdersToSuppliersPage() {
       toast.success(`Saved email for ${supplierEmailModalPo.supplierName}.`);
       setSupplierEmailModalPo(null);
 
-      const latestStatus = gmailStatusLoading ? await refreshGmailStatus() : gmailStatus;
+      const latestStatus = await refreshGmailStatus();
       if (!latestStatus.connected) {
         setGmailConnectNotice(latestStatus.reason ?? null);
         setGmailConnectModalPo(updatedPo);
@@ -688,20 +656,6 @@ function OrdersToSuppliersPage() {
       setGmailConnectNotice(outcome.message);
     } finally {
       setConnectingGmail(false);
-    }
-  }
-
-  async function handleDisconnectGmail() {
-    setGmailBusy(true);
-    try {
-      await disconnectUserGmail();
-      setDraftReady(null);
-      await refreshGmailStatus();
-      toast.success("Disconnected your Gmail account.");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not disconnect Gmail.");
-    } finally {
-      setGmailBusy(false);
     }
   }
 
@@ -831,55 +785,6 @@ function OrdersToSuppliersPage() {
                   <span aria-hidden="true">·</span>
                   <span>Email: {selectedPo.supplierEmail || "Not saved"}</span>
                 </div>
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                  {gmailStatusLoading ? (
-                    <span>Checking Lovable Gmail connection…</span>
-                  ) : gmailStatus.connected ? (
-                    <>
-                      <span className="font-medium text-emerald-700 dark:text-emerald-300">
-                        Gmail connected via Lovable
-                        {gmailStatus.email ? ` (${gmailStatus.email})` : ""}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <button
-                        type="button"
-                        disabled={isReadOnly || connectingGmail || gmailBusy}
-                        title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
-                        onClick={() => handleConnectGmailWithLovable(selectedPo)}
-                        className="font-semibold text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        Switch account
-                      </button>
-                      <span aria-hidden="true">·</span>
-                      <button
-                        type="button"
-                        disabled={isReadOnly || gmailBusy}
-                        title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
-                        onClick={handleDisconnectGmail}
-                        className="font-semibold text-muted-foreground hover:text-destructive disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        Disconnect
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <span>Gmail not connected via Lovable</span>
-                      <span aria-hidden="true">·</span>
-                      <button
-                        type="button"
-                        disabled={isReadOnly || connectingGmail}
-                        title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
-                        onClick={() => {
-                          setGmailConnectNotice(gmailStatus.reason ?? null);
-                          setGmailConnectModalPo(selectedPo);
-                        }}
-                        className="font-semibold text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        Connect Gmail
-                      </button>
-                    </>
-                  )}
-                </div>
               </div>
             </div>
 
@@ -901,22 +806,7 @@ function OrdersToSuppliersPage() {
                 className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-primary px-3.5 text-sm font-bold text-primary-foreground hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Mail className="size-4 shrink-0" />
-                Send via my Gmail
-              </button>
-
-              <button
-                type="button"
-                disabled={isReadOnly || gmailBusy || connectingGmail}
-                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
-                onClick={() => handleComposeEmailClick(selectedPo)}
-                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] border border-border bg-card px-3.5 text-sm font-bold text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {gmailBusy ? (
-                  <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
-                ) : (
-                  <Mail className="size-4 shrink-0 text-primary" />
-                )}
-                {selectedPo.supplierEmail ? "Draft via server" : "Compose email"}
+                HTML draft
               </button>
 
               <button
@@ -1624,7 +1514,7 @@ function OrdersToSuppliersPage() {
               open={Boolean(gmailDialogPo)}
               onOpenChange={(next) => !next && setGmailDialogPo(null)}
               title="Send purchase order"
-              description="Review the formatted PO layout below, then click Send to save it directly in Gmail Drafts."
+              description="Review the formatted PO layout below, then click HTML draft to copy it and open Gmail."
               initialTo={payload.to}
               initialSubject={payload.subject}
               initialBodyText={payload.bodyText}

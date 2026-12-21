@@ -347,7 +347,7 @@ export function SendReceiptModal({
         open={gmailOpen}
         onOpenChange={setGmailOpen}
         title="Send receipt email"
-        description="Review the formatted receipt layout below, then click Send to save it directly in Gmail Drafts."
+        description="Review the formatted receipt layout below, then click HTML draft to copy it and open Gmail."
         initialTo={gmailPayload.to}
         initialSubject={gmailPayload.subject}
         initialBodyText={gmailPayload.bodyText}

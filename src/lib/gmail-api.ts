@@ -301,6 +301,57 @@ export function buildGmailDraftMimeMessage(input: GmailMessageInput): string {
   ].join("\r\n");
 }
 
+const RESERVED_WINDOWS_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
+/**
+ * Produces an ASCII-safe .eml filename derived from a document label or subject.
+ */
+export function buildEmlDraftFilename(label?: string | null, subject?: string | null): string {
+  const raw = String(label || subject || "").trim();
+  const ascii = raw
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^[.\-_]+|[.\-_]+$/g, "")
+    .slice(0, 80)
+    .replace(/[.\-_]+$/g, "");
+  const safeBase = !ascii || RESERVED_WINDOWS_NAMES.test(ascii) ? "email-draft" : ascii;
+  return safeBase.toLowerCase().endsWith(".eml") ? safeBase : `${safeBase}.eml`;
+}
+
+/**
+ * Builds an RFC 2822 .eml draft file marked X-Unsent: 1 so desktop mail apps open it
+ * directly as an editable formatted draft without requiring Google sign-in.
+ */
+export function buildEmlDraftDocument(input: GmailMessageInput, date: Date = new Date()): string {
+  const mime = buildGmailDraftMimeMessage(input);
+  const safeDate = Number.isNaN(date.getTime()) ? new Date() : date;
+  return [`X-Unsent: 1`, `Date: ${safeDate.toUTCString()}`, mime].join("\r\n");
+}
+
+/**
+ * Triggers a local browser download of an RFC 2822 .eml draft file.
+ */
+export function downloadEmlDraft(filename: string, emlContent: string): void {
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    throw new Error("Draft downloads are only available in the browser.");
+  }
+  const safeName = buildEmlDraftFilename(filename.replace(/\.eml$/i, ""));
+  const blob = new Blob([emlContent], { type: "message/rfc822;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = safeName;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1000);
+}
+
 function getHeader(headers: GmailMessageHeader[] | undefined, name: string): string {
   if (!Array.isArray(headers)) return "";
   const target = name.toLowerCase();

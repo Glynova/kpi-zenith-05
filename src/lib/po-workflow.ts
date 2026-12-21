@@ -626,3 +626,132 @@ export function buildPurchaseOrderPrintHtml(input: {
 </body>
 </html>`;
 }
+
+/**
+ * Gmail-safe, 100% inline-styled HTML Purchase Order email card matching the
+ * payslip email layout (no <style> blocks, CSS classes, or flex/grid rules).
+ */
+export function buildPurchaseOrderEmailHtml(input: {
+  po: PurchaseOrderPrintable;
+  businessName: string;
+  businessAddress?: string;
+  businessPhone?: string;
+  businessEmail?: string;
+  businessLogoUrl?: string | null;
+  currencyCode: string;
+}): string {
+  const { po, currencyCode } = input;
+  const logoSrc = safeLogoUrl(input.businessLogoUrl);
+  const fmt = (amount: number) => escapeHtml(formatCurrency(amount, currencyCode));
+  const shopName = input.businessName.trim() || "Shop";
+  const businessMeta = [input.businessPhone, input.businessEmail].filter(Boolean).join(" · ");
+
+  const rowsHtml =
+    po.items.length === 0
+      ? `<tr><td colspan="4" style="padding:12px 10px;color:#64748B;font-size:13px;text-align:center;">No items on this purchase order.</td></tr>`
+      : po.items
+          .map((line) => {
+            const unit = line.unit?.trim() || "pcs";
+            const lineTotal = roundMoney2(Number(line.ordered || 0) * Number(line.unitCost || 0));
+            return `<tr>
+              <td style="padding:9px 8px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#0F172A;font-weight:600;">${escapeHtml(line.name)}</td>
+              <td style="padding:9px 8px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#475569;text-align:right;white-space:nowrap;">${escapeHtml(line.ordered)} ${escapeHtml(unit)}</td>
+              <td style="padding:9px 8px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#475569;text-align:right;white-space:nowrap;">${fmt(line.unitCost)}</td>
+              <td style="padding:9px 8px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#0F172A;font-weight:700;text-align:right;white-space:nowrap;">${fmt(lineTotal)}</td>
+            </tr>`;
+          })
+          .join("");
+
+  const supplierLines = [
+    po.supplierContact ? `Contact: ${po.supplierContact}` : "",
+    po.supplierPhone ? `Phone: ${po.supplierPhone}` : "",
+    po.supplierEmail ? `Email: ${po.supplierEmail}` : "",
+    po.supplierAddress || "",
+  ].filter(Boolean);
+
+  return `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Purchase Order ${escapeHtml(po.poNumber)}</title></head>
+<body style="margin:0;padding:24px;background:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:14px;overflow:hidden;border-collapse:separate;">
+    <tr>
+      <td style="padding:20px 24px;border-bottom:1px solid #E2E8F0;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+          <tr>
+            <td style="vertical-align:top;">
+              ${logoSrc ? `<img src="${escapeHtml(logoSrc)}" alt="${escapeHtml(shopName)}" style="display:block;max-width:140px;max-height:48px;margin-bottom:8px;border:0;" />` : ""}
+              <div style="font-size:11px;font-weight:700;letter-spacing:0.06em;color:#64748B;text-transform:uppercase;">${escapeHtml(shopName)} · Purchase Order</div>
+              <div style="margin-top:6px;font-size:20px;font-weight:800;color:#0F172A;">${escapeHtml(po.poNumber)}</div>
+              <div style="margin-top:4px;font-size:12px;color:#475569;">Status: ${escapeHtml(poStatusLabel(po.status))} · Order date: ${escapeHtml(po.date)}${po.expectedDate ? ` · Expected: ${escapeHtml(po.expectedDate)}` : ""}</div>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:20px 24px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #E2E8F0;border-radius:10px;margin-bottom:14px;border-collapse:separate;">
+          <tr>
+            <td style="padding:12px 16px;">
+              <div style="font-size:11px;font-weight:700;letter-spacing:0.05em;color:#64748B;text-transform:uppercase;margin-bottom:4px;">Supplier</div>
+              <div style="font-size:14px;font-weight:700;color:#0F172A;">${escapeHtml(po.supplierName)}</div>
+              ${supplierLines.map((line) => `<div style="margin-top:2px;font-size:12px;color:#475569;">${escapeHtml(line)}</div>`).join("")}
+            </td>
+          </tr>
+        </table>
+
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #E2E8F0;border-radius:10px;margin-bottom:16px;border-collapse:separate;overflow:hidden;">
+          <tr>
+            <td style="padding:12px 16px 6px;">
+              <div style="font-size:11px;font-weight:700;letter-spacing:0.05em;color:#64748B;text-transform:uppercase;">Order Items (${escapeHtml(po.items.length)})</div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:0 8px 8px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
+                <thead>
+                  <tr>
+                    <th style="padding:8px;border-bottom:1px solid #CBD5E1;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#64748B;">Item</th>
+                    <th style="padding:8px;border-bottom:1px solid #CBD5E1;text-align:right;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#64748B;white-space:nowrap;">Qty</th>
+                    <th style="padding:8px;border-bottom:1px solid #CBD5E1;text-align:right;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#64748B;white-space:nowrap;">Unit Cost</th>
+                    <th style="padding:8px;border-bottom:1px solid #CBD5E1;text-align:right;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#64748B;white-space:nowrap;">Total</th>
+                  </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </td>
+          </tr>
+        </table>
+
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#0F172A;border-radius:10px;border-collapse:separate;">
+          <tr>
+            <td style="padding:14px 18px;font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#FFFFFF;">Estimated Total</td>
+            <td style="padding:14px 18px;text-align:right;font-size:20px;font-weight:800;color:#FFFFFF;white-space:nowrap;">${fmt(po.total)}</td>
+          </tr>
+        </table>
+
+        ${
+          po.notes?.trim()
+            ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:14px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;border-collapse:separate;">
+                <tr>
+                  <td style="padding:12px 16px;font-size:12px;color:#334155;line-height:1.5;">
+                    <div style="font-size:11px;font-weight:700;letter-spacing:0.04em;color:#64748B;text-transform:uppercase;margin-bottom:4px;">Notes / Delivery Instructions</div>
+                    ${escapeHtml(po.notes.trim()).replace(/\r?\n/g, "<br />")}
+                  </td>
+                </tr>
+              </table>`
+            : ""
+        }
+
+        ${
+          input.businessAddress || businessMeta
+            ? `<div style="margin-top:16px;font-size:11px;color:#64748B;line-height:1.5;">${escapeHtml([input.businessAddress, businessMeta].filter(Boolean).join(" · "))}</div>`
+            : ""
+        }
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+

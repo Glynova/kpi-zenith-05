@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildStatementGmailPayload } from "./gmail-document-payloads";
+import { buildFormattedEmailHtml, buildStatementGmailPayload } from "./gmail-document-payloads";
 import {
   buildGmailWebComposeUrl,
   DEFAULT_GMAIL_WEB_BODY_LIMIT,
@@ -106,7 +106,9 @@ describe("buildStatementGmailPayload", () => {
 
     expect(payload.to).toBe("maria@example.com");
     expect(payload.subject).toBe("Statement for Maria Santos — Kape Central");
-    expect(payload.bodyHtml).toBeNull();
+    expect(payload.bodyHtml).toContain("Account Statement");
+    expect(payload.bodyHtml).toContain("INV-101 · Espresso Beans");
+    expect(payload.bodyHtml).toContain("7 days overdue");
     expect(payload.bodyText).toContain("7 days overdue");
     expect(payload.bodyText).toContain("INV-101 · Espresso Beans");
     expect(payload.bodyText).toContain("[Unpaid]");
@@ -128,5 +130,17 @@ describe("buildStatementGmailPayload", () => {
     expect(payload.bodyText).toContain("(Paid up)");
     expect(payload.bodyText).toContain("Status: Settled");
     expect(payload.bodyText).toContain("No transactions recorded yet.");
+  });
+
+  it("escapes untrusted HTML in buildFormattedEmailHtml", () => {
+    const html = buildFormattedEmailHtml({
+      subject: "Hello <script>alert(1)</script>",
+      bodyText: "Line 1\nLine 2\n\n<b>Second paragraph</b>",
+      senderName: "Shop & Co",
+    });
+    expect(html).toContain("Shop &amp; Co");
+    expect(html).toContain("Hello &lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).toContain("Line 1<br>Line 2");
+    expect(html).toContain("&lt;b&gt;Second paragraph&lt;/b&gt;");
   });
 });

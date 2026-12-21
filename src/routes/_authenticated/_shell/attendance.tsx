@@ -2275,7 +2275,7 @@ function EmployeePayslipManagementPage() {
               open={Boolean(gmailPayslipRow)}
               onOpenChange={(next) => !next && setGmailPayslipRow(null)}
               title="Send payslip"
-              description="Review the formatted payslip layout below, then click Send to save it directly in Gmail Drafts."
+              description="Review the formatted payslip layout below, then click HTML draft to copy it and open Gmail."
               initialTo={payload.to}
               initialSubject={payload.subject}
               initialBodyText={payload.bodyText}

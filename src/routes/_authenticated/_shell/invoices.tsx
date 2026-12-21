@@ -1000,6 +1000,7 @@ function InvoicesPage() {
                       to={draftPayload.to}
                       subject={draftPayload.subject}
                       body={draftPayload.bodyText}
+                      bodyHtml={draftPayload.bodyHtml}
                       variant="outline"
                       size="md"
                     />
@@ -1596,7 +1597,7 @@ function InvoicesPage() {
               open={Boolean(gmailInvoice)}
               onOpenChange={(next) => !next && setGmailInvoice(null)}
               title={gmailInvoice.status === "Quotation" ? "Send quotation" : "Send invoice"}
-              description="Review the formatted document layout below, then click Send to save it directly in Gmail Drafts."
+              description="Review the formatted document layout below, then click HTML draft to copy it and open Gmail."
               initialTo={payload.to}
               initialSubject={payload.subject}
               initialBodyText={payload.bodyText}

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  buildEmlDraftDocument,
+  buildEmlDraftFilename,
   buildGmailDraftMimeMessage,
   buildGmailMimeMessage,
   decodeBase64UrlUtf8,
@@ -89,6 +91,49 @@ describe("MIME builders & UTF-8 base64url", () => {
         bodyText: "Body",
       }),
     ).toThrowError(GmailApiError);
+  });
+});
+
+describe(".eml draft builder & filename sanitizer", () => {
+  it("prepends X-Unsent: 1 and RFC 2822 Date header while preserving HTML and text parts", () => {
+    const fixedDate = new Date("2026-12-21T15:30:00.000Z");
+    const eml = buildEmlDraftDocument(
+      {
+        to: "employee@example.com",
+        subject: "Payslip Dec 2026\r\nBcc: evil@attacker.com",
+        bodyText: "Plain text payslip ₱15,000",
+        bodyHtml: "<h1>Payslip ₱15,000</h1>",
+      },
+      fixedDate,
+    );
+    expect(eml.startsWith("X-Unsent: 1\r\n")).toBe(true);
+    expect(eml).toContain(`Date: ${fixedDate.toUTCString()}\r\n`);
+    expect(eml).toContain("To: employee@example.com");
+    expect(eml).not.toContain("\r\nBcc: evil@attacker.com");
+    expect(eml).toContain("multipart/alternative");
+    expect(eml).toContain('Content-Type: text/plain; charset="UTF-8"');
+    expect(eml).toContain('Content-Type: text/html; charset="UTF-8"');
+  });
+
+  it("allows creating an .eml draft without a recipient yet", () => {
+    const eml = buildEmlDraftDocument({
+      to: "",
+      subject: "Draft Invoice",
+      bodyText: "Hello",
+      bodyHtml: "<p>Hello</p>",
+    });
+    expect(eml).toContain("X-Unsent: 1\r\n");
+    expect(eml).not.toContain("\r\nTo: ");
+    expect(eml).toContain("Subject: Draft Invoice");
+  });
+
+  it("sanitizes .eml filenames safely", () => {
+    expect(buildEmlDraftFilename("PAY-2026/12:01 *Draft*")).toBe("PAY-2026-12-01-Draft.eml");
+    expect(buildEmlDraftFilename("Café Niño Receipt")).toBe("Cafe-Nino-Receipt.eml");
+    expect(buildEmlDraftFilename("", "Invoice #INV-101")).toBe("Invoice-INV-101.eml");
+    expect(buildEmlDraftFilename("CON")).toBe("email-draft.eml");
+    expect(buildEmlDraftFilename("///", "")).toBe("email-draft.eml");
+    expect(buildEmlDraftFilename("already-named.eml")).toBe("already-named.eml");
   });
 });
 

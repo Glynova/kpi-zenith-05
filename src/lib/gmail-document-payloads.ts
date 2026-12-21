@@ -6,8 +6,8 @@ import {
 } from "@/lib/payroll-statutory";
 import { formatDateRangeLabel } from "@/lib/payslip";
 import {
+  buildPurchaseOrderEmailHtml,
   buildPurchaseOrderEmailPayload,
-  buildPurchaseOrderPrintHtml,
   type PurchaseOrderPrintable,
 } from "@/lib/po-workflow";
 import { buildReceiptEmailHtml, buildReceiptEmailSubject } from "@/lib/receipt-email";
@@ -203,7 +203,7 @@ export function buildPurchaseOrderGmailPayload(input: {
   currencyCode: string;
 }): GmailDocumentPayload {
   const payload = buildPurchaseOrderEmailPayload(input.po, input.businessName, input.currencyCode);
-  const bodyHtml = buildPurchaseOrderPrintHtml({
+  const bodyHtml = buildPurchaseOrderEmailHtml({
     po: input.po,
     businessName: input.businessName,
     businessAddress: input.businessAddress ?? undefined,
@@ -310,11 +310,118 @@ export function buildStatementGmailPayload(input: {
     shopName,
   ];
 
+  const rowsHtml =
+    input.entries.length === 0
+      ? `<tr><td colspan="3" style="padding:12px 10px;color:#64748b;font-size:13px;text-align:center;">No transactions recorded yet.</td></tr>`
+      : input.entries
+          .map((entry) => {
+            const statusColor = entry.unpaid ? "#b91c1c" : "#047857";
+            const statusText = entry.unpaid ? "Unpaid" : "Paid";
+            return `<tr>
+              <td style="padding:10px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#0f172a;">
+                <div style="font-weight:600;">${escapeHtml(entry.title)}</div>
+                <div style="font-size:12px;color:#64748b;margin-top:2px;">${escapeHtml(entry.dateLabel)}</div>
+              </td>
+              <td style="padding:10px;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:600;color:${statusColor};white-space:nowrap;">${statusText}</td>
+              <td style="padding:10px;border-bottom:1px solid #e2e8f0;font-size:13px;font-weight:700;color:#0f172a;text-align:right;white-space:nowrap;">${escapeHtml(money(entry.amount))}</td>
+            </tr>`;
+          })
+          .join("");
+
+  const balanceLabel = input.balanceOwed > 0 ? money(input.balanceOwed) : `${money(0)} (Paid up)`;
+  const badgeBg = daysOverdue > 0 ? "#fef3c7" : input.balanceOwed > 0 ? "#fee2e2" : "#dcfce7";
+  const badgeFg = daysOverdue > 0 ? "#92400e" : input.balanceOwed > 0 ? "#991b1b" : "#166534";
+
+  const bodyHtml = `<!doctype html>
+<html>
+  <body style="margin:0;padding:24px;background:#f8fafc;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+      <tr>
+        <td style="padding:20px 24px;background:#0f172a;color:#ffffff;">
+          <div style="font-size:12px;letter-spacing:0.06em;text-transform:uppercase;opacity:0.75;">Account Statement</div>
+          <div style="font-size:20px;font-weight:700;margin-top:4px;">${escapeHtml(shopName)}</div>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:20px 24px;">
+          <p style="margin:0 0 12px;font-size:14px;">Hi ${escapeHtml(input.customerName)},</p>
+          <p style="margin:0 0 16px;font-size:13px;color:#475569;">Here is your latest account statement from ${escapeHtml(shopName)}.</p>
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:18px;padding:14px 16px;background:#f1f5f9;border-radius:8px;">
+            <tr>
+              <td style="font-size:12px;color:#475569;">Balance owed</td>
+              <td style="text-align:right;">
+                <span style="display:inline-block;padding:3px 10px;border-radius:999px;background:${badgeBg};color:${badgeFg};font-size:11px;font-weight:700;">${escapeHtml(statusLine)}</span>
+              </td>
+            </tr>
+            <tr>
+              <td colspan="2" style="padding-top:4px;font-size:22px;font-weight:800;color:#0f172a;">${escapeHtml(balanceLabel)}</td>
+            </tr>
+          </table>
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
+            <thead>
+              <tr style="background:#f8fafc;">
+                <th style="padding:8px 10px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#64748b;border-bottom:1px solid #e2e8f0;">Transaction</th>
+                <th style="padding:8px 10px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#64748b;border-bottom:1px solid #e2e8f0;">Status</th>
+                <th style="padding:8px 10px;text-align:right;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#64748b;border-bottom:1px solid #e2e8f0;">Amount</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+          <p style="margin:18px 0 0;font-size:13px;color:#475569;">Please let us know if you have any questions about this statement.</p>
+          <p style="margin:12px 0 0;font-size:13px;">Thank you,<br><strong>${escapeHtml(shopName)}</strong></p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+
   return {
     to: String(input.customerEmail ?? "").trim(),
     subject,
     bodyText: textLines.join("\n"),
-    bodyHtml: null,
+    bodyHtml,
     documentLabel: `Statement · ${input.customerName}`,
   };
+}
+
+/**
+ * Wraps a plain-text email draft into a clean, escaped HTML email layout
+ * suitable for copying directly into Gmail compose.
+ */
+export function buildFormattedEmailHtml(input: {
+  subject?: string;
+  bodyText: string;
+  senderName?: string;
+}): string {
+  const title = input.subject?.trim() || "Email";
+  const sender = input.senderName?.trim() || "";
+  const paragraphs = input.bodyText
+    .replace(/\r\n/g, "\n")
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .filter(Boolean)
+    .map(
+      (block) =>
+        `<p style="margin:0 0 12px;font-size:14px;line-height:1.6;color:#1e293b;">${escapeHtml(block).replace(/\n/g, "<br>")}</p>`,
+    )
+    .join("");
+
+  return `<!doctype html>
+<html>
+  <body style="margin:0;padding:24px;background:#f8fafc;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+      <tr>
+        <td style="padding:18px 24px;background:#0f172a;color:#ffffff;">
+          ${sender ? `<div style="font-size:11px;letter-spacing:0.06em;text-transform:uppercase;opacity:0.75;margin-bottom:4px;">${escapeHtml(sender)}</div>` : ""}
+          <div style="font-size:18px;font-weight:700;">${escapeHtml(title)}</div>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:22px 24px;">
+          ${paragraphs || `<p style="margin:0;font-size:14px;color:#64748b;">Write your message here.</p>`}
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
 }
