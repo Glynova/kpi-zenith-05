@@ -173,6 +173,7 @@ import {
   normalizePaymentMethodName,
   resolveInvoiceLifecycleStatus,
   roundInvoiceMoney,
+  runInvoiceWriteWithColumnRetry,
   summarizeInvoiceItems,
   type CreateInvoiceStatus,
   type InvoiceLifecycleStatus,
@@ -10317,14 +10318,18 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       }
 
       const prefix = isQuotation ? "QUO" : "INV";
-      const { data: invNum } = await callRpc("next_doc_number", {
-        _business_id: state.businessId,
-        _prefix: prefix,
-      });
-      const resolvedInvNum =
-        typeof invNum === "string" && invNum.trim()
-          ? invNum
-          : `${prefix}-${Date.now().toString().slice(-5)}`;
+      let resolvedInvNum = `${prefix}-${Date.now().toString().slice(-5)}`;
+      try {
+        const { data: invNum, error: numErr } = await callRpc("next_doc_number", {
+          _business_id: state.businessId,
+          _prefix: prefix,
+        });
+        if (!numErr && typeof invNum === "string" && invNum.trim()) {
+          resolvedInvNum = invNum;
+        }
+      } catch {
+        // Fallback document number used; database trigger assigns authoritative sequence when present.
+      }
       const termsEncoded = encodeInvoiceTermsMeta({
         v: 1,
         documentKind: isQuotation ? "quotation" : "invoice",
@@ -10344,7 +10349,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         })),
       });
       const dbStatus = isQuotation ? "quotation" : isPaidNow ? "paid" : "unpaid";
-      const baseInsert = {
+      const insertPayload = {
         business_id: state.businessId,
         customer_id: input.customerId,
         customer_name_snapshot: cust?.name ?? null,
@@ -10357,9 +10362,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         notes: summaryTitle,
         terms: termsEncoded,
         status: dbStatus,
-      };
-      const extendedInsert = {
-        ...baseInsert,
         payment_method: cleanMethod,
         paid_at: paidAtIso,
         invoice_lines: normalizedLines,
@@ -10370,12 +10372,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         estimated_cwt_amount: input.estimatedCwtAmount ?? 0,
         vat_registered_snapshot: !!input.vatRegisteredSnapshot,
       };
-      let { error } = await db.from("invoices").insert(extendedInsert);
-      if (error && (error.code === "42703" || /column/i.test(error.message))) {
-        const retry = await db.from("invoices").insert(baseInsert);
-        error = retry.error;
+      const { error } = await runInvoiceWriteWithColumnRetry(insertPayload, (candidate) =>
+        db.from("invoices").insert(candidate),
+      );
+      if (error) {
+        throw new Error(extractErrorMessage(error, "Could not save invoice."));
       }
-      if (error) throw error;
 
       if (!isQuotation) {
         await applyInvoiceStockDelta({
@@ -10462,20 +10464,16 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         paid_at: nowIso,
         terms: termsEncoded,
       };
-      let { error } = await db
-        .from("invoices")
-        .update(fullUpdate)
-        .eq("id", invoiceId)
-        .eq("business_id", state.businessId);
-      if (error && (error.code === "42703" || /column/i.test(error.message))) {
-        const retry = await db
+      const { error } = await runInvoiceWriteWithColumnRetry(fullUpdate, (candidate) =>
+        db
           .from("invoices")
-          .update({ paid: finalPaid, status: "paid", terms: termsEncoded })
+          .update(candidate)
           .eq("id", invoiceId)
-          .eq("business_id", state.businessId);
-        error = retry.error;
+          .eq("business_id", state.businessId),
+      );
+      if (error) {
+        throw new Error(extractErrorMessage(error, "Could not mark invoice as paid."));
       }
-      if (error) throw error;
 
       if (inv.status === "Unpaid" || inv.status === "Late") {
         await applyInvoiceCustomerBalanceDelta(inv.customerId, -settledDelta);
@@ -10525,14 +10523,18 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           ).length;
           nextNumber = `INV-${String(invCount + 1).padStart(4, "0")}`;
         } else {
-          const { data: invNum } = await callRpc("next_doc_number", {
-            _business_id: state.businessId,
-            _prefix: "INV",
-          });
-          nextNumber =
-            typeof invNum === "string" && invNum.trim()
-              ? invNum
-              : inv.invoiceNumber.replace(/^QUO-/, "INV-");
+          try {
+            const { data: invNum, error: numErr } = await callRpc("next_doc_number", {
+              _business_id: state.businessId,
+              _prefix: "INV",
+            });
+            nextNumber =
+              !numErr && typeof invNum === "string" && invNum.trim()
+                ? invNum
+                : inv.invoiceNumber.replace(/^QUO-/, "INV-");
+          } catch {
+            nextNumber = inv.invoiceNumber.replace(/^QUO-/, "INV-");
+          }
         }
       }
 
@@ -10598,26 +10600,16 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         invoice_lines: nextItems,
         terms: termsEncoded,
       };
-      let { error } = await db
-        .from("invoices")
-        .update(fullUpdate)
-        .eq("id", invoiceId)
-        .eq("business_id", state.businessId);
-      if (error && (error.code === "42703" || /column/i.test(error.message))) {
-        const retry = await db
+      const { error } = await runInvoiceWriteWithColumnRetry(fullUpdate, (candidate) =>
+        db
           .from("invoices")
-          .update({
-            invoice_number: nextNumber,
-            issue_date: todayIso,
-            status: isPaidNow ? "paid" : "unpaid",
-            paid: finalPaid,
-            terms: termsEncoded,
-          })
+          .update(candidate)
           .eq("id", invoiceId)
-          .eq("business_id", state.businessId);
-        error = retry.error;
+          .eq("business_id", state.businessId),
+      );
+      if (error) {
+        throw new Error(extractErrorMessage(error, "Could not convert quotation."));
       }
-      if (error) throw error;
       refresh();
     },
     [
@@ -10707,20 +10699,16 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         voided_at: nowIso,
         terms: termsEncoded,
       };
-      let { error } = await db
-        .from("invoices")
-        .update(fullUpdate)
-        .eq("id", invoiceId)
-        .eq("business_id", state.businessId);
-      if (error && (error.code === "42703" || /column/i.test(error.message))) {
-        const retry = await db
+      const { error } = await runInvoiceWriteWithColumnRetry(fullUpdate, (candidate) =>
+        db
           .from("invoices")
-          .update({ status: "void", terms: termsEncoded })
+          .update(candidate)
           .eq("id", invoiceId)
-          .eq("business_id", state.businessId);
-        error = retry.error;
+          .eq("business_id", state.businessId),
+      );
+      if (error) {
+        throw new Error(extractErrorMessage(error, "Could not void invoice."));
       }
-      if (error) throw error;
 
       await recordDocumentVoidLog({
         businessId: state.businessId,

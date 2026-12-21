@@ -57,6 +57,8 @@ export function buildReceiptGmailPayload(
 export function buildInvoiceGmailPayload(input: {
   invoice: ShopInvoice;
   customerEmail?: string | null;
+  customerAddress?: string | null;
+  customerPhone?: string | null;
   businessName: string;
   businessAddress?: string | null;
   businessPhone?: string | null;
@@ -65,6 +67,11 @@ export function buildInvoiceGmailPayload(input: {
 }): GmailDocumentPayload {
   const { invoice, businessName, businessAddress, businessPhone, businessTin, currencyCode } =
     input;
+  const resolvedCustomerEmail = String(input.customerEmail ?? "").trim();
+  const resolvedCustomerAddress = String(
+    input.customerAddress ?? invoice.customerAddress ?? "",
+  ).trim();
+  const resolvedCustomerPhone = String(input.customerPhone ?? "").trim();
   const isQuotation = invoice.status === "Quotation";
   const docType = isQuotation ? "Quotation" : "Invoice";
   const money = (amount: number) => formatCurrency(amount, currencyCode);
@@ -81,6 +88,9 @@ export function buildInvoiceGmailPayload(input: {
     "",
     `Bill to: ${invoice.customerName}`,
     ...(invoice.customerTin?.trim() ? [`Customer TIN: ${invoice.customerTin.trim()}`] : []),
+    ...(resolvedCustomerAddress ? [`Address: ${resolvedCustomerAddress}`] : []),
+    ...(resolvedCustomerPhone ? [`Phone: ${resolvedCustomerPhone}`] : []),
+    ...(resolvedCustomerEmail ? [`Email: ${resolvedCustomerEmail}`] : []),
     `Status: ${invoice.status}`,
     `Issued: ${invoice.issuedDate}`,
     `Due date: ${invoice.dueDate}`,
@@ -140,6 +150,9 @@ export function buildInvoiceGmailPayload(input: {
               <table width="100%" cellspacing="0" cellpadding="3">
                 <tr><td>Bill to</td><td align="right" style="font-weight:700;color:#0b1530;">${escapeHtml(invoice.customerName)}</td></tr>
                 ${invoice.customerTin?.trim() ? `<tr><td>Customer TIN</td><td align="right">${escapeHtml(invoice.customerTin.trim())}</td></tr>` : ""}
+                ${resolvedCustomerAddress ? `<tr><td>Address</td><td align="right">${escapeHtml(resolvedCustomerAddress)}</td></tr>` : ""}
+                ${resolvedCustomerPhone ? `<tr><td>Phone</td><td align="right">${escapeHtml(resolvedCustomerPhone)}</td></tr>` : ""}
+                ${resolvedCustomerEmail ? `<tr><td>Email</td><td align="right">${escapeHtml(resolvedCustomerEmail)}</td></tr>` : ""}
                 <tr><td>Status</td><td align="right">${escapeHtml(invoice.status)}</td></tr>
                 <tr><td>Issued</td><td align="right">${escapeHtml(invoice.issuedDate)}</td></tr>
                 <tr><td>Due date</td><td align="right">${escapeHtml(invoice.dueDate)}</td></tr>

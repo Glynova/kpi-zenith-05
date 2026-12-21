@@ -36,6 +36,7 @@ import {
   getInvoiceStatusTone,
   mergeShopPaymentMethods,
   normalizePaymentMethodName,
+  resolveInvoiceCustomerDetails,
   roundInvoiceMoney,
   summarizeInvoiceItems,
   type CreateInvoiceStatus,
@@ -44,6 +45,7 @@ import {
 } from "@/lib/invoices";
 import { buildInvoiceGmailPayload } from "@/lib/gmail-document-payloads";
 import { printHtmlDocument } from "@/lib/print-frame";
+import { extractErrorMessage } from "@/lib/setup-helpers";
 import { useShopStore, type ShopInvoice } from "@/lib/shop-store";
 import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import {
@@ -435,7 +437,7 @@ function InvoicesPage() {
       resetNewInvoiceForm();
       setOpenNew(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save invoice.");
+      toast.error(extractErrorMessage(err, "Could not save invoice."));
     } finally {
       setBusy(false);
     }
@@ -443,6 +445,7 @@ function InvoicesPage() {
 
   async function handlePrintInvoice(inv: ShopInvoice) {
     const cust = state.customers.find((c) => c.id === inv.customerId);
+    const details = resolveInvoiceCustomerDetails(inv, cust);
     const isVatSeller = isPhilippines
       ? (inv.vatRegisteredSnapshot ?? isCompanyVatRegistered)
       : false;
@@ -460,9 +463,11 @@ function InvoicesPage() {
       sellerTin: formatPhTin(profile?.tin || state.tin, profile?.tinBranchCode || "000"),
       sellerAddress: profile?.registeredAddress || state.address || "Philippines",
       isSellerVatRegistered: isVatSeller,
-      buyerName: inv.customerName,
-      buyerTin: inv.customerTin || cust?.tin,
-      buyerAddress: inv.customerAddress || cust?.address,
+      buyerName: details.name,
+      buyerTin: details.tin,
+      buyerAddress: details.address,
+      buyerPhone: details.phone,
+      buyerEmail: details.email,
       itemsDescription: summarizeInvoiceItems(inv.items),
       items: inv.items.map((item) => ({
         name: item.name,
@@ -503,7 +508,7 @@ function InvoicesPage() {
       setConvertOpen(false);
       setSelectedInvoice(null);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not convert quotation.");
+      toast.error(extractErrorMessage(err, "Could not convert quotation."));
     } finally {
       setDetailBusy(false);
     }
@@ -523,7 +528,7 @@ function InvoicesPage() {
       setVoidReason("");
       setSelectedInvoice(null);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not void invoice.");
+      toast.error(extractErrorMessage(err, "Could not void invoice."));
     } finally {
       setDetailBusy(false);
     }
@@ -725,6 +730,56 @@ function InvoicesPage() {
                   </span>
                 </div>
               )}
+
+              {(() => {
+                const detailCust = state.customers.find((c) => c.id === selectedInvoice.customerId);
+                const details = resolveInvoiceCustomerDetails(selectedInvoice, detailCust);
+                const formattedTin = details.tin
+                  ? isPhilippines
+                    ? formatPhTin(details.tin) || details.tin
+                    : details.tin
+                  : undefined;
+                const hasPersonalData = Boolean(
+                  formattedTin || details.address || details.phone || details.email,
+                );
+                if (!hasPersonalData) return null;
+                return (
+                  <LedgerSurface className="space-y-1.5 p-3.5 text-xs">
+                    <span className="block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      {selectedInvoice.status === "Quotation" ? "Quoted To" : "Bill To"}
+                    </span>
+                    <span className="block text-sm font-semibold text-foreground">
+                      {details.name}
+                    </span>
+                    {formattedTin && (
+                      <div className="flex justify-between gap-3">
+                        <span className="text-muted-foreground">TIN</span>
+                        <span className="text-right font-mono text-foreground">{formattedTin}</span>
+                      </div>
+                    )}
+                    {details.address && (
+                      <div className="flex justify-between gap-3">
+                        <span className="shrink-0 text-muted-foreground">Address</span>
+                        <span className="text-right text-foreground">{details.address}</span>
+                      </div>
+                    )}
+                    {details.phone && (
+                      <div className="flex justify-between gap-3">
+                        <span className="text-muted-foreground">Phone</span>
+                        <span className="text-right text-foreground">{details.phone}</span>
+                      </div>
+                    )}
+                    {details.email && (
+                      <div className="flex justify-between gap-3">
+                        <span className="text-muted-foreground">Email</span>
+                        <span className="break-all text-right text-foreground">
+                          {details.email}
+                        </span>
+                      </div>
+                    )}
+                  </LedgerSurface>
+                );
+              })()}
 
               <LedgerSurface className="space-y-3 p-4 text-xs">
                 <div className="space-y-1.5">
@@ -986,9 +1041,16 @@ function InvoicesPage() {
                   const detailCust = state.customers.find(
                     (c) => c.id === selectedInvoice.customerId,
                   );
+                  const details = resolveInvoiceCustomerDetails(selectedInvoice, detailCust);
                   const draftPayload = buildInvoiceGmailPayload({
-                    invoice: selectedInvoice,
-                    customerEmail: detailCust?.email ?? "",
+                    invoice: {
+                      ...selectedInvoice,
+                      customerTin: details.tin,
+                      customerAddress: details.address,
+                    },
+                    customerEmail: details.email ?? "",
+                    customerAddress: details.address,
+                    customerPhone: details.phone,
                     businessName: state.shopName,
                     businessAddress: state.address,
                     businessPhone: state.userPhone,
@@ -1155,6 +1217,61 @@ function InvoicesPage() {
                       </span>
                     </div>
                   </div>
+
+                  {selectedCustomer &&
+                    (() => {
+                      const previewDetails = resolveInvoiceCustomerDetails(
+                        { customerName: selectedCustomer.name },
+                        selectedCustomer,
+                      );
+                      const formattedTin = previewDetails.tin
+                        ? isPhilippines
+                          ? formatPhTin(previewDetails.tin) || previewDetails.tin
+                          : previewDetails.tin
+                        : undefined;
+                      const rows: Array<{ label: string; value: string; mono?: boolean }> = [
+                        ...(formattedTin
+                          ? [{ label: "TIN", value: formattedTin, mono: true }]
+                          : []),
+                        ...(previewDetails.address
+                          ? [{ label: "Address", value: previewDetails.address }]
+                          : []),
+                        ...(previewDetails.phone
+                          ? [{ label: "Phone", value: previewDetails.phone }]
+                          : []),
+                        ...(previewDetails.email
+                          ? [{ label: "Email", value: previewDetails.email }]
+                          : []),
+                      ];
+                      return (
+                        <div className="rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs">
+                          <span className="block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            Customer details on invoice
+                          </span>
+                          {rows.length > 0 ? (
+                            <div className="mt-1.5 grid grid-cols-1 gap-1 sm:grid-cols-2">
+                              {rows.map((row) => (
+                                <div key={row.label} className="min-w-0">
+                                  <span className="text-muted-foreground">{row.label}: </span>
+                                  <span
+                                    className={cn(
+                                      "break-words text-foreground",
+                                      row.mono && "font-mono",
+                                    )}
+                                  >
+                                    {row.value}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="mt-1 block text-[11px] text-muted-foreground">
+                              No TIN, address, phone, or email saved for this customer yet.
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                   {/* Link Products / Items & Custom Line Items */}
                   <div className="space-y-3 border-t border-border pt-3">
@@ -1583,9 +1700,16 @@ function InvoicesPage() {
       {gmailInvoice &&
         (() => {
           const gmailCust = state.customers.find((c) => c.id === gmailInvoice.customerId);
+          const details = resolveInvoiceCustomerDetails(gmailInvoice, gmailCust);
           const payload = buildInvoiceGmailPayload({
-            invoice: gmailInvoice,
-            customerEmail: gmailCust?.email ?? "",
+            invoice: {
+              ...gmailInvoice,
+              customerTin: details.tin,
+              customerAddress: details.address,
+            },
+            customerEmail: details.email ?? "",
+            customerAddress: details.address,
+            customerPhone: details.phone,
             businessName: state.shopName,
             businessAddress: state.address,
             businessPhone: state.userPhone,
@@ -1597,12 +1721,13 @@ function InvoicesPage() {
               open={Boolean(gmailInvoice)}
               onOpenChange={(next) => !next && setGmailInvoice(null)}
               title={gmailInvoice.status === "Quotation" ? "Send quotation" : "Send invoice"}
-              description="Review the formatted document layout below, then click HTML draft to copy it and open Gmail."
+              description="Formatted document HTML is copied automatically on open — review below, then click HTML draft to open Gmail and paste (Ctrl+V / Cmd+V)."
               initialTo={payload.to}
               initialSubject={payload.subject}
               initialBodyText={payload.bodyText}
               initialBodyHtml={payload.bodyHtml}
               documentLabel={payload.documentLabel}
+              autoCopyOnOpen
             />
           );
         })()}

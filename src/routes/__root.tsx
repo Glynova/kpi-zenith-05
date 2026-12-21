@@ -24,6 +24,7 @@ import {
 } from "@/lib/offline-store";
 import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { clearNavigationHistory, recordNavigationVisit } from "@/lib/nav-history";
 
 const CHUNK_RELOAD_STORAGE_KEY = "daraven-chunk-reload-at";
 const CHUNK_RELOAD_COOLDOWN_MS = 15_000;
@@ -297,6 +298,19 @@ function RootComponent() {
   }, [queryClient]);
 
   useEffect(() => {
+    const initialLocation = router.state.resolvedLocation ?? router.state.location;
+    if (initialLocation) {
+      recordNavigationVisit(initialLocation);
+    }
+    const unsubscribe = router.subscribe("onResolved", (event) => {
+      recordNavigationVisit(event.toLocation);
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, [router]);
+
+  useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
       if (event === "SIGNED_IN" && session) {
@@ -308,6 +322,7 @@ function RootComponent() {
       }
       if (event === "SIGNED_OUT") {
         window.localStorage.removeItem("daraven-login-logged");
+        clearNavigationHistory();
         queryClient.clear();
         void clearPersistedQueryCache();
       }

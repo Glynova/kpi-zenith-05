@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { copyRichEmailToClipboard } from "./email-clipboard";
+import { copyRichEmailToClipboard, shouldAutoCopyHtmlOnOpen } from "./email-clipboard";
 
 const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 const originalClipboardItem = globalThis.ClipboardItem;
@@ -68,5 +68,54 @@ describe("copyRichEmailToClipboard", () => {
     const writeText = vi.fn().mockRejectedValue(new Error("denied"));
     stubNavigatorClipboard({ writeText });
     expect(await copyRichEmailToClipboard("<p>Hi</p>", "Hi")).toBe("failed");
+  });
+});
+
+describe("shouldAutoCopyHtmlOnOpen", () => {
+  it("returns true only when open, html exists, autoCopyOnOpen is enabled, and not yet copied", () => {
+    expect(
+      shouldAutoCopyHtmlOnOpen({
+        open: true,
+        hasHtml: true,
+        autoCopyOnOpen: true,
+        alreadyCopied: false,
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldAutoCopyHtmlOnOpen({
+        open: true,
+        hasHtml: true,
+        autoCopyOnOpen: false,
+        alreadyCopied: false,
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldAutoCopyHtmlOnOpen({
+        open: true,
+        hasHtml: true,
+        autoCopyOnOpen: true,
+        alreadyCopied: true,
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldAutoCopyHtmlOnOpen({
+        open: false,
+        hasHtml: true,
+        autoCopyOnOpen: true,
+        alreadyCopied: false,
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldAutoCopyHtmlOnOpen({
+        open: true,
+        hasHtml: false,
+        autoCopyOnOpen: true,
+        alreadyCopied: false,
+      }),
+    ).toBe(false);
   });
 });

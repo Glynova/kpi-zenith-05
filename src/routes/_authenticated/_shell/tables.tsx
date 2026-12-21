@@ -1,7 +1,8 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useRouterState } from "@tanstack/react-router";
 
 import { BackHeader, PageStage, ShopLoadingState } from "@/components/shop-ui";
 import { TablesProductionWorkspace } from "@/components/tables-production-workspace";
+import { navigateBackOrFallback } from "@/lib/nav-history";
 import { useShopStore } from "@/lib/shop-store";
 
 export const Route = createFileRoute("/_authenticated/_shell/tables")({
@@ -12,6 +13,7 @@ export const Route = createFileRoute("/_authenticated/_shell/tables")({
 
 function TablesPage() {
   const navigate = useNavigate();
+  const currentPathname = useRouterState({ select: (s) => s.location.pathname });
   const { tab: searchTab } = Route.useSearch();
   const { loading, state } = useShopStore();
   const isCashier = state.businessRole === "cashier";
@@ -29,7 +31,13 @@ function TablesPage() {
     <TablesProductionWorkspace
       backLabel={isCashier ? "Cashier Home" : "Sell register"}
       initialTab={searchTab === "production" ? "production" : "tables"}
-      onBack={() => navigate({ to: isCashier ? "/cashier-home" : "/more" })}
+      onBack={() =>
+        navigateBackOrFallback({
+          navigate,
+          currentPathname,
+          fallbackTo: isCashier ? "/cashier-home" : "/more",
+        })
+      }
       onGoToSell={() => navigate({ to: "/pos" })}
       onChargeTable={(tbl) => navigate({ to: "/pos", search: { tableId: tbl.id } as never })}
     />

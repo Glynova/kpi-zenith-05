@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { AlertCircle, CheckCircle2, Copy, ExternalLink, Eye, Info } from "lucide-react";
 import { toast } from "sonner";
 
@@ -10,7 +10,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { copyRichEmailToClipboard, type RichEmailCopyResult } from "@/lib/email-clipboard";
+import {
+  copyRichEmailToClipboard,
+  shouldAutoCopyHtmlOnOpen,
+  type RichEmailCopyResult,
+} from "@/lib/email-clipboard";
 import { parseRecipientList } from "@/lib/gmail-api";
 import { buildGmailWebComposeUrl } from "@/lib/gmail-web-compose";
 import { cn } from "@/lib/utils";
@@ -27,6 +31,8 @@ export type GmailComposeDialogProps = {
   initialBodyText?: string;
   initialBodyHtml?: string | null;
   documentLabel?: string;
+  /** When true, automatically copies the formatted HTML layout once when the modal opens. */
+  autoCopyOnOpen?: boolean;
   onSent?: (recipient: string) => void;
   onDraftSaved?: (draftName: string) => void;
 };
@@ -43,6 +49,7 @@ export function GmailComposeDialog({
   initialBodyText = "",
   initialBodyHtml = null,
   documentLabel,
+  autoCopyOnOpen = false,
   onDraftSaved,
 }: GmailComposeDialogProps) {
   const [to, setTo] = useState(initialTo);
@@ -55,6 +62,7 @@ export function GmailComposeDialog({
   const [formError, setFormError] = useState<string | null>(null);
   const [openedGmail, setOpenedGmail] = useState(false);
   const [copyStatus, setCopyStatus] = useState<RichEmailCopyResult | null>(null);
+  const autoCopiedRef = useRef(false);
 
   const hasHtml = Boolean(initialBodyHtml && initialBodyHtml.trim().length > 0);
   const resolvedSubject = subject.trim() || "(No subject)";
@@ -67,7 +75,10 @@ export function GmailComposeDialog({
   });
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      autoCopiedRef.current = false;
+      return;
+    }
     setTo(initialTo);
     setCc(initialCc);
     setBcc(initialBcc);
@@ -78,7 +89,36 @@ export function GmailComposeDialog({
     setFormError(null);
     setOpenedGmail(false);
     setCopyStatus(null);
+    autoCopiedRef.current = false;
   }, [open, initialTo, initialCc, initialBcc, initialSubject, initialBodyText, initialBodyHtml]);
+
+  useEffect(() => {
+    if (
+      !shouldAutoCopyHtmlOnOpen({
+        open,
+        hasHtml,
+        autoCopyOnOpen,
+        alreadyCopied: autoCopiedRef.current,
+      }) ||
+      !initialBodyHtml
+    ) {
+      return;
+    }
+    autoCopiedRef.current = true;
+    let cancelled = false;
+    void copyRichEmailToClipboard(initialBodyHtml, initialBodyText).then((result) => {
+      if (cancelled) return;
+      setCopyStatus(result);
+      if (result === "rich") {
+        toast.success("Formatted HTML layout copied — open Gmail and press Ctrl+V (or Cmd+V).");
+      } else if (result === "plain") {
+        toast.warning("Copied plain text only. Paste in Gmail with Ctrl+V (or Cmd+V).");
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, hasHtml, autoCopyOnOpen, initialBodyHtml, initialBodyText]);
 
   function validateRecipients(): boolean {
     if (to.trim()) {
@@ -301,7 +341,7 @@ export function GmailComposeDialog({
             </div>
           ) : null}
 
-          {hasHtml && !openedGmail ? (
+          {hasHtml && !openedGmail && copyStatus === null ? (
             <div className="flex shrink-0 items-start gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
               <Info className="mt-0.5 size-3.5 shrink-0" />
               <span>
@@ -311,7 +351,7 @@ export function GmailComposeDialog({
             </div>
           ) : null}
 
-          {openedGmail ? (
+          {hasHtml && (openedGmail || copyStatus !== null) ? (
             <div className="flex shrink-0 flex-col gap-2.5 rounded-xl border border-border bg-muted/60 p-3 text-xs sm:flex-row sm:items-center sm:justify-between">
               <div className="flex min-w-0 items-start gap-2">
                 {copyStatus === "failed" || copyStatus === "plain" ? (
@@ -321,35 +361,47 @@ export function GmailComposeDialog({
                 )}
                 <div className="min-w-0 space-y-0.5">
                   <p className="font-semibold text-foreground">
-                    {!hasHtml
-                      ? "Gmail compose opened with your message."
-                      : copyStatus === "failed"
+                    {openedGmail
+                      ? copyStatus === "failed"
                         ? "Gmail compose opened, but clipboard copy was blocked."
                         : copyStatus === "plain"
                           ? "Gmail compose opened — plain text copied."
-                          : "Gmail compose opened — HTML layout copied."}
+                          : "Gmail compose opened — HTML layout copied."
+                      : copyStatus === "failed"
+                        ? "Automatic clipboard copy was blocked."
+                        : copyStatus === "plain"
+                          ? "Plain text copied automatically."
+                          : "Formatted HTML layout copied automatically."}
                   </p>
                   <p className="text-muted-foreground">
-                    {!hasHtml
-                      ? "Review the email in Gmail and click Send."
-                      : copyStatus === "failed"
-                        ? "Click Copy HTML layout, then paste it into the Gmail message box."
-                        : "Press Ctrl+V (or Cmd+V on Mac) inside Gmail's message box and click Send."}
+                    {copyStatus === "failed"
+                      ? "Click Copy HTML layout, then paste it into the Gmail message box."
+                      : openedGmail
+                        ? "Press Ctrl+V (or Cmd+V on Mac) inside Gmail's message box and click Send."
+                        : "Click HTML draft to open Gmail, then press Ctrl+V (or Cmd+V on Mac) to paste."}
                   </p>
                 </div>
               </div>
-              {hasHtml ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void copyLayout(false)}
-                  className="shrink-0 whitespace-nowrap"
-                >
-                  <Copy className="mr-1.5 size-3.5" />
-                  Copy HTML layout
-                </Button>
-              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void copyLayout(false)}
+                className="shrink-0 whitespace-nowrap"
+              >
+                <Copy className="mr-1.5 size-3.5" />
+                Copy HTML layout
+              </Button>
+            </div>
+          ) : !hasHtml && openedGmail ? (
+            <div className="flex shrink-0 items-start gap-2 rounded-xl border border-border bg-muted/60 p-3 text-xs">
+              <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-500" />
+              <div className="min-w-0 space-y-0.5">
+                <p className="font-semibold text-foreground">
+                  Gmail compose opened with your message.
+                </p>
+                <p className="text-muted-foreground">Review the email in Gmail and click Send.</p>
+              </div>
             </div>
           ) : null}
         </div>

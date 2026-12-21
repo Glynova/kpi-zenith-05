@@ -19,6 +19,7 @@ import {
   normalizePoStatus,
   poFilterMatches,
   poStatusLabel,
+  resolvePoOutreachDraftAction,
   sanitizeEmailHeaderValue,
   type PurchaseOrderPrintable,
 } from "./po-workflow";
@@ -259,5 +260,34 @@ describe("purchase order lifecycle helpers", () => {
     expect(html).toContain("Sugar &lt;White&gt;");
     expect(html).toContain("Deliver before 10 AM<br />Call guard on arrival");
     expect(html).toContain("123 Mabini St");
+  });
+
+  it("prompts for supplier email before preview or direct Gmail draft when missing or invalid", () => {
+    expect(resolvePoOutreachDraftAction({ supplierEmail: "", action: "preview" })).toEqual({
+      kind: "prompt_email",
+      action: "preview",
+    });
+    expect(resolvePoOutreachDraftAction({ supplierEmail: null, action: "direct" })).toEqual({
+      kind: "prompt_email",
+      action: "direct",
+    });
+    expect(
+      resolvePoOutreachDraftAction({ supplierEmail: "not-an-email", action: "preview" }),
+    ).toEqual({
+      kind: "prompt_email",
+      action: "preview",
+    });
+    expect(
+      resolvePoOutreachDraftAction({ supplierEmail: " orders@supplier.com ", action: "preview" }),
+    ).toEqual({
+      kind: "proceed",
+      action: "preview",
+    });
+    expect(
+      resolvePoOutreachDraftAction({ supplierEmail: "orders@supplier.com", action: "direct" }),
+    ).toEqual({
+      kind: "proceed",
+      action: "direct",
+    });
   });
 });

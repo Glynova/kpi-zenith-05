@@ -13,7 +13,6 @@ import {
   Sparkles,
   Gift,
   Star,
-  RotateCcw,
   HelpCircle,
   Type,
   Download,
@@ -131,12 +130,6 @@ function MoreDirectoryPage() {
         id: "operations",
         heading: "Operations & insights",
         items: [
-          {
-            label: "Supplier returns",
-            icon: RotateCcw,
-            tone: "amber",
-            to: "/supplier-returns",
-          },
           {
             label: "Insights",
             icon: LineChart,

@@ -44,6 +44,8 @@ const DocumentEmailInputSchema = z.discriminatedUnion("kind", [
     invoice: z.object({
       customerName: z.string().trim().min(1).max(200),
       customerTin: z.string().trim().max(80).optional(),
+      customerAddress: z.string().trim().max(400).optional(),
+      customerPhone: z.string().trim().max(80).optional(),
       status: z.enum(["Paid", "Unpaid", "Late", "Quotation", "Void"]),
       issuedDate: z.string().trim().max(40),
       dueDate: z.string().trim().max(40),
@@ -150,6 +152,7 @@ export const sendFormattedDocumentEmail = createServerFn({ method: "POST" })
         invoiceNumber: String(invRow.invoice_number),
         customerName: data.invoice.customerName,
         customerTin: data.invoice.customerTin,
+        customerAddress: data.invoice.customerAddress,
         status: data.invoice.status,
         issuedDate: String(data.invoice.issuedDate || invRow.issue_date || ""),
         dueDate: String(data.invoice.dueDate || invRow.due_date || ""),
@@ -168,6 +171,8 @@ export const sendFormattedDocumentEmail = createServerFn({ method: "POST" })
       const payload = buildInvoiceGmailPayload({
         invoice: invoiceModel,
         customerEmail: data.recipientEmail,
+        customerAddress: data.invoice.customerAddress,
+        customerPhone: data.invoice.customerPhone,
         businessName,
         businessAddress,
         businessPhone,

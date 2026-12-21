@@ -8,9 +8,13 @@ import {
   getInvoiceStatusTone,
   mergeShopPaymentMethods,
   normalizePaymentMethodName,
+  parseMissingColumnName,
+  resolveInvoiceCustomerDetails,
   resolveInvoiceLifecycleStatus,
+  runInvoiceWriteWithColumnRetry,
   summarizeInvoiceItems,
 } from "./invoices";
+import { extractErrorMessage } from "./setup-helpers";
 import { renderPhSalesInvoiceHtml } from "./tax/withholding";
 
 describe("invoices domain helpers", () => {
@@ -197,5 +201,220 @@ describe("printable multi-line invoice & quotation HTML", () => {
     expect(voidHtml).toContain("INVOICE (VOID)");
     expect(voidHtml).toContain("Duplicate &lt;script&gt;alert(1)&lt;/script&gt;");
     expect(voidHtml).not.toContain("<script>");
+  });
+
+  it("renders optional buyer phone and email safely and omits them when blank", () => {
+    const withContact = renderPhSalesInvoiceHtml({
+      invoiceNumber: "INV-0099",
+      issueDate: "2026-12-21",
+      documentStatus: "Unpaid",
+      sellerName: "Kape Co.",
+      sellerTin: "123456789000",
+      sellerAddress: "Manila",
+      isSellerVatRegistered: true,
+      buyerName: "Maria Santos",
+      buyerTin: "987654321000",
+      buyerAddress: "42 Ayala Ave, Makati",
+      buyerPhone: "+63 917 555 0100 <script>",
+      buyerEmail: "maria@example.com",
+      itemsDescription: "Espresso Machine",
+      grossTotal: 15000,
+      vatableSales: 13392.86,
+      vatAmount: 1607.14,
+      showEstimatedCwt: false,
+    });
+
+    expect(withContact).toContain("42 Ayala Ave, Makati");
+    expect(withContact).toContain("Phone: +63 917 555 0100 &lt;script&gt;");
+    expect(withContact).toContain("Email: maria@example.com");
+    expect(withContact).not.toContain("<script>");
+
+    const withoutContact = renderPhSalesInvoiceHtml({
+      invoiceNumber: "INV-0100",
+      issueDate: "2026-12-21",
+      documentStatus: "Unpaid",
+      sellerName: "Kape Co.",
+      sellerTin: "123456789000",
+      sellerAddress: "Manila",
+      isSellerVatRegistered: false,
+      buyerName: "Walk-in",
+      buyerPhone: "   ",
+      buyerEmail: "",
+      itemsDescription: "Coffee",
+      grossTotal: 150,
+      vatableSales: 150,
+      vatAmount: 0,
+      showEstimatedCwt: false,
+    });
+
+    expect(withoutContact).not.toContain("Phone:");
+    expect(withoutContact).not.toContain("Email:");
+  });
+});
+
+describe("resolveInvoiceCustomerDetails", () => {
+  it("keeps the saved invoice TIN snapshot while using the latest customer address, phone, and email", () => {
+    const resolved = resolveInvoiceCustomerDetails(
+      {
+        customerName: "Old Corp Name",
+        customerTin: "111-222-333-000",
+        customerAddress: "Old Address",
+      },
+      {
+        name: "New Corp Name",
+        tin: "999-888-777-000",
+        address: "  Unit 5B, BGC, Taguig  ",
+        phone: "  0917-123-4567 ",
+        email: "ap@newcorp.ph ",
+      },
+    );
+
+    expect(resolved).toEqual({
+      name: "Old Corp Name",
+      tin: "111-222-333-000",
+      address: "Unit 5B, BGC, Taguig",
+      phone: "0917-123-4567",
+      email: "ap@newcorp.ph",
+    });
+  });
+
+  it("falls back to live customer TIN when no snapshot exists and omits blank fields", () => {
+    const resolved = resolveInvoiceCustomerDetails(
+      {
+        customerName: "Juan Dela Cruz",
+        customerTin: "   ",
+        customerAddress: "",
+      },
+      {
+        name: "Juan Dela Cruz",
+        tin: "444-555-666-000",
+        address: "  ",
+        phone: "",
+        email: null,
+      },
+    );
+
+    expect(resolved).toEqual({
+      name: "Juan Dela Cruz",
+      tin: "444-555-666-000",
+      address: undefined,
+      phone: undefined,
+      email: undefined,
+    });
+  });
+});
+
+describe("resilient invoice writes and error extraction", () => {
+  it("parses missing column names from PostgREST PGRST204 and Postgres 42703 errors", () => {
+    expect(
+      parseMissingColumnName({
+        code: "PGRST204",
+        message:
+          "Could not find the 'customer_name_snapshot' column of 'invoices' in the schema cache",
+      }),
+    ).toBe("customer_name_snapshot");
+
+    expect(
+      parseMissingColumnName({
+        code: "42703",
+        message: 'column "invoice_lines" of relation "invoices" does not exist',
+      }),
+    ).toBe("invoice_lines");
+
+    expect(
+      parseMissingColumnName({
+        code: "42703",
+        message: "column invoices.payment_method does not exist",
+      }),
+    ).toBe("payment_method");
+
+    expect(
+      parseMissingColumnName({
+        code: "42501",
+        message: 'new row violates row-level security policy for table "invoices"',
+      }),
+    ).toBeNull();
+  });
+
+  it("strips only missing optional columns while preserving all supported columns", async () => {
+    const seenPayloads: Array<Record<string, unknown>> = [];
+    const missing = new Set(["customer_name_snapshot", "show_estimated_cwt"]);
+
+    const result = await runInvoiceWriteWithColumnRetry(
+      {
+        business_id: "biz-1",
+        customer_id: "cust-1",
+        customer_name_snapshot: "ACME",
+        invoice_lines: [{ name: "Beans", qty: 1, price: 250 }],
+        payment_method: "GCash",
+        show_estimated_cwt: true,
+        total: 250,
+      },
+      async (candidate) => {
+        seenPayloads.push({ ...candidate });
+        for (const col of missing) {
+          if (col in candidate) {
+            return {
+              error: {
+                code: "PGRST204",
+                message: `Could not find the '${col}' column of 'invoices' in the schema cache`,
+              },
+            };
+          }
+        }
+        return { error: null };
+      },
+    );
+
+    expect(result.error).toBeNull();
+    expect(result.strippedColumns).toEqual(["customer_name_snapshot", "show_estimated_cwt"]);
+    const finalPayload = seenPayloads[seenPayloads.length - 1];
+    expect(finalPayload).toMatchObject({
+      business_id: "biz-1",
+      customer_id: "cust-1",
+      invoice_lines: [{ name: "Beans", qty: 1, price: 250 }],
+      payment_method: "GCash",
+      total: 250,
+    });
+    expect("customer_name_snapshot" in finalPayload).toBe(false);
+    expect("show_estimated_cwt" in finalPayload).toBe(false);
+  });
+
+  it("refuses to strip core columns and stops immediately on non-schema errors", async () => {
+    let attempts = 0;
+    const coreRes = await runInvoiceWriteWithColumnRetry(
+      { business_id: "biz-1", total: 100 },
+      async () => {
+        attempts += 1;
+        return {
+          error: {
+            code: "42703",
+            message: 'column "business_id" of relation "invoices" does not exist',
+          },
+        };
+      },
+    );
+    expect(attempts).toBe(1);
+    expect(coreRes.error).not.toBeNull();
+    expect(coreRes.strippedColumns).toEqual([]);
+
+    let rlsAttempts = 0;
+    const rlsRes = await runInvoiceWriteWithColumnRetry(
+      { business_id: "biz-1", total: 100, payment_method: "Cash" },
+      async () => {
+        rlsAttempts += 1;
+        return {
+          error: {
+            code: "42501",
+            message: "new row violates row-level security policy",
+            details: "Check workspace permissions",
+          },
+        };
+      },
+    );
+    expect(rlsAttempts).toBe(1);
+    expect(extractErrorMessage(rlsRes.error, "Could not save invoice.")).toBe(
+      "new row violates row-level security policy (Check workspace permissions)",
+    );
   });
 });

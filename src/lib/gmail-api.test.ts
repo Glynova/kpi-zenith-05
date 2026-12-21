@@ -206,4 +206,37 @@ describe("buildInvoiceGmailPayload", () => {
     expect(payload.bodyText).toContain("Balance due");
     expect(payload.bodyHtml).toContain("ACME &lt;Corp&gt; &amp; &quot;Co&quot;");
   });
+
+  it("includes escaped customer TIN, address, phone, and email when provided", () => {
+    const payload = buildInvoiceGmailPayload({
+      invoice: {
+        id: "inv-2",
+        invoiceNumber: "INV-2026-002",
+        customerId: "cust-2",
+        customerName: "Beta Corp",
+        customerTin: "123-456-789-000",
+        issuedDate: "2026-12-21",
+        dueDate: "2026-12-30",
+        amount: 1000,
+        paid: 0,
+        status: "Unpaid",
+        items: [{ name: "Service", qty: 1, price: 1000 }],
+      },
+      customerEmail: "ap@beta.test",
+      customerAddress: "123 Main St <Tower A>",
+      customerPhone: "+63 917 000 1111",
+      businessName: "Daraven Store",
+      currencyCode: "PHP",
+    });
+
+    expect(payload.bodyText).toContain("Customer TIN: 123-456-789-000");
+    expect(payload.bodyText).toContain("Address: 123 Main St <Tower A>");
+    expect(payload.bodyText).toContain("Phone: +63 917 000 1111");
+    expect(payload.bodyText).toContain("Email: ap@beta.test");
+
+    expect(payload.bodyHtml).toContain("123-456-789-000");
+    expect(payload.bodyHtml).toContain("123 Main St &lt;Tower A&gt;");
+    expect(payload.bodyHtml).toContain("+63 917 000 1111");
+    expect(payload.bodyHtml).toContain("ap@beta.test");
+  });
 });

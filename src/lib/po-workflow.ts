@@ -396,6 +396,23 @@ export function buildPurchaseOrderEmailPayload(
   return { to, subject, bodyText };
 }
 
+export type PoOutreachDraftAction = "preview" | "direct";
+
+/**
+ * Enforces that a supplier has a valid saved email address before opening
+ * either the HTML preview modal or a direct Gmail web draft.
+ */
+export function resolvePoOutreachDraftAction(params: {
+  supplierEmail?: string | null;
+  action: PoOutreachDraftAction;
+}): { kind: "prompt_email" | "proceed"; action: PoOutreachDraftAction } {
+  const valid = isValidSupplierEmail(String(params.supplierEmail ?? "").trim());
+  return {
+    kind: valid ? "proceed" : "prompt_email",
+    action: params.action,
+  };
+}
+
 export function buildPurchaseOrderMailtoUrl(
   po: PurchaseOrderPrintable,
   businessName: string,
@@ -754,4 +771,3 @@ export function buildPurchaseOrderEmailHtml(input: {
 </body>
 </html>`;
 }
-

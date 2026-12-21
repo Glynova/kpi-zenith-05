@@ -11,6 +11,7 @@ import {
   Phone,
   Plus,
   Printer,
+  RotateCcw,
   ShieldCheck,
   Trash2,
   Truck,
@@ -19,6 +20,7 @@ import {
 import { toast } from "sonner";
 
 import { GmailComposeDialog } from "@/components/gmail/gmail-compose-dialog";
+import { GmailWebDraftLink } from "@/components/gmail/gmail-web-draft-link";
 import { PoReceivingInspector } from "@/components/po-receiving-inspector";
 import {
   ActionBar,
@@ -43,11 +45,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { copyRichEmailToClipboard, type RichEmailCopyResult } from "@/lib/email-clipboard";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import { fetchUserGmailStatus, startLovableGmailConnect } from "@/lib/gmail-broker";
 import { createPoGmailDraft } from "@/lib/gmail-connector.functions";
 import type { GmailConnectorStatus } from "@/lib/gmail-connector.server";
 import { buildPurchaseOrderGmailPayload } from "@/lib/gmail-document-payloads";
+import { buildGmailWebComposeUrl as buildDirectGmailWebComposeUrl } from "@/lib/gmail-web-compose";
 import { canApprovePurchaseOrders } from "@/lib/permissions";
 import {
   buildGmailWebComposeUrl,
@@ -60,8 +64,10 @@ import {
   poFilterMatches,
   poStatusLabel,
   poStatusTone,
+  resolvePoOutreachDraftAction,
   resolveUnitConversionFactor,
   type PoFilterBucket,
+  type PoOutreachDraftAction,
   type ReceivingInspectionLineComputed,
 } from "@/lib/po-workflow";
 import { printHtmlDocument } from "@/lib/print-frame";
@@ -235,6 +241,8 @@ function OrdersToSuppliersPage() {
   const [connectingGmail, setConnectingGmail] = useState(false);
 
   const [supplierEmailModalPo, setSupplierEmailModalPo] = useState<ShopPurchaseOrder | null>(null);
+  const [pendingEmailDraftAction, setPendingEmailDraftAction] =
+    useState<PoOutreachDraftAction | null>(null);
   const [supplierEmailInput, setSupplierEmailInput] = useState("");
   const [supplierEmailError, setSupplierEmailError] = useState<string | null>(null);
   const [savingSupplierEmail, setSavingSupplierEmail] = useState(false);
@@ -242,6 +250,14 @@ function OrdersToSuppliersPage() {
   const [gmailConnectModalPo, setGmailConnectModalPo] = useState<ShopPurchaseOrder | null>(null);
   const [gmailConnectNotice, setGmailConnectNotice] = useState<string | null>(null);
   const [gmailDialogPo, setGmailDialogPo] = useState<ShopPurchaseOrder | null>(null);
+  const [directDraftReady, setDirectDraftReady] = useState<{
+    poId: string;
+    to: string;
+    subject: string;
+    bodyText: string;
+    bodyHtml: string | null;
+    copyStatus: RichEmailCopyResult;
+  } | null>(null);
   const [draftReady, setDraftReady] = useState<{
     poId: string;
     gmailDraftUrl: string;
@@ -592,6 +608,36 @@ function OrdersToSuppliersPage() {
     }
   }
 
+  function buildPoDraftPayload(po: ShopPurchaseOrder) {
+    return buildPurchaseOrderGmailPayload({
+      po,
+      businessName: state.shopName,
+      businessAddress: state.address,
+      businessPhone: state.userPhone,
+      businessEmail: state.userEmail,
+      businessLogoUrl: state.businessLogoUrl,
+      currencyCode: state.currencyCode,
+    });
+  }
+
+  function handleRequestPoDraft(po: ShopPurchaseOrder, action: PoOutreachDraftAction) {
+    const decision = resolvePoOutreachDraftAction({
+      supplierEmail: po.supplierEmail,
+      action,
+    });
+    if (decision.kind === "prompt_email") {
+      setPendingEmailDraftAction(action);
+      setSupplierEmailInput(po.supplierEmail ?? "");
+      setSupplierEmailError(null);
+      setSupplierEmailModalPo(po);
+      return;
+    }
+    if (action === "preview") {
+      setDirectDraftReady(null);
+      setGmailDialogPo(po);
+    }
+  }
+
   async function handleSaveSupplierEmail(e: React.FormEvent) {
     e.preventDefault();
     if (!supplierEmailModalPo) return;
@@ -603,6 +649,7 @@ function OrdersToSuppliersPage() {
 
     setSavingSupplierEmail(true);
     setSupplierEmailError(null);
+    const pendingAction = pendingEmailDraftAction;
     try {
       await updateSupplier(supplierEmailModalPo.supplierId, { email: cleaned });
       const updatedPo: ShopPurchaseOrder = {
@@ -611,6 +658,36 @@ function OrdersToSuppliersPage() {
       };
       toast.success(`Saved email for ${supplierEmailModalPo.supplierName}.`);
       setSupplierEmailModalPo(null);
+      setPendingEmailDraftAction(null);
+
+      if (pendingAction === "preview") {
+        setDirectDraftReady(null);
+        setGmailDialogPo(updatedPo);
+        return;
+      }
+
+      if (pendingAction === "direct") {
+        const payload = buildPoDraftPayload(updatedPo);
+        const copyStatus = payload.bodyHtml
+          ? await copyRichEmailToClipboard(payload.bodyHtml, payload.bodyText)
+          : "failed";
+        setDirectDraftReady({
+          poId: updatedPo.id,
+          to: payload.to,
+          subject: payload.subject,
+          bodyText: payload.bodyText,
+          bodyHtml: payload.bodyHtml,
+          copyStatus,
+        });
+        if (copyStatus === "rich") {
+          toast.success("HTML layout copied — click Open draft in Gmail and press Ctrl+V.");
+        } else if (copyStatus === "plain") {
+          toast.warning("Copied plain text only. Open draft in Gmail to paste.");
+        } else {
+          toast.info("Supplier email saved. Click Open draft in Gmail to continue.");
+        }
+        return;
+      }
 
       const latestStatus = await refreshGmailStatus();
       if (!latestStatus.connected) {
@@ -708,6 +785,7 @@ function OrdersToSuppliersPage() {
           subtitle={`Order date ${selectedPo.date}${selectedPo.expectedDate ? ` · Expected ${selectedPo.expectedDate.slice(0, 10)}` : ""}`}
           onBack={() => {
             setSelectedPoId(null);
+            setDirectDraftReady(null);
             setMode("detail");
           }}
           right={
@@ -802,12 +880,42 @@ function OrdersToSuppliersPage() {
                 type="button"
                 disabled={isReadOnly}
                 title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
-                onClick={() => setGmailDialogPo(selectedPo)}
+                onClick={() => handleRequestPoDraft(selectedPo, "preview")}
                 className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-primary px-3.5 text-sm font-bold text-primary-foreground hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Mail className="size-4 shrink-0" />
                 HTML draft
               </button>
+
+              {isValidSupplierEmail(String(selectedPo.supplierEmail ?? "").trim()) &&
+              !isReadOnly ? (
+                (() => {
+                  const directPayload = buildPoDraftPayload(selectedPo);
+                  return (
+                    <GmailWebDraftLink
+                      to={directPayload.to}
+                      subject={directPayload.subject}
+                      body={directPayload.bodyText}
+                      bodyHtml={directPayload.bodyHtml}
+                      label="Draft in Gmail"
+                      variant="outline"
+                      size="md"
+                      className="h-10 rounded-[10px] px-3.5 text-sm font-bold"
+                    />
+                  );
+                })()
+              ) : (
+                <button
+                  type="button"
+                  disabled={isReadOnly}
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                  onClick={() => handleRequestPoDraft(selectedPo, "direct")}
+                  className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] border border-border bg-card px-3.5 text-sm font-bold text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <ExternalLink className="size-4 shrink-0 text-primary" />
+                  Draft in Gmail
+                </button>
+              )}
 
               <button
                 type="button"
@@ -838,6 +946,53 @@ function OrdersToSuppliersPage() {
                 </button>
               )}
             </div>
+
+            {directDraftReady?.poId === selectedPo.id && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs">
+                <div className="min-w-0">
+                  <div className="font-bold text-emerald-800 dark:text-emerald-200">
+                    {directDraftReady.copyStatus === "rich"
+                      ? `Formatted HTML copied for ${selectedPo.poNumber}`
+                      : directDraftReady.copyStatus === "plain"
+                        ? `Plain text copied for ${selectedPo.poNumber}`
+                        : `Email saved for ${selectedPo.poNumber}`}
+                  </div>
+                  <div className="mt-0.5 truncate text-muted-foreground">
+                    To: {directDraftReady.to} — open Gmail and press Ctrl+V (or Cmd+V) to paste.
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={buildDirectGmailWebComposeUrl({
+                      to: directDraftReady.to,
+                      subject: directDraftReady.subject,
+                      body: directDraftReady.bodyHtml ? undefined : directDraftReady.bodyText,
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => {
+                      if (!directDraftReady.bodyHtml) return;
+                      void copyRichEmailToClipboard(
+                        directDraftReady.bodyHtml,
+                        directDraftReady.bodyText,
+                      );
+                    }}
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] bg-primary px-3 text-xs font-bold text-primary-foreground hover:opacity-95"
+                  >
+                    <ExternalLink className="size-3.5 shrink-0" />
+                    Open draft in Gmail
+                  </a>
+                  <button
+                    type="button"
+                    aria-label="Dismiss copied draft notice"
+                    onClick={() => setDirectDraftReady(null)}
+                    className="grid size-8 place-items-center rounded-[8px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+              </div>
+            )}
 
             {draftReady?.poId === selectedPo.id && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs">
@@ -1041,6 +1196,7 @@ function OrdersToSuppliersPage() {
           onOpenChange={(open) => {
             if (!open && !savingSupplierEmail) {
               setSupplierEmailModalPo(null);
+              setPendingEmailDraftAction(null);
               setSupplierEmailError(null);
             }
           }}
@@ -1085,7 +1241,10 @@ function OrdersToSuppliersPage() {
                 <button
                   type="button"
                   disabled={savingSupplierEmail}
-                  onClick={() => setSupplierEmailModalPo(null)}
+                  onClick={() => {
+                    setSupplierEmailModalPo(null);
+                    setPendingEmailDraftAction(null);
+                  }}
                   className="inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] border border-border bg-card px-4 text-sm font-bold text-foreground hover:bg-muted disabled:opacity-50"
                 >
                   Cancel
@@ -1188,19 +1347,29 @@ function OrdersToSuppliersPage() {
         placeholder="Search by PO number, supplier, or item"
       />
 
-      <FilterPills<PoFilterBucket>
-        singleRow
-        value={filter}
-        onChange={setFilter}
-        options={[
-          { id: "all", label: `All (${stageCounts.all})` },
-          { id: "pending_approval", label: `Pending (${stageCounts.pending_approval})` },
-          { id: "approved", label: `Approved (${stageCounts.approved})` },
-          { id: "sent", label: `Confirmed (${stageCounts.sent})` },
-          { id: "partially_received", label: `Partial (${stageCounts.partially_received})` },
-          { id: "received", label: `Received (${stageCounts.received})` },
-        ]}
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterPills<PoFilterBucket>
+          singleRow
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { id: "all", label: `All (${stageCounts.all})` },
+            { id: "pending_approval", label: `Pending (${stageCounts.pending_approval})` },
+            { id: "approved", label: `Approved (${stageCounts.approved})` },
+            { id: "sent", label: `Confirmed (${stageCounts.sent})` },
+            { id: "partially_received", label: `Partial (${stageCounts.partially_received})` },
+            { id: "received", label: `Received (${stageCounts.received})` },
+          ]}
+        />
+        <button
+          type="button"
+          onClick={() => navigate({ to: "/supplier-returns" as never })}
+          className="inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-border bg-card px-3.5 py-1.5 text-[13px] font-semibold text-foreground transition hover:border-foreground/25 hover:bg-muted/60 sm:text-sm"
+        >
+          <RotateCcw className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+          Supplier returns
+        </button>
+      </div>
 
       {filtered.length === 0 ? (
         <GroupCard className="p-8 text-center">
@@ -1500,26 +1669,19 @@ function OrdersToSuppliersPage() {
       )}
       {gmailDialogPo &&
         (() => {
-          const payload = buildPurchaseOrderGmailPayload({
-            po: gmailDialogPo,
-            businessName: state.shopName,
-            businessAddress: state.address,
-            businessPhone: state.userPhone,
-            businessEmail: state.userEmail,
-            businessLogoUrl: state.businessLogoUrl,
-            currencyCode: state.currencyCode,
-          });
+          const payload = buildPoDraftPayload(gmailDialogPo);
           return (
             <GmailComposeDialog
               open={Boolean(gmailDialogPo)}
               onOpenChange={(next) => !next && setGmailDialogPo(null)}
               title="Send purchase order"
-              description="Review the formatted PO layout below, then click HTML draft to copy it and open Gmail."
+              description="Formatted PO HTML is copied automatically on open — review below, then click HTML draft to open Gmail and paste (Ctrl+V / Cmd+V)."
               initialTo={payload.to}
               initialSubject={payload.subject}
               initialBodyText={payload.bodyText}
               initialBodyHtml={payload.bodyHtml}
               documentLabel={payload.documentLabel}
+              autoCopyOnOpen
             />
           );
         })()}

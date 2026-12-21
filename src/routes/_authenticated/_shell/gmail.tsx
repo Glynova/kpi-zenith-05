@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { AlertCircle, CheckCircle2, Copy, ExternalLink, Info, Mail, Send } from "lucide-react";
+import { AlertCircle, CheckCircle2, Copy, ExternalLink, Eye, Info, Mail, Send } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
@@ -25,6 +25,7 @@ function GmailWorkspacePage() {
   const [subject, setSubject] = useState("");
   const [bodyText, setBodyText] = useState("");
   const [openedHtmlDraft, setOpenedHtmlDraft] = useState(false);
+  const [showHtmlPreview, setShowHtmlPreview] = useState(false);
   const [copyStatus, setCopyStatus] = useState<RichEmailCopyResult | null>(null);
 
   function handleClear() {
@@ -35,6 +36,7 @@ function GmailWorkspacePage() {
     setSubject("");
     setBodyText("");
     setOpenedHtmlDraft(false);
+    setShowHtmlPreview(false);
     setCopyStatus(null);
   }
 
@@ -181,20 +183,41 @@ function GmailWorkspacePage() {
           </div>
 
           <div>
-            <label
-              htmlFor="gmail-page-body"
-              className="mb-1 block text-xs font-semibold text-muted-foreground"
-            >
-              Message (optional)
-            </label>
-            <textarea
-              id="gmail-page-body"
-              rows={10}
-              value={bodyText}
-              onChange={(e) => setBodyText(e.target.value)}
-              placeholder="Write your email message..."
-              className="min-h-[200px] w-full rounded-xl border border-border bg-input-bg p-3.5 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary sm:min-h-[300px]"
-            />
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label
+                htmlFor="gmail-page-body"
+                className="text-xs font-semibold text-muted-foreground"
+              >
+                {showHtmlPreview ? "Formatted email layout" : "Message (optional)"}
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowHtmlPreview((prev) => !prev)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+              >
+                <Eye className="size-3.5" />
+                {showHtmlPreview ? "Edit text" : "Preview layout"}
+              </button>
+            </div>
+            {showHtmlPreview ? (
+              <div className="overflow-hidden rounded-xl border border-border bg-white">
+                <iframe
+                  title="Formatted email preview"
+                  sandbox=""
+                  srcDoc={formattedHtml}
+                  className="h-[300px] w-full border-0 bg-white"
+                />
+              </div>
+            ) : (
+              <textarea
+                id="gmail-page-body"
+                rows={10}
+                value={bodyText}
+                onChange={(e) => setBodyText(e.target.value)}
+                placeholder="Write your email message..."
+                className="min-h-[200px] w-full rounded-xl border border-border bg-input-bg p-3.5 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary sm:min-h-[300px]"
+              />
+            )}
           </div>
 
           {!openedHtmlDraft ? (

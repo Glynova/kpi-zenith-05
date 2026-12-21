@@ -609,6 +609,8 @@ export function renderPhSalesInvoiceHtml(input: {
   buyerName: string;
   buyerTin?: string;
   buyerAddress?: string;
+  buyerPhone?: string;
+  buyerEmail?: string;
   itemsDescription: string;
   items?: Array<{
     name: string;
@@ -740,6 +742,8 @@ export function renderPhSalesInvoiceHtml(input: {
       <div style="font-weight:700;margin-top:4px;">${escapeHtml(input.buyerName)}</div>
       <div class="muted">TIN: <span class="mono">${escapeHtml(formatPhTin(input.buyerTin) || "—")}</span></div>
       <div class="muted">${escapeHtml(input.buyerAddress || "Philippines")}</div>
+      ${input.buyerPhone?.trim() ? `<div class="muted">Phone: ${escapeHtml(input.buyerPhone.trim())}</div>` : ""}
+      ${input.buyerEmail?.trim() ? `<div class="muted">Email: ${escapeHtml(input.buyerEmail.trim())}</div>` : ""}
     </div>
     <div class="card">
       <div class="muted" style="text-transform:uppercase;font-weight:700;">Tax &amp; Payment Info</div>

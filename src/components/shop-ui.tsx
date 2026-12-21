@@ -41,6 +41,7 @@ import {
 import { isBillingRoutePath, isWorkspaceReadOnly } from "@/lib/billing";
 import { useBusiness } from "@/lib/business-context";
 import { isShiftToggleShortcutEvent } from "@/lib/employee-id";
+import { navigateBackOrFallback } from "@/lib/nav-history";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { useShopStore } from "@/lib/shop-store";
@@ -182,21 +183,18 @@ export function BackHeader({
   right?: ReactNode;
 }) {
   const navigate = useNavigate();
+  const currentPathname = useRouterState({ select: (s) => s.location.pathname });
 
   function handleBack() {
     if (onBack) {
       onBack();
       return;
     }
-    if (backTo) {
-      navigate({ to: backTo as never });
-      return;
-    }
-    if (window.history.length > 1) {
-      window.history.back();
-    } else {
-      navigate({ to: "/dashboard" });
-    }
+    navigateBackOrFallback({
+      navigate,
+      currentPathname,
+      fallbackTo: backTo,
+    });
   }
 
   return (

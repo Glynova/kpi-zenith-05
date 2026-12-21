@@ -172,3 +172,112 @@ export function getInvoiceStatusTone(
   if (status === "Quotation") return "accent";
   return "muted";
 }
+
+export type ResolvedInvoiceCustomerDetails = {
+  name: string;
+  tin?: string;
+  address?: string;
+  email?: string;
+  phone?: string;
+};
+
+export function resolveInvoiceCustomerDetails(
+  invoice: {
+    customerName?: string | null;
+    customerTin?: string | null;
+    customerAddress?: string | null;
+  },
+  customer?: {
+    name?: string | null;
+    tin?: string | null;
+    address?: string | null;
+    email?: string | null;
+    phone?: string | null;
+  } | null,
+): ResolvedInvoiceCustomerDetails {
+  const clean = (value?: string | null) => {
+    const trimmed = String(value ?? "").trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  };
+
+  return {
+    name: clean(invoice.customerName) ?? clean(customer?.name) ?? "Customer",
+    tin: clean(invoice.customerTin) ?? clean(customer?.tin),
+    address: clean(customer?.address) ?? clean(invoice.customerAddress),
+    email: clean(customer?.email),
+    phone: clean(customer?.phone),
+  };
+}
+
+export const OPTIONAL_INVOICE_COLUMNS = new Set<string>([
+  "customer_name_snapshot",
+  "customer_tin_snapshot",
+  "payment_method",
+  "paid_at",
+  "invoice_lines",
+  "show_estimated_cwt",
+  "estimated_cwt_atc",
+  "estimated_cwt_rate",
+  "estimated_cwt_amount",
+  "vat_registered_snapshot",
+  "document_status",
+  "void_reason",
+  "voided_at",
+]);
+
+export function parseMissingColumnName(err: unknown): string | null {
+  if (!err || typeof err !== "object") return null;
+  const rec = err as { code?: unknown; message?: unknown; details?: unknown };
+  const code = typeof rec.code === "string" ? rec.code.trim().toUpperCase() : "";
+  const message = typeof rec.message === "string" ? rec.message : "";
+  const details = typeof rec.details === "string" ? rec.details : "";
+  const text = `${message} ${details}`.trim();
+
+  if (code !== "42703" && code !== "PGRST204" && !/column/i.test(text)) {
+    return null;
+  }
+
+  // PostgREST PGRST204: "Could not find the 'foo' column of 'invoices' in the schema cache"
+  const pgrstMatch = text.match(/could not find the ['"]?([a-z_][a-z0-9_]*)['"]? column/i);
+  if (pgrstMatch?.[1]) return pgrstMatch[1].toLowerCase();
+
+  // PostgreSQL 42703: column "foo" of relation "invoices" does not exist
+  const pgQuotedMatch = text.match(
+    /column\s+"([a-z_][a-z0-9_]*)"(?:\s+of relation|\s+does not exist)/i,
+  );
+  if (pgQuotedMatch?.[1]) return pgQuotedMatch[1].toLowerCase();
+
+  // PostgreSQL 42703: column invoices.foo does not exist
+  const pgQualifiedMatch = text.match(
+    /column\s+[a-z_][a-z0-9_]*\.([a-z_][a-z0-9_]*)\s+does not exist/i,
+  );
+  if (pgQualifiedMatch?.[1]) return pgQualifiedMatch[1].toLowerCase();
+
+  return null;
+}
+
+export async function runInvoiceWriteWithColumnRetry<T extends Record<string, unknown>, E>(
+  payload: T,
+  execute: (candidate: Record<string, unknown>) => Promise<{ error: E | null }>,
+  optionalColumns: ReadonlySet<string> = OPTIONAL_INVOICE_COLUMNS,
+): Promise<{ error: E | null; strippedColumns: string[] }> {
+  const candidate: Record<string, unknown> = { ...payload };
+  const strippedColumns: string[] = [];
+  const maxAttempts = optionalColumns.size + 1;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const result = await execute(candidate);
+    if (!result.error) {
+      return { error: null, strippedColumns };
+    }
+    const missingColumn = parseMissingColumnName(result.error);
+    if (!missingColumn || !optionalColumns.has(missingColumn) || !(missingColumn in candidate)) {
+      return { error: result.error, strippedColumns };
+    }
+    delete candidate[missingColumn];
+    strippedColumns.push(missingColumn);
+  }
+
+  const finalResult = await execute(candidate);
+  return { error: finalResult.error, strippedColumns };
+}

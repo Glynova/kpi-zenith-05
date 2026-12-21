@@ -347,12 +347,13 @@ export function SendReceiptModal({
         open={gmailOpen}
         onOpenChange={setGmailOpen}
         title="Send receipt email"
-        description="Review the formatted receipt layout below, then click HTML draft to copy it and open Gmail."
+        description="Formatted receipt HTML is copied automatically on open — review below, then click HTML draft to open Gmail and paste (Ctrl+V / Cmd+V)."
         initialTo={gmailPayload.to}
         initialSubject={gmailPayload.subject}
         initialBodyText={gmailPayload.bodyText}
         initialBodyHtml={gmailPayload.bodyHtml}
         documentLabel={gmailPayload.documentLabel}
+        autoCopyOnOpen
         onSent={(sentTo) => {
           onSentSuccess(sentTo);
           onClose();

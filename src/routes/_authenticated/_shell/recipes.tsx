@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   AlertTriangle,
   Check,
@@ -23,6 +23,7 @@ import {
 } from "@/components/shop-ui";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { navigateBackOrFallback } from "@/lib/nav-history";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
   buildBatchProductionRequirements,
@@ -206,8 +207,14 @@ function RecipesBomPage() {
     });
   }
 
+  const currentPathname = useRouterState({ select: (s) => s.location.pathname });
+
   function handleBack() {
-    navigate({ to: "/stock" });
+    navigateBackOrFallback({
+      navigate,
+      currentPathname,
+      fallbackTo: "/stock",
+    });
   }
 
   const filteredRecipes = useMemo(() => {

@@ -42,3 +42,16 @@ export async function copyRichEmailToClipboard(
 
   return "failed";
 }
+
+/**
+ * Determines whether a compose dialog should automatically copy its formatted HTML
+ * layout when opened. Guards against duplicate copies across re-renders.
+ */
+export function shouldAutoCopyHtmlOnOpen(params: {
+  open: boolean;
+  hasHtml: boolean;
+  autoCopyOnOpen: boolean;
+  alreadyCopied: boolean;
+}): boolean {
+  return params.open && params.hasHtml && params.autoCopyOnOpen && !params.alreadyCopied;
+}
