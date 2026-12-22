@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { db, type Row } from "@/lib/db";
+import { executeWithMissingColumnFallback } from "@/lib/schema-cache-fallback";
 import { useBusiness } from "@/lib/business-context";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -27,6 +28,7 @@ const TEXT_FIELDS: { key: string; label: string; ph?: boolean }[] = [
   { key: "pos_accreditation_no", label: "POS accreditation no.", ph: true },
   { key: "pos_ptu_no", label: "Permit to use (PTU) no.", ph: true },
   { key: "machine_id_no", label: "Machine ID (MIN)", ph: true },
+  { key: "pos_serial_no", label: "POS Serial Number (S/N)", ph: true },
   { key: "acknowledgement_certificate_no", label: "Acknowledgement Certificate no.", ph: true },
   { key: "base_currency", label: "Base currency" },
   { key: "timezone", label: "Time zone" },
@@ -113,12 +115,34 @@ export function ComplianceSettings() {
     payload.acknowledgement_certificate_date = form.acknowledgement_certificate_date || null;
     payload.invoice_title = form.invoice_title ?? "SALES INVOICE";
     payload.statutory_discount_rules = form.statutory_discount_rules ?? {};
-    const { error } = await db.from("business_compliance").upsert(payload);
+    const { error, strippedColumns } = await executeWithMissingColumnFallback(
+      payload,
+      (nextPayload) => db.from("business_compliance").upsert(nextPayload),
+      {
+        allowedColumnsToStrip: [
+          "pos_serial_no",
+          "pos_accreditation_no",
+          "pos_ptu_no",
+          "machine_id_no",
+          "acknowledgement_certificate_no",
+          "acknowledgement_certificate_date",
+        ],
+      },
+    );
     setSaving(false);
-    if (error) return toast.error(error.message);
+    if (error)
+      return toast.error(
+        error instanceof Error ? error.message : String((error as Row)?.message ?? error),
+      );
     qc.invalidateQueries({ queryKey: ["compliance", businessId] });
     qc.invalidateQueries({ queryKey: ["tax-workspace", businessId] });
     qc.invalidateQueries({ queryKey: ["shop-workspace"] });
+    if (strippedColumns.length > 0) {
+      toast.warning(
+        `Tax registration saved (database update pending for: ${strippedColumns.join(", ")}).`,
+      );
+      return;
+    }
     toast.success("Tax registration saved");
   }
 

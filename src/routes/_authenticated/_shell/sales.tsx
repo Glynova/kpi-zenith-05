@@ -1,17 +1,7 @@
 import { useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import {
-  BarChart3,
-  Coins,
-  Download,
-  FileText,
-  Percent,
-  Printer,
-  Receipt,
-  RotateCcw,
-  Users,
-} from "lucide-react";
+import { Download, FileText, Printer, Receipt, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
 import { InlineStatus, LedgerSurface, SegmentedBar } from "@/components/financial-ui";
@@ -58,6 +48,11 @@ import { useShopStore, type ShopSale } from "@/lib/shop-store";
 import { isManagerOrOwnerStaffRole } from "@/lib/staff-pins";
 import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { buildThermalReceiptPayloadFromSaleAndSnapshots } from "@/lib/tax/receipt-template";
+import {
+  getCompliancePack,
+  getEffectiveTaxIdLabel,
+  normalizeComplianceCountryCode,
+} from "@/lib/tax/compliance-packs";
 import { loadBusinessTaxWorkspace } from "@/lib/tax/service";
 import { printThermalReceipt } from "@/lib/thermal-printer";
 import { cn } from "@/lib/utils";
@@ -110,7 +105,19 @@ function SalesHistoryPage() {
     queryFn: () => loadBusinessTaxWorkspace(state.businessId!),
   });
 
-  const isVatRegistered = Boolean(taxWorkspace?.profile?.isVatRegistered ?? state.vatRegistered);
+  const activeComplianceCode = normalizeComplianceCountryCode(
+    ((taxWorkspace?.profile?.invoiceTemplateConfig as Record<string, unknown> | undefined)
+      ?.compliancePackCode as string | undefined) ?? taxWorkspace?.profile?.countryCode,
+    taxWorkspace?.profile,
+  );
+  const activeCompliancePack = getCompliancePack(activeComplianceCode, taxWorkspace?.profile);
+  const activeTaxIdLabel = getEffectiveTaxIdLabel(activeCompliancePack, taxWorkspace?.profile);
+  const isVatRegistered = Boolean(
+    taxWorkspace?.profile?.taxStatus === "vat_registered" ||
+    taxWorkspace?.profile?.taxStatus === "gst_registered" ||
+    taxWorkspace?.profile?.taxStatus === "sales_tax_registered" ||
+    state.vatRegistered,
+  );
 
   const financialInvoices = useMemo(
     () => state.invoices.filter((inv) => isInvoiceFinancialRecord(inv)),
@@ -628,45 +635,6 @@ function SalesHistoryPage() {
         ]}
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Link
-          to="/invoices"
-          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
-        >
-          <FileText className="size-3.5 text-primary dark:text-blue-400" />
-          Manage Invoices &amp; Quotes
-        </Link>
-        <Link
-          to="/customers"
-          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
-        >
-          <Users className="size-3.5 text-primary dark:text-blue-400" />
-          Customers
-        </Link>
-        <Link
-          to="/daily-close"
-          search={{ tab: "cash" }}
-          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
-        >
-          <Coins className="size-3.5 text-primary dark:text-blue-400" />
-          Cash drawer
-        </Link>
-        <Link
-          to="/promos"
-          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
-        >
-          <Percent className="size-3.5 text-primary dark:text-blue-400" />
-          Promos
-        </Link>
-        <Link
-          to="/reports"
-          className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
-        >
-          <BarChart3 className="size-3.5 text-primary dark:text-blue-400" />
-          Reports
-        </Link>
-      </div>
-
       <SearchField
         value={search}
         onChange={setSearch}
@@ -768,116 +736,197 @@ function SalesHistoryPage() {
                 </span>
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[820px] border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-border bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      <th className="px-3 py-2.5">Date</th>
-                      <th className="px-3 py-2.5">Doc No.</th>
-                      <th className="px-3 py-2.5">Channel</th>
-                      <th className="px-3 py-2.5">Customer &amp; TIN</th>
-                      <th className="px-3 py-2.5">Source / Ref</th>
-                      <th className="px-3 py-2.5 text-right">Gross</th>
-                      <th className="px-3 py-2.5 text-right">VAT / Tax</th>
-                      <th className="px-3 py-2.5">Method</th>
-                      <th className="px-3 py-2.5">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {filteredLedger.map((row) => (
-                      <tr
-                        key={row.id}
-                        onClick={() => {
-                          if (row.channel === "POS") {
-                            const matched = state.sales.find((s) => s.id === row.sourceId);
-                            if (matched) setSelected(matched);
-                          } else {
-                            void navigate({ to: "/invoices" });
-                          }
-                        }}
-                        className={cn(
-                          "cursor-pointer transition-colors hover:bg-muted/40",
-                          row.isVoidOrRefunded && "opacity-60",
-                        )}
-                      >
-                        <td className="whitespace-nowrap px-3 py-2.5 font-mono text-muted-foreground">
-                          {row.dateIso || row.dateLabel}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2.5 font-mono font-semibold text-foreground">
-                          {row.docNumber}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2.5">
-                          <span
-                            className={cn(
-                              "inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-                              row.channel === "Invoice"
-                                ? "bg-primary/15 text-primary"
-                                : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-                            )}
-                          >
-                            {row.channel}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <span className="block font-medium text-foreground">
-                            {row.customerName}
-                          </span>
-                          {row.customerTin && (
-                            <span className="block font-mono text-[10px] text-muted-foreground">
-                              TIN {row.customerTin}
+              <>
+                {/* Mobile (< 768px): Thumb-friendly stacked cards, zero horizontal scrolling */}
+                <div className="divide-y divide-border md:hidden">
+                  {filteredLedger.map((row) => (
+                    <button
+                      key={row.id}
+                      type="button"
+                      onClick={() => {
+                        if (row.channel === "POS") {
+                          const matched = state.sales.find((s) => s.id === row.sourceId);
+                          if (matched) setSelected(matched);
+                        } else {
+                          void navigate({ to: "/invoices" });
+                        }
+                      }}
+                      className={cn(
+                        "block w-full space-y-2 p-4 text-left transition-colors active:bg-muted/40",
+                        row.isVoidOrRefunded && "opacity-60",
+                      )}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate font-mono text-sm font-semibold text-foreground">
+                              {row.docNumber}
                             </span>
-                          )}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">
-                          {row.sourceReference}
-                        </td>
-                        <td
+                            <span
+                              className={cn(
+                                "inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                                row.channel === "Invoice"
+                                  ? "bg-primary/15 text-primary"
+                                  : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+                              )}
+                            >
+                              {row.channel}
+                            </span>
+                          </div>
+                          <span className="mt-0.5 block truncate text-xs font-medium text-foreground">
+                            {row.customerName}
+                            {row.customerTin ? (
+                              <span className="ml-1.5 font-mono text-[11px] font-normal text-muted-foreground">
+                                {activeTaxIdLabel} {row.customerTin}
+                              </span>
+                            ) : null}
+                          </span>
+                        </div>
+                        <span
                           className={cn(
-                            "whitespace-nowrap px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-foreground",
+                            "shrink-0 font-mono text-sm font-bold tabular-nums text-foreground",
                             row.isVoidOrRefunded && "line-through",
                           )}
                         >
                           {formatPhp(row.grossAmount)}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
-                          {row.vatAmount > 0 ? (
-                            <>
-                              <span className="block text-foreground">
-                                {formatPhp(row.vatAmount)}
-                              </span>
-                              <span className="block text-[10px]">
-                                Base {formatPhp(row.vatableSales)}
-                              </span>
-                            </>
-                          ) : (
-                            <span>Exempt</span>
-                          )}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">
-                          {row.paymentMethod}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2.5">
-                          <InlineStatus
-                            tone={
-                              row.paymentStatus === "Paid"
-                                ? "nominal"
-                                : row.paymentStatus === "Partially Paid"
-                                  ? "accent"
-                                  : row.paymentStatus === "Late" || row.paymentStatus === "Refunded"
-                                    ? "danger"
-                                    : row.paymentStatus === "Void"
-                                      ? "muted"
-                                      : "warning"
-                            }
-                          >
-                            {row.paymentStatus}
-                          </InlineStatus>
-                        </td>
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono">{row.dateIso || row.dateLabel}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{row.paymentMethod}</span>
+                        </div>
+                        <InlineStatus
+                          tone={
+                            row.paymentStatus === "Paid"
+                              ? "nominal"
+                              : row.paymentStatus === "Partially Paid"
+                                ? "accent"
+                                : row.paymentStatus === "Late" || row.paymentStatus === "Refunded"
+                                  ? "danger"
+                                  : row.paymentStatus === "Void"
+                                    ? "muted"
+                                    : "warning"
+                          }
+                        >
+                          {row.paymentStatus}
+                        </InlineStatus>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Desktop (>= 768px): Compact full-width table, zero horizontal scrollbars */}
+                <div className="hidden md:block">
+                  <table className="w-full table-fixed border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-border bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        <th className="w-[12%] px-3 py-2.5">Date</th>
+                        <th className="w-[16%] px-3 py-2.5">Doc No.</th>
+                        <th className="w-[10%] px-2 py-2.5">Channel</th>
+                        <th className="w-[22%] px-3 py-2.5">Customer</th>
+                        <th className="w-[12%] px-3 py-2.5 text-right">Total</th>
+                        <th className="w-[10%] px-2 py-2.5 text-right">
+                          {activeCompliancePack.taxLabelShort}
+                        </th>
+                        <th className="w-[9%] px-2 py-2.5">Method</th>
+                        <th className="w-[9%] px-2 py-2.5">Status</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {filteredLedger.map((row) => (
+                        <tr
+                          key={row.id}
+                          onClick={() => {
+                            if (row.channel === "POS") {
+                              const matched = state.sales.find((s) => s.id === row.sourceId);
+                              if (matched) setSelected(matched);
+                            } else {
+                              void navigate({ to: "/invoices" });
+                            }
+                          }}
+                          className={cn(
+                            "cursor-pointer transition-colors hover:bg-muted/40",
+                            row.isVoidOrRefunded && "opacity-60",
+                          )}
+                        >
+                          <td className="truncate px-3 py-2.5 font-mono text-muted-foreground">
+                            {row.dateIso || row.dateLabel}
+                          </td>
+                          <td
+                            className="truncate px-3 py-2.5 font-mono font-semibold text-foreground"
+                            title={row.docNumber}
+                          >
+                            {row.docNumber}
+                          </td>
+                          <td className="px-2 py-2.5">
+                            <span
+                              className={cn(
+                                "inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                                row.channel === "Invoice"
+                                  ? "bg-primary/15 text-primary"
+                                  : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+                              )}
+                            >
+                              {row.channel}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <span
+                              className="block truncate font-medium text-foreground"
+                              title={row.customerName}
+                            >
+                              {row.customerName}
+                            </span>
+                            {row.customerTin && (
+                              <span className="block truncate font-mono text-[10px] text-muted-foreground">
+                                {activeTaxIdLabel} {row.customerTin}
+                              </span>
+                            )}
+                          </td>
+                          <td
+                            className={cn(
+                              "px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-foreground",
+                              row.isVoidOrRefunded && "line-through",
+                            )}
+                          >
+                            {formatPhp(row.grossAmount)}
+                          </td>
+                          <td className="px-2 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
+                            {row.vatAmount > 0 ? formatPhp(row.vatAmount) : "—"}
+                          </td>
+                          <td
+                            className="truncate px-2 py-2.5 text-muted-foreground"
+                            title={row.paymentMethod}
+                          >
+                            {row.paymentMethod}
+                          </td>
+                          <td className="px-2 py-2.5">
+                            <InlineStatus
+                              tone={
+                                row.paymentStatus === "Paid"
+                                  ? "nominal"
+                                  : row.paymentStatus === "Partially Paid"
+                                    ? "accent"
+                                    : row.paymentStatus === "Late" ||
+                                        row.paymentStatus === "Refunded"
+                                      ? "danger"
+                                      : row.paymentStatus === "Void"
+                                        ? "muted"
+                                        : "warning"
+                              }
+                            >
+                              {row.paymentStatus}
+                            </InlineStatus>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </LedgerSurface>
         </>

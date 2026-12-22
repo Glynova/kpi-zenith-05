@@ -64,7 +64,7 @@ import {
 } from "@/lib/tax/validation";
 import { cn } from "@/lib/utils";
 
-type TaxSettingsTab = "profile" | "codes" | "overrides" | "preview" | "audit";
+type TaxSettingsTab = "codes" | "overrides" | "preview" | "audit";
 
 function readProfileField(profile: BusinessTaxProfile, key: string): string {
   switch (key) {
@@ -231,7 +231,7 @@ export function TaxSettingsPanel() {
   const hasRolePermission = canManageTaxSettings(state.businessRole);
   const canEdit = hasRolePermission && !isReadOnly;
 
-  const [activeTab, setActiveTab] = useState<TaxSettingsTab>("profile");
+  const [activeTab, setActiveTab] = useState<TaxSettingsTab>("codes");
   const [busy, setBusy] = useState(false);
   const [confirmPrompt, setConfirmPrompt] = useState<string | null>(null);
   const [pendingCountrySwitch, setPendingCountrySwitch] = useState<{
@@ -577,7 +577,6 @@ export function TaxSettingsPanel() {
   });
 
   const tabs: { id: TaxSettingsTab; label: string }[] = [
-    { id: "profile", label: "Tax profile" },
     { id: "codes", label: "Tax codes" },
     { id: "overrides", label: "Overrides & exemptions" },
     { id: "preview", label: "Test a sample sale" },
@@ -1305,6 +1304,7 @@ export function TaxSettingsPanel() {
           | "posPtuDateIssued"
           | "posPtuValidUntil"
           | "machineIdNo"
+          | "posSerialNo"
           | "posSupplierName"
           | "posSupplierTin"
           | "posSupplierAddress"
@@ -1358,6 +1358,19 @@ export function TaxSettingsPanel() {
                   value={inv?.machineIdNo ?? ""}
                   onChange={(e) => updateInvField("machineIdNo", e.target.value)}
                   placeholder="Enter BIR Machine ID (MIN)"
+                  className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="text-xs font-medium text-muted-foreground">
+                  POS Serial Number (S/N)
+                </label>
+                <input
+                  disabled={!canEdit || busy}
+                  maxLength={80}
+                  value={inv?.posSerialNo ?? ""}
+                  onChange={(e) => updateInvField("posSerialNo", e.target.value)}
+                  placeholder="Enter POS machine/terminal serial number (S/N)"
                   className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground"
                 />
               </div>
@@ -1975,113 +1988,7 @@ export function TaxSettingsPanel() {
         />
       </div>
 
-      {/* TAB 1: TAX PROFILE (100% rendered from country pack config) */}
-      {activeTab === "profile" && (
-        <div className="space-y-4">
-          {profile.countryCode === "PH" &&
-            (() => {
-              const phComplianceAlert = getPhPosComplianceAlert(profile);
-              if (!phComplianceAlert.hasAlert || !phComplianceAlert.bannerMessage) return null;
-              return (
-                <LedgerSurface className="border-l-2 border-l-amber-600/80 p-4">
-                  <div className="flex items-start gap-2.5">
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
-                    <div className="space-y-1">
-                      <h3 className="text-sm font-semibold text-foreground">
-                        Philippine BIR POS receipt compliance alert
-                      </h3>
-                      <span className="block text-xs leading-relaxed text-muted-foreground">
-                        {phComplianceAlert.bannerMessage}
-                      </span>
-                    </div>
-                  </div>
-                </LedgerSurface>
-              );
-            })()}
-
-          {pendingCountrySwitch && (
-            <LedgerSurface className="border-l-2 border-l-amber-600/80 p-4 space-y-3">
-              <div className="flex items-start gap-2.5">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
-                <div>
-                  <h3 className="text-sm font-semibold text-foreground">Switch country pack?</h3>
-                  <span className="block text-xs text-muted-foreground">
-                    Switching to {getCountryPack(pendingCountrySwitch.to).countryName} clears fields
-                    exclusive to {getCountryPack(pendingCountrySwitch.from).countryName}.
-                  </span>
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <Button onClick={confirmCountrySwitch} disabled={busy}>
-                  Continue
-                </Button>
-                <button
-                  type="button"
-                  onClick={() => setPendingCountrySwitch(null)}
-                  className="h-9 rounded-lg border border-border bg-card px-4 text-xs font-medium text-foreground hover:bg-muted/50"
-                >
-                  Cancel
-                </button>
-              </div>
-            </LedgerSurface>
-          )}
-
-          <LedgerSurface className="space-y-4 p-5">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {coreAndPackFields.map((field) => renderPackField(field))}
-            </div>
-
-            {invoiceFields.length > 0 && (
-              <div className="border-t border-border pt-4 space-y-3">
-                <h3 className="text-sm font-semibold text-foreground">
-                  Invoice wording, number series &amp; reporting
-                </h3>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  {invoiceFields.map((field) => renderPackField(field))}
-                </div>
-              </div>
-            )}
-          </LedgerSurface>
-
-          {confirmPrompt && (
-            <LedgerSurface className="border-l-2 border-l-amber-600/80 p-4 space-y-3">
-              <div className="flex items-start gap-2.5">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
-                <div>
-                  <h3 className="text-sm font-semibold text-foreground">
-                    Confirm forward-effective tax change
-                  </h3>
-                  <span className="block text-xs text-muted-foreground">{confirmPrompt}</span>
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <Button onClick={() => void executeSaveProfile(true)} disabled={busy}>
-                  Confirm &amp; save
-                </Button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmPrompt(null)}
-                  className="h-9 rounded-lg border border-border bg-card px-4 text-xs font-medium text-foreground hover:bg-muted/50"
-                >
-                  Cancel
-                </button>
-              </div>
-            </LedgerSurface>
-          )}
-
-          {hasRolePermission && (
-            <ActionBar>
-              <Button
-                disabled={isReadOnly || busy}
-                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
-                onClick={() => void executeSaveProfile(false)}
-              >
-                Save tax configuration
-              </Button>
-            </ActionBar>
-          )}
-        </div>
-      )}
+      {/* Duplicate Tax profile form removed — manage Store Profile, TIN, PTU, MIN & CAS in Store & Tax Setup */}
 
       {/* TAB 2: TAX CODES */}
       {activeTab === "codes" && (

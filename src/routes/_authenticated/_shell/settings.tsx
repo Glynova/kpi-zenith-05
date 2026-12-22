@@ -17,9 +17,6 @@ import {
   Type,
   HelpCircle,
   RefreshCw,
-  Scale,
-  ExternalLink,
-  AlertTriangle,
   Users,
   Wifi,
   WifiOff,
@@ -32,24 +29,16 @@ import { toast } from "sonner";
 
 import { csvTextCell } from "@/lib/csv-escape";
 import { GmailConnectionCard } from "@/components/gmail/gmail-connection-card";
-import { ImageUpload } from "@/components/image-upload";
 import { ConfirmPayrollCountryBanner } from "@/components/payroll/confirm-payroll-country-banner";
 import { LegalEntitiesPanel } from "@/components/payroll/legal-entities-panel";
-import { ReceiptPaperPreview } from "@/components/receipt/receipt-paper-preview";
-import { BirSeriesSettingsPanel } from "@/components/bir-series-settings-panel";
-import { TaxSettingsPanel } from "@/components/tax/tax-settings-panel";
 import { TeamAccess } from "@/components/team-access";
 import {
   buildSampleSaleReceiptPayload,
-  clampReceiptFooter,
   DEFAULT_RECEIPT_FOOTER_SUGGESTION,
   getLegalDetailsSummaryForPack,
-  getMissingRequiredLegalFieldsForPack,
-  getPhPosComplianceAlert,
-  RECEIPT_FOOTER_MAX_LENGTH,
 } from "@/lib/tax/receipt-template";
-import { ensureLegacyShopTinAndAddressMigrated, loadBusinessTaxWorkspace } from "@/lib/tax/service";
-import { getCountryPack, resolveCountryPackVariant } from "@/lib/tax/packs";
+import { loadBusinessTaxWorkspace } from "@/lib/tax/service";
+import { resolveCountryPackVariant } from "@/lib/tax/packs";
 import {
   connectBluetoothThermalPrinter,
   connectUsbThermalPrinter,
@@ -97,17 +86,16 @@ export const Route = createFileRoute("/_authenticated/_shell/settings")({
 });
 
 type SettingsSubView =
-  | "menu"
-  | "shop"
-  | "tax"
-  | "bir"
-  | "entities"
-  | "team"
-  | "printer"
-  | "account"
-  | "password"
-  | "language"
-  | "backup";
+  "menu" | "entities" | "team" | "printer" | "account" | "password" | "language" | "backup";
+
+function resolveStoreTaxRedirectTab(tab?: string): "profile" | "receipt" | "numbering" | null {
+  if (tab === "profile" || tab === "setup") return "profile";
+  if (tab === "receipt" || tab === "shop") return "receipt";
+  if (tab === "numbering" || tab === "compliance" || tab === "tax" || tab === "bir") {
+    return "numbering";
+  }
+  return null;
+}
 
 function SettingsPage() {
   const navigate = useNavigate();
@@ -117,8 +105,6 @@ function SettingsPage() {
     state,
     loading,
     saveShopSettings,
-    dismissReceiptMigrationNotice,
-    syncBusinessLogo,
     signOut,
     refresh,
     offlinePendingCount,
@@ -129,24 +115,18 @@ function SettingsPage() {
   const { isStandalone, isIos, hasNativePrompt, promptInstall } = usePWAInstall();
   const { isReadOnly } = useWorkspaceWriteAccess();
   const { theme, toggle: toggleTheme } = useTheme();
+  const redirectTargetTab = resolveStoreTaxRedirectTab(tab);
   const [sub, setSub] = useState<SettingsSubView>(
-    tab === "tax"
-      ? "tax"
-      : tab === "team"
-        ? "team"
-        : tab === "entities" || entity
-          ? "entities"
-          : "menu",
+    tab === "team" ? "team" : tab === "entities" || entity ? "entities" : "menu",
   );
-  const [savedBanner, setSavedBanner] = useState(false);
+  const [savedBanner] = useState(false);
   const [btPrompt, setBtPrompt] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [syncingLogo, setSyncingLogo] = useState(false);
 
   const qc = useQueryClient();
   const { data: taxWorkspace } = useQuery({
     queryKey: ["tax-workspace", state.businessId],
-    enabled: !!state.businessId && (sub === "menu" || sub === "shop" || sub === "printer"),
+    enabled: !!state.businessId && (sub === "menu" || sub === "printer"),
     queryFn: () => loadBusinessTaxWorkspace(state.businessId!),
   });
   const { data: legalEntities = [] } = useQuery<LegalEntitySummary[]>({
@@ -155,16 +135,6 @@ function SettingsPage() {
       !!state.businessId && hasConfiguredSupabaseEnv() && (sub === "menu" || sub === "entities"),
     queryFn: () => listLegalEntitiesWithCounts(db as never, state.businessId!).catch(() => []),
   });
-
-  const [showMigrationBanner, setShowMigrationBanner] = useState(false);
-
-  // Shop & Receipt form (Y9)
-  const [shopNameDraft, setShopNameDraft] = useState<string | null>(null);
-  const [useRegAddr, setUseRegAddr] = useState<boolean | null>(null);
-  const [storeAddress, setStoreAddress] = useState<string | null>(null);
-  const [footerDraft, setFooterDraft] = useState<string | null>(null);
-  const [logoUrlDraft, setLogoUrlDraft] = useState<string | null | undefined>(undefined);
-  const [showTaxBreakdownDraft, setShowTaxBreakdownDraft] = useState<boolean | null>(null);
 
   // Account form (Y11)
   const [userName, setUserName] = useState<string | null>(null);
@@ -175,68 +145,22 @@ function SettingsPage() {
   const [confirmPass, setConfirmPass] = useState("");
 
   useEffect(() => {
-    if (tab === "tax") setSub("tax");
-    else if (tab === "team") setSub("team");
-    else if (tab === "entities") setSub("entities");
-  }, [tab]);
-
-  useEffect(() => {
-    setShopNameDraft(null);
-    setUseRegAddr(null);
-    setStoreAddress(null);
-    setFooterDraft(null);
-    setLogoUrlDraft(undefined);
-    setShowTaxBreakdownDraft(null);
-  }, [state.businessId]);
-
-  useEffect(() => {
-    if (
-      isReadOnly ||
-      !taxWorkspace?.profile ||
-      sub !== "shop" ||
-      state.receiptMigrationDone ||
-      !state.businessId
-    ) {
+    if (redirectTargetTab) {
+      void navigate({
+        to: "/settings/store-tax" as never,
+        search: { tab: redirectTargetTab } as never,
+        replace: true,
+      });
       return;
     }
-    let cancelled = false;
-    void ensureLegacyShopTinAndAddressMigrated({
-      profile: taxWorkspace.profile,
-      legacyTin: state.tin,
-      legacyAddress: state.address,
-      actorEmail: state.userEmail,
-    })
-      .then(async (res) => {
-        if (cancelled) return;
-        if (res.migrated) {
-          setShowMigrationBanner(true);
-          await saveShopSettings({
-            receiptMigrationDone: true,
-            receiptMigrationNoticePending: true,
-          });
-          void qc.invalidateQueries({ queryKey: ["tax-workspace", state.businessId] });
-        } else {
-          await saveShopSettings({ receiptMigrationDone: true });
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    isReadOnly,
-    taxWorkspace?.profile,
-    sub,
-    state.receiptMigrationDone,
-    state.businessId,
-    state.tin,
-    state.address,
-    state.userEmail,
-    saveShopSettings,
-    qc,
-  ]);
+    if (tab === "team") {
+      setSub("team");
+    } else if (tab === "entities" || entity) {
+      setSub("entities");
+    }
+  }, [redirectTargetTab, tab, entity, navigate]);
 
-  if (loading) {
+  if (loading || redirectTargetTab) {
     return (
       <PageStage size="balanced">
         <BackHeader title="Settings" backTo="/more" />
@@ -245,14 +169,6 @@ function SettingsPage() {
     );
   }
 
-  const effectiveShopName = shopNameDraft ?? state.shopName;
-  const effectiveUseRegAddr = useRegAddr ?? state.useRegisteredAddress;
-  const effectiveStoreAddress = storeAddress ?? state.customAddress ?? "";
-  const effectiveFooter = clampReceiptFooter(
-    footerDraft ?? (state.receiptFooter || DEFAULT_RECEIPT_FOOTER_SUGGESTION),
-  );
-  const effectiveLogoUrl = logoUrlDraft === undefined ? state.businessLogoUrl : logoUrlDraft;
-  const effectiveShowTaxBreakdown = showTaxBreakdownDraft ?? state.showVatOnReceipt;
   const activeRole = ctxRole ?? state.businessRole;
   const effectiveBusinessId = ctxBusinessId ?? state.businessId ?? "";
   const canManageBrand = canConfirmPayrollCountry(activeRole);
@@ -285,420 +201,6 @@ function SettingsPage() {
     a.click();
     URL.revokeObjectURL(url);
     toast.success("Backup file downloaded!");
-  }
-
-  /* Y9 Shop and receipt */
-  if (sub === "shop") {
-    const profile = taxWorkspace?.profile;
-    const pack = getCountryPack(profile?.countryCode ?? "PH");
-    const missingInfo = profile ? getMissingRequiredLegalFieldsForPack(profile) : null;
-    const phPosAlert = profile ? getPhPosComplianceAlert(profile) : null;
-    const legalSummary = profile ? getLegalDetailsSummaryForPack(profile) : null;
-    const livePreview = profile
-      ? buildSampleSaleReceiptPayload({
-          profile,
-          regimes: taxWorkspace?.regimes,
-          rules: taxWorkspace?.rules,
-          withholdingCategories: taxWorkspace?.withholdingCategories,
-          businessTaxCodes: taxWorkspace?.businessTaxCodes,
-          overrides: taxWorkspace?.overrides,
-          displayName: effectiveShopName || "My Shop",
-          logoUrl: effectiveLogoUrl,
-          useRegisteredAddress: effectiveUseRegAddr,
-          storeAddress: effectiveStoreAddress,
-          footerMessage: effectiveFooter,
-          currencyCode: state.currencyCode || pack.currencyCode,
-          timezone: state.timezone,
-          showVat: effectiveShowTaxBreakdown,
-        })
-      : null;
-
-    const showNoticeBanner = state.receiptMigrationNoticePending || showMigrationBanner;
-
-    return (
-      <PageStage size="wide">
-        <BackHeader title="Shop and receipt" onBack={() => setSub("menu")} />
-
-        <ReadOnlyUpgradeNotice actionLabel="edit shop and receipt settings" className="mb-4" />
-
-        {savedBanner && <ShopBannerToast text="Saved!" />}
-
-        {showNoticeBanner && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-sm text-foreground">
-            <div className="flex items-center gap-3">
-              <AlertTriangle className="size-5 shrink-0 text-amber-600 dark:text-amber-400" />
-              <span>TIN and address moved to Tax settings. Please review.</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setShowMigrationBanner(false);
-                void dismissReceiptMigrationNotice();
-              }}
-              className="text-xs font-semibold underline text-foreground/80 hover:text-foreground"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {missingInfo?.bannerMessage && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-foreground">
-            <div className="flex items-center gap-3">
-              <AlertTriangle className="size-5 shrink-0 text-amber-600 dark:text-amber-400" />
-              <span>{missingInfo.bannerMessage}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSub("tax")}
-              className="inline-flex items-center gap-1.5 text-xs font-bold underline text-primary"
-            >
-              Edit in Tax settings <ExternalLink className="size-3.5" />
-            </button>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_360px] lg:items-start">
-          <div className="space-y-6">
-            <GroupCard className="space-y-4 p-5">
-              <div className="space-y-3 rounded-2xl border border-border/80 bg-muted/25 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <ShopLogoBadge
-                      logoUrl={effectiveLogoUrl}
-                      name={effectiveShopName || "My Shop"}
-                      size="lg"
-                    />
-                    <div className="min-w-0">
-                      <h2 className="text-sm font-bold text-foreground">Shop logo</h2>
-                      {!canManageBrand && (
-                        <span className="block text-xs text-muted-foreground">
-                          Only owners or admins can update the logo
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={!canManageBrand || syncingLogo || busy || isReadOnly}
-                    title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
-                    onClick={async () => {
-                      if (isReadOnly) {
-                        toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
-                        return;
-                      }
-                      setSyncingLogo(true);
-                      try {
-                        const synced = await syncBusinessLogo();
-                        if (synced) {
-                          setLogoUrlDraft(synced);
-                          toast.success("Logo synced from Storage!");
-                        } else {
-                          toast.info("No unclaimed logo image found in Storage for this shop.");
-                        }
-                      } catch (err) {
-                        toast.error(err instanceof Error ? err.message : "Could not sync logo.");
-                      } finally {
-                        setSyncingLogo(false);
-                      }
-                    }}
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
-                  >
-                    <RefreshCw className={cn("size-3.5", syncingLogo && "animate-spin")} />
-                    {syncingLogo ? "Syncing..." : "Sync from Storage"}
-                  </button>
-                </div>
-
-                <ImageUpload
-                  variant="dropzone"
-                  pathPrefix="logo"
-                  businessId={state.businessId}
-                  value={effectiveLogoUrl}
-                  onChange={(val) => setLogoUrlDraft(val)}
-                  hint="Upload shop logo"
-                  disabled={!canManageBrand || busy || syncingLogo || isReadOnly}
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="shop-display-name"
-                  className="text-xs font-semibold text-muted-foreground"
-                >
-                  Display name on receipt
-                </label>
-                <input
-                  id="shop-display-name"
-                  disabled={isReadOnly}
-                  value={effectiveShopName}
-                  onChange={(e) => setShopNameDraft(e.target.value)}
-                  className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground disabled:opacity-60"
-                />
-              </div>
-
-              <div className="space-y-3 rounded-2xl border border-border/80 bg-muted/25 p-4">
-                <label className="flex cursor-pointer items-center justify-between gap-3">
-                  <span className="text-sm font-bold text-foreground">
-                    Use registered business address from Tax settings
-                  </span>
-                  <input
-                    type="checkbox"
-                    disabled={isReadOnly}
-                    checked={effectiveUseRegAddr}
-                    onChange={(e) => setUseRegAddr(e.target.checked)}
-                    className="size-5 shrink-0 accent-primary"
-                  />
-                </label>
-                {!effectiveUseRegAddr && (
-                  <div>
-                    <label
-                      htmlFor="shop-store-address"
-                      className="text-xs font-semibold text-muted-foreground"
-                    >
-                      Store or branch address on receipt
-                    </label>
-                    <input
-                      id="shop-store-address"
-                      disabled={isReadOnly}
-                      value={effectiveStoreAddress}
-                      onChange={(e) => setStoreAddress(e.target.value)}
-                      placeholder="e.g. Branch 2, Ayala Mall"
-                      className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground disabled:opacity-60"
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="shop-receipt-footer"
-                    className="text-xs font-semibold text-muted-foreground"
-                  >
-                    Message at bottom of receipt
-                  </label>
-                  <span
-                    className={cn(
-                      "text-xs tabular-nums",
-                      effectiveFooter.length >= RECEIPT_FOOTER_MAX_LENGTH
-                        ? "font-bold text-amber-600 dark:text-amber-400"
-                        : "text-muted-foreground",
-                    )}
-                  >
-                    {effectiveFooter.length}/{RECEIPT_FOOTER_MAX_LENGTH}
-                  </span>
-                </div>
-                <textarea
-                  id="shop-receipt-footer"
-                  rows={2}
-                  maxLength={RECEIPT_FOOTER_MAX_LENGTH}
-                  disabled={isReadOnly}
-                  value={effectiveFooter}
-                  onChange={(e) => setFooterDraft(clampReceiptFooter(e.target.value))}
-                  placeholder={DEFAULT_RECEIPT_FOOTER_SUGGESTION}
-                  className="mt-1 w-full rounded-2xl border border-border bg-input-bg p-3.5 text-sm text-foreground disabled:opacity-60"
-                />
-                {effectiveFooter !== DEFAULT_RECEIPT_FOOTER_SUGGESTION && (
-                  <div className="mt-1.5 flex justify-end">
-                    <button
-                      type="button"
-                      disabled={isReadOnly}
-                      onClick={() => setFooterDraft(DEFAULT_RECEIPT_FOOTER_SUGGESTION)}
-                      className="text-xs font-semibold text-primary hover:underline disabled:opacity-50"
-                    >
-                      Use default suggestion
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div className="rounded-2xl border border-border/80 bg-muted/25 p-4">
-                <label className="flex cursor-pointer items-center justify-between gap-3">
-                  <span className="text-sm font-bold text-foreground">
-                    Show tax breakdown lines on receipt
-                  </span>
-                  <input
-                    type="checkbox"
-                    disabled={isReadOnly}
-                    checked={effectiveShowTaxBreakdown}
-                    onChange={(e) => setShowTaxBreakdownDraft(e.target.checked)}
-                    className="size-5 shrink-0 accent-primary"
-                  />
-                </label>
-              </div>
-            </GroupCard>
-
-            <GroupCard className="space-y-3 p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-foreground">Legal details on your receipt</h2>
-                <button
-                  type="button"
-                  onClick={() => setSub("tax")}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
-                >
-                  Edit in Tax &amp; compliance settings <ExternalLink className="size-3.5" />
-                </button>
-              </div>
-              <div className="grid gap-2.5 rounded-2xl border border-border/80 bg-muted/25 p-4 text-xs">
-                <div className="flex flex-wrap justify-between gap-2">
-                  <span className="text-muted-foreground">Legal entity name</span>
-                  <strong className="text-right text-foreground">
-                    {legalSummary?.legalEntityName || effectiveShopName || "—"}
-                  </strong>
-                </div>
-                <div className="flex flex-wrap justify-between gap-2">
-                  <span className="text-muted-foreground">Registered address</span>
-                  <span className="text-right text-foreground">
-                    {legalSummary?.registeredAddress || "—"}
-                  </span>
-                </div>
-                <div className="flex flex-wrap justify-between gap-2">
-                  <span className="text-muted-foreground">Printed invoice title</span>
-                  <span className="font-semibold text-foreground">
-                    {legalSummary?.invoiceTitle || "Invoice"}
-                  </span>
-                </div>
-                {legalSummary && legalSummary.taxIds.length > 0 ? (
-                  legalSummary.taxIds.map((entry) => (
-                    <div key={entry.label} className="flex flex-wrap justify-between gap-2">
-                      <span className="text-muted-foreground">{entry.label}</span>
-                      <span className="font-mono font-semibold text-foreground">{entry.value}</span>
-                    </div>
-                  ))
-                ) : (
-                  <div className="flex flex-wrap justify-between gap-2">
-                    <span className="text-muted-foreground">{pack.taxIdLabel}</span>
-                    <span className="font-mono text-muted-foreground">Not set</span>
-                  </div>
-                )}
-                {profile?.countryCode === "PH" && (
-                  <>
-                    <div className="flex flex-wrap justify-between gap-2 border-t border-border/60 pt-2">
-                      <span className="text-muted-foreground">PTU No. / MIN</span>
-                      <span className="font-mono font-semibold text-foreground">
-                        {[
-                          profile.invoiceTemplateConfig?.posPtuNo?.trim(),
-                          profile.invoiceTemplateConfig?.machineIdNo?.trim(),
-                        ]
-                          .filter(Boolean)
-                          .join(" · ") || "Not set"}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap justify-between gap-2">
-                      <span className="text-muted-foreground">Accreditation No.</span>
-                      <span className="font-mono font-semibold text-foreground">
-                        {profile.invoiceTemplateConfig?.posAccreditationNo?.trim() || "Not set"}
-                      </span>
-                    </div>
-                    {phPosAlert?.hasAlert && (
-                      <span className="block text-[11px] leading-snug text-amber-700 dark:text-amber-300">
-                        Empty BIR POS permit/supplier fields are omitted on receipts.{" "}
-                        <button
-                          type="button"
-                          onClick={() => setSub("tax")}
-                          className="font-semibold underline"
-                        >
-                          Review in Tax settings
-                        </button>
-                      </span>
-                    )}
-                  </>
-                )}
-              </div>
-            </GroupCard>
-
-            <ActionBar align="start">
-              <PrimaryButton
-                inline
-                disabled={busy || syncingLogo || isReadOnly}
-                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
-                onClick={async () => {
-                  if (isReadOnly) {
-                    toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
-                    return;
-                  }
-                  setBusy(true);
-                  try {
-                    await saveShopSettings({
-                      shopName: effectiveShopName.trim() || state.shopName,
-                      useRegisteredAddress: effectiveUseRegAddr,
-                      customAddress: effectiveStoreAddress.trim(),
-                      receiptFooter: clampReceiptFooter(effectiveFooter),
-                      showVatOnReceipt: effectiveShowTaxBreakdown,
-                      ...(logoUrlDraft !== undefined ? { businessLogoUrl: logoUrlDraft } : {}),
-                    });
-                    setShopNameDraft(null);
-                    setUseRegAddr(null);
-                    setStoreAddress(null);
-                    setFooterDraft(null);
-                    setLogoUrlDraft(undefined);
-                    setShowTaxBreakdownDraft(null);
-                    setSavedBanner(true);
-                    toast.success("Saved!");
-                  } catch (err) {
-                    toast.error(err instanceof Error ? err.message : "Could not save settings.");
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                Save changes
-              </PrimaryButton>
-            </ActionBar>
-          </div>
-
-          <div className="w-full lg:sticky lg:top-24">
-            <div className="space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-xs overflow-x-auto">
-              <div className="flex items-start justify-between gap-2">
-                <h2 className="font-display text-sm font-bold text-foreground">
-                  Receipt preview · {pack.countryName}
-                </h2>
-                {profile && (
-                  <span className="text-xs font-medium text-muted-foreground">
-                    {profile.priceIncludesTax ? "Tax-inclusive" : "Tax-exclusive"}
-                  </span>
-                )}
-              </div>
-
-              {livePreview ? (
-                <ReceiptPaperPreview payload={livePreview.payload} compact />
-              ) : (
-                <div className="rounded-xl border border-border bg-muted/30 p-6 text-center text-xs text-muted-foreground">
-                  Loading country pack preview...
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </PageStage>
-    );
-  }
-
-  /* Tax & BIR CAS settings */
-  if (sub === "tax") {
-    return (
-      <PageStage size="wide">
-        <BackHeader
-          title="Tax & compliance settings"
-          onBack={() => {
-            setSub("menu");
-            if (tab === "tax") {
-              void navigate({ to: "/settings", search: { tab: undefined } });
-            }
-          }}
-        />
-        <TaxSettingsPanel />
-      </PageStage>
-    );
-  }
-
-  /* BIR & Invoice Series settings */
-  if (sub === "bir") {
-    return (
-      <PageStage size="wide">
-        <BirSeriesSettingsPanel businessId={state.businessId} onBack={() => setSub("menu")} />
-      </PageStage>
-    );
   }
 
   /* Legal entities & payroll country */
@@ -1223,7 +725,12 @@ function SettingsPage() {
           </h2>
           <GroupCard>
             <ListRow
-              onClick={() => setSub("shop")}
+              onClick={() =>
+                void navigate({
+                  to: "/settings/store-tax" as never,
+                  search: { tab: "profile" } as never,
+                })
+              }
               leading={
                 <ShopLogoBadge
                   logoUrl={state.businessLogoUrl}
@@ -1231,30 +738,18 @@ function SettingsPage() {
                   size="md"
                 />
               }
-              title="Shop and receipt"
+              title="Store & Tax Setup"
               subtitle={(() => {
                 const profile = taxWorkspace?.profile;
                 if (profile) {
                   const summary = getLegalDetailsSummaryForPack(profile);
                   const firstId = summary.taxIds[0];
-                  return `${state.shopName || "My Shop"} · ${
-                    firstId
-                      ? `${firstId.label} ${firstId.value}`
-                      : `${summary.countryName} · Not set`
+                  return `Profile, receipts, numbering & local rules · ${
+                    firstId ? `${firstId.label} ${firstId.value}` : summary.countryName
                   }`;
                 }
-                return `${state.shopName || "My Shop"} · ${state.tin ? `TIN ${state.tin}` : "Receipt branding & preview"}`;
+                return "Profile, receipts, numbering & local compliance";
               })()}
-              showChevron
-            />
-            <ListRow
-              onClick={() => setSub("tax")}
-              leading={
-                <IconTile tone="blue">
-                  <Scale className="size-5" />
-                </IconTile>
-              }
-              title="Tax & compliance settings"
               trailing={(() => {
                 const profile = taxWorkspace?.profile;
                 if (profile) {
@@ -1263,33 +758,15 @@ function SettingsPage() {
                     profile.taxStatus,
                     profile,
                   );
-                  const registered =
-                    profile.taxStatus === "vat_registered" ||
-                    profile.taxStatus === "gst_registered" ||
-                    profile.taxStatus === "sales_tax_registered";
                   return (
-                    <StatusPill tone={registered ? "green" : "slate"}>
-                      {profile.countryCode} · {variant.statusLabel}
+                    <StatusPill tone="slate">
+                      {profile.countryCode === "XX" ? "Global" : profile.countryCode} ·{" "}
+                      {variant.statusLabel}
                     </StatusPill>
                   );
                 }
-                return (
-                  <StatusPill tone={state.vatRegistered ? "green" : "slate"}>
-                    {state.vatRegistered ? "VAT" : "Non-VAT"}
-                  </StatusPill>
-                );
+                return undefined;
               })()}
-              showChevron
-            />
-            <ListRow
-              onClick={() => setSub("bir")}
-              leading={
-                <IconTile tone="blue">
-                  <FileText className="size-5" />
-                </IconTile>
-              }
-              title="BIR & Invoice Series"
-              subtitle="POS/Invoicing prefixes, permits & E-Journal"
               showChevron
             />
             <ListRow

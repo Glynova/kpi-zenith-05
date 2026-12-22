@@ -15,6 +15,10 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { db, callRpc, type Row } from "@/lib/db";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
+import {
+  isMissingZReadingRegisterColumnError,
+  REGISTER_OVERRIDE_MIGRATION_MESSAGE,
+} from "@/lib/schema-cache-fallback";
 import { createAndCompletePosSale, orderTotals } from "@/lib/sales";
 import {
   drainPendingBirFinalizations,
@@ -69,7 +73,11 @@ import {
 import {
   buildReadingPreviewFromSales,
   computeAccumulatingGrandTotalSummary,
+  computeCashDrawerTotalsFromSales,
+  computeExpectedDrawerCash,
+  getNextZReadingNumber,
   hasZReadingForDayAndRegister,
+  isManualCashDrawerTransaction,
   isMissingReadingBackendError,
   parseNumericRecord,
   POS_READING_RPCS,
@@ -1529,6 +1537,12 @@ type ShopStoreCtx = {
     employeeId?: string | null;
   }) => Promise<AttendanceShiftRecord[]>;
   openRegister: (openingCash: number) => Promise<void>;
+  updateRegisterMetadata: (input: {
+    registerId: string;
+    machineIdNo?: string | null;
+    serialNumber?: string | null;
+    posPtuNo?: string | null;
+  }) => Promise<void>;
   addCashTransaction: (type: "cash_in" | "cash_out", amount: number, note: string) => Promise<void>;
   generateXReading: (input?: {
     registerId?: string | null;
@@ -2176,7 +2190,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               id: "preview-reg-1",
               name: "Main till",
               status: shop.cashDrawerOpen ? "open" : "closed",
+              openedAt: (shop as Record<string, any>).cashDrawerOpenedAt ?? null,
               openingCash: Number(shop.openingCash ?? 0),
+              machineIdNo: (shop as Record<string, any>).previewRegisterMeta?.machineIdNo ?? null,
+              serialNumber: (shop as Record<string, any>).previewRegisterMeta?.serialNumber ?? null,
+              posPtuNo: (shop as Record<string, any>).previewRegisterMeta?.posPtuNo ?? null,
             },
           ],
           openingCash: Number(shop.openingCash ?? 0),
@@ -4039,9 +4057,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           openedAt: r.opened_at ? String(r.opened_at) : null,
           closedAt: r.closed_at ? String(r.closed_at) : null,
           openingCash: Number(r.opening_cash ?? 0),
+          machineIdNo: r.machine_id_no ? String(r.machine_id_no) : null,
+          serialNumber: r.serial_number ? String(r.serial_number) : null,
+          posPtuNo: r.pos_ptu_no ? String(r.pos_ptu_no) : null,
         }));
         const openReg = registers.find((r) => r.status === "open") ?? null;
         const cashTxns = ((cashTxnRes.data ?? []) as Row[]).filter((t) => {
+          if (!isManualCashDrawerTransaction(t)) return false;
           const txnKey = isoDateKey(
             String(t.transaction_date || t.created_at || ""),
             resolvedTimezone,
@@ -4049,10 +4071,20 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           return !txnKey || txnKey === todayStr;
         });
         const cashAddedToday = cashTxns
-          .filter((t) => t.type === "cash_in" || t.type === "in")
+          .filter((t) => {
+            const type = String(t.type ?? "")
+              .trim()
+              .toLowerCase();
+            return type === "cash_in" || type === "in";
+          })
           .reduce((s, t) => s + Number(t.amount ?? 0), 0);
         const cashRemovedToday = cashTxns
-          .filter((t) => t.type === "cash_out" || t.type === "out")
+          .filter((t) => {
+            const type = String(t.type ?? "")
+              .trim()
+              .toLowerCase();
+            return type === "cash_out" || type === "out";
+          })
           .reduce((s, t) => s + Number(t.amount ?? 0), 0);
 
         const xReadingsFromDb: XReadingRecord[] = ((xReadingsRes?.data ?? []) as Row[]).map((x) => {
@@ -4084,8 +4116,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             netSales: Number(x.net_sales ?? 0),
             paymentTotals: parseNumericRecord(x.payment_totals),
             openingCash: Number(x.opening_cash ?? 0),
+            cashSales: x.cash_sales != null ? Number(x.cash_sales) : undefined,
             cashAdded: Number(x.cash_added ?? 0),
             cashRemoved: Number(x.cash_removed ?? 0),
+            cashRefunds: x.cash_refunds != null ? Number(x.cash_refunds) : undefined,
             expectedCash: Number(x.expected_cash ?? 0),
             generatedByName:
               (typeof x.generated_by_name === "string" && x.generated_by_name.trim()) ||
@@ -4132,6 +4166,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             netSales: Number(z.net_sales ?? 0),
             paymentTotals: parseNumericRecord(z.payment_totals),
             openingCash: Number(z.opening_cash ?? 0),
+            cashSales: z.cash_sales != null ? Number(z.cash_sales) : undefined,
+            cashAdded: z.cash_added != null ? Number(z.cash_added) : undefined,
+            cashRemoved: z.cash_removed != null ? Number(z.cash_removed) : undefined,
+            cashRefunds: z.cash_refunds != null ? Number(z.cash_refunds) : undefined,
             expectedCash: Number(z.expected_cash ?? 0),
             countedCash: z.counted_cash != null ? Number(z.counted_cash) : null,
             cashVariance: z.cash_variance != null ? Number(z.cash_variance) : null,
@@ -13237,6 +13275,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         updateLocalPreviewShop({
           cashDrawerOpen: true,
           openingCash,
+          ...({ cashDrawerOpenedAt: new Date().toISOString() } as Record<string, unknown>),
         });
         refresh();
         return;
@@ -13305,6 +13344,52 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       refresh,
       reloadOfflineQueues,
     ],
+  );
+
+  const updateRegisterMetadata = useCallback(
+    async (input: {
+      registerId: string;
+      machineIdNo?: string | null;
+      serialNumber?: string | null;
+      posPtuNo?: string | null;
+    }) => {
+      if (!state.businessId || !input.registerId) return;
+      const clean = (val?: string | null) => {
+        const t = (val ?? "").trim();
+        return t ? t : null;
+      };
+      const machineIdNo = clean(input.machineIdNo);
+      const serialNumber = clean(input.serialNumber);
+      const posPtuNo = clean(input.posPtuNo);
+
+      if (!hasConfiguredSupabaseEnv()) {
+        updateLocalPreviewShop({
+          ...({
+            previewRegisterMeta: { machineIdNo, serialNumber, posPtuNo },
+          } as Record<string, unknown>),
+        });
+        refresh();
+        return;
+      }
+
+      const { error } = await db
+        .from("cash_registers")
+        .update({
+          machine_id_no: machineIdNo,
+          serial_number: serialNumber,
+          pos_ptu_no: posPtuNo,
+        })
+        .eq("id", input.registerId)
+        .eq("business_id", state.businessId);
+      if (error) {
+        if (isMissingZReadingRegisterColumnError(error)) {
+          throw new Error(REGISTER_OVERRIDE_MIGRATION_MESSAGE);
+        }
+        throw error;
+      }
+      refresh();
+    },
+    [state.businessId, refresh],
   );
 
   const addCashTransaction = useCallback(
@@ -13441,13 +13526,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         return s.createdAt >= periodStart;
       });
 
-      const cashSales = shiftSales
-        .filter((s) => s.status !== "Refunded" && s.method === "Cash")
-        .reduce((sum, s) => sum + s.total, 0);
-      const expectedCash = Math.max(
-        0,
-        state.openingCash + cashSales + state.cashAddedToday - state.cashRemovedToday,
-      );
+      const { cashSales, cashRefunds } = computeCashDrawerTotalsFromSales(shiftSales);
+      const expectedCash = computeExpectedDrawerCash({
+        openingCash: state.openingCash,
+        cashSales,
+        cashAdded: state.cashAddedToday,
+        cashRemoved: state.cashRemovedToday,
+        cashRefunds,
+      });
 
       const buildFallbackXRecord = (): XReadingRecord => {
         const nextXNumber =
@@ -13501,8 +13587,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           netSales: preview.netSales,
           paymentTotals: preview.paymentTotals,
           openingCash: preview.openingCash,
+          cashSales: preview.cashSales,
           cashAdded: preview.cashAdded,
           cashRemoved: preview.cashRemoved,
+          cashRefunds: preview.cashRefunds,
           expectedCash: preview.expectedCash,
           generatedByName: preview.generatedBy,
           createdAt: nowIso,
@@ -13586,8 +13674,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               netSales: Number(xRow.net_sales ?? 0),
               paymentTotals: parseNumericRecord(xRow.payment_totals),
               openingCash: Number(xRow.opening_cash ?? state.openingCash),
+              cashSales: xRow.cash_sales != null ? Number(xRow.cash_sales) : cashSales,
               cashAdded: Number(xRow.cash_added ?? state.cashAddedToday),
               cashRemoved: Number(xRow.cash_removed ?? state.cashRemovedToday),
+              cashRefunds: xRow.cash_refunds != null ? Number(xRow.cash_refunds) : cashRefunds,
               expectedCash: Number(xRow.expected_cash ?? expectedCash),
               generatedByName:
                 (typeof xRow.generated_by_name === "string" && xRow.generated_by_name.trim()) ||
@@ -13704,9 +13794,22 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const targetRegisterId =
         options?.registerId !== undefined ? options.registerId : state.activeRegisterId;
 
-      if (hasZReadingForDayAndRegister(state.zReadings, businessDate, targetRegisterId)) {
+      const targetRegister = targetRegisterId
+        ? (state.cashRegisters.find((r) => r.id === targetRegisterId) ?? null)
+        : null;
+
+      if (
+        hasZReadingForDayAndRegister(
+          state.zReadings,
+          businessDate,
+          targetRegisterId,
+          targetRegister,
+        )
+      ) {
         throw new Error(
-          "A locked Z-Reading has already been generated for this register and business day.",
+          targetRegisterId
+            ? "This day is already closed for this register. Open a new shift before closing again."
+            : "A locked Z-Reading has already been generated for all registers on this business day.",
         );
       }
 
@@ -13725,12 +13828,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           registerId: targetRegisterId,
           timeZone: state.timezone,
         });
-        const nextZNumber =
-          state.zReadings
-            .filter((z) =>
-              !targetRegisterId ? true : !z.registerId || z.registerId === targetRegisterId,
-            )
-            .reduce((max, z) => Math.max(max, z.zNumber), 0) + 1;
+        const nextZNumber = getNextZReadingNumber(state.zReadings, targetRegisterId);
         const preview = buildReadingPreviewFromSales({
           kind: "z",
           readingDate: businessDate,
@@ -13739,8 +13837,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           nextCounter: nextZNumber,
           beginningGrandTotal: gtSummary.dayOpeningGrandTotal,
           registerId: targetRegisterId ?? null,
-          registerName:
-            state.cashRegisters.find((r) => r.id === targetRegisterId)?.name || "Main till",
+          registerName: targetRegister?.name || "Main till",
           generatedBy: state.userName || "Manager",
           sales: todaysSales,
           openingCash: state.openingCash,
@@ -13776,6 +13873,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           netSales: preview.netSales,
           paymentTotals: preview.paymentTotals,
           openingCash: preview.openingCash,
+          cashSales: preview.cashSales,
+          cashAdded: preview.cashAdded,
+          cashRemoved: preview.cashRemoved,
+          cashRefunds: preview.cashRefunds,
           expectedCash: preview.expectedCash,
           countedCash: actualCash,
           cashVariance: preview.cashVariance,
@@ -13795,11 +13896,20 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         return zRecord;
       }
 
-      const { data: zId, error: zError } = await callRpc("close_day_z", {
+      let zRes = await callRpc("close_day_z", {
         _business_id: state.businessId,
         _date: businessDate,
         _register_id: targetRegisterId ?? undefined,
+        _counted_cash: actualCash,
       });
+      if (zRes.error && isMissingReadingBackendError(zRes.error)) {
+        zRes = await callRpc("close_day_z", {
+          _business_id: state.businessId,
+          _date: businessDate,
+          _register_id: targetRegisterId ?? undefined,
+        });
+      }
+      const { data: zId, error: zError } = zRes;
       if (zError) throw zError;
 
       if (targetRegisterId && targetRegisterId === state.activeRegisterId) {
@@ -13846,6 +13956,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             netSales: Number(zRow.net_sales ?? 0),
             paymentTotals: parseNumericRecord(zRow.payment_totals),
             openingCash: Number(zRow.opening_cash ?? state.openingCash),
+            cashSales: zRow.cash_sales != null ? Number(zRow.cash_sales) : undefined,
+            cashAdded: zRow.cash_added != null ? Number(zRow.cash_added) : undefined,
+            cashRemoved: zRow.cash_removed != null ? Number(zRow.cash_removed) : undefined,
+            cashRefunds: zRow.cash_refunds != null ? Number(zRow.cash_refunds) : undefined,
             expectedCash: Number(zRow.expected_cash ?? 0),
             countedCash: zRow.counted_cash != null ? Number(zRow.counted_cash) : actualCash,
             cashVariance: zRow.cash_variance != null ? Number(zRow.cash_variance) : null,
@@ -15914,6 +16028,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       voidPayrollPayout: guardAsync(voidPayrollPayout),
       fetchAttendanceHistory,
       openRegister: guardAsync(openRegister),
+      updateRegisterMetadata: guardAsync(updateRegisterMetadata),
       addCashTransaction: guardAsync(addCashTransaction),
       generateXReading: guardAsync(generateXReading),
       closeDay: guardAsync(closeDay),
@@ -16030,6 +16145,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     voidPayrollPayout,
     fetchAttendanceHistory,
     openRegister,
+    updateRegisterMetadata,
     addCashTransaction,
     generateXReading,
     closeDay,

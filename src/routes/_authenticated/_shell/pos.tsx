@@ -4049,7 +4049,7 @@ function SellPosPage() {
             </DropdownMenuContent>
           </DropdownMenu>
           {scanControls}
-          {registerFeatureControls(false)}
+          {registerFeatureControls(true)}
         </div>
       </div>
 

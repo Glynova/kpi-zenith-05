@@ -2,6 +2,7 @@
 import { db, type Row } from "@/lib/db";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import { getCountryEntry, resolvePackCountryCode } from "@/lib/locale-catalog";
+import { executeWithMissingColumnFallback } from "@/lib/schema-cache-fallback";
 import { extractErrorMessage } from "@/lib/setup-helpers";
 import {
   assertActiveBusinessSubscription,
@@ -633,6 +634,7 @@ export async function loadBusinessTaxWorkspace(
             : {}),
           ...(isPh && compRow?.pos_ptu_no ? { posPtuNo: String(compRow.pos_ptu_no) } : {}),
           ...(isPh && compRow?.machine_id_no ? { machineIdNo: String(compRow.machine_id_no) } : {}),
+          ...(isPh && compRow?.pos_serial_no ? { posSerialNo: String(compRow.pos_serial_no) } : {}),
           ...(isPh && compRow?.acknowledgement_certificate_no
             ? { acknowledgementCertificateNo: String(compRow.acknowledgement_certificate_no) }
             : {}),
@@ -1008,6 +1010,8 @@ export async function saveBusinessTaxProfileWithClient(
       profile.countryCode === "PH" ? profile.invoiceTemplateConfig.posPtuNo || null : null,
     machine_id_no:
       profile.countryCode === "PH" ? profile.invoiceTemplateConfig.machineIdNo || null : null,
+    pos_serial_no:
+      profile.countryCode === "PH" ? profile.invoiceTemplateConfig.posSerialNo || null : null,
     acknowledgement_certificate_no:
       profile.countryCode === "PH"
         ? profile.invoiceTemplateConfig.acknowledgementCertificateNo || null
@@ -1020,29 +1024,44 @@ export async function saveBusinessTaxProfileWithClient(
     timezone: nextTimezone,
   };
 
+  const optionalComplianceColumns = [
+    "pos_serial_no",
+    "pos_accreditation_no",
+    "pos_ptu_no",
+    "machine_id_no",
+    "acknowledgement_certificate_no",
+    "acknowledgement_certificate_date",
+  ] as const;
+
   const upsertCompliance = async () => {
-    const { error: compErr } = await client
-      .from("business_compliance")
-      .upsert(compliancePayload, { onConflict: "business_id" });
-    if (!compErr) return;
+    const attemptUpsert = (payload: Record<string, unknown>) =>
+      executeWithMissingColumnFallback(
+        payload,
+        (nextPayload) =>
+          client.from("business_compliance").upsert(nextPayload, { onConflict: "business_id" }),
+        { allowedColumnsToStrip: optionalComplianceColumns },
+      );
+
+    const firstAttempt = await attemptUpsert(compliancePayload);
+    if (!firstAttempt.error) return;
 
     if (
-      isLegacyComplianceInvoiceTitleError(compErr) &&
+      isLegacyComplianceInvoiceTitleError(firstAttempt.error) &&
       compliancePayload.invoice_title !== "SALES INVOICE"
     ) {
-      const retryComp = await client
-        .from("business_compliance")
-        .upsert(
-          { ...compliancePayload, invoice_title: "SALES INVOICE" },
-          { onConflict: "business_id" },
-        );
+      const retryComp = await attemptUpsert({
+        ...compliancePayload,
+        invoice_title: "SALES INVOICE",
+      });
       if (!retryComp.error) return;
       throw new Error(
         extractErrorMessage(retryComp.error, "Could not save business compliance settings."),
       );
     }
 
-    throw new Error(extractErrorMessage(compErr, "Could not save business compliance settings."));
+    throw new Error(
+      extractErrorMessage(firstAttempt.error, "Could not save business compliance settings."),
+    );
   };
 
   await Promise.all([

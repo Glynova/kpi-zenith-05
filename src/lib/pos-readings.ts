@@ -1,6 +1,6 @@
 import { csvTextCell } from "@/lib/csv-escape";
 import { DEFAULT_BUSINESS_TIMEZONE } from "@/lib/date-range";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrencyExact } from "@/lib/format";
 import {
   normalizeReceiptSettings,
   receiptFontPt,
@@ -36,6 +36,9 @@ export type RegisterOption = {
   openedAt?: string | null;
   closedAt?: string | null;
   openingCash: number;
+  machineIdNo?: string | null;
+  serialNumber?: string | null;
+  posPtuNo?: string | null;
 };
 
 export type ReadingSaleInput = {
@@ -81,6 +84,10 @@ export type ReadingHeaderContext = {
   shopAddress?: string;
   shopPhone?: string;
   tin?: string;
+  tinBranchCode?: string;
+  min?: string;
+  serialNumber?: string;
+  ptuNo?: string;
   countryCode?: string;
   taxStatus?: string;
   taxStatusLabel?: string;
@@ -117,6 +124,10 @@ export type ZReadingRecord = {
   netSales: number;
   paymentTotals: Record<string, number>;
   openingCash: number;
+  cashSales?: number;
+  cashAdded?: number;
+  cashRemoved?: number;
+  cashRefunds?: number;
   expectedCash: number;
   countedCash?: number | null;
   cashVariance?: number | null;
@@ -151,8 +162,10 @@ export type XReadingRecord = {
   netSales: number;
   paymentTotals: Record<string, number>;
   openingCash: number;
+  cashSales?: number;
   cashAdded: number;
   cashRemoved: number;
+  cashRefunds?: number;
   expectedCash: number;
   generatedByName: string;
   createdAt: string;
@@ -203,6 +216,152 @@ export type EJournalFilter = {
 
 function round2(n: number): number {
   return Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+}
+
+export function formatBirTin(tin?: string | null, branchCode?: string | null): string {
+  const raw = (tin ?? "").trim();
+  if (!raw) return "";
+  const digits = raw.replace(/\D/g, "");
+  const branchDigits = (branchCode ?? "").replace(/\D/g, "").slice(0, 3);
+  if (digits.length === 12) {
+    return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6, 9)}-${digits.slice(9, 12)}`;
+  }
+  if (digits.length === 9) {
+    const branch = branchDigits ? branchDigits.padStart(3, "0") : "000";
+    return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6, 9)}-${branch}`;
+  }
+  return raw;
+}
+
+const TENDER_DISPLAY_LABELS: Record<string, string> = {
+  cash: "Cash",
+  card: "Card",
+  credit_card: "Card",
+  debit_card: "Debit Card",
+  digital_wallet: "Digital Wallet",
+  e_wallet: "Digital Wallet",
+  ewallet: "Digital Wallet",
+  "e-wallet": "Digital Wallet",
+  gcash: "GCash",
+  maya: "Maya",
+  paymaya: "Maya",
+  qrph: "QR Ph",
+  qr_ph: "QR Ph",
+  bank: "Bank Transfer",
+  bank_transfer: "Bank Transfer",
+  transfer: "Bank Transfer",
+  cheque: "Check",
+  check: "Check",
+  credit: "Store Credit",
+  store_credit: "Store Credit",
+  pay_later: "Pay Later",
+};
+
+export function formatTenderLabel(method: string): string {
+  const clean = (method || "").trim();
+  if (!clean) return "Cash";
+  const key = clean.toLowerCase().replace(/\s+/g, "_");
+  if (TENDER_DISPLAY_LABELS[key]) return TENDER_DISPLAY_LABELS[key];
+  const lower = clean.toLowerCase();
+  if (TENDER_DISPLAY_LABELS[lower]) return TENDER_DISPLAY_LABELS[lower];
+  return clean.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+export function isManualCashDrawerTransaction(row: {
+  type?: unknown;
+  category?: unknown;
+  description?: unknown;
+}): boolean {
+  const category = String(row.category ?? "")
+    .trim()
+    .toLowerCase();
+  if (
+    category === "sales" ||
+    category === "sale" ||
+    category === "sale_refund" ||
+    category === "refund"
+  ) {
+    return false;
+  }
+  const type = String(row.type ?? "")
+    .trim()
+    .toLowerCase();
+  const description = String(row.description ?? "").trim();
+  if (type === "in" && /^cash from\s+/i.test(description)) {
+    return false;
+  }
+  return true;
+}
+
+export function computeExpectedDrawerCash({
+  openingCash = 0,
+  cashSales = 0,
+  cashAdded = 0,
+  cashRemoved = 0,
+  cashRefunds = 0,
+}: {
+  openingCash?: number;
+  cashSales?: number;
+  cashAdded?: number;
+  cashRemoved?: number;
+  cashRefunds?: number;
+}): number {
+  return round2(
+    Math.max(
+      0,
+      Number(openingCash || 0) +
+        Number(cashSales || 0) +
+        Number(cashAdded || 0) -
+        Number(cashRemoved || 0) -
+        Number(cashRefunds || 0),
+    ),
+  );
+}
+
+export function computeCashDrawerTotalsFromSales(sales: ReadingSaleInput[]): {
+  cashSales: number;
+  cashRefunds: number;
+} {
+  let cashSales = 0;
+  let cashRefunds = 0;
+  for (const s of sales) {
+    const isRefund = s.status === "Refunded";
+    let cashAmount = 0;
+    if (s.paymentBreakdown && s.paymentBreakdown.length > 0) {
+      cashAmount = s.paymentBreakdown
+        .filter((p) => (p.method || "").trim().toLowerCase() === "cash")
+        .reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
+    } else if ((s.method || "").trim().toLowerCase() === "cash") {
+      cashAmount = Number(s.total ?? 0);
+    }
+    if (isRefund) cashRefunds += cashAmount;
+    else cashSales += cashAmount;
+  }
+  return { cashSales: round2(cashSales), cashRefunds: round2(cashRefunds) };
+}
+
+export function getCashTotalFromPaymentTotals(
+  paymentTotals?: Record<string, number> | null,
+): number {
+  if (!paymentTotals) return 0;
+  let total = 0;
+  for (const [key, val] of Object.entries(paymentTotals)) {
+    if (key.trim().toLowerCase() === "cash") {
+      total += Number(val ?? 0);
+    }
+  }
+  return round2(total);
+}
+
+export function getNextZReadingNumber(
+  zReadings: Array<Pick<ZReadingRecord, "zNumber" | "registerId">>,
+  registerId?: string | null,
+): number {
+  return (
+    zReadings
+      .filter((z) => (!registerId ? true : !z.registerId || z.registerId === registerId))
+      .reduce((max, z) => Math.max(max, Number(z.zNumber ?? 0)), 0) + 1
+  );
 }
 
 export function isMissingReadingBackendError(error: unknown): boolean {
@@ -354,15 +513,27 @@ function extractTaxComponentsForSale(
 }
 
 export function hasZReadingForDayAndRegister(
-  zReadings: Array<Pick<ZReadingRecord, "readingDate" | "registerId">>,
+  zReadings: Array<Pick<ZReadingRecord, "readingDate" | "registerId" | "createdAt">>,
   readingDate: string,
   registerId?: string | null,
+  activeRegister?: Pick<RegisterOption, "id" | "status" | "openedAt"> | null,
 ): boolean {
-  return zReadings.some((z) => {
+  const matching = zReadings.filter((z) => {
     if (z.readingDate !== readingDate) return false;
-    if (!registerId) return true;
+    if (!registerId) return !z.registerId;
     return !z.registerId || z.registerId === registerId;
   });
+  if (matching.length === 0) return false;
+  if (!registerId || !activeRegister || activeRegister.id !== registerId) return true;
+  if (activeRegister.status !== "open" || !activeRegister.openedAt) return true;
+
+  const latestCloseMs = matching.reduce((max, z) => {
+    const ms = z.createdAt ? new Date(z.createdAt).getTime() : NaN;
+    return Number.isFinite(ms) ? Math.max(max, ms) : max;
+  }, -Infinity);
+  const openedMs = new Date(activeRegister.openedAt).getTime();
+  if (!Number.isFinite(openedMs) || latestCloseMs === -Infinity) return true;
+  return openedMs <= latestCloseMs;
 }
 
 export function computeAccumulatingGrandTotalSummary({
@@ -504,8 +675,10 @@ export function buildReadingPreviewFromSales({
   netSales: number;
   paymentTotals: Record<string, number>;
   openingCash: number;
+  cashSales: number;
   cashAdded: number;
   cashRemoved: number;
+  cashRefunds: number;
   expectedCash: number;
   countedCash: number | null;
   cashVariance: number | null;
@@ -546,13 +719,13 @@ export function buildReadingPreviewFromSales({
 
     if (s.paymentBreakdown && s.paymentBreakdown.length > 0) {
       for (const leg of s.paymentBreakdown) {
-        const legMethod = leg.method || "Cash";
+        const legMethod = formatTenderLabel(leg.method || "cash");
         const legAmount = round2(Number(leg.amount ?? 0));
         if (legAmount <= 0) continue;
         paymentTotals[legMethod] = round2((paymentTotals[legMethod] ?? 0) + legAmount);
       }
     } else {
-      const methodKey = s.method || "Cash";
+      const methodKey = formatTenderLabel(s.method || "cash");
       paymentTotals[methodKey] = round2((paymentTotals[methodKey] ?? 0) + total);
     }
 
@@ -566,8 +739,14 @@ export function buildReadingPreviewFromSales({
 
   const refunds = round2(refunded.reduce((sum, s) => sum + Number(s.total ?? 0), 0));
   const netSales = round2(activeTotal - refunds);
-  const cashSales = round2(paymentTotals["Cash"] ?? 0);
-  const expectedCash = round2(Math.max(0, openingCash + cashSales + cashAdded - cashRemoved));
+  const { cashSales, cashRefunds } = computeCashDrawerTotalsFromSales(ordered);
+  const expectedCash = computeExpectedDrawerCash({
+    openingCash,
+    cashSales,
+    cashAdded,
+    cashRemoved,
+    cashRefunds,
+  });
 
   const explicitBefore = active.find((s) => s.grandTotalBefore != null)?.grandTotalBefore;
   const explicitAfter = [...active]
@@ -611,8 +790,10 @@ export function buildReadingPreviewFromSales({
     netSales,
     paymentTotals,
     openingCash: round2(openingCash),
+    cashSales,
     cashAdded: round2(cashAdded),
     cashRemoved: round2(cashRemoved),
+    cashRefunds,
     expectedCash,
     countedCash: countedCash != null ? round2(countedCash) : null,
     cashVariance: variance,
@@ -655,7 +836,7 @@ export function formatReadingTapeLines({
   header: ReadingHeaderContext;
 }): string[] {
   const currency = header.currencyCode || "PHP";
-  const money = (amount: number) => formatCurrency(amount, currency);
+  const money = (amount: number) => formatCurrencyExact(amount, currency);
   const isZ = kind === "z";
   const z = isZ ? (reading as ZReadingRecord) : null;
   const x = !isZ ? (reading as XReadingRecord) : null;
@@ -671,23 +852,51 @@ export function formatReadingTapeLines({
         ? [header.shopAddress.trim()]
         : [];
   const complianceLines = (header.complianceLines ?? []).map((l) => l.trim()).filter(Boolean);
+  const formattedTin = formatBirTin(header.tin, header.tinBranchCode);
+  const hasPrefix = (prefix: string) =>
+    complianceLines.some((line) => line.toLowerCase().startsWith(prefix.toLowerCase()));
+  const terminalHeaderLines: string[] = [];
+  if (header.min?.trim() && !hasPrefix("MIN:")) {
+    terminalHeaderLines.push(`MIN: ${header.min.trim()}`);
+  }
+  if (header.serialNumber?.trim() && !hasPrefix("S/N:")) {
+    terminalHeaderLines.push(`S/N: ${header.serialNumber.trim()}`);
+  }
+  if (header.ptuNo?.trim() && !hasPrefix("PTU No.:")) {
+    terminalHeaderLines.push(`PTU No.: ${header.ptuNo.trim()}`);
+  }
+
   const legalDistinct =
     header.legalEntityName?.trim() &&
     header.legalEntityName.trim().toLowerCase() !== (header.shopName || "").trim().toLowerCase()
       ? header.legalEntityName.trim()
       : null;
 
-  const paymentEntries = Object.entries(reading.paymentTotals ?? {});
+  const normalizedPayments = new Map<string, number>();
+  for (const [method, amt] of Object.entries(reading.paymentTotals ?? {})) {
+    const label = formatTenderLabel(method);
+    normalizedPayments.set(label, round2((normalizedPayments.get(label) ?? 0) + Number(amt ?? 0)));
+  }
+  const paymentEntries = [...normalizedPayments.entries()];
   const statutoryEntries = Object.entries(reading.statutoryDiscounts ?? {});
+
+  const cashSales =
+    reading.cashSales != null
+      ? round2(reading.cashSales)
+      : getCashTotalFromPaymentTotals(reading.paymentTotals);
+  const cashAdded = round2(reading.cashAdded ?? 0);
+  const cashRemoved = round2(reading.cashRemoved ?? 0);
+  const cashRefunds = round2(reading.cashRefunds ?? 0);
 
   const lines: string[] = [
     header.shopName || "My Shop",
     ...(legalDistinct ? [legalDistinct] : []),
     ...addressLines,
     ...(header.shopPhone?.trim() ? [header.shopPhone.trim()] : []),
-    ...(header.tin?.trim() ? [`TIN: ${header.tin.trim()}`] : []),
+    ...(formattedTin ? [`TIN: ${formattedTin}`] : []),
     ...(header.taxStatusLabel?.trim() ? [`Tax Status: ${header.taxStatusLabel.trim()}`] : []),
     ...complianceLines,
+    ...terminalHeaderLines,
     "================================",
     isZ ? "Z-READING (END OF DAY REPORT)" : "X-READING (SHIFT / INTERIM REPORT)",
     counterLabel,
@@ -727,12 +936,15 @@ export function formatReadingTapeLines({
     "--------------------------------",
     "TENDER BREAKDOWN",
     ...(paymentEntries.length > 0
-      ? paymentEntries.map(([method, amt]) => `${method}: ${money(amt)}`)
+      ? paymentEntries.map(([label, amt]) => `${label}: ${money(amt)}`)
       : ["No payments recorded"]),
     "--------------------------------",
     "CASH DRAWER SUMMARY",
     `Opening Cash: ${money(reading.openingCash ?? 0)}`,
-    ...(x ? [`Cash Added: ${money(x.cashAdded)}`, `Cash Removed: -${money(x.cashRemoved)}`] : []),
+    `Cash Sales: ${money(cashSales)}`,
+    `Cash Added (Pay-Ins): ${money(cashAdded)}`,
+    `Cash Removed (Pay-Outs): -${money(cashRemoved)}`,
+    ...(cashRefunds > 0 ? [`Cash Refunds: -${money(cashRefunds)}`] : []),
     `Expected Cash: ${money(reading.expectedCash ?? 0)}`,
     ...(z && z.countedCash != null
       ? [`Counted Cash: ${money(z.countedCash)}`, `Variance: ${money(z.cashVariance ?? 0)}`]
@@ -1002,7 +1214,7 @@ export function buildEJournalEntries({
     const payload = saleToThermalReceiptPayload(s, header);
     const grandLines =
       s.grandTotalBefore != null || s.grandTotalAfter != null
-        ? `\nGrand Total Before: ${formatCurrency(s.grandTotalBefore ?? 0, header.currencyCode || "PHP")}\nGrand Total After: ${formatCurrency(s.grandTotalAfter ?? 0, header.currencyCode || "PHP")}`
+        ? `\nGrand Total Before: ${formatCurrencyExact(s.grandTotalBefore ?? 0, header.currencyCode || "PHP")}\nGrand Total After: ${formatCurrencyExact(s.grandTotalAfter ?? 0, header.currencyCode || "PHP")}`
         : "";
     const statusLine = isRefund ? "\nStatus: REFUNDED / VOIDED" : "";
 
@@ -1141,7 +1353,7 @@ export function buildEJournalTxtExport(
     ...(opts.tin?.trim() ? [`TIN: ${opts.tin.trim()}`] : []),
     `Period: ${rangeLabel}`,
     `Entries Included: ${chronological.length}`,
-    `Accumulating Grand Total: ${formatCurrency(opts.currentGrandTotal, currency)}`,
+    `Accumulating Grand Total: ${formatCurrencyExact(opts.currentGrandTotal, currency)}`,
     `Exported At: ${new Date().toISOString()}`,
     "================================================================",
     "",

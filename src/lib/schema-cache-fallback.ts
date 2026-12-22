@@ -1,0 +1,118 @@
+export const REGISTER_OVERRIDE_MIGRATION_MESSAGE =
+  "Per-register MIN, S/N, and PTU overrides require the latest database update (20261222000100_z_reading_reconciliation_and_sequence.sql). Store-wide defaults already save cleanly in Store & Tax Setup.";
+
+const OPTIONAL_Z_READING_REGISTER_COLUMNS = new Set([
+  "machine_id_no",
+  "serial_number",
+  "pos_ptu_no",
+]);
+
+function readErrorParts(error: unknown): { code: string; message: string } {
+  if (!error || typeof error !== "object") {
+    return { code: "", message: String(error ?? "") };
+  }
+  const rec = error as Record<string, unknown>;
+  const parts = [rec.message, rec.details, rec.hint]
+    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+    .join(" ");
+  return {
+    code: typeof rec.code === "string" ? rec.code : "",
+    message: parts || String(error),
+  };
+}
+
+/**
+ * Extracts the missing column name from PostgREST schema-cache errors (PGRST204)
+ * or PostgreSQL undefined-column errors (42703).
+ */
+export function extractMissingSchemaColumn(error: unknown): string | null {
+  const { code, message } = readErrorParts(error);
+  if (!message) return null;
+
+  // PostgREST: "Could not find the 'pos_serial_no' column of 'business_compliance' in the schema cache"
+  const postgrestMatch = message.match(/could not find the ['"]?([a-zA-Z0-9_]+)['"]? column/i);
+  if (postgrestMatch?.[1]) {
+    return postgrestMatch[1];
+  }
+
+  // PostgreSQL: column "pos_serial_no" of relation "business_compliance" does not exist
+  const pgQuotedMatch = message.match(
+    /column ["']([a-zA-Z0-9_]+)["'](?: of relation .+)? does not exist/i,
+  );
+  if (pgQuotedMatch?.[1] && (code === "42703" || /does not exist/i.test(message))) {
+    return pgQuotedMatch[1];
+  }
+
+  // PostgreSQL unquoted: column business_compliance.pos_serial_no does not exist
+  const pgUnquotedMatch = message.match(
+    /column (?:[a-zA-Z0-9_]+\.)?([a-zA-Z0-9_]+) does not exist/i,
+  );
+  if (pgUnquotedMatch?.[1] && (code === "42703" || /schema cache/i.test(message))) {
+    return pgUnquotedMatch[1];
+  }
+
+  return null;
+}
+
+export function isMissingSchemaColumnError(error: unknown): boolean {
+  const { code, message } = readErrorParts(error);
+  return (
+    code === "PGRST204" ||
+    code === "42703" ||
+    extractMissingSchemaColumn(error) !== null ||
+    /schema cache/i.test(message)
+  );
+}
+
+export function isMissingZReadingRegisterColumnError(error: unknown): boolean {
+  const col = extractMissingSchemaColumn(error);
+  return col !== null && OPTIONAL_Z_READING_REGISTER_COLUMNS.has(col);
+}
+
+/**
+ * Retries a Supabase insert/upsert/update by removing only the exact column(s)
+ * reported missing from the PostgREST schema cache (bounded retry loop).
+ */
+export async function executeWithMissingColumnFallback<
+  T extends Record<string, unknown>,
+  TResult = unknown,
+>(
+  initialPayload: T,
+  run: (payload: Record<string, unknown>) => PromiseLike<{ data?: TResult; error: unknown }>,
+  options?: {
+    allowedColumnsToStrip?: readonly string[];
+    maxRetries?: number;
+  },
+): Promise<{
+  data: TResult | undefined;
+  error: unknown;
+  strippedColumns: string[];
+}> {
+  const allowlist = options?.allowedColumnsToStrip ? new Set(options.allowedColumnsToStrip) : null;
+  const maxRetries = Math.max(1, options?.maxRetries ?? 6);
+  const currentPayload: Record<string, unknown> = { ...initialPayload };
+  const strippedColumns: string[] = [];
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const res = await run(currentPayload);
+    if (!res.error) {
+      return { data: res.data, error: null, strippedColumns };
+    }
+
+    const missingCol = extractMissingSchemaColumn(res.error);
+    const canStrip =
+      missingCol !== null &&
+      Object.prototype.hasOwnProperty.call(currentPayload, missingCol) &&
+      (!allowlist || allowlist.has(missingCol)) &&
+      attempt < maxRetries;
+
+    if (!canStrip) {
+      return { data: res.data, error: res.error, strippedColumns };
+    }
+
+    delete currentPayload[missingCol];
+    strippedColumns.push(missingCol);
+  }
+
+  return { data: undefined, error: null, strippedColumns };
+}

@@ -72,6 +72,7 @@ export type PhPosComplianceFields = {
   posPtuDateIssued?: string | null;
   posPtuValidUntil?: string | null;
   machineIdNo?: string | null;
+  posSerialNo?: string | null;
   posSupplierName?: string | null;
   posSupplierAddress?: string | null;
   posSupplierTin?: string | null;
@@ -108,6 +109,7 @@ export function buildPhPosComplianceFooterLines(
   const ptuIssued = clean(fields.posPtuDateIssued);
   const ptuValid = clean(fields.posPtuValidUntil);
   const min = clean(fields.machineIdNo);
+  const serialNo = clean(fields.posSerialNo);
 
   if (supplierName) lines.push(`POS Supplier: ${supplierName}`);
   if (supplierAddress) lines.push(`Supplier Address: ${supplierAddress}`);
@@ -119,6 +121,7 @@ export function buildPhPosComplianceFooterLines(
   if (ptuIssued) lines.push(`PTU Date Issued: ${ptuIssued}`);
   if (ptuValid) lines.push(`PTU Valid Until: ${ptuValid}`);
   if (min) lines.push(`MIN: ${min}`);
+  if (serialNo) lines.push(`S/N: ${serialNo}`);
 
   return lines;
 }

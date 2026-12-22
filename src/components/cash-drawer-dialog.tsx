@@ -11,6 +11,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
+import { formatCurrencyExact } from "@/lib/format";
+import {
+  computeCashDrawerTotalsFromSales,
+  computeExpectedDrawerCash,
+  toBusinessDateStr,
+} from "@/lib/pos-readings";
 import { useShopStore } from "@/lib/shop-store";
 import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { cn } from "@/lib/utils";
@@ -130,25 +136,28 @@ export function CashInOutDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { state, addCashTransaction, formatPhp } = useShopStore();
+  const { state, addCashTransaction } = useShopStore();
+  const formatMoney = (amount: number) =>
+    formatCurrencyExact(amount, state.currencyCode || state.currency || "PHP");
   const { isReadOnly } = useWorkspaceWriteAccess();
   const [kind, setKind] = useState<"cash_in" | "cash_out">("cash_out");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const cashSalesToday = state.sales
-    .filter(
-      (s) =>
-        s.status !== "Refunded" && s.createdAt.slice(0, 10) === todayStr && s.method === "Cash",
-    )
-    .reduce((sum, s) => sum + s.total, 0);
-
-  const expectedCash = Math.max(
-    0,
-    state.openingCash + cashSalesToday + state.cashAddedToday - state.cashRemovedToday,
+  const todayStr = toBusinessDateStr(new Date(), state.timezone || undefined);
+  const todaysSales = state.sales.filter(
+    (s) => toBusinessDateStr(s.createdAt, state.timezone || undefined) === todayStr,
   );
+  const { cashSales, cashRefunds } = computeCashDrawerTotalsFromSales(todaysSales);
+
+  const expectedCash = computeExpectedDrawerCash({
+    openingCash: state.openingCash,
+    cashSales,
+    cashAdded: state.cashAddedToday,
+    cashRemoved: state.cashRemovedToday,
+    cashRefunds,
+  });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -160,23 +169,29 @@ export function CashInOutDialog({
         <ReadOnlyUpgradeNotice actionLabel="record cash in or cash out" />
 
         <div className="space-y-4 py-1">
-          <dl className="grid grid-cols-3 gap-2 rounded-xl border border-border bg-muted/40 p-3 text-xs">
+          <dl className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-muted/40 p-3 text-xs">
             <div>
               <dt className="text-muted-foreground">Opening</dt>
               <dd className="mt-0.5 font-semibold tabular-nums text-foreground">
-                {formatPhp(state.openingCash)}
+                {formatMoney(state.openingCash)}
               </dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">In / Out</dt>
+              <dt className="text-muted-foreground">Cash sales</dt>
               <dd className="mt-0.5 font-semibold tabular-nums text-foreground">
-                +{formatPhp(state.cashAddedToday)} / -{formatPhp(state.cashRemovedToday)}
+                {formatMoney(cashSales)}
               </dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">In till now</dt>
+              <dt className="text-muted-foreground">Pay-ins / Pay-outs</dt>
+              <dd className="mt-0.5 font-semibold tabular-nums text-foreground">
+                +{formatMoney(state.cashAddedToday)} / -{formatMoney(state.cashRemovedToday)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Expected in till</dt>
               <dd className="mt-0.5 font-bold tabular-nums text-foreground">
-                {formatPhp(expectedCash)}
+                {formatMoney(expectedCash)}
               </dd>
             </div>
           </dl>

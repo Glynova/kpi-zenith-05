@@ -2505,6 +2505,7 @@ export function sanitizeProfileForSave(profile: BusinessTaxProfile): BusinessTax
     const posPtuDateIssued = trimOpt(inv.posPtuDateIssued);
     const posPtuValidUntil = trimOpt(inv.posPtuValidUntil);
     const machineIdNo = trimOpt(inv.machineIdNo);
+    const posSerialNo = trimOpt(inv.posSerialNo);
     const posSupplierName = trimOpt(inv.posSupplierName);
     const posSupplierAddress = trimOpt(inv.posSupplierAddress);
     const posSupplierTin = trimOpt(inv.posSupplierTin);
@@ -2521,6 +2522,7 @@ export function sanitizeProfileForSave(profile: BusinessTaxProfile): BusinessTax
       ...(posPtuDateIssued ? { posPtuDateIssued } : {}),
       ...(posPtuValidUntil ? { posPtuValidUntil } : {}),
       ...(machineIdNo ? { machineIdNo } : {}),
+      ...(posSerialNo ? { posSerialNo } : {}),
       ...(posSupplierName ? { posSupplierName } : {}),
       ...(posSupplierAddress ? { posSupplierAddress } : {}),
       ...(posSupplierTin ? { posSupplierTin } : {}),

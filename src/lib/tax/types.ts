@@ -467,6 +467,7 @@ export type BusinessTaxProfile = {
     posPtuDateIssued?: string;
     posPtuValidUntil?: string;
     machineIdNo?: string;
+    posSerialNo?: string;
     posSupplierName?: string;
     posSupplierAddress?: string;
     posSupplierTin?: string;

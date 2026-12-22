@@ -204,7 +204,15 @@ function MoreDirectoryPage() {
             to: "/gmail",
           },
           {
-            label: "Settings",
+            label: "Reports & Tax",
+            sub: "Daily close, summary & accountant mode",
+            icon: LineChart,
+            tone: "amber",
+            to: "/tax",
+          },
+          {
+            label: "Store & Tax Setup",
+            sub: "Profile, receipts, numbering & tax",
             icon: Settings,
             tone: "blue",
             to: "/settings",

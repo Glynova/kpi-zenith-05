@@ -120,6 +120,7 @@ import { Route as AuthenticatedShellCommerceStorefrontRouteImport } from './rout
 import { Route as AuthenticatedShellCommerceSupplierHubRouteImport } from './routes/_authenticated/_shell/commerce.supplier-hub'
 import { Route as AuthenticatedShellInventoryMasterDataRouteImport } from './routes/_authenticated/_shell/inventory_.master-data'
 import { Route as AuthenticatedShellProductsProductIdRouteImport } from './routes/_authenticated/_shell/products_.$productId'
+import { Route as AuthenticatedShellSettingsStoreTaxRouteImport } from './routes/_authenticated/_shell/settings_.store-tax'
 import { Route as AuthenticatedShellStockAddRouteImport } from './routes/_authenticated/_shell/stock_.add'
 import { Route as ApiPublicWebhooksPaymongoRouteImport } from './routes/api/public/webhooks/paymongo'
 import { Route as ApiPublicWebhooksPaypalRouteImport } from './routes/api/public/webhooks/paypal'
@@ -751,6 +752,12 @@ const AuthenticatedShellProductsProductIdRoute =
     path: '/products/$productId',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
+const AuthenticatedShellSettingsStoreTaxRoute =
+  AuthenticatedShellSettingsStoreTaxRouteImport.update({
+    id: '/settings_/store-tax',
+    path: '/settings/store-tax',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
 const AuthenticatedShellStockAddRoute =
   AuthenticatedShellStockAddRouteImport.update({
     id: '/stock_/add',
@@ -879,6 +886,7 @@ export interface FileRoutesByFullPath {
   '/commerce/supplier-hub': typeof AuthenticatedShellCommerceSupplierHubRoute
   '/inventory/master-data': typeof AuthenticatedShellInventoryMasterDataRoute
   '/products/$productId': typeof AuthenticatedShellProductsProductIdRoute
+  '/settings/store-tax': typeof AuthenticatedShellSettingsStoreTaxRoute
   '/stock/add': typeof AuthenticatedShellStockAddRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
   '/api/public/webhooks/paypal': typeof ApiPublicWebhooksPaypalRoute
@@ -991,6 +999,7 @@ export interface FileRoutesByTo {
   '/commerce/supplier-hub': typeof AuthenticatedShellCommerceSupplierHubRoute
   '/inventory/master-data': typeof AuthenticatedShellInventoryMasterDataRoute
   '/products/$productId': typeof AuthenticatedShellProductsProductIdRoute
+  '/settings/store-tax': typeof AuthenticatedShellSettingsStoreTaxRoute
   '/stock/add': typeof AuthenticatedShellStockAddRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
   '/api/public/webhooks/paypal': typeof ApiPublicWebhooksPaypalRoute
@@ -1108,6 +1117,7 @@ export interface FileRoutesById {
   '/_authenticated/_shell/commerce/supplier-hub': typeof AuthenticatedShellCommerceSupplierHubRoute
   '/_authenticated/_shell/inventory_/master-data': typeof AuthenticatedShellInventoryMasterDataRoute
   '/_authenticated/_shell/products_/$productId': typeof AuthenticatedShellProductsProductIdRoute
+  '/_authenticated/_shell/settings_/store-tax': typeof AuthenticatedShellSettingsStoreTaxRoute
   '/_authenticated/_shell/stock_/add': typeof AuthenticatedShellStockAddRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
   '/api/public/webhooks/paypal': typeof ApiPublicWebhooksPaypalRoute
@@ -1224,6 +1234,7 @@ export interface FileRouteTypes {
     | '/commerce/supplier-hub'
     | '/inventory/master-data'
     | '/products/$productId'
+    | '/settings/store-tax'
     | '/stock/add'
     | '/api/public/webhooks/paymongo'
     | '/api/public/webhooks/paypal'
@@ -1336,6 +1347,7 @@ export interface FileRouteTypes {
     | '/commerce/supplier-hub'
     | '/inventory/master-data'
     | '/products/$productId'
+    | '/settings/store-tax'
     | '/stock/add'
     | '/api/public/webhooks/paymongo'
     | '/api/public/webhooks/paypal'
@@ -1452,6 +1464,7 @@ export interface FileRouteTypes {
     | '/_authenticated/_shell/commerce/supplier-hub'
     | '/_authenticated/_shell/inventory_/master-data'
     | '/_authenticated/_shell/products_/$productId'
+    | '/_authenticated/_shell/settings_/store-tax'
     | '/_authenticated/_shell/stock_/add'
     | '/api/public/webhooks/paymongo'
     | '/api/public/webhooks/paypal'
@@ -2262,6 +2275,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedShellProductsProductIdRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
+    '/_authenticated/_shell/settings_/store-tax': {
+      id: '/_authenticated/_shell/settings_/store-tax'
+      path: '/settings/store-tax'
+      fullPath: '/settings/store-tax'
+      preLoaderRoute: typeof AuthenticatedShellSettingsStoreTaxRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
     '/_authenticated/_shell/stock_/add': {
       id: '/_authenticated/_shell/stock_/add'
       path: '/stock/add'
@@ -2351,6 +2371,7 @@ interface AuthenticatedShellRouteRouteChildren {
   AuthenticatedShellCommerceSupplierHubRoute: typeof AuthenticatedShellCommerceSupplierHubRoute
   AuthenticatedShellInventoryMasterDataRoute: typeof AuthenticatedShellInventoryMasterDataRoute
   AuthenticatedShellProductsProductIdRoute: typeof AuthenticatedShellProductsProductIdRoute
+  AuthenticatedShellSettingsStoreTaxRoute: typeof AuthenticatedShellSettingsStoreTaxRoute
   AuthenticatedShellStockAddRoute: typeof AuthenticatedShellStockAddRoute
 }
 
@@ -2430,6 +2451,8 @@ const AuthenticatedShellRouteRouteChildren: AuthenticatedShellRouteRouteChildren
       AuthenticatedShellInventoryMasterDataRoute,
     AuthenticatedShellProductsProductIdRoute:
       AuthenticatedShellProductsProductIdRoute,
+    AuthenticatedShellSettingsStoreTaxRoute:
+      AuthenticatedShellSettingsStoreTaxRoute,
     AuthenticatedShellStockAddRoute: AuthenticatedShellStockAddRoute,
   }
 

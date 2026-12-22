@@ -734,7 +734,110 @@ export function BooksOfAccountsPanel() {
           </div>
         )}
 
-        <div className="overflow-x-auto">
+        {/* Mobile (< 768px): Thumb-friendly stacked cards, zero horizontal scrolling */}
+        <div className="divide-y divide-border md:hidden">
+          {report.rows.length === 0 ? (
+            <div className="px-4 py-8 text-center text-xs text-muted-foreground">
+              No records available for {report.title}.
+            </div>
+          ) : (
+            pagination.items.map((row, idx) => {
+              const realIndex = rowOffset + idx;
+              const meta = report.rowMeta?.[realIndex];
+              const matchedInvoice = meta ? invoiceById.get(meta.invoiceId) : undefined;
+              const docCol =
+                report.columns.find(
+                  (_, cIdx) => report.columnMeta?.[cIdx]?.kind === "invoiceLink",
+                ) ??
+                report.columns.find((c) => /invoice|doc|ref|number/i.test(c)) ??
+                report.columns[1] ??
+                report.columns[0];
+              const dateCol = report.columns.find((c) => /date/i.test(c)) ?? report.columns[0];
+              const totalCol =
+                report.columns.find((c) => /^total$/i.test(c)) ??
+                report.columns.find((_, cIdx) => report.columnMeta?.[cIdx]?.kind === "money");
+              const statusCol =
+                report.columns.find((_, cIdx) => report.columnMeta?.[cIdx]?.kind === "status") ??
+                report.columns.find((c) => /status/i.test(c));
+              const customerCol = report.columns.find((c) =>
+                /customer|supplier|payee|account/i.test(c),
+              );
+              const channelCol = report.columns.find((c) => /channel|source|type/i.test(c));
+              const methodCol = report.columns.find((c) => /method|payment/i.test(c));
+              const statusVal = statusCol ? String(row[statusCol] ?? "") : "";
+              const totalVal = totalCol ? row[totalCol] : undefined;
+              const docVal = docCol ? String(row[docCol] ?? "—") : "—";
+
+              return (
+                <div
+                  key={meta?.invoiceId ?? realIndex}
+                  onClick={
+                    isSalesJournal && matchedInvoice
+                      ? () => setSelectedSnapshot(matchedInvoice)
+                      : undefined
+                  }
+                  className={cn(
+                    "space-y-2 p-4",
+                    isSalesJournal && matchedInvoice && "cursor-pointer active:bg-muted/40",
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate font-mono text-sm font-semibold text-foreground">
+                          {docVal}
+                        </span>
+                        {channelCol && row[channelCol] ? (
+                          <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                            {String(row[channelCol])}
+                          </span>
+                        ) : null}
+                      </div>
+                      {customerCol && row[customerCol] ? (
+                        <p className="mt-0.5 truncate text-xs font-medium text-foreground">
+                          {String(row[customerCol])}
+                        </p>
+                      ) : null}
+                    </div>
+                    {totalCol && typeof totalVal === "number" ? (
+                      <span className="shrink-0 font-mono text-sm font-bold tabular-nums text-foreground">
+                        {formatCellMoney(totalVal, meta?.currencyCode)}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {dateCol && row[dateCol] ? <span>{String(row[dateCol])}</span> : null}
+                      {methodCol && row[methodCol] ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{String(row[methodCol])}</span>
+                        </>
+                      ) : null}
+                    </div>
+                    {statusVal ? (
+                      <InlineStatus
+                        tone={
+                          statusVal === "Paid"
+                            ? "nominal"
+                            : statusVal === "Refunded" || statusVal === "Voided"
+                              ? "danger"
+                              : "warning"
+                        }
+                      >
+                        {statusVal}
+                      </InlineStatus>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop (>= 768px): Structured accounting table */}
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-border bg-muted/40 text-muted-foreground">
               <tr>
@@ -2055,7 +2158,12 @@ export function ExemptionCertificatesPanel() {
         </div>
         <button
           type="button"
-          onClick={() => navigate({ to: "/settings", search: { tab: "tax" } })}
+          onClick={() =>
+            navigate({
+              to: "/settings/store-tax" as never,
+              search: { tab: "numbering" } as never,
+            })
+          }
           className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted"
         >
           Manage in Tax settings <ExternalLink className="size-3.5 text-muted-foreground" />

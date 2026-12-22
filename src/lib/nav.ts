@@ -184,10 +184,10 @@ export const NAV_GROUPS: NavGroup[] = [
       },
       { title: "Payables", url: "/payables", icon: ArrowUpRight, keywords: "ap creditors bills" },
       {
-        title: "Tax Records",
+        title: "Reports & Tax",
         url: "/tax",
         icon: Receipt,
-        keywords: "vat withholding 2307 bir certificate",
+        keywords: "reports tax daily close summary accountant books vat gst sales tax",
       },
       {
         title: "Daily Close & Cash Drawer",
@@ -453,8 +453,8 @@ export const MORE_TILES: MoreTile[] = [
     fgClass: "text-violet-600 dark:text-violet-400",
   },
   {
-    title: "Tax & BIR CAS",
-    subtitle: "VAT, 2307 & books",
+    title: "Reports & Tax",
+    subtitle: "Daily close & books",
     url: "/tax",
     icon: Receipt,
     bgClass: "bg-amber-500/15",
@@ -485,8 +485,8 @@ export const MORE_TILES: MoreTile[] = [
     fgClass: "text-emerald-600 dark:text-emerald-400",
   },
   {
-    title: "Settings",
-    subtitle: "Shop & team",
+    title: "Store & Tax Setup",
+    subtitle: "Profile, receipts & tax",
     url: "/settings",
     icon: Settings,
     bgClass: "bg-slate-500/15",

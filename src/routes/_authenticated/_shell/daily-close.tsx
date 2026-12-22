@@ -44,7 +44,7 @@ import {
   useBusinessDateKey,
   validateCustomDateRange,
 } from "@/lib/date-range";
-import { formatDateTime } from "@/lib/format";
+import { formatCurrencyExact, formatDateTime } from "@/lib/format";
 import { usePagination } from "@/lib/pagination";
 import {
   buildEJournalCsvExport,
@@ -52,9 +52,13 @@ import {
   buildEJournalTxtExport,
   buildReadingPreviewFromSales,
   computeAccumulatingGrandTotalSummary,
+  computeCashDrawerTotalsFromSales,
+  computeExpectedDrawerCash,
   downloadTextFile,
   filterEJournalEntries,
   formatReadingTapeLines,
+  formatTenderLabel,
+  getNextZReadingNumber,
   hasZReadingForDayAndRegister,
   printPlainTape,
   printReadingTape,
@@ -97,12 +101,14 @@ function DailyClosePage() {
     state,
     loading,
     openRegister,
+    updateRegisterMetadata,
     addCashTransaction,
     generateXReading,
     closeDay,
     logReadingAudit,
-    formatPhp,
   } = useShopStore();
+  const formatMoney = (amount: number) =>
+    formatCurrencyExact(amount, state.currencyCode || state.currency || "PHP");
   const { isReadOnly } = useWorkspaceWriteAccess();
   const readOnlyTitle = isReadOnly
     ? "Renew in Billing to close day, save X-Readings, or move cash"
@@ -129,6 +135,9 @@ function DailyClosePage() {
   const [ejFromDate, setEjFromDate] = useState("");
   const [ejToDate, setEjToDate] = useState("");
   const [ejQuery, setEjQuery] = useState("");
+  const [regMinInput, setRegMinInput] = useState("");
+  const [regSerialInput, setRegSerialInput] = useState("");
+  const [regPtuInput, setRegPtuInput] = useState("");
 
   const [inspectedTape, setInspectedTape] = useState<TapeInspectTarget | null>(null);
 
@@ -139,6 +148,31 @@ function DailyClosePage() {
   });
 
   const activeProfile = taxWorkspaceQuery.data?.profile ?? null;
+
+  const effectiveRegisterId = useMemo(() => {
+    if (selectedRegisterId === "all") return null;
+    if (selectedRegisterId === "active") return state.activeRegisterId;
+    return selectedRegisterId;
+  }, [selectedRegisterId, state.activeRegisterId]);
+
+  const effectiveRegister = useMemo(
+    () =>
+      effectiveRegisterId
+        ? (state.cashRegisters.find((r) => r.id === effectiveRegisterId) ?? null)
+        : null,
+    [state.cashRegisters, effectiveRegisterId],
+  );
+
+  useEffect(() => {
+    setRegMinInput(effectiveRegister?.machineIdNo ?? "");
+    setRegSerialInput(effectiveRegister?.serialNumber ?? "");
+    setRegPtuInput(effectiveRegister?.posPtuNo ?? "");
+  }, [
+    effectiveRegister?.id,
+    effectiveRegister?.machineIdNo,
+    effectiveRegister?.serialNumber,
+    effectiveRegister?.posPtuNo,
+  ]);
 
   const readingHeader: ReadingHeaderContext = useMemo(() => {
     const fallbackCountryCode = resolvePackCountryCode(state.country || "PH");
@@ -161,7 +195,23 @@ function DailyClosePage() {
         : resolvedCountryCode === "PH"
           ? "Non-VAT"
           : undefined);
-    const complianceLines = activeProfile ? buildPhPosComplianceFooterLines(activeProfile) : [];
+    const invConfig = activeProfile?.invoiceTemplateConfig;
+    const resolvedMin =
+      effectiveRegister?.machineIdNo?.trim() || invConfig?.machineIdNo?.trim() || undefined;
+    const resolvedSerial =
+      effectiveRegister?.serialNumber?.trim() || invConfig?.posSerialNo?.trim() || undefined;
+    const resolvedPtu =
+      effectiveRegister?.posPtuNo?.trim() || invConfig?.posPtuNo?.trim() || undefined;
+
+    const rawComplianceLines = activeProfile ? buildPhPosComplianceFooterLines(activeProfile) : [];
+    const complianceLines = rawComplianceLines.filter((line) => {
+      const lower = line.toLowerCase();
+      if (resolvedMin && lower.startsWith("min:")) return false;
+      if (resolvedSerial && lower.startsWith("s/n:")) return false;
+      if (resolvedPtu && lower.startsWith("ptu no.:")) return false;
+      return true;
+    });
+
     const primaryAddress =
       state.useRegisteredAddress && activeProfile?.registeredAddress?.trim()
         ? activeProfile.registeredAddress.trim()
@@ -173,6 +223,10 @@ function DailyClosePage() {
       shopAddress: primaryAddress || undefined,
       shopPhone: state.userPhone || undefined,
       tin: activeProfile?.tin || state.tin || undefined,
+      tinBranchCode: activeProfile?.tinBranchCode || undefined,
+      min: resolvedMin,
+      serialNumber: resolvedSerial,
+      ptuNo: resolvedPtu,
       countryCode: resolvedCountryCode,
       taxStatus: resolvedTaxStatus,
       taxStatusLabel,
@@ -182,13 +236,7 @@ function DailyClosePage() {
       showVat: state.showVatOnReceipt,
       timeZone: state.timezone || undefined,
     };
-  }, [activeProfile, state]);
-
-  const effectiveRegisterId = useMemo(() => {
-    if (selectedRegisterId === "all") return null;
-    if (selectedRegisterId === "active") return state.activeRegisterId;
-    return selectedRegisterId;
-  }, [selectedRegisterId, state.activeRegisterId]);
+  }, [activeProfile, effectiveRegister, state]);
 
   const registerNamesById = useMemo(
     () => new Map(state.cashRegisters.map((r) => [r.id, r.name])),
@@ -233,51 +281,46 @@ function DailyClosePage() {
     [state.sales, state.timezone, todayStr, effectiveRegisterId],
   );
 
-  const todayLockedZ = useMemo(
-    () =>
-      state.zReadings.find(
-        (z) =>
-          z.readingDate === todayStr &&
-          (!effectiveRegisterId || !z.registerId || z.registerId === effectiveRegisterId),
-      ) ?? null,
-    [state.zReadings, todayStr, effectiveRegisterId],
-  );
-
   const isTodayZLocked = useMemo(
-    () => hasZReadingForDayAndRegister(state.zReadings, todayStr, effectiveRegisterId),
-    [state.zReadings, todayStr, effectiveRegisterId],
+    () =>
+      hasZReadingForDayAndRegister(
+        state.zReadings,
+        todayStr,
+        effectiveRegisterId,
+        effectiveRegister,
+      ),
+    [state.zReadings, todayStr, effectiveRegisterId, effectiveRegister],
   );
 
-  const cashSalesToday = useMemo(
-    () =>
-      todaysSalesList
-        .filter((s) => s.status !== "Refunded")
-        .reduce((sum, s) => {
-          if (s.paymentBreakdown && s.paymentBreakdown.length > 0) {
-            const cashLegs = s.paymentBreakdown
-              .filter((p) => p.method === "Cash")
-              .reduce((partSum, p) => partSum + Number(p.amount ?? 0), 0);
-            return sum + cashLegs;
-          }
-          return s.method === "Cash" ? sum + s.total : sum;
-        }, 0),
+  const todayLockedZ = useMemo(() => {
+    if (!isTodayZLocked) return null;
+    const matches = state.zReadings.filter(
+      (z) =>
+        z.readingDate === todayStr &&
+        (!effectiveRegisterId
+          ? !z.registerId
+          : !z.registerId || z.registerId === effectiveRegisterId),
+    );
+    return matches.sort((a, b) => b.zNumber - a.zNumber)[0] ?? null;
+  }, [isTodayZLocked, state.zReadings, todayStr, effectiveRegisterId]);
+
+  const { cashSales: cashSalesToday, cashRefunds: cashRefundsToday } = useMemo(
+    () => computeCashDrawerTotalsFromSales(todaysSalesList),
     [todaysSalesList],
   );
 
-  const expectedCash = Math.max(
-    0,
-    state.openingCash + cashSalesToday + state.cashAddedToday - state.cashRemovedToday,
-  );
+  const expectedCash = computeExpectedDrawerCash({
+    openingCash: state.openingCash,
+    cashSales: cashSalesToday,
+    cashAdded: state.cashAddedToday,
+    cashRemoved: state.cashRemovedToday,
+    cashRefunds: cashRefundsToday,
+  });
   const counted = countedCash === "" ? expectedCash : Number(countedCash) || 0;
-  const cashDiff = counted - expectedCash;
+  const cashDiff = Math.round((counted - expectedCash + Number.EPSILON) * 100) / 100;
 
   const nextZNumber = useMemo(
-    () =>
-      state.zReadings
-        .filter((z) =>
-          !effectiveRegisterId ? true : !z.registerId || z.registerId === effectiveRegisterId,
-        )
-        .reduce((max, z) => Math.max(max, z.zNumber), 0) + 1,
+    () => getNextZReadingNumber(state.zReadings, effectiveRegisterId),
     [state.zReadings, effectiveRegisterId],
   );
 
@@ -574,66 +617,6 @@ function DailyClosePage() {
 
       <ReadOnlyUpgradeNotice actionLabel="close the day, save X-Readings, or record cash movements" />
 
-      {/* Accumulating Grand Total Cards */}
-      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="shop-navy-card flex min-w-0 flex-col justify-between p-4 sm:p-5">
-          <div>
-            <dt className="text-xs font-medium text-white/75">Accumulating Grand Total</dt>
-            <dd className="mt-1.5 font-display text-xl font-extrabold tracking-tight tabular-nums text-white sm:text-2xl">
-              {formatPhp(grandTotalSummary.currentGrandTotal)}
-            </dd>
-          </div>
-          <dd className="mt-1.5 text-xs text-white/70 tabular-nums">
-            Non-resettable · Reset counter {grandTotalSummary.resetCounter}
-          </dd>
-        </div>
-
-        <div className="shop-navy-card flex min-w-0 flex-col justify-between p-4 sm:p-5">
-          <div>
-            <dt className="text-xs font-medium text-white/75">Opening Grand Total ({todayStr})</dt>
-            <dd className="mt-1.5 font-display text-xl font-extrabold tracking-tight tabular-nums text-white sm:text-2xl">
-              {formatPhp(grandTotalSummary.dayOpeningGrandTotal)}
-            </dd>
-          </div>
-          <dd className="mt-1.5 text-xs text-white/70 tabular-nums">
-            Carried forward · {activeRegisterLabel}
-          </dd>
-        </div>
-
-        <div className="shop-navy-card flex min-w-0 flex-col justify-between p-4 sm:p-5">
-          <div>
-            <dt className="text-xs font-medium text-white/75">Today&apos;s Gross Movement</dt>
-            <dd className="mt-1.5 font-display text-xl font-extrabold tracking-tight tabular-nums text-white sm:text-2xl">
-              {formatPhp(grandTotalSummary.dayMovement)}
-            </dd>
-          </div>
-          <dd className="mt-1.5 text-xs text-white/70 tabular-nums">
-            {todaysSalesList.filter((s) => s.status !== "Refunded").length} completed ·{" "}
-            {todaysSalesList.filter((s) => s.status === "Refunded").length} refunds
-          </dd>
-        </div>
-
-        <div className="shop-navy-card flex min-w-0 flex-col justify-between p-4 sm:p-5">
-          <div>
-            <dt className="text-xs font-medium text-white/75">Z-Reading Status</dt>
-            <dd
-              className={cn(
-                "mt-1.5 font-display text-xl font-extrabold tracking-tight tabular-nums sm:text-2xl",
-                isTodayZLocked ? "text-[#6EE7B7]" : "text-gold",
-              )}
-            >
-              {todayLockedZ
-                ? `Z-${String(todayLockedZ.zNumber).padStart(4, "0")}`
-                : `Next Z-${String(nextZNumber).padStart(4, "0")}`}
-            </dd>
-          </div>
-          <dd className="mt-1.5 text-xs text-white/70 tabular-nums">
-            {isTodayZLocked ? "Locked today" : "Open"} ·{" "}
-            {state.cashDrawerOpen ? `Drawer ${formatPhp(expectedCash)} expected` : "Drawer closed"}
-          </dd>
-        </div>
-      </dl>
-
       {/* Segmented Workspace Tabs */}
       <SegmentedBar
         variant="underline"
@@ -688,44 +671,49 @@ function DailyClosePage() {
 
               {(() => {
                 const viewData = todayLockedZ ?? liveZPreview;
-                const tenderEntries = Object.entries(viewData.paymentTotals ?? {});
+                const tenderMap = new Map<string, number>();
+                for (const [method, amt] of Object.entries(viewData.paymentTotals ?? {})) {
+                  const label = formatTenderLabel(method);
+                  tenderMap.set(label, (tenderMap.get(label) ?? 0) + Number(amt ?? 0));
+                }
+                const tenderEntries = [...tenderMap.entries()];
                 return (
                   <>
-                    <dl className="grid grid-cols-2 gap-4 py-4 text-sm sm:grid-cols-3">
-                      <div>
+                    <dl className="grid grid-cols-1 gap-4 py-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                      <div className="min-w-0">
                         <dt className="text-xs text-muted-foreground">Beginning invoice</dt>
-                        <dd className="mt-0.5 font-mono text-xs font-semibold text-foreground tabular-nums">
+                        <dd className="mt-0.5 break-all font-mono text-xs font-semibold leading-snug text-foreground tabular-nums">
                           {viewData.beginningInvoice || "—"}
                         </dd>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <dt className="text-xs text-muted-foreground">Ending invoice</dt>
-                        <dd className="mt-0.5 font-mono text-xs font-semibold text-foreground tabular-nums">
+                        <dd className="mt-0.5 break-all font-mono text-xs font-semibold leading-snug text-foreground tabular-nums">
                           {viewData.endingInvoice || "—"}
                         </dd>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <dt className="text-xs text-muted-foreground">Transactions</dt>
                         <dd className="mt-0.5 font-semibold text-foreground tabular-nums">
                           {viewData.transactionCount}
                         </dd>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <dt className="text-xs text-muted-foreground">Beginning grand total</dt>
                         <dd className="mt-0.5 font-semibold text-foreground tabular-nums">
-                          {formatPhp(viewData.beginningGrandTotal)}
+                          {formatMoney(viewData.beginningGrandTotal)}
                         </dd>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <dt className="text-xs text-muted-foreground">Ending grand total</dt>
                         <dd className="mt-0.5 font-semibold text-foreground tabular-nums">
-                          {formatPhp(viewData.endingGrandTotal)}
+                          {formatMoney(viewData.endingGrandTotal)}
                         </dd>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <dt className="text-xs text-muted-foreground">Net sales</dt>
                         <dd className="mt-0.5 font-display text-base font-bold text-foreground tabular-nums">
-                          {formatPhp(viewData.netSales)}
+                          {formatMoney(viewData.netSales)}
                         </dd>
                       </div>
                     </dl>
@@ -733,46 +721,46 @@ function DailyClosePage() {
                     <div className="grid gap-4 py-4 text-xs sm:grid-cols-2">
                       <div className="space-y-2">
                         <h3 className="font-semibold text-foreground">Sales &amp; tax breakdown</h3>
-                        <div className="flex justify-between">
+                        <div className="flex justify-between gap-2">
                           <span className="text-muted-foreground">Gross sales</span>
                           <span className="font-medium tabular-nums">
-                            {formatPhp(viewData.grossSales)}
+                            {formatMoney(viewData.grossSales)}
                           </span>
                         </div>
-                        <div className="flex justify-between">
+                        <div className="flex justify-between gap-2">
                           <span className="text-muted-foreground">Discounts</span>
                           <span className="font-medium tabular-nums">
-                            -{formatPhp(viewData.discounts)}
+                            -{formatMoney(viewData.discounts)}
                           </span>
                         </div>
-                        <div className="flex justify-between">
+                        <div className="flex justify-between gap-2">
                           <span className="text-muted-foreground">VATable sales</span>
                           <span className="font-medium tabular-nums">
-                            {formatPhp(viewData.vatableSales)}
+                            {formatMoney(viewData.vatableSales)}
                           </span>
                         </div>
-                        <div className="flex justify-between">
+                        <div className="flex justify-between gap-2">
                           <span className="text-muted-foreground">VAT amount</span>
                           <span className="font-medium tabular-nums">
-                            {formatPhp(viewData.vatAmount)}
+                            {formatMoney(viewData.vatAmount)}
                           </span>
                         </div>
-                        <div className="flex justify-between">
+                        <div className="flex justify-between gap-2">
                           <span className="text-muted-foreground">VAT-exempt sales</span>
                           <span className="font-medium tabular-nums">
-                            {formatPhp(viewData.vatExemptSales)}
+                            {formatMoney(viewData.vatExemptSales)}
                           </span>
                         </div>
-                        <div className="flex justify-between">
+                        <div className="flex justify-between gap-2">
                           <span className="text-muted-foreground">Zero-rated sales</span>
                           <span className="font-medium tabular-nums">
-                            {formatPhp(viewData.zeroRatedSales)}
+                            {formatMoney(viewData.zeroRatedSales)}
                           </span>
                         </div>
-                        <div className="flex justify-between">
+                        <div className="flex justify-between gap-2">
                           <span className="text-muted-foreground">Non-VAT sales</span>
                           <span className="font-medium tabular-nums">
-                            {formatPhp(viewData.nonVatSales)}
+                            {formatMoney(viewData.nonVatSales)}
                           </span>
                         </div>
                       </div>
@@ -781,18 +769,18 @@ function DailyClosePage() {
                         <h3 className="font-semibold text-foreground">
                           Voids, refunds &amp; tenders
                         </h3>
-                        <div className="flex justify-between">
+                        <div className="flex justify-between gap-2">
                           <span className="text-muted-foreground">
                             Voids ({viewData.voidCount})
                           </span>
                           <span className="font-medium tabular-nums">
-                            {formatPhp(viewData.voids)}
+                            {formatMoney(viewData.voids)}
                           </span>
                         </div>
-                        <div className="flex justify-between">
+                        <div className="flex justify-between gap-2">
                           <span className="text-muted-foreground">Refunds / returns</span>
                           <span className="font-medium tabular-nums">
-                            {formatPhp(viewData.refunds)}
+                            {formatMoney(viewData.refunds)}
                           </span>
                         </div>
                         <div className="border-t border-border pt-2">
@@ -801,10 +789,10 @@ function DailyClosePage() {
                               No payments recorded today.
                             </span>
                           ) : (
-                            tenderEntries.map(([method, amt]) => (
-                              <div key={method} className="flex justify-between py-0.5">
-                                <span className="text-muted-foreground">{method}</span>
-                                <span className="font-medium tabular-nums">{formatPhp(amt)}</span>
+                            tenderEntries.map(([label, amt]) => (
+                              <div key={label} className="flex justify-between gap-2 py-0.5">
+                                <span className="text-muted-foreground">{label}</span>
+                                <span className="font-medium tabular-nums">{formatMoney(amt)}</span>
                               </div>
                             ))
                           )}
@@ -827,32 +815,60 @@ function DailyClosePage() {
                 )}
               </div>
 
-              <dl className="grid grid-cols-2 gap-3 py-4 text-xs">
-                <div>
-                  <dt className="text-muted-foreground">Opening cash</dt>
-                  <dd className="mt-0.5 font-semibold tabular-nums text-foreground">
-                    {formatPhp(state.openingCash)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Expected cash</dt>
-                  <dd className="mt-0.5 font-semibold tabular-nums text-foreground">
-                    {formatPhp(expectedCash)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Cash added</dt>
-                  <dd className="mt-0.5 font-semibold tabular-nums text-foreground">
-                    {formatPhp(state.cashAddedToday)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Cash removed</dt>
-                  <dd className="mt-0.5 font-semibold tabular-nums text-foreground">
-                    -{formatPhp(state.cashRemovedToday)}
-                  </dd>
-                </div>
-              </dl>
+              {(() => {
+                const drawerOpening = todayLockedZ?.openingCash ?? state.openingCash;
+                const drawerCashSales = todayLockedZ?.cashSales ?? cashSalesToday;
+                const drawerAdded = todayLockedZ?.cashAdded ?? state.cashAddedToday;
+                const drawerRemoved = todayLockedZ?.cashRemoved ?? state.cashRemovedToday;
+                const drawerRefunds = todayLockedZ?.cashRefunds ?? cashRefundsToday;
+                const drawerExpected = todayLockedZ?.expectedCash ?? expectedCash;
+                return (
+                  <dl className="grid grid-cols-2 gap-3 py-4 text-xs">
+                    <div>
+                      <dt className="text-muted-foreground">Opening cash</dt>
+                      <dd className="mt-0.5 font-semibold tabular-nums text-foreground">
+                        {formatMoney(drawerOpening)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Cash sales</dt>
+                      <dd className="mt-0.5 font-semibold tabular-nums text-foreground">
+                        {formatMoney(drawerCashSales)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Cash added (pay-ins)</dt>
+                      <dd className="mt-0.5 font-semibold tabular-nums text-foreground">
+                        {formatMoney(drawerAdded)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Cash removed (pay-outs)</dt>
+                      <dd className="mt-0.5 font-semibold tabular-nums text-foreground">
+                        -{formatMoney(drawerRemoved)}
+                      </dd>
+                    </div>
+                    {drawerRefunds > 0 && (
+                      <div>
+                        <dt className="text-muted-foreground">Cash refunds</dt>
+                        <dd className="mt-0.5 font-semibold tabular-nums text-foreground">
+                          -{formatMoney(drawerRefunds)}
+                        </dd>
+                      </div>
+                    )}
+                    <div
+                      className={
+                        drawerRefunds > 0 ? "" : "col-span-2 border-t border-border pt-2.5"
+                      }
+                    >
+                      <dt className="text-muted-foreground">Expected cash</dt>
+                      <dd className="mt-0.5 font-display text-base font-bold tabular-nums text-foreground">
+                        {formatMoney(drawerExpected)}
+                      </dd>
+                    </div>
+                  </dl>
+                );
+              })()}
 
               {isTodayZLocked && todayLockedZ ? (
                 <div className="space-y-3 pt-4 text-xs">
@@ -897,8 +913,8 @@ function DailyClosePage() {
                         {cashDiff === 0
                           ? "Exact match"
                           : cashDiff < 0
-                            ? `${formatPhp(Math.abs(cashDiff))} short`
-                            : `+${formatPhp(cashDiff)} over`}
+                            ? `${formatMoney(Math.abs(cashDiff))} short`
+                            : `+${formatMoney(cashDiff)} over`}
                       </InlineStatus>
                     </div>
                     <input
@@ -907,7 +923,7 @@ function DailyClosePage() {
                       step="any"
                       value={countedCash}
                       onChange={(e) => setCountedCash(e.target.value)}
-                      placeholder={String(expectedCash)}
+                      placeholder={expectedCash.toFixed(2)}
                       className="h-11 w-full rounded-lg border border-border bg-input-bg px-3.5 font-display text-lg font-semibold tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     />
                   </div>
@@ -986,19 +1002,24 @@ function DailyClosePage() {
                           <td className="px-4 py-2.5 text-muted-foreground">
                             {z.registerName || "Main till"}
                           </td>
-                          <td className="px-4 py-2.5 font-mono text-xs text-muted-foreground tabular-nums">
-                            {z.beginningInvoice && z.endingInvoice
-                              ? `${z.beginningInvoice} → ${z.endingInvoice}`
-                              : `${z.transactionCount} txns`}
+                          <td className="min-w-[180px] max-w-[280px] px-4 py-2.5 font-mono text-xs text-muted-foreground tabular-nums">
+                            {z.beginningInvoice && z.endingInvoice ? (
+                              <div className="space-y-0.5 break-all leading-snug">
+                                <div>{z.beginningInvoice}</div>
+                                <div className="text-muted-foreground/70">→ {z.endingInvoice}</div>
+                              </div>
+                            ) : (
+                              `${z.transactionCount} txns`
+                            )}
                           </td>
-                          <td className="px-4 py-2.5 text-right tabular-nums">
-                            {formatPhp(z.beginningGrandTotal)}
+                          <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">
+                            {formatMoney(z.beginningGrandTotal)}
                           </td>
-                          <td className="px-4 py-2.5 text-right font-semibold tabular-nums">
-                            {formatPhp(z.endingGrandTotal)}
+                          <td className="whitespace-nowrap px-4 py-2.5 text-right font-semibold tabular-nums">
+                            {formatMoney(z.endingGrandTotal)}
                           </td>
-                          <td className="px-4 py-2.5 text-right font-semibold tabular-nums">
-                            {formatPhp(z.netSales)}
+                          <td className="whitespace-nowrap px-4 py-2.5 text-right font-semibold tabular-nums">
+                            {formatMoney(z.netSales)}
                           </td>
                           <td className="px-4 py-2.5 text-right">
                             <div className="inline-flex items-center gap-1.5">
@@ -1063,36 +1084,41 @@ function DailyClosePage() {
                     {liveXPreview.transactionCount}
                   </dd>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <dt className="text-xs text-muted-foreground">Invoice range</dt>
-                  <dd className="mt-0.5 font-mono text-xs font-semibold tabular-nums">
-                    {liveXPreview.beginningInvoice && liveXPreview.endingInvoice
-                      ? `${liveXPreview.beginningInvoice} → ${liveXPreview.endingInvoice}`
-                      : "—"}
+                  <dd className="mt-0.5 break-all font-mono text-xs font-semibold leading-snug tabular-nums">
+                    {liveXPreview.beginningInvoice && liveXPreview.endingInvoice ? (
+                      <div className="space-y-0.5">
+                        <div>{liveXPreview.beginningInvoice}</div>
+                        <div className="text-muted-foreground">→ {liveXPreview.endingInvoice}</div>
+                      </div>
+                    ) : (
+                      "—"
+                    )}
                   </dd>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <dt className="text-xs text-muted-foreground">Shift net sales</dt>
                   <dd className="mt-0.5 font-display text-base font-bold tabular-nums">
-                    {formatPhp(liveXPreview.netSales)}
+                    {formatMoney(liveXPreview.netSales)}
                   </dd>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <dt className="text-xs text-muted-foreground">Gross sales</dt>
                   <dd className="mt-0.5 font-semibold tabular-nums">
-                    {formatPhp(liveXPreview.grossSales)}
+                    {formatMoney(liveXPreview.grossSales)}
                   </dd>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <dt className="text-xs text-muted-foreground">Discounts</dt>
                   <dd className="mt-0.5 font-semibold tabular-nums">
-                    -{formatPhp(liveXPreview.discounts)}
+                    -{formatMoney(liveXPreview.discounts)}
                   </dd>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <dt className="text-xs text-muted-foreground">Expected drawer cash</dt>
                   <dd className="mt-0.5 font-semibold tabular-nums">
-                    {formatPhp(liveXPreview.expectedCash)}
+                    {formatMoney(liveXPreview.expectedCash)}
                   </dd>
                 </div>
               </dl>
@@ -1100,23 +1126,23 @@ function DailyClosePage() {
               <div className="grid gap-4 pt-4 text-xs sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <h3 className="font-semibold text-foreground">Tax totals</h3>
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-2">
                     <span className="text-muted-foreground">VATable sales</span>
-                    <span className="tabular-nums">{formatPhp(liveXPreview.vatableSales)}</span>
+                    <span className="tabular-nums">{formatMoney(liveXPreview.vatableSales)}</span>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-2">
                     <span className="text-muted-foreground">VAT amount</span>
-                    <span className="tabular-nums">{formatPhp(liveXPreview.vatAmount)}</span>
+                    <span className="tabular-nums">{formatMoney(liveXPreview.vatAmount)}</span>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-2">
                     <span className="text-muted-foreground">VAT-exempt / Zero-rated</span>
                     <span className="tabular-nums">
-                      {formatPhp(liveXPreview.vatExemptSales + liveXPreview.zeroRatedSales)}
+                      {formatMoney(liveXPreview.vatExemptSales + liveXPreview.zeroRatedSales)}
                     </span>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-2">
                     <span className="text-muted-foreground">Non-VAT sales</span>
-                    <span className="tabular-nums">{formatPhp(liveXPreview.nonVatSales)}</span>
+                    <span className="tabular-nums">{formatMoney(liveXPreview.nonVatSales)}</span>
                   </div>
                 </div>
                 <div className="space-y-1.5">
@@ -1127,9 +1153,9 @@ function DailyClosePage() {
                     </span>
                   ) : (
                     Object.entries(liveXPreview.paymentTotals).map(([method, amt]) => (
-                      <div key={method} className="flex justify-between">
-                        <span className="text-muted-foreground">{method}</span>
-                        <span className="tabular-nums">{formatPhp(amt)}</span>
+                      <div key={method} className="flex justify-between gap-2">
+                        <span className="text-muted-foreground">{formatTenderLabel(method)}</span>
+                        <span className="tabular-nums">{formatMoney(amt)}</span>
                       </div>
                     ))
                   )}
@@ -1156,7 +1182,7 @@ function DailyClosePage() {
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Current grand total</span>
                   <span className="font-semibold tabular-nums text-foreground">
-                    {formatPhp(grandTotalSummary.currentGrandTotal)}
+                    {formatMoney(grandTotalSummary.currentGrandTotal)}
                   </span>
                 </div>
               </div>
@@ -1236,11 +1262,11 @@ function DailyClosePage() {
                           </td>
                           <td className="px-4 py-2.5 text-muted-foreground">{x.generatedByName}</td>
                           <td className="px-4 py-2.5 tabular-nums">{x.transactionCount}</td>
-                          <td className="px-4 py-2.5 text-right font-semibold tabular-nums">
-                            {formatPhp(x.netSales)}
+                          <td className="whitespace-nowrap px-4 py-2.5 text-right font-semibold tabular-nums">
+                            {formatMoney(x.netSales)}
                           </td>
-                          <td className="px-4 py-2.5 text-right tabular-nums">
-                            {formatPhp(x.endingGrandTotal)}
+                          <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">
+                            {formatMoney(x.endingGrandTotal)}
                           </td>
                           <td className="px-4 py-2.5 text-right">
                             <div className="inline-flex items-center gap-1.5">
@@ -1431,24 +1457,30 @@ function DailyClosePage() {
                                   ? "X-Reading"
                                   : "Z-Reading"}
                           </td>
-                          <td className="px-4 py-2.5 font-mono text-xs font-semibold tabular-nums">
+                          <td className="max-w-[240px] break-all px-4 py-2.5 font-mono text-xs font-semibold leading-snug tabular-nums">
                             {entry.referenceNo}
                           </td>
                           <td className="px-4 py-2.5 text-xs text-muted-foreground">
-                            {[entry.actorName, entry.customerName, entry.paymentMethod]
+                            {[
+                              entry.actorName,
+                              entry.customerName,
+                              entry.paymentMethod ? formatTenderLabel(entry.paymentMethod) : "",
+                            ]
                               .filter(Boolean)
                               .join(" · ")}
                           </td>
                           <td
                             className={cn(
-                              "px-4 py-2.5 text-right font-semibold tabular-nums",
+                              "whitespace-nowrap px-4 py-2.5 text-right font-semibold tabular-nums",
                               entry.netAmount < 0 ? "text-destructive" : "text-foreground",
                             )}
                           >
-                            {formatPhp(entry.netAmount)}
+                            {formatMoney(entry.netAmount)}
                           </td>
-                          <td className="px-4 py-2.5 text-right text-xs tabular-nums text-muted-foreground">
-                            {entry.grandTotalAfter != null ? formatPhp(entry.grandTotalAfter) : "—"}
+                          <td className="whitespace-nowrap px-4 py-2.5 text-right text-xs tabular-nums text-muted-foreground">
+                            {entry.grandTotalAfter != null
+                              ? formatMoney(entry.grandTotalAfter)
+                              : "—"}
                           </td>
                           <td className="px-4 py-2.5 text-right">
                             <Button
@@ -1508,7 +1540,7 @@ function DailyClosePage() {
                   onClick={() => setOpeningCashInput(String(v))}
                   className="h-9 rounded-lg border border-border bg-background px-3 text-xs font-semibold tabular-nums text-foreground hover:bg-muted/60"
                 >
-                  {formatPhp(v)}
+                  {formatMoney(v)}
                 </button>
               ))}
             </div>
@@ -1623,6 +1655,92 @@ function DailyClosePage() {
               </PrimaryButton>
             </ActionBar>
           </LedgerSurface>
+
+          {effectiveRegister && (
+            <LedgerSurface className="space-y-4 p-5 md:col-span-2">
+              <div>
+                <h3 className="font-display text-base font-semibold text-foreground">
+                  Terminal header overrides ({effectiveRegister.name})
+                </h3>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Optional BIR POS header overrides printed on Z-Reading and X-Reading tapes. Leave
+                  blank to inherit defaults from Business Tax &amp; Compliance settings.
+                </p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="text-xs font-semibold text-muted-foreground">
+                    MIN (Machine ID)
+                  </label>
+                  <input
+                    disabled={busy || isReadOnly}
+                    value={regMinInput}
+                    onChange={(e) => setRegMinInput(e.target.value)}
+                    placeholder={
+                      activeProfile?.invoiceTemplateConfig?.machineIdNo || "Inherit default"
+                    }
+                    className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-muted-foreground">
+                    S/N (POS Serial Number)
+                  </label>
+                  <input
+                    disabled={busy || isReadOnly}
+                    value={regSerialInput}
+                    onChange={(e) => setRegSerialInput(e.target.value)}
+                    placeholder={
+                      activeProfile?.invoiceTemplateConfig?.posSerialNo || "Inherit default"
+                    }
+                    className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-muted-foreground">PTU No.</label>
+                  <input
+                    disabled={busy || isReadOnly}
+                    value={regPtuInput}
+                    onChange={(e) => setRegPtuInput(e.target.value)}
+                    placeholder={
+                      activeProfile?.invoiceTemplateConfig?.posPtuNo || "Inherit default"
+                    }
+                    className="mt-1 h-10 w-full rounded-lg border border-border bg-input-bg px-3 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                </div>
+              </div>
+              <ActionBar>
+                <PrimaryButton
+                  inline
+                  disabled={busy || isReadOnly}
+                  title={readOnlyTitle}
+                  onClick={async () => {
+                    if (isReadOnly) return;
+                    setBusy(true);
+                    try {
+                      await updateRegisterMetadata({
+                        registerId: effectiveRegister.id,
+                        machineIdNo: regMinInput,
+                        serialNumber: regSerialInput,
+                        posPtuNo: regPtuInput,
+                      });
+                      toast.success(
+                        `Saved terminal header overrides for ${effectiveRegister.name}.`,
+                      );
+                    } catch (err) {
+                      toast.error(
+                        err instanceof Error ? err.message : "Could not save terminal overrides.",
+                      );
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  Save terminal header
+                </PrimaryButton>
+              </ActionBar>
+            </LedgerSurface>
+          )}
         </div>
       )}
 

@@ -6,15 +6,21 @@ import {
   buildEJournalTxtExport,
   buildReadingPreviewFromSales,
   computeAccumulatingGrandTotalSummary,
+  computeExpectedDrawerCash,
   filterEJournalEntries,
+  formatBirTin,
   formatReadingTapeLines,
+  formatTenderLabel,
+  getNextZReadingNumber,
   hasZReadingForDayAndRegister,
+  isManualCashDrawerTransaction,
   saleToThermalReceiptPayload,
   type ReadingHeaderContext,
   type ReadingSaleInput,
   type XReadingRecord,
   type ZReadingRecord,
 } from "@/lib/pos-readings";
+import { formatCurrencyExact } from "@/lib/format";
 import { buildReceiptPlainText } from "@/lib/thermal-printer";
 
 const BASE_HEADER: ReadingHeaderContext = {
@@ -250,9 +256,11 @@ describe("pos-readings", () => {
       expect(preview.voidCount).toBe(1);
       expect(preview.netSales).toBe(620);
       expect(preview.paymentTotals).toEqual({ Cash: 560, GCash: 160 });
-      expect(preview.expectedCash).toBe(2860);
+      expect(preview.cashSales).toBe(560);
+      expect(preview.cashRefunds).toBe(100);
+      expect(preview.expectedCash).toBe(2760);
       expect(preview.countedCash).toBe(2800);
-      expect(preview.cashVariance).toBe(-60);
+      expect(preview.cashVariance).toBe(40);
       expect(preview.beginningGrandTotal).toBe(10000);
       expect(preview.endingGrandTotal).toBe(10720);
     });
@@ -519,6 +527,171 @@ describe("pos-readings", () => {
         header: BASE_HEADER,
       });
       expect(entries[0]?.tapeText).toContain("  SN: SN001, SN002");
+    });
+  });
+
+  describe("Daily Close reconciliation, sequential numbering, and BIR POS header", () => {
+    it("matches expected cash between preview and Z-Reading tape to the exact centavo", () => {
+      const preview = buildReadingPreviewFromSales({
+        kind: "z",
+        readingDate: "2026-12-21",
+        periodStart: "2026-12-21T00:00:00.000Z",
+        periodEnd: "2026-12-21T23:59:59.000Z",
+        nextCounter: 1,
+        beginningGrandTotal: 0,
+        registerId: "reg-1",
+        registerName: "Main till",
+        generatedBy: "Manager",
+        sales: [
+          makeSale({
+            id: "s-cash",
+            receiptNo: "SALE-2026-000001",
+            method: "cash",
+            subtotal: 697.5,
+            total: 697.5,
+            vatableAmount: 622.77,
+            vatAmount: 74.73,
+          }),
+          makeSale({
+            id: "s-ewallet",
+            receiptNo: "SALE-2026-000002",
+            method: "digital_wallet",
+            subtotal: 8322.5,
+            total: 8322.5,
+          }),
+        ],
+        openingCash: 0,
+        cashAdded: 0,
+        cashRemoved: 0,
+        countedCash: 697.5,
+      });
+
+      expect(preview.expectedCash).toBe(697.5);
+      expect(
+        computeExpectedDrawerCash({
+          openingCash: 0,
+          cashSales: 697.5,
+          cashAdded: 0,
+          cashRemoved: 0,
+          cashRefunds: 0,
+        }),
+      ).toBe(697.5);
+
+      const tape = formatReadingTapeLines({
+        kind: "z",
+        reading: {
+          ...preview,
+          id: "z-test-1",
+          zNumber: 1,
+          generatedByName: "Manager",
+        },
+        header: {
+          ...BASE_HEADER,
+          tin: "123456789",
+          tinBranchCode: "001",
+          min: "26010100001-OVR",
+          serialNumber: "SN-TERMINAL-01",
+          ptuNo: "PTU-2026-001",
+          complianceLines: ["PTU No.: OLD-PTU", "MIN: OLD-MIN"],
+        },
+      }).join("\n");
+
+      expect(tape).toContain("TIN: 123-456-789-001");
+      expect(tape).toContain("MIN: OLD-MIN");
+      expect(tape).toContain("S/N: SN-TERMINAL-01");
+      expect(tape).toContain("Digital Wallet: ₱8,322.50");
+      expect(tape).toContain("Cash: ₱697.50");
+      expect(tape).toContain("Cash Sales: ₱697.50");
+      expect(tape).toContain("Cash Added (Pay-Ins): ₱0.00");
+      expect(tape).toContain("Expected Cash: ₱697.50");
+      expect(tape).toContain("Counted Cash: ₱697.50");
+      expect(tape).toContain("Variance: ₱0.00");
+      expect(tape).not.toContain("digital_wallet");
+    });
+
+    it("excludes automatic cash sale rows from manual pay-in totals", () => {
+      expect(
+        isManualCashDrawerTransaction({
+          type: "in",
+          category: "sales",
+          description: "Cash from SALE-0001",
+        }),
+      ).toBe(false);
+      expect(
+        isManualCashDrawerTransaction({
+          type: "in",
+          category: null,
+          description: "Cash from SALE-0002",
+        }),
+      ).toBe(false);
+      expect(
+        isManualCashDrawerTransaction({
+          type: "cash_in",
+          category: null,
+          description: "Change coins",
+        }),
+      ).toBe(true);
+      expect(
+        isManualCashDrawerTransaction({
+          type: "cash_out",
+          category: null,
+          description: "Safe drop",
+        }),
+      ).toBe(true);
+    });
+
+    it("increments Z-Reading numbers monotonically and blocks duplicate closes unless a new shift opened", () => {
+      const legacyDupes = [
+        {
+          id: "z-a",
+          zNumber: 1,
+          readingDate: "2026-12-21",
+          registerId: "reg-1",
+          createdAt: "2026-12-21T10:00:00.000Z",
+        },
+        {
+          id: "z-b",
+          zNumber: 1,
+          readingDate: "2026-12-21",
+          registerId: "reg-1",
+          createdAt: "2026-12-21T11:00:00.000Z",
+        },
+      ];
+
+      expect(getNextZReadingNumber(legacyDupes, "reg-1")).toBe(2);
+      expect(
+        hasZReadingForDayAndRegister(legacyDupes, "2026-12-21", "reg-1", {
+          id: "reg-1",
+          status: "closed",
+          openedAt: "2026-12-21T08:00:00.000Z",
+        }),
+      ).toBe(true);
+      expect(
+        hasZReadingForDayAndRegister(legacyDupes, "2026-12-21", "reg-1", {
+          id: "reg-1",
+          status: "open",
+          openedAt: "2026-12-21T10:30:00.000Z",
+        }),
+      ).toBe(true);
+      expect(
+        hasZReadingForDayAndRegister(legacyDupes, "2026-12-21", "reg-1", {
+          id: "reg-1",
+          status: "open",
+          openedAt: "2026-12-21T12:00:00.000Z",
+        }),
+      ).toBe(false);
+    });
+
+    it("formats exact 2-decimal currency amounts, TINs, and tender labels cleanly", () => {
+      expect(formatCurrencyExact(697.5, "PHP")).toBe("₱697.50");
+      expect(formatCurrencyExact(8322.5, "PHP")).toBe("₱8,322.50");
+      expect(formatCurrencyExact(16976.5, "PHP")).toBe("₱16,976.50");
+      expect(formatCurrencyExact(0, "PHP")).toBe("₱0.00");
+      expect(formatBirTin("123456789")).toBe("123-456-789-000");
+      expect(formatBirTin("123456789005")).toBe("123-456-789-005");
+      expect(formatTenderLabel("digital_wallet")).toBe("Digital Wallet");
+      expect(formatTenderLabel("cash")).toBe("Cash");
+      expect(formatTenderLabel("card")).toBe("Card");
     });
   });
 });

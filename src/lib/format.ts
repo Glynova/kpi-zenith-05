@@ -11,6 +11,37 @@ export function formatCurrency(value: number | null | undefined, currency = "USD
   }
 }
 
+export function formatCurrencyExact(value: number | null | undefined, currency = "PHP") {
+  const raw = Number(value ?? 0);
+  const amount = Number.isFinite(raw) ? raw : 0;
+  const trimmed = (currency || "PHP").trim();
+  if (/^[A-Z]{3}$/i.test(trimmed)) {
+    const code = trimmed.toUpperCase();
+    try {
+      return new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: code,
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(amount);
+    } catch {
+      const formatted = amount.toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+      return `${code} ${formatted}`;
+    }
+  }
+  const absFormatted = Math.abs(amount).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const sign = amount < 0 ? "-" : "";
+  if (!trimmed) return `${sign}${absFormatted}`;
+  if (/^[A-Z]{2,}$/i.test(trimmed)) return `${sign}${trimmed} ${absFormatted}`;
+  return `${sign}${trimmed}${absFormatted}`;
+}
+
 export function formatPhp(value: number | null | undefined) {
   return new Intl.NumberFormat("en-PH", {
     style: "currency",
