@@ -174,6 +174,7 @@ export type TaxSummaryRowDef = {
 export type SalesJournalColumnKey =
   | "date"
   | "invoiceNo"
+  | "channel"
   | "customer"
   | "customerTaxId"
   | "shipToState"

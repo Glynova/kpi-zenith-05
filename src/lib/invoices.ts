@@ -1,5 +1,33 @@
-export type InvoiceLifecycleStatus = "Quotation" | "Unpaid" | "Late" | "Paid" | "Void";
+export type InvoiceLifecycleStatus =
+  "Quotation" | "Unpaid" | "Partially Paid" | "Late" | "Paid" | "Void";
 export type CreateInvoiceStatus = "Quotation" | "Unpaid" | "Paid";
+export type QuotationApprovalStatus =
+  "Draft" | "Sent" | "Accepted" | "Declined" | "Expired" | "Invoiced";
+export type EditableQuotationStatus = Exclude<QuotationApprovalStatus, "Invoiced">;
+
+export const EDITABLE_QUOTATION_STATUSES: readonly EditableQuotationStatus[] = [
+  "Draft",
+  "Sent",
+  "Accepted",
+  "Declined",
+  "Expired",
+] as const;
+
+export const LEGACY_QUOTATION_ALERT_COPY =
+  "Legacy Data Alert: This quotation contains payment or stock deduction records that belong on a Sales Invoice.";
+
+export const LEGACY_QUOTATION_REPAIR_BUTTON_LABEL = "Migrate to Invoice (Safe Repair)";
+
+const QUOTATION_RAW_STATUSES = new Set([
+  "quotation",
+  "draft",
+  "sent",
+  "accepted",
+  "declined",
+  "expired",
+  "invoiced",
+  "converted",
+]);
 
 export type InvoiceLineItem = {
   id?: string;
@@ -17,6 +45,14 @@ export type InvoiceLineItem = {
 export type InvoiceMetadataPayload = {
   v: 1;
   documentKind?: "quotation" | "invoice";
+  quotationStatus?: QuotationApprovalStatus | "Converted" | null;
+  acceptedAt?: string | null;
+  sourceQuotationId?: string | null;
+  sourceQuotationNumber?: string | null;
+  convertedInvoiceId?: string | null;
+  convertedInvoiceNumber?: string | null;
+  convertedAt?: string | null;
+  legacyRepairedAt?: string | null;
   paymentMethod?: string | null;
   paidAt?: string | null;
   note?: string | null;
@@ -106,6 +142,267 @@ export function summarizeInvoiceItems(
   return cleaned.join(", ");
 }
 
+export function isQuotationDocumentNumber(docNumber?: string | null): boolean {
+  return /^(QT|QUO)-/i.test(String(docNumber ?? "").trim());
+}
+
+export function formatSequentialDocNumber(
+  prefix: "QT" | "INV",
+  seq: number,
+  year = new Date().getUTCFullYear(),
+): string {
+  const safeSeq = Math.max(1, Math.floor(Number(seq) || 1));
+  return `${prefix}-${year}-${String(safeSeq).padStart(6, "0")}`;
+}
+
+export function computeNextSequentialDocNumber(
+  prefix: "QT" | "INV",
+  existingNumbers: readonly string[],
+  year = new Date().getUTCFullYear(),
+): string {
+  const matchPrefixes = prefix === "QT" ? ["QT", "QUO"] : ["INV"];
+  let maxSeq = 0;
+  for (const raw of existingNumbers) {
+    const clean = String(raw ?? "")
+      .trim()
+      .toUpperCase();
+    for (const p of matchPrefixes) {
+      if (!clean.startsWith(`${p}-`)) continue;
+      const yearMatch = clean.match(new RegExp(`^${p}-${year}-(\\d+)$`));
+      if (yearMatch?.[1]) {
+        maxSeq = Math.max(maxSeq, Number(yearMatch[1]) || 0);
+        continue;
+      }
+      const simpleMatch = clean.match(new RegExp(`^${p}-(\\d+)$`));
+      if (simpleMatch?.[1]) {
+        maxSeq = Math.max(maxSeq, Number(simpleMatch[1]) || 0);
+      }
+    }
+  }
+  return formatSequentialDocNumber(prefix, maxSeq + 1, year);
+}
+
+export function isPosReceiptNumber(docNumber?: string | null): boolean {
+  return /^POS\d+-\d+$/i.test(String(docNumber ?? "").trim());
+}
+
+export function extractPosTerminalId(docNumber?: string | null): number | null {
+  const match = String(docNumber ?? "")
+    .trim()
+    .match(/^POS(\d+)-\d+$/i);
+  if (!match?.[1]) return null;
+  return Math.max(1, Number(match[1]) || 1);
+}
+
+export function formatPosReceiptNumber(terminalId: number | string, seq: number): string {
+  const rawId = Number(String(terminalId ?? "1").replace(/\D/g, "")) || 1;
+  const safeTerminal = Math.max(1, Math.floor(rawId));
+  const safeSeq = Math.max(1, Math.floor(Number(seq) || 1));
+  return `POS${safeTerminal}-${String(safeSeq).padStart(6, "0")}`;
+}
+
+export function computeNextPosReceiptNumber(
+  terminalId: number | string,
+  existingNumbers: readonly string[],
+): string {
+  const rawId = Number(String(terminalId ?? "1").replace(/\D/g, "")) || 1;
+  const safeTerminal = Math.max(1, Math.floor(rawId));
+  const re = new RegExp(`^POS${safeTerminal}-(\\d+)$`, "i");
+  let maxSeq = 0;
+  for (const raw of existingNumbers) {
+    const match = String(raw ?? "")
+      .trim()
+      .match(re);
+    if (match?.[1]) {
+      maxSeq = Math.max(maxSeq, Number(match[1]) || 0);
+    }
+  }
+  return formatPosReceiptNumber(safeTerminal, maxSeq + 1);
+}
+
+export function isQuotationRecord(input: {
+  invoiceNumber?: string | null;
+  rawStatus?: string | null;
+  meta?: InvoiceMetadataPayload | null;
+}): boolean {
+  if (isQuotationDocumentNumber(input.invoiceNumber)) return true;
+  if (input.meta?.documentKind === "quotation") return true;
+  const raw = String(input.rawStatus ?? "")
+    .trim()
+    .toLowerCase();
+  return QUOTATION_RAW_STATUSES.has(raw);
+}
+
+export function resolveQuotationApprovalStatus(input: {
+  rawStatus?: string | null;
+  meta?: InvoiceMetadataPayload | null;
+}): QuotationApprovalStatus {
+  const raw = String(input.rawStatus ?? "")
+    .trim()
+    .toLowerCase();
+  if (
+    input.meta?.convertedInvoiceId ||
+    input.meta?.convertedInvoiceNumber ||
+    input.meta?.quotationStatus === "Invoiced" ||
+    input.meta?.quotationStatus === "Converted" ||
+    raw === "invoiced" ||
+    raw === "converted"
+  ) {
+    return "Invoiced";
+  }
+  const metaStatus = input.meta?.quotationStatus;
+  if (
+    metaStatus === "Draft" ||
+    metaStatus === "Sent" ||
+    metaStatus === "Accepted" ||
+    metaStatus === "Declined" ||
+    metaStatus === "Expired"
+  ) {
+    return metaStatus;
+  }
+  switch (raw) {
+    case "sent":
+      return "Sent";
+    case "accepted":
+      return "Accepted";
+    case "declined":
+      return "Declined";
+    case "expired":
+      return "Expired";
+    default:
+      return "Draft";
+  }
+}
+
+export type QuotationActionState = {
+  canMarkSent: boolean;
+  canMarkAccepted: boolean;
+  canAcceptAndConvert: boolean;
+  canConvert: boolean;
+  showConvertedLink: boolean;
+  isTerminal: boolean;
+};
+
+/**
+ * Enforces the strict Quotation -> Invoice state machine:
+ * - Draft: Mark as Sent only (hide conversion)
+ * - Sent: Mark Accepted + quick Accept & Convert
+ * - Accepted: Convert to Invoice primary action
+ * - Declined / Expired / Invoiced: hide all conversion buttons
+ */
+export function getQuotationActionState(status: QuotationApprovalStatus): QuotationActionState {
+  switch (status) {
+    case "Draft":
+      return {
+        canMarkSent: true,
+        canMarkAccepted: false,
+        canAcceptAndConvert: false,
+        canConvert: false,
+        showConvertedLink: false,
+        isTerminal: false,
+      };
+    case "Sent":
+      return {
+        canMarkSent: false,
+        canMarkAccepted: true,
+        canAcceptAndConvert: true,
+        canConvert: false,
+        showConvertedLink: false,
+        isTerminal: false,
+      };
+    case "Accepted":
+      return {
+        canMarkSent: false,
+        canMarkAccepted: false,
+        canAcceptAndConvert: false,
+        canConvert: true,
+        showConvertedLink: false,
+        isTerminal: false,
+      };
+    case "Invoiced":
+      return {
+        canMarkSent: false,
+        canMarkAccepted: false,
+        canAcceptAndConvert: false,
+        canConvert: false,
+        showConvertedLink: true,
+        isTerminal: true,
+      };
+    default:
+      return {
+        canMarkSent: false,
+        canMarkAccepted: false,
+        canAcceptAndConvert: false,
+        canConvert: false,
+        showConvertedLink: false,
+        isTerminal: true,
+      };
+  }
+}
+
+export function detectLegacyQuotationContamination(input: {
+  invoiceNumber?: string | null;
+  rawStatus?: string | null;
+  paid?: number | null;
+  paymentMethod?: string | null;
+  meta?: InvoiceMetadataPayload | null;
+  items?: ReadonlyArray<{ stockDeducted?: boolean }>;
+}): {
+  isContaminated: boolean;
+  hasPayment: boolean;
+  hasStockDeduction: boolean;
+  legacyPaidAmount: number;
+  legacyPaymentMethod: string | null;
+} {
+  if (!isQuotationRecord(input)) {
+    return {
+      isContaminated: false,
+      hasPayment: false,
+      hasStockDeduction: false,
+      legacyPaidAmount: 0,
+      legacyPaymentMethod: null,
+    };
+  }
+  const approval = resolveQuotationApprovalStatus(input);
+  if (approval === "Invoiced") {
+    return {
+      isContaminated: false,
+      hasPayment: false,
+      hasStockDeduction: false,
+      legacyPaidAmount: 0,
+      legacyPaymentMethod: null,
+    };
+  }
+  const rawStatus = String(input.rawStatus ?? "")
+    .trim()
+    .toLowerCase();
+  const paidNum = Math.max(0, roundInvoiceMoney(Number(input.paid ?? 0)));
+  const method =
+    normalizePaymentMethodName(String(input.paymentMethod ?? input.meta?.paymentMethod ?? "")) ||
+    null;
+  const hasPayment = rawStatus === "paid" || paidNum > 0 || Boolean(method);
+  const hasStockDeduction =
+    Boolean(input.meta?.stockDeducted) ||
+    (input.items ?? []).some((item) => item.stockDeducted === true);
+  return {
+    isContaminated: hasPayment || hasStockDeduction,
+    hasPayment,
+    hasStockDeduction,
+    legacyPaidAmount: paidNum,
+    legacyPaymentMethod: method,
+  };
+}
+
+export function getQuotationStatusTone(
+  status: QuotationApprovalStatus,
+): "nominal" | "warning" | "danger" | "accent" | "muted" {
+  if (status === "Accepted" || status === "Invoiced") return "nominal";
+  if (status === "Sent") return "accent";
+  if (status === "Expired") return "warning";
+  if (status === "Declined") return "danger";
+  return "muted";
+}
+
 export function encodeInvoiceTermsMeta(meta: InvoiceMetadataPayload): string {
   return `${TERMS_META_PREFIX}${JSON.stringify(meta)}`;
 }
@@ -130,6 +427,7 @@ export function decodeInvoiceTermsMeta(rawTerms?: string | null): InvoiceMetadat
 }
 
 export function resolveInvoiceLifecycleStatus(input: {
+  invoiceNumber?: string | null;
   rawStatus?: string | null;
   documentStatus?: string | null;
   paid?: number | null;
@@ -143,13 +441,16 @@ export function resolveInvoiceLifecycleStatus(input: {
   if (docStatus === "void" || status === "void" || Boolean(input.meta?.voidedAt)) {
     return "Void";
   }
-  if (status === "quotation" || input.meta?.documentKind === "quotation") {
+  if (isQuotationRecord(input)) {
     return "Quotation";
   }
   const total = Number(input.total ?? 0);
   const paid = Number(input.paid ?? 0);
   if (status === "paid" || (total > 0 && paid + 0.009 >= total)) {
     return "Paid";
+  }
+  if (paid > 0.009 && paid + 0.009 < total) {
+    return "Partially Paid";
   }
   const nowMs = input.nowMs ?? Date.now();
   const todayMidnight = new Date(nowMs);
@@ -163,11 +464,32 @@ export function resolveInvoiceLifecycleStatus(input: {
   return "Unpaid";
 }
 
+export function isInvoiceOverdue(
+  invoice: {
+    status: InvoiceLifecycleStatus;
+    dueDate?: string | null;
+    amount?: number;
+    paid?: number;
+  },
+  nowMs = Date.now(),
+): boolean {
+  if (invoice.status === "Quotation" || invoice.status === "Void" || invoice.status === "Paid") {
+    return false;
+  }
+  if (invoice.status === "Late") return true;
+  if (!invoice.dueDate) return false;
+  const todayMidnight = new Date(nowMs);
+  todayMidnight.setHours(0, 0, 0, 0);
+  const dueMs = new Date(`${String(invoice.dueDate).slice(0, 10)}T23:59:59`).getTime();
+  return Number.isFinite(dueMs) && dueMs < todayMidnight.getTime();
+}
+
 export function getInvoiceStatusTone(
   status: InvoiceLifecycleStatus,
 ): "nominal" | "warning" | "danger" | "accent" | "muted" {
   if (status === "Paid") return "nominal";
   if (status === "Late") return "danger";
+  if (status === "Partially Paid") return "accent";
   if (status === "Unpaid") return "warning";
   if (status === "Quotation") return "accent";
   return "muted";
@@ -280,4 +602,79 @@ export async function runInvoiceWriteWithColumnRetry<T extends Record<string, un
 
   const finalResult = await execute(candidate);
   return { error: finalResult.error, strippedColumns };
+}
+
+export type LinkableInvoiceRecord = {
+  id: string;
+  invoiceNumber: string;
+  status: string;
+  quotationStatus?: QuotationApprovalStatus | null;
+  sourceQuotationId?: string | null;
+  sourceQuotationNumber?: string | null;
+  convertedInvoiceId?: string | null;
+  convertedInvoiceNumber?: string | null;
+};
+
+/**
+ * Ensures every quotation's displayed conversion target matches the authoritative
+ * linked financial invoice record (looked up by ID first, then source quotation link).
+ * Prevents stale QT- references like "Converted to INV-2026-000017" when the real row is INV-2026-000018.
+ */
+export function reconcileQuotationInvoiceLinks<T extends LinkableInvoiceRecord>(records: T[]): T[] {
+  const financialById = new Map<string, T>();
+  const financialBySourceQuoteId = new Map<string, T>();
+  const financialBySourceQuoteNo = new Map<string, T>();
+
+  for (const rec of records) {
+    if (rec.status === "Quotation" || isQuotationDocumentNumber(rec.invoiceNumber)) continue;
+    financialById.set(rec.id, rec);
+    if (rec.sourceQuotationId?.trim()) {
+      financialBySourceQuoteId.set(rec.sourceQuotationId.trim(), rec);
+    }
+    if (rec.sourceQuotationNumber?.trim()) {
+      financialBySourceQuoteNo.set(rec.sourceQuotationNumber.trim().toUpperCase(), rec);
+    }
+  }
+
+  return records.map((rec) => {
+    if (rec.status !== "Quotation" && !isQuotationDocumentNumber(rec.invoiceNumber)) {
+      return rec;
+    }
+    const target =
+      (rec.convertedInvoiceId ? financialById.get(rec.convertedInvoiceId) : undefined) ??
+      financialBySourceQuoteId.get(rec.id) ??
+      financialBySourceQuoteNo.get(rec.invoiceNumber.trim().toUpperCase());
+
+    if (!target) return rec;
+    if (
+      rec.convertedInvoiceId === target.id &&
+      rec.convertedInvoiceNumber === target.invoiceNumber &&
+      rec.quotationStatus === "Invoiced"
+    ) {
+      return rec;
+    }
+    return {
+      ...rec,
+      quotationStatus: "Invoiced" as const,
+      convertedInvoiceId: target.id,
+      convertedInvoiceNumber: target.invoiceNumber,
+    };
+  });
+}
+
+/**
+ * Returns true only when PostgREST / PostgreSQL indicates an RPC function is not yet deployed.
+ * Real execution/constraint/permission errors must surface instead of triggering a fallback INV- insert.
+ */
+export function isMissingConversionRpcError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const rec = err as { code?: unknown; message?: unknown; details?: unknown; hint?: unknown };
+  const code = String(rec.code ?? "").toUpperCase();
+  if (code === "PGRST202" || code === "42883") return true;
+  const text =
+    `${String(rec.message ?? "")} ${String(rec.details ?? "")} ${String(rec.hint ?? "")}`.toLowerCase();
+  return (
+    text.includes("could not find the function") ||
+    (text.includes("function") && text.includes("does not exist"))
+  );
 }

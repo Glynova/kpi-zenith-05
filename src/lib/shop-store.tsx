@@ -174,18 +174,27 @@ import {
 import {
   computeInvoiceLineTotal,
   computeInvoiceSubtotal,
+  computeNextPosReceiptNumber,
+  computeNextSequentialDocNumber,
   decodeInvoiceTermsMeta,
   DEFAULT_INVOICE_PAYMENT_METHODS,
+  detectLegacyQuotationContamination,
   encodeInvoiceTermsMeta,
+  isMissingConversionRpcError,
+  isQuotationDocumentNumber,
   mergeShopPaymentMethods,
   normalizePaymentMethodName,
+  reconcileQuotationInvoiceLinks,
   resolveInvoiceLifecycleStatus,
+  resolveQuotationApprovalStatus,
   roundInvoiceMoney,
   runInvoiceWriteWithColumnRetry,
   summarizeInvoiceItems,
   type CreateInvoiceStatus,
+  type EditableQuotationStatus,
   type InvoiceLifecycleStatus,
   type InvoiceLineItem,
+  type QuotationApprovalStatus,
 } from "@/lib/invoices";
 import {
   buildPayslipAdjustmentKey,
@@ -512,6 +521,18 @@ export type ShopInvoice = {
   amount: number;
   paid?: number;
   status: InvoiceLifecycleStatus;
+  quotationStatus?: QuotationApprovalStatus | null;
+  acceptedAt?: string | null;
+  sourceQuotationId?: string | null;
+  sourceQuotationNumber?: string | null;
+  convertedInvoiceId?: string | null;
+  convertedInvoiceNumber?: string | null;
+  convertedAt?: string | null;
+  legacyContaminated?: boolean;
+  legacyHasPayment?: boolean;
+  legacyHasStockDeduction?: boolean;
+  legacyPaidAmount?: number;
+  legacyPaymentMethod?: string | null;
   paymentMethod?: string | null;
   paidAt?: string | null;
   voidReason?: string | null;
@@ -1362,10 +1383,15 @@ type ShopStoreCtx = {
     paidAmount?: number,
     paymentMethod?: string | null,
   ) => Promise<void>;
+  updateQuotationStatus: (invoiceId: string, nextStatus: EditableQuotationStatus) => Promise<void>;
   convertQuotationToInvoice: (
     invoiceId: string,
-    options?: { initialStatus?: "Unpaid" | "Paid"; paymentMethod?: string | null },
-  ) => Promise<void>;
+    options?: {
+      initialStatus?: "Unpaid" | "Paid";
+      paymentMethod?: string | null;
+      repairLegacy?: boolean;
+    },
+  ) => Promise<{ invoiceId: string; invoiceNumber: string } | null>;
   voidInvoice: (invoiceId: string, reason?: string) => Promise<void>;
   addCustomPaymentMethod: (methodName: string) => Promise<string[]>;
   createExpense: (input: {
@@ -2063,44 +2089,85 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           }),
           bills: shop.bills ?? [],
           expenses: shop.expenses ?? [],
-          invoices: (shop.invoices ?? []).map((inv) => {
-            const normalizedItems: InvoiceLineItem[] = (inv.items ?? []).map((line, idx) => ({
-              id: line.id ?? `inv-line-${idx}`,
-              productId: line.productId ?? null,
-              name: line.name,
-              qty: Number(line.qty ?? 1),
-              price: Number(line.price ?? 0),
-              lineTotal:
-                line.lineTotal !== undefined
-                  ? Number(line.lineTotal)
-                  : computeInvoiceLineTotal(Number(line.qty ?? 1), Number(line.price ?? 0)),
-              unit: line.unit,
-              sku: line.sku,
-              isCustom: line.isCustom ?? !line.productId,
-              stockDeducted: line.stockDeducted,
-            }));
-            return {
-              ...inv,
-              status: resolveInvoiceLifecycleStatus({
+          invoices: reconcileQuotationInvoiceLinks(
+            (shop.invoices ?? []).map((inv) => {
+              const rawLines: InvoiceLineItem[] = (inv.items ?? []).map((line, idx) => ({
+                id: line.id ?? `inv-line-${idx}`,
+                productId: line.productId ?? null,
+                name: line.name,
+                qty: Number(line.qty ?? 1),
+                price: Number(line.price ?? 0),
+                lineTotal:
+                  line.lineTotal !== undefined
+                    ? Number(line.lineTotal)
+                    : computeInvoiceLineTotal(Number(line.qty ?? 1), Number(line.price ?? 0)),
+                unit: line.unit,
+                sku: line.sku,
+                isCustom: line.isCustom ?? !line.productId,
+                stockDeducted: line.stockDeducted,
+              }));
+              const previewMeta = {
+                v: 1 as const,
+                documentKind:
+                  inv.status === "Quotation" || isQuotationDocumentNumber(inv.invoiceNumber)
+                    ? ("quotation" as const)
+                    : ("invoice" as const),
+                quotationStatus: inv.quotationStatus ?? null,
+                acceptedAt: inv.acceptedAt ?? null,
+                sourceQuotationId: inv.sourceQuotationId ?? null,
+                sourceQuotationNumber: inv.sourceQuotationNumber ?? null,
+                convertedInvoiceId: inv.convertedInvoiceId ?? null,
+                convertedInvoiceNumber: inv.convertedInvoiceNumber ?? null,
+                convertedAt: inv.convertedAt ?? null,
+                paymentMethod: inv.paymentMethod ?? null,
+                paidAt: inv.paidAt ?? null,
+                voidedAt: inv.voidedAt ?? null,
+                voidReason: inv.voidReason ?? null,
+              };
+              const status = resolveInvoiceLifecycleStatus({
+                invoiceNumber: inv.invoiceNumber,
                 rawStatus: inv.status,
                 paid: inv.paid ?? 0,
                 total: inv.amount,
                 dueDate: inv.dueDate && inv.dueDate !== "—" ? inv.dueDate : null,
-                meta: {
-                  v: 1,
-                  documentKind: inv.status === "Quotation" ? "quotation" : "invoice",
-                  voidedAt: inv.voidedAt ?? null,
-                  voidReason: inv.voidReason ?? null,
-                },
-              }),
-              paymentMethod: inv.paymentMethod ?? null,
-              paidAt: inv.paidAt ?? null,
-              voidReason: inv.voidReason ?? null,
-              voidedAt: inv.voidedAt ?? null,
-              note: inv.note ?? null,
-              items: normalizedItems,
-            };
-          }),
+                meta: previewMeta,
+              });
+              const isQuote = status === "Quotation";
+              const legacy = isQuote
+                ? detectLegacyQuotationContamination({
+                    invoiceNumber: inv.invoiceNumber,
+                    rawStatus: inv.status,
+                    paid: inv.paid ?? 0,
+                    paymentMethod: inv.paymentMethod ?? null,
+                    meta: previewMeta,
+                    items: rawLines,
+                  })
+                : null;
+              const normalizedItems = isQuote
+                ? rawLines.map((line) => ({ ...line, stockDeducted: false }))
+                : rawLines;
+              return {
+                ...inv,
+                status,
+                quotationStatus: isQuote
+                  ? resolveQuotationApprovalStatus({ rawStatus: inv.status, meta: previewMeta })
+                  : null,
+                acceptedAt: isQuote ? (inv.acceptedAt ?? null) : null,
+                paid: isQuote ? 0 : inv.paid,
+                paymentMethod: isQuote ? null : (inv.paymentMethod ?? null),
+                paidAt: isQuote ? null : (inv.paidAt ?? null),
+                legacyContaminated: Boolean(legacy?.isContaminated),
+                legacyHasPayment: Boolean(legacy?.hasPayment),
+                legacyHasStockDeduction: Boolean(legacy?.hasStockDeduction),
+                legacyPaidAmount: legacy?.legacyPaidAmount ?? 0,
+                legacyPaymentMethod: legacy?.legacyPaymentMethod ?? null,
+                voidReason: inv.voidReason ?? null,
+                voidedAt: inv.voidedAt ?? null,
+                note: inv.note ?? null,
+                items: normalizedItems,
+              };
+            }),
+          ),
           paymentMethods: mergeShopPaymentMethods(shop.customPaymentMethods),
           cashDrawerOpen: Boolean(shop.cashDrawerOpen),
           activeRegisterId: shop.cashDrawerOpen ? "preview-reg-1" : null,
@@ -3108,93 +3175,146 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         });
 
         const custById = new Map<string, ShopCustomer>(customers.map((c) => [c.id, c]));
-        const invoices: ShopInvoice[] = ((invoicesRes.data ?? []) as Row[]).map((inv) => {
-          const cid = String(inv.customer_id ?? "");
-          const matchedCust = custById.get(cid);
-          const cname = String(inv.customer_name_snapshot ?? matchedCust?.name ?? "Customer");
-          const meta = decodeInvoiceTermsMeta(inv.terms ? String(inv.terms) : null);
-          const rawLines =
-            Array.isArray(inv.invoice_lines) && inv.invoice_lines.length > 0
-              ? (inv.invoice_lines as Array<Record<string, unknown>>)
-              : Array.isArray(meta?.items) && meta.items.length > 0
-                ? (meta.items as Array<Record<string, unknown>>)
-                : [];
-          const normalizedLines: InvoiceLineItem[] =
-            rawLines.length > 0
-              ? rawLines.map((line, idx) => {
-                  const qty = Number(line.qty ?? 1);
-                  const price = Number(line.price ?? 0);
-                  return {
-                    id: line.id ? String(line.id) : `inv-${String(inv.id)}-line-${idx}`,
-                    productId: line.productId ? String(line.productId) : null,
-                    name: String(line.name ?? "Item"),
-                    qty,
-                    price,
-                    lineTotal:
-                      line.lineTotal !== undefined
-                        ? Number(line.lineTotal)
-                        : computeInvoiceLineTotal(qty, price),
-                    unit: line.unit ? String(line.unit) : undefined,
-                    sku: line.sku ? String(line.sku) : undefined,
-                    isCustom:
-                      line.isCustom !== undefined ? Boolean(line.isCustom) : !line.productId,
-                    stockDeducted:
-                      line.stockDeducted !== undefined
-                        ? Boolean(line.stockDeducted)
-                        : meta?.stockDeducted,
-                  };
+        const invoices: ShopInvoice[] = reconcileQuotationInvoiceLinks(
+          ((invoicesRes.data ?? []) as Row[]).map((inv) => {
+            const cid = String(inv.customer_id ?? "");
+            const matchedCust = custById.get(cid);
+            const cname = String(inv.customer_name_snapshot ?? matchedCust?.name ?? "Customer");
+            const meta = decodeInvoiceTermsMeta(inv.terms ? String(inv.terms) : null);
+            const rawLines =
+              Array.isArray(inv.invoice_lines) && inv.invoice_lines.length > 0
+                ? (inv.invoice_lines as Array<Record<string, unknown>>)
+                : Array.isArray(meta?.items) && meta.items.length > 0
+                  ? (meta.items as Array<Record<string, unknown>>)
+                  : [];
+            const normalizedLines: InvoiceLineItem[] =
+              rawLines.length > 0
+                ? rawLines.map((line, idx) => {
+                    const qty = Number(line.qty ?? 1);
+                    const price = Number(line.price ?? 0);
+                    return {
+                      id: line.id ? String(line.id) : `inv-${String(inv.id)}-line-${idx}`,
+                      productId: line.productId ? String(line.productId) : null,
+                      name: String(line.name ?? "Item"),
+                      qty,
+                      price,
+                      lineTotal:
+                        line.lineTotal !== undefined
+                          ? Number(line.lineTotal)
+                          : computeInvoiceLineTotal(qty, price),
+                      unit: line.unit ? String(line.unit) : undefined,
+                      sku: line.sku ? String(line.sku) : undefined,
+                      isCustom:
+                        line.isCustom !== undefined ? Boolean(line.isCustom) : !line.productId,
+                      stockDeducted:
+                        line.stockDeducted !== undefined
+                          ? Boolean(line.stockDeducted)
+                          : meta?.stockDeducted,
+                    };
+                  })
+                : [
+                    {
+                      name: String(inv.notes || "Invoice items"),
+                      qty: 1,
+                      price: Number(inv.total ?? 0),
+                      lineTotal: Number(inv.total ?? 0),
+                      isCustom: true,
+                    },
+                  ];
+            const invoiceNumber = String(inv.invoice_number);
+            const status = resolveInvoiceLifecycleStatus({
+              invoiceNumber,
+              rawStatus: inv.status ? String(inv.status) : null,
+              documentStatus: inv.document_status ? String(inv.document_status) : null,
+              paid: Number(inv.paid ?? 0),
+              total: Number(inv.total ?? 0),
+              dueDate: inv.due_date ? String(inv.due_date) : null,
+              meta,
+              nowMs,
+            });
+            const isQuote = status === "Quotation";
+            const legacy = isQuote
+              ? detectLegacyQuotationContamination({
+                  invoiceNumber,
+                  rawStatus: inv.status ? String(inv.status) : null,
+                  paid: Number(inv.paid ?? 0),
+                  paymentMethod: inv.payment_method
+                    ? String(inv.payment_method)
+                    : (meta?.paymentMethod ?? null),
+                  meta,
+                  items: normalizedLines,
                 })
-              : [
-                  {
-                    name: String(inv.notes || "Invoice items"),
-                    qty: 1,
-                    price: Number(inv.total ?? 0),
-                    lineTotal: Number(inv.total ?? 0),
-                    isCustom: true,
-                  },
-                ];
-          const status = resolveInvoiceLifecycleStatus({
-            rawStatus: inv.status ? String(inv.status) : null,
-            documentStatus: inv.document_status ? String(inv.document_status) : null,
-            paid: Number(inv.paid ?? 0),
-            total: Number(inv.total ?? 0),
-            dueDate: inv.due_date ? String(inv.due_date) : null,
-            meta,
-            nowMs,
-          });
-          return {
-            id: String(inv.id),
-            invoiceNumber: String(inv.invoice_number),
-            customerId: cid,
-            customerName: cname,
-            customerTin: inv.customer_tin_snapshot
-              ? String(inv.customer_tin_snapshot)
-              : matchedCust?.tin,
-            customerAddress: matchedCust?.address,
-            issuedDate: formatShortDate(String(inv.issue_date)),
-            rawIssuedDate: String(inv.issue_date ?? "").slice(0, 10),
-            dueDate: inv.due_date ? formatShortDate(String(inv.due_date)) : "—",
-            amount: Number(inv.total ?? 0),
-            paid: Number(inv.paid ?? 0),
-            status,
-            paymentMethod: inv.payment_method
-              ? String(inv.payment_method)
-              : (meta?.paymentMethod ?? null),
-            paidAt: inv.paid_at ? String(inv.paid_at) : (meta?.paidAt ?? null),
-            voidReason: inv.void_reason ? String(inv.void_reason) : (meta?.voidReason ?? null),
-            voidedAt: inv.voided_at ? String(inv.voided_at) : (meta?.voidedAt ?? null),
-            note: meta?.note ?? null,
-            showEstimatedCwt: !!inv.show_estimated_cwt,
-            estimatedCwtAtc: inv.estimated_cwt_atc ? String(inv.estimated_cwt_atc) : null,
-            estimatedCwtRate: Number(inv.estimated_cwt_rate ?? 0),
-            estimatedCwtAmount: Number(inv.estimated_cwt_amount ?? 0),
-            vatRegisteredSnapshot:
-              inv.vat_registered_snapshot != null
-                ? Boolean(inv.vat_registered_snapshot)
-                : undefined,
-            items: normalizedLines,
-          };
-        });
+              : null;
+            const quotationStatus = isQuote
+              ? resolveQuotationApprovalStatus({
+                  rawStatus: inv.status ? String(inv.status) : null,
+                  meta,
+                })
+              : null;
+            return {
+              id: String(inv.id),
+              invoiceNumber,
+              customerId: cid,
+              customerName: cname,
+              customerTin: inv.customer_tin_snapshot
+                ? String(inv.customer_tin_snapshot)
+                : matchedCust?.tin,
+              customerAddress: matchedCust?.address,
+              issuedDate: formatShortDate(String(inv.issue_date)),
+              rawIssuedDate: String(inv.issue_date ?? "").slice(0, 10),
+              dueDate: inv.due_date ? formatShortDate(String(inv.due_date)) : "—",
+              amount: Number(inv.total ?? 0),
+              paid: isQuote ? 0 : Number(inv.paid ?? 0),
+              status,
+              quotationStatus,
+              acceptedAt: isQuote
+                ? inv.accepted_at
+                  ? String(inv.accepted_at)
+                  : (meta?.acceptedAt ?? null)
+                : null,
+              sourceQuotationId: inv.source_quotation_id
+                ? String(inv.source_quotation_id)
+                : (meta?.sourceQuotationId ?? null),
+              sourceQuotationNumber: inv.source_quotation_number
+                ? String(inv.source_quotation_number)
+                : (meta?.sourceQuotationNumber ?? null),
+              convertedInvoiceId: inv.converted_invoice_id
+                ? String(inv.converted_invoice_id)
+                : (meta?.convertedInvoiceId ?? null),
+              convertedInvoiceNumber: inv.converted_invoice_number
+                ? String(inv.converted_invoice_number)
+                : (meta?.convertedInvoiceNumber ?? null),
+              convertedAt: inv.converted_at
+                ? String(inv.converted_at)
+                : (meta?.convertedAt ?? null),
+              legacyContaminated: Boolean(legacy?.isContaminated),
+              legacyHasPayment: Boolean(legacy?.hasPayment),
+              legacyHasStockDeduction: Boolean(legacy?.hasStockDeduction),
+              legacyPaidAmount: legacy?.legacyPaidAmount ?? 0,
+              legacyPaymentMethod: legacy?.legacyPaymentMethod ?? null,
+              paymentMethod: isQuote
+                ? null
+                : inv.payment_method
+                  ? String(inv.payment_method)
+                  : (meta?.paymentMethod ?? null),
+              paidAt: isQuote ? null : inv.paid_at ? String(inv.paid_at) : (meta?.paidAt ?? null),
+              voidReason: inv.void_reason ? String(inv.void_reason) : (meta?.voidReason ?? null),
+              voidedAt: inv.voided_at ? String(inv.voided_at) : (meta?.voidedAt ?? null),
+              note: meta?.note ?? null,
+              showEstimatedCwt: !!inv.show_estimated_cwt,
+              estimatedCwtAtc: inv.estimated_cwt_atc ? String(inv.estimated_cwt_atc) : null,
+              estimatedCwtRate: Number(inv.estimated_cwt_rate ?? 0),
+              estimatedCwtAmount: Number(inv.estimated_cwt_amount ?? 0),
+              vatRegisteredSnapshot:
+                inv.vat_registered_snapshot != null
+                  ? Boolean(inv.vat_registered_snapshot)
+                  : undefined,
+              items: isQuote
+                ? normalizedLines.map((line) => ({ ...line, stockDeducted: false }))
+                : normalizedLines,
+            };
+          }),
+        );
 
         // Sales & sale items & offline queue
         const saleItemsBySale = new Map<string, SaleItemLine[]>();
@@ -4957,6 +5077,17 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      const activeRegisterObj = state.cashRegisters.find((r) => r.id === state.activeRegisterId);
+      const registerIndex = state.activeRegisterId
+        ? state.cashRegisters.findIndex((r) => r.id === state.activeRegisterId)
+        : -1;
+      const registerDigitsMatch = activeRegisterObj?.name?.match(/(\d+)/);
+      const activeTerminalId = registerDigitsMatch?.[1]
+        ? Math.max(1, Number(registerDigitsMatch[1]) || 1)
+        : registerIndex >= 0
+          ? registerIndex + 1
+          : 1;
+
       const resolvedTaxSeq = resolveNextSequentialInvoiceNumber({
         existingReceiptNos: state.sales.map((s) => s.receiptNo),
         storedNextSequence: loadedTaxWs?.profile.numberSeriesConfig?.nextSalesSequence ?? 1,
@@ -4965,7 +5096,28 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         countryCode:
           loadedTaxWs?.profile.countryCode ?? resolvePackCountryCode(state.country || "PH"),
       });
-      const cleanInvoiceNo = resolvedTaxSeq.invoiceNo;
+      let posReceiptNo = computeNextPosReceiptNumber(
+        activeTerminalId,
+        state.sales.map((s) => s.receiptNo),
+      );
+      if (!shouldQueue && !isLocalPreview) {
+        try {
+          const { data: rpcPosNo, error: posNoErr } = await withOfflineTimeout(
+            callRpc("next_pos_receipt_number", {
+              _business_id: state.businessId,
+              _terminal_id: activeTerminalId,
+            }),
+            2500,
+            "POS sequence fetch timed out",
+          );
+          if (!posNoErr && typeof rpcPosNo === "string" && /^POS\d+-\d+$/i.test(rpcPosNo.trim())) {
+            posReceiptNo = rpcPosNo.trim().toUpperCase();
+          }
+        } catch {
+          // Use local per-register POS{TerminalID}-{000000} fallback when RPC is unavailable.
+        }
+      }
+      const cleanInvoiceNo = posReceiptNo;
       const assignedSeq = resolvedTaxSeq.seq;
 
       const taxEval = evaluatePosOrderTax({
@@ -5586,7 +5738,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       });
       const effectiveReceiptNo = pendingBirNumber
         ? PENDING_INVOICE_LABEL
-        : assignedBirDocNo || cleanInvoiceNo;
+        : assignedBirDocNo && /^POS\d+-\d+$/i.test(assignedBirDocNo.trim())
+          ? assignedBirDocNo.trim().toUpperCase()
+          : cleanInvoiceNo;
       const completedSale: ShopSale = {
         id: saleId,
         receiptNo: effectiveReceiptNo,
@@ -10380,12 +10534,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
       if (!hasConfiguredSupabaseEnv()) {
         const curShop = loadLocalPreviewShop();
-        const existingInvoices = curShop.invoices ?? [];
-        const prefix = isQuotation ? "QUO" : "INV";
-        const samePrefixCount = existingInvoices.filter((x) =>
-          x.invoiceNumber.startsWith(`${prefix}-`),
-        ).length;
-        const invNum = `${prefix}-${String(samePrefixCount + 1).padStart(4, "0")}`;
+        const existingNumbers = (curShop.invoices ?? []).map((x) => x.invoiceNumber);
+        const invNum = computeNextSequentialDocNumber(isQuotation ? "QT" : "INV", existingNumbers);
         if (!isQuotation) {
           await applyInvoiceStockDelta({
             invoiceNumber: invNum,
@@ -10411,10 +10561,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               rawIssuedDate: todayIso,
               dueDate: input.dueDate ? formatShortDate(input.dueDate) : "—",
               amount: totalAmount,
-              paid: paidAmount,
+              paid: isQuotation ? 0 : paidAmount,
               status: initialStatus,
-              paymentMethod: cleanMethod,
-              paidAt: paidAtIso,
+              quotationStatus: isQuotation ? "Draft" : null,
+              paymentMethod: isQuotation ? null : cleanMethod,
+              paidAt: isQuotation ? null : paidAtIso,
               note: cleanNote,
               showEstimatedCwt: !!input.showEstimatedCwt,
               estimatedCwtAtc: input.estimatedCwtAtc ?? null,
@@ -10430,24 +10581,28 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const prefix = isQuotation ? "QUO" : "INV";
-      let resolvedInvNum = `${prefix}-${Date.now().toString().slice(-5)}`;
+      const prefix: "QT" | "INV" = isQuotation ? "QT" : "INV";
+      let resolvedInvNum = computeNextSequentialDocNumber(
+        prefix,
+        state.invoices.map((x) => x.invoiceNumber),
+      );
       try {
         const { data: invNum, error: numErr } = await callRpc("next_doc_number", {
           _business_id: state.businessId,
           _prefix: prefix,
         });
-        if (!numErr && typeof invNum === "string" && invNum.trim()) {
-          resolvedInvNum = invNum;
+        if (!numErr && typeof invNum === "string" && invNum.trim().startsWith(`${prefix}-`)) {
+          resolvedInvNum = invNum.trim();
         }
       } catch {
-        // Fallback document number used; database trigger assigns authoritative sequence when present.
+        // Fallback sequential document number used; database trigger assigns authoritative sequence when present.
       }
       const termsEncoded = encodeInvoiceTermsMeta({
         v: 1,
         documentKind: isQuotation ? "quotation" : "invoice",
-        paymentMethod: cleanMethod,
-        paidAt: paidAtIso,
+        quotationStatus: isQuotation ? "Draft" : null,
+        paymentMethod: isQuotation ? null : cleanMethod,
+        paidAt: isQuotation ? null : paidAtIso,
         note: cleanNote,
         stockDeducted: !isQuotation,
         items: normalizedLines.map((l) => ({
@@ -10458,7 +10613,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           unit: l.unit,
           sku: l.sku,
           isCustom: l.isCustom,
-          stockDeducted: l.stockDeducted,
+          stockDeducted: isQuotation ? false : l.stockDeducted,
         })),
       });
       const dbStatus = isQuotation ? "quotation" : isPaidNow ? "paid" : "unpaid";
@@ -10471,12 +10626,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         due_date: input.dueDate || null,
         subtotal: totalAmount,
         total: totalAmount,
-        paid: paidAmount,
+        paid: isQuotation ? 0 : paidAmount,
         notes: summaryTitle,
         terms: termsEncoded,
         status: dbStatus,
-        payment_method: cleanMethod,
-        paid_at: paidAtIso,
+        payment_method: isQuotation ? null : cleanMethod,
+        paid_at: isQuotation ? null : paidAtIso,
         invoice_lines: normalizedLines,
         customer_tin_snapshot: cust?.tin ?? null,
         show_estimated_cwt: !!input.showEstimatedCwt,
@@ -10508,6 +10663,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [
       state.businessId,
       state.customers,
+      state.invoices,
       state.paymentMethods,
       addCustomPaymentMethod,
       applyInvoiceStockDelta,
@@ -10521,6 +10677,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (!state.businessId) return;
       const inv = state.invoices.find((i) => i.id === invoiceId);
       if (!inv || inv.status === "Void") return;
+      if (inv.status === "Quotation" || isQuotationDocumentNumber(inv.invoiceNumber)) {
+        throw new Error(
+          "Quotations cannot receive payments directly. Convert the quotation to a Sales Invoice first.",
+        );
+      }
       const prevPaid = Number(inv.paid ?? 0);
       const finalPaid = paidAmount !== undefined ? paidAmount : inv.amount;
       const nowIso = new Date().toISOString();
@@ -10529,8 +10690,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         : inv.paymentMethod || "Cash";
       const settledDelta = Math.max(0, roundInvoiceMoney(finalPaid - prevPaid));
 
+      const isFullyPaid = finalPaid + 0.009 >= inv.amount;
+      const nextPreviewStatus: InvoiceLifecycleStatus = isFullyPaid ? "Paid" : "Partially Paid";
+
       if (!hasConfiguredSupabaseEnv()) {
-        if (inv.status === "Unpaid" || inv.status === "Late") {
+        if (inv.status === "Unpaid" || inv.status === "Partially Paid" || inv.status === "Late") {
           await applyInvoiceCustomerBalanceDelta(inv.customerId, -settledDelta);
         }
         const curShop = loadLocalPreviewShop();
@@ -10540,7 +10704,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               ? {
                   ...item,
                   paid: finalPaid,
-                  status: "Paid",
+                  status: nextPreviewStatus,
                   paymentMethod: cleanMethod,
                   paidAt: nowIso,
                 }
@@ -10553,11 +10717,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
       const termsEncoded = encodeInvoiceTermsMeta({
         v: 1,
-        documentKind: inv.status === "Quotation" ? "quotation" : "invoice",
+        documentKind: "invoice",
+        sourceQuotationId: inv.sourceQuotationId ?? null,
+        sourceQuotationNumber: inv.sourceQuotationNumber ?? null,
         paymentMethod: cleanMethod,
         paidAt: nowIso,
         note: inv.note ?? null,
-        stockDeducted: inv.status !== "Quotation",
+        stockDeducted: true,
         items: inv.items.map((l) => ({
           productId: l.productId ?? null,
           name: l.name,
@@ -10572,7 +10738,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
       const fullUpdate = {
         paid: finalPaid,
-        status: "paid",
+        status: isFullyPaid ? "paid" : "unpaid",
         payment_method: cleanMethod,
         paid_at: nowIso,
         terms: termsEncoded,
@@ -10585,10 +10751,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           .eq("business_id", state.businessId),
       );
       if (error) {
-        throw new Error(extractErrorMessage(error, "Could not mark invoice as paid."));
+        throw new Error(extractErrorMessage(error, "Could not record invoice payment."));
       }
 
-      if (inv.status === "Unpaid" || inv.status === "Late") {
+      if (inv.status === "Unpaid" || inv.status === "Partially Paid" || inv.status === "Late") {
         await applyInvoiceCustomerBalanceDelta(inv.customerId, -settledDelta);
       }
       refresh();
@@ -10596,70 +10762,18 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     [state.businessId, state.invoices, applyInvoiceCustomerBalanceDelta, refresh],
   );
 
-  const convertQuotationToInvoice = useCallback(
-    async (
-      invoiceId: string,
-      options?: { initialStatus?: "Unpaid" | "Paid"; paymentMethod?: string | null },
-    ) => {
+  const updateQuotationStatus = useCallback(
+    async (invoiceId: string, nextStatus: EditableQuotationStatus) => {
       if (!state.businessId) return;
       const inv = state.invoices.find((i) => i.id === invoiceId);
       if (!inv || inv.status !== "Quotation") return;
-
-      const targetStatus = options?.initialStatus ?? "Unpaid";
-      const isPaidNow = targetStatus === "Paid";
-      const nowIso = new Date().toISOString();
-      const todayIso = nowIso.slice(0, 10);
-      const cleanMethod = isPaidNow
-        ? normalizePaymentMethodName(options?.paymentMethod || "Cash") || "Cash"
-        : null;
-      const paidAtIso = isPaidNow ? nowIso : null;
-      const finalPaid = isPaidNow ? inv.amount : 0;
-
-      if (
-        cleanMethod &&
-        !state.paymentMethods.some((m) => m.toLowerCase() === cleanMethod.toLowerCase())
-      ) {
-        await addCustomPaymentMethod(cleanMethod).catch(() => {});
+      if (inv.quotationStatus === "Invoiced") {
+        throw new Error("Invoiced quotations are locked and cannot change status.");
       }
-
-      const nextItems = inv.items.map((line) => ({
-        ...line,
-        stockDeducted: !line.isCustom && Boolean(line.productId),
-      }));
-
-      let nextNumber = inv.invoiceNumber;
-      if (nextNumber.startsWith("QUO-")) {
-        if (!hasConfiguredSupabaseEnv()) {
-          const curShop = loadLocalPreviewShop();
-          const invCount = (curShop.invoices ?? []).filter((x) =>
-            x.invoiceNumber.startsWith("INV-"),
-          ).length;
-          nextNumber = `INV-${String(invCount + 1).padStart(4, "0")}`;
-        } else {
-          try {
-            const { data: invNum, error: numErr } = await callRpc("next_doc_number", {
-              _business_id: state.businessId,
-              _prefix: "INV",
-            });
-            nextNumber =
-              !numErr && typeof invNum === "string" && invNum.trim()
-                ? invNum
-                : inv.invoiceNumber.replace(/^QUO-/, "INV-");
-          } catch {
-            nextNumber = inv.invoiceNumber.replace(/^QUO-/, "INV-");
-          }
-        }
-      }
-
-      await applyInvoiceStockDelta({
-        invoiceNumber: nextNumber,
-        lines: nextItems,
-        direction: -1,
-        reason: `Converted quotation ${inv.invoiceNumber} to ${nextNumber}`,
-      });
-      if (targetStatus === "Unpaid") {
-        await applyInvoiceCustomerBalanceDelta(inv.customerId, inv.amount);
-      }
+      const nextAcceptedAt =
+        nextStatus === "Accepted"
+          ? (inv.acceptedAt ?? new Date().toISOString())
+          : (inv.acceptedAt ?? null);
 
       if (!hasConfiguredSupabaseEnv()) {
         const curShop = loadLocalPreviewShop();
@@ -10668,14 +10782,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             item.id === invoiceId
               ? {
                   ...item,
-                  invoiceNumber: nextNumber,
-                  issuedDate: formatShortDate(todayIso),
-                  rawIssuedDate: todayIso,
-                  status: targetStatus,
-                  paid: finalPaid,
-                  paymentMethod: cleanMethod,
-                  paidAt: paidAtIso,
-                  items: nextItems,
+                  status: "Quotation",
+                  quotationStatus: nextStatus,
+                  acceptedAt: nextAcceptedAt,
+                  paid: 0,
+                  paymentMethod: null,
+                  paidAt: null,
                 }
               : item,
           ),
@@ -10686,7 +10798,283 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
       const termsEncoded = encodeInvoiceTermsMeta({
         v: 1,
+        documentKind: "quotation",
+        quotationStatus: nextStatus,
+        acceptedAt: nextAcceptedAt,
+        paymentMethod: null,
+        paidAt: null,
+        note: inv.note ?? null,
+        stockDeducted: false,
+        items: inv.items.map((l) => ({
+          productId: l.productId ?? null,
+          name: l.name,
+          qty: l.qty,
+          price: l.price,
+          unit: l.unit,
+          sku: l.sku,
+          isCustom: l.isCustom,
+          stockDeducted: false,
+        })),
+      });
+
+      const { error } = await runInvoiceWriteWithColumnRetry(
+        {
+          status: "quotation",
+          paid: 0,
+          payment_method: null,
+          paid_at: null,
+          terms: termsEncoded,
+        },
+        (candidate) =>
+          db
+            .from("invoices")
+            .update(candidate)
+            .eq("id", invoiceId)
+            .eq("business_id", state.businessId),
+      );
+      if (error) {
+        throw new Error(extractErrorMessage(error, "Could not update quotation status."));
+      }
+      refresh();
+    },
+    [state.businessId, state.invoices, refresh],
+  );
+
+  const convertQuotationToInvoice = useCallback(
+    async (
+      invoiceId: string,
+      options?: {
+        initialStatus?: "Unpaid" | "Paid";
+        paymentMethod?: string | null;
+        repairLegacy?: boolean;
+      },
+    ): Promise<{ invoiceId: string; invoiceNumber: string } | null> => {
+      if (!state.businessId) return null;
+      const inv = state.invoices.find((i) => i.id === invoiceId);
+      if (!inv || (inv.status !== "Quotation" && !isQuotationDocumentNumber(inv.invoiceNumber))) {
+        return null;
+      }
+      if (inv.quotationStatus === "Invoiced" || inv.convertedInvoiceId) {
+        throw new Error(
+          `This quotation was already converted to ${inv.convertedInvoiceNumber || "an invoice"}.`,
+        );
+      }
+
+      const isLegacyRepair = Boolean(options?.repairLegacy && inv.legacyContaminated);
+      const targetStatus: "Unpaid" | "Paid" = isLegacyRepair
+        ? inv.legacyHasPayment && (inv.legacyPaidAmount ?? 0) + 0.009 >= inv.amount
+          ? "Paid"
+          : (options?.initialStatus ?? (inv.legacyHasPayment ? "Paid" : "Unpaid"))
+        : (options?.initialStatus ?? "Unpaid");
+      const isPaidNow = targetStatus === "Paid";
+      const nowIso = new Date().toISOString();
+      const todayIso = nowIso.slice(0, 10);
+      const preservedIssueDateIso =
+        isLegacyRepair && inv.rawIssuedDate && /^\d{4}-\d{2}-\d{2}/.test(inv.rawIssuedDate)
+          ? inv.rawIssuedDate.slice(0, 10)
+          : todayIso;
+      const cleanMethod = isPaidNow
+        ? normalizePaymentMethodName(options?.paymentMethod || inv.legacyPaymentMethod || "Cash") ||
+          "Cash"
+        : null;
+      const paidAtIso = isPaidNow
+        ? isLegacyRepair
+          ? `${preservedIssueDateIso}T12:00:00.000Z`
+          : nowIso
+        : null;
+      const finalPaid = isPaidNow ? Math.max(inv.legacyPaidAmount ?? 0, inv.amount) : 0;
+
+      if (
+        cleanMethod &&
+        !state.paymentMethods.some((m) => m.toLowerCase() === cleanMethod.toLowerCase())
+      ) {
+        await addCustomPaymentMethod(cleanMethod).catch(() => {});
+      }
+
+      const nextItems: InvoiceLineItem[] = inv.items.map((line) => ({
+        ...line,
+        id: line.id ? `${line.id}-inv` : undefined,
+        stockDeducted: !line.isCustom && Boolean(line.productId),
+      }));
+      const cleanQuoteItems: InvoiceLineItem[] = inv.items.map((line) => ({
+        ...line,
+        stockDeducted: false,
+      }));
+      const shouldDeductStock = !(isLegacyRepair && inv.legacyHasStockDeduction);
+      const shouldAdjustAr = targetStatus === "Unpaid" && !isLegacyRepair;
+      const cust = state.customers.find((c) => c.id === inv.customerId);
+      const summaryTitle = summarizeInvoiceItems(nextItems, "Invoice items");
+
+      if (!hasConfiguredSupabaseEnv()) {
+        const curShop = loadLocalPreviewShop();
+        const nextNumber = computeNextSequentialDocNumber(
+          "INV",
+          (curShop.invoices ?? []).map((x) => x.invoiceNumber),
+        );
+        const newInvoiceId = `preview-inv-${crypto.randomUUID().slice(0, 8)}`;
+
+        if (shouldDeductStock) {
+          await applyInvoiceStockDelta({
+            invoiceNumber: nextNumber,
+            lines: nextItems,
+            direction: -1,
+            reason: `Converted quotation ${inv.invoiceNumber} to ${nextNumber}`,
+          });
+        }
+        if (shouldAdjustAr) {
+          await applyInvoiceCustomerBalanceDelta(inv.customerId, inv.amount);
+        }
+
+        const newInvoice: ShopInvoice = {
+          id: newInvoiceId,
+          invoiceNumber: nextNumber,
+          customerId: inv.customerId,
+          customerName: inv.customerName,
+          customerTin: inv.customerTin ?? cust?.tin,
+          customerAddress: inv.customerAddress ?? cust?.address,
+          issuedDate: formatShortDate(preservedIssueDateIso),
+          rawIssuedDate: preservedIssueDateIso,
+          dueDate: inv.dueDate,
+          amount: inv.amount,
+          paid: finalPaid,
+          status: targetStatus,
+          sourceQuotationId: inv.id,
+          sourceQuotationNumber: inv.invoiceNumber,
+          paymentMethod: cleanMethod,
+          paidAt: paidAtIso,
+          note: inv.note ?? null,
+          showEstimatedCwt: Boolean(inv.showEstimatedCwt),
+          estimatedCwtAtc: inv.estimatedCwtAtc ?? null,
+          estimatedCwtRate: inv.estimatedCwtRate ?? 0,
+          estimatedCwtAmount: inv.estimatedCwtAmount ?? 0,
+          vatRegisteredSnapshot: inv.vatRegisteredSnapshot,
+          items: nextItems,
+        };
+
+        const latestShop = loadLocalPreviewShop();
+        updateLocalPreviewShop({
+          invoices: [
+            newInvoice,
+            ...(latestShop.invoices ?? []).map((item) =>
+              item.id === invoiceId
+                ? {
+                    ...item,
+                    status: "Quotation" as const,
+                    quotationStatus: "Invoiced" as const,
+                    acceptedAt: item.acceptedAt ?? nowIso,
+                    convertedInvoiceId: newInvoiceId,
+                    convertedInvoiceNumber: nextNumber,
+                    convertedAt: nowIso,
+                    paid: 0,
+                    paymentMethod: null,
+                    paidAt: null,
+                    legacyContaminated: false,
+                    legacyHasPayment: false,
+                    legacyHasStockDeduction: false,
+                    legacyPaidAmount: 0,
+                    legacyPaymentMethod: null,
+                    items: cleanQuoteItems,
+                  }
+                : item,
+            ),
+          ],
+          movements: isLegacyRepair
+            ? (latestShop.movements ?? []).map((m) =>
+                m.reference === inv.invoiceNumber
+                  ? {
+                      ...m,
+                      reference: nextNumber,
+                      reason: `${m.reason || "Migrated from"} (${inv.invoiceNumber} → ${nextNumber})`,
+                    }
+                  : m,
+              )
+            : latestShop.movements,
+        });
+        refresh();
+        return { invoiceId: newInvoiceId, invoiceNumber: nextNumber };
+      }
+
+      // Prefer atomic server-side RPCs when the migration has been applied on Supabase.
+      // Only fall back to client-side conversion if the RPC is not yet deployed; real server
+      // errors must surface so we never silently allocate a second INV- sequence number.
+      const rpcName = isLegacyRepair
+        ? "repair_legacy_quotation_to_invoice"
+        : "convert_quotation_to_invoice";
+      let rpcAvailable = true;
+      try {
+        const { data: rpcRes, error: rpcErr } = await callRpc(rpcName, {
+          _business_id: state.businessId,
+          _quotation_id: inv.id,
+          _initial_status: isPaidNow ? "paid" : "unpaid",
+          _payment_method: cleanMethod,
+        });
+        if (!rpcErr && rpcRes && typeof rpcRes === "object") {
+          const rec = rpcRes as { invoice_id?: string; invoice_number?: string };
+          if (rec.invoice_id && rec.invoice_number) {
+            refresh();
+            return { invoiceId: String(rec.invoice_id), invoiceNumber: String(rec.invoice_number) };
+          }
+          throw new Error(
+            `Unexpected response from ${rpcName} while converting ${inv.invoiceNumber}.`,
+          );
+        }
+        if (rpcErr && !isMissingConversionRpcError(rpcErr)) {
+          throw new Error(
+            extractErrorMessage(rpcErr, `Could not convert quotation ${inv.invoiceNumber}.`),
+          );
+        }
+        rpcAvailable = !rpcErr;
+      } catch (err) {
+        if (!isMissingConversionRpcError(err)) {
+          throw err;
+        }
+        rpcAvailable = false;
+      }
+
+      // Guard against duplicate conversion before allocating a fresh INV- number.
+      const existingLinkedInvoice = state.invoices.find(
+        (x) =>
+          x.status !== "Quotation" &&
+          !isQuotationDocumentNumber(x.invoiceNumber) &&
+          (x.sourceQuotationId === inv.id ||
+            (x.sourceQuotationNumber ?? "").trim().toUpperCase() ===
+              inv.invoiceNumber.trim().toUpperCase()),
+      );
+      if (existingLinkedInvoice) {
+        refresh();
+        return {
+          invoiceId: existingLinkedInvoice.id,
+          invoiceNumber: existingLinkedInvoice.invoiceNumber,
+        };
+      }
+
+      if (rpcAvailable) {
+        throw new Error(`Could not confirm conversion result for ${inv.invoiceNumber}.`);
+      }
+
+      let nextNumber = computeNextSequentialDocNumber(
+        "INV",
+        state.invoices.map((x) => x.invoiceNumber),
+      );
+      try {
+        const { data: invNum, error: numErr } = await callRpc("next_doc_number", {
+          _business_id: state.businessId,
+          _prefix: "INV",
+        });
+        if (!numErr && typeof invNum === "string" && invNum.trim().startsWith("INV-")) {
+          nextNumber = invNum.trim();
+        }
+      } catch {
+        // Fallback sequential INV- number used when RPC is unavailable.
+      }
+
+      const newInvoiceId = crypto.randomUUID();
+      const newInvoiceTerms = encodeInvoiceTermsMeta({
+        v: 1,
         documentKind: "invoice",
+        sourceQuotationId: inv.id,
+        sourceQuotationNumber: inv.invoiceNumber,
+        legacyRepairedAt: isLegacyRepair ? nowIso : null,
         paymentMethod: cleanMethod,
         paidAt: paidAtIso,
         note: inv.note ?? null,
@@ -10703,30 +11091,120 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         })),
       });
 
-      const fullUpdate = {
+      const dueDateIso =
+        inv.dueDate && /^\d{4}-\d{2}-\d{2}/.test(inv.dueDate) ? inv.dueDate.slice(0, 10) : null;
+
+      const insertPayload = {
+        id: newInvoiceId,
+        business_id: state.businessId,
+        customer_id: inv.customerId,
+        customer_name_snapshot: inv.customerName ?? cust?.name ?? null,
         invoice_number: nextNumber,
-        issue_date: todayIso,
-        status: isPaidNow ? "paid" : "unpaid",
+        issue_date: preservedIssueDateIso,
+        due_date: dueDateIso,
+        subtotal: inv.amount,
+        total: inv.amount,
         paid: finalPaid,
+        notes: summaryTitle,
+        terms: newInvoiceTerms,
+        status: isPaidNow ? "paid" : "unpaid",
         payment_method: cleanMethod,
         paid_at: paidAtIso,
         invoice_lines: nextItems,
-        terms: termsEncoded,
+        customer_tin_snapshot: inv.customerTin ?? cust?.tin ?? null,
+        show_estimated_cwt: Boolean(inv.showEstimatedCwt),
+        estimated_cwt_atc: inv.estimatedCwtAtc ?? null,
+        estimated_cwt_rate: inv.estimatedCwtRate ?? 0,
+        estimated_cwt_amount: inv.estimatedCwtAmount ?? 0,
+        vat_registered_snapshot: Boolean(inv.vatRegisteredSnapshot),
       };
-      const { error } = await runInvoiceWriteWithColumnRetry(fullUpdate, (candidate) =>
-        db
-          .from("invoices")
-          .update(candidate)
-          .eq("id", invoiceId)
-          .eq("business_id", state.businessId),
+
+      const { error: insertErr } = await runInvoiceWriteWithColumnRetry(
+        insertPayload,
+        (candidate) => db.from("invoices").insert(candidate),
       );
-      if (error) {
-        throw new Error(extractErrorMessage(error, "Could not convert quotation."));
+      if (insertErr) {
+        throw new Error(extractErrorMessage(insertErr, "Could not create linked invoice."));
+      }
+
+      const quoteTerms = encodeInvoiceTermsMeta({
+        v: 1,
+        documentKind: "quotation",
+        quotationStatus: "Invoiced",
+        acceptedAt: inv.acceptedAt ?? nowIso,
+        convertedInvoiceId: newInvoiceId,
+        convertedInvoiceNumber: nextNumber,
+        convertedAt: nowIso,
+        legacyRepairedAt: isLegacyRepair ? nowIso : null,
+        paymentMethod: null,
+        paidAt: null,
+        note: inv.note ?? null,
+        stockDeducted: false,
+        items: cleanQuoteItems.map((l) => ({
+          productId: l.productId ?? null,
+          name: l.name,
+          qty: l.qty,
+          price: l.price,
+          unit: l.unit,
+          sku: l.sku,
+          isCustom: l.isCustom,
+          stockDeducted: false,
+        })),
+      });
+
+      const { error: quoteErr } = await runInvoiceWriteWithColumnRetry(
+        {
+          status: "quotation",
+          paid: 0,
+          payment_method: null,
+          paid_at: null,
+          invoice_lines: cleanQuoteItems,
+          terms: quoteTerms,
+        },
+        (candidate) =>
+          db
+            .from("invoices")
+            .update(candidate)
+            .eq("id", invoiceId)
+            .eq("business_id", state.businessId),
+      );
+      if (quoteErr) {
+        throw new Error(
+          extractErrorMessage(
+            quoteErr,
+            `Created ${nextNumber}, but could not update quotation ${inv.invoiceNumber}.`,
+          ),
+        );
+      }
+
+      if (isLegacyRepair) {
+        // Re-associate existing inventory_movements rows from the QT- number to the new INV- number without double-deducting.
+        try {
+          await db
+            .from("inventory_movements")
+            .update({ reference: nextNumber })
+            .eq("business_id", state.businessId)
+            .eq("reference", inv.invoiceNumber);
+        } catch {
+          // Best-effort re-association when client fallback is used before running the SQL migration.
+        }
+      } else if (shouldDeductStock) {
+        await applyInvoiceStockDelta({
+          invoiceNumber: nextNumber,
+          lines: nextItems,
+          direction: -1,
+          reason: `Converted quotation ${inv.invoiceNumber} to ${nextNumber}`,
+        });
+      }
+      if (shouldAdjustAr) {
+        await applyInvoiceCustomerBalanceDelta(inv.customerId, inv.amount);
       }
       refresh();
+      return { invoiceId: newInvoiceId, invoiceNumber: nextNumber };
     },
     [
       state.businessId,
+      state.customers,
       state.invoices,
       state.paymentMethods,
       addCustomPaymentMethod,
@@ -10744,7 +11222,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
       const nowIso = new Date().toISOString();
       const cleanReason = reason.trim() || "Voided invoice";
-      const wasQuotation = inv.status === "Quotation";
+      const wasQuotation =
+        inv.status === "Quotation" || isQuotationDocumentNumber(inv.invoiceNumber);
       const wasStockDeducted =
         !wasQuotation &&
         inv.items.some(
@@ -10759,7 +11238,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           reason: `Void ${inv.invoiceNumber}: ${cleanReason}`,
         });
       }
-      if (inv.status === "Unpaid" || inv.status === "Late") {
+      if (inv.status === "Unpaid" || inv.status === "Partially Paid" || inv.status === "Late") {
         const unpaidBal = Math.max(0, roundInvoiceMoney(inv.amount - Number(inv.paid ?? 0)));
         if (unpaidBal > 0) {
           await applyInvoiceCustomerBalanceDelta(inv.customerId, -unpaidBal);
@@ -15410,6 +15889,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       receivePurchaseOrder: guardAsync(receivePurchaseOrder),
       createInvoice: guardAsync(createInvoice),
       markInvoicePaid: guardAsync(markInvoicePaid),
+      updateQuotationStatus: guardAsync(updateQuotationStatus),
       convertQuotationToInvoice: guardAsync(convertQuotationToInvoice),
       voidInvoice: guardAsync(voidInvoice),
       addCustomPaymentMethod: guardAsync(addCustomPaymentMethod),
@@ -15525,6 +16005,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     receivePurchaseOrder,
     createInvoice,
     markInvoicePaid,
+    updateQuotationStatus,
     convertQuotationToInvoice,
     voidInvoice,
     addCustomPaymentMethod,

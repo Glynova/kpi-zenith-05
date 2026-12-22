@@ -68,8 +68,11 @@ function CustomerStatementPage() {
         id: `inv-${inv.id}`,
         title: `${inv.invoiceNumber} · ${inv.items[0]?.name ?? "Invoice"}`,
         dateLabel: `${inv.issuedDate} · ${inv.status}`,
-        amount: inv.amount,
-        unpaid: inv.status === "Unpaid" || inv.status === "Late",
+        amount:
+          inv.status === "Partially Paid"
+            ? Math.max(0, inv.amount - Number(inv.paid ?? 0))
+            : inv.amount,
+        unpaid: inv.status === "Unpaid" || inv.status === "Partially Paid" || inv.status === "Late",
       }));
 
     return [...invEntries, ...saleEntries];

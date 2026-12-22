@@ -182,6 +182,7 @@ export function useTaxHubDatasets() {
       ? aggregateSnapshotsToInvoices({
           snapshots: query.data?.snapshots ?? [],
           sales: state.sales,
+          billingInvoices: state.invoices.filter((inv) => inv.status !== "Quotation"),
           customers: state.customers,
           activeProfile,
           currencyCodeOverride: activePack.currencyCode,
@@ -211,6 +212,8 @@ export function useTaxHubDatasets() {
       zeroRatedAmount: inv.zeroRatedSales,
       statutoryDiscountAmount: inv.seniorPwdDiscount,
       total: inv.total,
+      channel: inv.channel ?? (/^INV-/i.test(inv.invoiceNo) ? "Invoice" : "POS"),
+      paidAmount: inv.paidAmount,
     }));
 
     const isInputTaxActive =
@@ -297,7 +300,7 @@ export function useTaxHubDatasets() {
     let journals: BookJournalRow[] = query.data?.journalRows ?? [];
     if (journals.length === 0) {
       journals = sales.flatMap((s) => {
-        if (s.status === "Refunded" || s.status === "Voided") return [];
+        if (s.status === "Refunded" || s.status === "Voided" || s.status === "Void") return [];
         const rows: BookJournalRow[] = [
           {
             entryNumber: `JE-${s.receiptNo}`,
@@ -354,6 +357,7 @@ export function useTaxHubDatasets() {
   }, [
     businessId,
     state.sales,
+    state.invoices,
     state.bills,
     state.purchaseOrders,
     state.expenses,

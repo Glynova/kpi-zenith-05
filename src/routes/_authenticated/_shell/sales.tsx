@@ -1,9 +1,10 @@
-import { useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   BarChart3,
   Coins,
+  Download,
   FileText,
   Percent,
   Printer,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { InlineStatus, LedgerSurface, SegmentedBar } from "@/components/financial-ui";
 import { ReceiptPaperPreview } from "@/components/receipt/receipt-paper-preview";
 import {
   ActionBar,
@@ -37,12 +39,21 @@ import {
   useBusinessDateKey,
 } from "@/lib/date-range";
 import { formatExactReceiptDateTime } from "@/lib/format";
+import { getInvoiceStatusTone, getQuotationStatusTone, isInvoiceOverdue } from "@/lib/invoices";
 import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { formatOrderFulfillmentSummary, getOrderFulfillmentLabel } from "@/lib/pos-order-details";
 import {
   formatPaymentMethodSummaryLabel,
   formatSalePaymentReferenceSummary,
 } from "@/lib/pos-split-payment";
+import { printHtmlDocument } from "@/lib/print-frame";
+import {
+  buildSalesLedgerCsv,
+  buildSalesLedgerPrintHtml,
+  buildUnifiedSalesLedgerRows,
+  isInvoiceFinancialRecord,
+  summarizeSalesLedger,
+} from "@/lib/sales-ledger";
 import { useShopStore, type ShopSale } from "@/lib/shop-store";
 import { isManagerOrOwnerStaffRole } from "@/lib/staff-pins";
 import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
@@ -51,18 +62,34 @@ import { loadBusinessTaxWorkspace } from "@/lib/tax/service";
 import { printThermalReceipt } from "@/lib/thermal-printer";
 import { cn } from "@/lib/utils";
 
+type SalesHistoryTab = "ledger" | "pos" | "invoices" | "quotations";
+
 export const Route = createFileRoute("/_authenticated/_shell/sales")({
   component: SalesHistoryPage,
 });
 
+function downloadCsvFile(filename: string, content: string) {
+  const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 function SalesHistoryPage() {
+  const navigate = useNavigate();
   const { state, loading, refundSale, discardOfflineSaleItem, verifyStaffPin, formatPhp } =
     useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();
   const readOnlyTitle = isReadOnly ? "Renew in Billing to refund sales" : undefined;
+  const [activeTab, setActiveTab] = useState<SalesHistoryTab>("ledger");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "Paid" | "Pay later" | "Refunded">("all");
-  const [dateWindow, setDateWindow] = useState<"all" | "today" | "last7" | "last30">("today");
+  const [dateWindow, setDateWindow] = useState<"all" | "today" | "last7" | "last30">("all");
   const [selected, setSelected] = useState<ShopSale | null>(null);
   const [refundMode, setRefundMode] = useState(false);
   const [refundMethod, setRefundMethod] = useState<"Cash" | "GCash">("Cash");
@@ -83,6 +110,28 @@ function SalesHistoryPage() {
     queryFn: () => loadBusinessTaxWorkspace(state.businessId!),
   });
 
+  const isVatRegistered = Boolean(taxWorkspace?.profile?.isVatRegistered ?? state.vatRegistered);
+
+  const financialInvoices = useMemo(
+    () => state.invoices.filter((inv) => isInvoiceFinancialRecord(inv)),
+    [state.invoices],
+  );
+  const quotationPipeline = useMemo(
+    () => state.invoices.filter((inv) => !isInvoiceFinancialRecord(inv)),
+    [state.invoices],
+  );
+
+  const allLedgerRows = useMemo(
+    () =>
+      buildUnifiedSalesLedgerRows({
+        invoices: state.invoices,
+        sales: state.sales,
+        customers: state.customers,
+        isVatRegistered,
+      }),
+    [state.invoices, state.sales, state.customers, isVatRegistered],
+  );
+
   if (loading) {
     return <ShopLoadingState label="Loading sales history..." />;
   }
@@ -92,34 +141,109 @@ function SalesHistoryPage() {
       ? null
       : getDateRange({ preset: dateWindow }, { timezone: tz });
 
-  const filtered = state.sales.filter((s) => {
-    if (filter !== "all" && s.status !== filter) return false;
-    if (dateWindow === "today") {
-      if (isoDateKey(s.createdAt, tz) !== todayKey) return false;
-    } else if (activeRange) {
-      const saleDate = isoDateKey(s.createdAt, tz);
-      if (!saleDate || saleDate < activeRange.fromDate || saleDate > activeRange.toDate) {
-        return false;
-      }
-    }
-    const q = search.trim().toLowerCase();
-    if (!q) return true;
+  const matchesDateWindow = (dateStr: string | null | undefined) => {
+    if (dateWindow === "all") return true;
+    const key = dateStr ? (dateStr.length === 10 ? dateStr : isoDateKey(dateStr, tz)) : "";
+    if (!key) return true;
+    if (dateWindow === "today") return key === todayKey;
+    if (activeRange) return key >= activeRange.fromDate && key <= activeRange.toDate;
+    return true;
+  };
+
+  const qLower = search.trim().toLowerCase();
+
+  const filteredLedger = allLedgerRows.filter((row) => {
+    if (!matchesDateWindow(row.dateIso)) return false;
+    if (!qLower) return true;
     return (
-      s.receiptNo.toLowerCase().includes(q) ||
-      s.customerName.toLowerCase().includes(q) ||
-      (getOrderFulfillmentLabel(s.orderType) ?? "").toLowerCase().includes(q) ||
-      (s.tableLabel ?? "").toLowerCase().includes(q) ||
-      (s.fulfillmentNote ?? "").toLowerCase().includes(q) ||
-      (s.gcashRef ?? "").toLowerCase().includes(q) ||
-      (s.walletAccountName ?? "").toLowerCase().includes(q) ||
-      (s.paymentBreakdown ?? []).some(
-        (p) =>
-          (p.reference ?? "").toLowerCase().includes(q) ||
-          (p.walletAccountName ?? "").toLowerCase().includes(q),
-      ) ||
-      s.items.some((i) => i.name.toLowerCase().includes(q))
+      row.docNumber.toLowerCase().includes(qLower) ||
+      row.customerName.toLowerCase().includes(qLower) ||
+      row.customerTin.toLowerCase().includes(qLower) ||
+      row.sourceReference.toLowerCase().includes(qLower) ||
+      row.channel.toLowerCase().includes(qLower) ||
+      row.paymentMethod.toLowerCase().includes(qLower) ||
+      row.paymentStatus.toLowerCase().includes(qLower)
     );
   });
+
+  const ledgerTotals = summarizeSalesLedger(filteredLedger);
+
+  const filtered = state.sales.filter((s) => {
+    if (filter !== "all" && s.status !== filter) return false;
+    if (!matchesDateWindow(s.createdAt)) return false;
+    if (!qLower) return true;
+    return (
+      s.receiptNo.toLowerCase().includes(qLower) ||
+      s.customerName.toLowerCase().includes(qLower) ||
+      (getOrderFulfillmentLabel(s.orderType) ?? "").toLowerCase().includes(qLower) ||
+      (s.tableLabel ?? "").toLowerCase().includes(qLower) ||
+      (s.fulfillmentNote ?? "").toLowerCase().includes(qLower) ||
+      (s.gcashRef ?? "").toLowerCase().includes(qLower) ||
+      (s.walletAccountName ?? "").toLowerCase().includes(qLower) ||
+      (s.paymentBreakdown ?? []).some(
+        (p) =>
+          (p.reference ?? "").toLowerCase().includes(qLower) ||
+          (p.walletAccountName ?? "").toLowerCase().includes(qLower),
+      ) ||
+      s.items.some((i) => i.name.toLowerCase().includes(qLower))
+    );
+  });
+
+  const posShiftTotal = filtered.reduce(
+    (sum, s) => (s.status === "Refunded" ? sum : sum + s.total),
+    0,
+  );
+  const filteredInvoices = financialInvoices.filter((inv) => {
+    if (!matchesDateWindow(inv.rawIssuedDate ?? inv.issuedDate)) return false;
+    if (!qLower) return true;
+    return (
+      inv.invoiceNumber.toLowerCase().includes(qLower) ||
+      inv.customerName.toLowerCase().includes(qLower) ||
+      (inv.customerTin ?? "").toLowerCase().includes(qLower) ||
+      (inv.sourceQuotationNumber ?? "").toLowerCase().includes(qLower) ||
+      inv.status.toLowerCase().includes(qLower)
+    );
+  });
+  const invoiceBalanceDueTotal = filteredInvoices.reduce(
+    (sum, inv) => (inv.status === "Void" ? sum : sum + Math.max(0, inv.amount - (inv.paid ?? 0))),
+    0,
+  );
+  const filteredQuotations = quotationPipeline.filter((qt) => {
+    if (!matchesDateWindow(qt.rawIssuedDate ?? qt.issuedDate)) return false;
+    if (!qLower) return true;
+    return (
+      qt.invoiceNumber.toLowerCase().includes(qLower) ||
+      qt.customerName.toLowerCase().includes(qLower) ||
+      (qt.quotationStatus ?? "Draft").toLowerCase().includes(qLower) ||
+      (qt.convertedInvoiceNumber ?? "").toLowerCase().includes(qLower)
+    );
+  });
+
+  const periodLabel =
+    dateWindow === "today"
+      ? `Today (${todayKey})`
+      : dateWindow === "last7"
+        ? "Last 7 days"
+        : dateWindow === "last30"
+          ? "Last 30 days"
+          : "All dates";
+
+  const handleExportLedgerCsv = () => {
+    const csv = buildSalesLedgerCsv(filteredLedger, state.shopName || "Business");
+    downloadCsvFile(`sales-ledger-${todayKey}.csv`, csv);
+    toast.success(`Exported ${filteredLedger.length} rows to CSV`);
+  };
+
+  const handlePrintLedgerPdf = () => {
+    const html = buildSalesLedgerPrintHtml({
+      rows: filteredLedger,
+      businessName: state.shopName || "Business",
+      businessTin: taxWorkspace?.profile?.tin ?? state.tin,
+      currencyCode: state.currencyCode || "PHP",
+      periodLabel,
+    });
+    printHtmlDocument(html, { title: `Unified Sales Ledger (${periodLabel})` });
+  };
 
   if (selected && refundMode) {
     return (
@@ -466,7 +590,43 @@ function SalesHistoryPage() {
 
   return (
     <PageStage size="balanced">
-      <BackHeader title="Sales history" backTo="/dashboard" />
+      <BackHeader
+        title="Sales history"
+        backTo="/dashboard"
+        right={
+          activeTab === "ledger" ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportLedgerCsv}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
+              >
+                <Download className="size-3.5" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={handlePrintLedgerPdf}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+              >
+                <Printer className="size-3.5" />
+                PDF
+              </button>
+            </div>
+          ) : undefined
+        }
+      />
+
+      <SegmentedBar
+        value={activeTab}
+        onChange={setActiveTab}
+        options={[
+          { id: "ledger", label: `All Sales (${allLedgerRows.length})` },
+          { id: "pos", label: `POS Receipts (${state.sales.length})` },
+          { id: "invoices", label: `Invoices (${financialInvoices.length})` },
+          { id: "quotations", label: `Quotations (${quotationPipeline.length})` },
+        ]}
+      />
 
       <div className="flex flex-wrap items-center gap-2">
         <Link
@@ -474,7 +634,7 @@ function SalesHistoryPage() {
           className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 text-xs font-semibold text-foreground ring-1 ring-border hover:bg-muted/60"
         >
           <FileText className="size-3.5 text-primary dark:text-blue-400" />
-          Invoices
+          Manage Invoices &amp; Quotes
         </Link>
         <Link
           to="/customers"
@@ -507,19 +667,41 @@ function SalesHistoryPage() {
         </Link>
       </div>
 
-      <SearchField value={search} onChange={setSearch} placeholder="Search receipt or item" />
+      <SearchField
+        value={search}
+        onChange={setSearch}
+        placeholder={
+          activeTab === "ledger"
+            ? "Search INV-, POS-, customer, TIN, or ref"
+            : activeTab === "pos"
+              ? "Search POS receipt or item"
+              : activeTab === "invoices"
+                ? "Search INV-, customer, TIN, or QT-"
+                : "Search QT-, customer, or status"
+        }
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <FilterPills
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { id: "all", label: `All ${state.sales.length}` },
-            { id: "Paid", label: "Paid" },
-            { id: "Pay later", label: "Pay later" },
-            { id: "Refunded", label: "Refunded" },
-          ]}
-        />
+        {activeTab === "pos" ? (
+          <FilterPills
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { id: "all", label: `All ${state.sales.length}` },
+              { id: "Paid", label: "Paid" },
+              { id: "Pay later", label: "Pay later" },
+              { id: "Refunded", label: "Refunded" },
+            ]}
+          />
+        ) : (
+          <span className="text-xs font-medium text-muted-foreground">
+            {activeTab === "ledger"
+              ? "Chronological INV- & POS journal · Quotations (QT-) excluded"
+              : activeTab === "invoices"
+                ? `Open balance due: ${formatPhp(invoiceBalanceDueTotal)}`
+                : "Non-financial pipeline · Excluded from revenue, tax & AR totals"}
+          </span>
+        )}
         <FilterPills
           value={dateWindow}
           onChange={setDateWindow}
@@ -532,83 +714,376 @@ function SalesHistoryPage() {
         />
       </div>
 
-      <GroupCard>
-        {filtered.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 p-7 text-center">
-            <h2 className="font-display text-base font-bold text-foreground">
-              {dateWindow === "today" ? "No sales recorded today" : "No sales recorded"}
-            </h2>
-            {dateWindow === "today" && state.sales.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setDateWindow("all")}
-                className="text-xs font-semibold text-primary hover:underline"
-              >
-                Show all dates ({state.sales.length})
-              </button>
-            )}
+      {activeTab === "ledger" && (
+        <>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <LedgerSurface className="p-3">
+              <span className="block text-[11px] font-medium text-muted-foreground">
+                Finalized Docs
+              </span>
+              <span className="mt-0.5 block font-display text-lg font-bold tabular-nums text-foreground">
+                {ledgerTotals.totalCount}
+              </span>
+              {ledgerTotals.totalCount > ledgerTotals.count && (
+                <span className="block text-[10px] text-muted-foreground">
+                  {ledgerTotals.count} active · {ledgerTotals.totalCount - ledgerTotals.count}{" "}
+                  void/refunded
+                </span>
+              )}
+            </LedgerSurface>
+            <LedgerSurface className="p-3">
+              <span className="block text-[11px] font-medium text-muted-foreground">
+                Gross Sales
+              </span>
+              <span className="mt-0.5 block font-display text-lg font-bold tabular-nums text-foreground">
+                {formatPhp(ledgerTotals.grossTotal)}
+              </span>
+            </LedgerSurface>
+            <LedgerSurface className="p-3">
+              <span className="block text-[11px] font-medium text-muted-foreground">
+                Output VAT
+              </span>
+              <span className="mt-0.5 block font-display text-lg font-bold tabular-nums text-foreground">
+                {formatPhp(ledgerTotals.vatAmount)}
+              </span>
+            </LedgerSurface>
+            <LedgerSurface className="p-3">
+              <span className="block text-[11px] font-medium text-muted-foreground">
+                Open Balance
+              </span>
+              <span className="mt-0.5 block font-display text-lg font-bold tabular-nums text-foreground">
+                {formatPhp(ledgerTotals.balanceDueTotal)}
+              </span>
+            </LedgerSurface>
           </div>
-        ) : (
-          filtered.map((sale) => (
-            <ListRow
-              key={sale.id}
-              onClick={() => setSelected(sale)}
-              leading={
-                <IconTile
-                  tone={
-                    sale.status === "Refunded"
-                      ? "red"
-                      : sale.status === "Pay later"
-                        ? "amber"
-                        : "green"
+
+          <LedgerSurface className="overflow-hidden">
+            {filteredLedger.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 p-7 text-center">
+                <h2 className="font-display text-base font-bold text-foreground">
+                  No finalized sales in this view
+                </h2>
+                <span className="text-xs text-muted-foreground">
+                  Quotations (QT-) are excluded until converted into an INV- Sales Invoice.
+                </span>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[820px] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      <th className="px-3 py-2.5">Date</th>
+                      <th className="px-3 py-2.5">Doc No.</th>
+                      <th className="px-3 py-2.5">Channel</th>
+                      <th className="px-3 py-2.5">Customer &amp; TIN</th>
+                      <th className="px-3 py-2.5">Source / Ref</th>
+                      <th className="px-3 py-2.5 text-right">Gross</th>
+                      <th className="px-3 py-2.5 text-right">VAT / Tax</th>
+                      <th className="px-3 py-2.5">Method</th>
+                      <th className="px-3 py-2.5">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {filteredLedger.map((row) => (
+                      <tr
+                        key={row.id}
+                        onClick={() => {
+                          if (row.channel === "POS") {
+                            const matched = state.sales.find((s) => s.id === row.sourceId);
+                            if (matched) setSelected(matched);
+                          } else {
+                            void navigate({ to: "/invoices" });
+                          }
+                        }}
+                        className={cn(
+                          "cursor-pointer transition-colors hover:bg-muted/40",
+                          row.isVoidOrRefunded && "opacity-60",
+                        )}
+                      >
+                        <td className="whitespace-nowrap px-3 py-2.5 font-mono text-muted-foreground">
+                          {row.dateIso || row.dateLabel}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 font-mono font-semibold text-foreground">
+                          {row.docNumber}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5">
+                          <span
+                            className={cn(
+                              "inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                              row.channel === "Invoice"
+                                ? "bg-primary/15 text-primary"
+                                : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+                            )}
+                          >
+                            {row.channel}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span className="block font-medium text-foreground">
+                            {row.customerName}
+                          </span>
+                          {row.customerTin && (
+                            <span className="block font-mono text-[10px] text-muted-foreground">
+                              TIN {row.customerTin}
+                            </span>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">
+                          {row.sourceReference}
+                        </td>
+                        <td
+                          className={cn(
+                            "whitespace-nowrap px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-foreground",
+                            row.isVoidOrRefunded && "line-through",
+                          )}
+                        >
+                          {formatPhp(row.grossAmount)}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
+                          {row.vatAmount > 0 ? (
+                            <>
+                              <span className="block text-foreground">
+                                {formatPhp(row.vatAmount)}
+                              </span>
+                              <span className="block text-[10px]">
+                                Base {formatPhp(row.vatableSales)}
+                              </span>
+                            </>
+                          ) : (
+                            <span>Exempt</span>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">
+                          {row.paymentMethod}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5">
+                          <InlineStatus
+                            tone={
+                              row.paymentStatus === "Paid"
+                                ? "nominal"
+                                : row.paymentStatus === "Partially Paid"
+                                  ? "accent"
+                                  : row.paymentStatus === "Late" || row.paymentStatus === "Refunded"
+                                    ? "danger"
+                                    : row.paymentStatus === "Void"
+                                      ? "muted"
+                                      : "warning"
+                            }
+                          >
+                            {row.paymentStatus}
+                          </InlineStatus>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </LedgerSurface>
+        </>
+      )}
+
+      {activeTab === "pos" && (
+        <>
+          <LedgerSurface className="flex items-center justify-between px-4 py-3 text-xs">
+            <span className="font-medium text-muted-foreground">
+              Shift / Filtered POS Total ({filtered.length} receipts)
+            </span>
+            <span className="font-display text-base font-bold tabular-nums text-foreground">
+              {formatPhp(posShiftTotal)}
+            </span>
+          </LedgerSurface>
+
+          <GroupCard>
+            {filtered.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 p-7 text-center">
+                <h2 className="font-display text-base font-bold text-foreground">
+                  {dateWindow === "today" ? "No sales recorded today" : "No sales recorded"}
+                </h2>
+                {dateWindow === "today" && state.sales.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setDateWindow("all")}
+                    className="text-xs font-semibold text-primary hover:underline"
+                  >
+                    Show all dates ({state.sales.length})
+                  </button>
+                )}
+              </div>
+            ) : (
+              filtered.map((sale) => (
+                <ListRow
+                  key={sale.id}
+                  onClick={() => setSelected(sale)}
+                  leading={
+                    <IconTile
+                      tone={
+                        sale.status === "Refunded"
+                          ? "red"
+                          : sale.status === "Pay later"
+                            ? "amber"
+                            : "green"
+                      }
+                    >
+                      <Receipt className="size-5" />
+                    </IconTile>
                   }
-                >
-                  <Receipt className="size-5" />
-                </IconTile>
-              }
-              title={`${sale.receiptNo} · ${sale.customerName}`}
-              subtitle={[
-                sale.timeLabel === "Queued offline"
-                  ? "Queued offline"
-                  : formatBusinessRelativeDateLabel(sale.createdAt, {
-                      timeZone: tz,
-                      todayKey,
+                  title={`${sale.receiptNo} · ${sale.customerName}`}
+                  subtitle={[
+                    sale.timeLabel === "Queued offline"
+                      ? "Queued offline"
+                      : formatBusinessRelativeDateLabel(sale.createdAt, {
+                          timeZone: tz,
+                          todayKey,
+                        }),
+                    formatPaymentMethodSummaryLabel(
+                      sale.method,
+                      sale.paymentBreakdown,
+                      sale.walletAccountName,
+                    ),
+                    formatSalePaymentReferenceSummary({
+                      method: sale.method,
+                      singleRef: sale.gcashRef,
+                      paymentBreakdown: sale.paymentBreakdown,
                     }),
-                formatPaymentMethodSummaryLabel(
-                  sale.method,
-                  sale.paymentBreakdown,
-                  sale.walletAccountName,
-                ),
-                formatSalePaymentReferenceSummary({
-                  method: sale.method,
-                  singleRef: sale.gcashRef,
-                  paymentBreakdown: sale.paymentBreakdown,
-                }),
-                formatOrderFulfillmentSummary({
-                  orderType: sale.orderType,
-                  tableLabel: sale.tableLabel,
-                  fulfillmentNote: sale.fulfillmentNote,
-                }),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-              trailing={
-                <div className="text-right">
-                  <span className="block font-display text-[15px] font-bold tabular-nums text-foreground">
-                    {formatPhp(sale.total)}
-                  </span>
-                  {sale.status !== "Paid" && (
-                    <StatusPill tone={sale.status === "Refunded" ? "red" : "amber"}>
-                      {sale.status}
-                    </StatusPill>
-                  )}
-                </div>
-              }
-              showChevron
-            />
-          ))
-        )}
-      </GroupCard>
+                    formatOrderFulfillmentSummary({
+                      orderType: sale.orderType,
+                      tableLabel: sale.tableLabel,
+                      fulfillmentNote: sale.fulfillmentNote,
+                    }),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  trailing={
+                    <div className="text-right">
+                      <span className="block font-display text-[15px] font-bold tabular-nums text-foreground">
+                        {formatPhp(sale.total)}
+                      </span>
+                      {sale.status !== "Paid" && (
+                        <StatusPill tone={sale.status === "Refunded" ? "red" : "amber"}>
+                          {sale.status}
+                        </StatusPill>
+                      )}
+                    </div>
+                  }
+                  showChevron
+                />
+              ))
+            )}
+          </GroupCard>
+        </>
+      )}
+
+      {activeTab === "invoices" && (
+        <GroupCard>
+          {filteredInvoices.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 p-7 text-center">
+              <h2 className="font-display text-base font-bold text-foreground">
+                No INV- invoices in this view
+              </h2>
+              <Link to="/invoices" className="text-xs font-semibold text-primary hover:underline">
+                Open Invoices workspace
+              </Link>
+            </div>
+          ) : (
+            filteredInvoices.map((inv) => {
+              const balance = Math.max(0, inv.amount - (inv.paid ?? 0));
+              const overdue = isInvoiceOverdue(inv);
+              return (
+                <ListRow
+                  key={inv.id}
+                  onClick={() => void navigate({ to: "/invoices" })}
+                  leading={
+                    <IconTile tone={inv.status === "Paid" ? "green" : overdue ? "red" : "amber"}>
+                      <FileText className="size-5" />
+                    </IconTile>
+                  }
+                  title={`${inv.invoiceNumber} · ${inv.customerName}`}
+                  subtitle={[
+                    inv.issuedDate,
+                    inv.sourceQuotationNumber ? `From ${inv.sourceQuotationNumber}` : null,
+                    inv.status === "Partially Paid"
+                      ? `Paid ${formatPhp(inv.paid ?? 0)} · Bal ${formatPhp(balance)}`
+                      : inv.dueDate && inv.dueDate !== "—"
+                        ? `Due ${inv.dueDate}`
+                        : null,
+                    overdue ? "Overdue" : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  trailing={
+                    <div className="text-right">
+                      <span
+                        className={cn(
+                          "block font-display text-[15px] font-bold tabular-nums text-foreground",
+                          inv.status === "Void" && "line-through text-muted-foreground",
+                        )}
+                      >
+                        {formatPhp(inv.amount)}
+                      </span>
+                      <InlineStatus tone={getInvoiceStatusTone(inv.status)}>
+                        {inv.status}
+                      </InlineStatus>
+                    </div>
+                  }
+                  showChevron
+                />
+              );
+            })
+          )}
+        </GroupCard>
+      )}
+
+      {activeTab === "quotations" && (
+        <GroupCard>
+          {filteredQuotations.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 p-7 text-center">
+              <h2 className="font-display text-base font-bold text-foreground">
+                No QT- quotations in this view
+              </h2>
+              <Link to="/invoices" className="text-xs font-semibold text-primary hover:underline">
+                Create or manage quotations
+              </Link>
+            </div>
+          ) : (
+            filteredQuotations.map((qt) => {
+              const qStatus = qt.quotationStatus ?? "Draft";
+              return (
+                <ListRow
+                  key={qt.id}
+                  onClick={() => void navigate({ to: "/invoices" })}
+                  leading={
+                    <IconTile tone="blue">
+                      <FileText className="size-5" />
+                    </IconTile>
+                  }
+                  title={`${qt.invoiceNumber} · ${qt.customerName}`}
+                  subtitle={[
+                    `Issued ${qt.issuedDate}`,
+                    qt.convertedInvoiceNumber
+                      ? `Converted to ${qt.convertedInvoiceNumber}`
+                      : qt.dueDate && qt.dueDate !== "—"
+                        ? `Valid until ${qt.dueDate}`
+                        : null,
+                    "Quoted Total",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  trailing={
+                    <div className="text-right">
+                      <span className="block font-display text-[15px] font-bold tabular-nums text-foreground">
+                        {formatPhp(qt.amount)}
+                      </span>
+                      <InlineStatus tone={getQuotationStatusTone(qStatus)}>{qStatus}</InlineStatus>
+                    </div>
+                  }
+                  showChevron
+                />
+              );
+            })
+          )}
+        </GroupCard>
+      )}
     </PageStage>
   );
 }

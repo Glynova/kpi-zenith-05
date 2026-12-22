@@ -465,6 +465,7 @@ describe("Pack-driven Receipts Hub, Tax Summary, and Sales Journal", () => {
     expect(sj.columns).toEqual([
       "Date",
       "Invoice no.",
+      "Channel",
       "Customer",
       "Ship-to state",
       "Taxable sales",

@@ -464,6 +464,7 @@ export const COUNTRY_PACKS: Record<string, CountryPackConfig> = {
           columns: [
             { key: "date", label: "Date", kind: "text" },
             { key: "invoiceNo", label: "Invoice no.", kind: "invoiceLink" },
+            { key: "channel", label: "Channel", kind: "text" },
             { key: "customer", label: "Customer", kind: "text" },
             { key: "customerTaxId", label: "TIN", kind: "text" },
             { key: "vatableSales", label: "VATable sales", kind: "money", totalable: true },
@@ -590,6 +591,7 @@ export const COUNTRY_PACKS: Record<string, CountryPackConfig> = {
           columns: [
             { key: "date", label: "Date", kind: "text" },
             { key: "invoiceNo", label: "Invoice no.", kind: "invoiceLink" },
+            { key: "channel", label: "Channel", kind: "text" },
             { key: "customer", label: "Customer", kind: "text" },
             { key: "customerTaxId", label: "TIN", kind: "text" },
             { key: "grossSales", label: "Gross sales", kind: "money", totalable: true },
@@ -884,6 +886,7 @@ export const COUNTRY_PACKS: Record<string, CountryPackConfig> = {
           columns: [
             { key: "date", label: "Date", kind: "text" },
             { key: "invoiceNo", label: "Invoice no.", kind: "invoiceLink" },
+            { key: "channel", label: "Channel", kind: "text" },
             { key: "customer", label: "Customer", kind: "text" },
             { key: "customerTaxId", label: "UEN / GST no.", kind: "text" },
             { key: "srSales", label: "Std-rated (SR)", kind: "money", totalable: true },
@@ -1156,6 +1159,7 @@ export const COUNTRY_PACKS: Record<string, CountryPackConfig> = {
           columns: [
             { key: "date", label: "Date", kind: "text" },
             { key: "invoiceNo", label: "Invoice no.", kind: "invoiceLink" },
+            { key: "channel", label: "Channel", kind: "text" },
             { key: "customer", label: "Customer", kind: "text" },
             { key: "shipToState", label: "Ship-to state", kind: "text" },
             { key: "taxableSales", label: "Taxable sales", kind: "money", totalable: true },
@@ -1433,6 +1437,7 @@ export const COUNTRY_PACKS: Record<string, CountryPackConfig> = {
           columns: [
             { key: "date", label: "Date", kind: "text" },
             { key: "invoiceNo", label: "Invoice no.", kind: "invoiceLink" },
+            { key: "channel", label: "Channel", kind: "text" },
             { key: "customer", label: "Customer", kind: "text" },
             { key: "customerTaxId", label: "VAT/GST no.", kind: "text" },
             { key: "netSales", label: "Net", kind: "money", totalable: true },

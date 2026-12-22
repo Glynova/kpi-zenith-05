@@ -208,6 +208,19 @@ export default defineConfig({
         ],
       },
     },
+    resolve: {
+      dedupe: ["react", "react-dom", "react/jsx-runtime", "react/jsx-dev-runtime"],
+    },
+    optimizeDeps: {
+      include: [
+        "react",
+        "react-dom",
+        "react-dom/client",
+        "react/jsx-runtime",
+        "react/jsx-dev-runtime",
+        "recharts",
+      ],
+    },
     build: {
       reportCompressedSize: false,
       chunkSizeWarningLimit: 5000,

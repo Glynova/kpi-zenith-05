@@ -389,8 +389,7 @@ describe("Unified Sales, POS & Invoicing (BIR EOPT)", () => {
         {
           ...sampleDoc.payments![0],
           payment_method: null as unknown as UnifiedSalesDocument["payments"] extends
-            | (infer P)[]
-            | undefined
+            (infer P)[] | undefined
             ? P extends { payment_method: infer M }
               ? M
               : never

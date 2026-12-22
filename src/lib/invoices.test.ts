@@ -3,14 +3,22 @@ import { describe, expect, it } from "vitest";
 import {
   computeInvoiceLineTotal,
   computeInvoiceSubtotal,
+  computeNextPosReceiptNumber,
+  computeNextSequentialDocNumber,
   decodeInvoiceTermsMeta,
+  detectLegacyQuotationContamination,
   encodeInvoiceTermsMeta,
   getInvoiceStatusTone,
+  getQuotationActionState,
+  isInvoiceOverdue,
+  isPosReceiptNumber,
+  isQuotationDocumentNumber,
   mergeShopPaymentMethods,
   normalizePaymentMethodName,
   parseMissingColumnName,
   resolveInvoiceCustomerDetails,
   resolveInvoiceLifecycleStatus,
+  resolveQuotationApprovalStatus,
   runInvoiceWriteWithColumnRetry,
   summarizeInvoiceItems,
 } from "./invoices";
@@ -416,5 +424,185 @@ describe("resilient invoice writes and error extraction", () => {
     expect(extractErrorMessage(rlsRes.error, "Could not save invoice.")).toBe(
       "new row violates row-level security policy (Check workspace permissions)",
     );
+  });
+
+  it("keeps QT- and QUO- records strictly non-financial, detects legacy contamination, and generates sequential INV-/QT- numbers", () => {
+    expect(isQuotationDocumentNumber("QT-2026-000001")).toBe(true);
+    expect(isQuotationDocumentNumber("QUO-0004")).toBe(true);
+    expect(isQuotationDocumentNumber("INV-2026-000001")).toBe(false);
+
+    expect(
+      resolveInvoiceLifecycleStatus({
+        invoiceNumber: "QT-2026-000001",
+        rawStatus: "paid",
+        paid: 1500,
+        total: 1500,
+      }),
+    ).toBe("Quotation");
+
+    expect(
+      resolveQuotationApprovalStatus({
+        rawStatus: "quotation",
+        meta: { v: 1, documentKind: "quotation", quotationStatus: "Accepted" },
+      }),
+    ).toBe("Accepted");
+    expect(
+      resolveQuotationApprovalStatus({
+        rawStatus: "quotation",
+        meta: {
+          v: 1,
+          documentKind: "quotation",
+          quotationStatus: "Accepted",
+          convertedInvoiceNumber: "INV-2026-000001",
+        },
+      }),
+    ).toBe("Invoiced");
+
+    // Backward-compatible decoding of legacy "Converted" status
+    expect(
+      resolveQuotationApprovalStatus({
+        rawStatus: "converted",
+        meta: { v: 1, documentKind: "quotation", quotationStatus: "Converted" },
+      }),
+    ).toBe("Invoiced");
+
+    const contaminated = detectLegacyQuotationContamination({
+      invoiceNumber: "QT-2026-000001",
+      rawStatus: "paid",
+      paid: 1500,
+      paymentMethod: "Cash",
+      meta: { v: 1, documentKind: "quotation", stockDeducted: true },
+      items: [{ stockDeducted: true }],
+    });
+    expect(contaminated).toEqual({
+      isContaminated: true,
+      hasPayment: true,
+      hasStockDeduction: true,
+      legacyPaidAmount: 1500,
+      legacyPaymentMethod: "Cash",
+    });
+
+    const convertedClean = detectLegacyQuotationContamination({
+      invoiceNumber: "QT-2026-000001",
+      rawStatus: "quotation",
+      paid: 0,
+      paymentMethod: null,
+      meta: {
+        v: 1,
+        documentKind: "quotation",
+        quotationStatus: "Converted",
+        convertedInvoiceNumber: "INV-2026-000001",
+      },
+      items: [{ stockDeducted: false }],
+    });
+    expect(convertedClean.isContaminated).toBe(false);
+
+    expect(computeNextSequentialDocNumber("INV", ["QT-2026-000005", "INV-2026-000002"], 2026)).toBe(
+      "INV-2026-000003",
+    );
+    expect(computeNextSequentialDocNumber("INV", [], 2026)).toBe("INV-2026-000001");
+    expect(computeNextSequentialDocNumber("QT", ["QUO-0004"], 2026)).toBe("QT-2026-000005");
+
+    const qtHtml = renderPhSalesInvoiceHtml({
+      invoiceNumber: "QT-2026-000001",
+      issueDate: "2026-12-22",
+      documentStatus: "PAID",
+      quotationStatus: "Sent",
+      paymentMethod: "Cash",
+      sellerName: "Daraven Demo",
+      sellerTin: "123-456-789-000",
+      sellerAddress: "Makati City",
+      isSellerVatRegistered: true,
+      buyerName: "Acme Corp",
+      itemsDescription: "Coffee Beans",
+      grossTotal: 1500,
+      vatableSales: 1339.29,
+      vatAmount: 160.71,
+      showEstimatedCwt: false,
+    });
+    expect(qtHtml).toContain("QUOTATION");
+    expect(qtHtml).toContain("SENT");
+    expect(qtHtml).not.toContain("Payment Method:");
+    expect(qtHtml).not.toContain("PAID · Cash");
+
+    const invHtml = renderPhSalesInvoiceHtml({
+      invoiceNumber: "INV-2026-000001",
+      issueDate: "2026-12-22",
+      documentStatus: "Paid",
+      sourceQuotationNumber: "QT-2026-000001",
+      paymentMethod: "Cash",
+      sellerName: "Daraven Demo",
+      sellerTin: "123-456-789-000",
+      sellerAddress: "Makati City",
+      isSellerVatRegistered: true,
+      buyerName: "Acme Corp",
+      itemsDescription: "Coffee Beans",
+      grossTotal: 1500,
+      vatableSales: 1339.29,
+      vatAmount: 160.71,
+      showEstimatedCwt: false,
+    });
+    expect(invHtml).toContain("SALES INVOICE");
+    expect(invHtml).toContain("Converted from QT-2026-000001");
+    expect(invHtml).toContain("Payment Method:");
+  });
+
+  it("enforces strict Quotation action state machine, Partially Paid status, and per-register POS{N}- sequences", () => {
+    expect(getQuotationActionState("Draft")).toMatchObject({
+      canMarkSent: true,
+      canMarkAccepted: false,
+      canAcceptAndConvert: false,
+      canConvert: false,
+    });
+    expect(getQuotationActionState("Sent")).toMatchObject({
+      canMarkSent: false,
+      canMarkAccepted: true,
+      canAcceptAndConvert: true,
+      canConvert: false,
+    });
+    expect(getQuotationActionState("Accepted")).toMatchObject({
+      canMarkSent: false,
+      canMarkAccepted: false,
+      canAcceptAndConvert: false,
+      canConvert: true,
+    });
+    for (const terminal of ["Declined", "Expired", "Invoiced"] as const) {
+      expect(getQuotationActionState(terminal)).toMatchObject({
+        canMarkSent: false,
+        canMarkAccepted: false,
+        canAcceptAndConvert: false,
+        canConvert: false,
+        isTerminal: true,
+      });
+    }
+    expect(getQuotationActionState("Invoiced").showConvertedLink).toBe(true);
+
+    // Partially Paid invoice lifecycle & overdue detection
+    expect(
+      resolveInvoiceLifecycleStatus({
+        invoiceNumber: "INV-2026-000005",
+        rawStatus: "unpaid",
+        paid: 400,
+        total: 1000,
+        dueDate: "2020-01-01",
+      }),
+    ).toBe("Partially Paid");
+    expect(
+      isInvoiceOverdue({
+        status: "Partially Paid",
+        dueDate: "2020-01-01",
+        amount: 1000,
+        paid: 400,
+      }),
+    ).toBe(true);
+    expect(getInvoiceStatusTone("Partially Paid")).toBe("accent");
+
+    // Per-register POS{TerminalID}-{000000} sequencing
+    expect(isPosReceiptNumber("POS1-000001")).toBe(true);
+    expect(isPosReceiptNumber("INV-2026-000001")).toBe(false);
+    expect(computeNextPosReceiptNumber(1, ["POS1-000001", "POS2-000009", "INV-2026-000050"])).toBe(
+      "POS1-000002",
+    );
+    expect(computeNextPosReceiptNumber(2, ["POS1-000001", "POS2-000009"])).toBe("POS2-000010");
   });
 });

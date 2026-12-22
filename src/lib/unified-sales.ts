@@ -357,7 +357,9 @@ function formatPaymentTermsLabel(terms: string | null | undefined): string {
   }
 }
 
-export function getUnifiedStatusLabel(status: SalesDocumentStatus | string | null | undefined): string {
+export function getUnifiedStatusLabel(
+  status: SalesDocumentStatus | string | null | undefined,
+): string {
   switch (status) {
     case "DRAFT":
       return "Draft";

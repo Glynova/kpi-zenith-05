@@ -35,6 +35,8 @@ export type BookSaleRecord = {
   statutoryDiscountAmount: number;
   withholdingAmount?: number;
   total: number;
+  channel?: "POS" | "Invoice";
+  paidAmount?: number;
 };
 
 export type BookPurchaseRecord = {
@@ -100,6 +102,7 @@ function readSalesJournalCell(
   row: {
     date: string;
     invoiceNo: string;
+    channel?: "POS" | "Invoice";
     customerName: string;
     customerTaxId: string | null;
     shipToState: string | null;
@@ -123,6 +126,8 @@ function readSalesJournalCell(
       return row.date;
     case "invoiceNo":
       return row.invoiceNo;
+    case "channel":
+      return row.channel || (/^INV-/i.test(row.invoiceNo) ? "Invoice" : "POS");
     case "customer":
       return row.customerName;
     case "customerTaxId":
@@ -195,6 +200,7 @@ export function buildBookReport(
             rawDocumentNumber: inv.rawDocumentNumber,
             date: inv.date,
             invoiceNo: inv.invoiceNo,
+            channel: inv.channel ?? (/^INV-/i.test(inv.invoiceNo) ? "Invoice" : "POS"),
             customerName: inv.customerName,
             customerTaxId: inv.customerTaxId,
             shipToState: inv.shipToState,
@@ -220,6 +226,7 @@ export function buildBookReport(
             rawDocumentNumber: s.receiptNo,
             date: s.date,
             invoiceNo: s.receiptNo,
+            channel: s.channel ?? (/^INV-/i.test(s.receiptNo) ? "Invoice" : "POS"),
             customerName: s.customerName,
             customerTaxId: s.customerTin ?? null,
             shipToState: profile?.us?.homeState ?? null,
@@ -244,7 +251,7 @@ export function buildBookReport(
                 ? `${round2((s.vatAmount / s.vatableAmount) * 100)}%`
                 : "0%",
             status: s.status,
-            isVoided: s.status === "Refunded" || s.status === "Voided",
+            isVoided: s.status === "Refunded" || s.status === "Voided" || s.status === "Void",
           }));
 
     const colDefs = variant.salesJournal.columns;
@@ -329,15 +336,36 @@ export function buildBookReport(
   }
 
   if (key === "cash_receipts") {
-    const cashSales = sales.filter((s) => s.method !== "Pay later" && s.status !== "Voided");
-    const rows = cashSales.map((s) => ({
+    const cashRows = sales
+      .filter((s) => s.status !== "Voided" && s.status !== "Void" && s.status !== "Refunded")
+      .map((s) => {
+        const collected =
+          s.paidAmount !== undefined
+            ? round2(Math.min(s.total, Math.max(0, s.paidAmount)))
+            : s.method === "Pay later" || s.status === "Unpaid" || s.status === "Late"
+              ? 0
+              : round2(s.total);
+        if (collected <= 0) return null;
+        const ratio = s.total > 0 ? collected / s.total : 1;
+        return {
+          date: s.date,
+          receiptNo: s.receiptNo,
+          customerName: s.customerName,
+          method: s.method,
+          cashDebit: collected,
+          salesCredit: round2((s.vatableAmount + s.vatExemptAmount + s.zeroRatedAmount) * ratio),
+          outputTax: round2(s.vatAmount * ratio),
+        };
+      })
+      .filter((r): r is NonNullable<typeof r> => r !== null);
+    const rows = cashRows.map((s) => ({
       Date: s.date,
       "OR / Receipt No.": s.receiptNo,
       Payer: s.customerName,
       "Payment Method": s.method,
-      "Cash Debit": round2(s.total),
-      "Sales Credit": round2(s.vatableAmount + s.vatExemptAmount + s.zeroRatedAmount),
-      "Output Tax": round2(s.vatAmount),
+      "Cash Debit": s.cashDebit,
+      "Sales Credit": s.salesCredit,
+      "Output Tax": s.outputTax,
     }));
     return {
       key,
@@ -353,8 +381,8 @@ export function buildBookReport(
       ],
       rows,
       totals: {
-        "Cash Debit": round2(cashSales.reduce((a, b) => a + b.total, 0)),
-        "Output Tax": round2(cashSales.reduce((a, b) => a + b.vatAmount, 0)),
+        "Cash Debit": round2(cashRows.reduce((a, b) => a + b.cashDebit, 0)),
+        "Output Tax": round2(cashRows.reduce((a, b) => a + b.outputTax, 0)),
       },
     };
   }
@@ -469,7 +497,7 @@ export function buildBookReport(
       { name: string; tin: string; billed: number; paid: number; open: number }
     >();
     for (const s of sales) {
-      if (s.status === "Voided" || s.status === "Refunded") continue;
+      if (s.status === "Voided" || s.status === "Void" || s.status === "Refunded") continue;
       const custKey = s.customerId || s.customerName;
       const cur = byCust.get(custKey) ?? {
         name: s.customerName,
@@ -479,11 +507,14 @@ export function buildBookReport(
         open: 0,
       };
       cur.billed = round2(cur.billed + s.total);
-      if (s.status === "Paid" && s.method !== "Pay later") {
-        cur.paid = round2(cur.paid + s.total);
-      } else {
-        cur.open = round2(cur.open + s.total);
-      }
+      const collected =
+        s.paidAmount !== undefined
+          ? round2(Math.min(s.total, Math.max(0, s.paidAmount)))
+          : s.status === "Paid" && s.method !== "Pay later"
+            ? round2(s.total)
+            : 0;
+      cur.paid = round2(cur.paid + collected);
+      cur.open = round2(cur.open + Math.max(0, s.total - collected));
       byCust.set(custKey, cur);
     }
     const list = [...byCust.values()];
@@ -579,7 +610,9 @@ export function buildBirReturnSummary(
   purchases: BookPurchaseRecord[],
   snapshots: DocumentTaxSnapshot[],
 ): BirReturnSummary {
-  const activeSales = sales.filter((s) => s.status !== "Refunded" && s.status !== "Voided");
+  const activeSales = sales.filter(
+    (s) => s.status !== "Refunded" && s.status !== "Voided" && s.status !== "Void",
+  );
   const vatableSales = round2(activeSales.reduce((a, b) => a + b.vatableAmount, 0));
   const outputVat = round2(activeSales.reduce((a, b) => a + b.vatAmount, 0));
   const zeroRatedSales = round2(activeSales.reduce((a, b) => a + b.zeroRatedAmount, 0));

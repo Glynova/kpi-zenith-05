@@ -73,8 +73,10 @@ export function buildInvoiceGmailPayload(input: {
     input.customerAddress ?? invoice.customerAddress ?? "",
   ).trim();
   const resolvedCustomerPhone = String(input.customerPhone ?? "").trim();
-  const isQuotation = invoice.status === "Quotation";
+  const isQuotation =
+    invoice.status === "Quotation" || /^(QT|QUO)-/i.test(invoice.invoiceNumber.trim());
   const docType = isQuotation ? "Quotation" : "Invoice";
+  const displayStatus = isQuotation ? invoice.quotationStatus || "Draft" : invoice.status;
   const money = (amount: number) => formatCurrency(amount, currencyCode);
   const balanceDue = Math.max(0, invoice.amount - (invoice.paid ?? 0));
 
@@ -86,15 +88,21 @@ export function buildInvoiceGmailPayload(input: {
     ...(businessAddress?.trim() ? [`Address: ${businessAddress.trim()}`] : []),
     ...(businessPhone?.trim() ? [`Phone: ${businessPhone.trim()}`] : []),
     ...(businessTin?.trim() ? [`TIN: ${businessTin.trim()}`] : []),
+    ...(!isQuotation && invoice.sourceQuotationNumber?.trim()
+      ? [`Reference: Converted from ${invoice.sourceQuotationNumber.trim()}`]
+      : []),
+    ...(isQuotation && invoice.convertedInvoiceNumber?.trim()
+      ? [`Reference: Converted to ${invoice.convertedInvoiceNumber.trim()}`]
+      : []),
     "",
-    `Bill to: ${invoice.customerName}`,
+    `${isQuotation ? "Quoted to" : "Bill to"}: ${invoice.customerName}`,
     ...(invoice.customerTin?.trim() ? [`Customer TIN: ${invoice.customerTin.trim()}`] : []),
     ...(resolvedCustomerAddress ? [`Address: ${resolvedCustomerAddress}`] : []),
     ...(resolvedCustomerPhone ? [`Phone: ${resolvedCustomerPhone}`] : []),
     ...(resolvedCustomerEmail ? [`Email: ${resolvedCustomerEmail}`] : []),
-    `Status: ${invoice.status}`,
+    `Status: ${displayStatus}`,
     `Issued: ${invoice.issuedDate}`,
-    `Due date: ${invoice.dueDate}`,
+    `${isQuotation ? "Valid until" : "Due date"}: ${invoice.dueDate}`,
     "",
     "Items:",
     ...invoice.items.map((item) => {
@@ -144,19 +152,21 @@ export function buildInvoiceGmailPayload(input: {
               <div style="margin-top:12px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#2a57f5;">
                 ${escapeHtml(docType)} &middot; ${escapeHtml(invoice.invoiceNumber)}
               </div>
+              ${!isQuotation && invoice.sourceQuotationNumber?.trim() ? `<div style="margin-top:4px;font-size:12px;color:#59627e;">Converted from ${escapeHtml(invoice.sourceQuotationNumber.trim())}</div>` : ""}
+              ${isQuotation && invoice.convertedInvoiceNumber?.trim() ? `<div style="margin-top:4px;font-size:12px;color:#59627e;">Converted to ${escapeHtml(invoice.convertedInvoiceNumber.trim())}</div>` : ""}
             </td>
           </tr>
           <tr>
             <td style="padding:16px 0;font-size:13px;color:#334155;border-bottom:1px dashed #cbd5e1;">
               <table width="100%" cellspacing="0" cellpadding="3">
-                <tr><td>Bill to</td><td align="right" style="font-weight:700;color:#0b1530;">${escapeHtml(invoice.customerName)}</td></tr>
+                <tr><td>${isQuotation ? "Quoted to" : "Bill to"}</td><td align="right" style="font-weight:700;color:#0b1530;">${escapeHtml(invoice.customerName)}</td></tr>
                 ${invoice.customerTin?.trim() ? `<tr><td>Customer TIN</td><td align="right">${escapeHtml(invoice.customerTin.trim())}</td></tr>` : ""}
                 ${resolvedCustomerAddress ? `<tr><td>Address</td><td align="right">${escapeHtml(resolvedCustomerAddress)}</td></tr>` : ""}
                 ${resolvedCustomerPhone ? `<tr><td>Phone</td><td align="right">${escapeHtml(resolvedCustomerPhone)}</td></tr>` : ""}
                 ${resolvedCustomerEmail ? `<tr><td>Email</td><td align="right">${escapeHtml(resolvedCustomerEmail)}</td></tr>` : ""}
-                <tr><td>Status</td><td align="right">${escapeHtml(invoice.status)}</td></tr>
+                <tr><td>Status</td><td align="right">${escapeHtml(displayStatus)}</td></tr>
                 <tr><td>Issued</td><td align="right">${escapeHtml(invoice.issuedDate)}</td></tr>
-                <tr><td>Due date</td><td align="right">${escapeHtml(invoice.dueDate)}</td></tr>
+                <tr><td>${isQuotation ? "Valid until" : "Due date"}</td><td align="right">${escapeHtml(invoice.dueDate)}</td></tr>
               </table>
             </td>
           </tr>

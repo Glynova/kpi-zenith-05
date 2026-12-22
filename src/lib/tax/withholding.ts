@@ -600,6 +600,9 @@ export function renderPhSalesInvoiceHtml(input: {
   issueDate: string;
   dueDate?: string;
   documentStatus?: string;
+  quotationStatus?: string | null;
+  sourceQuotationNumber?: string | null;
+  convertedInvoiceNumber?: string | null;
   paymentMethod?: string | null;
   voidReason?: string | null;
   sellerName: string;
@@ -636,9 +639,9 @@ export function renderPhSalesInvoiceHtml(input: {
   const statusUpper = String(input.documentStatus ?? "")
     .trim()
     .toUpperCase();
-  const isQuotation = statusUpper === "QUOTATION";
+  const isQuotation = statusUpper === "QUOTATION" || /^(QT|QUO)-/i.test(input.invoiceNumber.trim());
   const isVoid = statusUpper === "VOID";
-  const isPaid = statusUpper === "PAID";
+  const isPaid = !isQuotation && statusUpper === "PAID";
 
   const docHeading = isQuotation
     ? "QUOTATION"
@@ -694,7 +697,11 @@ export function renderPhSalesInvoiceHtml(input: {
     : isPaid
       ? `<div style="margin-top:6px;display:inline-block;padding:3px 8px;border:1px solid #059669;color:#059669;font-weight:700;font-size:11px;border-radius:4px;">PAID${input.paymentMethod ? ` · ${escapeHtml(input.paymentMethod)}` : ""}</div>`
       : isQuotation
-        ? `<div style="margin-top:6px;display:inline-block;padding:3px 8px;border:1px solid #2563eb;color:#1d4ed8;font-weight:700;font-size:11px;border-radius:4px;">QUOTATION · NO STOCK DEDUCTED</div>`
+        ? `<div style="margin-top:6px;display:inline-block;padding:3px 8px;border:1px solid #2563eb;color:#1d4ed8;font-weight:700;font-size:11px;border-radius:4px;">${
+            input.quotationStatus?.trim()
+              ? `QUOTATION · ${escapeHtml(input.quotationStatus.trim().toUpperCase())} · NO STOCK DEDUCTED`
+              : "QUOTATION · NO STOCK DEDUCTED"
+          }</div>`
         : "";
 
   return `<!DOCTYPE html>
@@ -732,6 +739,8 @@ export function renderPhSalesInvoiceHtml(input: {
       <div class="h1">${docHeading}</div>
       <div class="mono" style="font-weight:700;">${escapeHtml(input.invoiceNumber)}</div>
       <div class="muted">Date: ${escapeHtml(input.issueDate)}${input.dueDate ? ` · ${isQuotation ? "Valid Until" : "Due"}: ${escapeHtml(input.dueDate)}` : ""}</div>
+      ${!isQuotation && input.sourceQuotationNumber?.trim() ? `<div class="muted" style="margin-top:2px;">Converted from ${escapeHtml(input.sourceQuotationNumber.trim())}</div>` : ""}
+      ${isQuotation && input.convertedInvoiceNumber?.trim() ? `<div class="muted" style="margin-top:2px;">Converted to ${escapeHtml(input.convertedInvoiceNumber.trim())}</div>` : ""}
       ${statusLineHtml}
     </div>
   </div>
@@ -746,9 +755,10 @@ export function renderPhSalesInvoiceHtml(input: {
       ${input.buyerEmail?.trim() ? `<div class="muted">Email: ${escapeHtml(input.buyerEmail.trim())}</div>` : ""}
     </div>
     <div class="card">
-      <div class="muted" style="text-transform:uppercase;font-weight:700;">Tax &amp; Payment Info</div>
+      <div class="muted" style="text-transform:uppercase;font-weight:700;">${isQuotation ? "Tax &amp; Quotation Info" : "Tax &amp; Payment Info"}</div>
       <div style="margin-top:4px;">${input.isSellerVatRegistered ? "VAT-Registered Entity (12% Output VAT)" : "Non-VAT Entity"}</div>
-      ${input.paymentMethod ? `<div class="muted" style="margin-top:4px;">Payment Method: <strong>${escapeHtml(input.paymentMethod)}</strong></div>` : ""}
+      ${!isQuotation && input.paymentMethod ? `<div class="muted" style="margin-top:4px;">Payment Method: <strong>${escapeHtml(input.paymentMethod)}</strong></div>` : ""}
+      ${isQuotation ? `<div class="muted" style="margin-top:4px;">Approval Status: <strong>${escapeHtml(input.quotationStatus || "Draft")}</strong></div>` : ""}
       ${input.notes ? `<div class="muted" style="margin-top:4px;">Notes: ${escapeHtml(input.notes)}</div>` : ""}
     </div>
   </div>

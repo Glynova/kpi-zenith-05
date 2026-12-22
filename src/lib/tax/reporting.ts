@@ -63,7 +63,7 @@ export function parseInvoiceNumberParts(invoiceNo: string): {
   digitsLength: number;
 } {
   const trimmed = invoiceNo.trim();
-  const match = trimmed.match(/^([A-Za-z]+[-/]?)(?:(\d{4})[-/])?(\d+)$/);
+  const match = trimmed.match(/^([A-Za-z]+[0-9]*[-/]?)(?:(\d{4})[-/])?(\d+)$/);
   if (!match) {
     return { patternKey: `raw:${trimmed.slice(0, 4)}`, prefix: "", seq: null, digitsLength: 0 };
   }
@@ -264,6 +264,25 @@ export type FrozenSalesInvoice = {
   lines: FrozenInvoiceLineDetail[];
   computedAt: string;
   receiptPresentation?: Record<string, unknown> | null;
+  channel?: "POS" | "Invoice";
+  paidAmount?: number;
+};
+
+export type FallbackBillingInvoiceInput = {
+  id: string;
+  invoiceNumber: string;
+  customerId?: string | null;
+  customerName: string;
+  customerTin?: string | null;
+  issuedDate?: string | null;
+  rawIssuedDate?: string | null;
+  amount: number;
+  paid?: number;
+  status: string;
+  paymentMethod?: string | null;
+  sourceQuotationNumber?: string | null;
+  vatRegisteredSnapshot?: boolean;
+  items: Array<{ name: string; qty: number; price: number; lineTotal?: number }>;
 };
 
 export type FallbackSaleInput = {
@@ -326,11 +345,19 @@ function extractShipToStateFromNotes(notes?: string | null): string | null {
 export function aggregateSnapshotsToInvoices(input: {
   snapshots: DocumentTaxSnapshot[];
   sales?: FallbackSaleInput[];
+  billingInvoices?: FallbackBillingInvoiceInput[];
   customers?: FallbackCustomerInput[];
   activeProfile: BusinessTaxProfile;
   currencyCodeOverride?: string;
 }): FrozenSalesInvoice[] {
-  const { snapshots, sales = [], customers = [], activeProfile, currencyCodeOverride } = input;
+  const {
+    snapshots,
+    sales = [],
+    billingInvoices = [],
+    customers = [],
+    activeProfile,
+    currencyCodeOverride,
+  } = input;
   const custById = new Map(customers.map((c) => [c.id, c]));
   const saleById = new Map(sales.map((s) => [s.id, s]));
 
@@ -564,6 +591,8 @@ export function aggregateSnapshotsToInvoices(input: {
       ratesUsed: ratesArr,
       lines: lineDetails,
       computedAt: first.computedAt,
+      channel: "POS",
+      paidAmount: sale?.status === "Pay later" || isVoided ? 0 : total,
       receiptPresentation:
         json0.receiptPresentation && typeof json0.receiptPresentation === "object"
           ? (json0.receiptPresentation as Record<string, unknown>)
@@ -714,7 +743,175 @@ export function aggregateSnapshotsToInvoices(input: {
         resolutionReason: "Derived from posted sale",
       })),
       computedAt: sale.createdAt,
+      channel: "POS",
+      paidAmount: sale.status === "Pay later" || isVoided ? 0 : total,
       sortKey: `${date}T${sale.createdAt}`,
+    });
+  }
+
+  // Track already-covered document numbers so billing invoices never duplicate a snapshot or sale row.
+  const coveredDocNos = new Set(
+    preList
+      .map((p) =>
+        String(p.rawDocumentNumber ?? "")
+          .trim()
+          .toUpperCase(),
+      )
+      .filter(Boolean),
+  );
+
+  // Merge finalized back-office INV- sales invoices (strictly excluding QT-/QUO- quotations).
+  for (const inv of billingInvoices) {
+    const rawNo = String(inv.invoiceNumber ?? "").trim();
+    if (!rawNo) continue;
+    if (inv.status === "Quotation" || /^(QT|QUO)-/i.test(rawNo)) continue;
+    if (coveredDocIds.has(inv.id) || coveredDocNos.has(rawNo.toUpperCase())) continue;
+
+    coveredDocIds.add(inv.id);
+    coveredDocNos.add(rawNo.toUpperCase());
+
+    const linkedCust = inv.customerId ? custById.get(inv.customerId) : undefined;
+    const isVoided = inv.status === "Void" || inv.status === "Voided" || inv.status === "Refunded";
+    const dateRaw = String(inv.rawIssuedDate || inv.issuedDate || new Date().toISOString());
+    const date = /^\d{4}-\d{2}-\d{2}/.test(dateRaw)
+      ? dateRaw.slice(0, 10)
+      : (() => {
+          const parsed = new Date(dateRaw);
+          return Number.isNaN(parsed.getTime())
+            ? new Date().toISOString().slice(0, 10)
+            : parsed.toISOString().slice(0, 10);
+        })();
+    const total = round2(Math.max(0, Number(inv.amount ?? 0)));
+    const paidAmount = isVoided
+      ? 0
+      : round2(inv.status === "Paid" ? total : Math.min(total, Math.max(0, Number(inv.paid ?? 0))));
+
+    const eightPct =
+      activeProfile.countryCode === "PH" &&
+      activeProfile.taxStatus === "non_vat" &&
+      !!activeProfile.eightPercentIncomeTaxOption;
+    const useVat =
+      activeProfile.countryCode === "PH"
+        ? (inv.vatRegisteredSnapshot ?? activeProfile.taxStatus === "vat_registered")
+        : stdRate > 0;
+    const effectiveRate = activeProfile.countryCode === "PH" ? (useVat ? 12 : 0) : stdRate;
+
+    let vatableSales = 0;
+    let vatExemptSales = 0;
+    let outputVat = 0;
+    let percentageTax3 = 0;
+    let stateTax = 0;
+    let localTax = 0;
+
+    if (activeProfile.countryCode === "PH" && !useVat) {
+      vatableSales = total;
+      if (activeProfile.taxStatus === "non_vat" && !eightPct) {
+        percentageTax3 = round2(total * 0.03);
+      }
+    } else if (effectiveRate > 0 && total > 0) {
+      vatableSales = round2(total / (1 + effectiveRate / 100));
+      outputVat = round2(total - vatableSales);
+      if (activeProfile.countryCode === "US" && outputVat > 0) {
+        const sRate = activePack.statutoryConfig.stateRate ?? 6.25;
+        const lRate = activePack.statutoryConfig.localRate ?? 2.0;
+        const sumR = sRate + lRate;
+        stateTax = sumR > 0 ? round2((outputVat * sRate) / sumR) : outputVat;
+        localTax = round2(Math.max(0, outputVat - stateTax));
+      }
+    } else {
+      vatExemptSales = total;
+    }
+
+    const netSales = round2(vatableSales + vatExemptSales);
+    const shipToState =
+      extractShipToStateFromNotes(linkedCust?.notes) ||
+      (activeProfile.countryCode === "US" ? activeProfile.us?.homeState || null : null);
+    const customerTaxId =
+      inv.customerTin?.trim() || extractTaxIdFromNotes(linkedCust?.notes) || null;
+    const invTaxStatus: TaxStatus =
+      activeProfile.countryCode === "PH"
+        ? useVat
+          ? "vat_registered"
+          : "non_vat"
+        : activeProfile.taxStatus;
+    const method = inv.paymentMethod?.trim() || (paidAmount > 0 ? "Cash" : "Pay later");
+    const lineCount = Math.max(1, inv.items.length);
+
+    preList.push({
+      id: inv.id,
+      internalId: inv.id,
+      rawDocumentNumber: rawNo,
+      date,
+      month: date.slice(0, 7),
+      customerId: inv.customerId ?? null,
+      customerName: inv.customerName || linkedCust?.name || "Customer",
+      customerTaxId,
+      shipToState,
+      method,
+      status: inv.status,
+      isVoided,
+      fromSnapshot: false,
+      countryCode: activeProfile.countryCode,
+      taxStatus: invTaxStatus,
+      eightPercentIncomeTaxOption: eightPct,
+      currencyCode: currencyCodeOverride || activePack.currencyCode,
+      invoiceTitle: resolveCountryPackVariant(
+        activeProfile.countryCode,
+        invTaxStatus,
+        activeProfile,
+      ).statusLabel,
+      vatableSales: isVoided ? 0 : vatableSales,
+      vatExemptSales: isVoided ? 0 : vatExemptSales,
+      zeroRatedSales: 0,
+      outputVat: isVoided ? 0 : outputVat,
+      grossSales: isVoided ? 0 : netSales,
+      seniorPwdDiscount: 0,
+      seniorPwdSales: 0,
+      percentageTax3: isVoided ? 0 : percentageTax3,
+      stateTax: isVoided ? 0 : stateTax,
+      localTax: isVoided ? 0 : localTax,
+      total,
+      netSales: isVoided ? 0 : netSales,
+      primaryRateLabel: `${effectiveRate}%`,
+      reducedAndZeroRatedSales: 0,
+      ratesUsed: [
+        {
+          taxCode: effectiveRate === 0 ? "VATEX" : activePack.preloadedTaxCodes[0]?.code || "STD",
+          rate: effectiveRate,
+          taxCategory: effectiveRate === 0 ? "exempt" : "output_tax",
+          netAmount: isVoided ? 0 : netSales,
+          taxAmount: isVoided ? 0 : invTaxStatus === "non_vat" ? percentageTax3 : outputVat,
+        },
+      ],
+      lines: inv.items.map((it, idx) => {
+        const lineTotal = round2(it.lineTotal ?? it.qty * it.price);
+        return {
+          lineId: `${inv.id}-${idx}`,
+          description: it.name,
+          quantity: it.qty,
+          unitPrice: it.price,
+          taxCode: effectiveRate === 0 ? "VATEX" : activePack.preloadedTaxCodes[0]?.code || "STD",
+          taxCategory: effectiveRate === 0 ? "exempt" : "output_tax",
+          rate: effectiveRate,
+          taxableBase:
+            isVoided || effectiveRate === 0 ? 0 : round2(lineTotal / (1 + effectiveRate / 100)),
+          exemptAmount: isVoided || effectiveRate > 0 ? 0 : lineTotal,
+          zeroRatedAmount: 0,
+          taxAmount: isVoided ? 0 : round2(outputVat / lineCount),
+          stateTaxAmount: isVoided ? 0 : round2(stateTax / lineCount),
+          localTaxAmount: isVoided ? 0 : round2(localTax / lineCount),
+          statutoryDiscountAmount: 0,
+          lineTotal,
+          resolutionLayer: "business_default",
+          resolutionReason: inv.sourceQuotationNumber
+            ? `Back-office invoice converted from ${inv.sourceQuotationNumber}`
+            : "Back-office sales invoice",
+        };
+      }),
+      computedAt: `${date}T00:00:00.000Z`,
+      channel: "Invoice",
+      paidAmount,
+      sortKey: `${date}T00:00:00.000Z`,
     });
   }
 
@@ -1095,23 +1292,29 @@ export function analyzeSalesJournalProblems(input: {
   // 2. Duplicate invoice numbers & 3. Gaps in sequence
   const countByNo = new Map<string, number>();
   const seqByPrefix = new Map<string, Set<number>>();
-  const formatPatterns = new Set<string>();
+  const formatPatternsByFamily = new Map<string, Set<string>>();
   const hashNormalizedInvoices: string[] = [];
 
   for (const inv of invoices) {
     countByNo.set(inv.invoiceNo, (countByNo.get(inv.invoiceNo) ?? 0) + 1);
 
+    const family = inv.channel === "Invoice" || /^INV-/i.test(inv.invoiceNo) ? "Invoice" : "POS";
+    const famPatterns = formatPatternsByFamily.get(family) ?? new Set<string>();
+
     if (inv.wasHashNormalized || isInternalHashInvoiceNumber(inv.rawDocumentNumber)) {
       hashNormalizedInvoices.push(`${inv.rawDocumentNumber || "(blank)"} → ${inv.invoiceNo}`);
-      formatPatterns.add(`hash:${inv.rawDocumentNumber.slice(0, 6)}`);
+      famPatterns.add(`hash:${inv.rawDocumentNumber.slice(0, 6)}`);
     } else {
       const parts = parseInvoiceNumberParts(inv.rawDocumentNumber);
-      formatPatterns.add(parts.patternKey);
+      famPatterns.add(parts.patternKey);
     }
+    formatPatternsByFamily.set(family, famPatterns);
 
     const parts = parseInvoiceNumberParts(inv.invoiceNo);
     if (parts.seq !== null) {
-      const prefixKey = parts.prefix || "DEFAULT";
+      const yearMatch = inv.invoiceNo.trim().match(/^[A-Za-z]+[0-9]*[-/](\d{4})[-/]\d+$/);
+      const basePrefix = parts.prefix || "DEFAULT";
+      const prefixKey = yearMatch?.[1] ? `${basePrefix}${yearMatch[1]}-` : basePrefix;
       const set = seqByPrefix.get(prefixKey) ?? new Set<number>();
       set.add(parts.seq);
       seqByPrefix.set(prefixKey, set);
@@ -1160,8 +1363,14 @@ export function analyzeSalesJournalProblems(input: {
     });
   }
 
-  // 4. Mixed number formats
-  if (formatPatterns.size > 1 || hashNormalizedInvoices.length > 0) {
+  // 4. Mixed number formats (checked per independent series family: POS vs back-office INV-)
+  const mixedFamilyDescriptions: string[] = [];
+  for (const [family, patterns] of formatPatternsByFamily.entries()) {
+    if (patterns.size > 1) {
+      mixedFamilyDescriptions.push(`${family}: ${[...patterns].join(" vs ")}`);
+    }
+  }
+  if (mixedFamilyDescriptions.length > 0 || hashNormalizedInvoices.length > 0) {
     problems.push({
       code: "MIXED_NUMBER_FORMATS",
       severity: "warning",
@@ -1169,7 +1378,7 @@ export function analyzeSalesJournalProblems(input: {
       detail:
         hashNormalizedInvoices.length > 0
           ? `Legacy hash/ID numbers (${hashNormalizedInvoices.slice(0, 5).join(", ")}) were mixed with running invoice series.`
-          : `Multiple invoice numbering patterns (${[...formatPatterns].join(" vs ")}) appear in the same journal.`,
+          : `Multiple numbering patterns within the same series (${mixedFamilyDescriptions.join("; ")}).`,
       invoiceNumbers: hashNormalizedInvoices,
     });
   }
