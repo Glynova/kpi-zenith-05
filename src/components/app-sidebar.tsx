@@ -90,12 +90,12 @@ export function AppSidebar({ onOpenPalette }: { onOpenPalette?: () => void }) {
             <p className="text-[14px] font-extrabold text-gold">
               {isTrialing ? "Free trial" : `${effectivePlan?.name ?? "Free"} plan`}
             </p>
-            <p className="mt-0.5 text-[13px] text-white/85">
+            <p className="mt-0.5 text-xs text-white/85">
               {isTrialing && typeof trialDaysLeft === "number"
                 ? `${trialDaysLeft} day${trialDaysLeft === 1 ? "" : "s"} left`
                 : "Manage features & limits"}
             </p>
-            <span className="mt-2.5 block text-[13px] font-extrabold text-white">See plans</span>
+            <span className="mt-2.5 block text-xs font-extrabold text-white">See plans</span>
           </Link>
         )}
         {collapsed && (
@@ -107,7 +107,7 @@ export function AppSidebar({ onOpenPalette }: { onOpenPalette?: () => void }) {
                 className="rounded-xl border border-sidebar-border bg-white/[0.06] text-sidebar-foreground/90 hover:bg-white/[0.12]"
               >
                 <Command className="size-4 shrink-0" />
-                <span className="truncate text-[13px] font-semibold">Quick search</span>
+                <span className="truncate text-xs font-semibold">Quick search</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>

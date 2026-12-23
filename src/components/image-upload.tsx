@@ -306,7 +306,7 @@ export function ImageUpload({
             <span
               className={
                 compact
-                  ? "text-[11px] leading-tight text-muted-foreground"
+                  ? "text-xs leading-tight text-muted-foreground"
                   : "text-xs text-muted-foreground"
               }
             >

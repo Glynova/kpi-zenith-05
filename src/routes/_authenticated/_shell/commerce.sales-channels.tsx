@@ -482,7 +482,7 @@ function SalesChannelsWorkspace() {
                 (connection) => connection.provider === provider.id,
               );
               return (
-                <Card key={provider.id} className="surface-card">
+                <Card key={provider.id} className="shop-card">
                   <CardHeader className="flex-row items-start justify-between space-y-0">
                     <div className="flex items-center gap-3">
                       <span className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
@@ -575,7 +575,7 @@ function SalesChannelsWorkspace() {
               </Select>
             </div>
           </div>
-          <div className="surface-card overflow-hidden">
+          <div className="shop-card overflow-hidden">
             {query.isLoading ? (
               <div className="p-6 text-sm text-muted-foreground">Loading product listings…</div>
             ) : visibleListings.length === 0 ? (
@@ -711,7 +711,7 @@ function SalesChannelsWorkspace() {
 
         <TabsContent value="allocations" className="space-y-4">
           <h2 className="text-lg font-semibold">Warehouse stock allocation</h2>
-          <div className="surface-card overflow-hidden">
+          <div className="shop-card overflow-hidden">
             {(() => {
               const mapped = (data?.listings ?? []).filter(
                 (listing) => listing.status === "mapped" && listing.product_id,
@@ -1053,7 +1053,7 @@ function Metric({
   icon: typeof Store;
 }) {
   return (
-    <Card className="surface-card">
+    <Card className="shop-card">
       <CardContent className="flex items-center gap-3 p-4">
         <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
           <Icon className="size-5" />

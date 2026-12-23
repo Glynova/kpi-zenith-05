@@ -49,7 +49,7 @@ function PartnerCommissionsPage() {
                   {netRevLabel.primary}
                 </dd>
                 {netRevLabel.detail && (
-                  <dd className="text-[11px] text-muted-foreground tabular-nums">
+                  <dd className="text-xs text-muted-foreground tabular-nums">
                     {netRevLabel.detail}
                   </dd>
                 )}
@@ -62,7 +62,7 @@ function PartnerCommissionsPage() {
                   {earnedLabel.primary}
                 </dd>
                 {earnedLabel.detail && (
-                  <dd className="text-[11px] text-muted-foreground tabular-nums">
+                  <dd className="text-xs text-muted-foreground tabular-nums">
                     {earnedLabel.detail}
                   </dd>
                 )}
@@ -73,7 +73,7 @@ function PartnerCommissionsPage() {
                   {unpaidLabel.primary}
                 </dd>
                 {unpaidLabel.detail && (
-                  <dd className="text-[11px] text-muted-foreground tabular-nums">
+                  <dd className="text-xs text-muted-foreground tabular-nums">
                     {unpaidLabel.detail}
                   </dd>
                 )}

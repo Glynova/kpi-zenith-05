@@ -487,7 +487,7 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
                     <tbody className="divide-y divide-border bg-card">
                       {editableRows.map((row, idx) => (
                         <tr key={row._rowKey} className="hover:bg-muted/25">
-                          <td className="px-2.5 py-1.5 text-center tabular-nums text-[11px] text-muted-foreground">
+                          <td className="px-2.5 py-1.5 text-center tabular-nums text-xs text-muted-foreground">
                             {idx + 1}
                           </td>
                           <td className="px-2 py-1.5">
@@ -586,7 +586,7 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
                               onChange={(e) => updateRow(row._rowKey, { sku: e.target.value })}
                               placeholder="Auto"
                               aria-label={`SKU row ${idx + 1}`}
-                              className="h-8 w-full rounded-lg border border-border bg-background px-2 font-mono text-[11px] text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
+                              className="h-8 w-full rounded-lg border border-border bg-background px-2 font-mono text-xs text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
                             />
                           </td>
                           <td className="px-2 py-1.5 text-center">
@@ -608,7 +608,7 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
               )}
 
               {(importMeta.autoSkuCount > 0 || importMeta.duplicateSkuAdjustedCount > 0) && (
-                <span className="block text-[11px] text-muted-foreground tabular-nums">
+                <span className="block text-xs text-muted-foreground tabular-nums">
                   {importMeta.autoSkuCount > 0
                     ? `${importMeta.autoSkuCount.toLocaleString()} auto SKUs generated. `
                     : ""}

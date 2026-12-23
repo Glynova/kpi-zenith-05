@@ -470,7 +470,7 @@ function HomeDashboardPage() {
               <div className="space-y-3 p-4">
                 {recentSearches.length > 0 ? (
                   <div className="space-y-2">
-                    <span className="block text-[11px] font-extrabold uppercase tracking-wide text-muted-foreground">
+                    <span className="block text-xs font-extrabold uppercase tracking-wide text-muted-foreground">
                       Recent searches
                     </span>
                     <div className="flex flex-wrap gap-2">
@@ -713,7 +713,7 @@ function HomeDashboardPage() {
                           style={{ height: `${pct}%` }}
                         />
                       </div>
-                      <span className="text-[11px] font-medium text-white/70">{bar.day}</span>
+                      <span className="text-xs font-medium text-white/70">{bar.day}</span>
                     </div>
                   );
                 })}
@@ -765,7 +765,7 @@ function HomeDashboardPage() {
                   >
                     <Icon className="size-4 stroke-[2.5] sm:size-[18px]" />
                   </span>
-                  <span className="w-full break-words text-[11px] font-bold leading-tight text-foreground sm:text-xs">
+                  <span className="w-full break-words text-xs font-bold leading-tight text-foreground sm:text-xs">
                     {act.label}
                   </span>
                 </button>

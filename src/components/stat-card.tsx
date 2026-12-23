@@ -56,9 +56,7 @@ export function StatCard({
   return (
     <dl className={cn("shop-card relative isolate min-h-32 overflow-hidden p-6", className)}>
       <div className="flex items-start justify-between gap-3">
-        <dt className="min-w-0 truncate text-[13px] font-semibold text-muted-foreground">
-          {label}
-        </dt>
+        <dt className="min-w-0 truncate text-xs font-semibold text-muted-foreground">{label}</dt>
         {Icon && (
           <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-muted">
             <Icon className={cn("size-4", t.text)} />

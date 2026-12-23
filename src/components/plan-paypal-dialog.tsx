@@ -161,7 +161,7 @@ export function PlanPayPalDialog({
                     Save {formatUSD(Math.round((originalUsdTotal! - displayUsd) * 100) / 100)}
                   </dd>
                 )}
-                <dd className="mt-1 text-[11px] text-muted-foreground">Live Production Mode</dd>
+                <dd className="mt-1 text-xs text-muted-foreground">Live Production Mode</dd>
               </dl>
 
               <button

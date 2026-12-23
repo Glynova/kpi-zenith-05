@@ -1037,7 +1037,7 @@ function EmployeePayslipManagementPage() {
         {/* Row 1: Identity & Primary Actions */}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
+            <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground">
               <span className="truncate">{(state.shopName || "Daraven").toUpperCase()}</span>
               <span aria-hidden="true">·</span>
               <span>{cadenceInfo.label.toUpperCase()}</span>
@@ -1085,7 +1085,7 @@ function EmployeePayslipManagementPage() {
             </PopoverTrigger>
             <PopoverContent align="start" className="w-80 space-y-3 p-3.5">
               <div className="space-y-1">
-                <p className="px-2 pb-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                <p className="px-2 pb-1 text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   Pay Period Presets
                 </p>
                 {presets.map((preset) => {
@@ -1109,12 +1109,12 @@ function EmployeePayslipManagementPage() {
                 })}
               </div>
               <div className="border-t border-border pt-3 space-y-2">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   Custom Date Range
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
-                    <Label htmlFor="pay-from" className="text-[11px]">
+                    <Label htmlFor="pay-from" className="text-xs">
                       From
                     </Label>
                     <Input
@@ -1126,7 +1126,7 @@ function EmployeePayslipManagementPage() {
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label htmlFor="pay-to" className="text-[11px]">
+                    <Label htmlFor="pay-to" className="text-xs">
                       To
                     </Label>
                     <Input
@@ -1197,7 +1197,7 @@ function EmployeePayslipManagementPage() {
       <section className="grid grid-cols-2 gap-2.5 xl:grid-cols-4">
         <div className="flex flex-col justify-center rounded-xl border border-border bg-card px-3.5 py-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-muted-foreground">Total Net Pay</span>
+            <span className="text-xs font-medium text-muted-foreground">Total Net Pay</span>
             <Banknote className="size-3.5 text-muted-foreground/75" />
           </div>
           <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
@@ -1207,7 +1207,7 @@ function EmployeePayslipManagementPage() {
             {kpis.delta ? (
               <span
                 className={cn(
-                  "text-[11px] font-semibold tabular-nums whitespace-nowrap",
+                  "text-xs font-semibold tabular-nums whitespace-nowrap",
                   kpis.delta.isPositive && "text-emerald-600 dark:text-emerald-400",
                   kpis.delta.isNegative && "text-rose-600 dark:text-rose-400",
                   !kpis.delta.isPositive && !kpis.delta.isNegative && "text-muted-foreground",
@@ -1216,7 +1216,7 @@ function EmployeePayslipManagementPage() {
                 {kpis.delta.label}
               </span>
             ) : (
-              <span className="text-[11px] text-muted-foreground whitespace-nowrap">
+              <span className="text-xs text-muted-foreground whitespace-nowrap">
                 Current period
               </span>
             )}
@@ -1225,14 +1225,14 @@ function EmployeePayslipManagementPage() {
 
         <div className="flex flex-col justify-center rounded-xl border border-border bg-card px-3.5 py-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-muted-foreground">Employees Paid</span>
+            <span className="text-xs font-medium text-muted-foreground">Employees Paid</span>
             <UserCheck className="size-3.5 text-muted-foreground/75" />
           </div>
           <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
             <span className="text-lg font-extrabold tracking-tight text-foreground tabular-nums">
               {kpis.paidCount} / {kpis.totalStaff}
             </span>
-            <span className="inline-flex items-center rounded-full border border-border bg-muted/60 px-2 py-0 text-[10px] font-semibold text-foreground/80 tabular-nums whitespace-nowrap">
+            <span className="inline-flex items-center rounded-full border border-border bg-muted/60 px-2 py-0 text-xs font-semibold text-foreground/80 tabular-nums whitespace-nowrap">
               {kpis.pendingCount} Pending
             </span>
           </div>
@@ -1240,7 +1240,7 @@ function EmployeePayslipManagementPage() {
 
         <div className="flex flex-col justify-center rounded-xl border border-border bg-card px-3.5 py-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-muted-foreground">Pending Review</span>
+            <span className="text-xs font-medium text-muted-foreground">Pending Review</span>
             <FileText className="size-3.5 text-muted-foreground/75" />
           </div>
           <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
@@ -1248,12 +1248,12 @@ function EmployeePayslipManagementPage() {
               {kpis.pendingCount} {kpis.pendingCount === 1 ? "Employee" : "Employees"}
             </span>
             {kpis.pendingCount > 0 ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0 text-[10px] font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 whitespace-nowrap">
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0 text-xs font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 whitespace-nowrap">
                 <AlertTriangle className="size-2.5" />
                 Needs approval
               </span>
             ) : (
-              <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 whitespace-nowrap">
+              <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 whitespace-nowrap">
                 All reviewed
               </span>
             )}
@@ -1262,7 +1262,7 @@ function EmployeePayslipManagementPage() {
 
         <div className="flex flex-col justify-center rounded-xl border border-border bg-card px-3.5 py-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-muted-foreground">
+            <span className="text-xs font-medium text-muted-foreground">
               Gov&apos;t Contributions
             </span>
             <Landmark className="size-3.5 text-muted-foreground/75" />
@@ -1271,7 +1271,7 @@ function EmployeePayslipManagementPage() {
             <span className="text-lg font-extrabold tracking-tight text-foreground tabular-nums">
               {formatExactPayCurrency(kpis.totalStatutory, state.currency)}
             </span>
-            <span className="text-[10px] text-muted-foreground whitespace-nowrap">
+            <span className="text-xs text-muted-foreground whitespace-nowrap">
               SSS · PH · HDMF · BIR
             </span>
           </div>
@@ -1342,7 +1342,7 @@ function EmployeePayslipManagementPage() {
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent align="end" className="w-56 space-y-2.5 p-3">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                  <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                     Filter Rows
                   </p>
                   <label className="flex items-center gap-2 text-xs text-foreground">
@@ -1393,7 +1393,7 @@ function EmployeePayslipManagementPage() {
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent align="end" className="w-48 space-y-2.5 p-3">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                  <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                     Visible Columns
                   </p>
                   <label className="flex items-center gap-2 text-xs text-foreground">
@@ -1545,7 +1545,7 @@ function EmployeePayslipManagementPage() {
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-border bg-muted/30 text-[10px] font-bold uppercase tracking-[0.06em] text-muted-foreground">
+                  <tr className="border-b border-border bg-muted/30 text-xs font-bold uppercase tracking-[0.06em] text-muted-foreground">
                     <th className="w-9 px-3 py-2">
                       <Checkbox
                         aria-label="Select all rows on page"
@@ -1601,24 +1601,24 @@ function EmployeePayslipManagementPage() {
                               size="xs"
                             />
                             <div className="flex min-w-0 flex-col md:flex-row md:items-center md:gap-2">
-                              <span className="truncate text-[13px] font-semibold text-foreground leading-tight">
+                              <span className="truncate text-xs font-semibold text-foreground leading-tight">
                                 {row.name}
                               </span>
-                              <span className="truncate text-[11px] text-muted-foreground leading-tight">
+                              <span className="truncate text-xs text-muted-foreground leading-tight">
                                 {row.role} · {row.employeeCode || row.staffId.slice(0, 8)}
                               </span>
                             </div>
                           </div>
                         </td>
                         {visibleCols.gross ? (
-                          <td className="px-2.5 py-1.5 text-right text-[13px] font-medium text-foreground tabular-nums whitespace-nowrap">
+                          <td className="px-2.5 py-1.5 text-right text-xs font-medium text-foreground tabular-nums whitespace-nowrap">
                             {formatExactPayCurrency(row.grossEarnings, state.currency)}
                           </td>
                         ) : null}
                         {visibleCols.deductions ? (
                           <td className="px-2.5 py-1.5 whitespace-nowrap">
                             <div className="flex items-center gap-2">
-                              <span className="text-[13px] font-medium text-foreground tabular-nums">
+                              <span className="text-xs font-medium text-foreground tabular-nums">
                                 {formatExactPayCurrency(row.totalDeductions, state.currency)}
                               </span>
                               {visibleCols.tags &&
@@ -1628,7 +1628,7 @@ function EmployeePayslipManagementPage() {
                                   {row.statutory.activeTags.map((tag) => (
                                     <span
                                       key={tag}
-                                      className="inline-flex items-center rounded border border-border/80 bg-muted/60 px-1 py-0 text-[9px] font-medium text-muted-foreground leading-4 whitespace-nowrap"
+                                      className="inline-flex items-center rounded border border-border/80 bg-muted/60 px-1 py-0 text-xs font-medium text-muted-foreground leading-4 whitespace-nowrap"
                                     >
                                       {tag}
                                     </span>
@@ -1638,7 +1638,7 @@ function EmployeePayslipManagementPage() {
                                       <span
                                         key={`${warning.code}:${warning.message}`}
                                         title={warning.message}
-                                        className="inline-flex items-center rounded border border-amber-500/50 bg-amber-500/10 px-1 py-0 text-[9px] font-semibold text-amber-800 dark:text-amber-200 leading-4 whitespace-nowrap"
+                                        className="inline-flex items-center rounded border border-amber-500/50 bg-amber-500/10 px-1 py-0 text-xs font-semibold text-amber-800 dark:text-amber-200 leading-4 whitespace-nowrap"
                                       >
                                         {warning.code}
                                       </span>
@@ -1649,14 +1649,14 @@ function EmployeePayslipManagementPage() {
                             </div>
                           </td>
                         ) : null}
-                        <td className="px-2.5 py-1.5 text-right text-[13px] font-bold text-foreground tabular-nums whitespace-nowrap">
+                        <td className="px-2.5 py-1.5 text-right text-xs font-bold text-foreground tabular-nums whitespace-nowrap">
                           {formatExactPayCurrency(row.netTakeHomePay, state.currency)}
                         </td>
                         {visibleCols.status ? (
                           <td className="px-2.5 py-1.5 whitespace-nowrap">
                             <span
                               className={cn(
-                                "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize leading-none",
+                                "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold capitalize leading-none",
                                 row.status === "released" &&
                                   "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
                                 row.status === "pending" &&
@@ -1825,7 +1825,7 @@ function EmployeePayslipManagementPage() {
           className="w-[min(94vw,440px)] bg-card p-5 sm:max-w-[440px] sm:p-5"
         >
           <div className="flex items-center justify-between gap-2 pr-8">
-            <SheetTitle className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
+            <SheetTitle className="text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground">
               Payslip Preview
             </SheetTitle>
             {activeRow ? (
@@ -1844,7 +1844,7 @@ function EmployeePayslipManagementPage() {
                 ) : null}
                 <Badge
                   variant="outline"
-                  className="rounded-full bg-muted/50 px-2.5 py-0.5 text-[11px] font-semibold text-foreground/80 whitespace-nowrap"
+                  className="rounded-full bg-muted/50 px-2.5 py-0.5 text-xs font-semibold text-foreground/80 whitespace-nowrap"
                 >
                   {activeRow.refCode}
                 </Badge>
@@ -1874,7 +1874,7 @@ function EmployeePayslipManagementPage() {
                 <div className="min-w-0">
                   <h2 className="truncate text-base font-bold text-foreground">{activeRow.name}</h2>
                   <p className="truncate text-xs text-muted-foreground">{activeRow.role}</p>
-                  <p className="truncate text-[11px] text-muted-foreground">
+                  <p className="truncate text-xs text-muted-foreground">
                     Employee ID: {activeRow.employeeCode || "—"} | Tax Status:{" "}
                     {activeRow.statutory.taxStatus}
                   </p>
@@ -1890,7 +1890,7 @@ function EmployeePayslipManagementPage() {
 
               {/* EARNINGS box */}
               <div className="space-y-2 rounded-xl border border-border bg-background/60 p-3.5">
-                <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
+                <p className="text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground">
                   Earnings
                 </p>
                 <div className="space-y-1.5 text-xs">
@@ -1938,14 +1938,14 @@ function EmployeePayslipManagementPage() {
               {/* STATUTORY & TAX DEDUCTIONS box */}
               <div className="space-y-2 rounded-xl border border-border bg-background/60 p-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
+                  <p className="text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground">
                     Statutory &amp; Tax Deductions
                   </p>
                   {canManagePay ? (
                     <button
                       type="button"
                       onClick={() => setEditingRow(activeRow)}
-                      className="text-[11px] font-semibold text-primary hover:underline"
+                      className="text-xs font-semibold text-primary hover:underline"
                     >
                       {activeRow.statutory.mode === "off" ? "Enable" : "Edit"}
                     </button>
@@ -1998,7 +1998,7 @@ function EmployeePayslipManagementPage() {
 
               {/* Deep-navy Net Take-Home Pay Banner */}
               <div className="flex items-center justify-between gap-3 rounded-xl bg-navy px-4 py-3.5 text-white">
-                <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-white/90">
+                <span className="text-xs font-bold uppercase tracking-[0.06em] text-white/90">
                   Net Take-Home Pay
                 </span>
                 <span className="text-xl font-extrabold tabular-nums">

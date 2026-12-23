@@ -141,7 +141,7 @@ export function TabletRail({ onOpenMore }: { onOpenMore: () => void }) {
               key={t.url}
               to={t.url}
               className={cn(
-                "flex w-[72px] flex-col items-center justify-center gap-1 rounded-2xl py-2.5 text-[11px] font-bold transition-colors",
+                "flex w-[72px] flex-col items-center justify-center gap-1 rounded-2xl py-2.5 text-[12px] font-bold transition-colors",
                 active
                   ? "bg-primary/14 text-primary"
                   : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
@@ -157,7 +157,7 @@ export function TabletRail({ onOpenMore }: { onOpenMore: () => void }) {
       <button
         type="button"
         onClick={onOpenMore}
-        className="flex w-[72px] cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl py-2.5 text-[11px] font-bold text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+        className="flex w-[72px] cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl py-2.5 text-[12px] font-bold text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
       >
         <LayoutGrid className="size-[22px]" />
         <span>More</span>
@@ -212,7 +212,7 @@ export function MobileBottomNav({ onOpenMore }: { onOpenMore: () => void }) {
           <Link
             to="/dashboard"
             className={cn(
-              "flex min-h-12 flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors",
+              "flex min-h-12 flex-col items-center justify-center gap-1 text-[12px] font-bold transition-colors",
               homeActive ? "text-primary" : "text-muted-foreground",
             )}
           >
@@ -233,7 +233,7 @@ export function MobileBottomNav({ onOpenMore }: { onOpenMore: () => void }) {
             <Link
               to={stockUrl}
               className={cn(
-                "flex min-h-12 flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors",
+                "flex min-h-12 flex-col items-center justify-center gap-1 text-[12px] font-bold transition-colors",
                 stockActive ? "text-primary" : "text-muted-foreground",
               )}
             >
@@ -270,7 +270,7 @@ export function MobileBottomNav({ onOpenMore }: { onOpenMore: () => void }) {
             <Link
               to={moneyUrl}
               className={cn(
-                "flex min-h-12 flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors",
+                "flex min-h-12 flex-col items-center justify-center gap-1 text-[12px] font-bold transition-colors",
                 moneyActive ? "text-primary" : "text-muted-foreground",
               )}
             >
@@ -293,7 +293,7 @@ export function MobileBottomNav({ onOpenMore }: { onOpenMore: () => void }) {
           <button
             type="button"
             onClick={onOpenMore}
-            className="flex min-h-12 w-full cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-bold text-muted-foreground transition-colors hover:text-foreground"
+            className="flex min-h-12 w-full cursor-pointer flex-col items-center justify-center gap-1 text-[12px] font-bold text-muted-foreground transition-colors hover:text-foreground"
           >
             <span className="grid h-8 w-14 place-items-center rounded-2xl">
               <LayoutGrid className="size-5" />
@@ -361,7 +361,7 @@ export function MoreNavSheet({
               </span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[17px] font-extrabold">{business.name}</p>
-                <p className="text-[13px] font-medium text-muted-foreground">
+                <p className="text-xs font-medium text-muted-foreground">
                   {role ? titleCase(role) : "Member"}
                 </p>
               </div>
@@ -403,7 +403,7 @@ export function MoreNavSheet({
                   </span>
                   <div className="min-w-0">
                     <p className="truncate text-[15px] font-extrabold">{tile.title}</p>
-                    <p className="truncate text-[13px] font-medium text-muted-foreground">
+                    <p className="truncate text-xs font-medium text-muted-foreground">
                       {tile.subtitle}
                     </p>
                   </div>
@@ -421,7 +421,7 @@ export function MoreNavSheet({
               </span>
               <div className="min-w-0">
                 <p className="truncate text-[15px] font-extrabold">Website preview</p>
-                <p className="truncate text-[13px] font-medium text-muted-foreground">
+                <p className="truncate text-xs font-medium text-muted-foreground">
                   What visitors see
                 </p>
               </div>
@@ -437,7 +437,7 @@ export function MoreNavSheet({
               </span>
               <div className="min-w-0">
                 <p className="truncate text-[15px] font-extrabold">Partner program</p>
-                <p className="truncate text-[13px] font-medium text-muted-foreground">
+                <p className="truncate text-xs font-medium text-muted-foreground">
                   Earn by sharing
                 </p>
               </div>
@@ -454,7 +454,7 @@ export function MoreNavSheet({
                 </span>
                 <div className="min-w-0">
                   <p className="truncate text-[15px] font-extrabold">Admin console</p>
-                  <p className="truncate text-[13px] font-medium text-muted-foreground">
+                  <p className="truncate text-xs font-medium text-muted-foreground">
                     Platform oversight
                   </p>
                 </div>

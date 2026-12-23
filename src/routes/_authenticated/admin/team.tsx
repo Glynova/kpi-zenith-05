@@ -557,7 +557,7 @@ function AdminTeamPage() {
       {/* Flat KPI Summary Strip */}
       <dl className="grid grid-cols-2 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card sm:grid-cols-4 sm:divide-x sm:divide-y-0">
         <div className="px-4 py-3.5">
-          <dt className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <dt className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Active team
           </dt>
           <dd className="mt-1 font-display text-2xl font-extrabold tabular-nums text-foreground">
@@ -565,7 +565,7 @@ function AdminTeamPage() {
           </dd>
         </div>
         <div className="px-4 py-3.5">
-          <dt className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <dt className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Superadmins
           </dt>
           <dd className="mt-1 font-display text-2xl font-extrabold tabular-nums text-primary">
@@ -573,7 +573,7 @@ function AdminTeamPage() {
           </dd>
         </div>
         <div className="px-4 py-3.5">
-          <dt className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <dt className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Ops / Read-only
           </dt>
           <dd className="mt-1 font-display text-2xl font-extrabold tabular-nums text-foreground">
@@ -581,7 +581,7 @@ function AdminTeamPage() {
           </dd>
         </div>
         <div className="px-4 py-3.5">
-          <dt className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <dt className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Pending invites
           </dt>
           <dd className="mt-1 font-display text-2xl font-extrabold tabular-nums text-amber-600 dark:text-amber-400">
@@ -1054,7 +1054,7 @@ function AdminTeamPage() {
                           setInvitePassword(generateStrongAdminPassword());
                           setShowInvitePassword(true);
                         }}
-                        className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                        className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-primary hover:underline"
                       >
                         <Wand2 className="size-3" />
                         Generate
@@ -1181,7 +1181,7 @@ function AdminTeamPage() {
                           setPromotePassword(generateStrongAdminPassword());
                           setShowPromotePassword(true);
                         }}
-                        className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                        className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-primary hover:underline"
                       >
                         <Wand2 className="size-3" />
                         Generate
@@ -1263,7 +1263,7 @@ function AdminTeamPage() {
                     setMemberPassword(generateStrongAdminPassword());
                     setShowMemberPassword(true);
                   }}
-                  className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-primary hover:underline"
                 >
                   <Wand2 className="size-3" />
                   Generate

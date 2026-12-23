@@ -400,7 +400,7 @@ function MoneyPage() {
                 <span className="grid size-10 place-items-center rounded-xl bg-success/12 text-success dark:bg-success/18 sm:size-11">
                   <ArrowDownLeft className="size-5 stroke-[2.2]" />
                 </span>
-                <span className="mt-3.5 block w-full truncate text-[13px] font-medium text-muted-foreground">
+                <span className="mt-3.5 block w-full truncate text-xs font-medium text-muted-foreground">
                   Money in today
                 </span>
                 <span className="mt-0.5 block w-full truncate font-display text-[22px] font-extrabold tracking-tight tabular-nums text-foreground sm:text-[26px]">
@@ -416,7 +416,7 @@ function MoneyPage() {
                 <span className="grid size-10 place-items-center rounded-xl bg-destructive/12 text-destructive dark:bg-destructive/18 sm:size-11">
                   <ArrowUpRight className="size-5 stroke-[2.2]" />
                 </span>
-                <span className="mt-3.5 block w-full truncate text-[13px] font-medium text-muted-foreground">
+                <span className="mt-3.5 block w-full truncate text-xs font-medium text-muted-foreground">
                   Money out today
                 </span>
                 <span className="mt-0.5 block w-full truncate font-display text-[22px] font-extrabold tracking-tight tabular-nums text-foreground sm:text-[26px]">
@@ -427,11 +427,11 @@ function MoneyPage() {
 
             <div className="flex items-center justify-between gap-4 rounded-2xl bg-card p-4 shadow-[var(--shadow-card)] ring-1 ring-border/70 sm:p-5">
               <dl className="min-w-0 flex-1">
-                <dt className="text-[13px] font-medium text-muted-foreground">Owed to you</dt>
+                <dt className="text-xs font-medium text-muted-foreground">Owed to you</dt>
                 <dd className="mt-0.5 truncate font-display text-[26px] font-extrabold tracking-tight tabular-nums text-foreground sm:text-[28px]">
                   {formatPhp(metrics.owedToYou)}
                 </dd>
-                <dd className="mt-1 truncate text-[13px] text-muted-foreground">{owedSubtitle}</dd>
+                <dd className="mt-1 truncate text-xs text-muted-foreground">{owedSubtitle}</dd>
               </dl>
               <button
                 type="button"
@@ -444,11 +444,11 @@ function MoneyPage() {
 
             <div className="flex items-center justify-between gap-4 rounded-2xl bg-card p-4 shadow-[var(--shadow-card)] ring-1 ring-border/70 sm:p-5">
               <dl className="min-w-0 flex-1">
-                <dt className="text-[13px] font-medium text-muted-foreground">You owe suppliers</dt>
+                <dt className="text-xs font-medium text-muted-foreground">You owe suppliers</dt>
                 <dd className="mt-0.5 truncate font-display text-[26px] font-extrabold tracking-tight tabular-nums text-foreground sm:text-[28px]">
                   {formatPhp(metrics.youOweSuppliers)}
                 </dd>
-                <dd className="mt-1 truncate text-[13px] text-muted-foreground">{billsSubtitle}</dd>
+                <dd className="mt-1 truncate text-xs text-muted-foreground">{billsSubtitle}</dd>
               </dl>
               <button
                 type="button"
@@ -513,7 +513,7 @@ function MoneyPage() {
                       <span className="block truncate text-[14px] font-bold text-foreground">
                         {item.title}
                       </span>
-                      <span className="mt-0.5 block truncate text-[12px] font-medium text-muted-foreground">
+                      <span className="mt-0.5 block truncate text-xs font-medium text-muted-foreground">
                         {item.subtitle}
                       </span>
                     </div>
@@ -558,19 +558,19 @@ function MoneyPage() {
 
             <div className="grid grid-cols-3 gap-2.5">
               <dl className="rounded-xl border border-border bg-card p-3">
-                <dt className="text-[11px] font-medium text-muted-foreground">Money in</dt>
+                <dt className="text-xs font-medium text-muted-foreground">Money in</dt>
                 <dd className="mt-1 font-display text-base font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
                   {formatPhp(cashFlowTotals.totalIn)}
                 </dd>
               </dl>
               <dl className="rounded-xl border border-border bg-card p-3">
-                <dt className="text-[11px] font-medium text-muted-foreground">Money out</dt>
+                <dt className="text-xs font-medium text-muted-foreground">Money out</dt>
                 <dd className="mt-1 font-display text-base font-bold tabular-nums text-destructive">
                   {formatPhp(cashFlowTotals.totalOut)}
                 </dd>
               </dl>
               <dl className="rounded-xl border border-border bg-card p-3">
-                <dt className="text-[11px] font-medium text-muted-foreground">Net balance</dt>
+                <dt className="text-xs font-medium text-muted-foreground">Net balance</dt>
                 <dd
                   className={cn(
                     "mt-1 font-display text-base font-bold tabular-nums",

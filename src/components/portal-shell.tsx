@@ -127,7 +127,7 @@ export function StatCard({
   return (
     <dl className="shop-card rounded-[20px] p-5">
       <div className="flex items-center justify-between gap-2">
-        <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+        <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
           {label}
         </dt>
         {Icon && (

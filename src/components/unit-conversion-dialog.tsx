@@ -326,7 +326,7 @@ export function UnitConversionDialog({
               <>
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_96px_170px]">
                   <div className="min-w-0 space-y-1">
-                    <label className="block text-[11px] font-semibold leading-4 text-muted-foreground">
+                    <label className="block text-xs font-semibold leading-4 text-muted-foreground">
                       Item
                     </label>
                     {sortedItems.length > 8 && (
@@ -356,7 +356,7 @@ export function UnitConversionDialog({
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold leading-4 text-muted-foreground">
+                    <label className="block text-xs font-semibold leading-4 text-muted-foreground">
                       Base unit
                     </label>
                     <div className="mt-1 flex h-10 items-center justify-center rounded-[10px] border border-border bg-muted/40 px-2.5 text-sm font-bold tabular-nums text-foreground">
@@ -365,7 +365,7 @@ export function UnitConversionDialog({
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold leading-4 text-muted-foreground">
+                    <label className="block text-xs font-semibold leading-4 text-muted-foreground">
                       Scope
                     </label>
                     {itemVariants.length > 0 ? (
@@ -395,7 +395,7 @@ export function UnitConversionDialog({
                     <span className="text-xs font-bold text-foreground">
                       Conversion rules ({rows.length})
                     </span>
-                    <span className="text-[11px] text-muted-foreground">
+                    <span className="text-xs text-muted-foreground">
                       Format: 1 {baseUnit} = X unit
                     </span>
                   </div>

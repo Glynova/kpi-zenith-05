@@ -255,7 +255,7 @@ export function ComplianceSettings() {
                     >
                       <Label className="self-center text-xs">{label}</Label>
                       <div>
-                        <Label className="text-[11px]">Discount rate (%)</Label>
+                        <Label className="text-xs">Discount rate (%)</Label>
                         <Input
                           type="number"
                           min={0}
@@ -269,7 +269,7 @@ export function ComplianceSettings() {
                         />
                       </div>
                       <div>
-                        <Label className="text-[11px]">VAT handling</Label>
+                        <Label className="text-xs">VAT handling</Label>
                         <Select
                           disabled={!isAdmin}
                           value={rule.vat_treatment ?? "manual_review"}

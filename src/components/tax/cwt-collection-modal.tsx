@@ -318,7 +318,7 @@ export function PhCwtCollectionModal({
                   <button
                     type="button"
                     onClick={() => setAddingMethod((prev) => !prev)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
                   >
                     <Plus className="size-3" />
                     {addingMethod ? "Cancel" : "Add method"}
@@ -393,7 +393,7 @@ export function PhCwtCollectionModal({
                       <span className="block text-xs font-semibold text-foreground">
                         Client Withheld Tax (CWT / Form 2307)
                       </span>
-                      <span className="block text-[11px] text-muted-foreground">
+                      <span className="block text-xs text-muted-foreground">
                         Net-of-VAT Tax Base (
                         {isCompanyVatRegistered ? "12% VAT Seller" : "Non-VAT Seller"})
                       </span>
@@ -422,7 +422,7 @@ export function PhCwtCollectionModal({
                   <div className="space-y-3 border-t border-border pt-3">
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <div>
-                        <label className="text-[11px] font-medium text-muted-foreground">
+                        <label className="text-xs font-medium text-muted-foreground">
                           Client CWT ATC
                         </label>
                         <select
@@ -441,7 +441,7 @@ export function PhCwtCollectionModal({
                         </select>
                       </div>
                       <div>
-                        <label className="text-[11px] font-medium text-muted-foreground">
+                        <label className="text-xs font-medium text-muted-foreground">
                           CWT Amount (Auto: {formatMoney(autoBreakdown.withholdingAmount)})
                         </label>
                         <input
@@ -458,7 +458,7 @@ export function PhCwtCollectionModal({
 
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <div>
-                        <label className="text-[11px] font-medium text-muted-foreground">
+                        <label className="text-xs font-medium text-muted-foreground">
                           BIR Form 2307 Ref No. (optional)
                         </label>
                         <input
@@ -469,7 +469,7 @@ export function PhCwtCollectionModal({
                         />
                       </div>
                       <div>
-                        <label className="text-[11px] font-medium text-muted-foreground">
+                        <label className="text-xs font-medium text-muted-foreground">
                           Upload Scanned Form 2307
                         </label>
                         <label className="mt-1 flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted/50">
@@ -517,7 +517,7 @@ export function PhCwtCollectionModal({
                         </span>
                       </div>
                       <div className="flex items-center justify-between pt-1">
-                        <span className="text-[11px] text-muted-foreground">
+                        <span className="text-xs text-muted-foreground">
                           2307 Certificate Status
                         </span>
                         <InlineStatus tone={has2307Evidence ? "nominal" : "warning"}>

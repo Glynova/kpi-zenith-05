@@ -3003,7 +3003,7 @@ function SellPosPage() {
           >
             <Wallet className="size-4.5 shrink-0 opacity-75" aria-hidden="true" />
             <span className="whitespace-nowrap">Daraven Wallet</span>
-            <span className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-semibold leading-none text-amber-700 dark:text-warning">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold leading-none text-amber-700 dark:text-warning">
               <Clock className="size-3 shrink-0" aria-hidden="true" />
               <span>Coming soon</span>
             </span>
@@ -3709,7 +3709,7 @@ function SellPosPage() {
                   aria-checked={active}
                   onClick={() => handleOrderTypeChange(opt.id)}
                   className={cn(
-                    "cursor-pointer whitespace-nowrap rounded-[8px] px-1.5 text-[11px] font-semibold transition",
+                    "cursor-pointer whitespace-nowrap rounded-[8px] px-1.5 text-xs font-semibold transition",
                     scope === "mobile" ? "h-9" : "h-8",
                     active
                       ? "bg-pill-active text-pill-active-foreground shadow-xs"
@@ -3791,7 +3791,7 @@ function SellPosPage() {
               })}
             </select>
             {activeTable && activeTable.items.length > 0 && (
-              <span className="block text-[11px] font-medium text-muted-foreground">
+              <span className="block text-xs font-medium text-muted-foreground">
                 {activeTable.number} already has {activeTable.items.reduce((s, l) => s + l.qty, 0)}{" "}
                 item(s) · Sending merges this order.
               </span>
@@ -3849,7 +3849,7 @@ function SellPosPage() {
       >
         <ScanBarcode className="size-4 shrink-0 text-primary md:size-3.5 xl:size-4" />
         Scanner
-        <span className="text-[11px] font-medium text-muted-foreground">
+        <span className="text-xs font-medium text-muted-foreground">
           {scannerConfig.enabled ? "On" : "Off"}
         </span>
       </button>
@@ -4009,12 +4009,12 @@ function SellPosPage() {
               <button
                 type="button"
                 aria-label="Filter products by category"
-                className="group inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-pill-active px-3 text-xs font-semibold text-pill-active-foreground shadow-[0_6px_16px_-6px_rgba(24,26,32,0.35)] transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary xl:gap-2 xl:px-3.5 xl:text-[13px]"
+                className="group inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-pill-active px-3 text-xs font-semibold text-pill-active-foreground shadow-[0_6px_16px_-6px_rgba(24,26,32,0.35)] transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary xl:gap-2 xl:px-3.5 xl:text-xs"
               >
                 <span className="max-w-[96px] truncate xl:max-w-[160px]">
                   {cat === "All" ? "All products" : cat}
                 </span>
-                <span className="text-[11px] opacity-80 tabular-nums xl:text-xs">
+                <span className="text-xs opacity-80 tabular-nums xl:text-xs">
                   {cat === "All"
                     ? allSellableCount
                     : state.items.filter((it) => !it.isIngredientOnly && it.category === cat)
@@ -4215,7 +4215,7 @@ function SellPosPage() {
                       <div className="relative mb-3 aspect-[4/3] w-full overflow-hidden rounded-[10px] bg-muted/60">
                         <span
                           className={cn(
-                            "absolute left-2.5 top-2.5 z-10 rounded-[6px] px-2 py-0.5 text-[11px] font-semibold leading-tight tabular-nums",
+                            "absolute left-2.5 top-2.5 z-10 rounded-[6px] px-2 py-0.5 text-xs font-semibold leading-tight tabular-nums",
                             out
                               ? "bg-destructive/12 text-destructive"
                               : "bg-secondary text-secondary-foreground",
@@ -4283,7 +4283,7 @@ function SellPosPage() {
                         disabled={out || isReadOnly}
                         title={readOnlyTitle}
                         onClick={() => handleTapItem(item)}
-                        className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-primary/80 bg-transparent px-3 text-[13px] font-semibold text-primary transition hover:bg-primary/6 disabled:cursor-not-allowed disabled:border-border disabled:text-muted-foreground disabled:opacity-55 md:min-h-10"
+                        className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-primary/80 bg-transparent px-3 text-xs font-semibold text-primary transition hover:bg-primary/6 disabled:cursor-not-allowed disabled:border-border disabled:text-muted-foreground disabled:opacity-55 md:min-h-10"
                       >
                         <Plus className="size-3.5 shrink-0" />
                         <span className="truncate">
@@ -4378,7 +4378,7 @@ function SellPosPage() {
                               {line.name}
                             </span>
                           </div>
-                          <span className="mt-0.5 block text-[13px] font-bold tabular-nums text-foreground">
+                          <span className="mt-0.5 block text-xs font-bold tabular-nums text-foreground">
                             {formatPhp(line.price * line.qty)}
                             {line.qty > 1 || hasUnitChoices ? (
                               <span className="ml-1.5 text-xs font-normal text-muted-foreground">
@@ -4405,7 +4405,7 @@ function SellPosPage() {
                                     e.target.value,
                                   )
                                 }
-                                className="h-7 rounded-lg border border-border bg-input-bg px-2 text-[11px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-45"
+                                className="h-7 rounded-lg border border-border bg-input-bg px-2 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-45"
                               >
                                 {unitOptions.map((opt) => (
                                   <option key={opt} value={opt}>
@@ -4414,7 +4414,7 @@ function SellPosPage() {
                                 ))}
                               </select>
                               {convertedAvailStock !== null && (
-                                <span className="text-[11px] font-medium tabular-nums text-muted-foreground">
+                                <span className="text-xs font-medium tabular-nums text-muted-foreground">
                                   {formatSellingQty(convertedAvailStock)} {currentUnit} avail
                                 </span>
                               )}
@@ -4429,7 +4429,7 @@ function SellPosPage() {
                                 title={readOnlyTitle}
                                 onClick={() => openSerialPicker(line)}
                                 className={cn(
-                                  "inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45",
+                                  "inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45",
                                   (line.serialIds?.length ?? 0) >= line.qty
                                     ? "border-success/40 bg-success/10 text-success hover:bg-success/15"
                                     : "border-warning/40 bg-warning/10 text-warning hover:bg-warning/15",
@@ -4441,7 +4441,7 @@ function SellPosPage() {
                                 </span>
                               </button>
                               {line.serialNumbers && line.serialNumbers.length > 0 && (
-                                <span className="truncate font-mono text-[11px] text-muted-foreground">
+                                <span className="truncate font-mono text-xs text-muted-foreground">
                                   {line.serialNumbers.slice(0, 2).join(", ")}
                                   {line.serialNumbers.length > 2
                                     ? ` +${line.serialNumbers.length - 2}`
@@ -4531,7 +4531,7 @@ function SellPosPage() {
                               : "Promos, discounts & rewards"}
                         </span>
                         {promoMatch && !state.activeDiscount && (
-                          <span className="block text-[11px] font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
+                          <span className="block text-xs font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
                             Saves {formatPhp(promoMatch.discountAmount)}
                           </span>
                         )}
@@ -4578,7 +4578,7 @@ function SellPosPage() {
                 </div>
 
                 {/* Subtotal / Tax / Discount / Total Breakdown */}
-                <div className="mt-4 space-y-2 text-[13px]">
+                <div className="mt-4 space-y-2 text-xs">
                   <div className="flex items-center justify-between text-muted-foreground">
                     <span>Subtotal</span>
                     <span className="font-semibold tabular-nums text-foreground">
@@ -5166,7 +5166,7 @@ function SellPosPage() {
                                   {s.serialNumber}
                                 </span>
                                 {(s.supplierName || warranty.label) && (
-                                  <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                                  <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                                     {[s.supplierName, warranty.label].filter(Boolean).join(" · ")}
                                   </span>
                                 )}
@@ -5296,7 +5296,7 @@ function SellPosPage() {
                           Way to sell
                         </label>
                         {optionStockConverted !== null && (
-                          <span className="text-[11px] font-medium tabular-nums text-muted-foreground">
+                          <span className="text-xs font-medium tabular-nums text-muted-foreground">
                             {formatSellingQty(optionStockConverted)} {activeOptionUnit} in stock
                           </span>
                         )}
@@ -5512,7 +5512,7 @@ function PosProductVisual({
         {monogram}
       </div>
       {category && (
-        <span className="max-w-full truncate text-[11px] font-medium text-muted-foreground">
+        <span className="max-w-full truncate text-xs font-medium text-muted-foreground">
           {category}
         </span>
       )}

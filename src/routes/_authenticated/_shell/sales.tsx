@@ -686,39 +686,33 @@ function SalesHistoryPage() {
         <>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <LedgerSurface className="p-3">
-              <span className="block text-[11px] font-medium text-muted-foreground">
+              <span className="block text-xs font-medium text-muted-foreground">
                 Finalized Docs
               </span>
               <span className="mt-0.5 block font-display text-lg font-bold tabular-nums text-foreground">
                 {ledgerTotals.totalCount}
               </span>
               {ledgerTotals.totalCount > ledgerTotals.count && (
-                <span className="block text-[10px] text-muted-foreground">
+                <span className="block text-xs text-muted-foreground">
                   {ledgerTotals.count} active · {ledgerTotals.totalCount - ledgerTotals.count}{" "}
                   void/refunded
                 </span>
               )}
             </LedgerSurface>
             <LedgerSurface className="p-3">
-              <span className="block text-[11px] font-medium text-muted-foreground">
-                Gross Sales
-              </span>
+              <span className="block text-xs font-medium text-muted-foreground">Gross Sales</span>
               <span className="mt-0.5 block font-display text-lg font-bold tabular-nums text-foreground">
                 {formatPhp(ledgerTotals.grossTotal)}
               </span>
             </LedgerSurface>
             <LedgerSurface className="p-3">
-              <span className="block text-[11px] font-medium text-muted-foreground">
-                Output VAT
-              </span>
+              <span className="block text-xs font-medium text-muted-foreground">Output VAT</span>
               <span className="mt-0.5 block font-display text-lg font-bold tabular-nums text-foreground">
                 {formatPhp(ledgerTotals.vatAmount)}
               </span>
             </LedgerSurface>
             <LedgerSurface className="p-3">
-              <span className="block text-[11px] font-medium text-muted-foreground">
-                Open Balance
-              </span>
+              <span className="block text-xs font-medium text-muted-foreground">Open Balance</span>
               <span className="mt-0.5 block font-display text-lg font-bold tabular-nums text-foreground">
                 {formatPhp(ledgerTotals.balanceDueTotal)}
               </span>
@@ -764,7 +758,7 @@ function SalesHistoryPage() {
                             </span>
                             <span
                               className={cn(
-                                "inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                                "inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide",
                                 row.channel === "Invoice"
                                   ? "bg-primary/15 text-primary"
                                   : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
@@ -776,7 +770,7 @@ function SalesHistoryPage() {
                           <span className="mt-0.5 block truncate text-xs font-medium text-foreground">
                             {row.customerName}
                             {row.customerTin ? (
-                              <span className="ml-1.5 font-mono text-[11px] font-normal text-muted-foreground">
+                              <span className="ml-1.5 font-mono text-xs font-normal text-muted-foreground">
                                 {activeTaxIdLabel} {row.customerTin}
                               </span>
                             ) : null}
@@ -792,7 +786,7 @@ function SalesHistoryPage() {
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-mono">{row.dateIso || row.dateLabel}</span>
                           <span aria-hidden="true">·</span>
@@ -822,7 +816,7 @@ function SalesHistoryPage() {
                 <div className="hidden md:block">
                   <table className="w-full table-fixed border-collapse text-left text-xs">
                     <thead>
-                      <tr className="border-b border-border bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         <th className="w-[12%] px-3 py-2.5">Date</th>
                         <th className="w-[16%] px-3 py-2.5">Doc No.</th>
                         <th className="w-[10%] px-2 py-2.5">Channel</th>
@@ -864,7 +858,7 @@ function SalesHistoryPage() {
                           <td className="px-2 py-2.5">
                             <span
                               className={cn(
-                                "inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                                "inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide",
                                 row.channel === "Invoice"
                                   ? "bg-primary/15 text-primary"
                                   : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
@@ -881,7 +875,7 @@ function SalesHistoryPage() {
                               {row.customerName}
                             </span>
                             {row.customerTin && (
-                              <span className="block truncate font-mono text-[10px] text-muted-foreground">
+                              <span className="block truncate font-mono text-xs text-muted-foreground">
                                 {activeTaxIdLabel} {row.customerTin}
                               </span>
                             )}

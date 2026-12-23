@@ -535,7 +535,7 @@ function StaffPage() {
                   <div className="flex shrink-0 flex-wrap items-center gap-2 pl-14 sm:flex-nowrap sm:justify-end sm:pl-0 sm:text-right">
                     <span
                       className={cn(
-                        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold",
                         st.hasPin
                           ? "bg-primary/10 text-primary dark:text-blue-300"
                           : "bg-muted text-muted-foreground",
@@ -637,7 +637,7 @@ function StaffPage() {
                           suggestNextEmployeeId(state.staff.map((s) => s.employeeCode)),
                         )
                       }
-                      className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                      className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary hover:underline"
                     >
                       <Sparkles className="size-3" />
                       Auto
@@ -750,7 +750,7 @@ function StaffPage() {
                         setPin(generateRandomStaffPin(4));
                         setShowPin(true);
                       }}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
                     >
                       <Sparkles className="size-3" />
                       Generate
@@ -777,7 +777,7 @@ function StaffPage() {
                       {showPin ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                     </button>
                   </div>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
+                  <p className="mt-1 text-xs text-muted-foreground">
                     Unique per team member. Used for{" "}
                     {role === "Regular"
                       ? "personal Time Clock access only."
@@ -863,7 +863,7 @@ function StaffPage() {
                           ),
                         )
                       }
-                      className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                      className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary hover:underline"
                     >
                       <Sparkles className="size-3" />
                       Auto
@@ -972,7 +972,7 @@ function StaffPage() {
                       >
                         {editingStaff.hasPin ? "Replace dedicated PIN" : "Assign dedicated PIN"}
                       </label>
-                      <span className="block text-[11px] text-muted-foreground">
+                      <span className="block text-xs text-muted-foreground">
                         {editingStaff.hasPin
                           ? "PIN is active (hidden). Enter 4–6 digits to change."
                           : "No PIN configured yet. Enter 4–6 digits."}
@@ -984,7 +984,7 @@ function StaffPage() {
                         setEditPin(generateRandomStaffPin(4));
                         setShowEditPin(true);
                       }}
-                      className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                      className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary hover:underline"
                     >
                       <Sparkles className="size-3" />
                       Generate
@@ -1137,7 +1137,7 @@ function StaffEmployeeIdBadgePreview({
             seed={currentEmployeeId || staffName}
             size="xs"
           />
-          <span className="text-[11px] font-semibold text-muted-foreground">
+          <span className="text-xs font-semibold text-muted-foreground">
             ID badge preview · {role}
           </span>
         </div>
@@ -1214,7 +1214,7 @@ function OvertimeRateControl({
         <div
           role="group"
           aria-label="Overtime rate mode"
-          className="inline-grid grid-cols-2 rounded-lg border border-border bg-muted/60 p-0.5 text-[11px] font-semibold"
+          className="inline-grid grid-cols-2 rounded-lg border border-border bg-muted/60 p-0.5 text-xs font-semibold"
         >
           <button
             type="button"
@@ -1298,7 +1298,7 @@ function OvertimeRateControl({
         </div>
       )}
 
-      <p className="text-[11px] text-muted-foreground tabular-nums">
+      <p className="text-xs text-muted-foreground tabular-nums">
         Base {formatExactPayCurrency(preview.hourlyRate, currency)}/hr · OT{" "}
         <span className="font-mono font-semibold text-foreground">
           {formatExactPayCurrency(preview.overtimeHourlyRate, currency)}/hr

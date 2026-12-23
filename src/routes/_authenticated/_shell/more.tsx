@@ -19,6 +19,7 @@ import {
   MonitorSmartphone,
   ScanBarcode,
   Mail,
+  Calculator,
 } from "lucide-react";
 
 import {
@@ -135,6 +136,13 @@ function MoreDirectoryPage() {
             icon: LineChart,
             tone: "violet",
             to: "/analytics",
+          },
+          {
+            label: "Costing calculator",
+            sub: "Margins, VAT, break-even & channels",
+            icon: Calculator,
+            tone: "amber",
+            to: "/costing-calculator",
           },
           {
             label: "Activity",

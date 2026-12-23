@@ -509,7 +509,7 @@ function AdminAffiliatesPage() {
               / {partners.length}
             </span>
           </dd>
-          <dd className="mt-0.5 text-[11px] text-muted-foreground">
+          <dd className="mt-0.5 text-xs text-muted-foreground">
             {applications.length} pending review
           </dd>
         </div>
@@ -519,7 +519,7 @@ function AdminAffiliatesPage() {
           <dd className="mt-1 font-display text-2xl font-bold text-foreground tabular-nums">
             {unpaidFormatted.primary}
           </dd>
-          <dd className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+          <dd className="mt-0.5 text-xs text-muted-foreground tabular-nums">
             {unpaidFormatted.detail ?? "All PHP native"}
           </dd>
         </div>
@@ -529,7 +529,7 @@ function AdminAffiliatesPage() {
           <dd className="mt-1 font-display text-xl font-bold text-foreground tabular-nums">
             {formatScheduleDateLabel(nextPayoutDate)}
           </dd>
-          <dd className="mt-0.5 text-[11px] text-muted-foreground">
+          <dd className="mt-0.5 text-xs text-muted-foreground">
             {formatPayoutScheduleSummary(defaultsConfig.payoutSchedule)}
           </dd>
         </div>
@@ -539,7 +539,7 @@ function AdminAffiliatesPage() {
           <dd className="mt-1 font-display text-2xl font-bold text-primary tabular-nums">
             {readyPartnersCount}
           </dd>
-          <dd className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+          <dd className="mt-0.5 text-xs text-muted-foreground tabular-nums">
             Ready (&ge; ₱
             {Math.round(defaultsConfig.payoutSchedule.minPayoutPhp).toLocaleString("en-PH")} + bank)
           </dd>
@@ -728,7 +728,7 @@ function AdminAffiliatesPage() {
 
                       <div className="flex flex-wrap items-center justify-between gap-4 lg:justify-end">
                         <div className="text-left lg:text-right tabular-nums">
-                          <div className="text-[11px] text-muted-foreground">
+                          <div className="text-xs text-muted-foreground">
                             Lifetime {earnedLabel.primary}
                             {earnedLabel.detail ? ` (${earnedLabel.detail})` : ""}
                           </div>
@@ -736,7 +736,7 @@ function AdminAffiliatesPage() {
                             Due: {unpaidLabel.primary}
                           </div>
                           {unpaidLabel.detail && (
-                            <div className="text-[11px] text-muted-foreground">
+                            <div className="text-xs text-muted-foreground">
                               {unpaidLabel.detail}
                             </div>
                           )}
@@ -947,19 +947,19 @@ function AdminAffiliatesPage() {
 
                 <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <dt className="text-[11px] text-muted-foreground">Method</dt>
+                    <dt className="text-xs text-muted-foreground">Method</dt>
                     <dd className="text-sm font-semibold text-foreground">
                       {selectedPartner.bankDetails.method || "Not set"}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[11px] text-muted-foreground">Bank / wallet name</dt>
+                    <dt className="text-xs text-muted-foreground">Bank / wallet name</dt>
                     <dd className="text-sm font-semibold text-foreground">
                       {selectedPartner.bankDetails.bankName || "Not set"}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[11px] text-muted-foreground">Account holder name</dt>
+                    <dt className="text-xs text-muted-foreground">Account holder name</dt>
                     <dd className="flex items-center gap-2 text-sm font-semibold text-foreground">
                       <span>{selectedPartner.bankDetails.accountName || "Not set"}</span>
                       {selectedPartner.bankDetails.accountName && (
@@ -978,7 +978,7 @@ function AdminAffiliatesPage() {
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[11px] text-muted-foreground">Account / mobile number</dt>
+                    <dt className="text-xs text-muted-foreground">Account / mobile number</dt>
                     <dd className="flex items-center gap-2 font-mono text-sm font-semibold text-foreground tabular-nums">
                       <span>{selectedPartner.bankDetails.accountNumber || "Not set"}</span>
                       {selectedPartner.bankDetails.accountNumber && (
@@ -1028,12 +1028,12 @@ function AdminAffiliatesPage() {
                     const fmt = formatCurrencyBucket(item.bucket);
                     return (
                       <div key={item.label}>
-                        <dt className="text-[11px] text-muted-foreground">{item.label}</dt>
+                        <dt className="text-xs text-muted-foreground">{item.label}</dt>
                         <dd className="mt-0.5 text-sm font-bold text-foreground tabular-nums">
                           {fmt.primary}
                         </dd>
                         {fmt.detail && (
-                          <dd className="text-[11px] text-muted-foreground tabular-nums">
+                          <dd className="text-xs text-muted-foreground tabular-nums">
                             {fmt.detail}
                           </dd>
                         )}

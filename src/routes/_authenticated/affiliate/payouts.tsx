@@ -73,7 +73,7 @@ function PartnerPayoutsPage() {
                     </div>
                   </div>
                   <div className="text-right">
-                    <div className="text-[11px] text-muted-foreground">Next payout</div>
+                    <div className="text-xs text-muted-foreground">Next payout</div>
                     <div className="text-xs font-bold text-foreground tabular-nums">
                       {nextDateLabel}
                     </div>

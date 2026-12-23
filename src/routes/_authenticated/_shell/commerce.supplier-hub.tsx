@@ -179,7 +179,7 @@ function SupplierHubPage() {
       </div>
 
       <section className="space-y-4" aria-label="Supplier catalog">
-        <div className="page-toolbar flex w-full flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center">
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -212,7 +212,7 @@ function SupplierHubPage() {
         )}
 
         {catalogQuery.isPending ? (
-          <div className="surface-card p-6 text-sm text-muted-foreground">
+          <div className="shop-card p-6 text-sm text-muted-foreground">
             Loading supplier catalog…
           </div>
         ) : visibleEntries.length ? (
@@ -221,7 +221,7 @@ function SupplierHubPage() {
               const offerCurrency = offer.currency || supplier?.currency || currency;
               const itemUnit = product?.unit || offer.purchase_unit || "unit";
               return (
-                <article key={offer.id} className="surface-card min-w-0 p-4 sm:p-5">
+                <article key={offer.id} className="shop-card min-w-0 p-4 sm:p-5">
                   <div className="grid gap-4 md:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)_auto] md:items-center">
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -312,7 +312,7 @@ function SupplierHubPage() {
           External supplier access
         </h2>
         <div className="grid gap-3 md:grid-cols-2">
-          <div className="surface-card flex min-w-0 items-start gap-3 p-4">
+          <div className="shop-card flex min-w-0 items-start gap-3 p-4">
             <Truck className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -324,7 +324,7 @@ function SupplierHubPage() {
               </span>
             </div>
           </div>
-          <div className="surface-card flex min-w-0 items-start gap-3 p-4">
+          <div className="shop-card flex min-w-0 items-start gap-3 p-4">
             <CircleAlert className="mt-0.5 size-5 shrink-0 text-warning" />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">

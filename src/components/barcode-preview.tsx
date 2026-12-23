@@ -274,7 +274,7 @@ export function InlineBarcodeAssistant({
               type="button"
               onClick={() => handleFormatSwitch(f.id)}
               className={cn(
-                "inline-flex h-7 cursor-pointer items-center rounded-lg px-2.5 text-[11px] font-bold transition",
+                "inline-flex h-7 cursor-pointer items-center rounded-lg px-2.5 text-xs font-bold transition",
                 format === f.id
                   ? "bg-pill-active text-pill-active-foreground"
                   : "border border-border bg-card text-muted-foreground hover:text-foreground",
@@ -290,7 +290,7 @@ export function InlineBarcodeAssistant({
             <button
               type="button"
               onClick={() => setExpanded((prev) => !prev)}
-              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-bold text-foreground transition hover:bg-muted"
+              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-foreground transition hover:bg-muted"
             >
               <QrCode className="size-3.5 text-primary" />
               {expanded ? "Hide" : "Preview"}
@@ -299,7 +299,7 @@ export function InlineBarcodeAssistant({
           <button
             type="button"
             onClick={handleGenerate}
-            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg bg-primary px-2.5 text-[11px] font-bold text-primary-foreground transition hover:bg-primary/90"
+            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-bold text-primary-foreground transition hover:bg-primary/90"
           >
             <Sparkles className="size-3.5" />
             Generate

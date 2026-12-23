@@ -447,12 +447,12 @@ export function GenericRulesetsPanel({
             </h3>
             <Badge
               variant="outline"
-              className="border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-800 dark:text-amber-300"
+              className="border-amber-500/40 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300"
             >
               Custom fallback engine
             </Badge>
           </div>
-          <p className="text-[11px] text-muted-foreground">{ACCOUNTANT_NOTICE}</p>
+          <p className="text-xs text-muted-foreground">{ACCOUNTANT_NOTICE}</p>
         </div>
 
         {canEdit ? (
@@ -484,7 +484,7 @@ export function GenericRulesetsPanel({
                 <div className="space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-foreground">v{r.version}</span>
-                    <Badge className="border-0 bg-emerald-500/15 text-[10px] text-emerald-700 dark:text-emerald-300">
+                    <Badge className="border-0 bg-emerald-500/15 text-xs text-emerald-700 dark:text-emerald-300">
                       <CheckCircle2 className="mr-1 size-3" />
                       Active
                     </Badge>
@@ -559,7 +559,7 @@ export function GenericRulesetsPanel({
           {/* Drafts (admin-only visibility enforced by server + RLS) */}
           {canEdit && draftRulesets.length > 0 ? (
             <div className="space-y-1.5 pt-1">
-              <p className="text-[11px] font-semibold text-muted-foreground">Drafts</p>
+              <p className="text-xs font-semibold text-muted-foreground">Drafts</p>
               {draftRulesets.map((r) => (
                 <div
                   key={r.id}
@@ -567,7 +567,7 @@ export function GenericRulesetsPanel({
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-foreground">v{r.version}</span>
-                    <Badge variant="outline" className="text-[10px]">
+                    <Badge variant="outline" className="text-xs">
                       Draft
                     </Badge>
                     <span className="text-muted-foreground tabular-nums">
@@ -627,7 +627,7 @@ export function GenericRulesetsPanel({
           {/* Retired History */}
           {retiredRulesets.length > 0 ? (
             <div className="space-y-1.5 pt-1">
-              <p className="text-[11px] font-semibold text-muted-foreground">Retired history</p>
+              <p className="text-xs font-semibold text-muted-foreground">Retired history</p>
               {retiredRulesets.map((r) => (
                 <div
                   key={r.id}
@@ -635,7 +635,7 @@ export function GenericRulesetsPanel({
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">v{r.version}</span>
-                    <Badge variant="secondary" className="text-[10px]">
+                    <Badge variant="secondary" className="text-xs">
                       Retired
                     </Badge>
                     <span className="tabular-nums">
@@ -678,7 +678,7 @@ export function GenericRulesetsPanel({
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSaveDraft} className="space-y-4">
-            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] text-amber-900 dark:text-amber-200">
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-900 dark:text-amber-200">
               Supported conditions: <code>min_base</code>, <code>max_base</code>, and{" "}
               <code>pay_frequency</code>. Employment-type conditions are not available yet.
             </div>
@@ -833,7 +833,7 @@ export function GenericRulesetsPanel({
                           required
                         />
                       ) : (
-                        <span className="self-center text-[11px] text-muted-foreground">
+                        <span className="self-center text-xs text-muted-foreground">
                           {comp.brackets?.length ?? 0} bracket(s)
                         </span>
                       )}
@@ -930,7 +930,7 @@ export function GenericRulesetsPanel({
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 text-xs">
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Supported conditions: <code>min_base</code>, <code>max_base</code>,{" "}
               <code>pay_frequency</code>. Employment-type conditions are not available yet.
             </p>

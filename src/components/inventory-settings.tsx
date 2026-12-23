@@ -265,12 +265,12 @@ export function InventorySettings() {
                     <p className="text-sm font-medium">{item.label}</p>
                     <p className="text-xs text-muted-foreground">{item.hint}</p>
                     {usedBy.length > 0 && (
-                      <p className="mt-1 text-[11px] text-muted-foreground">
+                      <p className="mt-1 text-xs text-muted-foreground">
                         Used by: {usedBy.join(", ")}
                       </p>
                     )}
                     {status.enabled && status.missing.length > 0 && (
-                      <p className="mt-1 text-[11px] font-medium text-destructive">
+                      <p className="mt-1 text-xs font-medium text-destructive">
                         Needs {status.missing.map(capabilityLabel).join(" and ")}
                       </p>
                     )}

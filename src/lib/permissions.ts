@@ -63,6 +63,7 @@ export const ROUTE_SECTION: Record<string, Section> = {
   "/payables": "finance",
   "/ar-aging": "finance",
   "/tax": "finance",
+  "/costing-calculator": "finance",
   "/daily-close": "operations",
   "/employees": "people",
   "/attendance": "people",
@@ -102,6 +103,8 @@ const ROLE_EXTRA_ROUTES: Partial<Record<AppRole, string[]>> = {
   inventory_staff: ["/purchase-orders", "/stock"],
   // Accountants may review Time History & Payslips and manage payslip pay adjustments.
   accountant: ["/attendance", "/payroll"],
+  // Managers may run unit costing, break-even, and channel margin simulations.
+  manager: ["/costing-calculator"],
   // Cashier staff are confined strictly to Cashier Home and front-counter operations.
   cashier: ["/cashier-home", "/pos", "/tables", "/time-clock"],
 };

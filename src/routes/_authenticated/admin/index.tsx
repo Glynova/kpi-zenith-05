@@ -103,7 +103,7 @@ function AdminOverviewPage() {
           <dd className="mt-1 font-display text-2xl font-extrabold tabular-nums">
             {formatPHP(revenueSummary?.combinedPhpEquivalent ?? 0)}
           </dd>
-          <dd className="mt-0.5 text-[11px] text-white/75 tabular-nums">
+          <dd className="mt-0.5 text-xs text-white/75 tabular-nums">
             {formatUSD(revenueSummary?.usdTotal ?? 0, { decimals: true })} +{" "}
             {formatPHP(revenueSummary?.phpTotal ?? 0)}
           </dd>

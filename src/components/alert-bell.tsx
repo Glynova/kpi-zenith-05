@@ -58,7 +58,7 @@ export function AlertBell({ className }: { className?: string }) {
     >
       <Bell className="size-[19px]" />
       {unread > 0 && (
-        <span className="absolute -right-1 -top-1 grid min-w-[18px] place-items-center rounded-full bg-destructive px-1 text-[10px] font-bold leading-[18px] text-destructive-foreground">
+        <span className="absolute -right-1 -top-1 grid min-w-[18px] place-items-center rounded-full bg-destructive px-1 text-xs font-bold leading-[18px] text-destructive-foreground">
           {unread > 99 ? "99+" : unread}
         </span>
       )}

@@ -60,7 +60,7 @@ export function PWAInstallButton({
           <Download className="size-4 shrink-0 text-gold" />
           <span className="whitespace-nowrap">Install app</span>
         </span>
-        <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white/80">
+        <span className="rounded-md bg-white/10 px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-white/80">
           App
         </span>
       </button>
@@ -88,7 +88,7 @@ export function PWAInstallButton({
       type="button"
       onClick={() => void promptInstall()}
       className={cn(
-        "inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-bold text-foreground transition hover:bg-muted sm:h-7 sm:min-h-0 sm:px-2 sm:text-[11px]",
+        "inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-bold text-foreground transition hover:bg-muted sm:h-7 sm:min-h-0 sm:px-2 sm:text-xs",
         className,
       )}
     >
@@ -186,11 +186,11 @@ export function SidebarConnectivityControl({ isCompact }: { isCompact: boolean }
           <span className="whitespace-nowrap">{statusText}</span>
         </span>
         {offlinePendingCount > 0 ? (
-          <span className="rounded-md bg-gold px-2 py-0.5 text-[10px] font-extrabold text-gold-foreground tabular-nums">
+          <span className="rounded-md bg-gold px-2 py-0.5 text-xs font-extrabold text-gold-foreground tabular-nums">
             {offlinePendingCount}
           </span>
         ) : (
-          <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold text-white/75 tabular-nums">
+          <span className="rounded-md bg-white/10 px-2 py-0.5 text-xs font-bold text-white/75 tabular-nums">
             {!isOnline
               ? "Local"
               : offlineReadiness.status === "ready"
@@ -204,7 +204,7 @@ export function SidebarConnectivityControl({ isCompact }: { isCompact: boolean }
           type="button"
           onClick={handlePrepare}
           disabled={offlineReadiness.isPreparing}
-          className="flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-[11px] font-semibold text-white/75 transition hover:bg-white/10 hover:text-white disabled:opacity-60"
+          className="flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-xs font-semibold text-white/75 transition hover:bg-white/10 hover:text-white disabled:opacity-60"
         >
           <span className="flex items-center gap-2">
             {offlineReadiness.isPreparing ? (
@@ -223,7 +223,7 @@ export function SidebarConnectivityControl({ isCompact }: { isCompact: boolean }
             </span>
           </span>
           {!offlineReadiness.isPreparing && (
-            <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-white/70 tabular-nums">
+            <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-xs font-bold text-white/70 tabular-nums">
               {offlineReadiness.cachedRouteCount}/{offlineReadiness.totalCoreRoutes}
             </span>
           )}
@@ -318,7 +318,7 @@ export function OfflineTopStatusBar({
                   toast.error(err instanceof Error ? err.message : "Could not sync yet.");
                 });
             }}
-            className="inline-flex min-h-8 items-center gap-1 rounded-md border border-border bg-background px-2.5 text-xs font-bold text-foreground transition hover:bg-muted sm:h-6 sm:min-h-0 sm:px-2 sm:text-[11px]"
+            className="inline-flex min-h-8 items-center gap-1 rounded-md border border-border bg-background px-2.5 text-xs font-bold text-foreground transition hover:bg-muted sm:h-6 sm:min-h-0 sm:px-2 sm:text-xs"
           >
             <RefreshCw className="size-3" />
             Sync now

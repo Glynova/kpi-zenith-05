@@ -354,7 +354,7 @@ function ExpensesPage() {
                       -{formatPhp(netPaid)}
                     </span>
                     {hasEwt && (
-                      <span className="block text-[11px] tabular-nums text-muted-foreground">
+                      <span className="block text-xs tabular-nums text-muted-foreground">
                         Gross {formatPhp(exp.amount)}
                       </span>
                     )}
@@ -631,7 +631,7 @@ function ExpensesPage() {
                     ) : null}
                     {selectedExpense.note ? (
                       <div className="border-t border-border pt-2.5">
-                        <span className="block text-[11px] font-semibold text-muted-foreground">
+                        <span className="block text-xs font-semibold text-muted-foreground">
                           Notes / Details
                         </span>
                         <p className="mt-1 text-xs leading-relaxed text-foreground">

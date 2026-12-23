@@ -485,10 +485,10 @@ function RecipesBomPage() {
                 className="flex w-full cursor-pointer flex-col gap-0.5 rounded-[10px] bg-secondary/75 px-3 py-2.5 text-left transition"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate text-[13px] font-bold text-foreground">
+                  <span className="min-w-0 truncate text-xs font-bold text-foreground">
                     {selectedItem.name}
                   </span>
-                  <span className="shrink-0 text-[11px] font-semibold text-primary">Draft</span>
+                  <span className="shrink-0 text-xs font-semibold text-primary">Draft</span>
                 </div>
                 <span className="truncate text-xs tabular-nums text-muted-foreground">
                   {draftLines.length} {draftLines.length === 1 ? "item" : "items"} · Cost{" "}
@@ -522,9 +522,7 @@ function RecipesBomPage() {
                       active ? "bg-secondary/75" : "hover:bg-muted/60",
                     )}
                   >
-                    <span className="truncate text-[13px] font-bold text-foreground">
-                      {rec.name}
-                    </span>
+                    <span className="truncate text-xs font-bold text-foreground">{rec.name}</span>
                     <span className="truncate text-xs tabular-nums text-muted-foreground">
                       {rec.ingredients.length} {rec.ingredients.length === 1 ? "item" : "items"} ·
                       Cost {formatPhp(recCost)}
@@ -568,13 +566,13 @@ function RecipesBomPage() {
                       {selectedItem.name}
                     </h2>
                     {hasUnsavedChanges && (
-                      <span className="text-[11px] font-semibold text-warning">Unsaved</span>
+                      <span className="text-xs font-semibold text-warning">Unsaved</span>
                     )}
                     {!savedRecipe && !hasUnsavedChanges && (
-                      <span className="text-[11px] font-semibold text-primary">Draft</span>
+                      <span className="text-xs font-semibold text-primary">Draft</span>
                     )}
                   </div>
-                  <p className="mt-1 truncate text-xs font-medium tabular-nums text-muted-foreground sm:text-[13px]">
+                  <p className="mt-1 truncate text-xs font-medium tabular-nums text-muted-foreground sm:text-xs">
                     In stock: {selectedItem.stock} {selectedItem.sellBy}
                     <span aria-hidden="true" className="mx-1.5 text-border">
                       ·
@@ -699,7 +697,7 @@ function RecipesBomPage() {
                 >
                   <span className="truncate">2. Make a Batch</span>
                   {hasBatchLines && batchPreview.hasShortage && (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-[6px] bg-destructive/10 px-2 py-0.5 text-[11px] font-semibold text-destructive">
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-[6px] bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">
                       <span aria-hidden="true" className="size-1.5 rounded-full bg-destructive" />
                       <span className="hidden sm:inline">Needs stock</span>
                       <span className="sm:hidden">Short</span>
@@ -833,7 +831,7 @@ function RecipesBomPage() {
                                       {formatPhp(evalLine?.lineCost ?? 0)}
                                     </span>
                                     {showConversion && evalLine && (
-                                      <span className="block truncate text-[11px] text-muted-foreground">
+                                      <span className="block truncate text-xs text-muted-foreground">
                                         = {evalLine.effectiveStockQty} {evalLine.stockUnit}
                                       </span>
                                     )}
@@ -895,7 +893,7 @@ function RecipesBomPage() {
                                       <AlertTriangle className="size-3.5 shrink-0 text-destructive" />
                                     )}
                                   </span>
-                                  <span className="mt-0.5 block truncate text-[11px] font-medium tabular-nums text-muted-foreground">
+                                  <span className="mt-0.5 block truncate text-xs font-medium tabular-nums text-muted-foreground">
                                     {selectedVariant ? `${selectedVariant.name} · ` : ""}
                                     {row.qty > 0 ? row.qty : 0} {normalizeUnit(row.unit)}
                                     {evalLine?.convertedStockQty !== null &&
@@ -921,7 +919,7 @@ function RecipesBomPage() {
                               {isExpanded && (
                                 <div className="space-y-2.5 border-t border-divider/70 pb-3 pt-2.5">
                                   <div>
-                                    <label className="block text-[11px] font-semibold leading-4 text-muted-foreground">
+                                    <label className="block text-xs font-semibold leading-4 text-muted-foreground">
                                       Item
                                     </label>
                                     <select
@@ -946,7 +944,7 @@ function RecipesBomPage() {
 
                                   {hasVariants && (
                                     <div>
-                                      <label className="block text-[11px] font-semibold leading-4 text-muted-foreground">
+                                      <label className="block text-xs font-semibold leading-4 text-muted-foreground">
                                         Variant (required)
                                       </label>
                                       <select
@@ -971,7 +969,7 @@ function RecipesBomPage() {
 
                                   <div className="grid grid-cols-2 gap-2.5">
                                     <div>
-                                      <label className="block text-[11px] font-semibold leading-4 text-muted-foreground">
+                                      <label className="block text-xs font-semibold leading-4 text-muted-foreground">
                                         How much?
                                       </label>
                                       <input
@@ -988,7 +986,7 @@ function RecipesBomPage() {
                                       />
                                     </div>
                                     <div>
-                                      <label className="block text-[11px] font-semibold leading-4 text-muted-foreground">
+                                      <label className="block text-xs font-semibold leading-4 text-muted-foreground">
                                         Unit
                                       </label>
                                       <select
@@ -1232,7 +1230,7 @@ function RecipesBomPage() {
                                 </span>
                               )}
                             </div>
-                            <div className="grid grid-cols-3 gap-2 text-[11px]">
+                            <div className="grid grid-cols-3 gap-2 text-xs">
                               <div className="min-w-0">
                                 <span className="block text-muted-foreground">Per unit</span>
                                 <span className="block truncate font-medium text-foreground">

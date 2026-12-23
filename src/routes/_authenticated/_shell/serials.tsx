@@ -613,7 +613,7 @@ function SerialNumbersPage() {
                 type="button"
                 onClick={() => setFilter(tab.id)}
                 className={cn(
-                  "inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[10px] px-3.5 py-1.5 text-[13px] font-semibold transition",
+                  "inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[10px] px-3.5 py-1.5 text-xs font-semibold transition",
                   active
                     ? "bg-pill-active text-pill-active-foreground shadow-xs"
                     : "border border-border bg-card text-muted-foreground hover:border-foreground/25 hover:text-foreground",
@@ -622,7 +622,7 @@ function SerialNumbersPage() {
                 <span>{tab.label}</span>
                 <span
                   className={cn(
-                    "rounded-[6px] px-1.5 py-0.5 text-[11px] font-bold tabular-nums",
+                    "rounded-[6px] px-1.5 py-0.5 text-xs font-bold tabular-nums",
                     active
                       ? "bg-white/15 text-pill-active-foreground"
                       : "bg-muted text-muted-foreground",
@@ -985,7 +985,7 @@ function SerialNumbersPage() {
                           addMonthsIso(addPurchaseDate || referenceIso, preset.months),
                         )
                       }
-                      className="cursor-pointer rounded-[6px] bg-muted px-2 py-0.5 text-[11px] font-bold text-muted-foreground hover:text-foreground"
+                      className="cursor-pointer rounded-[6px] bg-muted px-2 py-0.5 text-xs font-bold text-muted-foreground hover:text-foreground"
                     >
                       {preset.label}
                     </button>
@@ -994,7 +994,7 @@ function SerialNumbersPage() {
                     <button
                       type="button"
                       onClick={() => setAddWarrantyDate("")}
-                      className="cursor-pointer rounded-[6px] bg-muted px-2 py-0.5 text-[11px] font-bold text-muted-foreground hover:text-foreground"
+                      className="cursor-pointer rounded-[6px] bg-muted px-2 py-0.5 text-xs font-bold text-muted-foreground hover:text-foreground"
                     >
                       Clear
                     </button>

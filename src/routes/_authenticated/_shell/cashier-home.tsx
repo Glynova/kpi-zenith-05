@@ -199,7 +199,7 @@ function CashierHomePage() {
                   )}
                 </div>
 
-                <div className="flex items-center justify-between border-t border-divider pt-2 text-[11px] font-bold">
+                <div className="flex items-center justify-between border-t border-divider pt-2 text-xs font-bold">
                   <button
                     type="button"
                     disabled={shiftDisabled}

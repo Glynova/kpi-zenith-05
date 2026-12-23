@@ -45,7 +45,7 @@ function AffiliateLayout() {
             <Link to="/affiliate" className="inline-flex items-center">
               <BrandIdentity />
             </Link>
-            <span className="hidden rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-primary sm:inline-flex">
+            <span className="hidden rounded-full bg-secondary px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-primary sm:inline-flex">
               Partners
             </span>
           </div>

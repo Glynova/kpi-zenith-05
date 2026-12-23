@@ -418,24 +418,29 @@ export function DaravenLandingPage({
           </div>
         </section>
 
-        {/* 5. Landed Product Costing Calculator */}
+        {/* 5. Business Costing & Margin Calculator */}
         <section
           id="try"
           className="scroll-mt-20 bg-[var(--dl-bg)] py-12 sm:scroll-mt-24 sm:py-16 md:py-20"
         >
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
-            <div className="mb-8 max-w-[38em]">
+            <div className="mb-8 max-w-[44em]">
               <h2 className="m-0 mb-2.5 text-[1.5rem] font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance] md:text-[2.25rem]">
-                Model landed product costs and margins
+                Find the right price in seconds
               </h2>
               <p className="m-0 text-base leading-relaxed text-[var(--dl-mute)]">
-                Enter your own supplier cost, shipping, and payment fees to calculate target selling
-                price and net margin before you sign up.
+                Works with every world currency. Start with your item cost and profit goal, then tap
+                More details anytime for extra costs, monthly bills, and in-store vs online app
+                profits.
               </p>
             </div>
 
             <div className="rounded-2xl border border-[var(--dl-line)] bg-[var(--dl-surface)] p-5 sm:p-8">
-              <ProductCostingCalculator idPrefix="home-roi" />
+              <ProductCostingCalculator
+                idPrefix="home-roi"
+                surface="public"
+                defaultPreset="retail"
+              />
             </div>
           </div>
         </section>

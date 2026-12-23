@@ -230,11 +230,11 @@ export function PayslipFullBreakdownDialog({
                 <DialogTitle className="truncate text-base leading-tight sm:text-lg">
                   {row.name}
                 </DialogTitle>
-                <DialogDescription className="mt-0.5 truncate text-[11px] sm:text-xs">
+                <DialogDescription className="mt-0.5 truncate text-xs sm:text-xs">
                   {row.role} · ID: {row.employeeCode || "—"} · {row.statutory.taxStatus}
                 </DialogDescription>
                 {/* Quiet inline ref & status on mobile */}
-                <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-semibold sm:hidden">
+                <div className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold sm:hidden">
                   <span className="truncate text-muted-foreground">{row.refCode}</span>
                   <span aria-hidden="true" className="text-muted-foreground/60">
                     ·
@@ -253,12 +253,12 @@ export function PayslipFullBreakdownDialog({
               </div>
             </div>
             <div className="hidden items-center gap-2 sm:flex">
-              <Badge variant="outline" className="text-[11px] font-semibold">
+              <Badge variant="outline" className="text-xs font-semibold">
                 {row.refCode}
               </Badge>
               <Badge
                 className={cn(
-                  "capitalize border-0 text-[11px] font-semibold",
+                  "capitalize border-0 text-xs font-semibold",
                   row.status === "released" &&
                     "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
                   row.status === "pending" &&
@@ -274,7 +274,7 @@ export function PayslipFullBreakdownDialog({
         </DialogHeader>
 
         <div className="space-y-2.5 sm:space-y-4">
-          <p className="text-[11px] font-medium text-muted-foreground sm:text-xs">
+          <p className="text-xs font-medium text-muted-foreground sm:text-xs">
             <span className="font-semibold text-foreground">{periodLabel}</span> · {row.shiftCount}{" "}
             shift{row.shiftCount === 1 ? "" : "s"} ({row.durationLabel}, {otHours}h OT)
           </p>
@@ -283,7 +283,7 @@ export function PayslipFullBreakdownDialog({
           <div
             role="tablist"
             aria-label="Payroll breakdown sections"
-            className="grid grid-cols-3 rounded-lg border border-border bg-muted/60 p-0.5 text-[11px] font-semibold md:hidden"
+            className="grid grid-cols-3 rounded-lg border border-border bg-muted/60 p-0.5 text-xs font-semibold md:hidden"
           >
             <button
               type="button"
@@ -348,10 +348,10 @@ export function PayslipFullBreakdownDialog({
 
             <div className="grid grid-cols-2 gap-2 md:gap-3">
               <div className="flex flex-col rounded-xl border border-border bg-card p-2.5 md:p-4">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground md:text-[11px]">
+                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground md:text-xs">
                   Earnings
                 </p>
-                <div className="mt-1.5 flex flex-1 flex-col gap-1 text-[11px] leading-tight sm:text-sm md:mt-2 md:gap-1.5">
+                <div className="mt-1.5 flex flex-1 flex-col gap-1 text-xs leading-tight sm:text-sm md:mt-2 md:gap-1.5">
                   <div className="flex items-baseline justify-between gap-1.5">
                     <span className="truncate text-muted-foreground">
                       <span className="sm:hidden">Basic</span>
@@ -384,11 +384,11 @@ export function PayslipFullBreakdownDialog({
               </div>
 
               <div className="flex flex-col rounded-xl border border-border bg-card p-2.5 md:p-4">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground md:text-[11px]">
+                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground md:text-xs">
                   <span className="sm:hidden">Deductions</span>
                   <span className="hidden sm:inline">Statutory &amp; Tax Deductions</span>
                 </p>
-                <div className="mt-1.5 flex flex-1 flex-col gap-1 text-[11px] leading-tight sm:text-sm md:mt-2 md:gap-1.5">
+                <div className="mt-1.5 flex flex-1 flex-col gap-1 text-xs leading-tight sm:text-sm md:mt-2 md:gap-1.5">
                   {deductionRows.length > 0 ? (
                     deductionRows.map((item) => (
                       <div key={item.key} className="flex items-baseline justify-between gap-1.5">
@@ -396,12 +396,12 @@ export function PayslipFullBreakdownDialog({
                           <span className="sm:hidden">{item.shortLabel || item.label}</span>
                           <span className="hidden sm:inline">{item.label}</span>
                           {item.employerNote ? (
-                            <span className="ml-1 hidden text-[10px] sm:inline">
+                            <span className="ml-1 hidden text-xs sm:inline">
                               ({item.employerNote})
                             </span>
                           ) : null}
                           {template.key !== "PH" && item.jurisdiction ? (
-                            <span className="ml-1 hidden rounded bg-muted px-1 py-0.5 text-[9px] uppercase sm:inline">
+                            <span className="ml-1 hidden rounded bg-muted px-1 py-0.5 text-xs uppercase sm:inline">
                               {item.jurisdiction}
                             </span>
                           ) : null}
@@ -429,14 +429,14 @@ export function PayslipFullBreakdownDialog({
             </div>
 
             {row.adjustmentNote ? (
-              <p className="truncate rounded-lg bg-muted/50 px-2.5 py-1.5 text-[11px] text-muted-foreground sm:whitespace-normal sm:text-xs">
+              <p className="truncate rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground sm:whitespace-normal sm:text-xs">
                 Note: {row.adjustmentNote}
               </p>
             ) : null}
 
             {/* Net Pay Banner */}
             <div className="flex items-center justify-between gap-3 rounded-xl bg-navy px-3.5 py-2.5 text-white md:px-5 md:py-3.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-white/90 md:text-xs">
+              <span className="text-xs font-bold uppercase tracking-wider text-white/90 md:text-xs">
                 Net Take-Home Pay
               </span>
               <span className="text-lg font-extrabold tabular-nums md:text-2xl">
@@ -461,7 +461,7 @@ export function PayslipFullBreakdownDialog({
               </div>
             ) : (
               <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 dark:border-emerald-900/60 dark:bg-emerald-950/25 md:p-3.5">
-                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                   <ReceiptText className="size-3.5" />
                   Released Payout Records
                 </p>
@@ -528,7 +528,7 @@ export function PayslipFullBreakdownDialog({
 
           {/* Recorded Shifts */}
           <div className={cn("space-y-2", mobileTab !== "shifts" && "hidden md:block")}>
-            <p className="hidden items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground md:flex">
+            <p className="hidden items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted-foreground md:flex">
               <Clock className="size-3.5" />
               Recorded Shifts ({row.shifts.length})
             </p>
@@ -550,7 +550,7 @@ export function PayslipFullBreakdownDialog({
                         <p className="font-semibold text-foreground">
                           {formatIsoDateDisplay(shift.workDate)}
                         </p>
-                        <p className="truncate text-[11px] text-muted-foreground tabular-nums">
+                        <p className="truncate text-xs text-muted-foreground tabular-nums">
                           {shift.clockInLabel} – {shift.clockOutLabel} ·{" "}
                           {formatShiftDuration(shift.workedMinutes)}
                           {shift.overtimeMinutes > 0
@@ -564,17 +564,17 @@ export function PayslipFullBreakdownDialog({
                             type="button"
                             variant="outline"
                             size="sm"
-                            className="h-7 px-2 text-[11px] text-primary"
+                            className="h-7 px-2 text-xs text-primary"
                             onClick={() => onAdjustShiftOvertime(shift)}
                           >
                             Adjust OT
                           </Button>
                         ) : shift.isOpenShift ? (
-                          <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                          <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
                             Active
                           </span>
                         ) : (
-                          <span className="text-[11px] text-muted-foreground">—</span>
+                          <span className="text-xs text-muted-foreground">—</span>
                         )}
                       </div>
                     </div>
@@ -584,7 +584,7 @@ export function PayslipFullBreakdownDialog({
                 {/* Desktop table */}
                 <div className="hidden overflow-x-auto rounded-xl border border-border md:block">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-border bg-muted/40 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <thead className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                       <tr>
                         <th className="px-3 py-2">Date</th>
                         <th className="px-3 py-2">Clock In / Out</th>
@@ -622,7 +622,7 @@ export function PayslipFullBreakdownDialog({
                                 Adjust OT
                               </Button>
                             ) : shift.isOpenShift ? (
-                              <span className="text-[11px] text-amber-600 dark:text-amber-400">
+                              <span className="text-xs text-amber-600 dark:text-amber-400">
                                 Active
                               </span>
                             ) : (

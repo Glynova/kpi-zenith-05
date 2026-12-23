@@ -277,21 +277,21 @@ export function LegalEntitiesPanel({
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-foreground">{entity.legalName}</span>
-                      <Badge variant="outline" className="text-[10px] font-mono">
+                      <Badge variant="outline" className="text-xs font-mono">
                         {entity.code}
                       </Badge>
                       {entity.isDefault ? (
-                        <Badge variant="secondary" className="text-[10px]">
+                        <Badge variant="secondary" className="text-xs">
                           Default
                         </Badge>
                       ) : null}
                       {entity.needsCountryConfirmation ? (
-                        <Badge className="border-0 bg-amber-500/15 text-[10px] text-amber-800 dark:text-amber-300">
+                        <Badge className="border-0 bg-amber-500/15 text-xs text-amber-800 dark:text-amber-300">
                           <AlertTriangle className="mr-1 size-3" />
                           Country unconfirmed
                         </Badge>
                       ) : (
-                        <Badge className="border-0 bg-emerald-500/15 text-[10px] text-emerald-700 dark:text-emerald-300">
+                        <Badge className="border-0 bg-emerald-500/15 text-xs text-emerald-700 dark:text-emerald-300">
                           <CheckCircle2 className="mr-1 size-3" />
                           {entity.countryCode}
                           {hasPack ? " · Pack ready" : " · Manual/Off only"}

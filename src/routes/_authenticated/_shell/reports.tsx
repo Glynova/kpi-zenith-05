@@ -166,7 +166,7 @@ function ReportsPage() {
                   </div>
                   <span
                     className={cn(
-                      "text-[11px] tabular-nums",
+                      "text-xs tabular-nums",
                       isToday ? "font-semibold text-primary" : "text-muted-foreground",
                     )}
                   >

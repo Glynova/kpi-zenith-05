@@ -84,7 +84,7 @@ export async function resolvePrintableStaffAvatarSrc(params: {
 }
 
 const SIZE_CLASSES = {
-  xs: "size-7 text-[10px]",
+  xs: "size-7 text-xs",
   sm: "size-9 text-xs",
   md: "size-11 text-sm",
   lg: "size-12 text-sm",
@@ -286,13 +286,13 @@ export function StaffAvatarField({
           ) : null}
         </div>
         <div className="space-y-1">
-          <span className="block text-[11px] font-semibold text-muted-foreground">
+          <span className="block text-xs font-semibold text-muted-foreground">
             Default avatar{avatarUrl ? " (fallback)" : ""}
           </span>
           <div
             role="group"
             aria-label="Default staff avatar"
-            className="inline-grid grid-cols-3 rounded-lg border border-border bg-muted/60 p-0.5 text-[11px] font-semibold"
+            className="inline-grid grid-cols-3 rounded-lg border border-border bg-muted/60 p-0.5 text-xs font-semibold"
           >
             {DEFAULT_OPTIONS.map((opt) => (
               <button

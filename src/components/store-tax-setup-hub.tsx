@@ -655,7 +655,7 @@ export function StoreTaxSetupHub({
           )}
         />
         {field.helpText && (
-          <span className="block text-[11px] text-muted-foreground">{field.helpText}</span>
+          <span className="block text-xs text-muted-foreground">{field.helpText}</span>
         )}
       </label>
     );
@@ -679,7 +679,7 @@ export function StoreTaxSetupHub({
             <p className="mt-0.5 text-xs text-muted-foreground">{row.sourceLabel}</p>
           </div>
           <div className="text-right">
-            <span className="block text-[11px] text-muted-foreground">Next number</span>
+            <span className="block text-xs text-muted-foreground">Next number</span>
             <span className="block font-mono text-sm font-semibold tabular-nums text-primary">
               {previewNext}
             </span>
@@ -703,7 +703,7 @@ export function StoreTaxSetupHub({
               <span className="font-mono text-sm font-semibold tabular-nums text-foreground">
                 {row.lastNumber > 0 ? row.lastNumber : "None yet"}
               </span>
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 {row.source === "doc_sequences" || row.source === "pos_terminal_sequences"
                   ? "Live DB"
                   : row.lastNumber > 0
@@ -880,7 +880,7 @@ export function StoreTaxSetupHub({
                 ariaLabel="Country and Compliance Pack"
                 testId="country-picker"
               />
-              <span className="block text-[11px] text-muted-foreground">
+              <span className="block text-xs text-muted-foreground">
                 Engine: {activeCompliance.engineLabel} · Default {activeCountry.defaultTaxName}{" "}
                 {activeCountry.defaultRate > 0 ? `(${activeCountry.defaultRate}%)` : "(0%)"}
               </span>
@@ -901,7 +901,7 @@ export function StoreTaxSetupHub({
                 ariaLabel="Currency"
                 testId="currency-picker"
               />
-              <span className="block text-[11px] text-muted-foreground">
+              <span className="block text-xs text-muted-foreground">
                 Defaults to {activeCountry.currencyCode} ({activeCountry.currencyName}). Override
                 anytime.
               </span>
@@ -994,7 +994,7 @@ export function StoreTaxSetupHub({
                 <span className="text-xs font-medium text-muted-foreground">
                   Receipt Footer Message
                 </span>
-                <span className="text-[11px] tabular-nums text-muted-foreground">
+                <span className="text-xs tabular-nums text-muted-foreground">
                   {footerDraft.length}/{RECEIPT_FOOTER_MAX_LENGTH}
                 </span>
               </div>
@@ -1130,7 +1130,7 @@ export function StoreTaxSetupHub({
                     {activeCountry.code === "PH" && (
                       <span
                         className={cn(
-                          "inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                          "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold",
                           hasBirPermitDetails
                             ? "border border-border bg-muted text-foreground"
                             : "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
@@ -1221,7 +1221,7 @@ export function StoreTaxSetupHub({
 
             <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-border bg-muted/30 p-3 text-xs">
               <div className="space-y-0.5">
-                <span className="block text-[11px] text-muted-foreground">Current</span>
+                <span className="block text-xs text-muted-foreground">Current</span>
                 <span className="block font-semibold text-foreground">
                   {activeCountry.flag} {activeCountry.name}
                 </span>
@@ -1230,7 +1230,7 @@ export function StoreTaxSetupHub({
                 </span>
               </div>
               <div className="space-y-0.5 border-l border-border pl-2.5">
-                <span className="block text-[11px] text-muted-foreground">New</span>
+                <span className="block text-xs text-muted-foreground">New</span>
                 <span className="block font-semibold text-foreground">
                   {pendingCountry.flag} {pendingCountry.name}
                 </span>

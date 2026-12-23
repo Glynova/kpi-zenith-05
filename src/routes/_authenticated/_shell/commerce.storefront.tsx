@@ -118,7 +118,7 @@ function StorefrontPage() {
         aria-label="Storefront readiness"
       >
         {checks.map((check) => (
-          <div key={check.label} className="surface-card min-w-0 p-4">
+          <div key={check.label} className="shop-card min-w-0 p-4">
             <div className="flex items-center gap-2">
               {check.ready ? (
                 <Check className="size-4 shrink-0 text-success" />
@@ -132,7 +132,7 @@ function StorefrontPage() {
         ))}
       </section>
 
-      <section className="surface-card flex min-w-0 flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+      <section className="shop-card flex min-w-0 flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
         <div className="flex min-w-0 items-center gap-4">
           {business?.logo_url ? (
             <img
@@ -141,7 +141,7 @@ function StorefrontPage() {
               className="size-14 shrink-0 rounded-lg border border-border object-contain p-1"
             />
           ) : (
-            <div className="grid size-14 shrink-0 place-items-center rounded-lg border border-border bg-muted-surface">
+            <div className="grid size-14 shrink-0 place-items-center rounded-lg border border-border bg-muted">
               <Globe2 className="size-6 text-muted-foreground" />
             </div>
           )}
@@ -183,14 +183,12 @@ function StorefrontPage() {
           </span>
         )}
         {catalogQuery.isPending ? (
-          <div className="surface-card p-6 text-sm text-muted-foreground">
-            Loading active catalog…
-          </div>
+          <div className="shop-card p-6 text-sm text-muted-foreground">Loading active catalog…</div>
         ) : filteredItems.length ? (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {filteredItems.map((item) => (
-              <article key={item.key} className="surface-card min-w-0 overflow-hidden">
-                <div className="grid aspect-[4/3] place-items-center overflow-hidden border-b border-border bg-muted-surface">
+              <article key={item.key} className="shop-card min-w-0 overflow-hidden">
+                <div className="grid aspect-[4/3] place-items-center overflow-hidden border-b border-border bg-muted">
                   {item.imageUrl ? (
                     <img
                       src={item.imageUrl}
@@ -222,12 +220,12 @@ function StorefrontPage() {
             ))}
           </div>
         ) : catalogQuery.isError ? null : previewItems.length ? (
-          <div className="surface-card p-8 text-center">
+          <div className="shop-card p-8 text-center">
             <Search className="mx-auto size-6 text-muted-foreground" />
             <h3 className="mt-3 font-medium">No matching catalog items</h3>
           </div>
         ) : (
-          <div className="surface-card p-8 text-center">
+          <div className="shop-card p-8 text-center">
             <ShoppingBag className="mx-auto size-6 text-muted-foreground" />
             <h3 className="mt-3 font-medium">No active catalog items to preview</h3>
             <Button asChild variant="outline" className="mt-4">

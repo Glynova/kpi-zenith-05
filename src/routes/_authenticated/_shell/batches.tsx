@@ -352,7 +352,7 @@ function ExpiringSoonPage() {
                 >
                   {card.count}
                 </span>
-                <span className="text-[11px] font-semibold text-muted-foreground tabular-nums">
+                <span className="text-xs font-semibold text-muted-foreground tabular-nums">
                   {card.meta}
                 </span>
               </div>
@@ -372,7 +372,7 @@ function ExpiringSoonPage() {
                 type="button"
                 onClick={() => setFilter(opt.id)}
                 className={cn(
-                  "inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[10px] px-3.5 py-1.5 text-[13px] font-semibold transition",
+                  "inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[10px] px-3.5 py-1.5 text-xs font-semibold transition",
                   active
                     ? "bg-pill-active text-pill-active-foreground shadow-xs"
                     : "border border-border bg-card text-muted-foreground hover:border-foreground/25 hover:text-foreground",
@@ -381,7 +381,7 @@ function ExpiringSoonPage() {
                 <span>{opt.label}</span>
                 <span
                   className={cn(
-                    "rounded-[6px] px-1.5 py-0.5 text-[11px] font-bold tabular-nums",
+                    "rounded-[6px] px-1.5 py-0.5 text-xs font-bold tabular-nums",
                     active
                       ? "bg-white/15 text-pill-active-foreground"
                       : "bg-muted text-muted-foreground",
@@ -457,16 +457,16 @@ function ExpiringSoonPage() {
                         {entry.itemName}
                       </span>
                       {entry.source === "batch" && entry.batchNumber ? (
-                        <span className="rounded-[6px] bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground">
+                        <span className="rounded-[6px] bg-muted px-1.5 py-0.5 font-mono text-xs font-semibold text-muted-foreground">
                           {entry.batchNumber}
                         </span>
                       ) : (
-                        <span className="rounded-[6px] bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                        <span className="rounded-[6px] bg-muted px-1.5 py-0.5 text-xs font-semibold text-muted-foreground">
                           Item
                         </span>
                       )}
                     </div>
-                    <span className="mt-0.5 block break-words text-[13px] font-medium leading-snug text-muted-foreground tabular-nums">
+                    <span className="mt-0.5 block break-words text-xs font-medium leading-snug text-muted-foreground tabular-nums">
                       {entry.remainingQuantity} {entry.sellBy} ·{" "}
                       {formatExpiryDisplayDate(entry.expiryDateIso)}
                     </span>
@@ -748,7 +748,7 @@ function ExpiringSoonPage() {
                     {writeOffTarget.itemName}
                   </span>
                   {writeOffTarget.batchNumber && (
-                    <span className="rounded-[6px] bg-card px-1.5 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground">
+                    <span className="rounded-[6px] bg-card px-1.5 py-0.5 font-mono text-xs font-semibold text-muted-foreground">
                       {writeOffTarget.batchNumber}
                     </span>
                   )}

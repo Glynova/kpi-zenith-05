@@ -683,7 +683,7 @@ export function TimeHistoryPayslipsPanel({
                       </>
                     ) : null}
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-1.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                  <div className="flex flex-wrap items-center gap-x-1.5 font-mono text-xs text-muted-foreground tabular-nums">
                     <span>
                       Reg {formatExactPayCurrency(p.regularPay, businessInfo.currency)} (
                       {formatExactPayCurrency(p.perMinuteRate, businessInfo.currency)}/min ×{" "}
@@ -705,7 +705,7 @@ export function TimeHistoryPayslipsPanel({
                   p.additionAmount > 0 ||
                   p.deductionAmount > 0 ||
                   p.adjustmentNote ? (
-                    <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground tabular-nums">
+                    <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground tabular-nums">
                       {p.isBasePayOverridden ? (
                         <span className="font-mono font-semibold text-foreground">
                           Base override{" "}
@@ -751,7 +751,7 @@ export function TimeHistoryPayslipsPanel({
 
                 <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
                   <div className="text-left sm:text-right">
-                    <div className="text-[11px] font-medium text-muted-foreground">Net pay</div>
+                    <div className="text-xs font-medium text-muted-foreground">Net pay</div>
                     <div className="font-mono text-base font-bold tabular-nums text-foreground">
                       {formatExactPayCurrency(p.netPay, businessInfo.currency)}
                     </div>
@@ -847,7 +847,7 @@ export function TimeHistoryPayslipsPanel({
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[760px] border-collapse text-left text-xs">
                   <thead>
-                    <tr className="border-b border-border bg-muted/40 text-[11px] font-semibold text-muted-foreground">
+                    <tr className="border-b border-border bg-muted/40 text-xs font-semibold text-muted-foreground">
                       <th className="px-4 py-2.5">Date</th>
                       <th className="px-4 py-2.5">Staff</th>
                       <th className="px-4 py-2.5">Clock in</th>
@@ -873,7 +873,7 @@ export function TimeHistoryPayslipsPanel({
                           </td>
                           <td className="px-4 py-2.5">
                             <div className="font-medium text-foreground">{shift.employeeName}</div>
-                            <div className="text-[11px] text-muted-foreground">
+                            <div className="text-xs text-muted-foreground">
                               {shift.employeeCode ? (
                                 <span className="font-mono tabular-nums">
                                   {shift.employeeCode} ·{" "}
@@ -916,7 +916,7 @@ export function TimeHistoryPayslipsPanel({
                                 >
                                   {shift.overtimeMinutes > 0 ? shift.overtimeDurationLabel : "0m"}
                                 </span>{" "}
-                                <span className="text-[11px] text-muted-foreground">
+                                <span className="text-xs text-muted-foreground">
                                   · {shift.overtimeSource === "manual" ? "Manual" : "Auto"}
                                 </span>
                               </span>
@@ -946,7 +946,7 @@ export function TimeHistoryPayslipsPanel({
                                     overtimeSource: shift.overtimeSource,
                                   })
                                 }
-                                className="inline-flex h-7 items-center rounded-md border border-border bg-background px-2 text-[11px] font-semibold text-foreground hover:bg-muted/60"
+                                className="inline-flex h-7 items-center rounded-md border border-border bg-background px-2 text-xs font-semibold text-foreground hover:bg-muted/60"
                               >
                                 Adjust OT
                               </button>
@@ -1115,7 +1115,7 @@ function PayslipPaperCard({
             <div className="mt-0.5 text-xs text-slate-600">{business.address}</div>
           ) : null}
           {business.tin ? (
-            <div className="mt-0.5 font-mono text-[11px] text-slate-600">TIN: {business.tin}</div>
+            <div className="mt-0.5 font-mono text-xs text-slate-600">TIN: {business.tin}</div>
           ) : null}
         </div>
         <div className="text-left sm:text-right">
@@ -1128,28 +1128,28 @@ function PayslipPaperCard({
 
       <dl className="grid grid-cols-2 gap-3 border-b border-slate-200 py-3.5 sm:grid-cols-4">
         <div>
-          <dt className="text-[11px] font-semibold text-slate-500">Employee Name</dt>
+          <dt className="text-xs font-semibold text-slate-500">Employee Name</dt>
           <dd className="mt-0.5 text-xs font-bold text-slate-900">{payslip.name}</dd>
         </div>
         <div>
-          <dt className="text-[11px] font-semibold text-slate-500">Employee ID</dt>
+          <dt className="text-xs font-semibold text-slate-500">Employee ID</dt>
           <dd className="mt-0.5 font-mono text-xs font-bold text-slate-900">
             {payslip.employeeCode || "—"}
           </dd>
         </div>
         <div>
-          <dt className="text-[11px] font-semibold text-slate-500">Role</dt>
+          <dt className="text-xs font-semibold text-slate-500">Role</dt>
           <dd className="mt-0.5 text-xs font-bold text-slate-900">{payslip.role}</dd>
         </div>
         <div>
-          <dt className="text-[11px] font-semibold text-slate-500">Daily Rate</dt>
+          <dt className="text-xs font-semibold text-slate-500">Daily Rate</dt>
           <dd className="mt-0.5 font-mono text-xs font-bold tabular-nums text-slate-900">
             {formatExactPayCurrency(payslip.dailyRate, currency)}
           </dd>
         </div>
       </dl>
 
-      <div className="mt-4 text-[11px] font-extrabold uppercase tracking-wide text-slate-700">
+      <div className="mt-4 text-xs font-extrabold uppercase tracking-wide text-slate-700">
         Rate &amp; Net Pay Breakdown ({STANDARD_WORKDAY_HOURS}h Standard Workday)
       </div>
       <div className="mt-2 divide-y divide-slate-200 rounded-md border border-slate-200 text-xs">
@@ -1290,10 +1290,10 @@ function PayslipPaperCard({
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border-2 border-slate-900 bg-slate-50 px-4 py-3">
         <div>
-          <div className="text-[11px] font-extrabold uppercase tracking-wide text-slate-900">
+          <div className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
             Net Pay
           </div>
-          <div className="font-mono text-[11px] text-slate-600 tabular-nums">
+          <div className="font-mono text-xs text-slate-600 tabular-nums">
             {payslip.isBasePayOverridden
               ? `Override Base ${formatExactPayCurrency(payslip.effectiveBasePay, currency)}`
               : payslip.overtimeMinutes > 0
@@ -1315,7 +1315,7 @@ function PayslipPaperCard({
         </div>
       </div>
 
-      <div className="mt-4 text-[11px] font-extrabold uppercase tracking-wide text-slate-700">
+      <div className="mt-4 text-xs font-extrabold uppercase tracking-wide text-slate-700">
         Time History &amp; Shift Log
       </div>
       {payslip.shifts.length === 0 ? (
@@ -1326,7 +1326,7 @@ function PayslipPaperCard({
         <div className="mt-2 overflow-x-auto rounded-md border border-slate-200">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-600">
+              <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-600">
                 <th className="px-3 py-2">Date</th>
                 <th className="px-3 py-2">In</th>
                 <th className="px-3 py-2">Out</th>
@@ -1359,7 +1359,7 @@ function PayslipPaperCard({
                         <span className={s.overtimeMinutes > 0 ? "font-bold text-amber-700" : ""}>
                           {s.overtimeMinutes > 0 ? s.overtimeDurationLabel : "0m"}
                         </span>{" "}
-                        <span className="text-[10px] text-slate-500">
+                        <span className="text-xs text-slate-500">
                           · {s.overtimeSource === "manual" ? "Manual" : "Auto"}
                         </span>
                       </span>
@@ -1382,19 +1382,19 @@ function PayslipPaperCard({
 
       <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2">
         <div className="pt-6">
-          <div className="border-t border-slate-500 pt-1.5 text-[11px] font-bold text-slate-900">
+          <div className="border-t border-slate-500 pt-1.5 text-xs font-bold text-slate-900">
             Prepared / Approved By
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="text-xs text-slate-500">
             {business.preparedByName || "Authorized Signatory"} ·{" "}
             {business.preparedByRole || "Management"}
           </div>
         </div>
         <div className="pt-6">
-          <div className="border-t border-slate-500 pt-1.5 text-[11px] font-bold text-slate-900">
+          <div className="border-t border-slate-500 pt-1.5 text-xs font-bold text-slate-900">
             Received By (Employee Signature &amp; Date)
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="text-xs text-slate-500">
             {payslip.name}
             {payslip.employeeCode ? ` · ${payslip.employeeCode}` : ""}
           </div>
@@ -1425,7 +1425,7 @@ function CombinedPayrollPaperCard({
             <div className="mt-0.5 text-xs text-slate-600">{business.address}</div>
           ) : null}
           {business.tin ? (
-            <div className="mt-0.5 font-mono text-[11px] text-slate-600">TIN: {business.tin}</div>
+            <div className="mt-0.5 font-mono text-xs text-slate-600">TIN: {business.tin}</div>
           ) : null}
         </div>
         <div className="text-left sm:text-right">
@@ -1438,34 +1438,34 @@ function CombinedPayrollPaperCard({
 
       <dl className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
-          <dt className="text-[11px] font-semibold text-slate-500">Staff Included</dt>
+          <dt className="text-xs font-semibold text-slate-500">Staff Included</dt>
           <dd className="mt-0.5 font-mono text-sm font-extrabold tabular-nums">
             {report.staffCount}
           </dd>
         </div>
         <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
-          <dt className="text-[11px] font-semibold text-slate-500">Shifts Logged</dt>
+          <dt className="text-xs font-semibold text-slate-500">Shifts Logged</dt>
           <dd className="mt-0.5 font-mono text-sm font-extrabold tabular-nums">
             {report.totalShifts}
           </dd>
         </div>
         <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
-          <dt className="text-[11px] font-semibold text-slate-500">Worked Time</dt>
+          <dt className="text-xs font-semibold text-slate-500">Worked Time</dt>
           <dd className="mt-0.5 font-mono text-sm font-extrabold tabular-nums">
             {report.totalDurationLabel}
           </dd>
           {report.totalOvertimeMinutes > 0 ? (
-            <dd className="mt-0.5 font-mono text-[10px] text-slate-500 tabular-nums">
+            <dd className="mt-0.5 font-mono text-xs text-slate-500 tabular-nums">
               Includes {report.totalOvertimeDurationLabel} OT
             </dd>
           ) : null}
         </div>
         <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
-          <dt className="text-[11px] font-semibold text-slate-500">Total Net Pay</dt>
+          <dt className="text-xs font-semibold text-slate-500">Total Net Pay</dt>
           <dd className="mt-0.5 font-mono text-sm font-extrabold tabular-nums">
             {formatExactPayCurrency(report.totalNetPay, currency)}
           </dd>
-          <dd className="mt-0.5 font-mono text-[10px] text-slate-500 tabular-nums">
+          <dd className="mt-0.5 font-mono text-xs text-slate-500 tabular-nums">
             {report.totalAdditions > 0 ||
             report.totalDeductions > 0 ||
             report.payslips.some((p) => p.isBasePayOverridden) ? (
@@ -1487,7 +1487,7 @@ function CombinedPayrollPaperCard({
       <div className="mt-4 overflow-x-auto rounded-md border border-slate-200">
         <table className="w-full border-collapse text-left text-xs">
           <thead>
-            <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-600">
+            <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-600">
               <th className="px-3 py-2">Staff</th>
               <th className="px-3 py-2">ID</th>
               <th className="px-3 py-2 text-right">Shifts</th>
@@ -1509,11 +1509,11 @@ function CombinedPayrollPaperCard({
                 <tr key={p.staffId}>
                   <td className="px-3 py-2">
                     <div className="font-semibold">{p.name}</div>
-                    <div className="text-[11px] text-slate-500">
+                    <div className="text-xs text-slate-500">
                       {p.role} · {formatExactPayCurrency(p.dailyRate, currency)}/day · OT {otRule}
                     </div>
                     {p.adjustmentNote ? (
-                      <div className="text-[10px] text-slate-500">Note: {p.adjustmentNote}</div>
+                      <div className="text-xs text-slate-500">Note: {p.adjustmentNote}</div>
                     ) : null}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 font-mono tabular-nums">
@@ -1532,7 +1532,7 @@ function CombinedPayrollPaperCard({
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
                     <div>{formatExactPayCurrency(p.effectiveBasePay, currency)}</div>
-                    <div className="text-[10px] text-slate-500">
+                    <div className="text-xs text-slate-500">
                       {p.isBasePayOverridden
                         ? `Override (calc ${formatExactPayCurrency(p.calculatedPay, currency)})`
                         : `Reg ${formatExactPayCurrency(p.regularPay, currency)} · OT ${formatExactPayCurrency(p.overtimePay, currency)}`}
@@ -1600,19 +1600,19 @@ function CombinedPayrollPaperCard({
 
       <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2">
         <div className="pt-6">
-          <div className="border-t border-slate-500 pt-1.5 text-[11px] font-bold text-slate-900">
+          <div className="border-t border-slate-500 pt-1.5 text-xs font-bold text-slate-900">
             Prepared By
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="text-xs text-slate-500">
             {business.preparedByName || "Authorized Signatory"} ·{" "}
             {business.preparedByRole || "Management"}
           </div>
         </div>
         <div className="pt-6">
-          <div className="border-t border-slate-500 pt-1.5 text-[11px] font-bold text-slate-900">
+          <div className="border-t border-slate-500 pt-1.5 text-xs font-bold text-slate-900">
             Approved By (Owner / Manager)
           </div>
-          <div className="text-[11px] text-slate-500">Signature &amp; Date</div>
+          <div className="text-xs text-slate-500">Signature &amp; Date</div>
         </div>
       </div>
     </div>

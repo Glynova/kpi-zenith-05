@@ -570,7 +570,7 @@ export function WithholdingCompliancePanel() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <span className="font-medium text-foreground">{doc.payeeName}</span>
-                        <span className="font-mono text-[11px] text-muted-foreground">
+                        <span className="font-mono text-xs text-muted-foreground">
                           {doc.reference}
                         </span>
                         <InlineStatus tone="warning">
@@ -703,7 +703,7 @@ export function WithholdingCompliancePanel() {
                             {row.customerName}
                           </span>
                           {row.customerTin && (
-                            <span className="block font-mono text-[11px] text-muted-foreground">
+                            <span className="block font-mono text-xs text-muted-foreground">
                               TIN {row.customerTin}
                             </span>
                           )}
@@ -734,7 +734,7 @@ export function WithholdingCompliancePanel() {
                               <button
                                 type="button"
                                 onClick={() => void handlePreviewAttachment(row)}
-                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-[11px] font-medium text-foreground hover:bg-muted"
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-muted"
                               >
                                 <Eye className="size-3" /> View
                               </button>
@@ -748,7 +748,7 @@ export function WithholdingCompliancePanel() {
                                 setAttachRefNo(row.form2307Ref || "");
                                 setAttachFile(null);
                               }}
-                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-[11px] font-semibold text-primary hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-primary hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               <FileCheck2 className="size-3" />
                               {row.certificateStatus === "collected"
@@ -788,11 +788,11 @@ export function WithholdingCompliancePanel() {
                     <span className="font-medium text-foreground">
                       {log.reason || `${log.entityName} · ${log.fieldName}`}
                     </span>
-                    <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                    <span className="font-mono text-xs tabular-nums text-muted-foreground">
                       {log.manilaCreatedAt || formatManilaTimestamp(log.createdAt)}
                     </span>
                   </div>
-                  <span className="mt-1 block text-[11px] text-muted-foreground">
+                  <span className="mt-1 block text-xs text-muted-foreground">
                     Actor: {log.actorEmail || "system"} · Entity: {log.entityName} ({log.entityId})
                   </span>
                 </div>

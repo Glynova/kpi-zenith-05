@@ -336,7 +336,7 @@ export function PayrollPayoutDialog({
                 );
               })}
             </div>
-            <p className="text-[11px] text-muted-foreground">Account: {linkedCardName}</p>
+            <p className="text-xs text-muted-foreground">Account: {linkedCardName}</p>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -384,7 +384,7 @@ export function PayrollPayoutDialog({
                 <span className="block font-semibold text-foreground">
                   Deduct from register drawer
                 </span>
-                <span className="block text-[11px] text-muted-foreground">
+                <span className="block text-xs text-muted-foreground">
                   Logs a cash out movement for today&rsquo;s till count.
                 </span>
               </span>

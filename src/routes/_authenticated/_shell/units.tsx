@@ -139,7 +139,7 @@ function WaysToSellPage() {
               disabled={isReadOnly}
               title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
               onClick={() => openConversionModal()}
-              className="inline-flex h-11 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-border bg-card px-3.5 text-[13px] font-semibold text-foreground shadow-[var(--shadow-card)] transition hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50 sm:px-4 sm:text-sm"
+              className="inline-flex h-11 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-[var(--shadow-card)] transition hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50 sm:px-4 sm:text-sm"
             >
               <ArrowRightLeft className="size-4 shrink-0 text-primary" />
               <span>Unit conversion</span>

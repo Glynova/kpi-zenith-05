@@ -113,9 +113,7 @@ function MetallicCardFace({
 
       <div className="relative z-10 flex items-start justify-between gap-2 pointer-events-none">
         <div className="min-w-0">
-          <p
-            className={cn("truncate text-[11px] font-semibold tracking-wide", theme.mutedTextClass)}
-          >
+          <p className={cn("truncate text-xs font-semibold tracking-wide", theme.mutedTextClass)}>
             {subtitle}
           </p>
           <p className="mt-0.5 truncate font-display text-[15px] font-bold leading-tight">{name}</p>
@@ -131,7 +129,7 @@ function MetallicCardFace({
             </span>
           )}
           {badgeText ? (
-            <span className={cn("text-[11px] font-semibold tracking-wide", theme.mutedTextClass)}>
+            <span className={cn("text-xs font-semibold tracking-wide", theme.mutedTextClass)}>
               {badgeText}
             </span>
           ) : (
@@ -166,16 +164,14 @@ function MetallicCardFace({
         <div className="min-w-0">
           <p
             className={cn(
-              "truncate text-[12px] font-medium tabular-nums tracking-wider",
+              "truncate text-xs font-medium tabular-nums tracking-wider",
               theme.mutedTextClass,
             )}
           >
             {last4 ? `•••• •••• •••• ${last4}` : holderName || "Business account"}
           </p>
         </div>
-        <span
-          className={cn("shrink-0 text-[11px] font-semibold tracking-wide", theme.mutedTextClass)}
-        >
+        <span className={cn("shrink-0 text-xs font-semibold tracking-wide", theme.mutedTextClass)}>
           {kindLabel}
         </span>
       </div>
@@ -411,10 +407,7 @@ export function FinanceCardDialog({
                 <div className="relative z-10 flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p
-                      className={cn(
-                        "truncate text-[11px] font-semibold",
-                        previewTheme.mutedTextClass,
-                      )}
+                      className={cn("truncate text-xs font-semibold", previewTheme.mutedTextClass)}
                     >
                       {institution.trim() || KIND_LABELS[kind]}
                     </p>
@@ -423,10 +416,7 @@ export function FinanceCardDialog({
                     </p>
                   </div>
                   <span
-                    className={cn(
-                      "shrink-0 text-[11px] font-semibold",
-                      previewTheme.mutedTextClass,
-                    )}
+                    className={cn("shrink-0 text-xs font-semibold", previewTheme.mutedTextClass)}
                   >
                     {previewTheme.label}
                   </span>

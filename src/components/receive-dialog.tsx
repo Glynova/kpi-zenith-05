@@ -69,7 +69,7 @@ function LineLabel({ l }: { l: Line }) {
         {l.name}
         {l.variant_name ? `, ${l.variant_name}` : ""}
       </p>
-      {l.sku && <p className="truncate text-[11px] text-muted-foreground">SKU {l.sku}</p>}
+      {l.sku && <p className="truncate text-xs text-muted-foreground">SKU {l.sku}</p>}
     </div>
   );
 }
@@ -348,7 +348,7 @@ export function ReceiveDialog({
               Delivery validation summary
             </p>
             <table className="w-full min-w-[560px] text-sm">
-              <thead className="text-[11px] text-muted-foreground">
+              <thead className="text-xs text-muted-foreground">
                 <tr className="border-b border-border">
                   <th className="sticky left-0 z-10 bg-background px-3 py-2 text-left">Item</th>
                   <th className="px-2 py-2 text-right">Received</th>
@@ -366,7 +366,7 @@ export function ReceiveDialog({
                       <td className="sticky left-0 z-10 max-w-[220px] bg-background px-3 py-2">
                         <LineLabel l={l} />
                         {(l.condition !== "Good" || l.note) && (
-                          <p className="text-[11px] text-muted-foreground">
+                          <p className="text-xs text-muted-foreground">
                             {l.condition}
                             {l.note ? ` · ${l.note}` : ""}
                           </p>
@@ -378,7 +378,7 @@ export function ReceiveDialog({
                       <td className="px-2 py-2 text-right font-medium">
                         {formatNumber(accepted(l), 0)}
                         {negativeOnHand(l) < 0 && accepted(l) > 0 && (
-                          <span className="mt-1 block text-[11px] font-normal text-warning">
+                          <span className="mt-1 block text-xs font-normal text-warning">
                             {formatNumber(Math.min(accepted(l), -negativeOnHand(l)), 0)} units cover
                             previous negative stock
                           </span>
@@ -398,7 +398,7 @@ export function ReceiveDialog({
         ) : (
           <div className="overflow-x-auto rounded-lg border border-border">
             <table className="w-full min-w-[640px] text-sm">
-              <thead className="text-[11px] text-muted-foreground">
+              <thead className="text-xs text-muted-foreground">
                 <tr className="border-b border-border">
                   <th className="sticky left-0 z-10 bg-background px-3 py-2 text-left">Item</th>
                   <th className="px-2 py-2 text-left">Remaining</th>
@@ -457,7 +457,7 @@ export function ReceiveDialog({
                           <td colSpan={7} className="px-3 py-3">
                             <div className="grid gap-2 sm:grid-cols-3">
                               <div>
-                                <Label className="mb-1 block text-[11px] text-muted-foreground">
+                                <Label className="mb-1 block text-xs text-muted-foreground">
                                   Condition
                                 </Label>
                                 <Select
@@ -477,7 +477,7 @@ export function ReceiveDialog({
                                 </Select>
                               </div>
                               <div className="sm:col-span-2">
-                                <Label className="mb-1 block text-[11px] text-muted-foreground">
+                                <Label className="mb-1 block text-xs text-muted-foreground">
                                   Line note
                                 </Label>
                                 <Input
@@ -488,7 +488,7 @@ export function ReceiveDialog({
                               </div>
                               {trackBatch && (
                                 <div>
-                                  <Label className="mb-1 block text-[11px] text-muted-foreground">
+                                  <Label className="mb-1 block text-xs text-muted-foreground">
                                     Batch number
                                   </Label>
                                   <Input
@@ -500,7 +500,7 @@ export function ReceiveDialog({
                               )}
                               {trackBatch && (
                                 <div>
-                                  <Label className="mb-1 block text-[11px] text-muted-foreground">
+                                  <Label className="mb-1 block text-xs text-muted-foreground">
                                     Manufactured
                                   </Label>
                                   <Input
@@ -515,7 +515,7 @@ export function ReceiveDialog({
                               )}
                               {trackExpiry && (
                                 <div>
-                                  <Label className="mb-1 block text-[11px] text-muted-foreground">
+                                  <Label className="mb-1 block text-xs text-muted-foreground">
                                     Expiry
                                   </Label>
                                   <Input
@@ -528,8 +528,8 @@ export function ReceiveDialog({
                                     <p
                                       className={
                                         exp.tone === "valid"
-                                          ? "mt-1 text-[11px] text-muted-foreground"
-                                          : "mt-1 text-[11px] font-medium text-destructive"
+                                          ? "mt-1 text-xs text-muted-foreground"
+                                          : "mt-1 text-xs font-medium text-destructive"
                                       }
                                     >
                                       {exp.label}
@@ -539,7 +539,7 @@ export function ReceiveDialog({
                               )}
                               {l.track_serial && (
                                 <div className="sm:col-span-3">
-                                  <Label className="mb-1 block text-[11px] text-muted-foreground">
+                                  <Label className="mb-1 block text-xs text-muted-foreground">
                                     Serial numbers ({accepted(l)} required, one per line)
                                   </Label>
                                   <Textarea

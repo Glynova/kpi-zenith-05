@@ -430,7 +430,7 @@ export function StockCatalogView() {
               key={group.id}
               type="button"
               onClick={() => setMobileToolGroupId(group.id)}
-              className="inline-flex h-11 min-w-0 flex-1 basis-[calc(50%-0.25rem)] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border/80 bg-muted/45 px-3 text-[13px] font-semibold text-foreground transition hover:border-primary/35 hover:bg-secondary/70 hover:text-primary active:scale-[0.98]"
+              className="inline-flex h-11 min-w-0 flex-1 basis-[calc(50%-0.25rem)] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border/80 bg-muted/45 px-3 text-xs font-semibold text-foreground transition hover:border-primary/35 hover:bg-secondary/70 hover:text-primary active:scale-[0.98]"
             >
               <GroupIcon className="size-3.5 shrink-0 text-primary" />
               <span className="truncate">{group.label}</span>
@@ -445,7 +445,7 @@ export function StockCatalogView() {
               type="button"
               aria-label="Filter by category"
               className={cn(
-                "group inline-flex h-11 min-w-0 flex-1 basis-[calc(50%-0.25rem)] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-[13px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.98]",
+                "group inline-flex h-11 min-w-0 flex-1 basis-[calc(50%-0.25rem)] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.98]",
                 categoryFilter !== "all"
                   ? "border-primary/40 bg-secondary text-primary"
                   : "border-border/80 bg-muted/45 text-foreground hover:border-primary/35 hover:bg-secondary/70 hover:text-primary",
@@ -516,7 +516,7 @@ export function StockCatalogView() {
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="group inline-flex h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-border/80 bg-card px-2 text-xs font-semibold text-foreground shadow-xs transition hover:border-primary/35 hover:bg-secondary/70 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary data-[state=open]:border-primary/40 data-[state=open]:bg-secondary data-[state=open]:text-primary xl:gap-1.5 xl:px-3 xl:text-[13px]"
+                    className="group inline-flex h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-border/80 bg-card px-2 text-xs font-semibold text-foreground shadow-xs transition hover:border-primary/35 hover:bg-secondary/70 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary data-[state=open]:border-primary/40 data-[state=open]:bg-secondary data-[state=open]:text-primary xl:gap-1.5 xl:px-3 xl:text-xs"
                   >
                     <GroupIcon className="size-3.5 shrink-0 text-primary" />
                     <span>{group.label}</span>
@@ -545,7 +545,7 @@ export function StockCatalogView() {
                           }
                           navigate({ to: tool.to });
                         }}
-                        className="cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13px] font-semibold text-foreground focus:bg-secondary/80"
+                        className="cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-foreground focus:bg-secondary/80"
                       >
                         <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-secondary/80 text-primary">
                           <ToolIcon className="size-4" />
@@ -565,7 +565,7 @@ export function StockCatalogView() {
                 type="button"
                 aria-label="Filter by category"
                 className={cn(
-                  "group inline-flex h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2 text-xs font-semibold shadow-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary data-[state=open]:border-primary/40 data-[state=open]:bg-secondary data-[state=open]:text-primary xl:gap-1.5 xl:px-3 xl:text-[13px]",
+                  "group inline-flex h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2 text-xs font-semibold shadow-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary data-[state=open]:border-primary/40 data-[state=open]:bg-secondary data-[state=open]:text-primary xl:gap-1.5 xl:px-3 xl:text-xs",
                   categoryFilter !== "all"
                     ? "border-primary/40 bg-secondary text-primary"
                     : "border-border/80 bg-card text-foreground hover:border-primary/35 hover:bg-secondary/70 hover:text-primary",
@@ -575,7 +575,7 @@ export function StockCatalogView() {
                 <span className="max-w-[84px] truncate xl:max-w-[150px]">
                   {activeCategoryName === "All" ? "All categories" : activeCategoryName}
                 </span>
-                <span className="text-[11px] text-muted-foreground tabular-nums xl:text-xs">
+                <span className="text-xs text-muted-foreground tabular-nums xl:text-xs">
                   {categoryScoped.length}
                 </span>
                 <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-180" />
@@ -898,7 +898,7 @@ export function StockCatalogView() {
                               </li>
                             ))}
                             {selectedRecipe.ingredients.length > 3 && (
-                              <li className="text-[11px] font-medium text-muted-foreground">
+                              <li className="text-xs font-medium text-muted-foreground">
                                 +{selectedRecipe.ingredients.length - 3} more
                               </li>
                             )}

@@ -240,7 +240,7 @@ function CountStockPage() {
                     <span className="block break-words text-[15px] font-semibold text-foreground">
                       {item.name}
                     </span>
-                    <span className="mt-0.5 block break-words text-[13px] tabular-nums text-muted-foreground">
+                    <span className="mt-0.5 block break-words text-xs tabular-nums text-muted-foreground">
                       {item.category}
                       {code ? ` · ${code}` : ""} · We have {item.stock} {item.sellBy}
                     </span>

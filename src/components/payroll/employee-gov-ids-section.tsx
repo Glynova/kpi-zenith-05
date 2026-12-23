@@ -201,7 +201,7 @@ export function EmployeeGovIdsSection({
           <Lock className="size-3.5 text-primary" />
           Government IDs ({countryCode})
         </p>
-        <span className="text-[11px] text-muted-foreground">Encrypted · Reveal audited</span>
+        <span className="text-xs text-muted-foreground">Encrypted · Reveal audited</span>
       </div>
 
       {loadError ? (
@@ -232,7 +232,7 @@ export function EmployeeGovIdsSection({
                       type="button"
                       disabled={isBusy}
                       onClick={() => void handleToggleReveal(field)}
-                      className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                     >
                       {revealed ? (
                         <>
@@ -248,7 +248,7 @@ export function EmployeeGovIdsSection({
                     </button>
                   </div>
                 ) : (
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="text-xs text-muted-foreground">
                     {loading ? "Loading..." : "Not stored"}
                   </span>
                 )}
@@ -277,7 +277,7 @@ export function EmployeeGovIdsSection({
                 </Button>
               </div>
               {field.helpText ? (
-                <p className="text-[11px] text-muted-foreground">{field.helpText}</p>
+                <p className="text-xs text-muted-foreground">{field.helpText}</p>
               ) : null}
             </div>
           );

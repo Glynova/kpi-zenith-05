@@ -194,12 +194,12 @@ function MoveStockPage() {
           <GroupCard className="space-y-4 p-5">
             <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-muted/60 p-3.5 text-sm font-semibold text-foreground">
               <div className="min-w-0">
-                <div className="text-[11px] font-medium text-muted-foreground">From business</div>
+                <div className="text-xs font-medium text-muted-foreground">From business</div>
                 <div className="truncate">{state.shopName || "Current business"}</div>
               </div>
               <ArrowRight className="size-4 shrink-0 text-primary dark:text-blue-400" />
               <div className="min-w-0 text-right">
-                <div className="text-[11px] font-medium text-muted-foreground">To business</div>
+                <div className="text-xs font-medium text-muted-foreground">To business</div>
                 <div className="truncate">{targetBusiness?.name ?? "Destination"}</div>
               </div>
             </div>

@@ -207,12 +207,20 @@ function InventoryAccountingPage() {
             </div>
 
             <h2 className="m-0 mb-2.5 text-[1.5rem] font-semibold leading-[1.2] text-[var(--dl-text)] md:text-[2.25rem]">
-              Model unit cost &amp; target margin
+              Simple price &amp; profit calculator
             </h2>
-            <p className="m-0 mb-8 max-w-[40em] text-base text-[var(--dl-mute)]">
-              Test landed cost, payment fees, and target margins before importing your catalog.
+            <p className="m-0 mb-8 max-w-[44em] text-base text-[var(--dl-mute)]">
+              Works in any world currency. Enter what an item costs, pick your tax option, and
+              optionally add monthly bills or online app fees before adding products to your
+              catalog.
             </p>
-            <ProductCostingCalculator idPrefix="erp-roi" />
+            <div className="rounded-2xl border border-[var(--dl-line)] bg-[var(--dl-surface)] p-5 sm:p-8">
+              <ProductCostingCalculator
+                idPrefix="erp-roi"
+                surface="public"
+                defaultPreset="retail"
+              />
+            </div>
           </div>
         </section>
 

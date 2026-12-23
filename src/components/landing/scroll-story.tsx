@@ -62,9 +62,7 @@ export function ScrollStory() {
     <section aria-label="How Daraven works" className="border-b border-white/8 bg-black/20">
       <div className="mx-auto max-w-6xl px-5 py-20 sm:px-6 sm:py-28">
         <div data-reveal className="max-w-2xl">
-          <span className="block text-[11px] uppercase tracking-[0.24em] text-gold">
-            The workflow
-          </span>
+          <span className="block text-xs uppercase tracking-[0.24em] text-gold">The workflow</span>
           <h2 className="mt-4 font-display text-3xl font-semibold text-white sm:text-4xl">
             One workspace, from the stockroom to the board pack
           </h2>
@@ -120,7 +118,7 @@ export function ScrollStory() {
                     >
                       <c.icon className="size-4" />
                     </span>
-                    <span className="block text-[11px] uppercase tracking-[0.22em] text-white/45">
+                    <span className="block text-xs uppercase tracking-[0.22em] text-white/45">
                       {c.kicker}
                     </span>
                   </div>

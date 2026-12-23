@@ -150,7 +150,7 @@ export function PhEwtCalculatorCard({
         <div className="space-y-3 border-t border-border pt-3">
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div>
-              <label className="text-[11px] font-medium text-muted-foreground">
+              <label className="text-xs font-medium text-muted-foreground">
                 Vendor VAT Status (Override)
               </label>
               <div className="mt-1 grid grid-cols-2 gap-1.5">
@@ -158,7 +158,7 @@ export function PhEwtCalculatorCard({
                   type="button"
                   onClick={() => onVendorVatRegisteredChange(true)}
                   className={cn(
-                    "h-9 rounded-lg border text-[11px] font-semibold transition-colors",
+                    "h-9 rounded-lg border text-xs font-semibold transition-colors",
                     vendorVatRegistered
                       ? "border-primary bg-primary text-primary-foreground"
                       : "border-border bg-background text-muted-foreground hover:text-foreground",
@@ -170,7 +170,7 @@ export function PhEwtCalculatorCard({
                   type="button"
                   onClick={() => onVendorVatRegisteredChange(false)}
                   className={cn(
-                    "h-9 rounded-lg border text-[11px] font-semibold transition-colors",
+                    "h-9 rounded-lg border text-xs font-semibold transition-colors",
                     !vendorVatRegistered
                       ? "border-primary bg-primary text-primary-foreground"
                       : "border-border bg-background text-muted-foreground hover:text-foreground",
@@ -182,7 +182,7 @@ export function PhEwtCalculatorCard({
             </div>
 
             <div>
-              <label className="text-[11px] font-medium text-muted-foreground">
+              <label className="text-xs font-medium text-muted-foreground">
                 BIR ATC Selector
                 {vendorDefaultAtc ? ` · Default ${vendorDefaultAtc}` : ""}
               </label>
@@ -205,7 +205,7 @@ export function PhEwtCalculatorCard({
           </div>
 
           {!isTwaEnabled && (
-            <InlineStatus tone="warning" className="whitespace-normal text-[11px] font-medium">
+            <InlineStatus tone="warning" className="whitespace-normal text-xs font-medium">
               <Lock className="size-3.5 shrink-0" />
               <span>
                 1% Goods (WC158/WI158) &amp; 2% Services (WC160/WI160) require Top Withholding Agent
@@ -215,7 +215,7 @@ export function PhEwtCalculatorCard({
           )}
 
           {selectedIsLocked && (
-            <div className="border-l-2 border-amber-600/70 pl-3 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+            <div className="border-l-2 border-amber-600/70 pl-3 text-xs font-medium text-amber-700 dark:text-amber-400">
               Selected ATC ({selectedAtc?.atcCode}) is locked because Top Withholding Agent (TWA) is
               currently turned off. Enable TWA in Tax Settings or pick a non-TWA ATC.
             </div>

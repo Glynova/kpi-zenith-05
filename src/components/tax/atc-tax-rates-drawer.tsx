@@ -343,7 +343,7 @@ export function AtcAndTaxRatesDrawer({ open, onClose }: { open: boolean; onClose
                             {row.atcCode}
                           </span>
                           {row.isTwaOnly && (
-                            <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                            <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
                               TWA only
                             </span>
                           )}

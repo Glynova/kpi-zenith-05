@@ -203,13 +203,13 @@ export function PlanManualGcashDialog({
                 </div>
                 <div className="flex items-center justify-between text-muted-foreground">
                   <span>Mobile</span>
-                  <span className="font-mono text-[11px] text-foreground">
+                  <span className="font-mono text-xs text-foreground">
                     {MANUAL_GCASH_MOBILE_MASK}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-muted-foreground">
                   <span>User ID</span>
-                  <span className="font-mono text-[11px] text-foreground">
+                  <span className="font-mono text-xs text-foreground">
                     {MANUAL_GCASH_USER_ID_MASK}
                   </span>
                 </div>
@@ -316,7 +316,7 @@ export function PlanManualGcashDialog({
                           <span className="text-xs font-semibold text-foreground">
                             Upload receipt
                           </span>
-                          <span className="text-[11px] text-muted-foreground">
+                          <span className="text-xs text-muted-foreground">
                             PNG, JPG, WEBP · Max 2MB
                           </span>
                         </button>

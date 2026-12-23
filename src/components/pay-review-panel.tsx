@@ -331,7 +331,7 @@ export function PayReviewPanel({
 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block space-y-1">
-            <span className="text-[11px] font-semibold text-muted-foreground">From</span>
+            <span className="text-xs font-semibold text-muted-foreground">From</span>
             <input
               type="date"
               value={startDate}
@@ -340,7 +340,7 @@ export function PayReviewPanel({
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-[11px] font-semibold text-muted-foreground">To</span>
+            <span className="text-xs font-semibold text-muted-foreground">To</span>
             <input
               type="date"
               value={endDate}
@@ -435,7 +435,7 @@ export function PayReviewPanel({
                 </span>
                 <Link
                   to="/money"
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline dark:text-blue-300"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline dark:text-blue-300"
                 >
                   Cashflow ledger
                   <ArrowUpRight className="size-3" />
@@ -451,7 +451,7 @@ export function PayReviewPanel({
                       <div className="truncate font-semibold text-foreground">
                         {formatDateRangeLabel(payout.startDate, payout.endDate)}
                       </div>
-                      <div className="truncate text-[11px] text-muted-foreground tabular-nums">
+                      <div className="truncate text-xs text-muted-foreground tabular-nums">
                         Paid {formatIsoDateDisplay(payout.payoutDate)} ·{" "}
                         {formatPayrollPaymentMethodLabel(
                           payout.paymentMethod,
@@ -462,7 +462,7 @@ export function PayReviewPanel({
                         {payout.cashDrawerDeducted ? " · Drawer deducted" : ""}
                       </div>
                       {payout.note ? (
-                        <div className="truncate text-[11px] text-muted-foreground/85">
+                        <div className="truncate text-xs text-muted-foreground/85">
                           Note: {payout.note}
                         </div>
                       ) : null}
@@ -475,7 +475,7 @@ export function PayReviewPanel({
                         <button
                           type="button"
                           onClick={() => setVoidTarget(payout)}
-                          className="rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300"
+                          className="rounded-md border border-border px-2 py-1 text-xs font-semibold text-muted-foreground transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300"
                         >
                           Void
                         </button>
@@ -495,7 +495,7 @@ export function PayReviewPanel({
                 ? "Calculating shifts..."
                 : `${selectedTotals.count} of ${payableRowsCount} payable staff selected`}
             </span>
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
               {unpaidPayableIds.length > 0 ? (
                 <button
                   type="button"
@@ -571,7 +571,7 @@ export function PayReviewPanel({
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span className="font-semibold text-sm text-foreground">{r.name}</span>
                       {latestOverlap ? (
-                        <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                        <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">
                           · Paid (
                           {formatDateRangeLabel(
                             latestOverlap.payout.startDate,
@@ -614,7 +614,7 @@ export function PayReviewPanel({
                         ) : null}
                       </span>
 
-                      <span className="text-[11px] text-muted-foreground/90">
+                      <span className="text-xs text-muted-foreground/90">
                         Regular: {r.regularMinutes}m ×{" "}
                         {formatExactPayCurrency(r.perMinuteRate, state.currency)}/min ={" "}
                         {formatExactPayCurrency(r.regularPay, state.currency)}
@@ -627,7 +627,7 @@ export function PayReviewPanel({
                       r.additionAmount > 0 ||
                       r.deductionAmount > 0 ||
                       r.adjustmentNote ? (
-                        <span className="text-[11px] font-medium text-foreground/85">
+                        <span className="text-xs font-medium text-foreground/85">
                           {r.isBasePayOverridden
                             ? `Base override ${formatExactPayCurrency(r.effectiveBasePay, state.currency)} (calc ${formatExactPayCurrency(r.calculatedPay, state.currency)})`
                             : "Adjustments"}
@@ -670,7 +670,7 @@ export function PayReviewPanel({
                             periodAdjustment: state.payslipAdjustments[periodKey] ?? null,
                           });
                         }}
-                        className="inline-flex h-7 items-center rounded-md border border-border bg-background px-2 text-[11px] font-semibold text-foreground hover:bg-muted/60"
+                        className="inline-flex h-7 items-center rounded-md border border-border bg-background px-2 text-xs font-semibold text-foreground hover:bg-muted/60"
                       >
                         Adjust pay
                       </button>
@@ -732,7 +732,7 @@ export function PayReviewPanel({
                     {formatExactPayCurrency(voidTarget.totalAmount, state.currency)}
                   </span>
                 </div>
-                <ul className="mt-2.5 list-disc space-y-1 pl-4 text-[11px] text-muted-foreground">
+                <ul className="mt-2.5 list-disc space-y-1 pl-4 text-xs text-muted-foreground">
                   <li>
                     Removes linked Payroll entries from Money &amp; Cashflow, Finance Cards, and
                     Expenses.

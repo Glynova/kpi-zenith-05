@@ -162,14 +162,14 @@ export function CashProjectionPanel({
                     <p className="mt-1 font-display text-sm font-bold tabular-nums text-foreground">
                       {formatMoney(pt.balance)}
                     </p>
-                    <div className="mt-1.5 flex items-center justify-between gap-3 text-[11px] tabular-nums text-muted-foreground">
+                    <div className="mt-1.5 flex items-center justify-between gap-3 text-xs tabular-nums text-muted-foreground">
                       <span>Cum. in: +{formatMoney(pt.cumulativeInflow)}</span>
                     </div>
-                    <div className="flex items-center justify-between gap-3 text-[11px] tabular-nums text-muted-foreground">
+                    <div className="flex items-center justify-between gap-3 text-xs tabular-nums text-muted-foreground">
                       <span>Cum. out: -{formatMoney(pt.cumulativeOutflow)}</span>
                     </div>
                     {pt.events.length > 0 && (
-                      <div className="mt-2 border-t border-border/70 pt-1.5 text-[11px] text-foreground">
+                      <div className="mt-2 border-t border-border/70 pt-1.5 text-xs text-foreground">
                         {pt.events.slice(0, 3).map((ev) => (
                           <p key={ev} className="truncate">
                             · {ev}
@@ -193,7 +193,7 @@ export function CashProjectionPanel({
         </ResponsiveContainer>
       </div>
 
-      <p className="mt-2 text-[11px] text-muted-foreground tabular-nums">
+      <p className="mt-2 text-xs text-muted-foreground tabular-nums">
         30d avg: +{formatMoney(projection.dailySalesRunRate)}/d · -
         {formatMoney(projection.dailyExpenseRunRate)}/d
       </p>

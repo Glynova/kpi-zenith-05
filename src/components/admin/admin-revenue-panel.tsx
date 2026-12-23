@@ -177,7 +177,7 @@ export function AdminPromoSummaryBadge({
 
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums">
-      <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-bold tracking-wide text-emerald-700 dark:text-emerald-300">
+      <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-xs font-bold tracking-wide text-emerald-700 dark:text-emerald-300">
         <Tag className="size-3 shrink-0" />
         {code}
       </span>
@@ -282,7 +282,7 @@ export function AdminPaidPaymentsList({
                 {!compact && p.reference && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="font-mono text-[11px]">{p.reference}</span>
+                    <span className="font-mono text-xs">{p.reference}</span>
                   </>
                 )}
               </div>
@@ -308,7 +308,7 @@ export function AdminPaidPaymentsList({
                   {formatAdminExactMoney(p.exactPaidAmount, p.currency)}
                 </span>
               </div>
-              <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                 Paid {p.currency}
               </span>
             </div>

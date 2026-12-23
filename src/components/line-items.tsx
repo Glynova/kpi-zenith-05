@@ -178,7 +178,7 @@ export function LineItemsEditor({
               className="grid grid-cols-2 items-end gap-2 rounded-lg border border-border p-3 sm:grid-cols-[minmax(0,2fr)_80px_110px_100px_auto]"
             >
               <div className="col-span-2 min-w-0 sm:col-span-1">
-                <Label className="mb-1 block text-[11px] text-muted-foreground">Product</Label>
+                <Label className="mb-1 block text-xs text-muted-foreground">Product</Label>
                 <Select
                   value={item.product_id ?? undefined}
                   onValueChange={(v) => pickProduct(item.key, v)}
@@ -196,7 +196,7 @@ export function LineItemsEditor({
                 </Select>
                 {variantsFor(item.product_id).length > 0 && (
                   <div className="mt-2">
-                    <Label className="mb-1 block text-[11px] text-muted-foreground">Variant</Label>
+                    <Label className="mb-1 block text-xs text-muted-foreground">Variant</Label>
                     <Select
                       value={item.variant_id ?? undefined}
                       onValueChange={(v) => pickVariant(item.key, v)}
@@ -217,7 +217,7 @@ export function LineItemsEditor({
                 )}
                 {canOverrideTaxType && (
                   <div className="mt-2">
-                    <Label className="mb-1 block text-[11px] text-muted-foreground">Tax type</Label>
+                    <Label className="mb-1 block text-xs text-muted-foreground">Tax type</Label>
                     <Select
                       value={item.tax_type}
                       onValueChange={(taxType) =>
@@ -240,7 +240,7 @@ export function LineItemsEditor({
                 )}
               </div>
               <div>
-                <Label className="mb-1 block text-[11px] text-muted-foreground">Qty</Label>
+                <Label className="mb-1 block text-xs text-muted-foreground">Qty</Label>
                 <Input
                   type="number"
                   step="any"
@@ -249,7 +249,7 @@ export function LineItemsEditor({
                 />
               </div>
               <div>
-                <Label className="mb-1 block text-[11px] text-muted-foreground">{priceLabel}</Label>
+                <Label className="mb-1 block text-xs text-muted-foreground">{priceLabel}</Label>
                 <Input
                   type="number"
                   step="any"
@@ -258,7 +258,7 @@ export function LineItemsEditor({
                 />
               </div>
               <div>
-                <Label className="mb-1 block text-[11px] text-muted-foreground">Discount</Label>
+                <Label className="mb-1 block text-xs text-muted-foreground">Discount</Label>
                 <Input
                   type="number"
                   step="any"

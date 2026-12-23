@@ -111,7 +111,7 @@ export function PosWalletQrDisplay({
                 {card.institution && (
                   <span
                     className={cn(
-                      "hidden text-[11px] sm:inline",
+                      "hidden text-xs sm:inline",
                       active ? "text-primary-foreground/80" : "text-muted-foreground",
                     )}
                   >

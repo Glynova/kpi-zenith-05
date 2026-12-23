@@ -111,7 +111,7 @@ export function GmailConfirmDialog({
           ) : null}
 
           {!isDelete && action.bodyHtml ? (
-            <span className="block text-[11px] text-muted-foreground">
+            <span className="block text-xs text-muted-foreground">
               Includes formatted HTML version for email apps alongside the plain text message.
             </span>
           ) : null}

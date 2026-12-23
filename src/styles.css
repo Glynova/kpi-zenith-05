@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap");
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
@@ -15,6 +15,16 @@
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Montserrat", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+
+  /* App-wide Larger & Bolder Readability Scale (14px floor, 16px UI/labels) */
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 1rem;
+  --text-sm--line-height: 1.5;
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.55;
+  --text-lg: 1.1875rem;
+  --text-lg--line-height: 1.4;
 
   --radius-sm: 6px;
   --radius-md: 8px;
@@ -67,8 +77,8 @@
   --text-h3: 1.25rem; /* 20px */
   --text-h4: 1.125rem; /* 18px */
   --text-body: 1rem; /* 16px */
-  --text-ui: 0.875rem; /* 14px */
-  --text-caption: 0.75rem; /* 12px */
+  --text-ui: 1rem; /* 16px */
+  --text-caption: 0.875rem; /* 14px */
 
   /* Shared type aliases mapped to the responsive scale */
   --text-fluid-hero: var(--text-h1);
@@ -128,8 +138,8 @@
     --text-h3: 1.5rem; /* 24px */
     --text-h4: 1.25rem; /* 20px */
     --text-body: 1rem; /* 16px */
-    --text-ui: 0.875rem; /* 14px */
-    --text-caption: 0.75rem; /* 12px */
+    --text-ui: 1rem; /* 16px */
+    --text-caption: 0.875rem; /* 14px */
   }
 }
 
@@ -209,6 +219,7 @@ html.text-scale-xl {
     color: hsl(var(--foreground));
     font-family: var(--font-sans);
     font-size: var(--text-body);
+    font-weight: 500;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -232,6 +243,7 @@ html.text-scale-xl {
 
   h1 {
     font-size: var(--text-h1);
+    font-weight: 800;
     line-height: 1.15;
   }
 
@@ -262,9 +274,20 @@ html.text-scale-xl {
     text-wrap: pretty;
   }
 
+  label,
+  th,
+  strong,
+  b {
+    font-weight: 700;
+  }
+
   button,
   small {
     font-size: var(--text-ui);
+  }
+
+  button {
+    font-weight: 600;
   }
 
   figcaption {
@@ -277,6 +300,7 @@ html.text-scale-xl {
   select,
   textarea {
     font-size: var(--text-body);
+    font-weight: 600;
   }
 
   :focus-visible {

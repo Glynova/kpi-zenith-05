@@ -264,7 +264,7 @@ export function SearchableCombobox({
           groupedSections.map((section, sIdx) => (
             <div key={section.label ?? `section-${sIdx}`} className={cn(sIdx > 0 && "mt-1.5")}>
               {section.label && (
-                <div className="px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <div className="px-2.5 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   {section.label}
                 </div>
               )}

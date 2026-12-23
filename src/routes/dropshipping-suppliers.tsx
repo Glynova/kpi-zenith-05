@@ -186,11 +186,17 @@ function DropshippingSuppliersPage() {
             <h2 className="m-0 mb-2.5 text-[1.5rem] font-semibold leading-[1.2] text-[var(--dl-text)] md:text-[2.25rem]">
               Landed-cost &amp; margin calculator
             </h2>
-            <p className="m-0 mb-8 max-w-[40em] text-base text-[var(--dl-mute)]">
-              Model supplier price, shipping, platform fees, and target margin before launching your
-              next product.
+            <p className="m-0 mb-8 max-w-[44em] text-base text-[var(--dl-mute)]">
+              Starts with Dropship sample numbers in any world currency. Check your selling price,
+              shipping, ads, tax, monthly bills, and in-store vs online app profit in plain English.
             </p>
-            <ProductCostingCalculator idPrefix="dropship-roi" />
+            <div className="rounded-2xl border border-[var(--dl-line)] bg-[var(--dl-surface)] p-5 sm:p-8">
+              <ProductCostingCalculator
+                idPrefix="dropship-roi"
+                surface="public"
+                defaultPreset="dropship"
+              />
+            </div>
           </div>
         </section>
 

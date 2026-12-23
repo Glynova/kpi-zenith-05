@@ -212,7 +212,7 @@ export function PayslipAdjustmentDialog({
                 <div
                   role="group"
                   aria-label="Base pay mode"
-                  className="inline-grid grid-cols-2 rounded-lg border border-border bg-muted/60 p-0.5 text-[11px] font-semibold"
+                  className="inline-grid grid-cols-2 rounded-lg border border-border bg-muted/60 p-0.5 text-xs font-semibold"
                 >
                   <button
                     type="button"
@@ -275,7 +275,7 @@ export function PayslipAdjustmentDialog({
                     <button
                       type="button"
                       onClick={() => setAdditionStr(String(target.defaultAddition))}
-                      className="text-[11px] font-semibold text-primary hover:underline"
+                      className="text-xs font-semibold text-primary hover:underline"
                     >
                       Default ({formatExactPayCurrency(target.defaultAddition, currency)})
                     </button>
@@ -305,7 +305,7 @@ export function PayslipAdjustmentDialog({
                     <button
                       type="button"
                       onClick={() => setDeductionStr(String(target.defaultDeduction))}
-                      className="text-[11px] font-semibold text-primary hover:underline"
+                      className="text-xs font-semibold text-primary hover:underline"
                     >
                       Default ({formatExactPayCurrency(target.defaultDeduction, currency)})
                     </button>

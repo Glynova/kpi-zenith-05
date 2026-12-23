@@ -756,19 +756,19 @@ function TimeClockPage() {
           <GroupCard className="overflow-hidden">
             <div className="grid grid-cols-3 divide-x divide-divider border-b border-divider">
               <div className="p-3.5">
-                <div className="text-[11px] font-semibold text-muted-foreground">On shift</div>
+                <div className="text-xs font-semibold text-muted-foreground">On shift</div>
                 <div className="mt-0.5 font-display text-xl font-extrabold tabular-nums text-[#16A34A]">
                   {onShiftCount}
                 </div>
               </div>
               <div className="p-3.5">
-                <div className="text-[11px] font-semibold text-muted-foreground">Completed</div>
+                <div className="text-xs font-semibold text-muted-foreground">Completed</div>
                 <div className="mt-0.5 font-display text-xl font-extrabold tabular-nums text-foreground">
                   {completedTodayCount}
                 </div>
               </div>
               <div className="p-3.5">
-                <div className="text-[11px] font-semibold text-muted-foreground">Total staff</div>
+                <div className="text-xs font-semibold text-muted-foreground">Total staff</div>
                 <div className="mt-0.5 font-display text-xl font-extrabold tabular-nums text-foreground">
                   {state.staff.length}
                 </div>
@@ -790,7 +790,7 @@ function TimeClockPage() {
                     type="button"
                     onClick={() => setShiftFilter(opt.id)}
                     className={cn(
-                      "rounded-md px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors",
+                      "rounded-md px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition-colors",
                       shiftFilter === opt.id
                         ? "bg-card text-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground",
@@ -845,7 +845,7 @@ function TimeClockPage() {
                             disabled={busy}
                             onClick={() => void handleClockSubmission(st.employeeCode, "manual")}
                             className={cn(
-                              "inline-flex h-8 shrink-0 items-center rounded-lg border px-2.5 text-[11px] font-bold whitespace-nowrap transition disabled:opacity-50",
+                              "inline-flex h-8 shrink-0 items-center rounded-lg border px-2.5 text-xs font-bold whitespace-nowrap transition disabled:opacity-50",
                               st.status === "On shift"
                                 ? "border-border bg-card text-foreground hover:bg-muted"
                                 : "border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 dark:text-blue-300",

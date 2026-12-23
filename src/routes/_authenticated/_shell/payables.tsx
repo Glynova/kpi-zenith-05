@@ -532,7 +532,7 @@ function BillsToPayPage() {
                       {formatPhp(netPayable)}
                     </span>
                     {hasEwt && (
-                      <span className="block text-[11px] tabular-nums text-muted-foreground">
+                      <span className="block text-xs tabular-nums text-muted-foreground">
                         Gross {formatPhp(bill.grossAmount ?? bill.amount)}
                       </span>
                     )}

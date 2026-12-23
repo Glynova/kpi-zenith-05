@@ -285,7 +285,7 @@ export function PayslipStatutoryDialog({
           {/* Earnings & period overrides */}
           <div className="space-y-3 rounded-xl border border-border bg-card p-4">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+              <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                 Earnings & Adjustments
               </p>
               <span className="text-xs text-muted-foreground tabular-nums">
@@ -412,7 +412,7 @@ export function PayslipStatutoryDialog({
           {/* Data-driven Country Pack Statutory & Withholding Tax */}
           <div className="space-y-3 rounded-xl border border-border bg-card p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+              <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted-foreground">
                 <ShieldCheck className="size-3.5 text-primary" />
                 {dialogMeta.sectionTitle}
               </p>
@@ -551,7 +551,7 @@ export function PayslipStatutoryDialog({
                             />
                             {comp.label}
                           </span>
-                          <span className="text-[11px] text-muted-foreground tabular-nums">
+                          <span className="text-xs text-muted-foreground tabular-nums">
                             {comp.isTax ? fmt(previewVal) : `EE: ${fmt(previewVal)}`}
                           </span>
                         </label>
@@ -591,7 +591,7 @@ export function PayslipStatutoryDialog({
               <span>Deductions {fmt(preview.totalDeductions)}</span>
             </div>
             <div className="text-right">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-white/70">
+              <div className="text-xs font-bold uppercase tracking-wider text-white/70">
                 Net Take-Home Pay
               </div>
               <div className="text-xl font-extrabold tabular-nums">

@@ -215,7 +215,7 @@ export function useProductBom(businessId: string | null, currency: string) {
           <div className="flex items-center gap-2">
             {bomId && (
               <>
-                <Label className="text-[11px] text-muted-foreground">Batches</Label>
+                <Label className="text-xs text-muted-foreground">Batches</Label>
                 <Input
                   type="number"
                   min="1"
@@ -248,7 +248,7 @@ export function useProductBom(businessId: string | null, currency: string) {
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <Label className="mb-1 block text-[11px] text-muted-foreground">Output quantity</Label>
+            <Label className="mb-1 block text-xs text-muted-foreground">Output quantity</Label>
             <Input
               type="number"
               step="any"
@@ -262,7 +262,7 @@ export function useProductBom(businessId: string | null, currency: string) {
             />
           </div>
           <div>
-            <Label className="mb-1 block text-[11px] text-muted-foreground">Recipe unit cost</Label>
+            <Label className="mb-1 block text-xs text-muted-foreground">Recipe unit cost</Label>
             <div className="flex h-9 items-center gap-2">
               <span className="text-sm font-medium tabular-nums">
                 {formatCurrency(cost, currency)}
@@ -284,7 +284,7 @@ export function useProductBom(businessId: string | null, currency: string) {
           {components.map((c) => (
             <div key={c.key} className="grid grid-cols-[minmax(0,1fr)_90px_auto] items-end gap-2">
               <div className="min-w-0">
-                <Label className="mb-1 block text-[11px] text-muted-foreground">Component</Label>
+                <Label className="mb-1 block text-xs text-muted-foreground">Component</Label>
                 <Select
                   value={c.component_product_id ?? undefined}
                   onValueChange={(v) =>
@@ -310,14 +310,14 @@ export function useProductBom(businessId: string | null, currency: string) {
                 {(() => {
                   const component = products.find((p) => p.id === c.component_product_id);
                   return component && Number(component.stock ?? 0) <= 0 ? (
-                    <p className="mt-1 text-[11px] font-medium text-warning">
+                    <p className="mt-1 text-xs font-medium text-warning">
                       Component shortage: {component.name}
                     </p>
                   ) : null;
                 })()}
               </div>
               <div>
-                <Label className="mb-1 block text-[11px] text-muted-foreground">Qty</Label>
+                <Label className="mb-1 block text-xs text-muted-foreground">Qty</Label>
                 <Input
                   type="number"
                   step="any"

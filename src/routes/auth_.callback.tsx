@@ -287,7 +287,7 @@ function AuthCallback() {
     const isOtpError = callbackError.code === "otp_error";
     return (
       <div className="flex min-h-screen items-center justify-center bg-background p-4">
-        <div className="surface-card w-full max-w-md rounded-2xl p-6 text-center shadow-[var(--shadow-card)] sm:p-7">
+        <div className="shop-card w-full max-w-md rounded-2xl p-6 text-center sm:p-7">
           <div className="mx-auto grid size-12 place-items-center rounded-xl bg-destructive/12 text-destructive">
             <AlertCircle className="size-6" />
           </div>
@@ -298,7 +298,7 @@ function AuthCallback() {
             {callbackError.message}
           </p>
           {callbackError.traceId && (
-            <p className="mt-3 font-mono text-[11px] text-muted-foreground/80 break-all">
+            <p className="mt-3 font-mono text-xs text-muted-foreground/80 break-all">
               Reference: {callbackError.traceId}
             </p>
           )}

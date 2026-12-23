@@ -166,7 +166,7 @@ function PoStageStepper({ po }: { po: ShopPurchaseOrder }) {
           >
             <span
               className={cn(
-                "grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-extrabold",
+                "grid size-5 shrink-0 place-items-center rounded-full text-xs font-extrabold",
                 step.done ? "bg-emerald-600 text-white" : "bg-muted text-muted-foreground",
               )}
             >
@@ -1364,7 +1364,7 @@ function OrdersToSuppliersPage() {
         <button
           type="button"
           onClick={() => navigate({ to: "/supplier-returns" as never })}
-          className="inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-border bg-card px-3.5 py-1.5 text-[13px] font-semibold text-foreground transition hover:border-foreground/25 hover:bg-muted/60 sm:text-sm"
+          className="inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-border bg-card px-3.5 py-1.5 text-xs font-semibold text-foreground transition hover:border-foreground/25 hover:bg-muted/60 sm:text-sm"
         >
           <RotateCcw className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
           Supplier returns
@@ -1493,7 +1493,7 @@ function OrdersToSuppliersPage() {
                         ))}
                       </select>
                       {activeSupplier && (
-                        <div className="mt-1 truncate text-[11px] text-muted-foreground">
+                        <div className="mt-1 truncate text-xs text-muted-foreground">
                           {[activeSupplier.phone, activeSupplier.email]
                             .filter(Boolean)
                             .join(" · ") || "No phone/email saved"}
@@ -1561,7 +1561,7 @@ function OrdersToSuppliersPage() {
                           className="grid grid-cols-12 items-end gap-2 rounded-[10px] border border-border bg-muted/30 p-3"
                         >
                           <div className="col-span-12 sm:col-span-5">
-                            <label className="text-[11px] font-semibold text-muted-foreground">
+                            <label className="text-xs font-semibold text-muted-foreground">
                               Item
                             </label>
                             <select
@@ -1578,7 +1578,7 @@ function OrdersToSuppliersPage() {
                           </div>
 
                           <div className="col-span-4 sm:col-span-2">
-                            <label className="text-[11px] font-semibold text-muted-foreground">
+                            <label className="text-xs font-semibold text-muted-foreground">
                               Qty
                             </label>
                             <input
@@ -1592,7 +1592,7 @@ function OrdersToSuppliersPage() {
                           </div>
 
                           <div className="col-span-4 sm:col-span-2">
-                            <label className="text-[11px] font-semibold text-muted-foreground">
+                            <label className="text-xs font-semibold text-muted-foreground">
                               Unit
                             </label>
                             <select
@@ -1609,7 +1609,7 @@ function OrdersToSuppliersPage() {
                           </div>
 
                           <div className="col-span-4 sm:col-span-2">
-                            <label className="text-[11px] font-semibold text-muted-foreground">
+                            <label className="text-xs font-semibold text-muted-foreground">
                               Unit cost
                             </label>
                             <input

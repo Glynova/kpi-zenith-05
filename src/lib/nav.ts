@@ -34,6 +34,7 @@ import {
   Store,
   Truck,
   Globe2,
+  Calculator,
   type LucideIcon,
 } from "lucide-react";
 
@@ -194,6 +195,12 @@ export const NAV_GROUPS: NavGroup[] = [
         url: "/daily-close",
         icon: CalendarClock,
         keywords: "z reading x reading e-journal cash drawer open day end of day close",
+      },
+      {
+        title: "Costing Calculator",
+        url: "/costing-calculator",
+        icon: Calculator,
+        keywords: "margin markup break even pricing vat overhead marketplace pos",
       },
     ],
   },
@@ -359,6 +366,7 @@ export const PRIMARY_SIDEBAR_ITEMS: PrimarySidebarItem[] = [
       "/open-day",
       "/cash-drawer",
       "/customer-statement",
+      "/costing-calculator",
     ],
   },
   {

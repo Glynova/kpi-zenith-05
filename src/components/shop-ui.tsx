@@ -127,7 +127,7 @@ export function StatusPill({
   return (
     <span
       className={cn(
-        "inline-flex max-w-full shrink-0 items-center gap-1 break-words rounded-[8px] px-2.5 py-1 text-[12px] font-bold leading-tight tabular-nums",
+        "inline-flex max-w-full shrink-0 items-center gap-1 break-words rounded-[8px] px-2.5 py-1 text-xs font-bold leading-tight tabular-nums",
         TONE_MAP[tone],
         className,
       )}
@@ -157,7 +157,7 @@ export function InlineAddButton({
       title={title}
       onClick={disabled ? undefined : onClick}
       className={cn(
-        "inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] bg-primary px-3.5 text-[13px] font-bold text-primary-foreground shadow-[var(--shadow-fab)] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50 sm:px-4 sm:text-sm",
+        "inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] bg-primary px-3.5 text-xs font-bold text-primary-foreground shadow-[var(--shadow-fab)] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50 sm:px-4 sm:text-sm",
         className,
       )}
     >
@@ -284,7 +284,7 @@ export function FilterPills<T extends string>({
             type="button"
             onClick={() => onChange(opt.id)}
             className={cn(
-              "inline-flex min-h-10 max-w-full shrink-0 cursor-pointer items-center rounded-[10px] px-3.5 py-1.5 text-[13px] font-semibold transition sm:text-sm",
+              "inline-flex min-h-10 max-w-full shrink-0 cursor-pointer items-center rounded-[10px] px-3.5 py-1.5 text-xs font-semibold transition sm:text-sm",
               singleRow && "whitespace-nowrap",
               active
                 ? "bg-pill-active text-pill-active-foreground shadow-xs"
@@ -443,7 +443,7 @@ export function ListRow({
             {title}
           </span>
           {subtitle && (
-            <span className="mt-0.5 block break-words text-[13px] font-medium leading-snug text-muted-foreground">
+            <span className="mt-0.5 block break-words text-xs font-medium leading-snug text-muted-foreground">
               {subtitle}
             </span>
           )}
@@ -720,7 +720,7 @@ export function ManagerPinModal({
               />
             ))}
           </div>
-          <span className="mt-2 block text-[11px] font-medium tabular-nums text-muted-foreground">
+          <span className="mt-2 block text-xs font-medium tabular-nums text-muted-foreground">
             {pin.length}/6 digits (4–6 digits)
           </span>
           {error ? (
@@ -1044,7 +1044,7 @@ export function BusinessSwitcherControl({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align={align} className="w-64">
-        <DropdownMenuLabel className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+        <DropdownMenuLabel className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground">
           Your businesses
         </DropdownMenuLabel>
         {businesses.map((biz) => {
@@ -1063,7 +1063,7 @@ export function BusinessSwitcherControl({
               <ShopLogoBadge logoUrl={biz.logoUrl} name={biz.name} size="xs" />
               <div className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-bold text-foreground">{biz.name}</span>
-                <span className="block truncate text-[11px] font-medium capitalize text-muted-foreground">
+                <span className="block truncate text-xs font-medium capitalize text-muted-foreground">
                   {biz.role} · {biz.currencyCode}
                 </span>
               </div>
@@ -1227,7 +1227,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
             </span>
             <span
               className={cn(
-                "text-[11px] font-bold tracking-tight",
+                "text-[12px] font-bold tracking-tight",
                 item.active ? "text-primary" : "text-muted-foreground",
               )}
             >
@@ -1254,7 +1254,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
           </span>
           <span
             className={cn(
-              "text-[11px] font-bold tracking-tight",
+              "text-[12px] font-bold tracking-tight",
               item.active ? "text-primary dark:text-blue-300" : "text-muted-foreground",
             )}
           >
@@ -1286,7 +1286,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
                 <span className="block truncate font-display text-sm font-extrabold text-foreground">
                   {state.shopName || "My Shop"}
                 </span>
-                <span className="block truncate text-[11px] font-medium text-muted-foreground">
+                <span className="block truncate text-xs font-medium text-muted-foreground">
                   {staffLabel} · Regular
                   {currentStaff ? (
                     <>
@@ -1430,7 +1430,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
                 <span className="block truncate font-display text-sm font-extrabold text-foreground">
                   {state.shopName || "My Shop"}
                 </span>
-                <span className="block truncate text-[11px] font-medium text-muted-foreground">
+                <span className="block truncate text-xs font-medium text-muted-foreground">
                   {cashierLabel} · Cashier
                   {currentStaff ? (
                     <>
@@ -1486,7 +1486,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
                     {item.shiftBadge ? (
                       <span
                         className={cn(
-                          "ml-0.5 rounded px-1.5 py-0.5 text-[10px] font-extrabold leading-none",
+                          "ml-0.5 rounded px-1.5 py-0.5 text-xs font-extrabold leading-none",
                           item.active
                             ? "bg-white/20 text-white"
                             : item.shiftBadge.active
@@ -1689,7 +1689,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
               showExpandedBlock,
             )}
           >
-            <span className="block text-[13px] font-extrabold text-gold">
+            <span className="block text-xs font-extrabold text-gold">
               {workspaceReadOnly
                 ? "Subscription expired"
                 : state.planSlug === "all_access_trial"
@@ -1756,7 +1756,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
               </span>
               <kbd
                 className={cn(
-                  "rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white/85",
+                  "rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs font-bold text-white/85",
                   showExpandedInline,
                 )}
               >
@@ -1788,7 +1788,7 @@ export function AppNavShell({ children }: { children: ReactNode }) {
             </span>
             <span
               className={cn(
-                "rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white/80",
+                "rounded-md bg-white/10 px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-white/80",
                 showExpandedInline,
               )}
             >

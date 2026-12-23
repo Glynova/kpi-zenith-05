@@ -192,7 +192,7 @@ export function GmailComposeDialog({
           <DialogTitle className="flex flex-wrap items-center gap-2 text-base sm:text-lg">
             <span>{title}</span>
             {documentLabel ? (
-              <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground sm:text-xs">
+              <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground sm:text-xs">
                 {documentLabel}
               </span>
             ) : null}
@@ -207,7 +207,7 @@ export function GmailComposeDialog({
             <div className="mb-1 flex items-center justify-between gap-2">
               <label
                 htmlFor="gmail-compose-to"
-                className="text-[11px] font-semibold text-muted-foreground sm:text-xs"
+                className="text-xs font-semibold text-muted-foreground sm:text-xs"
               >
                 To
               </label>
@@ -215,7 +215,7 @@ export function GmailComposeDialog({
                 <button
                   type="button"
                   onClick={() => setShowCcBcc(true)}
-                  className="text-[11px] font-semibold text-primary hover:underline sm:text-xs"
+                  className="text-xs font-semibold text-primary hover:underline sm:text-xs"
                 >
                   Add Cc / Bcc
                 </button>
@@ -239,7 +239,7 @@ export function GmailComposeDialog({
               <div>
                 <label
                   htmlFor="gmail-compose-cc"
-                  className="mb-1 block text-[11px] font-semibold text-muted-foreground sm:text-xs"
+                  className="mb-1 block text-xs font-semibold text-muted-foreground sm:text-xs"
                 >
                   Cc (optional)
                 </label>
@@ -258,7 +258,7 @@ export function GmailComposeDialog({
               <div>
                 <label
                   htmlFor="gmail-compose-bcc"
-                  className="mb-1 block text-[11px] font-semibold text-muted-foreground sm:text-xs"
+                  className="mb-1 block text-xs font-semibold text-muted-foreground sm:text-xs"
                 >
                   Bcc (optional)
                 </label>
@@ -280,7 +280,7 @@ export function GmailComposeDialog({
           <div className="shrink-0">
             <label
               htmlFor="gmail-compose-subject"
-              className="mb-1 block text-[11px] font-semibold text-muted-foreground sm:text-xs"
+              className="mb-1 block text-xs font-semibold text-muted-foreground sm:text-xs"
             >
               Subject
             </label>
@@ -298,7 +298,7 @@ export function GmailComposeDialog({
             <div className="mb-1 flex shrink-0 items-center justify-between gap-2">
               <label
                 htmlFor="gmail-compose-body"
-                className="text-[11px] font-semibold text-muted-foreground sm:text-xs"
+                className="text-xs font-semibold text-muted-foreground sm:text-xs"
               >
                 {showHtmlPreview && hasHtml ? "Formatted email layout" : "Message"}
               </label>
@@ -306,7 +306,7 @@ export function GmailComposeDialog({
                 <button
                   type="button"
                   onClick={() => setShowHtmlPreview((prev) => !prev)}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline sm:text-xs"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline sm:text-xs"
                 >
                   <Eye className="size-3.5" />
                   {showHtmlPreview ? "Edit text" : "Preview layout"}

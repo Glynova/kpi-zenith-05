@@ -83,7 +83,7 @@ export function LiveNetworkPanel() {
 
       <div className="mb-3.5 grid grid-cols-3 gap-2 sm:gap-3">
         <div className="min-w-0 rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-2.5 py-2.5 sm:px-3.5 sm:py-3">
-          <small className="block text-[11px] leading-tight text-[var(--dl-mute)] sm:text-xs">
+          <small className="block text-xs leading-tight text-[var(--dl-mute)] sm:text-xs">
             Sales today
           </small>
           <b className="tabular-nums mt-0.5 block text-[15px] font-semibold text-[var(--dl-text)] min-[400px]:text-[17px] sm:text-[21px]">
@@ -91,7 +91,7 @@ export function LiveNetworkPanel() {
           </b>
         </div>
         <div className="min-w-0 rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-2.5 py-2.5 sm:px-3.5 sm:py-3">
-          <small className="block text-[11px] leading-tight text-[var(--dl-mute)] sm:text-xs">
+          <small className="block text-xs leading-tight text-[var(--dl-mute)] sm:text-xs">
             Parcels in transit
           </small>
           <b className="tabular-nums mt-0.5 block text-[15px] font-semibold text-[var(--dl-text)] min-[400px]:text-[17px] sm:text-[21px]">
@@ -99,7 +99,7 @@ export function LiveNetworkPanel() {
           </b>
         </div>
         <div className="min-w-0 rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-2.5 py-2.5 sm:px-3.5 sm:py-3">
-          <small className="block text-[11px] leading-tight text-[var(--dl-mute)] sm:text-xs">
+          <small className="block text-xs leading-tight text-[var(--dl-mute)] sm:text-xs">
             On-time delivery
           </small>
           <b className="tabular-nums mt-0.5 block text-[15px] font-semibold text-[var(--dl-text)] min-[400px]:text-[17px] sm:text-[21px]">
@@ -109,7 +109,7 @@ export function LiveNetworkPanel() {
       </div>
 
       <div className="rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3 py-2.5 sm:px-3.5 sm:py-3">
-        <small className="block text-[11px] text-[var(--dl-mute)] sm:text-xs">
+        <small className="block text-xs text-[var(--dl-mute)] sm:text-xs">
           Orders routed, last 24 hours
         </small>
         <svg viewBox="0 0 400 130" aria-hidden="true" className="mt-1.5 block h-auto w-full">
@@ -131,7 +131,7 @@ export function LiveNetworkPanel() {
         </svg>
       </div>
 
-      <div className="mt-3.5 grid min-h-[132px] content-start gap-2 text-xs sm:h-[132px] sm:overflow-hidden sm:text-[13px]">
+      <div className="mt-3.5 grid min-h-[132px] content-start gap-2 text-xs sm:h-[132px] sm:overflow-hidden sm:text-xs">
         {feed.map((item) => (
           <div
             key={item.id}
