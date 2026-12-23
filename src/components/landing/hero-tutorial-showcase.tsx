@@ -343,13 +343,13 @@ export function HeroTutorialShowcase() {
                   void video.play().catch(() => {});
                 }
               }}
-              className="inline-flex h-10 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/25 bg-white/10 px-4 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/25 bg-white/10 px-4 text-sm font-semibold text-white transition-colors hover:bg-white/20"
             >
               Retry
             </button>
             <a
               href="/demo-video.html"
-              className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--dl-blue)] px-4 text-xs font-semibold text-white transition-colors hover:bg-blue-600"
+              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--dl-blue)] px-4 text-sm font-semibold text-white transition-colors hover:bg-blue-600"
             >
               Open full player
               <ExternalLink className="size-3.5" />
@@ -423,11 +423,11 @@ export function HeroTutorialShowcase() {
       </div>
 
       {/* Control Strip: Device Switcher + Play/Pause + Mute + CC */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--dl-line)] bg-[var(--dl-surface)] p-2">
+      <div className="mt-4 flex flex-col gap-2 rounded-xl border border-[var(--dl-line)] bg-[var(--dl-surface)] p-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div
           role="tablist"
           aria-label="Tutorial device format"
-          className="inline-flex items-center gap-1 rounded-lg bg-[var(--dl-bg-alt)] p-1"
+          className="no-scrollbar flex items-center gap-1 overflow-x-auto rounded-lg bg-[var(--dl-bg-alt)] p-1 sm:inline-flex"
         >
           {FORMAT_ORDER.map((key) => {
             const item = FORMAT_CONFIGS[key];
@@ -440,7 +440,7 @@ export function HeroTutorialShowcase() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => handleSelectFormat(key)}
-                className={`inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)] sm:px-3 ${
+                className={`inline-flex min-h-[44px] flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)] sm:min-h-[38px] sm:flex-none sm:text-xs ${
                   active
                     ? "bg-[var(--dl-blue)] text-white"
                     : "text-[var(--dl-mute)] hover:text-[var(--dl-text)]"
@@ -453,19 +453,19 @@ export function HeroTutorialShowcase() {
           })}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-1.5">
           <button
             type="button"
             onClick={handleTogglePlay}
             aria-label={isPlaying ? "Pause tutorial" : "Play tutorial"}
-            className="inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3 text-xs font-semibold text-[var(--dl-text)] transition-colors duration-150 hover:border-[var(--dl-sky)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)]"
+            className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3 text-sm font-semibold text-[var(--dl-text)] transition-colors duration-150 hover:border-[var(--dl-sky)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)] sm:min-h-[38px] sm:text-xs"
           >
             {isPlaying ? (
               <Pause className="size-3.5 shrink-0" />
             ) : (
               <Play className="size-3.5 shrink-0" />
             )}
-            <span className="hidden min-[420px]:inline">{isPlaying ? "Pause" : "Play"}</span>
+            <span>{isPlaying ? "Pause" : "Play"}</span>
           </button>
 
           <button
@@ -473,7 +473,7 @@ export function HeroTutorialShowcase() {
             onClick={handleToggleMute}
             aria-pressed={!isMuted}
             aria-label={isMuted ? "Unmute narration audio" : "Mute narration audio"}
-            className={`inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)] ${
+            className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-sm font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)] sm:min-h-[38px] sm:text-xs ${
               isMuted
                 ? "border-[var(--dl-line)] bg-[var(--dl-bg-alt)] text-[var(--dl-mute)] hover:border-[var(--dl-sky)] hover:text-[var(--dl-text)]"
                 : "border-[var(--dl-blue)] bg-[var(--dl-blue)]/10 text-[var(--dl-sky)]"
@@ -500,7 +500,7 @@ export function HeroTutorialShowcase() {
         </div>
         <a
           href="/demo-video.html"
-          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-semibold text-[var(--dl-sky)] transition-colors hover:underline"
+          className="inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap font-semibold text-[var(--dl-sky)] transition-colors hover:underline sm:min-h-0"
         >
           Full player
           <ExternalLink className="size-3 shrink-0" />
@@ -508,7 +508,10 @@ export function HeroTutorialShowcase() {
       </div>
 
       {/* Inline 8-Chapter Click-to-Jump List */}
-      <div aria-label="Tutorial chapters" className="mt-3 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+      <div
+        aria-label="Tutorial chapters"
+        className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-1.5"
+      >
         {chapters.map((chapter, idx) => {
           const active = idx === activeChapterIdx;
           return (
@@ -517,7 +520,7 @@ export function HeroTutorialShowcase() {
               type="button"
               onClick={() => handleJumpToChapter(chapter, idx)}
               aria-current={active ? "true" : undefined}
-              className={`flex min-h-[38px] w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)] ${
+              className={`flex min-h-[44px] w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)] sm:min-h-[40px] sm:px-2.5 sm:py-1.5 sm:text-xs ${
                 active
                   ? "border-[var(--dl-blue)] bg-[var(--dl-blue)]/10 text-[var(--dl-text)]"
                   : "border-[var(--dl-line)] bg-[var(--dl-surface)] text-[var(--dl-mute)] hover:border-[var(--dl-sky)] hover:text-[var(--dl-text)]"

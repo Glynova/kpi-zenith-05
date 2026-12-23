@@ -71,7 +71,7 @@ export function PublicPromoBanner({ mode = "landing", onUsePromo }: PublicPromoB
       aria-label={headerPromo ? "Active promotion" : "Free trial announcement"}
       className="border-b border-blue-500/25 bg-[#0B1B4B] text-white"
     >
-      <div className="relative mx-auto flex min-h-9 max-w-[1180px] flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4 py-1.5 pr-10 text-center text-xs font-medium sm:px-7 sm:pr-12">
+      <div className="relative mx-auto flex min-h-10 max-w-[1180px] flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-4 py-1.5 pr-12 text-center text-xs font-medium sm:px-7 sm:pr-12">
         {headerPromo ? (
           <>
             <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-bold tabular-nums text-[#F5C15C]">
@@ -84,7 +84,7 @@ export function PublicPromoBanner({ mode = "landing", onUsePromo }: PublicPromoB
             <button
               type="button"
               onClick={() => void handleCopyPromoCode(headerPromo.code)}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-white/25 bg-white/10 px-2 py-0.5 font-mono text-[11px] font-bold tracking-wide text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C15C]"
+              className="inline-flex min-h-[28px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-white/25 bg-white/10 px-2.5 py-0.5 font-mono text-xs font-bold tracking-wide text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C15C]"
               title="Copy promo code"
             >
               {headerPromo.code}
@@ -158,9 +158,9 @@ export function PublicPromoBanner({ mode = "landing", onUsePromo }: PublicPromoB
           type="button"
           onClick={handleDismiss}
           aria-label="Dismiss announcement banner"
-          className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded-full p-1 text-white/70 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:right-4"
+          className="absolute right-0.5 top-1/2 inline-flex size-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-white/75 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:right-2 sm:size-9"
         >
-          <X className="size-3.5" />
+          <X className="size-4" />
         </button>
       </div>
     </div>

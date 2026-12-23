@@ -33,7 +33,7 @@ export const AEO_DIRECT_ANSWERS: readonly SeoFaqEntry[] = [
   {
     question: "How much does Daraven All Access cost?",
     answer:
-      "Daraven All Access costs $20 USD per month after a 14-day free trial, with unlimited users, unlimited stores, and all 24 ERP, POS, inventory, accounting, and supplier modules included. Multi-year billing terms save 10% to 20%.",
+      "Daraven All Access costs $20 USD per month per business after a 14-day free trial (1 business per subscription, 1 primary location per business), with unlimited team members and products, and all active POS, inventory, Commerce, Payroll/Time Clock, Global Tax, Daily Close, Gmail drafts, and audit log modules included. Multi-year billing terms save 10% to 20%.",
   },
   {
     question: "How does Daraven support Philippine BIR CAS and global tax compliance?",
@@ -49,14 +49,14 @@ export const PHILIPPINES_SEO_FAQS: readonly SeoFaqEntry[] = [
       "Yes. Daraven supports PH VAT-registered (12% VAT, VAT-exempt, zero-rated), Non-VAT (3% percentage tax or 8% income tax), SC/PWD statutory 20% discounts, PTU/MIN receipt footers, sequential X-Readings and locked Z-Readings, E-Journal tapes, RELIEF SLS/SLP .DAT exports, and EWT/CWT Form 2307.",
   },
   {
-    question: "Can Daraven handle sari-sari stores, cafes, hardware, and multi-branch PH shops?",
+    question: "Can Daraven handle sari-sari stores, cafes, hardware, and growing PH shops?",
     answer:
-      "Yes. Every business gets multi-warehouse transfers, FIFO or Average Costing, barcode printing, batch expiration alerts, serial tracking for electronics/appliances, BOM/made-from recipes for food service, and offline mobile/tablet POS with PayMongo QR Ph, GCash, Maya, card, and cash.",
+      "Yes. Every business gets a consolidated single-location balance with cross-business Move Stock, FIFO or Average Costing, barcode printing, batch expiration alerts, serial tracking for electronics/appliances, BOM/made-from recipes for food service, Commerce channels, Time Clock & payslips, and offline mobile/tablet POS with QR Ph, GCash, Maya, card, and cash.",
   },
   {
     question: "How much is Daraven in Philippine Pesos (PHP)?",
     answer:
-      "Daraven All Access is $20/month USD and converts transparently to live PHP rates at checkout via PayMongo QR Ph, card, or PayPal, starting with a full 14-day free trial and zero per-user or per-branch fees.",
+      "Daraven All Access is $20/month USD (1 business per subscription) and converts transparently to live PHP rates at checkout via QR Ph or PayPal, starting with a full 14-day free trial and zero per-user fees. Eligible Philippine businesses can also apply for the ₱1,000/yr manual GCash Early Adopter promo.",
   },
   {
     question: "Can cashiers keep selling during brownouts or slow internet?",
@@ -79,23 +79,23 @@ export const AEO_CAPABILITY_ROWS: readonly CapabilityComparisonRow[] = [
   },
   {
     capability: "Inventory Depth",
-    daraven: "FIFO/AVCO costing, batch expiry alerts, serial numbers & BOM",
+    daraven: "FIFO/AVCO costing, batch expiry, serials, BOM recipes & Move Stock",
     typicalStack: "Basic SKU count only; spreadsheets for expiry & recipes",
   },
   {
-    capability: "Tax & Accounting",
-    daraven: "Automated GL ledger, X/Z-Readings, BIR CAS & global VAT/GST",
-    typicalStack: "Manual CSV exports and external bookkeeping tools",
+    capability: "Commerce & Email",
+    daraven: "Sales Channels, Supplier Hub, Online Storefront & Gmail drafts",
+    typicalStack: "Disconnected marketplace plugins & manual emails",
   },
   {
-    capability: "Supply Chain & Sourcing",
-    daraven: "Verified supplier catalog, POs & auto-routed dropshipping",
-    typicalStack: "Separate sourcing apps with manual stock updates",
+    capability: "Tax, Daily Close & Payroll",
+    daraven: "BIR CAS X/Z-Readings, global VAT/GST, Time Clock & payslips",
+    typicalStack: "External bookkeeping, attendance & payroll apps",
   },
   {
     capability: "Pricing Structure",
-    daraven: "$20/mo All Access · Unlimited users, registers & locations",
-    typicalStack: "Separate subscriptions per register, user, or module",
+    daraven: "$20/mo All Access · 1 business per subscription · Unlimited team & products",
+    typicalStack: "Separate fees per register, user, or module",
   },
 ];
 
@@ -196,18 +196,22 @@ export function buildSoftwareApplicationSchema(
     screenshot: `${origin}${DEFAULT_OG_IMAGE_PATH}`,
     description:
       options?.description ??
-      "Daraven unites POS, multi-location inventory (FIFO/AVCO, expiry, serials), automated accounting, BIR CAS & global tax packs, and verified suppliers in one offline-ready platform.",
+      "Daraven unites offline-ready POS, single-location inventory (FIFO/AVCO, expiry, serials, recipes) with cross-business Move Stock, Commerce channels, Time Clock & Payroll, automated accounting, BIR CAS & global tax packs, Gmail drafts, and append-only audit logs — 1 business per subscription.",
     publisher: { "@id": `${origin}/#organization` },
     ...(options?.areaServed ? { areaServed: options.areaServed } : {}),
     featureList: options?.featureList ?? [
-      "Offline-ready Point of Sale with IndexedDB queue sync",
-      "Multi-location Inventory Management with FIFO and Average Costing",
-      "Batch Expiration Tracker and Serial Number Inventory Tracking",
-      "Made-From Recipes, Bill of Materials, and Shop Add-On Groups",
-      "Automated Double-Entry Accounting, Payables, Receivables, and Cash Flow",
-      "Philippine BIR CAS Sales Journal, X/Z-Readings, E-Journal, and EWT/CWT Form 2307",
+      "Offline-ready PWA Point of Sale with IndexedDB queue sync",
+      "Tables, production overview, promos, loyalty, gift cards & order types",
+      "Single-location inventory with FIFO/AVCO costing & cross-business Move Stock",
+      "Batch expiration alerts, serial numbers, stock counts & bulk CSV/Excel import",
+      "Made-from recipes, Bill of Materials & shared add-on groups",
+      "Commerce: Sales Channels, Supplier Hub & Online Storefront",
+      "Time Clock (ID & barcode shift scanner), employee payslips & statutory payroll",
+      "Daily close, cash drawer, X-Readings, locked Z-Readings & E-Journal",
+      "Philippine BIR CAS Sales Journal, RELIEF .DAT & EWT/CWT Form 2307",
       "Global VAT/GST Country Tax Packs (PH, SG, US, XX)",
-      "Verified Supplier Network and Dropshipping Order Routing",
+      "Gmail OAuth & 1-click Draft in Gmail workflows",
+      "Append-only audit logs, backups & role-based permissions",
     ],
     offers: {
       "@type": "AggregateOffer",

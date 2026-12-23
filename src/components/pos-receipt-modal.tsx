@@ -3,6 +3,7 @@ import { Check, Copy, Mail, Send, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { GmailComposeDialog } from "@/components/gmail/gmail-compose-dialog";
+import { GmailWebDraftLink } from "@/components/gmail/gmail-web-draft-link";
 import { GroupCard, PrimaryButton } from "@/components/shop-ui";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { buildReceiptGmailPayload } from "@/lib/gmail-document-payloads";
@@ -259,6 +260,16 @@ export function SendReceiptModal({
                   <Mail className="size-4 shrink-0" />
                   Send email
                 </button>
+                <GmailWebDraftLink
+                  to={gmailPayload.to}
+                  subject={gmailPayload.subject}
+                  body={gmailPayload.bodyText}
+                  label="Draft in Gmail"
+                  variant="secondary"
+                  size="lg"
+                  className="h-11 w-full"
+                  onClick={() => void persistCustomerEmailIfWanted()}
+                />
                 <div className="flex flex-col gap-2 sm:flex-row">
                   {mailtoUrl && (
                     <a
@@ -292,11 +303,21 @@ export function SendReceiptModal({
                   void persistCustomerEmailIfWanted();
                   setGmailOpen(true);
                 }}
-                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 font-display text-[15px] font-bold text-primary-foreground shadow-xs hover:opacity-95"
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 font-display text-sm font-bold text-primary-foreground shadow-xs hover:opacity-95"
               >
                 <Mail className="size-4 shrink-0" />
                 Send email
               </button>
+              <GmailWebDraftLink
+                to={gmailPayload.to}
+                subject={gmailPayload.subject}
+                body={gmailPayload.bodyText}
+                label="Draft in Gmail"
+                variant="secondary"
+                size="lg"
+                className="h-11 w-full"
+                onClick={() => void persistCustomerEmailIfWanted()}
+              />
               <PrimaryButton
                 type="submit"
                 disabled={sending || !emailValid || isReadOnly}

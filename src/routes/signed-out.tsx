@@ -15,8 +15,10 @@ function SignedOutPage() {
         <div className="mx-auto grid size-16 place-items-center rounded-3xl bg-secondary text-primary">
           <LogOut className="size-7" />
         </div>
-        <h1 className="mt-5 font-display text-2xl font-bold text-foreground">You are signed out</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
+        <h1 className="mt-5 font-display text-[2rem] font-bold leading-tight text-foreground md:text-[3rem]">
+          You are signed out
+        </h1>
+        <p className="mt-2 text-base text-muted-foreground">
           See you next shift. Your shop data stays saved.
         </p>
         <div className="mt-6">

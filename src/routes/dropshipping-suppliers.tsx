@@ -114,16 +114,16 @@ function DropshippingSuppliersPage() {
       />
 
       <main>
-        <section className="dl-hero-bg border-b border-[var(--dl-line)] py-14 sm:py-20">
+        <section className="dl-hero-bg border-b border-[var(--dl-line)] py-12 sm:py-20">
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <div className="max-w-[46em]">
               <p className="m-0 mb-3 text-xs font-semibold text-[var(--dl-sky)]">
                 Solutions · Connected Supplier &amp; Dropshipping Network
               </p>
-              <h1 className="m-0 mb-4 text-[clamp(30px,5.5vw,52px)] font-semibold leading-[1.08] tracking-[-0.025em] text-[var(--dl-text)]">
+              <h1 className="m-0 mb-4 text-[2rem] font-semibold leading-[1.12] tracking-[-0.025em] text-[var(--dl-text)] md:text-[3rem]">
                 From online checkout straight to supplier fulfillment
               </h1>
-              <p className="m-0 mb-7 text-[15px] leading-relaxed text-[var(--dl-mute)] sm:text-lg">
+              <p className="m-0 mb-7 text-base leading-relaxed text-[var(--dl-mute)]">
                 Built for e-commerce sellers, online store owners, and wholesale suppliers. Sync SKU
                 stock, route orders automatically, track shipments, and protect unit margins in one
                 connected platform.
@@ -132,7 +132,7 @@ function DropshippingSuppliersPage() {
                 <Link
                   to="/auth"
                   search={{ mode: "signup" }}
-                  className="dl-btn-pri inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg px-6 py-3 text-[15px] font-semibold transition-transform"
+                  className="dl-btn-pri inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg px-6 py-3 text-sm font-semibold transition-transform sm:w-auto"
                 >
                   <span>Connect Your Store Free</span>
                   <ArrowRight className="size-4" aria-hidden="true" />
@@ -140,7 +140,7 @@ function DropshippingSuppliersPage() {
                 <Link
                   to="/"
                   hash="tutorial"
-                  className="inline-flex min-h-[46px] items-center justify-center rounded-lg border border-[var(--dl-line-strong)] bg-[var(--dl-surface)] px-6 py-3 text-[15px] font-semibold text-[var(--dl-text)] transition-colors hover:border-[var(--dl-sky)]"
+                  className="inline-flex min-h-[46px] w-full items-center justify-center rounded-lg border border-[var(--dl-line-strong)] bg-[var(--dl-surface)] px-6 py-3 text-sm font-semibold text-[var(--dl-text)] transition-colors hover:border-[var(--dl-sky)] sm:w-auto"
                 >
                   Watch Walkthrough
                 </Link>
@@ -154,7 +154,7 @@ function DropshippingSuppliersPage() {
 
         <section className="bg-[var(--dl-bg)] py-12 sm:py-16">
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
-            <h2 className="m-0 mb-8 text-[clamp(24px,4vw,36px)] font-semibold text-[var(--dl-text)]">
+            <h2 className="m-0 mb-8 text-[1.5rem] font-semibold leading-[1.2] text-[var(--dl-text)] md:text-[2.25rem]">
               Fulfillment without spreadsheet handoffs
             </h2>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -165,13 +165,13 @@ function DropshippingSuppliersPage() {
                     key={card.title}
                     className="rounded-xl border border-[var(--dl-line)] bg-[var(--dl-surface)] p-5 sm:p-6"
                   >
-                    <span className="inline-flex size-9 items-center justify-center rounded-lg border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] text-[var(--dl-sky)]">
+                    <span className="inline-flex size-10 items-center justify-center rounded-lg border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] text-[var(--dl-sky)]">
                       <Icon className="size-4" aria-hidden="true" />
                     </span>
-                    <h3 className="m-0 mt-3.5 text-base font-semibold text-[var(--dl-text)]">
+                    <h3 className="m-0 mt-3.5 text-xl font-semibold text-[var(--dl-text)] md:text-2xl">
                       {card.title}
                     </h3>
-                    <p className="m-0 mt-2 text-sm leading-relaxed text-[var(--dl-mute)]">
+                    <p className="m-0 mt-2 text-base leading-relaxed text-[var(--dl-mute)]">
                       {card.detail}
                     </p>
                   </div>
@@ -183,10 +183,10 @@ function DropshippingSuppliersPage() {
 
         <section className="bg-[var(--dl-bg-alt)] py-12 sm:py-16 md:py-20">
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
-            <h2 className="m-0 mb-2.5 text-[clamp(24px,4vw,36px)] font-semibold text-[var(--dl-text)]">
+            <h2 className="m-0 mb-2.5 text-[1.5rem] font-semibold leading-[1.2] text-[var(--dl-text)] md:text-[2.25rem]">
               Landed-cost &amp; margin calculator
             </h2>
-            <p className="m-0 mb-8 max-w-[40em] text-sm text-[var(--dl-mute)] sm:text-base">
+            <p className="m-0 mb-8 max-w-[40em] text-base text-[var(--dl-mute)]">
               Model supplier price, shipping, platform fees, and target margin before launching your
               next product.
             </p>
@@ -196,7 +196,7 @@ function DropshippingSuppliersPage() {
 
         <section id="dropship-faq" className="bg-[var(--dl-bg)] py-12 sm:py-16">
           <div className="mx-auto max-w-[820px] px-4 sm:px-7">
-            <h2 className="m-0 mb-4 text-[clamp(24px,4vw,34px)] font-semibold text-[var(--dl-text)]">
+            <h2 className="m-0 mb-4 text-[1.5rem] font-semibold leading-[1.2] text-[var(--dl-text)] md:text-[2.25rem]">
               Dropshipping &amp; Supplier FAQs
             </h2>
             {DROPSHIP_FAQS.map((item) => (
@@ -204,7 +204,7 @@ function DropshippingSuppliersPage() {
                 <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-4 text-base font-semibold text-[var(--dl-text)]">
                   <span>{item.question}</span>
                 </summary>
-                <p className="m-0 mt-2.5 text-sm leading-relaxed text-[var(--dl-mute)] sm:text-[15px]">
+                <p className="m-0 mt-2.5 text-base leading-relaxed text-[var(--dl-mute)]">
                   {item.answer}
                 </p>
               </details>
@@ -212,20 +212,20 @@ function DropshippingSuppliersPage() {
           </div>
         </section>
 
-        <section className="bg-[var(--dl-bg)] pb-16 pt-4">
+        <section className="bg-[var(--dl-bg)] pb-14 pt-4 sm:pb-16">
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
-            <div className="dl-end-bg rounded-2xl border border-[var(--dl-line)] px-6 py-10 text-center sm:py-14">
-              <h2 className="m-0 mb-3 text-[clamp(24px,4vw,36px)] font-semibold text-[var(--dl-text)]">
+            <div className="dl-end-bg rounded-2xl border border-[var(--dl-line)] px-5 py-10 text-center sm:px-6 sm:py-14">
+              <h2 className="m-0 mb-3 text-[1.5rem] font-semibold leading-[1.2] text-[var(--dl-text)] md:text-[2.25rem]">
                 Unify your sourcing, stock, and customer fulfillment
               </h2>
-              <p className="mx-auto mb-6 max-w-[36em] text-sm text-[var(--dl-mute)] sm:text-base">
+              <p className="mx-auto mb-6 max-w-[36em] text-base text-[var(--dl-mute)]">
                 Start your 14-day free trial with unlimited suppliers, orders, and built-in
                 accounting.
               </p>
               <Link
                 to="/auth"
                 search={{ mode: "signup" }}
-                className="dl-btn-pri inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg px-7 py-3 text-[15px] font-semibold transition-transform"
+                className="dl-btn-pri inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg px-7 py-3 text-sm font-semibold transition-transform sm:w-auto"
               >
                 <span>Connect Your Store Free</span>
                 <ArrowRight className="size-4" aria-hidden="true" />

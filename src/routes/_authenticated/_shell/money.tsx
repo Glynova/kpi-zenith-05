@@ -310,7 +310,7 @@ function MoneyPage() {
   return (
     <PageStage size="wide">
       <div className="space-y-4 sm:space-y-5">
-        <h1 className="font-display text-[30px] font-extrabold leading-tight tracking-tight text-foreground sm:text-[32px]">
+        <h1 className="shop-title-fluid font-display font-extrabold leading-tight tracking-tight text-foreground">
           Money
         </h1>
 

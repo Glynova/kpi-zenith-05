@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronDown, Globe, Layers, Menu, Moon, Store, Truck, WifiOff, X } from "lucide-react";
+import {
+  ChevronDown,
+  Globe,
+  Layers,
+  Menu,
+  Moon,
+  Store,
+  Sun,
+  Truck,
+  WifiOff,
+  X,
+} from "lucide-react";
 
 import { BrandIdentity } from "@/components/brand-logo";
 import { OfficialRegistrationSeals } from "@/components/landing/trust-assets";
@@ -140,6 +151,7 @@ export function PublicNavbar({
   onUsePromo,
   showPromo = true,
   faqHref = "/#faq",
+  activeNav,
 }: {
   signedInEmail: string | null;
   openingWorkspace: boolean;
@@ -148,6 +160,7 @@ export function PublicNavbar({
   onUsePromo?: (code: string) => void;
   showPromo?: boolean;
   faqHref?: string;
+  activeNav?: "home" | "pricing" | "terms" | "privacy";
 }) {
   const { theme, toggle: toggleTheme } = useTheme();
   const isOnline = useOnlineStatus();
@@ -180,6 +193,15 @@ export function PublicNavbar({
       document.removeEventListener("keydown", handleEscape);
     };
   }, [solutionsOpen]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileMenuOpen(false);
+    };
+    document.addEventListener("keydown", handleEscape);
+    return () => document.removeEventListener("keydown", handleEscape);
+  }, [mobileMenuOpen]);
 
   return (
     <header
@@ -266,7 +288,11 @@ export function PublicNavbar({
           </Link>
           <Link
             to="/pricing"
-            className="shrink-0 whitespace-nowrap transition-colors hover:text-[var(--dl-text)]"
+            className={`shrink-0 whitespace-nowrap transition-colors ${
+              activeNav === "pricing"
+                ? "font-semibold text-[var(--dl-text)]"
+                : "hover:text-[var(--dl-text)]"
+            }`}
           >
             Pricing
           </Link>
@@ -294,7 +320,7 @@ export function PublicNavbar({
             type="button"
             onClick={toggleTheme}
             aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-            className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[var(--dl-line)] bg-[var(--dl-surface)] text-[var(--dl-text)] transition-colors hover:border-[var(--dl-sky)]"
+            className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[var(--dl-line)] bg-[var(--dl-surface)] text-[var(--dl-text)] transition-colors hover:border-[var(--dl-sky)] sm:size-10"
           >
             {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
@@ -304,7 +330,7 @@ export function PublicNavbar({
               type="button"
               disabled={openingWorkspace}
               onClick={onOpenWorkspace}
-              className="dl-btn-pri inline-flex h-10 shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg px-4 text-sm font-semibold transition-transform disabled:opacity-60"
+              className="dl-btn-pri inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg px-3.5 text-sm font-semibold transition-transform disabled:opacity-60 sm:h-10 sm:min-h-0 sm:px-4"
             >
               {openingWorkspace ? "Opening..." : "Open shop"}
             </button>
@@ -330,18 +356,22 @@ export function PublicNavbar({
           <button
             type="button"
             aria-expanded={mobileMenuOpen}
+            aria-controls="public-mobile-drawer"
             aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
             onClick={() => setMobileMenuOpen((open) => !open)}
-            className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--dl-line)] bg-[var(--dl-surface)] text-[var(--dl-text)] lg:hidden"
+            className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--dl-line)] bg-[var(--dl-surface)] text-[var(--dl-text)] lg:hidden"
           >
-            {mobileMenuOpen ? <X className="size-4.5" /> : <Menu className="size-4.5" />}
+            {mobileMenuOpen ? <X className="size-5" /> : <Menu className="size-5" />}
           </button>
         </div>
       </div>
 
       {/* Mobile navigation drawer */}
       {mobileMenuOpen && (
-        <div className="border-t border-[var(--dl-line)] bg-[var(--dl-surface)] px-4 pb-5 pt-3 lg:hidden">
+        <div
+          id="public-mobile-drawer"
+          className="max-h-[calc(100dvh-64px)] overflow-y-auto border-t border-[var(--dl-line)] bg-[var(--dl-surface)] px-4 pb-6 pt-3 lg:hidden"
+        >
           <p className="m-0 mb-2 px-2 text-xs font-semibold text-[var(--dl-mute)]">Solutions</p>
           <div className="grid gap-1">
             {SOLUTION_LINKS.map((item) => {
@@ -372,7 +402,11 @@ export function PublicNavbar({
             <Link
               to="/pricing"
               onClick={() => setMobileMenuOpen(false)}
-              className="flex min-h-[44px] items-center rounded-lg px-2 text-sm font-medium text-[var(--dl-text)] hover:bg-[var(--dl-bg-alt)]"
+              className={`flex min-h-[44px] items-center rounded-lg px-2 text-sm hover:bg-[var(--dl-bg-alt)] ${
+                activeNav === "pricing"
+                  ? "font-semibold text-[var(--dl-sky)]"
+                  : "font-medium text-[var(--dl-text)]"
+              }`}
             >
               Pricing
             </Link>
@@ -383,9 +417,31 @@ export function PublicNavbar({
             >
               FAQ
             </a>
+            <Link
+              to="/terms"
+              onClick={() => setMobileMenuOpen(false)}
+              className={`flex min-h-[44px] items-center rounded-lg px-2 text-sm hover:bg-[var(--dl-bg-alt)] ${
+                activeNav === "terms"
+                  ? "font-semibold text-[var(--dl-sky)]"
+                  : "font-medium text-[var(--dl-text)]"
+              }`}
+            >
+              Terms
+            </Link>
+            <Link
+              to="/privacy"
+              onClick={() => setMobileMenuOpen(false)}
+              className={`flex min-h-[44px] items-center rounded-lg px-2 text-sm hover:bg-[var(--dl-bg-alt)] ${
+                activeNav === "privacy"
+                  ? "font-semibold text-[var(--dl-sky)]"
+                  : "font-medium text-[var(--dl-text)]"
+              }`}
+            >
+              Privacy
+            </Link>
           </div>
           {!signedInEmail && (
-            <div className="mt-4 grid grid-cols-2 gap-2.5">
+            <div className="mt-4 grid grid-cols-1 gap-2.5 min-[380px]:grid-cols-2">
               <Link
                 to="/auth"
                 search={{ mode: "signin" }}
@@ -410,29 +466,59 @@ export function PublicNavbar({
   );
 }
 
+function FooterAccordionGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="border-b border-[var(--dl-line)]/80 md:border-b-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+        className="flex min-h-[48px] w-full cursor-pointer items-center justify-between gap-2 text-left text-sm font-semibold text-[var(--dl-text)] md:hidden"
+      >
+        <span>{title}</span>
+        <ChevronDown
+          className={`size-4 shrink-0 text-[var(--dl-mute)] transition-transform duration-150 ${
+            open ? "rotate-180" : ""
+          }`}
+          aria-hidden="true"
+        />
+      </button>
+      <p className="m-0 mb-2 hidden text-xs font-semibold text-[var(--dl-text)] md:block">
+        {title}
+      </p>
+      <div className={open ? "pb-3 md:pb-0" : "hidden md:block"}>{children}</div>
+    </div>
+  );
+}
+
 export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {}) {
   return (
     <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
-      <footer className="flex flex-col gap-6 border-t border-[var(--dl-line)] py-8 text-[13px] text-[var(--dl-mute)]">
-        <div className="grid gap-6 md:grid-cols-[1.25fr_repeat(3,minmax(0,1fr))]">
-          <div className="space-y-3">
-            <Link to="/" aria-label="Daraven ERP home" className="inline-flex">
+      <footer className="flex flex-col gap-6 border-t border-[var(--dl-line)] py-8 text-xs text-[var(--dl-mute)] sm:text-sm">
+        <div className="grid gap-0 md:grid-cols-[1.25fr_repeat(3,minmax(0,1fr))] md:gap-6">
+          <div className="space-y-3 pb-5 md:pb-0">
+            <Link
+              to="/"
+              aria-label="Daraven ERP home"
+              className="inline-flex min-h-[44px] items-center md:min-h-0"
+            >
               <BrandIdentity />
             </Link>
-            <p className="m-0 max-w-[30ch] text-xs leading-relaxed text-[var(--dl-mute)]">
+            <p className="m-0 max-w-[32ch] text-xs leading-relaxed text-[var(--dl-mute)]">
               One connected, offline-first system for POS, inventory costing, accounting, and global
               supply.
             </p>
           </div>
 
-          <div className="space-y-2">
-            <p className="m-0 text-xs font-semibold text-[var(--dl-text)]">Solutions</p>
-            <ul className="m-0 grid list-none gap-1.5 p-0">
+          <FooterAccordionGroup title="Solutions">
+            <ul className="m-0 grid list-none gap-0.5 p-0 md:gap-1.5">
               {SOLUTION_LINKS.map((item) => (
                 <li key={item.to}>
                   <Link
                     to={item.to}
-                    className="transition-colors hover:text-[var(--dl-text)] hover:underline"
+                    className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
                   >
                     {item.title}
                   </Link>
@@ -441,22 +527,21 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
               <li>
                 <Link
                   to="/inventory-management-software-philippines"
-                  className="transition-colors hover:text-[var(--dl-text)] hover:underline"
+                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
                 >
                   Philippines BIR CAS POS
                 </Link>
               </li>
             </ul>
-          </div>
+          </FooterAccordionGroup>
 
-          <div className="space-y-2">
-            <p className="m-0 text-xs font-semibold text-[var(--dl-text)]">Product</p>
-            <ul className="m-0 grid list-none gap-1.5 p-0">
+          <FooterAccordionGroup title="Product">
+            <ul className="m-0 grid list-none gap-0.5 p-0 md:gap-1.5">
               <li>
                 <Link
                   to="/"
                   hash="tutorial"
-                  className="transition-colors hover:text-[var(--dl-text)] hover:underline"
+                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
                 >
                   Walkthrough Video
                 </Link>
@@ -464,7 +549,7 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
               <li>
                 <Link
                   to="/pricing"
-                  className="transition-colors hover:text-[var(--dl-text)] hover:underline"
+                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
                 >
                   Pricing
                 </Link>
@@ -473,7 +558,7 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
                 <Link
                   to="/auth"
                   search={{ mode: "signup" }}
-                  className="transition-colors hover:text-[var(--dl-text)] hover:underline"
+                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
                 >
                   Start 14-Day Trial
                 </Link>
@@ -482,29 +567,28 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
                 <Link
                   to="/auth"
                   search={{ mode: "signin" }}
-                  className="transition-colors hover:text-[var(--dl-text)] hover:underline"
+                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
                 >
                   Login
                 </Link>
               </li>
             </ul>
-          </div>
+          </FooterAccordionGroup>
 
-          <div className="space-y-2">
-            <p className="m-0 text-xs font-semibold text-[var(--dl-text)]">Company & Legal</p>
-            <ul className="m-0 grid list-none gap-1.5 p-0">
+          <FooterAccordionGroup title="Company & Legal">
+            <ul className="m-0 grid list-none gap-0.5 p-0 md:gap-1.5">
               <li>
                 <Link
                   to="/affiliate/signup"
-                  className="transition-colors hover:text-[var(--dl-text)] hover:underline"
+                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
                 >
-                  Partners & Affiliates
+                  Partners &amp; Affiliates
                 </Link>
               </li>
               <li>
                 <Link
                   to="/terms"
-                  className="transition-colors hover:text-[var(--dl-text)] hover:underline"
+                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
                 >
                   Terms of Service
                 </Link>
@@ -512,7 +596,7 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
               <li>
                 <Link
                   to="/privacy"
-                  className="transition-colors hover:text-[var(--dl-text)] hover:underline"
+                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
                 >
                   Privacy Policy
                 </Link>
@@ -520,13 +604,13 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
               <li>
                 <a
                   href="/llms.txt"
-                  className="transition-colors hover:text-[var(--dl-text)] hover:underline"
+                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
                 >
                   Product Index (llms.txt)
                 </a>
               </li>
             </ul>
-          </div>
+          </FooterAccordionGroup>
         </div>
 
         {/* Official Philippine registration seals strip */}
@@ -536,14 +620,14 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--dl-line)]/70 pt-4">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex flex-col items-start justify-between gap-4 border-t border-[var(--dl-line)]/70 pt-4 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="flex flex-col items-start gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
             <span className="text-xs">© 2026 Daraven ERP. All rights reserved.</span>
             <PublicSupportLinks />
           </div>
           <PWAInstallButton
             variant="topbar"
-            className="h-9 rounded-lg border-[var(--dl-line)] bg-[var(--dl-surface)] px-3 text-xs text-[var(--dl-text)] hover:border-[var(--dl-sky)]"
+            className="min-h-[44px] w-full justify-center rounded-lg border-[var(--dl-line)] bg-[var(--dl-surface)] px-4 text-sm text-[var(--dl-text)] hover:border-[var(--dl-sky)] sm:h-9 sm:min-h-0 sm:w-auto sm:px-3 sm:text-xs"
           />
         </div>
       </footer>

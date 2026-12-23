@@ -2,8 +2,9 @@
  * Subscription / entitlement model.
  *
  * ALL-ACCESS PER-BUSINESS MODEL ($20/month base across 7 prepaid/recurring terms)
+ *   - 1 business per subscription (1 primary location per business)
  *   - 14-day All-Access free trial for every new business
- *   - Unified 24/24 features & unlimited workspaces/users/products/warehouses
+ *   - Unlimited team members and products; all active ERP, POS, Commerce, Payroll & Tax modules
  *   - Plan prices authored in USD, converted to PHP at PayMongo / QR Ph checkout
  *
  * Role permissions answer "what may this *user* do".
@@ -64,7 +65,7 @@ export const ALL_ACCESS_TERMS: readonly AllAccessTermSpec[] = [
     sortOrder: 1,
     trialDays: ALL_ACCESS_TRIAL_DAYS,
     description:
-      "Every Daraven POS, inventory, payroll, and BIR tax tool with month-to-month flexibility.",
+      "1 business per subscription — POS, inventory, Commerce, payroll, and tax tools month-to-month.",
   },
   {
     slug: "all_access_3m",
@@ -80,7 +81,7 @@ export const ALL_ACCESS_TERMS: readonly AllAccessTermSpec[] = [
     sortOrder: 2,
     trialDays: 0,
     description:
-      "Quarterly All-Access pass with every operational, inventory, and compliance module unlocked.",
+      "Quarterly All-Access pass for 1 business with every operational, Commerce, and tax module unlocked.",
   },
   {
     slug: "all_access_6m",
@@ -96,7 +97,7 @@ export const ALL_ACCESS_TERMS: readonly AllAccessTermSpec[] = [
     sortOrder: 3,
     trialDays: 0,
     description:
-      "Semi-annual All-Access pass covering full operations, multi-warehouse, payroll, and reporting.",
+      "Semi-annual All-Access pass covering 1 business with full POS, inventory, payroll, and tax compliance.",
   },
   {
     slug: "all_access_1y",
@@ -111,7 +112,8 @@ export const ALL_ACCESS_TERMS: readonly AllAccessTermSpec[] = [
     billingInterval: "1_year",
     sortOrder: 4,
     trialDays: 0,
-    description: "Annual All-Access commitment saving 10% ($24/yr) compared to monthly billing.",
+    description:
+      "Annual All-Access commitment for 1 business saving 10% ($24/yr) compared to monthly billing.",
   },
   {
     slug: "all_access_2y",
@@ -126,7 +128,8 @@ export const ALL_ACCESS_TERMS: readonly AllAccessTermSpec[] = [
     billingInterval: "2_years",
     sortOrder: 5,
     trialDays: 0,
-    description: "Two-year All-Access rate lock saving $48 with every capability unlocked.",
+    description:
+      "Two-year All-Access rate lock for 1 business saving $48 with every active module unlocked.",
   },
   {
     slug: "all_access_3y",
@@ -142,7 +145,7 @@ export const ALL_ACCESS_TERMS: readonly AllAccessTermSpec[] = [
     sortOrder: 6,
     trialDays: 0,
     description:
-      "Three-year All-Access commitment saving 15% ($108) for growing multi-branch operations.",
+      "Three-year All-Access commitment for 1 business saving 15% ($108) with long-term rate lock.",
   },
   {
     slug: "all_access_5y",
@@ -158,7 +161,7 @@ export const ALL_ACCESS_TERMS: readonly AllAccessTermSpec[] = [
     sortOrder: 7,
     trialDays: 0,
     description:
-      "Five-year All-Access best value — 20% off ($16/mo effective) for long-term price protection.",
+      "Five-year All-Access best value for 1 business — 20% off ($16/mo effective) for long-term price protection.",
   },
 ] as const;
 
@@ -258,7 +261,7 @@ export type Subscription = {
   test_mode: boolean;
 };
 
-/** Every capability the app can gate on. */
+/** Every capability the app can gate on (legacy keys retained for DB history). */
 export const FEATURE_KEYS = [
   "dashboard",
   "products",
@@ -284,75 +287,156 @@ export const FEATURE_KEYS = [
   "consolidated_reports",
   "api_access",
   "priority_support",
+  "commerce",
+  "time_clock",
+  "daily_close",
+  "tax_compliance",
+  "gmail_drafts",
 ] as const;
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
+/** Legacy feature keys retired from active All-Access plans (single-location model). */
+export const RETIRED_FEATURE_KEYS: readonly FeatureKey[] = ["multi_warehouse"];
+
 export const LIMIT_KEYS = [
-  "max_users",
   "max_businesses",
-  "max_products",
   "max_warehouses",
+  "max_users",
+  "max_products",
 ] as const;
 export type LimitKey = (typeof LIMIT_KEYS)[number];
 
+/** Canonical All-Access quota limits: 1 business per subscription, 1 location per business, unlimited team & products. */
+export const LIMIT_DEFAULT_VALUES: Record<LimitKey, number | null> = {
+  max_businesses: 1,
+  max_warehouses: 1,
+  max_users: null,
+  max_products: null,
+};
+
+export function formatLimitValue(key: LimitKey, value: number | null | undefined): string {
+  if (value === null || value === undefined) return "Unlimited";
+  if (key === "max_businesses" && value === 1) return "1 per subscription";
+  if (key === "max_warehouses" && value === 1) return "1 per business";
+  return String(value);
+}
+
 export const FEATURE_LABEL: Record<string, string> = {
-  dashboard: "Dashboard",
-  products: "Products",
-  inventory: "Inventory",
-  customers: "Customers",
-  suppliers: "Suppliers",
-  sales: "Sales",
-  expenses: "Expenses",
-  basic_reports: "Basic reports",
-  purchase_orders: "Purchase orders",
-  bom: "BOM / recipe costing",
-  invoices: "Invoices",
-  cash_flow: "Cash flow",
-  ar_ap: "Receivables & payables",
-  advanced_reports: "Advanced reports",
-  payroll: "Employees & payroll",
-  analytics: "KPI analytics",
-  audit_logs: "Audit logs",
-  advanced_inventory: "Advanced inventory",
-  multi_warehouse: "Multiple warehouses",
-  multi_branch: "Multiple branches",
-  advanced_permissions: "Advanced permissions",
+  dashboard: "Dashboard & KPI overview",
+  products: "Stock catalog, variants, units & bulk import",
+  inventory: "Stock movements, FIFO/AVCO costing & wastage",
+  customers: "Customers, promos, loyalty & gift cards",
+  suppliers: "Suppliers & supplier returns",
+  sales: "Offline PWA Point of Sale (IndexedDB sync)",
+  expenses: "Expenses & operating spend",
+  basic_reports: "Sales & daily summary reports",
+  purchase_orders: "Purchase orders & cross-business Move Stock",
+  bom: "Made-from recipes / BOM & add-on groups",
+  invoices: "Invoices, quotations & sales returns",
+  cash_flow: "Money summary & cash flow ledger",
+  ar_ap: "Receivables (AR) & payables (AP) aging",
+  advanced_reports: "Tax journals, RELIEF .DAT & accountant packs",
+  payroll: "Employees, payslips & statutory payroll",
+  analytics: "Analytics & business health score",
+  audit_logs: "Append-only audit logs & backups",
+  advanced_inventory: "Batch expiry, serial numbers & stock counts",
+  multi_warehouse: "Multiple warehouses (retired)",
+  multi_branch: "Separate business workspaces",
+  advanced_permissions: "Role-based access & manager PIN approvals",
   consolidated_reports: "Consolidated reporting",
-  api_access: "API & integrations",
-  priority_support: "Priority support",
+  api_access: "Barcode scanners, thermal printers & integrations",
+  priority_support: "Support & frozen receipt email snapshots",
+  commerce: "Sales Channels, Supplier Hub & Online Storefront",
+  time_clock: "Time Clock (ID & barcode shift scanner)",
+  daily_close: "Daily close, cash drawer, X/Z-Readings & E-Journal",
+  tax_compliance: "Global tax packs (PH, SG, US, Generic) & EWT/CWT 2307",
+  gmail_drafts: "Gmail OAuth & 1-click Draft in Gmail workflows",
   max_users: "Team members",
   max_businesses: "Businesses",
   max_products: "Products",
-  max_warehouses: "Warehouses",
+  max_warehouses: "Locations",
 };
 
-/** Structured 24/24 All-Access capabilities grouped by business workflow. */
+/** Structured active All-Access capabilities grouped by current Daraven workflow. */
 export const ALL_ACCESS_CAPABILITY_GROUPS: readonly {
   title: string;
+  subtitle?: string;
   items: readonly FeatureKey[];
 }[] = [
   {
-    title: "POS & Daily Operations",
+    title: "POS & Daily Sales",
+    subtitle: "Dine-in tables, production overview, take-out, delivery & pick-up",
     items: ["dashboard", "sales", "invoices", "customers", "expenses", "basic_reports"],
   },
   {
     title: "Inventory & Supply Chain",
+    subtitle: "Single-location balances with cross-business Move Stock",
     items: ["products", "inventory", "advanced_inventory", "bom", "suppliers", "purchase_orders"],
   },
   {
-    title: "Finance, Tax & Team",
-    items: ["cash_flow", "ar_ap", "payroll", "analytics", "advanced_reports", "audit_logs"],
+    title: "Commerce & Integrations",
+    subtitle: "Marketplaces, dropshipping sourcing & your own storefront",
+    items: ["commerce", "gmail_drafts", "api_access"],
   },
   {
-    title: "Scale & Controls",
+    title: "Finance, Tax & Daily Close",
+    subtitle: "PH BIR CAS, SG GST, US sales tax & generic VAT/GST presets",
+    items: ["cash_flow", "ar_ap", "tax_compliance", "daily_close", "advanced_reports"],
+  },
+  {
+    title: "People, Payroll & Controls",
+    subtitle: "Database-enforced roles, seats, discounts & register lifecycles",
     items: [
-      "multi_branch",
-      "consolidated_reports",
+      "payroll",
+      "time_clock",
       "advanced_permissions",
-      "api_access",
+      "analytics",
+      "audit_logs",
       "priority_support",
     ],
+  },
+];
+
+export const ACTIVE_CAPABILITY_COUNT: number = ALL_ACCESS_CAPABILITY_GROUPS.reduce(
+  (total, group) => total + group.items.length,
+  0,
+);
+
+/** Core subscription and operational rules shown on pricing and billing surfaces. */
+export const SUBSCRIPTION_RULES: readonly { title: string; detail: string }[] = [
+  {
+    title: "1 business per subscription",
+    detail:
+      "Each active subscription covers one business workspace. Additional businesses need their own subscription.",
+  },
+  {
+    title: "1 primary location per business",
+    detail:
+      "Each business runs one consolidated stock balance; move inventory between separate businesses with Move Stock.",
+  },
+  {
+    title: "Unlimited team members & products",
+    detail: "Add staff accounts, roles, registers, and SKUs with no per-user or per-register fees.",
+  },
+  {
+    title: "14-day free trial, no card required",
+    detail: "New businesses start with full All-Access entitlements for 14 days before paying.",
+  },
+  {
+    title: "Read-only access on expiry",
+    detail:
+      "Historical records, exports, printing, and Billing stay open; creating or editing transactions pauses until renewed.",
+  },
+  {
+    title: "Costing, tax & security rules",
+    detail:
+      "FIFO/AVCO costing locks while stock or open cost layers exist; seats, high discounts, returns, and register lifecycles are server-enforced.",
+  },
+  {
+    title: "Checkout & regional promos",
+    detail:
+      "Pay in USD via PayPal or PHP via QR Ph (converted at checkout). Eligible Philippine businesses can also use the ₱1,000/yr manual GCash promo.",
   },
 ];
 
@@ -367,6 +451,11 @@ export const ROUTE_FEATURE: Record<string, FeatureKey> = {
   "/employees": "payroll",
   "/attendance": "payroll",
   "/payroll": "payroll",
+  "/time-clock": "time_clock",
+  "/daily-close": "daily_close",
+  "/tax": "tax_compliance",
+  "/commerce": "commerce",
+  "/gmail": "gmail_drafts",
   "/analytics": "analytics",
   "/audit-logs": "audit_logs",
   "/batches": "advanced_inventory",
@@ -546,13 +635,14 @@ export function buildPreviewAllAccessCatalog(): { plans: Plan[]; entitlements: E
     paymongo_plan_id: null,
   }));
 
+  const retiredSet = new Set<string>(RETIRED_FEATURE_KEYS);
   const entitlements: Entitlement[] = [];
   for (const plan of plans) {
     for (const key of FEATURE_KEYS) {
       entitlements.push({
         plan_id: plan.id,
         feature_key: key,
-        enabled: true,
+        enabled: !retiredSet.has(key),
         limit_value: null,
       });
     }
@@ -561,7 +651,7 @@ export function buildPreviewAllAccessCatalog(): { plans: Plan[]; entitlements: E
         plan_id: plan.id,
         feature_key: key,
         enabled: true,
-        limit_value: null,
+        limit_value: LIMIT_DEFAULT_VALUES[key],
       });
     }
   }

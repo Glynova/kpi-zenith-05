@@ -300,7 +300,7 @@ function AdminLoginPage() {
                       <span aria-hidden="true">·</span>
                       <span>{PLATFORM_ADMIN_ROLE_META[validInvite.role].label}</span>
                     </div>
-                    <span className="block text-[11px] leading-relaxed text-muted-foreground">
+                    <span className="block text-xs leading-relaxed text-muted-foreground">
                       {PLATFORM_ADMIN_ROLE_META[validInvite.role].description}
                     </span>
                   </div>

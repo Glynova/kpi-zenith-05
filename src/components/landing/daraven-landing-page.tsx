@@ -260,7 +260,7 @@ export function DaravenLandingPage({
         <section className="dl-hero-bg border-b border-[var(--dl-line)]">
           <div className="mx-auto max-w-[1180px] px-4 pb-12 pt-12 sm:px-7 sm:pb-16 sm:pt-16 lg:pb-24 lg:pt-20">
             <div className="mx-auto max-w-[48rem] text-center">
-              <h1 className="m-0 mb-5 text-[clamp(32px,5.2vw,58px)] font-semibold leading-[1.08] tracking-[-0.025em] text-[var(--dl-text)] [text-wrap:balance] sm:mb-6">
+              <h1 className="m-0 mb-5 text-[2rem] font-semibold leading-[1.12] tracking-[-0.025em] text-[var(--dl-text)] [text-wrap:balance] sm:mb-6 md:text-[3rem]">
                 {isPhilippines ? (
                   <>
                     Offline POS, BIR CAS, and inventory{" "}
@@ -278,7 +278,7 @@ export function DaravenLandingPage({
                 )}
               </h1>
 
-              <p className="mx-auto mb-8 max-w-[38em] text-[15px] leading-relaxed text-[var(--dl-mute)] sm:text-lg">
+              <p className="mx-auto mb-8 max-w-[38em] text-base leading-relaxed text-[var(--dl-mute)]">
                 {isPhilippines
                   ? "Keep selling through brownouts and slow internet with PayMongo QR Ph, FIFO/AVCO costing, batch expiry and serial tracking, X/Z-Readings, BIR CAS sales journals, and Form 2307 EWT/CWT."
                   : "Sell online or completely offline. Every checkout updates stock levels, FIFO/AVCO costing, supplier orders, and double-entry books automatically—so your team never enters data twice."}
@@ -288,20 +288,20 @@ export function DaravenLandingPage({
                 <Link
                   to="/auth"
                   search={{ mode: "signup", plan: selectedSlug }}
-                  className="dl-btn-pri inline-flex min-h-[46px] w-full items-center justify-center whitespace-nowrap rounded-lg px-6 py-3 text-[15px] font-semibold transition-transform sm:w-auto"
+                  className="dl-btn-pri inline-flex min-h-[46px] w-full items-center justify-center whitespace-nowrap rounded-lg px-6 py-3 text-sm font-semibold transition-transform sm:w-auto"
                 >
                   Start 14-day free trial
                 </Link>
                 <a
                   href="#tutorial"
-                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--dl-line-strong)] bg-[var(--dl-surface)] px-6 py-3 text-[15px] font-semibold text-[var(--dl-text)] transition-colors hover:border-[var(--dl-sky)] sm:w-auto"
+                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--dl-line-strong)] bg-[var(--dl-surface)] px-6 py-3 text-sm font-semibold text-[var(--dl-text)] transition-colors hover:border-[var(--dl-sky)] sm:w-auto"
                 >
                   <span>Watch walkthrough</span>
                   <ArrowRight className="size-4" aria-hidden="true" />
                 </a>
               </div>
 
-              <p className="m-0 mt-5 text-xs leading-relaxed text-[var(--dl-mute)] sm:text-[13px]">
+              <p className="m-0 mt-5 text-xs leading-relaxed text-[var(--dl-mute)]">
                 No credit card required
                 <span aria-hidden="true" className="mx-2">
                   ·
@@ -328,10 +328,10 @@ export function DaravenLandingPage({
         >
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <div className="mx-auto mb-8 max-w-[42em] text-center sm:mb-10">
-              <h2 className="m-0 mb-3 text-[clamp(26px,4vw,40px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance]">
+              <h2 className="m-0 mb-3 text-[1.5rem] font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance] md:text-[2.25rem]">
                 See Daraven in action
               </h2>
-              <p className="m-0 text-[15px] leading-relaxed text-[var(--dl-mute)] sm:text-base">
+              <p className="m-0 text-base leading-relaxed text-[var(--dl-mute)]">
                 Walk through shop setup, barcode time-clocking, offline POS checkout, daily close,
                 and tax reporting in one narrated tour.
               </p>
@@ -377,10 +377,10 @@ export function DaravenLandingPage({
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <div className="mb-8 flex flex-wrap items-end justify-between gap-4 sm:mb-10">
               <div className="max-w-[38em]">
-                <h2 className="m-0 mb-2.5 text-[clamp(26px,4vw,40px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance]">
+                <h2 className="m-0 mb-2.5 text-[1.5rem] font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance] md:text-[2.25rem]">
                   Built around the workflows that protect margin
                 </h2>
-                <p className="m-0 text-[15px] leading-relaxed text-[var(--dl-mute)] sm:text-base">
+                <p className="m-0 text-base leading-relaxed text-[var(--dl-mute)]">
                   Every workflow runs on the same database. Choose the area that matches your
                   operation to see full capabilities.
                 </p>
@@ -398,10 +398,10 @@ export function DaravenLandingPage({
                     <p className="tabular-nums m-0 text-xs font-semibold text-[var(--dl-sky)]">
                       {item.index}. {item.outcome}
                     </p>
-                    <h3 className="m-0 text-xl font-semibold leading-snug text-[var(--dl-text)]">
+                    <h3 className="m-0 text-xl font-semibold leading-snug text-[var(--dl-text)] md:text-2xl">
                       {item.title}
                     </h3>
-                    <p className="m-0 text-sm leading-relaxed text-[var(--dl-mute)] sm:text-[15px]">
+                    <p className="m-0 text-base leading-relaxed text-[var(--dl-mute)]">
                       {item.summary}
                     </p>
                   </div>
@@ -425,10 +425,10 @@ export function DaravenLandingPage({
         >
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <div className="mb-8 max-w-[38em]">
-              <h2 className="m-0 mb-2.5 text-[clamp(26px,4vw,40px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance]">
+              <h2 className="m-0 mb-2.5 text-[1.5rem] font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance] md:text-[2.25rem]">
                 Model landed product costs and margins
               </h2>
-              <p className="m-0 text-[15px] leading-relaxed text-[var(--dl-mute)] sm:text-base">
+              <p className="m-0 text-base leading-relaxed text-[var(--dl-mute)]">
                 Enter your own supplier cost, shipping, and payment fees to calculate target selling
                 price and net margin before you sign up.
               </p>
@@ -447,27 +447,30 @@ export function DaravenLandingPage({
         >
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <div className="mx-auto mb-8 max-w-[38em] text-center sm:mb-10">
-              <h2 className="m-0 mb-2.5 text-[clamp(26px,4vw,40px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance]">
+              <h2 className="m-0 mb-2.5 text-[1.5rem] font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance] md:text-[2.25rem]">
                 One flat price. Everything included.
               </h2>
-              <p className="m-0 text-[15px] leading-relaxed text-[var(--dl-mute)] sm:text-base">
-                Start with a full 14-day free trial. No per-register, per-user, or module add-on
-                fees.
+              <p className="m-0 text-base leading-relaxed text-[var(--dl-mute)]">
+                Start with a full 14-day free trial. 1 business per subscription, unlimited team
+                members and products, and zero module add-on fees.
               </p>
             </div>
 
             <div className="mx-auto max-w-[660px]">
               <div className="rounded-2xl border border-[var(--dl-blue)] bg-[var(--dl-surface)] px-5 py-8 text-center sm:px-10 sm:py-10">
-                <h3 className="m-0 text-xl font-semibold text-[var(--dl-text)]">
+                <h3 className="m-0 text-xl font-semibold text-[var(--dl-text)] md:text-2xl">
                   Daraven All Access
                 </h3>
                 <p className="m-0 mt-1 text-sm text-[var(--dl-mute)]">
-                  Billed in USD or local currency equivalent · All 24 modules included
+                  1 business per subscription · Billed in USD or PHP equivalent
                 </p>
 
                 <div className="tabular-nums mb-1.5 mt-5 text-[42px] font-semibold leading-[1.05] text-[var(--dl-text)] sm:text-[58px]">
                   {pricingDisplay.monthlyLabel}
-                  <span className="text-base font-medium text-[var(--dl-mute)]"> / month</span>
+                  <span className="text-base font-medium text-[var(--dl-mute)]">
+                    {" "}
+                    / month per business
+                  </span>
                 </div>
 
                 <p aria-live="polite" className="m-0 min-h-[1.6em] text-sm text-[var(--dl-mute)]">
@@ -496,7 +499,7 @@ export function DaravenLandingPage({
                         <span>{term.shortLabel}</span>
                         {term.discountPct > 0 && (
                           <small
-                            className={`text-[11px] font-semibold ${
+                            className={`text-xs font-semibold ${
                               active ? "text-white" : "text-[var(--dl-sky)]"
                             }`}
                           >
@@ -523,7 +526,7 @@ export function DaravenLandingPage({
                 {signedInEmail ? (
                   <Link
                     to="/pricing"
-                    className="dl-btn-pri inline-flex min-h-[46px] w-full items-center justify-center rounded-lg px-6 py-3.5 text-[15px] font-semibold transition-transform"
+                    className="dl-btn-pri inline-flex min-h-[46px] w-full items-center justify-center rounded-lg px-6 py-3.5 text-sm font-semibold transition-transform"
                   >
                     Manage All Access
                   </Link>
@@ -531,7 +534,7 @@ export function DaravenLandingPage({
                   <Link
                     to="/auth"
                     search={{ mode: "signup", plan: selectedSlug }}
-                    className="dl-btn-pri inline-flex min-h-[46px] w-full items-center justify-center rounded-lg px-6 py-3.5 text-[15px] font-semibold transition-transform"
+                    className="dl-btn-pri inline-flex min-h-[46px] w-full items-center justify-center rounded-lg px-6 py-3.5 text-sm font-semibold transition-transform"
                   >
                     Start 14-day free trial
                   </Link>
@@ -554,7 +557,7 @@ export function DaravenLandingPage({
           className="scroll-mt-20 bg-[var(--dl-bg)] py-12 sm:scroll-mt-24 sm:py-16 md:py-20"
         >
           <div className="mx-auto max-w-[820px] px-4 sm:px-7">
-            <h2 className="m-0 mb-4 text-[clamp(26px,4vw,38px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)]">
+            <h2 className="m-0 mb-4 text-[1.5rem] font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] md:text-[2.25rem]">
               Common questions
             </h2>
             <div>
@@ -563,10 +566,10 @@ export function DaravenLandingPage({
                   key={item.question}
                   className="border-b border-[var(--dl-line)] py-4 sm:py-5"
                 >
-                  <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-4 text-base font-semibold text-[var(--dl-text)] sm:text-[17px]">
+                  <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-4 text-base font-semibold text-[var(--dl-text)]">
                     <span>{item.question}</span>
                   </summary>
-                  <p className="m-0 mt-2.5 max-w-[46em] text-[15px] leading-relaxed text-[var(--dl-mute)]">
+                  <p className="m-0 mt-2.5 max-w-[46em] text-base leading-relaxed text-[var(--dl-mute)]">
                     {item.answer}
                   </p>
                 </details>
@@ -585,10 +588,10 @@ export function DaravenLandingPage({
               <div className="mb-5 flex justify-center">
                 <BrandIdentity />
               </div>
-              <h2 className="m-0 mb-3 text-[clamp(26px,4vw,40px)] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance]">
+              <h2 className="m-0 mb-3 text-[1.5rem] font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance] md:text-[2.25rem]">
                 Ready to simplify your store operations?
               </h2>
-              <p className="mx-auto max-w-[36em] text-[15px] leading-relaxed text-[var(--dl-mute)] sm:text-base">
+              <p className="mx-auto max-w-[36em] text-base leading-relaxed text-[var(--dl-mute)]">
                 Leave your work email for a guided walkthrough, or jump straight into your own
                 14-day free trial.
               </p>
@@ -604,12 +607,12 @@ export function DaravenLandingPage({
                   onChange={(e) => setDemoEmail(e.target.value)}
                   placeholder="you@company.com"
                   aria-label="Work email"
-                  className="min-h-[46px] w-full rounded-lg border border-[var(--dl-line-strong)] bg-[var(--dl-bg)] px-4 py-3 text-[15px] font-medium text-[var(--dl-text)] placeholder:text-[var(--dl-mute)]/75 focus:border-[var(--dl-sky)] focus:outline-none sm:w-[320px]"
+                  className="min-h-[46px] w-full rounded-lg border border-[var(--dl-line-strong)] bg-[var(--dl-bg)] px-4 py-3 text-base font-medium text-[var(--dl-text)] placeholder:text-[var(--dl-mute)]/75 focus:border-[var(--dl-sky)] focus:outline-none sm:w-[320px]"
                 />
                 <button
                   type="submit"
                   disabled={submittingDemo}
-                  className="dl-btn-pri min-h-[46px] w-full cursor-pointer whitespace-nowrap rounded-lg px-6 py-3 text-[15px] font-semibold transition-transform disabled:cursor-not-allowed disabled:opacity-65 sm:w-auto"
+                  className="dl-btn-pri min-h-[46px] w-full cursor-pointer whitespace-nowrap rounded-lg px-6 py-3 text-sm font-semibold transition-transform disabled:cursor-not-allowed disabled:opacity-65 sm:w-auto"
                 >
                   {submittingDemo ? "Booking..." : "Book walkthrough"}
                 </button>

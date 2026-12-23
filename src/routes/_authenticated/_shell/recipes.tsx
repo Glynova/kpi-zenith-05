@@ -422,7 +422,7 @@ function RecipesBomPage() {
           >
             <ChevronLeft className="size-5 stroke-[2]" />
           </button>
-          <h1 className="truncate font-display text-lg font-extrabold tracking-tight text-foreground sm:text-xl lg:text-[22px]">
+          <h1 className="shop-title-fluid truncate font-display font-extrabold tracking-tight text-foreground">
             Product Recipes
           </h1>
         </div>

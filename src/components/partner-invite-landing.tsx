@@ -40,7 +40,7 @@ export function PartnerInviteLandingCard({
           <div className="mx-auto grid size-14 place-items-center rounded-[12px] bg-gold text-gold-foreground">
             <Sparkles className="size-7" />
           </div>
-          <h2 className="shop-title-fluid mt-4 font-display font-bold text-white">
+          <h2 className="mt-4 font-display text-2xl font-bold leading-tight text-white md:text-4xl">
             {cleanPartner
               ? `Start your shop with ${cleanPartner}`
               : "Start your shop with a friend\u2019s link"}

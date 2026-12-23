@@ -37,14 +37,14 @@ export function PublicSupportLinks() {
   return (
     <div
       aria-label="After-sales support channels"
-      className="flex flex-wrap items-center gap-x-4 gap-y-2.5 text-[13px] font-medium text-[var(--dl-mute)] sm:gap-x-5"
+      className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-[var(--dl-mute)] sm:gap-x-5 sm:gap-y-2"
     >
       <span className="w-full font-semibold text-[var(--dl-text)] sm:w-auto">
         After-sales support:
       </span>
       <a
         href={`mailto:${SUPPORT_EMAIL}`}
-        className="inline-flex shrink-0 items-center gap-1.5 py-0.5 whitespace-nowrap transition-colors hover:text-[var(--dl-text)] hover:underline"
+        className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap transition-colors hover:text-[var(--dl-text)] hover:underline sm:min-h-0 sm:py-0.5"
       >
         <Mail className="size-3.5 shrink-0 text-[var(--dl-sky)]" />
         <span>{SUPPORT_EMAIL}</span>
@@ -54,7 +54,7 @@ export function PublicSupportLinks() {
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Daraven ERP on Facebook"
-        className="inline-flex shrink-0 items-center gap-1.5 py-0.5 whitespace-nowrap transition-colors hover:text-[var(--dl-text)] hover:underline"
+        className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap transition-colors hover:text-[var(--dl-text)] hover:underline sm:min-h-0 sm:py-0.5"
       >
         <FacebookIcon className="size-3.5 shrink-0 text-[var(--dl-sky)]" />
         <span>Facebook</span>
@@ -64,7 +64,7 @@ export function PublicSupportLinks() {
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Daraven ERP on Instagram"
-        className="inline-flex shrink-0 items-center gap-1.5 py-0.5 whitespace-nowrap transition-colors hover:text-[var(--dl-text)] hover:underline"
+        className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap transition-colors hover:text-[var(--dl-text)] hover:underline sm:min-h-0 sm:py-0.5"
       >
         <InstagramIcon className="size-3.5 shrink-0 text-[var(--dl-sky)]" />
         <span>Instagram</span>

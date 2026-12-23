@@ -198,7 +198,7 @@ export function WorkspaceHeader({
     <header className={cn("min-w-0 space-y-4", className)}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="truncate font-display text-[24px] font-extrabold tracking-tight sm:text-[26px]">
+          <h1 className="shop-title-fluid truncate font-display font-extrabold tracking-tight">
             {title}
           </h1>
         </div>

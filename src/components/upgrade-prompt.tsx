@@ -30,7 +30,7 @@ export function UpgradePrompt({
           </h2>
           <p className="text-sm text-muted-foreground">
             {description ??
-              `Activate ${plan} ($20/month per business, or save up to 20% on multi-year terms) to unlock ${label.toLowerCase()} and every Daraven module. Your existing business data stays intact.`}
+              `Activate ${plan} ($20/month · 1 business per subscription, or save up to 20% on multi-year terms) to unlock ${label.toLowerCase()} and every active Daraven module. Your existing business data stays intact in read-only mode.`}
           </p>
         </div>
         <div className="flex flex-wrap justify-center gap-2">

@@ -363,7 +363,7 @@ function StaffLoginPage() {
                   if (authError) setAuthError(null);
                 }}
                 placeholder="staff@company.com"
-                className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none sm:text-[15px]"
+                className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none"
               />
             </div>
 
@@ -384,7 +384,7 @@ function StaffLoginPage() {
                     if (authError) setAuthError(null);
                   }}
                   placeholder="Enter your 4 to 6 digit PIN"
-                  className="h-12 w-full rounded-2xl border border-border bg-input-bg pl-4 pr-12 text-base font-bold tracking-[0.25em] tabular-nums text-foreground placeholder:font-normal placeholder:tracking-normal focus:border-primary focus:bg-card focus:outline-none sm:text-[15px]"
+                  className="h-12 w-full rounded-2xl border border-border bg-input-bg pl-4 pr-12 text-base font-bold tracking-[0.25em] tabular-nums text-foreground placeholder:font-normal placeholder:tracking-normal focus:border-primary focus:bg-card focus:outline-none"
                 />
                 <button
                   type="button"

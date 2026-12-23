@@ -220,14 +220,21 @@ export type PlanSyncResult = {
 };
 
 /**
- * Idempotently upsert all 7 All-Access plan rows (plus their 24/24 features &
- * unlimited limits in `plan_entitlements`, and mark retired legacy `free`/`pro`/
- * `business` rows inactive) whenever any active All-Access slug is missing from
- * `subscription_plans`.
+ * Idempotently upsert all 7 All-Access plan rows (plus their active features,
+ * retired flags, and 1-business / 1-location quotas in `plan_entitlements`,
+ * marking retired legacy `free`/`pro`/`business` rows inactive) whenever any
+ * active All-Access slug is missing or its entitlements drift.
  */
 export async function ensureAllAccessPlansSeeded(admin: Admin): Promise<any[]> {
-  const { ALL_ACCESS_SLUGS, ALL_ACCESS_TERMS, FEATURE_KEYS, LIMIT_KEYS, isAllAccessSlug } =
-    await import("./billing");
+  const {
+    ALL_ACCESS_SLUGS,
+    ALL_ACCESS_TERMS,
+    FEATURE_KEYS,
+    LIMIT_DEFAULT_VALUES,
+    LIMIT_KEYS,
+    RETIRED_FEATURE_KEYS,
+    isAllAccessSlug,
+  } = await import("./billing");
 
   const { data: existingAll, error: checkErr } = await admin
     .from("subscription_plans")
@@ -282,27 +289,73 @@ export async function ensureAllAccessPlansSeeded(admin: Admin): Promise<any[]> {
         if (isAllAccessSlug(p?.slug)) bySlug.set(p.slug, p);
       }
     }
+  }
 
-    // 3. Upsert full 24 features + 4 unlimited quotas for each All-Access plan.
-    const allKeys = [...FEATURE_KEYS, ...LIMIT_KEYS];
-    const entitlementRows: Array<{
-      plan_id: string;
+  // 3. Ensure active entitlements match canonical keys, retired flags, and quotas (1 business / 1 location).
+  const activePlans = ALL_ACCESS_TERMS.map((t) => bySlug.get(t.slug)).filter(Boolean);
+  const planIds = activePlans.map((p: any) => p.id).filter(Boolean);
+  if (planIds.length > 0) {
+    const retiredSet = new Set<string>(RETIRED_FEATURE_KEYS);
+    const expectedEntries: Array<{
       feature_key: string;
       enabled: boolean;
       limit_value: number | null;
-    }> = [];
-    for (const p of bySlug.values()) {
-      if (!p?.id) continue;
-      for (const feature_key of allKeys) {
-        entitlementRows.push({
-          plan_id: p.id,
-          feature_key,
-          enabled: true,
-          limit_value: null,
+    }> = [
+      ...FEATURE_KEYS.map((feature_key) => ({
+        feature_key,
+        enabled: !retiredSet.has(feature_key),
+        limit_value: null,
+      })),
+      ...LIMIT_KEYS.map((feature_key) => ({
+        feature_key,
+        enabled: true,
+        limit_value: LIMIT_DEFAULT_VALUES[feature_key],
+      })),
+    ];
+
+    let needsEntUpsert = missingOrInactive.length > 0;
+    if (!needsEntUpsert) {
+      const { data: existingEnts } = await admin
+        .from("plan_entitlements")
+        .select("plan_id, feature_key, enabled, limit_value")
+        .in("plan_id", planIds);
+      const entMap = new Map<string, { enabled: boolean; limit_value: number | null }>();
+      for (const row of (existingEnts ?? []) as any[]) {
+        entMap.set(`${row.plan_id}:${row.feature_key}`, {
+          enabled: Boolean(row.enabled),
+          limit_value: row.limit_value == null ? null : Number(row.limit_value),
         });
       }
+      for (const p of activePlans) {
+        for (const exp of expectedEntries) {
+          const cur = entMap.get(`${p.id}:${exp.feature_key}`);
+          if (!cur || cur.enabled !== exp.enabled || cur.limit_value !== exp.limit_value) {
+            needsEntUpsert = true;
+            break;
+          }
+        }
+        if (needsEntUpsert) break;
+      }
     }
-    if (entitlementRows.length > 0) {
+
+    if (needsEntUpsert) {
+      const entitlementRows: Array<{
+        plan_id: string;
+        feature_key: string;
+        enabled: boolean;
+        limit_value: number | null;
+      }> = [];
+      for (const p of activePlans) {
+        if (!p?.id) continue;
+        for (const exp of expectedEntries) {
+          entitlementRows.push({
+            plan_id: p.id,
+            feature_key: exp.feature_key,
+            enabled: exp.enabled,
+            limit_value: exp.limit_value,
+          });
+        }
+      }
       const { error: entErr } = await admin
         .from("plan_entitlements")
         .upsert(entitlementRows, { onConflict: "plan_id,feature_key" });
@@ -312,7 +365,7 @@ export async function ensureAllAccessPlansSeeded(admin: Admin): Promise<any[]> {
     }
   }
 
-  return ALL_ACCESS_TERMS.map((t) => bySlug.get(t.slug)).filter(Boolean);
+  return activePlans;
 }
 
 /**

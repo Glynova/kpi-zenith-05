@@ -151,7 +151,7 @@ function StaffInvitePage() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Enter your name"
-                  className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
+                  className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none"
                 />
               </div>
               <div className="space-y-1.5">
@@ -161,7 +161,7 @@ function StaffInvitePage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="At least 8 characters"
-                  className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
+                  className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none"
                 />
               </div>
               <PrimaryButton type="submit" disabled={joining}>

@@ -1075,7 +1075,7 @@ function SettingsPage() {
             navigate({ to: "/signed-out" });
           }}
           className={cn(
-            "flex h-12 w-full items-center justify-center gap-2 rounded-full bg-card px-6 font-display text-[15px] font-semibold text-destructive shadow-xs ring-1 ring-border hover:bg-red-50 dark:hover:bg-red-500/10 sm:w-auto sm:min-w-[200px]",
+            "flex h-12 w-full items-center justify-center gap-2 rounded-full bg-card px-6 font-display text-sm font-semibold text-destructive shadow-xs ring-1 ring-border hover:bg-red-50 dark:hover:bg-red-500/10 sm:w-auto sm:min-w-[200px]",
           )}
         >
           <LogOut className="size-4.5" />

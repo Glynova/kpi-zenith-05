@@ -36,6 +36,7 @@ import {
 import { MIN_SUBSCRIPTION_PAYABLE_USD } from "@/lib/affiliate";
 import { previewPromoCode } from "@/lib/affiliate.functions";
 import {
+  ACTIVE_CAPABILITY_COUNT,
   ALL_ACCESS_BASE_MONTHLY_USD,
   ALL_ACCESS_CAPABILITY_GROUPS,
   ALL_ACCESS_OTHER_TERMS,
@@ -44,11 +45,14 @@ import {
   DEFAULT_CHECKOUT_PAYMENT_METHOD,
   DEFAULT_USD_TO_PHP_FALLBACK,
   FEATURE_LABEL,
+  LIMIT_DEFAULT_VALUES,
   LIMIT_KEYS,
   STATUS_LABEL,
+  SUBSCRIPTION_RULES,
   convertUsdToPhp,
   formatAllAccessDropdownLabel,
   formatDate,
+  formatLimitValue,
   formatMoney,
   formatPHP,
   formatUSD,
@@ -704,8 +708,8 @@ export function PlanAndBillingPage({
                   <ShieldCheck className="size-4 shrink-0" />
                   <span>
                     {isManualGcashSelected
-                      ? "Philippines Early Adopter Promo · Per Business"
-                      : "Daraven All-Access · Per Business"}
+                      ? "Philippines Early Adopter Promo · 1 Business"
+                      : "Daraven All-Access · 1 Business / Subscription"}
                   </span>
                 </div>
                 <h2 className="mt-1 font-display text-xl font-bold text-white sm:text-2xl text-balance">
@@ -1047,19 +1051,20 @@ export function PlanAndBillingPage({
             </div>
           </div>
 
-          {/* Collapsible 24/24 Capabilities + Unlimited Quotas */}
+          {/* Collapsible Current Modules, Quotas & Rules */}
           <div>
             <button
               type="button"
               aria-expanded={featuresOpen}
               onClick={() => setFeaturesOpen((open) => !open)}
-              className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary sm:px-6"
+              className="flex min-h-[48px] w-full cursor-pointer items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary sm:px-6"
             >
               <span className="min-w-0 font-display text-sm font-semibold text-foreground">
-                Includes all 24 tools &amp; unlimited quotas
+                Included modules, quotas &amp; rules ({ACTIVE_CAPABILITY_COUNT} capabilities · 1
+                business)
               </span>
               <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-primary">
-                {featuresOpen ? "Hide" : "See all 24"}
+                {featuresOpen ? "Hide" : "See all"}
                 <ChevronDown
                   className={`size-4 transition-transform duration-150 ${featuresOpen ? "rotate-180" : ""}`}
                 />
@@ -1067,18 +1072,23 @@ export function PlanAndBillingPage({
             </button>
 
             {featuresOpen && (
-              <div className="space-y-5 border-t border-border/80 bg-muted/15 p-5 sm:p-6">
+              <div className="space-y-6 border-t border-border/80 bg-muted/15 p-5 sm:p-6">
                 <div className="grid gap-6 sm:grid-cols-2">
                   {ALL_ACCESS_CAPABILITY_GROUPS.map((group) => (
                     <div key={group.title} className="space-y-2">
-                      <h3 className="text-xs font-semibold text-foreground">{group.title}</h3>
+                      <div>
+                        <h3 className="text-sm font-semibold text-foreground">{group.title}</h3>
+                        {group.subtitle && (
+                          <p className="mt-0.5 text-xs text-muted-foreground">{group.subtitle}</p>
+                        )}
+                      </div>
                       <ul className="space-y-1.5 border-t border-border pt-2">
                         {group.items.map((key) => (
                           <li
                             key={key}
-                            className="flex items-center gap-2 text-xs text-muted-foreground"
+                            className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground"
                           >
-                            <Check className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            <Check className="mt-0.5 size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                             <span>{FEATURE_LABEL[key] ?? key}</span>
                           </li>
                         ))}
@@ -1088,13 +1098,37 @@ export function PlanAndBillingPage({
                 </div>
 
                 <dl className="grid grid-cols-2 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-                  {LIMIT_KEYS.map((key) => (
-                    <div key={key} className="px-3 py-2.5 text-center">
-                      <dt className="text-[11px] text-muted-foreground">{FEATURE_LABEL[key]}</dt>
-                      <dd className="mt-0.5 text-xs font-semibold text-foreground">Unlimited</dd>
-                    </div>
-                  ))}
+                  {LIMIT_KEYS.map((key) => {
+                    const effectiveLimit = sub.hasActiveAccess
+                      ? sub.limit(key)
+                      : LIMIT_DEFAULT_VALUES[key];
+                    return (
+                      <div key={key} className="px-3 py-3 text-center">
+                        <dt className="text-xs text-muted-foreground">{FEATURE_LABEL[key]}</dt>
+                        <dd className="mt-0.5 text-xs font-semibold tabular-nums text-foreground">
+                          {formatLimitValue(key, effectiveLimit)}
+                        </dd>
+                      </div>
+                    );
+                  })}
                 </dl>
+
+                <div className="space-y-2 border-t border-border pt-4">
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Subscription &amp; platform rules
+                  </h3>
+                  <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+                    {SUBSCRIPTION_RULES.map((rule) => (
+                      <li
+                        key={rule.title}
+                        className="text-xs leading-relaxed text-muted-foreground"
+                      >
+                        <span className="font-semibold text-foreground">{rule.title}:</span>{" "}
+                        {rule.detail}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
             )}
           </div>

@@ -203,7 +203,7 @@ const MERCHANT_CATEGORIES = [
   {
     icon: Store,
     name: "Retail & Mini-Marts",
-    detail: "Fast barcode checkout, offline queues, and multi-branch restocking",
+    detail: "Fast barcode checkout, offline queues, and low-stock restocking",
   },
   {
     icon: Coffee,
@@ -247,10 +247,10 @@ export function MerchantCategoryGrid() {
               <Icon className="size-4.5" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <h3 className="m-0 text-sm font-semibold text-[var(--dl-text)] sm:text-[15px]">
+              <h4 className="m-0 text-[1.125rem] font-semibold text-[var(--dl-text)] md:text-[1.25rem]">
                 {category.name}
-              </h3>
-              <p className="m-0 mt-1 text-xs leading-relaxed text-[var(--dl-mute)] sm:text-[13px]">
+              </h4>
+              <p className="m-0 mt-1 text-sm leading-relaxed text-[var(--dl-mute)]">
                 {category.detail}
               </p>
             </div>
@@ -340,7 +340,7 @@ function SealBadgeCard({ seal }: { seal: RegistrationSeal }) {
         <p className="m-0 truncate text-xs font-semibold text-[var(--dl-text)]">
           {seal.shortLabel}
         </p>
-        <p className="m-0 truncate text-[11px] text-[var(--dl-mute)]">{seal.description}</p>
+        <p className="m-0 truncate text-xs text-[var(--dl-mute)]">{seal.description}</p>
       </div>
     </div>
   );
@@ -361,7 +361,7 @@ export function OfficialRegistrationSeals({
           <ShieldCheck className="size-4 shrink-0 text-[var(--dl-sky)]" aria-hidden="true" />
           <span>{heading}</span>
         </div>
-        <span className="text-[11px] text-[var(--dl-mute)]">
+        <span className="text-xs text-[var(--dl-mute)]">
           Glynova Website Application Services · Davao City, Philippines
         </span>
       </div>

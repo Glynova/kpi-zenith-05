@@ -79,12 +79,13 @@ export const LANDING_MODULES: readonly LandingModuleSpec[] = [
   },
   {
     key: "Inventory",
-    headline: "Stock you can trust, in every location",
-    summary: "One view of warehouses, shops and supplier stock, with alerts before you run out.",
+    headline: "Stock you can trust, with locked costing",
+    summary:
+      "One consolidated balance per business, with FIFO or average costing, batch expiry alerts, serials, and cross-business Move Stock.",
     bullets: [
-      "Multi-location stock and transfers",
-      "Barcode scanning and batch tracking",
-      "Automatic reorder points",
+      "Single-location balance & cross-business Move Stock",
+      "Barcode scanning, batch expiry & serial tracking",
+      "Made-from recipes, add-on groups & bulk CSV/Excel import",
     ],
     statValue: "96%",
     statLabel: "average stock accuracy",
@@ -168,37 +169,41 @@ export const LANDING_FAQS: readonly LandingFaqItem[] = [
       "Yes. Daraven installs as a Progressive Web App backed by IndexedDB so cashiers can scan barcodes, apply discounts, record cash or digital sales, and print receipts completely offline. Queued receipts sync automatically when connection returns.",
   },
   {
-    question: "Do I need separate POS, inventory, or accounting software?",
+    question: "Do I need separate POS, inventory, commerce, or payroll software?",
     answer:
-      "No. POS, inventory costing (FIFO and AVCO), purchase orders, and double-entry accounting share one database, so every sale in store or online updates stock and your ledger together.",
+      "No. Offline POS, FIFO/AVCO inventory costing, recipes and add-ons, Commerce (Sales Channels, Supplier Hub, and Online Storefront), Time Clock and employee payslips, Gmail drafts, and double-entry accounting all share one workspace.",
   },
   {
-    question: "Which tax systems and currencies are supported?",
+    question: "Which tax systems, daily close reports, and currencies are supported?",
     answer:
-      "Daraven includes configurable presets for US sales tax, EU/UK VAT, Singapore/Australia/NZ GST, Philippine BIR CAS-ready journals and X/Z-Readings, plus custom VAT/GST rules and multi-currency reporting.",
+      "Daraven includes presets for Philippine BIR CAS (X-Readings, locked Z-Readings, E-Journal, RELIEF .DAT exports, and EWT/CWT Form 2307), Singapore GST, US sales tax, and custom global VAT/GST rules with multi-currency reporting.",
   },
   {
-    question: "How do suppliers and returns work?",
+    question: "How does the 1 business per subscription rule work?",
     answer:
-      "Suppliers manage catalogs, pricing, and stock inside the workspace. Sales orders can route to purchase orders or supplier fulfillment, and returns post directly back to stock and ledger balances.",
+      "Each subscription covers one business workspace with one primary stock location, unlimited team members, and unlimited products. Additional businesses require their own subscription, and you can move stock between separate businesses with Move Stock.",
   },
   {
     question: "What is included in the $20/month All-Access plan?",
     answer:
-      "After the 14-day free trial, $20 USD per month covers all 24 modules, unlimited staff accounts, unlimited registers, and unlimited store locations—with 10% to 20% off multi-year billing terms.",
+      "After the 14-day free trial (no credit card required), $20 USD per month per business covers every active module—POS, inventory, Commerce, payroll and Time Clock, global tax and daily close, Gmail drafts, and audit logs—with 10% to 20% off multi-year billing terms.",
   },
   {
-    question: "How is our business data protected?",
+    question: "What happens to my data when a trial or subscription expires?",
     answer:
-      "Data is encrypted in transit and at rest, access is governed by role-based permissions, and stock, sale, and ledger changes are recorded in an immutable audit trail.",
+      "Your business enters read-only mode. Historical records, exports, printing, and Billing remain accessible while creating or editing transactions pauses until you renew via PayPal (USD), QR Ph (PHP), or eligible Philippine manual GCash promo.",
   },
 ];
 
 export const LANDING_PLAN_HIGHLIGHTS: readonly string[] = [
-  "Full POS, inventory management and accounting",
-  "Supplier network and automatic order routing",
-  "Logistics, tracking and returns",
-  "Unlimited users, stores and 24/24 modules",
+  "1 business per subscription · 14-day free trial",
+  "Unlimited team members & products",
+  "Offline PWA POS, tables, promos, loyalty & gift cards",
+  "FIFO/AVCO stock, batch expiry, serials & recipes/BOM",
+  "Commerce: Sales Channels, Supplier Hub & Storefront",
+  "Global tax, BIR X/Z-Readings, E-Journal & Form 2307",
+  "Time Clock, employee payslips & statutory payroll",
+  "Gmail OAuth drafts, backups & append-only audit logs",
 ];
 
 export type LandingPricingDisplay = {

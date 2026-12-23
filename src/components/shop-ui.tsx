@@ -519,7 +519,7 @@ export function PrimaryButton({
       title={title}
       onClick={onClick}
       className={cn(
-        "inline-flex min-h-11 max-w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] px-5 py-2.5 text-center font-display text-[15px] font-semibold leading-snug disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex min-h-11 max-w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] px-5 py-2.5 text-center font-display text-sm font-semibold leading-snug disabled:cursor-not-allowed disabled:opacity-50",
         inline ? "w-full sm:w-auto sm:min-w-[180px]" : "w-full",
         variants[variant],
         className,

@@ -82,7 +82,7 @@ function ResetPasswordPage() {
                 value={pass}
                 onChange={(e) => setPass(e.target.value)}
                 placeholder="At least 6 characters"
-                className="h-12 w-full rounded-2xl border border-border bg-input-bg pl-4 pr-12 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
+                className="h-12 w-full rounded-2xl border border-border bg-input-bg pl-4 pr-12 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none"
               />
               <button
                 type="button"
@@ -102,7 +102,7 @@ function ResetPasswordPage() {
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
               placeholder="Type it again"
-              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-[15px] text-foreground focus:border-primary focus:bg-card focus:outline-none"
+              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none"
             />
           </div>
 

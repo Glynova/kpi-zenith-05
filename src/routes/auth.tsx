@@ -392,7 +392,7 @@ function AuthPage() {
                   if (authError) setAuthError(null);
                 }}
                 placeholder="Enter your full name"
-                className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none sm:text-[15px]"
+                className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none"
               />
             </div>
           )}
@@ -407,7 +407,7 @@ function AuthPage() {
                 if (authError) setAuthError(null);
               }}
               placeholder="you@example.com"
-              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none sm:text-[15px]"
+              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none"
             />
           </div>
 
@@ -416,7 +416,7 @@ function AuthPage() {
               <label className="text-sm font-semibold text-foreground">Password</label>
               <Link
                 to="/forgot-password"
-                className="inline-flex min-h-9 items-center text-xs font-semibold text-primary dark:text-blue-400"
+                className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary dark:text-blue-400"
               >
                 Forgot password?
               </Link>
@@ -430,7 +430,7 @@ function AuthPage() {
                   if (authError) setAuthError(null);
                 }}
                 placeholder="Enter your password"
-                className="h-12 w-full rounded-2xl border border-border bg-input-bg pl-4 pr-12 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none sm:text-[15px]"
+                className="h-12 w-full rounded-2xl border border-border bg-input-bg pl-4 pr-12 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none"
               />
               <button
                 type="button"

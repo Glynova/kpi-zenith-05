@@ -48,7 +48,7 @@ export function ProductCostingCalculator({ idPrefix = "roi" }: { idPrefix?: stri
         <div>
           <label
             htmlFor={`${idPrefix}-supplier`}
-            className="mb-2.5 flex items-center justify-between gap-3 text-sm font-medium text-[var(--dl-text)] sm:text-base"
+            className="mb-2.5 flex items-center justify-between gap-3 text-base font-medium text-[var(--dl-text)]"
           >
             <span>Supplier cost per unit</span>
             <output className="tabular-nums font-semibold text-[var(--dl-sky)]">
@@ -70,7 +70,7 @@ export function ProductCostingCalculator({ idPrefix = "roi" }: { idPrefix?: stri
         <div>
           <label
             htmlFor={`${idPrefix}-shipping`}
-            className="mb-2.5 flex justify-between text-sm font-medium text-[var(--dl-text)] sm:text-base"
+            className="mb-2.5 flex items-center justify-between gap-3 text-base font-medium text-[var(--dl-text)]"
           >
             <span>Shipping per order</span>
             <output className="tabular-nums font-semibold text-[var(--dl-sky)]">
@@ -92,7 +92,7 @@ export function ProductCostingCalculator({ idPrefix = "roi" }: { idPrefix?: stri
         <div>
           <label
             htmlFor={`${idPrefix}-fees`}
-            className="mb-2.5 flex justify-between text-sm font-medium text-[var(--dl-text)] sm:text-base"
+            className="mb-2.5 flex items-center justify-between gap-3 text-base font-medium text-[var(--dl-text)]"
           >
             <span>Payment and platform fees</span>
             <output className="tabular-nums font-semibold text-[var(--dl-sky)]">{feePct}%</output>
@@ -112,7 +112,7 @@ export function ProductCostingCalculator({ idPrefix = "roi" }: { idPrefix?: stri
         <div>
           <label
             htmlFor={`${idPrefix}-margin`}
-            className="mb-2.5 flex justify-between text-sm font-medium text-[var(--dl-text)] sm:text-base"
+            className="mb-2.5 flex items-center justify-between gap-3 text-base font-medium text-[var(--dl-text)]"
           >
             <span>Target profit margin</span>
             <output className="tabular-nums font-semibold text-[var(--dl-sky)]">
@@ -134,7 +134,7 @@ export function ProductCostingCalculator({ idPrefix = "roi" }: { idPrefix?: stri
         <div>
           <label
             htmlFor={`${idPrefix}-orders`}
-            className="mb-2.5 flex justify-between text-sm font-medium text-[var(--dl-text)] sm:text-base"
+            className="mb-2.5 flex items-center justify-between gap-3 text-base font-medium text-[var(--dl-text)]"
           >
             <span>Orders per month</span>
             <output className="tabular-nums font-semibold text-[var(--dl-sky)]">
@@ -218,22 +218,22 @@ export function ProductCostingCalculator({ idPrefix = "roi" }: { idPrefix?: stri
           </span>
         </div>
 
-        <div className="mt-5 grid grid-cols-1 gap-2 min-[440px]:grid-cols-3 min-[440px]:gap-2.5">
-          <div className="flex items-center justify-between rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3.5 py-2.5 min-[440px]:block min-[440px]:px-2 min-[440px]:py-3">
+        <div className="mt-5 grid grid-cols-1 gap-2 min-[480px]:grid-cols-3 min-[480px]:gap-2.5">
+          <div className="flex items-center justify-between rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3.5 py-3 min-[480px]:block min-[480px]:px-2.5 min-[480px]:py-3">
             <span className="block text-xs text-[var(--dl-mute)]">Landed cost</span>
-            <b className="tabular-nums text-[15px] font-semibold text-[var(--dl-text)] sm:text-[17px]">
+            <b className="tabular-nums text-base font-semibold text-[var(--dl-text)]">
               {formatUsdDecimals(costing.landedCost)}
             </b>
           </div>
-          <div className="flex items-center justify-between rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3.5 py-2.5 min-[440px]:block min-[440px]:px-2 min-[440px]:py-3">
+          <div className="flex items-center justify-between rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3.5 py-3 min-[480px]:block min-[480px]:px-2.5 min-[480px]:py-3">
             <span className="block text-xs text-[var(--dl-mute)]">Profit per order</span>
-            <b className="tabular-nums text-[15px] font-semibold text-[var(--dl-text)] sm:text-[17px]">
+            <b className="tabular-nums text-base font-semibold text-[var(--dl-text)]">
               {formatUsdDecimals(costing.profitPerOrder)}
             </b>
           </div>
-          <div className="flex items-center justify-between rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3.5 py-2.5 min-[440px]:block min-[440px]:px-2 min-[440px]:py-3">
+          <div className="flex items-center justify-between rounded-[10px] border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3.5 py-3 min-[480px]:block min-[480px]:px-2.5 min-[480px]:py-3">
             <span className="block text-xs text-[var(--dl-mute)]">Profit per month</span>
-            <b className="tabular-nums text-[15px] font-semibold text-[var(--dl-text)] sm:text-[17px]">
+            <b className="tabular-nums text-base font-semibold text-[var(--dl-text)]">
               {formatUsdDecimals(costing.profitPerMonth)}
             </b>
           </div>
@@ -243,7 +243,7 @@ export function ProductCostingCalculator({ idPrefix = "roi" }: { idPrefix?: stri
           <button
             type="button"
             onClick={() => void handleCopyCostingSummary()}
-            className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3.5 text-xs font-semibold text-[var(--dl-text)] transition-colors hover:border-[var(--dl-sky)]"
+            className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-4 text-sm font-semibold text-[var(--dl-text)] transition-colors hover:border-[var(--dl-sky)] sm:w-auto"
           >
             {copiedCosting ? (
               <>

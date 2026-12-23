@@ -6,7 +6,9 @@ import {
   DEFAULT_ALL_ACCESS_SLUG,
   DEFAULT_CHECKOUT_PAYMENT_METHOD,
   FEATURE_KEYS,
+  LIMIT_DEFAULT_VALUES,
   LIMIT_KEYS,
+  RETIRED_FEATURE_KEYS,
   buildPreviewAllAccessCatalog,
   convertUsdToPhp,
   formatAllAccessDropdownLabel,
@@ -108,17 +110,18 @@ describe("All-Access pricing schedule & FX conversion", () => {
     expect(resolvePlanUsdAmount(5800, "PHP", 58)).toBe(100);
   });
 
-  it("grants all 24 features and unlimited quotas across every All-Access term", () => {
+  it("grants all active modules, retires legacy multi_warehouse, and enforces 1 business / 1 location across every All-Access term", () => {
     expect(CATALOG.plans).toHaveLength(7);
+    const retired = new Set<string>(RETIRED_FEATURE_KEYS);
     for (const p of CATALOG.plans) {
       const ents = CATALOG.entitlements.filter((e) => e.plan_id === p.id);
       for (const f of FEATURE_KEYS) {
-        expect(ents.find((e) => e.feature_key === f)?.enabled).toBe(true);
+        expect(ents.find((e) => e.feature_key === f)?.enabled).toBe(!retired.has(f));
       }
       for (const l of LIMIT_KEYS) {
         const row = ents.find((e) => e.feature_key === l);
         expect(row?.enabled).toBe(true);
-        expect(row?.limit_value).toBeNull();
+        expect(row?.limit_value).toBe(LIMIT_DEFAULT_VALUES[l]);
       }
     }
   });
@@ -134,7 +137,7 @@ describe("resolveAccess", () => {
     expect(a.limit("max_users")).toBe(0);
   });
 
-  it("grants full 24/24 All-Access entitlements during an active 14-day trial", () => {
+  it("grants full active All-Access entitlements and 1 business / 1 location limits during an active 14-day trial", () => {
     const a = resolveAccess(
       {
         ...snapshot,
@@ -145,10 +148,16 @@ describe("resolveAccess", () => {
     expect(a.hasActiveAccess).toBe(true);
     expect(a.isTrialing).toBe(true);
     expect(a.trialDaysLeft).toBe(7);
+    const retired = new Set<string>(RETIRED_FEATURE_KEYS);
     for (const f of FEATURE_KEYS) {
-      expect(a.can(f)).toBe(true);
+      expect(a.can(f)).toBe(!retired.has(f));
     }
+    expect(a.limit("max_businesses")).toBe(1);
+    expect(a.limit("max_warehouses")).toBe(1);
     expect(a.limit("max_users")).toBeNull();
+    expect(a.limit("max_products")).toBeNull();
+    expect(a.withinLimit("max_businesses", 0)).toBe(true);
+    expect(a.withinLimit("max_businesses", 1)).toBe(false);
     expect(a.withinLimit("max_users", 5000)).toBe(true);
   });
 
@@ -203,8 +212,13 @@ describe("resolveAccess", () => {
     expect(a.hasActiveAccess).toBe(true);
     expect(a.effectivePlan?.slug).toBe("all_access_5y");
     expect(a.can("purchase_orders")).toBe(true);
-    expect(a.can("consolidated_reports")).toBe(true);
-    expect(a.limit("max_warehouses")).toBeNull();
+    expect(a.can("commerce")).toBe(true);
+    expect(a.can("daily_close")).toBe(true);
+    expect(a.can("tax_compliance")).toBe(true);
+    expect(a.can("time_clock")).toBe(true);
+    expect(a.can("gmail_drafts")).toBe(true);
+    expect(a.limit("max_businesses")).toBe(1);
+    expect(a.limit("max_warehouses")).toBe(1);
   });
 });
 

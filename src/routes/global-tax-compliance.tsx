@@ -174,16 +174,16 @@ function GlobalTaxCompliancePage() {
       />
 
       <main>
-        <section className="dl-hero-bg border-b border-[var(--dl-line)] py-14 sm:py-20">
+        <section className="dl-hero-bg border-b border-[var(--dl-line)] py-12 sm:py-20">
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <div className="max-w-[46em]">
               <p className="m-0 mb-3 text-xs font-semibold text-[var(--dl-sky)]">
                 Solutions · Multi-Country Tax, VAT &amp; Audit Readiness
               </p>
-              <h1 className="m-0 mb-4 text-[clamp(30px,5.5vw,52px)] font-semibold leading-[1.08] tracking-[-0.025em] text-[var(--dl-text)]">
+              <h1 className="m-0 mb-4 text-[2rem] font-semibold leading-[1.12] tracking-[-0.025em] text-[var(--dl-text)] md:text-[3rem]">
                 Local tax rules and audit trails built into every receipt
               </h1>
-              <p className="m-0 mb-7 text-[15px] leading-relaxed text-[var(--dl-mute)] sm:text-lg">
+              <p className="m-0 mb-7 text-base leading-relaxed text-[var(--dl-mute)]">
                 Designed for international merchants and accountants verifying compliance. Select a
                 region below to inspect supported tax frameworks, journal formats, and receipt
                 disclosures.
@@ -192,14 +192,14 @@ function GlobalTaxCompliancePage() {
                 <Link
                   to="/auth"
                   search={{ mode: "signup" }}
-                  className="dl-btn-pri inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg px-6 py-3 text-[15px] font-semibold transition-transform"
+                  className="dl-btn-pri inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg px-6 py-3 text-sm font-semibold transition-transform sm:w-auto"
                 >
                   <span>Test Tax &amp; Reporting Modules Free</span>
-                  <ArrowRight className="size-4" aria-hidden="true" />
+                  <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
                 </Link>
                 <Link
                   to="/inventory-management-software-philippines"
-                  className="inline-flex min-h-[46px] items-center justify-center rounded-lg border border-[var(--dl-line-strong)] bg-[var(--dl-surface)] px-6 py-3 text-[15px] font-semibold text-[var(--dl-text)] transition-colors hover:border-[var(--dl-sky)]"
+                  className="inline-flex min-h-[46px] w-full items-center justify-center rounded-lg border border-[var(--dl-line-strong)] bg-[var(--dl-surface)] px-6 py-3 text-sm font-semibold text-[var(--dl-text)] transition-colors hover:border-[var(--dl-sky)] sm:w-auto"
                 >
                   View PH BIR CAS Guide
                 </Link>
@@ -211,10 +211,10 @@ function GlobalTaxCompliancePage() {
         {/* Interactive Region Selector */}
         <section className="bg-[var(--dl-bg)] py-12 sm:py-16 md:py-20">
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
-            <h2 className="m-0 mb-2.5 text-[clamp(24px,4vw,36px)] font-semibold text-[var(--dl-text)]">
+            <h2 className="m-0 mb-2.5 text-[1.5rem] font-semibold leading-[1.2] text-[var(--dl-text)] md:text-[2.25rem]">
               Interactive regional tax framework explorer
             </h2>
-            <p className="m-0 mb-6 max-w-[42em] text-sm text-[var(--dl-mute)] sm:text-base">
+            <p className="m-0 mb-6 max-w-[42em] text-base text-[var(--dl-mute)]">
               Pick a country or tax framework to see how Daraven configures tax math, journals, and
               exports automatically.
             </p>
@@ -259,10 +259,10 @@ function GlobalTaxCompliancePage() {
                     <span aria-hidden="true">·</span>
                     <span>Default currency: {activeRegion.currency}</span>
                   </div>
-                  <h3 className="m-0 mt-2 text-2xl font-semibold text-[var(--dl-text)]">
+                  <h3 className="m-0 mt-2 text-xl font-semibold text-[var(--dl-text)] md:text-2xl">
                     {activeRegion.label}
                   </h3>
-                  <p className="m-0 mt-2.5 text-sm leading-relaxed text-[var(--dl-mute)] sm:text-[15px]">
+                  <p className="m-0 mt-2.5 text-base leading-relaxed text-[var(--dl-mute)]">
                     {activeRegion.summary}
                   </p>
                   <ul className="m-0 mt-5 grid list-none gap-2.5 p-0">
@@ -288,11 +288,15 @@ function GlobalTaxCompliancePage() {
                       <span>Sample tax journal columns</span>
                     </div>
                     <div className="overflow-x-auto rounded-lg border border-[var(--dl-line)] bg-[var(--dl-surface)]">
-                      <table className="w-full min-w-[320px] border-collapse text-left text-xs">
+                      <table className="w-full min-w-[420px] border-collapse text-left text-xs">
                         <thead>
                           <tr className="border-b border-[var(--dl-line)] bg-[var(--dl-bg)]/60 text-[var(--dl-mute)]">
                             {activeRegion.sampleColumns.map((col) => (
-                              <th key={col} scope="col" className="px-3 py-2 font-semibold">
+                              <th
+                                key={col}
+                                scope="col"
+                                className="whitespace-nowrap px-3 py-2.5 font-semibold"
+                              >
                                 {col}
                               </th>
                             ))}
@@ -303,7 +307,7 @@ function GlobalTaxCompliancePage() {
                             {activeRegion.sampleColumns.map((col, idx) => (
                               <td
                                 key={col}
-                                className="tabular-nums px-3 py-2.5 text-[var(--dl-mute)]"
+                                className="tabular-nums whitespace-nowrap px-3 py-2.5 text-[var(--dl-mute)]"
                               >
                                 {idx === 0 ? "INV-001042" : "Auto"}
                               </td>
@@ -352,10 +356,10 @@ function GlobalTaxCompliancePage() {
                     className="rounded-xl border border-[var(--dl-line)] bg-[var(--dl-surface)] p-5"
                   >
                     <Icon className="size-5 text-[var(--dl-sky)]" aria-hidden="true" />
-                    <h3 className="m-0 mt-3 text-base font-semibold text-[var(--dl-text)]">
+                    <h3 className="m-0 mt-3 text-xl font-semibold text-[var(--dl-text)] md:text-2xl">
                       {item.title}
                     </h3>
-                    <p className="m-0 mt-1.5 text-sm leading-relaxed text-[var(--dl-mute)]">
+                    <p className="m-0 mt-1.5 text-base leading-relaxed text-[var(--dl-mute)]">
                       {item.body}
                     </p>
                   </div>
@@ -376,7 +380,7 @@ function GlobalTaxCompliancePage() {
 
         <section id="tax-faq" className="bg-[var(--dl-bg)] py-12 sm:py-16">
           <div className="mx-auto max-w-[820px] px-4 sm:px-7">
-            <h2 className="m-0 mb-4 text-[clamp(24px,4vw,34px)] font-semibold text-[var(--dl-text)]">
+            <h2 className="m-0 mb-4 text-[1.5rem] font-semibold leading-[1.2] text-[var(--dl-text)] md:text-[2.25rem]">
               Tax &amp; Compliance FAQs
             </h2>
             {TAX_FAQS.map((item) => (
@@ -384,7 +388,7 @@ function GlobalTaxCompliancePage() {
                 <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-4 text-base font-semibold text-[var(--dl-text)]">
                   <span>{item.question}</span>
                 </summary>
-                <p className="m-0 mt-2.5 text-sm leading-relaxed text-[var(--dl-mute)] sm:text-[15px]">
+                <p className="m-0 mt-2.5 text-base leading-relaxed text-[var(--dl-mute)]">
                   {item.answer}
                 </p>
               </details>
@@ -392,22 +396,22 @@ function GlobalTaxCompliancePage() {
           </div>
         </section>
 
-        <section className="bg-[var(--dl-bg)] pb-16 pt-4">
+        <section className="bg-[var(--dl-bg)] pb-14 pt-4 sm:pb-16">
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
-            <div className="dl-end-bg rounded-2xl border border-[var(--dl-line)] px-6 py-10 text-center sm:py-14">
-              <h2 className="m-0 mb-3 text-[clamp(24px,4vw,36px)] font-semibold text-[var(--dl-text)]">
+            <div className="dl-end-bg rounded-2xl border border-[var(--dl-line)] px-5 py-10 text-center sm:px-6 sm:py-14">
+              <h2 className="m-0 mb-3 text-[1.5rem] font-semibold leading-[1.2] text-[var(--dl-text)] md:text-[2.25rem]">
                 Audit-ready books from your very first sale
               </h2>
-              <p className="mx-auto mb-6 max-w-[36em] text-sm text-[var(--dl-mute)] sm:text-base">
+              <p className="mx-auto mb-6 max-w-[36em] text-base text-[var(--dl-mute)]">
                 Test tax packs, receipt snapshots, journals, and export templates free for 14 days.
               </p>
               <Link
                 to="/auth"
                 search={{ mode: "signup" }}
-                className="dl-btn-pri inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg px-7 py-3 text-[15px] font-semibold transition-transform"
+                className="dl-btn-pri inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg px-7 py-3 text-sm font-semibold transition-transform sm:w-auto"
               >
                 <span>Test Tax &amp; Reporting Modules Free</span>
-                <ArrowRight className="size-4" aria-hidden="true" />
+                <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
               </Link>
               <div className="mt-5">
                 <PaymentMethodBadges compact />

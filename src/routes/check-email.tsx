@@ -125,7 +125,7 @@ function CheckEmailPage() {
               <>
                 <a
                   href="mailto:"
-                  className="inline-flex h-12.5 w-full items-center justify-center rounded-full bg-primary font-display text-[15px] font-semibold text-primary-foreground shadow-sm hover:bg-primary/90"
+                  className="inline-flex h-12.5 w-full items-center justify-center rounded-full bg-primary font-display text-sm font-semibold text-primary-foreground shadow-sm hover:bg-primary/90"
                 >
                   Open email app
                 </a>
@@ -136,7 +136,7 @@ function CheckEmailPage() {
             ) : (
               <Link
                 to="/auth"
-                className="inline-flex h-12.5 w-full items-center justify-center rounded-full bg-primary font-display text-[15px] font-semibold text-primary-foreground shadow-sm hover:bg-primary/90"
+                className="inline-flex h-12.5 w-full items-center justify-center rounded-full bg-primary font-display text-sm font-semibold text-primary-foreground shadow-sm hover:bg-primary/90"
               >
                 Continue to sign in
               </Link>

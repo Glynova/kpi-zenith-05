@@ -1,7 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- in-memory Supabase admin test double */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ALL_ACCESS_SLUGS, ALL_ACCESS_TERMS, FEATURE_KEYS, LIMIT_KEYS } from "./billing";
+import {
+  ALL_ACCESS_SLUGS,
+  ALL_ACCESS_TERMS,
+  FEATURE_KEYS,
+  LIMIT_DEFAULT_VALUES,
+  LIMIT_KEYS,
+  RETIRED_FEATURE_KEYS,
+} from "./billing";
 import { ensureAllAccessPlansSeeded, resolveOrSeedAllAccessPlan } from "./billing.server";
 import { startPlanQrPh } from "./plan-qrph.server";
 
@@ -207,12 +214,21 @@ describe("All-Access plan runtime auto-seeding", () => {
       expect(legacy?.status).toBe("inactive");
     }
 
-    // Every All-Access plan has full 24 features + 4 unlimited quotas
+    // Every All-Access plan has canonical features (multi_warehouse retired) + 1 business / 1 location quotas
     const keysPerPlan = FEATURE_KEYS.length + LIMIT_KEYS.length;
     expect(admin.tables.plan_entitlements).toHaveLength(ALL_ACCESS_TERMS.length * keysPerPlan);
-    expect(
-      admin.tables.plan_entitlements.every((e) => e.enabled === true && e.limit_value === null),
-    ).toBe(true);
+    const retired = new Set<string>(RETIRED_FEATURE_KEYS);
+    for (const row of admin.tables.plan_entitlements) {
+      if ((LIMIT_KEYS as readonly string[]).includes(row.feature_key)) {
+        expect(row.enabled).toBe(true);
+        expect(row.limit_value).toBe(
+          LIMIT_DEFAULT_VALUES[row.feature_key as (typeof LIMIT_KEYS)[number]],
+        );
+      } else {
+        expect(row.enabled).toBe(!retired.has(row.feature_key));
+        expect(row.limit_value).toBeNull();
+      }
+    }
   });
 
   it("is idempotent when active All-Access plans already exist", async () => {

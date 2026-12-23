@@ -638,7 +638,7 @@ export function StockCatalogView() {
               disabled={isReadOnly}
               title={readOnlyTitle}
               onClick={() => setBulkImportOpen(true)}
-              className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-border bg-card px-5 font-display text-[15px] font-semibold text-foreground transition hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-border bg-card px-5 font-display text-sm font-semibold text-foreground transition hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <FileSpreadsheet className="size-4.5 text-emerald-600 dark:text-emerald-400" />
               Bulk import product list
