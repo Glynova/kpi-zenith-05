@@ -723,11 +723,11 @@ export function buildEmployeePayslipEmailHtml(params: {
   return `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8" /><title>Payslip — ${escapeHtml(row.name)}</title></head>
-<body style="margin:0;padding:24px;background:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;">
+<body style="margin:0;padding:24px;background:#F8FAFC;font-family:'Plus Jakarta Sans','Montserrat',sans-serif;color:#0F172A;">
   <div style="max-width:580px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:14px;overflow:hidden;">
     <div style="padding:20px 24px;border-bottom:1px solid #E2E8F0;">
       <div style="font-size:11px;font-weight:700;letter-spacing:0.06em;color:#64748B;text-transform:uppercase;">${escapeHtml(params.businessName || "Daraven")} · Payslip</div>
-      <div style="margin-top:6px;font-size:20px;font-weight:800;color:#0F172A;">${escapeHtml(row.name)}</div>
+      <div style="margin-top:6px;font-family:'Montserrat','Plus Jakarta Sans',sans-serif;font-size:20px;font-weight:700;color:#0F172A;">${escapeHtml(row.name)}</div>
       <div style="margin-top:2px;font-size:13px;color:#475569;">${escapeHtml(row.role)} · ID: ${escapeHtml(row.employeeCode || "—")} · Tax Status: ${escapeHtml(row.statutory.taxStatus)}</div>
       <div style="margin-top:10px;font-size:12px;color:#334155;"><strong>Pay Period:</strong> ${escapeHtml(periodLabel)} · ${escapeHtml(row.refCode)}</div>
     </div>
@@ -735,19 +735,19 @@ export function buildEmployeePayslipEmailHtml(params: {
       <div style="border:1px solid #E2E8F0;border-radius:10px;padding:12px 16px;margin-bottom:14px;">
         <div style="font-size:11px;font-weight:700;letter-spacing:0.05em;color:#64748B;text-transform:uppercase;margin-bottom:6px;">Earnings</div>
         <table style="width:100%;border-collapse:collapse;">${earningsRows}
-          <tr style="border-top:1px solid #E2E8F0;"><td style="padding:10px 0 2px;font-weight:700;font-size:13px;color:#0F172A;">Total Gross Earnings</td><td style="padding:10px 0 2px;text-align:right;font-weight:800;font-size:14px;color:#0F172A;">${fmt(row.grossEarnings)}</td></tr>
+          <tr style="border-top:1px solid #E2E8F0;"><td style="padding:10px 0 2px;font-weight:700;font-size:13px;color:#0F172A;">Total Gross Earnings</td><td style="padding:10px 0 2px;text-align:right;font-weight:700;font-size:14px;color:#0F172A;">${fmt(row.grossEarnings)}</td></tr>
         </table>
       </div>
       <div style="border:1px solid #E2E8F0;border-radius:10px;padding:12px 16px;margin-bottom:16px;">
         <div style="font-size:11px;font-weight:700;letter-spacing:0.05em;color:#64748B;text-transform:uppercase;margin-bottom:6px;">Statutory &amp; Tax Deductions</div>
         <table style="width:100%;border-collapse:collapse;">
           ${deductionRows || `<tr><td style="padding:7px 0;color:#64748B;font-size:13px;">No deductions applied</td><td style="padding:7px 0;text-align:right;color:#64748B;font-size:13px;">${fmt(0)}</td></tr>`}
-          <tr style="border-top:1px solid #E2E8F0;"><td style="padding:10px 0 2px;font-weight:700;font-size:13px;color:#0F172A;">Total Deductions</td><td style="padding:10px 0 2px;text-align:right;font-weight:800;font-size:14px;color:#0F172A;">${fmt(row.totalDeductions)}</td></tr>
+          <tr style="border-top:1px solid #E2E8F0;"><td style="padding:10px 0 2px;font-weight:700;font-size:13px;color:#0F172A;">Total Deductions</td><td style="padding:10px 0 2px;text-align:right;font-weight:700;font-size:14px;color:#0F172A;">${fmt(row.totalDeductions)}</td></tr>
         </table>
       </div>
       <div style="background:#0F172A;color:#FFFFFF;border-radius:10px;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;">
         <span style="font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;">Net Take-Home Pay</span>
-        <span style="font-size:20px;font-weight:800;margin-left:16px;">${fmt(row.netTakeHomePay)}</span>
+        <span style="font-size:20px;font-weight:700;margin-left:16px;">${fmt(row.netTakeHomePay)}</span>
       </div>
       ${
         params.businessAddress || params.businessTin
@@ -877,25 +877,25 @@ export function buildPrintablePayslipsHtml(params: {
 <title>Payslips — ${escapeHtml(formatDateRangeLabel(params.startDate, params.endDate))}</title>
 <style>
   *{box-sizing:border-box}
-  body{margin:0;padding:24px;background:#f8fafc;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;}
+  body{margin:0;padding:24px;background:#f8fafc;color:#0f172a;font-family:'Plus Jakarta Sans','Montserrat',sans-serif;}
   .slip{max-width:760px;margin:0 auto 24px;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:28px;page-break-after:always;}
   .slip:last-child{page-break-after:auto;}
   .slip-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-bottom:18px;border-bottom:1px solid #e2e8f0;}
   .kicker{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#64748b;}
-  h1{margin:4px 0 4px;font-size:22px;font-weight:800;}
+  h1{margin:4px 0 4px;font-family:'Montserrat','Plus Jakarta Sans',sans-serif;font-size:22px;font-weight:700;}
   .meta{font-size:13px;color:#475569;}
   .ref-box{text-align:right;}
   .ref-badge{display:inline-block;padding:4px 10px;border-radius:999px;background:#f1f5f9;color:#334155;font-size:11px;font-weight:700;}
   .period{margin-top:6px;font-size:12px;color:#475569;}
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:20px;}
   .panel{border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;}
-  h2{margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#64748b;}
+  h2{margin:0 0 10px;font-family:'Montserrat','Plus Jakarta Sans',sans-serif;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#64748b;}
   .line{display:flex;justify-content:space-between;padding:5px 0;font-size:13px;color:#334155;}
-  .line.total{margin-top:8px;padding-top:10px;border-top:1px solid #e2e8f0;font-weight:800;color:#0f172a;}
+  .line.total{margin-top:8px;padding-top:10px;border-top:1px solid #e2e8f0;font-weight:700;color:#0f172a;}
   .num{font-variant-numeric:tabular-nums;}
   .net-bar{margin-top:18px;display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-radius:10px;background:#0f172a;color:#fff;}
   .net-bar span{font-size:12px;font-weight:700;letter-spacing:.06em;}
-  .net-bar strong{font-size:24px;font-weight:800;}
+  .net-bar strong{font-size:24px;font-weight:700;}
   .sig-row{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-top:34px;font-size:12px;color:#64748b;}
   .sig-line{border-bottom:1px solid #94a3b8;height:28px;margin-bottom:6px;}
   .foot{margin-top:20px;font-size:11px;color:#94a3b8;text-align:center;}

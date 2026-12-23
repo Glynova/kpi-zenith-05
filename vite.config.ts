@@ -198,6 +198,13 @@ export default defineConfig({
       watch: {
         ignored: [
           "**/.output/**",
+          "**/.tanstack/**",
+          "**/.nitro/**",
+          "**/dist/**",
+          "**/bun.lock",
+          "**/scripts/**",
+          "**/.lovable/**",
+          "**/.aistudio/**",
           "**/e2e/**",
           "**/drizzle/**",
           "**/supabase/**",

@@ -466,10 +466,10 @@ export function renderForm2307Html(payload: Form2307Payload): string {
   <style>
     @page { size: A4 portrait; margin: 12mm; }
     * { box-sizing: border-box; }
-    body { font-family: Arial, Helvetica, sans-serif; color: #111827; font-size: 11px; line-height: 1.35; margin: 0; padding: 14px; }
+    body { font-family: 'Plus Jakarta Sans', 'Montserrat', sans-serif; color: #111827; font-size: 11px; line-height: 1.35; margin: 0; padding: 14px; }
     .form-wrap { border: 2px solid #111827; padding: 12px; }
     .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #111827; padding-bottom: 8px; margin-bottom: 10px; }
-    .form-no { font-size: 18px; font-weight: 800; letter-spacing: 0.4px; }
+    .form-no { font-family: 'Montserrat', 'Plus Jakarta Sans', sans-serif; font-size: 18px; font-weight: 700; letter-spacing: 0.4px; }
     .agency { font-size: 10px; text-transform: uppercase; color: #374151; }
     .title { font-size: 14px; font-weight: 700; text-align: center; }
     .meta-right { text-align: right; font-size: 10px; }
@@ -711,9 +711,9 @@ export function renderPhSalesInvoiceHtml(input: {
   <title>${escapeHtml(input.invoiceNumber)}</title>
   <style>
     @page { size: A4 portrait; margin: 14mm; }
-    body { font-family: Arial, Helvetica, sans-serif; color: #111827; font-size: 12px; margin: 0; padding: 18px; }
+    body { font-family: 'Plus Jakarta Sans', 'Montserrat', sans-serif; color: #111827; font-size: 12px; margin: 0; padding: 18px; }
     .top { display: flex; justify-content: space-between; border-bottom: 2px solid #1e293b; padding-bottom: 12px; margin-bottom: 14px; }
-    .h1 { font-size: 20px; font-weight: 800; letter-spacing: 0.4px; }
+    .h1 { font-family: 'Montserrat', 'Plus Jakarta Sans', sans-serif; font-size: 20px; font-weight: 700; letter-spacing: 0.4px; }
     .muted { color: #475569; font-size: 11px; }
     .mono { font-family: monospace; }
     .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
@@ -724,7 +724,7 @@ export function renderPhSalesInvoiceHtml(input: {
     .num { text-align: right; font-variant-numeric: tabular-nums; font-family: monospace; }
     .summary { width: 340px; margin-left: auto; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; }
     .s-row { display: flex; justify-content: space-between; padding: 4px 0; }
-    .s-total { border-top: 2px solid #1e293b; margin-top: 6px; padding-top: 8px; font-weight: 800; font-size: 14px; }
+    .s-total { border-top: 2px solid #1e293b; margin-top: 6px; padding-top: 8px; font-weight: 700; font-size: 14px; }
     .cwt-row { color: #b45309; font-weight: 600; }
   </style>
 </head>

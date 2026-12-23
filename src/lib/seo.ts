@@ -95,7 +95,7 @@ export const AEO_CAPABILITY_ROWS: readonly CapabilityComparisonRow[] = [
   {
     capability: "Pricing Structure",
     daraven: "$20/mo All Access · Unlimited users, registers & locations",
-    typicalStack: "Per-register, per-user, and module upsells ($100–$300+/mo)",
+    typicalStack: "Separate subscriptions per register, user, or module",
   },
 ];
 

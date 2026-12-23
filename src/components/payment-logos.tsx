@@ -78,9 +78,9 @@ export function OfficialPaymentLogo({ method, size = "md", className }: Official
           x="52"
           y="32"
           fill="#007DFE"
-          fontFamily="Montserrat, system-ui, sans-serif"
+          fontFamily="Montserrat, 'Plus Jakarta Sans', sans-serif"
           fontSize="26"
-          fontWeight="800"
+          fontWeight="700"
           letterSpacing="-0.5"
         >
           GCash

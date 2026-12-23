@@ -128,10 +128,10 @@ function CustomerStatementPage() {
       : "";
 
     const html = `<!doctype html><html><head><meta charset="utf-8" /><title>Statement - ${esc(activeCustomer.name)}</title>
-      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400..800;1,400..800&display=swap" />
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" />
       <style>
-        body{font-family:'Montserrat',system-ui,sans-serif;color:#0F172A;margin:36px}
-        h1{margin:0;font-size:22px;font-weight:700}
+        body{font-family:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif;color:#0F172A;margin:36px}
+        h1{margin:0;font-family:'Montserrat',ui-sans-serif,system-ui,sans-serif;font-size:22px;font-weight:700}
         .head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:2px solid #0F172A;padding-bottom:14px;margin-bottom:18px}
         .brand{display:flex;align-items:center;gap:12px}
         table{width:100%;border-collapse:collapse}
@@ -147,7 +147,7 @@ function CustomerStatementPage() {
         </div>
         <div style="text-align:right">
           <div style="color:#475569;font-size:12px">Balance owed</div>
-          <div style="font-size:22px;font-weight:800">${esc(formatPhp(activeCustomer.balanceOwed))}</div>
+          <div style="font-size:22px;font-weight:700">${esc(formatPhp(activeCustomer.balanceOwed))}</div>
         </div>
       </div>
       <table>${rowsHtml || '<tr><td style="color:#475569">No transactions recorded for this customer yet.</td></tr>'}</table>

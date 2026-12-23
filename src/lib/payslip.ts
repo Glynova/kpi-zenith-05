@@ -765,7 +765,7 @@ const PAYSLIP_PRINT_STYLES = `
   body {
     margin: 0;
     padding: 20px;
-    font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
     background: #FFFFFF;
     color: #0F172A;
     font-size: 13px;
@@ -773,8 +773,11 @@ const PAYSLIP_PRINT_STYLES = `
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
+  h1, h2, h3, h4 {
+    font-family: 'Montserrat', ui-sans-serif, system-ui, sans-serif;
+  }
   .mono {
-    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
     font-variant-numeric: tabular-nums;
   }
   .num {
@@ -803,7 +806,7 @@ const PAYSLIP_PRINT_STYLES = `
   }
   .biz-name {
     font-size: 18px;
-    font-weight: 800;
+    font-weight: 700;
     letter-spacing: -0.02em;
     color: #0F172A;
   }
@@ -817,7 +820,7 @@ const PAYSLIP_PRINT_STYLES = `
   }
   .doc-title {
     font-size: 13px;
-    font-weight: 800;
+    font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: #1E3A8A;
@@ -854,7 +857,7 @@ const PAYSLIP_PRINT_STYLES = `
   .section-title {
     margin: 18px 0 8px;
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
     letter-spacing: 0.03em;
     text-transform: uppercase;
     color: #334155;
@@ -898,7 +901,7 @@ const PAYSLIP_PRINT_STYLES = `
   }
   .net-pay-label {
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: #0F172A;
@@ -910,7 +913,7 @@ const PAYSLIP_PRINT_STYLES = `
   }
   .net-pay-amount {
     font-size: 22px;
-    font-weight: 800;
+    font-weight: 700;
     color: #0F172A;
     font-variant-numeric: tabular-nums;
   }
@@ -941,7 +944,7 @@ const PAYSLIP_PRINT_STYLES = `
   tfoot td {
     background: #F8FAFC;
     border-top: 1.5px solid #CBD5E1;
-    font-weight: 800;
+    font-weight: 700;
   }
   .ot-cell {
     color: #B45309;
@@ -994,7 +997,7 @@ const PAYSLIP_PRINT_STYLES = `
     background: #F8FAFC;
   }
   .kpi-label { font-size: 11px; color: #64748B; font-weight: 600; }
-  .kpi-value { margin-top: 2px; font-size: 16px; font-weight: 800; color: #0F172A; font-variant-numeric: tabular-nums; }
+  .kpi-value { margin-top: 2px; font-size: 16px; font-weight: 700; color: #0F172A; font-variant-numeric: tabular-nums; }
   .kpi-sub { margin-top: 2px; font-size: 10px; color: #64748B; font-variant-numeric: tabular-nums; }
   @media print {
     body { padding: 0; }
@@ -1224,7 +1227,7 @@ function wrapPrintableDocument(title: string, bodyHtml: string): string {
 <head>
   <meta charset="utf-8" />
   <title>${escapeHtml(title)}</title>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" />
   <style>${PAYSLIP_PRINT_STYLES}</style>
 </head>
 <body>${bodyHtml}</body>
@@ -1304,7 +1307,7 @@ export function buildCombinedPayrollSheetHtml(params: {
               <td class="mono num">${escapeHtml(formatExactPayCurrency(p.effectiveBasePay, currency))}<div style="font-size:10px;color:#64748B;">${baseSub}</div></td>
               <td class="mono num" style="${p.additionAmount > 0 ? "color:#15803D;font-weight:700;" : "color:#64748B;"}">${p.additionAmount > 0 ? `+${escapeHtml(formatExactPayCurrency(p.additionAmount, currency))}` : "—"}</td>
               <td class="mono num" style="${p.deductionAmount > 0 ? "color:#BE123C;font-weight:700;" : "color:#64748B;"}">${p.deductionAmount > 0 ? `-${escapeHtml(formatExactPayCurrency(p.deductionAmount, currency))}` : "—"}</td>
-              <td class="mono num" style="font-weight:800;">${escapeHtml(formatExactPayCurrency(p.netPay, currency))}</td>
+              <td class="mono num" style="font-weight:700;">${escapeHtml(formatExactPayCurrency(p.netPay, currency))}</td>
             </tr>`;
           })
           .join("")

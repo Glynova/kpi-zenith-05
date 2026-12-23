@@ -30,24 +30,29 @@ export function PublicPricingHeader({ onUsePromo }: { onUsePromo?: (code: string
           className="hidden items-center gap-7 text-sm font-medium text-muted-foreground md:flex"
         >
           <Link
-            to="/"
+            to="/solutions/pos"
             className="shrink-0 whitespace-nowrap transition-colors hover:text-foreground"
           >
-            Home
+            Retail POS
+          </Link>
+          <Link
+            to="/inventory-accounting"
+            className="shrink-0 whitespace-nowrap transition-colors hover:text-foreground"
+          >
+            ERP &amp; Inventory
           </Link>
           <Link
             to="/"
-            hash="modules"
+            hash="tutorial"
             className="shrink-0 whitespace-nowrap transition-colors hover:text-foreground"
           >
-            Modules
+            Walkthrough
           </Link>
           <Link
-            to="/"
-            hash="roi"
+            to="/global-tax-compliance"
             className="shrink-0 whitespace-nowrap transition-colors hover:text-foreground"
           >
-            Costing
+            Tax Engine
           </Link>
           <Link
             to="/"

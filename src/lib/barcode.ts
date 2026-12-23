@@ -729,7 +729,7 @@ export function buildBarcodeSvgMarkup(params: {
   if (includeText) {
     const fontSize = params.compact ? 11 : 15;
     const yText = topPad + geom.barHeight + (params.compact ? 14 : 20);
-    const fontAttr = `font-family="'JetBrains Mono','Courier New',monospace" font-size="${fontSize}" font-weight="700" fill="#000000"`;
+    const fontAttr = `font-family="'Plus Jakarta Sans','Montserrat',sans-serif" font-size="${fontSize}" font-weight="700" fill="#000000"`;
 
     const linearSpec = geom.spec;
     if (linearSpec.textZones?.centered) {
@@ -881,19 +881,19 @@ export function buildBarcodeLabelsPrintHtml(params: {
 
   return `<!doctype html><html><head><meta charset="utf-8" />
     <title>Barcode labels</title>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;700;800&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" />
     <style>
       *{box-sizing:border-box}
-      body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;margin:14px;color:#0F172A;background:#FFFFFF}
+      body{font-family:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif;margin:14px;color:#0F172A;background:#FFFFFF}
       .grid{display:flex;flex-wrap:wrap;gap:10px}
       .lbl{width:${dims.w};border:1.5px solid #CBD5E1;border-radius:10px;padding:${dims.p};page-break-inside:avoid;background:#FFFFFF}
-      .shop{font-size:9px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .shop{font-family:'Montserrat',ui-sans-serif,system-ui,sans-serif;font-size:9px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .name{font-size:${dims.title};font-weight:700;margin-top:2px;line-height:1.25;color:#0F172A}
-      .price{font-size:${dims.price};font-weight:800;margin-top:3px;font-variant-numeric:tabular-nums;color:#0F172A}
+      .price{font-size:${dims.price};font-weight:700;margin-top:3px;font-variant-numeric:tabular-nums;color:#0F172A}
       .bc{margin-top:6px;background:#FFFFFF;display:flex;justify-content:center;align-items:center}
       .bc-linear svg{width:100%;height:${dims.barH};display:block}
       .bc-qr svg{width:${dims.qrH};height:${dims.qrH};display:block}
-      .code{font-size:10px;font-family:'Courier New',monospace;color:#475569;margin-top:5px}
+      .code{font-size:10px;font-family:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#475569;margin-top:5px}
       @media print{body{margin:8px}.lbl{border-color:#94A3B8}}
     </style></head><body><div class="grid">${cardsHtml}</div></body></html>`;
 }

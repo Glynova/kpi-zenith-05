@@ -553,7 +553,7 @@ export function buildA4SalesInvoiceHtml(
   <style>
     @page { size: A4; margin: 16mm; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-family: 'Plus Jakarta Sans', 'Montserrat', sans-serif;
       color: #0f172a;
       margin: 0;
       padding: 0;
@@ -561,8 +561,8 @@ export function buildA4SalesInvoiceHtml(
       line-height: 1.45;
     }
     .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 14px; margin-bottom: 18px; }
-    .title { font-size: 26px; font-weight: 800; letter-spacing: 0.02em; margin: 0; }
-    .stamp { display: inline-block; border: 2px solid #dc2626; color: #dc2626; font-weight: 800; padding: 2px 10px; font-size: 11px; letter-spacing: 0.14em; margin-top: 6px; }
+    .title { font-family: 'Montserrat', 'Plus Jakarta Sans', sans-serif; font-size: 26px; font-weight: 700; letter-spacing: 0.02em; margin: 0; }
+    .stamp { display: inline-block; border: 2px solid #dc2626; color: #dc2626; font-weight: 700; padding: 2px 10px; font-size: 11px; letter-spacing: 0.14em; margin-top: 6px; }
     .grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 18px; margin-bottom: 18px; }
     .box { border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; }
     .label { font-size: 10px; color: #64748b; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px; }
@@ -571,7 +571,7 @@ export function buildA4SalesInvoiceHtml(
     td { border-bottom: 1px solid #f1f5f9; padding: 8px 6px; }
     .summary-wrap { display: grid; grid-template-columns: 1fr 300px; gap: 20px; margin-top: 16px; }
     .summary td { border: none; padding: 4px 6px; }
-    .grand td { border-top: 2px solid #0f172a; font-size: 14px; font-weight: 800; padding-top: 8px; }
+    .grand td { border-top: 2px solid #0f172a; font-size: 14px; font-weight: 700; padding-top: 8px; }
     .sig { margin-top: 34px; display: flex; justify-content: space-between; gap: 24px; }
     .sig-line { width: 220px; border-top: 1px solid #0f172a; padding-top: 4px; font-size: 11px; color: #475569; text-align: center; }
   </style>
@@ -579,7 +579,7 @@ export function buildA4SalesInvoiceHtml(
 <body>
   <div class="header">
     <div>
-      <div style="font-size:18px;font-weight:800;">${escapeHtml(profile.businessName)}</div>
+      <div style="font-family:'Montserrat','Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:700;">${escapeHtml(profile.businessName)}</div>
       ${profile.registeredAddress ? `<div style="color:#475569;">${escapeHtml(profile.registeredAddress)}</div>` : ""}
       <div>${profile.isVatRegistered === false ? "NON-VAT Reg TIN" : "VAT Reg TIN"}: <strong>${escapeHtml(profile.vatRegTin || "—")}</strong></div>
       ${profile.permitNo ? `<div style="font-size:11px;color:#475569;">CAS / PTU Permit No.: ${escapeHtml(profile.permitNo)}</div>` : ""}

@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap"
       rel="stylesheet"
     />
     <style>
@@ -27,10 +27,16 @@
       body {
         margin: 0;
         min-height: 100vh;
-        font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
         background: var(--bg);
         color: var(--text);
         line-height: 1.5;
+      }
+      h1,
+      h2,
+      h3,
+      h4 {
+        font-family: "Montserrat", ui-sans-serif, system-ui, sans-serif;
       }
       header {
         background: var(--navy);
@@ -51,7 +57,7 @@
         display: flex;
         align-items: center;
         gap: 11px;
-        font-weight: 800;
+        font-weight: 700;
         font-size: 17px;
         letter-spacing: -0.02em;
         color: #ffffff;
@@ -65,7 +71,7 @@
         display: grid;
         place-items: center;
         font-size: 15px;
-        font-weight: 800;
+        font-weight: 700;
         color: #fff;
       }
       .header-links {
@@ -85,7 +91,10 @@
         text-decoration: none;
         cursor: pointer;
         border: 1px solid transparent;
-        transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+        transition:
+          background 150ms ease,
+          border-color 150ms ease,
+          color 150ms ease;
       }
       .btn-primary {
         background: var(--primary);
@@ -131,7 +140,7 @@
       h1 {
         margin: 0 0 6px;
         font-size: 28px;
-        font-weight: 800;
+        font-weight: 700;
         letter-spacing: -0.025em;
       }
       .subtitle {
@@ -178,7 +187,9 @@
         padding: 8px 14px;
         border-radius: 9px;
         cursor: pointer;
-        transition: background 150ms ease, color 150ms ease;
+        transition:
+          background 150ms ease,
+          color 150ms ease;
       }
       .segmented button.active {
         background: var(--primary);
@@ -284,7 +295,7 @@
       .chapters-section h2 {
         margin: 0;
         font-size: 16px;
-        font-weight: 800;
+        font-weight: 700;
         color: var(--text);
       }
       .chapters-grid {
@@ -299,7 +310,10 @@
         border-radius: 13px;
         padding: 14px 16px;
         cursor: pointer;
-        transition: border-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+        transition:
+          border-color 150ms ease,
+          transform 150ms ease,
+          box-shadow 150ms ease;
       }
       .chapter-btn:hover {
         border-color: var(--primary);
@@ -360,7 +374,8 @@
         <div>
           <h1>End-to-End Narrated UX Tutorial</h1>
           <p class="subtitle">
-            From fresh account signup and shop setup to staff barcode time-clocking, POS checkout, daily close, and tax reports.
+            From fresh account signup and shop setup to staff barcode time-clocking, POS checkout,
+            daily close, and tax reports.
           </p>
         </div>
         <div class="meta">
@@ -375,9 +390,7 @@
           <button type="button" id="btn-desktop" class="active" role="tab" aria-selected="true">
             Desktop 16:9
           </button>
-          <button type="button" id="btn-tablet" role="tab" aria-selected="false">
-            Tablet 4:3
-          </button>
+          <button type="button" id="btn-tablet" role="tab" aria-selected="false">Tablet 4:3</button>
           <button type="button" id="btn-mobile" role="tab" aria-selected="false">
             Mobile 9:16
           </button>
@@ -395,19 +408,34 @@
       <div class="player-card">
         <div id="video-stage" class="video-stage">
           <div class="video-frame">
-            <video id="demo-video" controls playsinline preload="metadata" crossorigin="anonymous" poster="/demo-videos/poster-desktop.jpg">
-              <source id="src-mp4" src="/demo-videos/daraven-tutorial-desktop.mp4" type="video/mp4" />
-              <source id="src-webm" src="/demo-videos/daraven-tutorial-desktop.webm" type="video/webm" />
+            <video
+              id="demo-video"
+              controls
+              playsinline
+              preload="metadata"
+              crossorigin="anonymous"
+              poster="/demo-videos/poster-desktop.jpg"
+            >
+              <source
+                id="src-mp4"
+                src="/demo-videos/daraven-tutorial-desktop.mp4"
+                type="video/mp4"
+              />
+              <source
+                id="src-webm"
+                src="/demo-videos/daraven-tutorial-desktop.webm"
+                type="video/webm"
+              />
               Your browser does not support HTML5 video playback.
             </video>
           </div>
         </div>
 
         <div class="player-footer">
-          <div id="active-status" style="font-size: 13px; color: var(--muted);">
+          <div id="active-status" style="font-size: 13px; color: var(--muted)">
             Viewing Desktop 16:9 narrated tutorial · Click any chapter to jump.
           </div>
-          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+          <div style="display: flex; gap: 10px; flex-wrap: wrap">
             <a
               id="dl-mp4"
               class="btn btn-outline"
@@ -431,7 +459,10 @@
       <section class="chapters-section">
         <div class="chapters-header">
           <h2>Tutorial Chapters</h2>
-          <span id="chapter-format-label" style="font-size: 12px; color: var(--muted); font-weight: 600;">
+          <span
+            id="chapter-format-label"
+            style="font-size: 12px; color: var(--muted); font-weight: 600"
+          >
             Synced to Desktop 16:9 timeline
           </span>
         </div>

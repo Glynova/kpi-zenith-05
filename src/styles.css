@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400..800;1,400..800&family=Plus+Jakarta+Sans:ital,wght@0,400..800;1,400..800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap");
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
@@ -12,9 +12,9 @@
 }
 
 @theme inline {
-  --font-sans: "Montserrat", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Montserrat", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Montserrat", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
 
   --radius-sm: 6px;
   --radius-md: 8px;
@@ -406,11 +406,8 @@ button:not(:disabled):active {
   }
 }
 
-/* Public & landing page typography scope: Plus Jakarta Sans only on public routes */
+/* Public & landing routes inherit the same two-font system: Montserrat headings + Plus Jakarta Sans body/UI */
 .public-jakarta {
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   font-family: var(--font-sans);
 }
 
@@ -418,14 +415,17 @@ button:not(:disabled):active {
 .public-jakarta h2,
 .public-jakarta h3,
 .public-jakarta h4,
+.public-jakarta .font-display {
+  font-family: var(--font-display);
+}
+
 .public-jakarta .font-sans,
-.public-jakarta .font-display,
 .public-jakarta .font-mono,
 .public-jakarta button,
 .public-jakarta input,
 .public-jakarta select,
 .public-jakarta textarea {
-  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-sans);
 }
 
 /* Scoped theme tokens & motion for the Daraven supply chain & ERP landing page */

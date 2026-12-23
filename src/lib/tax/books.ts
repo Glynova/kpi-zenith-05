@@ -770,8 +770,8 @@ export function bookReportToPrintableHtml(
     .join(" &nbsp;|&nbsp; ");
   return `<!doctype html><html><head><meta charset="utf-8" /><title>${esc(report.title)}</title>
   <style>
-    body{font-family:system-ui,sans-serif;padding:20px;color:#0b1530;font-size:12px}
-    h1{margin:0 0 4px;font-size:18px}
+    body{font-family:'Plus Jakarta Sans','Montserrat',sans-serif;padding:20px;color:#0b1530;font-size:12px}
+    h1{margin:0 0 4px;font-family:'Montserrat','Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:700}
     .meta{color:#59627e;margin-bottom:14px}
     table{width:100%;border-collapse:collapse;margin-top:8px}
     th,td{border:1px solid #d7dceb;padding:6px 8px;text-align:left}

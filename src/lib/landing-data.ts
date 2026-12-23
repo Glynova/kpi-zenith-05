@@ -104,22 +104,6 @@ export const LANDING_MODULES: readonly LandingModuleSpec[] = [
   },
 ];
 
-export type PosDemoProduct = {
-  id: string;
-  name: string;
-  priceUsd: number;
-  initialStock: number;
-};
-
-export const POS_DEMO_PRODUCTS: readonly PosDemoProduct[] = [
-  { id: "phone-case", name: "Phone case", priceUsd: 6, initialStock: 24 },
-  { id: "usb-c-cable", name: "USB-C cable", priceUsd: 4, initialStock: 40 },
-  { id: "power-bank", name: "Power bank", priceUsd: 22, initialStock: 9 },
-  { id: "earbuds", name: "Earbuds", priceUsd: 34, initialStock: 6 },
-  { id: "desk-lamp", name: "Desk lamp", priceUsd: 18, initialStock: 12 },
-  { id: "webcam", name: "Webcam", priceUsd: 45, initialStock: 4 },
-];
-
 export type ProductCostingInput = {
   supplierCost: number;
   shippingCost: number;
@@ -179,29 +163,34 @@ export type LandingFaqItem = {
 
 export const LANDING_FAQS: readonly LandingFaqItem[] = [
   {
-    question: "Which stores and marketplaces can I connect?",
+    question: "Does Daraven POS work without WiFi or mobile data?",
     answer:
-      "Daraven connects to the major store builders and marketplaces, and orders sync both ways. Most sellers are connected and selling within a day.",
+      "Yes. Daraven installs as a Progressive Web App backed by IndexedDB so cashiers can scan barcodes, apply discounts, record cash or digital sales, and print receipts completely offline. Queued receipts sync automatically when connection returns.",
   },
   {
-    question: "Who handles returns and customer support?",
+    question: "Do I need separate POS, inventory, or accounting software?",
     answer:
-      "Returns flow back through the network to the right supplier, and your customers see branded tracking and updates under your name.",
+      "No. POS, inventory costing (FIFO and AVCO), purchase orders, and double-entry accounting share one database, so every sale in store or online updates stock and your ledger together.",
   },
   {
-    question: "How do suppliers join the network?",
+    question: "Which tax systems and currencies are supported?",
     answer:
-      "Suppliers apply, pass a verification check, then upload their catalogue and connect stock and shipping. Verified suppliers are rated by sellers over time.",
+      "Daraven includes configurable presets for US sales tax, EU/UK VAT, Singapore/Australia/NZ GST, Philippine BIR CAS-ready journals and X/Z-Readings, plus custom VAT/GST rules and multi-currency reporting.",
   },
   {
-    question: "Do I need separate POS or accounting software?",
+    question: "How do suppliers and returns work?",
     answer:
-      "No. The POS, inventory management and accounting are part of Daraven and share one database, so a sale in store or online updates stock and your books together.",
+      "Suppliers manage catalogs, pricing, and stock inside the workspace. Sales orders can route to purchase orders or supplier fulfillment, and returns post directly back to stock and ledger balances.",
   },
   {
-    question: "Is our data secure?",
+    question: "What is included in the $20/month All-Access plan?",
     answer:
-      "Data is encrypted in transit and at rest, access is role-based, and every change is recorded in an audit trail.",
+      "After the 14-day free trial, $20 USD per month covers all 24 modules, unlimited staff accounts, unlimited registers, and unlimited store locations—with 10% to 20% off multi-year billing terms.",
+  },
+  {
+    question: "How is our business data protected?",
+    answer:
+      "Data is encrypted in transit and at rest, access is governed by role-based permissions, and stock, sale, and ledger changes are recorded in an immutable audit trail.",
   },
 ];
 

@@ -388,9 +388,9 @@ export function buildSalesLedgerPrintHtml(input: {
   <style>
     @page { size: A4 landscape; margin: 10mm; }
     * { box-sizing: border-box; }
-    body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; font-size: 10px; margin: 0; padding: 12px; }
+    body { font-family: 'Plus Jakarta Sans', 'Montserrat', sans-serif; color: #0f172a; font-size: 10px; margin: 0; padding: 12px; }
     .header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 10px; }
-    .title { font-size: 16px; font-weight: 800; }
+    .title { font-family: 'Montserrat', 'Plus Jakarta Sans', sans-serif; font-size: 16px; font-weight: 700; }
     .sub { color: #475569; font-size: 10px; margin-top: 2px; }
     .summary { display: flex; gap: 18px; margin-bottom: 10px; font-size: 10px; }
     .summary strong { font-family: monospace; }

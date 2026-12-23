@@ -5,7 +5,6 @@ import {
   isValidWorkEmail,
   LANDING_MODULES,
   LANDING_STATS,
-  POS_DEMO_PRODUCTS,
   resolveLandingPricingDisplay,
 } from "@/lib/landing-data";
 
@@ -58,9 +57,8 @@ describe("landing-data", () => {
     expect(isValidWorkEmail("@domain.com")).toBe(false);
   });
 
-  it("exposes expected modules, stats, and POS demo items", () => {
+  it("exposes expected modules and stats", () => {
     expect(LANDING_MODULES).toHaveLength(6);
     expect(LANDING_STATS).toHaveLength(4);
-    expect(POS_DEMO_PRODUCTS).toHaveLength(6);
   });
 });

@@ -360,13 +360,13 @@ export function renderPayslipDocumentHtml(params: {
   <title>${title}</title>
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; padding: 20px; background: #f8fafc; color: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 12px; }
+    body { margin: 0; padding: 20px; background: #f8fafc; color: #0f172a; font-family: 'Plus Jakarta Sans', 'Montserrat', sans-serif; font-size: 12px; }
     .slip { max-width: 720px; margin: 0 auto 24px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; page-break-after: always; }
     .slip:last-child { page-break-after: auto; }
     .slip-head-top { display: flex; justify-content: space-between; gap: 16px; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px; }
     .eyebrow { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #64748b; }
-    h1 { margin: 4px 0 2px; font-size: 20px; }
-    h2 { margin: 0 0 8px; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #64748b; }
+    h1 { margin: 4px 0 2px; font-family: 'Montserrat', 'Plus Jakarta Sans', sans-serif; font-size: 20px; font-weight: 700; }
+    h2 { margin: 0 0 8px; font-family: 'Montserrat', 'Plus Jakarta Sans', sans-serif; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #64748b; }
     .sub { margin: 0; color: #475569; font-size: 12px; }
     .ref { text-align: right; font-size: 12px; color: #334155; }
     .ref span { display: block; color: #64748b; font-size: 11px; margin-top: 2px; }

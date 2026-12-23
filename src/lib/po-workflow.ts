@@ -555,14 +555,14 @@ export function buildPurchaseOrderPrintHtml(input: {
 <head>
   <meta charset="utf-8" />
   <title>Purchase Order ${escapeHtml(po.poNumber)}</title>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" />
   <style>
     *{box-sizing:border-box}
-    body{font-family:'Montserrat',ui-sans-serif,system-ui,sans-serif;color:#0f172a;margin:36px;font-size:13px;line-height:1.5}
+    body{font-family:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif;color:#0f172a;margin:36px;font-size:13px;line-height:1.5}
     .head{display:flex;justify-content:space-between;gap:24px;border-bottom:2px solid #0f172a;padding-bottom:16px;margin-bottom:20px}
     .logo{display:block;max-width:160px;max-height:60px;object-fit:contain;margin-bottom:8px}
-    h1{font-size:22px;font-weight:700;margin:0 0 4px}
-    h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#475569;margin:0 0 6px}
+    h1{font-family:'Montserrat',ui-sans-serif,system-ui,sans-serif;font-size:22px;font-weight:700;margin:0 0 4px}
+    h2{font-family:'Montserrat',ui-sans-serif,system-ui,sans-serif;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#475569;margin:0 0 6px}
     .muted{color:#64748b;font-size:12px}
     .grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:20px}
     .box{border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px}
@@ -689,7 +689,7 @@ export function buildPurchaseOrderEmailHtml(input: {
   return `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8" /><title>Purchase Order ${escapeHtml(po.poNumber)}</title></head>
-<body style="margin:0;padding:24px;background:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;">
+<body style="margin:0;padding:24px;background:#F8FAFC;font-family:'Plus Jakarta Sans','Montserrat',sans-serif;color:#0F172A;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:14px;overflow:hidden;border-collapse:separate;">
     <tr>
       <td style="padding:20px 24px;border-bottom:1px solid #E2E8F0;">
@@ -698,7 +698,7 @@ export function buildPurchaseOrderEmailHtml(input: {
             <td style="vertical-align:top;">
               ${logoSrc ? `<img src="${escapeHtml(logoSrc)}" alt="${escapeHtml(shopName)}" style="display:block;max-width:140px;max-height:48px;margin-bottom:8px;border:0;" />` : ""}
               <div style="font-size:11px;font-weight:700;letter-spacing:0.06em;color:#64748B;text-transform:uppercase;">${escapeHtml(shopName)} · Purchase Order</div>
-              <div style="margin-top:6px;font-size:20px;font-weight:800;color:#0F172A;">${escapeHtml(po.poNumber)}</div>
+              <div style="margin-top:6px;font-family:'Montserrat','Plus Jakarta Sans',sans-serif;font-size:20px;font-weight:700;color:#0F172A;">${escapeHtml(po.poNumber)}</div>
               <div style="margin-top:4px;font-size:12px;color:#475569;">Status: ${escapeHtml(poStatusLabel(po.status))} · Order date: ${escapeHtml(po.date)}${po.expectedDate ? ` · Expected: ${escapeHtml(po.expectedDate)}` : ""}</div>
             </td>
           </tr>
@@ -743,7 +743,7 @@ export function buildPurchaseOrderEmailHtml(input: {
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#0F172A;border-radius:10px;border-collapse:separate;">
           <tr>
             <td style="padding:14px 18px;font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#FFFFFF;">Estimated Total</td>
-            <td style="padding:14px 18px;text-align:right;font-size:20px;font-weight:800;color:#FFFFFF;white-space:nowrap;">${fmt(po.total)}</td>
+            <td style="padding:14px 18px;text-align:right;font-size:20px;font-weight:700;color:#FFFFFF;white-space:nowrap;">${fmt(po.total)}</td>
           </tr>
         </table>
 

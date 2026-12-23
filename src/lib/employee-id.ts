@@ -898,25 +898,25 @@ export function buildStaffBadgePrintHtml(params: {
 
   return `<!doctype html><html><head><meta charset="utf-8" />
     <title>Staff ID Badges</title>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;700;800&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" />
     <style>
       *{box-sizing:border-box}
-      body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;margin:18px;color:#0F172A;background:#FFFFFF}
+      body{font-family:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif;margin:18px;color:#0F172A;background:#FFFFFF}
       .grid{display:flex;flex-wrap:wrap;gap:14px}
       .badge-card{width:300px;border:1.5px solid #CBD5E1;border-radius:14px;padding:14px 16px;page-break-inside:avoid;background:#FFFFFF}
       .badge-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid #E2E8F0}
-      .shop-name{font-size:11px;font-weight:800;color:#0B1437;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .badge-tag{font-size:10px;font-weight:800;color:#3446D4;letter-spacing:.06em;white-space:nowrap}
+      .shop-name{font-family:'Montserrat',ui-sans-serif,system-ui,sans-serif;font-size:11px;font-weight:700;color:#0B1437;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .badge-tag{font-size:10px;font-weight:700;color:#3446D4;letter-spacing:.06em;white-space:nowrap}
       .badge-identity{display:flex;align-items:center;gap:12px;margin-top:10px}
       .badge-avatar{width:46px;height:46px;border-radius:999px;object-fit:cover;object-position:50% 24%;border:1px solid #CBD5E1;flex-shrink:0;background:#F1F5F9}
-      .badge-avatar-fallback{width:46px;height:46px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;color:#1D4ED8;background:#DBEAFE;border:1px solid #BFDBFE;flex-shrink:0}
+      .badge-avatar-fallback{width:46px;height:46px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;color:#1D4ED8;background:#DBEAFE;border:1px solid #BFDBFE;flex-shrink:0}
       .badge-meta{min-width:0;flex:1}
-      .staff-name{font-size:16px;font-weight:800;color:#0F172A;line-height:1.2}
+      .staff-name{font-family:'Montserrat',ui-sans-serif,system-ui,sans-serif;font-size:16px;font-weight:700;color:#0F172A;line-height:1.2}
       .staff-role{font-size:12px;font-weight:600;color:#475569;margin-top:2px}
-      .staff-id{font-family:'Courier New',monospace;font-weight:700;color:#0F172A}
+      .staff-id{font-family:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;color:#0F172A}
       .barcode-box{margin-top:12px;padding:8px;border:1px solid #E2E8F0;border-radius:10px;background:#FFFFFF;display:flex;justify-content:center;align-items:center}
       .barcode-box svg{width:100%;height:74px;display:block}
-      .fallback-code{font-family:'Courier New',monospace;font-size:14px;font-weight:700;color:#0F172A;padding:12px 0}
+      .fallback-code{font-family:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:700;color:#0F172A;padding:12px 0}
       @media print{body{margin:8px}.badge-card{border-color:#94A3B8}}
     </style></head><body><div class="grid">${cards}</div></body></html>`;
 }

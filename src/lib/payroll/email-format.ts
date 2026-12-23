@@ -193,11 +193,11 @@ export function buildGenericPayslipEmailHtml(params: {
   return `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8" /><title>Payslip — ${escapeHtml(payload.name)}</title></head>
-<body style="margin:0;padding:24px;background:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;">
+<body style="margin:0;padding:24px;background:#F8FAFC;font-family:'Plus Jakarta Sans','Montserrat',sans-serif;color:#0F172A;">
   <div style="max-width:580px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:14px;overflow:hidden;">
     <div style="padding:20px 24px;border-bottom:1px solid #E2E8F0;">
       <div style="font-size:11px;font-weight:700;letter-spacing:0.06em;color:#64748B;text-transform:uppercase;">${escapeHtml(params.businessName || "Daraven")} · Payslip</div>
-      <div style="margin-top:6px;font-size:20px;font-weight:800;color:#0F172A;">${escapeHtml(payload.name)}</div>
+      <div style="margin-top:6px;font-family:'Montserrat','Plus Jakarta Sans',sans-serif;font-size:20px;font-weight:700;color:#0F172A;">${escapeHtml(payload.name)}</div>
       <div style="margin-top:2px;font-size:13px;color:#475569;">${escapeHtml(payload.role)} · ID: ${escapeHtml(payload.employeeCode || "—")} · Tax Status: ${escapeHtml(payload.taxStatus)}</div>
       <div style="margin-top:10px;font-size:12px;color:#334155;"><strong>Pay Period:</strong> ${escapeHtml(periodLabel)} · ${escapeHtml(payload.refCode)}</div>
     </div>
@@ -206,19 +206,19 @@ export function buildGenericPayslipEmailHtml(params: {
       <div style="border:1px solid #E2E8F0;border-radius:10px;padding:12px 16px;margin-bottom:14px;">
         <div style="font-size:11px;font-weight:700;letter-spacing:0.05em;color:#64748B;text-transform:uppercase;margin-bottom:6px;">Earnings</div>
         <table style="width:100%;border-collapse:collapse;">${earningsRows}
-          <tr style="border-top:1px solid #E2E8F0;"><td style="padding:10px 0 2px;font-weight:700;font-size:13px;color:#0F172A;">Total Gross Earnings</td><td style="padding:10px 0 2px;text-align:right;font-weight:800;font-size:14px;color:#0F172A;">${fmt(payload.grossEarnings)}</td></tr>
+          <tr style="border-top:1px solid #E2E8F0;"><td style="padding:10px 0 2px;font-weight:700;font-size:13px;color:#0F172A;">Total Gross Earnings</td><td style="padding:10px 0 2px;text-align:right;font-weight:700;font-size:14px;color:#0F172A;">${fmt(payload.grossEarnings)}</td></tr>
         </table>
       </div>
       <div style="border:1px solid #E2E8F0;border-radius:10px;padding:12px 16px;margin-bottom:16px;">
         <div style="font-size:11px;font-weight:700;letter-spacing:0.05em;color:#64748B;text-transform:uppercase;margin-bottom:6px;">Statutory &amp; Tax Deductions</div>
         <table style="width:100%;border-collapse:collapse;">
           ${deductionRows || `<tr><td style="padding:7px 0;color:#64748B;font-size:13px;">No deductions applied</td><td style="padding:7px 0;text-align:right;color:#64748B;font-size:13px;">${fmt(0)}</td></tr>`}
-          <tr style="border-top:1px solid #E2E8F0;"><td style="padding:10px 0 2px;font-weight:700;font-size:13px;color:#0F172A;">Total Deductions</td><td style="padding:10px 0 2px;text-align:right;font-weight:800;font-size:14px;color:#0F172A;">${fmt(payload.totalDeductions)}</td></tr>
+          <tr style="border-top:1px solid #E2E8F0;"><td style="padding:10px 0 2px;font-weight:700;font-size:13px;color:#0F172A;">Total Deductions</td><td style="padding:10px 0 2px;text-align:right;font-weight:700;font-size:14px;color:#0F172A;">${fmt(payload.totalDeductions)}</td></tr>
         </table>
       </div>
       <div style="background:#0F172A;color:#FFFFFF;border-radius:10px;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;">
         <span style="font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;">Net Take-Home Pay</span>
-        <span style="font-size:20px;font-weight:800;margin-left:16px;">${fmt(payload.netTakeHomePay)}</span>
+        <span style="font-size:20px;font-weight:700;margin-left:16px;">${fmt(payload.netTakeHomePay)}</span>
       </div>
       ${
         params.businessAddress || params.businessTaxId

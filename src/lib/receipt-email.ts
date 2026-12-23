@@ -114,20 +114,20 @@ export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
 
   return `<!doctype html>
 <html>
-<body style="margin:0;padding:24px;background:#f4f6fb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0b1530;">
+<body style="margin:0;padding:24px;background:#f4f6fb;font-family:'Plus Jakarta Sans','Montserrat',sans-serif;color:#0b1530;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
     <tr>
       <td align="center">
         <table role="presentation" width="100%" style="max-width:480px;background:#ffffff;border-radius:20px;border:1px solid #e4e8f2;padding:28px;" cellspacing="0" cellpadding="0">
           <tr>
             <td style="text-align:center;padding-bottom:16px;border-bottom:1px dashed #cbd5e1;">
-              <div style="font-size:20px;font-weight:800;color:#0b1530;">${escHtml(receipt.shopName || "My Shop")}</div>
+              <div style="font-family:'Montserrat','Plus Jakarta Sans',sans-serif;font-size:20px;font-weight:700;color:#0b1530;">${escHtml(receipt.shopName || "My Shop")}</div>
               ${legalName ? `<div style="margin-top:2px;font-size:12px;color:#59627e;">${escHtml(legalName)}</div>` : ""}
               ${addressLines.map((line) => `<div style="margin-top:3px;font-size:12px;color:#59627e;">${escHtml(line)}</div>`).join("")}
               ${receipt.shopPhone ? `<div style="margin-top:2px;font-size:12px;color:#59627e;">${escHtml(receipt.shopPhone)}</div>` : ""}
               ${taxIdLines.map((line) => `<div style="margin-top:2px;font-size:12px;color:#59627e;">${escHtml(line)}</div>`).join("")}
               ${taxStatusLine ? `<div style="margin-top:2px;font-size:12px;color:#59627e;">Tax status: ${escHtml(taxStatusLine)}</div>` : ""}
-              ${receipt.invoiceTitle?.trim() ? `<div style="margin-top:8px;font-size:12px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#0b1530;">${escHtml(receipt.invoiceTitle.trim())}</div>` : ""}
+              ${receipt.invoiceTitle?.trim() ? `<div style="margin-top:8px;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#0b1530;">${escHtml(receipt.invoiceTitle.trim())}</div>` : ""}
             </td>
           </tr>
           <tr>
@@ -184,8 +184,8 @@ export function buildReceiptEmailHtml(receipt: ThermalReceiptPayload): string {
                   )
                   .join("")}
                 <tr>
-                  <td style="padding-top:10px;border-top:2px solid #0b1530;font-size:16px;font-weight:800;color:#0b1530;">TOTAL</td>
-                  <td align="right" style="padding-top:10px;border-top:2px solid #0b1530;font-size:16px;font-weight:800;color:#2a57f5;">${money(receipt.total)}</td>
+                  <td style="padding-top:10px;border-top:2px solid #0b1530;font-size:16px;font-weight:700;color:#0b1530;">TOTAL</td>
+                  <td align="right" style="padding-top:10px;border-top:2px solid #0b1530;font-size:16px;font-weight:700;color:#2a57f5;">${money(receipt.total)}</td>
                 </tr>
                 ${
                   receipt.paymentBreakdown && receipt.paymentBreakdown.length > 1

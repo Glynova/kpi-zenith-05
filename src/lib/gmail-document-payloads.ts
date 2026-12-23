@@ -138,14 +138,14 @@ export function buildInvoiceGmailPayload(input: {
 
   const bodyHtml = `<!doctype html>
 <html>
-<body style="margin:0;padding:24px;background:#f4f6fb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0b1530;">
+<body style="margin:0;padding:24px;background:#f4f6fb;font-family:'Plus Jakarta Sans','Montserrat',sans-serif;color:#0b1530;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
     <tr>
       <td align="center">
         <table role="presentation" width="100%" style="max-width:560px;background:#ffffff;border-radius:16px;border:1px solid #e4e8f2;padding:28px;" cellspacing="0" cellpadding="0">
           <tr>
             <td style="padding-bottom:16px;border-bottom:2px solid #0b1530;">
-              <div style="font-size:20px;font-weight:800;color:#0b1530;">${escapeHtml(businessName || "Our Shop")}</div>
+              <div style="font-family:'Montserrat','Plus Jakarta Sans',sans-serif;font-size:20px;font-weight:700;color:#0b1530;">${escapeHtml(businessName || "Our Shop")}</div>
               ${businessAddress?.trim() ? `<div style="margin-top:2px;font-size:12px;color:#59627e;">${escapeHtml(businessAddress.trim())}</div>` : ""}
               ${businessPhone?.trim() ? `<div style="margin-top:2px;font-size:12px;color:#59627e;">${escapeHtml(businessPhone.trim())}</div>` : ""}
               ${businessTin?.trim() ? `<div style="margin-top:2px;font-size:12px;color:#59627e;">TIN: ${escapeHtml(businessTin.trim())}</div>` : ""}
@@ -179,8 +179,8 @@ export function buildInvoiceGmailPayload(input: {
             <td style="padding-top:14px;font-size:14px;color:#0b1530;">
               <table width="100%" cellspacing="0" cellpadding="3">
                 <tr>
-                  <td style="font-size:16px;font-weight:800;">Total</td>
-                  <td align="right" style="font-size:16px;font-weight:800;color:#2a57f5;">${escapeHtml(money(invoice.amount))}</td>
+                  <td style="font-size:16px;font-weight:700;">Total</td>
+                  <td align="right" style="font-size:16px;font-weight:700;color:#2a57f5;">${escapeHtml(money(invoice.amount))}</td>
                 </tr>
                 ${
                   !isQuotation && (invoice.paid ?? 0) > 0
@@ -358,12 +358,12 @@ export function buildStatementGmailPayload(input: {
 
   const bodyHtml = `<!doctype html>
 <html>
-  <body style="margin:0;padding:24px;background:#f8fafc;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;">
+  <body style="margin:0;padding:24px;background:#f8fafc;font-family:'Plus Jakarta Sans','Montserrat',sans-serif;color:#0f172a;">
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
       <tr>
         <td style="padding:20px 24px;background:#0f172a;color:#ffffff;">
           <div style="font-size:12px;letter-spacing:0.06em;text-transform:uppercase;opacity:0.75;">Account Statement</div>
-          <div style="font-size:20px;font-weight:700;margin-top:4px;">${escapeHtml(shopName)}</div>
+          <div style="font-family:'Montserrat','Plus Jakarta Sans',sans-serif;font-size:20px;font-weight:700;margin-top:4px;">${escapeHtml(shopName)}</div>
         </td>
       </tr>
       <tr>
@@ -378,7 +378,7 @@ export function buildStatementGmailPayload(input: {
               </td>
             </tr>
             <tr>
-              <td colspan="2" style="padding-top:4px;font-size:22px;font-weight:800;color:#0f172a;">${escapeHtml(balanceLabel)}</td>
+              <td colspan="2" style="padding-top:4px;font-size:22px;font-weight:700;color:#0f172a;">${escapeHtml(balanceLabel)}</td>
             </tr>
           </table>
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
@@ -432,12 +432,12 @@ export function buildFormattedEmailHtml(input: {
 
   return `<!doctype html>
 <html>
-  <body style="margin:0;padding:24px;background:#f8fafc;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;">
+  <body style="margin:0;padding:24px;background:#f8fafc;font-family:'Plus Jakarta Sans','Montserrat',sans-serif;color:#0f172a;">
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
       <tr>
         <td style="padding:18px 24px;background:#0f172a;color:#ffffff;">
           ${sender ? `<div style="font-size:11px;letter-spacing:0.06em;text-transform:uppercase;opacity:0.75;margin-bottom:4px;">${escapeHtml(sender)}</div>` : ""}
-          <div style="font-size:18px;font-weight:700;">${escapeHtml(title)}</div>
+          <div style="font-family:'Montserrat','Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:700;">${escapeHtml(title)}</div>
         </td>
       </tr>
       <tr>

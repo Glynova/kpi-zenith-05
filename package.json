@@ -4,8 +4,8 @@
   "sideEffects": false,
   "type": "module",
   "scripts": {
-    "dev": "vite dev --host 0.0.0.0 --port 3000",
-    "build": "NODE_ENV=production node --max-old-space-size=1536 ./node_modules/vite/bin/vite.js build",
+    "dev": "node --max-old-space-size=1024 ./node_modules/vite/bin/vite.js dev --host 0.0.0.0 --port 3000",
+    "build": "NODE_ENV=production node --max-old-space-size=768 ./node_modules/vite/bin/vite.js build",
     "build:dev": "vite build --mode development",
     "preview": "NODE_ENV=production node scripts/start-prod.mjs",
     "start": "NODE_ENV=production node scripts/start-prod.mjs",
