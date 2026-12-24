@@ -71,7 +71,7 @@ export function PublicPromoBanner({ mode = "landing", onUsePromo }: PublicPromoB
       aria-label={headerPromo ? "Active promotion" : "Free trial announcement"}
       className="border-b border-blue-500/25 bg-[#0B1B4B] text-white"
     >
-      <div className="relative mx-auto flex min-h-10 max-w-[1180px] flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-4 py-1.5 pr-12 text-center text-xs font-medium sm:px-7 sm:pr-12">
+      <div className="relative mx-auto flex min-h-10 max-w-[1180px] flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-4 py-1.5 pr-12 text-center text-sm font-medium sm:px-7 sm:pr-12">
         {headerPromo ? (
           <>
             <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-bold tabular-nums text-[#F5C15C]">
@@ -84,7 +84,7 @@ export function PublicPromoBanner({ mode = "landing", onUsePromo }: PublicPromoB
             <button
               type="button"
               onClick={() => void handleCopyPromoCode(headerPromo.code)}
-              className="inline-flex min-h-[28px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-white/25 bg-white/10 px-2.5 py-0.5 font-mono text-xs font-bold tracking-wide text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C15C]"
+              className="inline-flex min-h-[28px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-white/25 bg-white/10 px-2.5 py-0.5 font-mono text-sm font-bold tracking-wide text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C15C]"
               title="Copy promo code"
             >
               {headerPromo.code}

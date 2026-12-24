@@ -268,7 +268,7 @@ export function PublicNavbar({
                         <span className="block text-sm font-semibold text-[var(--dl-text)]">
                           {item.title}
                         </span>
-                        <span className="mt-0.5 block text-xs leading-snug text-[var(--dl-mute)]">
+                        <span className="mt-0.5 block text-sm leading-snug text-[var(--dl-mute)]">
                           {item.description}
                         </span>
                       </span>
@@ -309,7 +309,7 @@ export function PublicNavbar({
           {!isOnline && (
             <span
               role="status"
-              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-amber-500/35 bg-amber-500/10 px-2.5 text-xs font-semibold text-amber-700 dark:text-amber-300"
+              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-amber-500/35 bg-amber-500/10 px-2.5 text-sm font-semibold text-amber-700 dark:text-amber-300"
             >
               <WifiOff className="size-3.5 shrink-0" />
               <span className="hidden sm:inline">Offline</span>
@@ -372,7 +372,7 @@ export function PublicNavbar({
           id="public-mobile-drawer"
           className="max-h-[calc(100dvh-64px)] overflow-y-auto border-t border-[var(--dl-line)] bg-[var(--dl-surface)] px-4 pb-6 pt-3 lg:hidden"
         >
-          <p className="m-0 mb-2 px-2 text-xs font-semibold text-[var(--dl-mute)]">Solutions</p>
+          <p className="m-0 mb-2 px-2 text-sm font-semibold text-[var(--dl-mute)]">Solutions</p>
           <div className="grid gap-1">
             {SOLUTION_LINKS.map((item) => {
               const Icon = item.icon;
@@ -485,7 +485,7 @@ function FooterAccordionGroup({ title, children }: { title: string; children: Re
           aria-hidden="true"
         />
       </button>
-      <p className="m-0 mb-2 hidden text-xs font-semibold text-[var(--dl-text)] md:block">
+      <p className="m-0 mb-2 hidden text-sm font-semibold text-[var(--dl-text)] md:block">
         {title}
       </p>
       <div className={open ? "pb-3 md:pb-0" : "hidden md:block"}>{children}</div>
@@ -496,7 +496,7 @@ function FooterAccordionGroup({ title, children }: { title: string; children: Re
 export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {}) {
   return (
     <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
-      <footer className="flex flex-col gap-6 border-t border-[var(--dl-line)] py-8 text-xs text-[var(--dl-mute)] sm:text-sm">
+      <footer className="flex flex-col gap-6 border-t border-[var(--dl-line)] py-8 text-sm text-[var(--dl-mute)]">
         <div className="grid gap-0 md:grid-cols-[1.25fr_repeat(3,minmax(0,1fr))] md:gap-6">
           <div className="space-y-3 pb-5 md:pb-0">
             <Link
@@ -506,7 +506,7 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
             >
               <BrandIdentity />
             </Link>
-            <p className="m-0 max-w-[32ch] text-xs leading-relaxed text-[var(--dl-mute)]">
+            <p className="m-0 max-w-[32ch] text-sm leading-relaxed text-[var(--dl-mute)]">
               One connected, offline-first system for POS, inventory costing, accounting, and global
               supply.
             </p>
@@ -518,7 +518,7 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
                 <li key={item.to}>
                   <Link
                     to={item.to}
-                    className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
+                    className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0"
                   >
                     {item.title}
                   </Link>
@@ -527,7 +527,7 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
               <li>
                 <Link
                   to="/inventory-management-software-philippines"
-                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
+                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0"
                 >
                   Philippines BIR CAS POS
                 </Link>
@@ -541,7 +541,7 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
                 <Link
                   to="/"
                   hash="tutorial"
-                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
+                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0"
                 >
                   Walkthrough Video
                 </Link>
@@ -549,7 +549,7 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
               <li>
                 <Link
                   to="/pricing"
-                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
+                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0"
                 >
                   Pricing
                 </Link>
@@ -558,7 +558,7 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
                 <Link
                   to="/auth"
                   search={{ mode: "signup" }}
-                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
+                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0"
                 >
                   Start 14-Day Trial
                 </Link>
@@ -567,7 +567,7 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
                 <Link
                   to="/auth"
                   search={{ mode: "signin" }}
-                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
+                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0"
                 >
                   Login
                 </Link>
@@ -580,7 +580,7 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
               <li>
                 <Link
                   to="/affiliate/signup"
-                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
+                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0"
                 >
                   Partners &amp; Affiliates
                 </Link>
@@ -588,7 +588,7 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
               <li>
                 <Link
                   to="/terms"
-                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
+                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0"
                 >
                   Terms of Service
                 </Link>
@@ -596,7 +596,7 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
               <li>
                 <Link
                   to="/privacy"
-                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
+                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0"
                 >
                   Privacy Policy
                 </Link>
@@ -604,7 +604,7 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
               <li>
                 <a
                   href="/llms.txt"
-                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0 md:text-xs"
+                  className="flex min-h-[44px] items-center text-sm transition-colors hover:text-[var(--dl-text)] hover:underline md:min-h-0"
                 >
                   Product Index (llms.txt)
                 </a>
@@ -622,12 +622,12 @@ export function PublicFooter({ showSeals = true }: { showSeals?: boolean } = {})
 
         <div className="flex flex-col items-start justify-between gap-4 border-t border-[var(--dl-line)]/70 pt-4 sm:flex-row sm:flex-wrap sm:items-center">
           <div className="flex flex-col items-start gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
-            <span className="text-xs">© 2026 Daraven ERP. All rights reserved.</span>
+            <span className="text-sm">© 2026 Daraven ERP. All rights reserved.</span>
             <PublicSupportLinks />
           </div>
           <PWAInstallButton
             variant="topbar"
-            className="min-h-[44px] w-full justify-center rounded-lg border-[var(--dl-line)] bg-[var(--dl-surface)] px-4 text-sm text-[var(--dl-text)] hover:border-[var(--dl-sky)] sm:h-9 sm:min-h-0 sm:w-auto sm:px-3 sm:text-xs"
+            className="min-h-[44px] w-full justify-center rounded-lg border-[var(--dl-line)] bg-[var(--dl-surface)] px-4 text-sm text-[var(--dl-text)] hover:border-[var(--dl-sky)] sm:h-9 sm:min-h-0 sm:w-auto sm:px-3"
           />
         </div>
       </footer>

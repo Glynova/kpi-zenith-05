@@ -301,7 +301,7 @@ export function DaravenLandingPage({
                 </a>
               </div>
 
-              <p className="m-0 mt-5 text-xs leading-relaxed text-[var(--dl-mute)]">
+              <p className="m-0 mt-5 text-sm leading-relaxed text-[var(--dl-mute)]">
                 No credit card required
                 <span aria-hidden="true" className="mx-2">
                   ·
@@ -343,7 +343,7 @@ export function DaravenLandingPage({
               {/* Logo compliance placed directly inside the main proof & demo showcase */}
               <div className="mt-10 border-t border-[var(--dl-line)] pt-8 sm:mt-12 sm:pt-10">
                 <OfficialRegistrationSeals heading="Registered operating entity & business permits" />
-                <p className="m-0 mt-4 text-xs leading-relaxed text-[var(--dl-mute)]">
+                <p className="m-0 mt-4 text-sm leading-relaxed text-[var(--dl-mute)]">
                   Encrypted in transit and at rest
                   <span aria-hidden="true" className="mx-2">
                     ·
@@ -395,7 +395,7 @@ export function DaravenLandingPage({
                   className="group flex min-w-0 flex-col justify-between gap-5 rounded-2xl border border-[var(--dl-line)] bg-[var(--dl-surface)] p-6 transition-colors duration-200 hover:border-[var(--dl-sky)] sm:p-7"
                 >
                   <div className="space-y-2.5">
-                    <p className="tabular-nums m-0 text-xs font-semibold text-[var(--dl-sky)]">
+                    <p className="tabular-nums m-0 text-sm font-semibold text-[var(--dl-sky)]">
                       {item.index}. {item.outcome}
                     </p>
                     <h3 className="m-0 text-xl font-semibold leading-snug text-[var(--dl-text)] md:text-2xl">
@@ -495,7 +495,7 @@ export function DaravenLandingPage({
                         type="button"
                         aria-pressed={active}
                         onClick={() => setSelectedSlug(term.slug)}
-                        className={`grid min-h-[46px] min-w-[68px] flex-1 basis-[calc(25%-0.5rem)] cursor-pointer place-content-center whitespace-nowrap rounded-lg border px-1.5 py-2 text-center text-xs font-medium transition-colors sm:min-w-0 sm:basis-auto sm:px-1 sm:py-2.5 ${
+                        className={`grid min-h-[46px] min-w-[68px] flex-1 basis-[calc(25%-0.5rem)] cursor-pointer place-content-center whitespace-nowrap rounded-lg border px-1.5 py-2 text-center text-sm font-medium transition-colors sm:min-w-0 sm:basis-auto sm:px-1 sm:py-2.5 ${
                           active
                             ? "border-[var(--dl-blue)] bg-[var(--dl-blue)] text-white"
                             : "border-[var(--dl-line)] bg-[var(--dl-bg)] text-[var(--dl-mute)] hover:border-[var(--dl-sky)] hover:text-[var(--dl-text)]"
@@ -504,7 +504,7 @@ export function DaravenLandingPage({
                         <span>{term.shortLabel}</span>
                         {term.discountPct > 0 && (
                           <small
-                            className={`text-xs font-semibold ${
+                            className={`text-sm font-semibold ${
                               active ? "text-white" : "text-[var(--dl-sky)]"
                             }`}
                           >
@@ -546,7 +546,7 @@ export function DaravenLandingPage({
                 )}
 
                 <div className="mt-5 space-y-2">
-                  <p className="m-0 text-xs text-[var(--dl-mute)]">
+                  <p className="m-0 text-sm text-[var(--dl-mute)]">
                     No credit card required to start trial · Accepted checkout methods:
                   </p>
                   <PaymentMethodBadges compact />

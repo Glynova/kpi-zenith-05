@@ -138,6 +138,7 @@ function NumberField({
   suffix,
   helper,
   large = false,
+  className = "",
   theme,
 }: {
   id: string;
@@ -151,19 +152,22 @@ function NumberField({
   suffix?: string;
   helper?: string;
   large?: boolean;
+  className?: string;
   theme: ThemeClasses;
 }) {
   return (
-    <div className="min-w-0">
-      <label
-        htmlFor={id}
-        className={`mb-1 block font-bold ${large ? "text-base" : "text-sm"} ${theme.text}`}
-      >
-        {label}
-      </label>
-      {helper && (
-        <p className={`m-0 mb-1.5 text-xs font-medium leading-snug ${theme.muted}`}>{helper}</p>
-      )}
+    <div className={`flex h-full min-w-0 flex-col justify-between ${className}`}>
+      <div className="mb-1.5">
+        <label
+          htmlFor={id}
+          className={`block font-bold ${large ? "text-base" : "text-sm"} ${theme.text}`}
+        >
+          {label}
+        </label>
+        {helper && (
+          <p className={`m-0 mt-0.5 text-sm font-medium leading-snug ${theme.muted}`}>{helper}</p>
+        )}
+      </div>
       <div
         className={`flex items-center overflow-hidden rounded-xl transition-colors ${large ? "min-h-[50px]" : "min-h-[46px]"} ${theme.inputWrap}`}
       >
@@ -255,28 +259,28 @@ function BreakdownPanel({
     <div className="space-y-5">
       {/* Main Answer */}
       <div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
           <span className={`text-sm font-bold ${theme.muted}`}>
-            {input.pricingMode === "margin" ? "Suggested selling price" : "Your selling price"}
+            {input.pricingMode === "margin" ? "Suggested price" : "Selling price"}
           </span>
-          <span className={`text-xs font-bold ${healthClass}`}>{health.label}</span>
+          <span className={`text-sm font-bold ${healthClass}`}>{health.label}</span>
         </div>
         <div
           className={`mt-1 text-3xl font-bold leading-tight tracking-tight tabular-nums sm:text-4xl ${theme.text}`}
         >
           {fmt(result.stickerPrice)}
         </div>
-        <p className={`m-0 mt-1 text-xs leading-relaxed ${theme.muted}`}>
+        <p className={`m-0 mt-1 text-sm ${theme.muted}`}>
           {input.taxMode === "exclusive" && input.taxRatePct > 0
-            ? `Customer pays ${fmt(result.customerPrice)} with ${input.taxRatePct}% tax added at checkout.`
+            ? `Checkout total: ${fmt(result.customerPrice)} (+${input.taxRatePct}% tax)`
             : input.taxMode === "inclusive" && input.taxRatePct > 0
-              ? `Includes ${fmt(result.taxAmount)} tax (${input.taxRatePct}%). Customer pays ${fmt(result.customerPrice)}.`
-              : "No sales tax added to this price."}
+              ? `Includes ${fmt(result.taxAmount)} tax (${input.taxRatePct}%)`
+              : "Tax-free price"}
         </p>
 
         <div className={`mt-4 grid grid-cols-3 gap-3 border-t pt-4 ${theme.divider}`}>
-          <div className="min-w-0">
-            <div className={`text-xs ${theme.muted}`}>Profit / sale</div>
+          <div className="flex min-w-0 flex-col justify-between">
+            <div className={`text-sm ${theme.muted}`}>Profit / sale</div>
             <div
               className={`mt-0.5 text-base font-bold tabular-nums sm:text-lg ${
                 result.isLossPerUnit ? theme.negative : theme.positive
@@ -285,8 +289,8 @@ function BreakdownPanel({
               {fmt(result.contributionPerUnit)}
             </div>
           </div>
-          <div className="min-w-0">
-            <div className={`text-xs ${theme.muted}`}>Profit margin</div>
+          <div className="flex min-w-0 flex-col justify-between">
+            <div className={`text-sm ${theme.muted}`}>Margin</div>
             <div
               className={`mt-0.5 text-base font-bold tabular-nums sm:text-lg ${
                 result.isLossPerUnit ? theme.negative : theme.text
@@ -295,8 +299,8 @@ function BreakdownPanel({
               {result.netMarginPct.toFixed(1)}%
             </div>
           </div>
-          <div className="min-w-0">
-            <div className={`text-xs ${theme.muted}`}>Markup</div>
+          <div className="flex min-w-0 flex-col justify-between">
+            <div className={`text-sm ${theme.muted}`}>Markup</div>
             <div className={`mt-0.5 text-base font-bold tabular-nums sm:text-lg ${theme.text}`}>
               {result.markupPct.toFixed(0)}%
             </div>
@@ -308,13 +312,13 @@ function BreakdownPanel({
       {(result.infeasibleMargin || result.isLossPerUnit) && (
         <div
           role="alert"
-          className={`flex items-start gap-2.5 rounded-xl p-3 text-xs leading-relaxed ${theme.warning}`}
+          className={`flex items-start gap-2.5 rounded-xl p-3 text-sm leading-snug ${theme.warning}`}
         >
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>
             {result.infeasibleMargin
-              ? "That profit goal is too high once fees and refunds are counted. Try lowering your goal or fees."
-              : "You are losing money on every sale right now. Raise your selling price or lower item and fee costs."}
+              ? "Profit goal + fees/refunds reach 100% or more."
+              : "Current price results in a loss per sale."}
           </span>
         </div>
       )}
@@ -348,7 +352,7 @@ function BreakdownPanel({
           {result.segments.map((seg) => (
             <div
               key={seg.key}
-              className={`flex items-center justify-between gap-2 text-xs font-medium ${theme.muted}`}
+              className={`flex items-center justify-between gap-2 text-sm font-medium ${theme.muted}`}
             >
               <span className="flex min-w-0 items-center gap-1.5">
                 <span
@@ -368,34 +372,16 @@ function BreakdownPanel({
 
       {/* Monthly Bills & Sales Needed */}
       <div className={`border-t pt-4 ${theme.divider}`}>
-        <div className={`mb-3 text-sm font-bold ${theme.muted}`}>
-          Monthly bills &amp; sales goal
-        </div>
+        <div className={`mb-3 text-sm font-bold ${theme.muted}`}>Monthly outlook</div>
         <div className="grid grid-cols-2 gap-3.5">
-          <div className="min-w-0">
-            <div className={`text-xs font-medium ${theme.muted}`}>Monthly bills</div>
+          <div className="flex min-w-0 flex-col justify-between">
+            <div className={`text-sm font-medium ${theme.muted}`}>Monthly bills</div>
             <div className={`mt-0.5 text-base font-bold tabular-nums ${theme.text}`}>
               {fmt(result.monthlyOverhead)}
             </div>
           </div>
-          <div className="min-w-0">
-            <div className={`text-xs font-medium ${theme.muted}`}>Sales needed / day</div>
-            <div className={`mt-0.5 text-base font-bold tabular-nums ${theme.text}`}>
-              {result.breakEvenUnitsDay !== null
-                ? `${result.breakEvenUnitsDay.toLocaleString("en-US")} sales`
-                : "Not reachable"}
-            </div>
-          </div>
-          <div className="min-w-0">
-            <div className={`text-xs font-medium ${theme.muted}`}>Sales needed / month</div>
-            <div className={`mt-0.5 text-base font-bold tabular-nums ${theme.text}`}>
-              {result.breakEvenUnitsMonth !== null
-                ? `${result.breakEvenUnitsMonth.toLocaleString("en-US")} sales`
-                : "Lower costs first"}
-            </div>
-          </div>
-          <div className="min-w-0">
-            <div className={`text-xs font-medium ${theme.muted}`}>Est. monthly profit</div>
+          <div className="flex min-w-0 flex-col justify-between">
+            <div className={`text-sm font-medium ${theme.muted}`}>Est. monthly profit</div>
             <div
               className={`mt-0.5 text-base font-bold tabular-nums ${
                 result.monthlyNetProfit < 0 ? theme.negative : theme.positive
@@ -404,22 +390,36 @@ function BreakdownPanel({
               {fmt(result.monthlyNetProfit)}
             </div>
           </div>
+          <div className="flex min-w-0 flex-col justify-between">
+            <div className={`text-sm font-medium ${theme.muted}`}>Break-even / day</div>
+            <div className={`mt-0.5 text-base font-bold tabular-nums ${theme.text}`}>
+              {result.breakEvenUnitsDay !== null
+                ? `${result.breakEvenUnitsDay.toLocaleString("en-US")} sales`
+                : "Not reachable"}
+            </div>
+          </div>
+          <div className="flex min-w-0 flex-col justify-between">
+            <div className={`text-sm font-medium ${theme.muted}`}>Break-even / mo</div>
+            <div className={`mt-0.5 text-base font-bold tabular-nums ${theme.text}`}>
+              {result.breakEvenUnitsMonth !== null
+                ? `${result.breakEvenUnitsMonth.toLocaleString("en-US")} sales`
+                : "Lower costs"}
+            </div>
+          </div>
         </div>
       </div>
 
       {/* In-store vs Online Apps Comparison */}
       <div className={`border-t pt-4 ${theme.divider}`}>
-        <div className={`mb-2.5 text-sm font-bold ${theme.muted}`}>
-          In-store vs online apps (same price)
-        </div>
+        <div className={`mb-2.5 text-sm font-bold ${theme.muted}`}>In-store vs online apps</div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[300px] border-collapse text-left text-xs">
+          <table className="w-full min-w-[300px] border-collapse text-left text-sm">
             <thead>
               <tr className={theme.tableHead}>
-                <th className="rounded-l-lg px-2.5 py-2.5 font-bold">Where you sell</th>
-                <th className="px-2.5 py-2.5 text-right font-bold">Fees</th>
-                <th className="px-2.5 py-2.5 text-right font-bold">Keep / sale</th>
-                <th className="rounded-r-lg px-2.5 py-2.5 text-right font-bold">Margin</th>
+                <th className="rounded-l-lg px-2.5 py-2 font-bold">Channel</th>
+                <th className="px-2.5 py-2 text-right font-bold">Fees</th>
+                <th className="px-2.5 py-2 text-right font-bold">Profit</th>
+                <th className="rounded-r-lg px-2.5 py-2 text-right font-bold">Margin</th>
               </tr>
             </thead>
             <tbody>
@@ -466,10 +466,10 @@ function BreakdownPanel({
             </tbody>
           </table>
         </div>
-        <p className={`m-0 mt-2 text-xs leading-snug ${theme.muted}`}>
+        <p className={`m-0 mt-2 text-sm leading-snug ${theme.muted}`}>
           {result.monthlyChannelDiff < 0
-            ? `Online apps earn ${fmt(Math.abs(result.monthlyChannelDiff))} less per month because of extra fees.`
-            : `Online apps earn ${fmt(result.monthlyChannelDiff)} more per month at your current settings.`}
+            ? `Online apps net ${fmt(Math.abs(result.monthlyChannelDiff))}/mo less due to fees.`
+            : `Online apps net ${fmt(result.monthlyChannelDiff)}/mo more at these rates.`}
         </p>
       </div>
 
@@ -480,7 +480,7 @@ function BreakdownPanel({
         <button
           type="button"
           onClick={onCopy}
-          className={`flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-semibold transition-colors ${theme.btnPrimary}`}
+          className={`flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-sm font-semibold transition-colors ${theme.btnPrimary}`}
         >
           {copied ? (
             <>
@@ -490,25 +490,25 @@ function BreakdownPanel({
           ) : (
             <>
               <Copy className="size-4 shrink-0" aria-hidden="true" />
-              <span>Copy summary</span>
+              <span>Copy</span>
             </>
           )}
         </button>
         <button
           type="button"
           onClick={onDownloadCsv}
-          className={`flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-semibold transition-colors ${theme.btnSecondary}`}
+          className={`flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-sm font-semibold transition-colors ${theme.btnSecondary}`}
         >
           <Download className="size-4 shrink-0" aria-hidden="true" />
-          <span>Download CSV</span>
+          <span>Export CSV</span>
         </button>
         <button
           type="button"
           onClick={onReset}
-          className={`flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-semibold transition-colors ${theme.btnSecondary}`}
+          className={`flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-sm font-semibold transition-colors ${theme.btnSecondary}`}
         >
           <RotateCcw className="size-4 shrink-0" aria-hidden="true" />
-          <span>Start over</span>
+          <span>Reset</span>
         </button>
       </div>
     </div>
@@ -569,11 +569,6 @@ export function ProductCostingCalculator({
   }, [mobileResultsOpen]);
 
   const result = useMemo(() => calculateBusinessCosting(input), [input]);
-  const activePreset = useMemo(
-    () =>
-      BUSINESS_COSTING_PRESETS.find((p) => p.key === input.preset) ?? BUSINESS_COSTING_PRESETS[0],
-    [input.preset],
-  );
   const symbolPrefix = useMemo(() => getCostingCurrencySymbol(input.currency), [input.currency]);
   const currencyDigits = useMemo(() => getCurrencyFractionDigits(input.currency), [input.currency]);
   const fmt = (n: number) => formatCostingMoney(n, input.currency);
@@ -606,7 +601,7 @@ export function ProductCostingCalculator({
       notes.push("packing & labor");
     }
     if (input.discountPct > 0) notes.push(`${input.discountPct}% discount`);
-    if (input.paymentFeePct > 0) notes.push(`${input.paymentFeePct}% card fee`);
+    if (input.paymentFeePct > 0) notes.push(`${input.paymentFeePct}% fee`);
     if (
       input.overheadRent +
         input.overheadUtilities +
@@ -616,9 +611,7 @@ export function ProductCostingCalculator({
     ) {
       notes.push("monthly bills");
     }
-    return notes.length > 0
-      ? `Already using: ${notes.join(" · ")}`
-      : "Add extra costs, fees, or monthly bills";
+    return notes.length > 0 ? notes.join(" · ") : "Packing, fees & monthly bills";
   }, [
     input.discountPct,
     input.laborCost,
@@ -648,10 +641,10 @@ export function ProductCostingCalculator({
     if (resolved === input.currency) return;
     if (!hasCustomEdits) {
       setInput(buildPresetInput(input.preset, resolved));
-      setCurrencyNotice(`Switched sample numbers to ${resolved}.`);
+      setCurrencyNotice(`Sample values updated to ${resolved}.`);
     } else {
       setInput((prev) => ({ ...prev, currency: resolved }));
-      setCurrencyNotice(`Currency switched to ${resolved}. Your numbers stayed the same.`);
+      setCurrencyNotice(`Currency set to ${resolved}.`);
     }
   }
 
@@ -704,8 +697,8 @@ export function ProductCostingCalculator({
   return (
     <div className="min-w-0 space-y-5">
       {/* Top Bar: Business Presets + All-World Currency Picker */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0 flex-1">
+      <div className="space-y-1.5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div
             role="group"
             aria-label="Business type"
@@ -728,42 +721,36 @@ export function ProductCostingCalculator({
               );
             })}
           </div>
-          <p className={`m-0 mt-1.5 text-xs font-medium ${theme.muted}`}>{activePreset.summary}</p>
-        </div>
 
-        <div className="flex shrink-0 flex-col gap-1 sm:items-end">
-          <label
-            htmlFor={`${idPrefix}-currency`}
-            className={`text-xs font-bold ${theme.muted} sm:sr-only`}
-          >
-            Currency
-          </label>
-          <CostingCurrencyPicker
-            id={`${idPrefix}-currency`}
-            value={input.currency}
-            onChange={handleCurrencyChange}
-            surface={surface}
-          />
-          {currencyNotice && <span className={`text-xs ${theme.muted}`}>{currencyNotice}</span>}
+          <div className="flex shrink-0 flex-col gap-1 sm:items-end">
+            <label
+              htmlFor={`${idPrefix}-currency`}
+              className={`text-sm font-bold ${theme.muted} sm:sr-only`}
+            >
+              Currency
+            </label>
+            <CostingCurrencyPicker
+              id={`${idPrefix}-currency`}
+              value={input.currency}
+              onChange={handleCurrencyChange}
+              surface={surface}
+            />
+          </div>
         </div>
+        {currencyNotice && (
+          <p className={`m-0 text-sm sm:text-right ${theme.muted}`}>{currencyNotice}</p>
+        )}
       </div>
 
       {/* Main Split: Essentials + Optional Details (Left) | Live Breakdown Card on Desktop (Right) */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
         <div className="min-w-0 space-y-6 lg:col-span-7">
-          {/* ESSENTIALS: What 90% of non-techy owners need first */}
+          {/* ESSENTIALS */}
           <div className={`space-y-5 border-t pt-5 ${theme.divider}`}>
             {/* Mode Toggle + Primary Control */}
-            <div className="space-y-3">
+            <div className="space-y-3.5">
               <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h3 className={`m-0 text-base font-bold ${theme.text}`}>
-                    How do you want to price it?
-                  </h3>
-                  <p className={`m-0 mt-0.5 text-xs ${theme.muted}`}>
-                    Pick a profit goal or type the price you want to charge.
-                  </p>
-                </div>
+                <h3 className={`m-0 text-base font-bold ${theme.text}`}>Pricing method</h3>
                 <div
                   role="group"
                   aria-label="Pricing mode"
@@ -773,7 +760,7 @@ export function ProductCostingCalculator({
                     type="button"
                     aria-pressed={input.pricingMode === "margin"}
                     onClick={() => update("pricingMode", "margin")}
-                    className={`min-h-[44px] cursor-pointer whitespace-nowrap rounded-xl border px-3 text-xs font-semibold transition-colors ${
+                    className={`min-h-[44px] cursor-pointer whitespace-nowrap rounded-xl border px-3 text-sm font-semibold transition-colors ${
                       input.pricingMode === "margin" ? theme.activeTab : theme.inactiveTab
                     }`}
                   >
@@ -793,7 +780,7 @@ export function ProductCostingCalculator({
                             : Number(result.stickerPrice.toFixed(currencyDigits)),
                       }));
                     }}
-                    className={`min-h-[44px] cursor-pointer whitespace-nowrap rounded-xl border px-3 text-xs font-semibold transition-colors ${
+                    className={`min-h-[44px] cursor-pointer whitespace-nowrap rounded-xl border px-3 text-sm font-semibold transition-colors ${
                       input.pricingMode === "price" ? theme.activeTab : theme.inactiveTab
                     }`}
                   >
@@ -803,73 +790,78 @@ export function ProductCostingCalculator({
               </div>
 
               {input.pricingMode === "margin" ? (
-                <div className="space-y-2.5 pt-1">
-                  <div className="flex items-center justify-between gap-3">
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-baseline justify-between gap-3">
                     <label
                       htmlFor={`${idPrefix}-margin-slider`}
                       className={`text-sm font-bold ${theme.text}`}
                     >
-                      Profit you want to keep
+                      Target profit
                     </label>
                     <span className={`text-base font-bold tabular-nums ${theme.accent}`}>
                       {input.targetMarginPct}%
                     </span>
                   </div>
-                  <input
-                    id={`${idPrefix}-margin-slider`}
-                    type="range"
-                    min={5}
-                    max={80}
-                    step={1}
-                    value={Math.min(80, Math.max(5, input.targetMarginPct))}
-                    onChange={(e) => update("targetMarginPct", Number(e.target.value))}
-                    className="h-3 w-full cursor-pointer accent-blue-600"
-                  />
-                  <div className="max-w-[180px]">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:gap-4">
+                    <div className="flex min-h-[46px] flex-1 items-center">
+                      <input
+                        id={`${idPrefix}-margin-slider`}
+                        type="range"
+                        min={0}
+                        max={99}
+                        step={1}
+                        value={Math.min(99, Math.max(0, input.targetMarginPct))}
+                        onChange={(e) => update("targetMarginPct", Number(e.target.value))}
+                        className="h-3 w-full cursor-pointer accent-blue-600"
+                      />
+                    </div>
                     <NumberField
                       id={`${idPrefix}-margin-num`}
-                      label="Exact goal (%)"
+                      label="Exact %"
                       value={input.targetMarginPct}
-                      min={1}
-                      max={90}
+                      min={0}
                       step={0.5}
                       suffix="%"
                       onChange={(v) => update("targetMarginPct", v)}
+                      className="sm:w-36 sm:shrink-0"
                       theme={theme}
                     />
                   </div>
                 </div>
               ) : (
-                <div className="space-y-2.5 pt-1">
-                  <div className="flex items-center justify-between gap-3">
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-baseline justify-between gap-3">
                     <label
                       htmlFor={`${idPrefix}-price-slider`}
                       className={`text-sm font-bold ${theme.text}`}
                     >
-                      Your selling price
+                      Selling price
                     </label>
                     <span className={`text-base font-bold tabular-nums ${theme.accent}`}>
                       {fmt(input.directSellingPrice)}
                     </span>
                   </div>
-                  <input
-                    id={`${idPrefix}-price-slider`}
-                    type="range"
-                    min={0}
-                    max={sliderMaxPrice}
-                    step={priceStep}
-                    value={Math.min(sliderMaxPrice, Math.max(0, input.directSellingPrice))}
-                    onChange={(e) => update("directSellingPrice", Number(e.target.value))}
-                    className="h-3 w-full cursor-pointer accent-blue-600"
-                  />
-                  <div className="max-w-[220px]">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:gap-4">
+                    <div className="flex min-h-[46px] flex-1 items-center">
+                      <input
+                        id={`${idPrefix}-price-slider`}
+                        type="range"
+                        min={0}
+                        max={sliderMaxPrice}
+                        step={priceStep}
+                        value={Math.min(sliderMaxPrice, Math.max(0, input.directSellingPrice))}
+                        onChange={(e) => update("directSellingPrice", Number(e.target.value))}
+                        className="h-3 w-full cursor-pointer accent-blue-600"
+                      />
+                    </div>
                     <NumberField
                       id={`${idPrefix}-price-num`}
-                      label="Price tag customers see"
+                      label="Exact price"
                       value={input.directSellingPrice}
                       min={0}
                       prefix={symbolPrefix}
                       onChange={(v) => update("directSellingPrice", v)}
+                      className="sm:w-44 sm:shrink-0"
                       theme={theme}
                     />
                   </div>
@@ -877,12 +869,11 @@ export function ProductCostingCalculator({
               )}
             </div>
 
-            {/* Item Cost */}
+            {/* Item Cost & Tax Rate */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <NumberField
                 id={`${idPrefix}-unit-cost`}
                 label="Item cost"
-                helper="What you buy or make each item for"
                 value={input.unitCost}
                 onChange={(v) => update("unitCost", v)}
                 prefix={symbolPrefix}
@@ -894,7 +885,6 @@ export function ProductCostingCalculator({
                 <NumberField
                   id={`${idPrefix}-tax-rate`}
                   label="Tax rate"
-                  helper="Sales tax or VAT percentage"
                   value={input.taxRatePct}
                   onChange={(v) => update("taxRatePct", v)}
                   max={40}
@@ -907,16 +897,12 @@ export function ProductCostingCalculator({
             </div>
 
             {/* Tax Choice */}
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <span className={`block text-base font-bold ${theme.text}`}>Tax option</span>
-              <p className={`m-0 text-xs ${theme.muted}`}>
-                Choose whether tax is already inside your price tag, added when paying, or not
-                charged.
-              </p>
               <div
                 role="group"
                 aria-label="Tax option"
-                className="grid grid-cols-1 gap-2 pt-1 min-[420px]:grid-cols-3"
+                className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-3"
               >
                 {(
                   [
@@ -932,7 +918,7 @@ export function ProductCostingCalculator({
                       type="button"
                       aria-pressed={active}
                       onClick={() => update("taxMode", t.id)}
-                      className={`min-h-[44px] cursor-pointer whitespace-nowrap rounded-xl border px-3 text-xs font-semibold transition-colors ${
+                      className={`min-h-[44px] cursor-pointer whitespace-nowrap rounded-xl border px-3 text-sm font-semibold transition-colors ${
                         active ? theme.activeTab : theme.inactiveTab
                       }`}
                     >
@@ -959,9 +945,9 @@ export function ProductCostingCalculator({
                 />
                 <div className="min-w-0">
                   <div className={`text-sm font-bold ${theme.text}`}>
-                    {moreDetailsOpen ? "Hide extra details" : "More details (optional)"}
+                    {moreDetailsOpen ? "Hide extra costs" : "Extra costs & bills"}
                   </div>
-                  <div className={`truncate text-xs ${theme.muted}`}>{extraDetailsSummary}</div>
+                  <div className={`truncate text-sm ${theme.muted}`}>{extraDetailsSummary}</div>
                 </div>
               </div>
               <ChevronDown
@@ -974,21 +960,13 @@ export function ProductCostingCalculator({
 
             {moreDetailsOpen && (
               <div className="mt-5 space-y-6">
-                {/* Packing, making & delivery */}
+                {/* Order costs */}
                 <div className="space-y-3">
-                  <div>
-                    <h4 className={`m-0 text-base font-bold ${theme.text}`}>
-                      Packing, making &amp; delivery
-                    </h4>
-                    <p className={`m-0 mt-0.5 text-xs ${theme.muted}`}>
-                      Extra costs to prepare and hand over one order.
-                    </p>
-                  </div>
+                  <h4 className={`m-0 text-base font-bold ${theme.text}`}>Order costs</h4>
                   <div className="grid grid-cols-1 gap-3.5 min-[460px]:grid-cols-2">
                     <NumberField
                       id={`${idPrefix}-packaging`}
                       label="Packaging"
-                      helper="Boxes, bags, cups, or labels"
                       value={input.packagingCost}
                       onChange={(v) => update("packagingCost", v)}
                       prefix={symbolPrefix}
@@ -997,7 +975,6 @@ export function ProductCostingCalculator({
                     <NumberField
                       id={`${idPrefix}-labor`}
                       label="Making / labor"
-                      helper="Hands-on time per item or job"
                       value={input.laborCost}
                       onChange={(v) => update("laborCost", v)}
                       prefix={symbolPrefix}
@@ -1005,8 +982,7 @@ export function ProductCostingCalculator({
                     />
                     <NumberField
                       id={`${idPrefix}-shipping`}
-                      label="Delivery / shipping"
-                      helper="What you pay to ship one order"
+                      label="Shipping"
                       value={input.shippingCost}
                       onChange={(v) => update("shippingCost", v)}
                       prefix={symbolPrefix}
@@ -1014,8 +990,7 @@ export function ProductCostingCalculator({
                     />
                     <NumberField
                       id={`${idPrefix}-ads`}
-                      label="Ads per order"
-                      helper="Average ad spend to get one sale"
+                      label="Ads / order"
                       value={input.marketingCostPerOrder}
                       onChange={(v) => update("marketingCostPerOrder", v)}
                       prefix={symbolPrefix}
@@ -1024,21 +999,13 @@ export function ProductCostingCalculator({
                   </div>
                 </div>
 
-                {/* Discounts, card fees & buffer */}
+                {/* Fees & buffer */}
                 <div className={`space-y-3 border-t pt-5 ${theme.divider}`}>
-                  <div>
-                    <h4 className={`m-0 text-base font-bold ${theme.text}`}>
-                      Discounts, card fees &amp; buffer
-                    </h4>
-                    <p className={`m-0 mt-0.5 text-xs ${theme.muted}`}>
-                      Protect your profit from promos, payment charges, and spoiled items.
-                    </p>
-                  </div>
+                  <h4 className={`m-0 text-base font-bold ${theme.text}`}>Fees &amp; buffer</h4>
                   <div className="grid grid-cols-1 gap-3.5 min-[460px]:grid-cols-2">
                     <NumberField
                       id={`${idPrefix}-discount`}
                       label="Promo discount"
-                      helper="Typical % off during sales"
                       value={input.discountPct}
                       onChange={(v) => update("discountPct", v)}
                       max={75}
@@ -1048,8 +1015,7 @@ export function ProductCostingCalculator({
                     />
                     <NumberField
                       id={`${idPrefix}-pay-fee`}
-                      label="Card / payment fee"
-                      helper="Bank, QR, or e-wallet fee"
+                      label="Payment fee"
                       value={input.paymentFeePct}
                       onChange={(v) => update("paymentFeePct", v)}
                       max={45}
@@ -1059,8 +1025,7 @@ export function ProductCostingCalculator({
                     />
                     <NumberField
                       id={`${idPrefix}-wastage`}
-                      label="Damaged or wasted stock"
-                      helper="% thrown away or unsold"
+                      label="Damaged / waste"
                       value={input.wastagePct}
                       onChange={(v) => update("wastagePct", v)}
                       max={60}
@@ -1071,7 +1036,6 @@ export function ProductCostingCalculator({
                     <NumberField
                       id={`${idPrefix}-returns`}
                       label="Refunds & returns"
-                      helper="% of orders you expect to refund"
                       value={input.returnsPct}
                       onChange={(v) => update("returnsPct", v)}
                       max={50}
@@ -1082,20 +1046,13 @@ export function ProductCostingCalculator({
                   </div>
                 </div>
 
-                {/* Monthly bills & expected sales */}
+                {/* Monthly bills */}
                 <div className={`space-y-3 border-t pt-5 ${theme.divider}`}>
-                  <div>
-                    <h4 className={`m-0 text-base font-bold ${theme.text}`}>
-                      Monthly bills &amp; expected sales
-                    </h4>
-                    <p className={`m-0 mt-0.5 text-xs ${theme.muted}`}>
-                      See how many sales you need each day to pay all your bills.
-                    </p>
-                  </div>
+                  <h4 className={`m-0 text-base font-bold ${theme.text}`}>Monthly bills</h4>
                   <div className="grid grid-cols-1 gap-3.5 min-[460px]:grid-cols-2">
                     <NumberField
                       id={`${idPrefix}-orders`}
-                      label="Expected sales / month"
+                      label="Expected sales / mo"
                       value={input.ordersPerMonth}
                       onChange={(v) => update("ordersPerMonth", Math.round(v))}
                       step={10}
@@ -1103,7 +1060,7 @@ export function ProductCostingCalculator({
                     />
                     <NumberField
                       id={`${idPrefix}-days`}
-                      label="Open days / month"
+                      label="Open days / mo"
                       value={input.operatingDaysPerMonth}
                       onChange={(v) => update("operatingDaysPerMonth", Math.round(v))}
                       min={1}
@@ -1121,7 +1078,7 @@ export function ProductCostingCalculator({
                     />
                     <NumberField
                       id={`${idPrefix}-utilities`}
-                      label="Utilities (power, water, internet)"
+                      label="Utilities"
                       value={input.overheadUtilities}
                       onChange={(v) => update("overheadUtilities", v)}
                       prefix={symbolPrefix}
@@ -1137,7 +1094,7 @@ export function ProductCostingCalculator({
                     />
                     <NumberField
                       id={`${idPrefix}-software`}
-                      label="Apps & other bills"
+                      label="Apps & other"
                       value={input.overheadSoftwareOther}
                       onChange={(v) => update("overheadSoftwareOther", v)}
                       prefix={symbolPrefix}
@@ -1146,20 +1103,13 @@ export function ProductCostingCalculator({
                   </div>
                 </div>
 
-                {/* Compare online apps */}
+                {/* Online app fees */}
                 <div className={`space-y-3 border-t pt-5 ${theme.divider}`}>
-                  <div>
-                    <h4 className={`m-0 text-base font-bold ${theme.text}`}>
-                      Online app fees (to compare)
-                    </h4>
-                    <p className={`m-0 mt-0.5 text-xs ${theme.muted}`}>
-                      Compare selling in-store vs on food or shopping apps.
-                    </p>
-                  </div>
+                  <h4 className={`m-0 text-base font-bold ${theme.text}`}>Online app fees</h4>
                   <div className="grid grid-cols-1 gap-3.5 min-[460px]:grid-cols-3">
                     <NumberField
                       id={`${idPrefix}-mp-comm`}
-                      label="App commission"
+                      label="Commission"
                       value={input.marketplaceCommissionPct}
                       onChange={(v) => update("marketplaceCommissionPct", v)}
                       max={45}
@@ -1169,7 +1119,7 @@ export function ProductCostingCalculator({
                     />
                     <NumberField
                       id={`${idPrefix}-mp-extra`}
-                      label="Extra app fees"
+                      label="Extra fees"
                       value={input.marketplaceExtraFeePct}
                       onChange={(v) => update("marketplaceExtraFeePct", v)}
                       max={25}
@@ -1179,7 +1129,7 @@ export function ProductCostingCalculator({
                     />
                     <NumberField
                       id={`${idPrefix}-mp-sub`}
-                      label="Free-shipping share"
+                      label="Shipping subsidy"
                       value={input.marketplaceSubsidyPerOrder}
                       onChange={(v) => update("marketplaceSubsidyPerOrder", v)}
                       prefix={symbolPrefix}
@@ -1222,15 +1172,15 @@ export function ProductCostingCalculator({
               <span className={`text-lg font-bold leading-none tabular-nums ${theme.text}`}>
                 {fmt(result.stickerPrice)}
               </span>
-              <span className={`text-xs font-bold ${stickyHealthClass}`}>{health.label}</span>
+              <span className={`text-sm font-bold ${stickyHealthClass}`}>{health.label}</span>
             </div>
-            <div className={`mt-1 truncate text-xs font-medium tabular-nums ${theme.muted}`}>
+            <div className={`mt-1 truncate text-sm font-medium tabular-nums ${theme.muted}`}>
               Profit: <strong className={theme.text}>{fmt(result.contributionPerUnit)}</strong> /
               sale ({result.netMarginPct.toFixed(1)}%)
             </div>
           </div>
           <span
-            className={`inline-flex min-h-[42px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-3.5 text-xs font-bold ${theme.btnPrimary}`}
+            className={`inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-3.5 text-sm font-bold ${theme.btnPrimary}`}
           >
             <span>See details</span>
             <ChevronUp className="size-4 shrink-0" aria-hidden="true" />
@@ -1265,7 +1215,7 @@ export function ProductCostingCalculator({
                 id={`${idPrefix}-sheet-title`}
                 className={`m-0 text-base font-semibold ${theme.text}`}
               >
-                Full price &amp; profit breakdown
+                Price &amp; profit breakdown
               </h3>
               <button
                 type="button"

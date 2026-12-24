@@ -356,7 +356,7 @@ const TERMS_SECTIONS: LegalSection[] = [
               {SUPPORT_EMAIL}
             </a>
           </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-xs">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-sm">
             <a
               href={SUPPORT_FACEBOOK_URL}
               target="_blank"

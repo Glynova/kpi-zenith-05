@@ -174,6 +174,69 @@ export function recordNavigationVisit(location: LocationLike): void {
   saveEntries([...entries, { pathname, href }]);
 }
 
+const BACK_DESTINATION_LABELS: Record<string, string> = {
+  "/": "Home",
+  "/dashboard": "Home",
+  "/cashier-home": "Home",
+  "/pos": "Sell",
+  "/sales": "Sales",
+  "/invoices": "Invoices",
+  "/stock": "Stock",
+  "/money": "Money",
+  "/expenses": "Expenses",
+  "/receivables": "Owed to you",
+  "/payables": "Bills to pay",
+  "/purchase-orders": "Orders",
+  "/supplier-returns": "Returns",
+  "/people": "People",
+  "/customers": "Customers",
+  "/suppliers": "Suppliers",
+  "/staff": "Staff",
+  "/timeclock": "Time clock",
+  "/tables": "Tables",
+  "/recipes": "Recipes",
+  "/reports": "Reports",
+  "/tax": "Reports & Tax",
+  "/settings": "Settings",
+  "/settings/store-tax": "Store & Tax",
+  "/billing": "Billing",
+  "/more": "More",
+  "/admin": "Admin",
+  "/affiliate": "Partners",
+  "/auth": "Sign in",
+  "/forgot-password": "Forgot password",
+  "/pricing": "Pricing",
+  "/account": "Account",
+  "/notifications": "Notifications",
+  "/audit-log": "Activity",
+  "/register": "Cash register",
+  "/online-store": "Online store",
+  "/setup": "Setup",
+};
+
+export function getBackDestinationLabel(target?: string | null): string | null {
+  if (!target) return null;
+  const normalized = normalizePathname(target);
+  return BACK_DESTINATION_LABELS[normalized] ?? null;
+}
+
+export function peekBackTarget(currentPathname: string): string | null {
+  const normalizedCurrent = normalizePathname(currentPathname);
+  if (isExcludedFromHistory(normalizedCurrent)) {
+    return null;
+  }
+
+  const entries = loadEntries();
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const candidate = entries[i];
+    if (candidate.pathname !== normalizedCurrent && !isExcludedFromHistory(candidate.pathname)) {
+      return candidate.href;
+    }
+  }
+
+  return null;
+}
+
 export function consumeBackTarget(currentPathname: string): string | null {
   const normalizedCurrent = normalizePathname(currentPathname);
   if (isExcludedFromHistory(normalizedCurrent)) {

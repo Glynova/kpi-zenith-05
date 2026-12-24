@@ -516,7 +516,8 @@ export function calculateBusinessCosting(input: BusinessCostingInput): BusinessC
   const marketplaceCommissionRate = clamp(input.marketplaceCommissionPct, 0, 45) / 100;
   const marketplaceExtraFeeRate = clamp(input.marketplaceExtraFeePct, 0, 25) / 100;
   const marketplaceSubsidy = Math.max(0, input.marketplaceSubsidyPerOrder);
-  const targetMarginRate = clamp(input.targetMarginPct, 1, 90) / 100;
+  const targetMarginRate =
+    Math.max(0, Number.isFinite(input.targetMarginPct) ? input.targetMarginPct : 0) / 100;
 
   const taxRate = input.taxMode === "non_vat" ? 0 : clamp(input.taxRatePct, 0, 40) / 100;
   const ordersPerMonth = Math.max(0, Math.round(input.ordersPerMonth));
@@ -543,10 +544,10 @@ export function calculateBusinessCosting(input: BusinessCostingInput): BusinessC
 
   if (input.pricingMode === "margin") {
     const rawDenom = 1 - checkoutMultiplier * paymentFeeRate - returnRate - targetMarginRate;
-    if (rawDenom <= 0.02) {
+    if (rawDenom <= 0.0001) {
       infeasibleMargin = true;
     }
-    const safeDenom = Math.max(0.02, rawDenom);
+    const safeDenom = Math.max(0.0001, rawDenom);
     const requiredNetRevenue = baseVariablePerUnit / safeDenom;
     const discountedPrice =
       input.taxMode === "inclusive" ? requiredNetRevenue * (1 + taxRate) : requiredNetRevenue;

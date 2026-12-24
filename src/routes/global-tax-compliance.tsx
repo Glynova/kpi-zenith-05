@@ -177,7 +177,7 @@ function GlobalTaxCompliancePage() {
         <section className="dl-hero-bg border-b border-[var(--dl-line)] py-12 sm:py-20">
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <div className="max-w-[46em]">
-              <p className="m-0 mb-3 text-xs font-semibold text-[var(--dl-sky)]">
+              <p className="m-0 mb-3 text-sm font-semibold text-[var(--dl-sky)]">
                 Solutions · Multi-Country Tax, VAT &amp; Audit Readiness
               </p>
               <h1 className="m-0 mb-4 text-3xl font-semibold leading-[1.12] tracking-[-0.025em] text-[var(--dl-text)] sm:text-4xl md:text-5xl">
@@ -252,7 +252,7 @@ function GlobalTaxCompliancePage() {
             >
               <div className="grid gap-8 lg:grid-cols-[1.15fr_1fr]">
                 <div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--dl-mute)]">
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--dl-mute)]">
                     <span className="font-semibold text-[var(--dl-sky)]">
                       {activeRegion.framework}
                     </span>
@@ -283,12 +283,12 @@ function GlobalTaxCompliancePage() {
 
                 <div className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] p-5">
                   <div>
-                    <div className="mb-3 flex items-center gap-2 text-xs font-semibold text-[var(--dl-text)]">
+                    <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-[var(--dl-text)]">
                       <FileSpreadsheet className="size-4 text-[var(--dl-sky)]" aria-hidden="true" />
                       <span>Sample tax journal columns</span>
                     </div>
                     <div className="overflow-x-auto rounded-lg border border-[var(--dl-line)] bg-[var(--dl-surface)]">
-                      <table className="w-full min-w-[420px] border-collapse text-left text-xs">
+                      <table className="w-full min-w-[420px] border-collapse text-left text-sm">
                         <thead>
                           <tr className="border-b border-[var(--dl-line)] bg-[var(--dl-bg)]/60 text-[var(--dl-mute)]">
                             {activeRegion.sampleColumns.map((col) => (
@@ -318,7 +318,7 @@ function GlobalTaxCompliancePage() {
                     </div>
                   </div>
 
-                  <p className="m-0 border-t border-[var(--dl-line)] pt-3.5 text-xs leading-relaxed text-[var(--dl-mute)]">
+                  <p className="m-0 border-t border-[var(--dl-line)] pt-3.5 text-sm leading-relaxed text-[var(--dl-mute)]">
                     <strong className="text-[var(--dl-text)]">Receipt behavior: </strong>
                     {activeRegion.receiptNote}
                   </p>
@@ -369,7 +369,7 @@ function GlobalTaxCompliancePage() {
 
             <div className="rounded-2xl border border-[var(--dl-line)] bg-[var(--dl-surface)] p-5 sm:p-7">
               <OfficialRegistrationSeals heading="Verified Operating Entity Registrations & Permits" />
-              <p className="m-0 mt-3 text-xs leading-relaxed text-[var(--dl-mute)]">
+              <p className="m-0 mt-3 text-sm leading-relaxed text-[var(--dl-mute)]">
                 Displayed logos identify the Philippine agencies where Daraven&rsquo;s operating
                 entity (Glynova Website Application Services, Davao City) holds business and tax
                 registrations. Regional tax presets remain configurable per merchant jurisdiction.

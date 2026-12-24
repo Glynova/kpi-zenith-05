@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearNavigationHistory,
   consumeBackTarget,
+  getBackDestinationLabel,
   getNavigationHistory,
   isExcludedFromHistory,
   navigateBackOrFallback,
+  peekBackTarget,
   recordNavigationVisit,
 } from "./nav-history";
 
@@ -178,5 +180,17 @@ describe("nav-history", () => {
       fallbackTo: "/suppliers",
     });
     expect(navigate).toHaveBeenLastCalledWith({ href: "/purchase-orders?filter=received" });
+  });
+
+  it("peeks back target without mutating history and maps human destination labels", () => {
+    recordNavigationVisit({ pathname: "/settings", href: "/settings?tab=tax" });
+    recordNavigationVisit({ pathname: "/billing" });
+
+    expect(peekBackTarget("/billing")).toBe("/settings?tab=tax");
+    expect(getNavigationHistory()).toHaveLength(2);
+    expect(getBackDestinationLabel(peekBackTarget("/billing"))).toBe("Settings");
+    expect(getBackDestinationLabel("/auth")).toBe("Sign in");
+    expect(getBackDestinationLabel("/dashboard")).toBe("Home");
+    expect(getBackDestinationLabel("/unknown-custom-page")).toBeNull();
   });
 });

@@ -720,7 +720,7 @@ export function StoreTaxSetupHub({
   if (taxQuery.isLoading || !profileDraft) {
     return (
       <div className="space-y-4">
-        <BackHeader title="Store & Tax Setup" onBack={onBack} />
+        <BackHeader title="Store & Tax Setup" backLabel="Settings" onBack={onBack} />
         <ShopLoadingState />
       </div>
     );
@@ -755,6 +755,7 @@ export function StoreTaxSetupHub({
       <BackHeader
         title="Store & Tax Setup"
         subtitle={`${activeCountry.flag} ${activeCountry.name} · ${currencyDraft} · ${activeTaxIdLabel}`}
+        backLabel="Settings"
         onBack={onBack}
         right={
           <PrimaryButton

@@ -53,10 +53,11 @@ export function PortalShell({
               asChild
               variant="ghost"
               size="sm"
-              className="text-white/80 hover:bg-white/10 hover:text-white"
+              className="group min-h-10 rounded-full border border-white/15 bg-white/8 px-3 text-white/90 hover:bg-white/15 hover:text-white"
             >
               <Link to="/dashboard">
-                <ArrowLeft className="size-4" />
+                <ArrowLeft className="size-4 transition-transform duration-150 group-hover:-translate-x-0.5" />
+                <span className="sm:hidden">Shop</span>
                 <span className="hidden sm:inline">Workspace</span>
               </Link>
             </Button>

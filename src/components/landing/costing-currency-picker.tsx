@@ -204,7 +204,7 @@ export function CostingCurrencyPicker({
                 <h3 id={`${id}-dialog-title`} className={`m-0 text-base font-bold ${theme.text}`}>
                   Choose currency
                 </h3>
-                <p className={`m-0 text-xs ${theme.muted}`}>
+                <p className={`m-0 text-sm ${theme.muted}`}>
                   Search by name, code, or symbol across {allCurrencies.length} currencies
                 </p>
               </div>
@@ -253,7 +253,7 @@ export function CostingCurrencyPicker({
               {totalMatches === 0 ? (
                 <div className="px-4 py-10 text-center">
                   <p className={`m-0 text-sm font-bold ${theme.text}`}>No matching currency</p>
-                  <p className={`m-0 mt-1 text-xs font-medium ${theme.muted}`}>
+                  <p className={`m-0 mt-1 text-sm font-medium ${theme.muted}`}>
                     Try typing a 3-letter code like PHP, USD, EUR, JPY, or AED.
                   </p>
                 </div>
@@ -261,7 +261,7 @@ export function CostingCurrencyPicker({
                 <div className="space-y-3">
                   {popularMatches.length > 0 && (
                     <div>
-                      <p className={`m-0 px-3 pb-1.5 pt-1 text-xs font-bold ${theme.muted}`}>
+                      <p className={`m-0 px-3 pb-1.5 pt-1 text-sm font-bold ${theme.muted}`}>
                         Popular currencies
                       </p>
                       <div className="space-y-0.5">
@@ -283,7 +283,7 @@ export function CostingCurrencyPicker({
 
                   {otherMatches.length > 0 && (
                     <div>
-                      <p className={`m-0 px-3 pb-1.5 pt-1 text-xs font-bold ${theme.muted}`}>
+                      <p className={`m-0 px-3 pb-1.5 pt-1 text-sm font-bold ${theme.muted}`}>
                         All world currencies
                       </p>
                       <div className="space-y-0.5">
@@ -341,14 +341,14 @@ function CurrencyOptionRow({
         <div className="min-w-0">
           <div className={`truncate text-sm font-bold ${theme.text}`}>{entry.name}</div>
           {entry.symbol !== entry.code && (
-            <div className={`text-xs font-medium ${theme.muted}`}>Symbol: {entry.symbol}</div>
+            <div className={`text-sm font-medium ${theme.muted}`}>Symbol: {entry.symbol}</div>
           )}
         </div>
       </div>
       {active ? (
         <Check className={`size-4 shrink-0 ${theme.check}`} aria-hidden="true" />
       ) : (
-        <span className={`shrink-0 text-xs font-bold ${theme.muted}`}>
+        <span className={`shrink-0 text-sm font-bold ${theme.muted}`}>
           {entry.symbol !== entry.code ? entry.symbol : ""}
         </span>
       )}

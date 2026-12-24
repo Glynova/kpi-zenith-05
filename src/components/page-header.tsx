@@ -6,10 +6,12 @@ import { WorkspaceUtilityActions } from "@/components/workspace-header";
 export function PageHeader({
   title,
   actions,
+  showUtilities = true,
 }: {
   title: string;
   description?: string;
   actions?: ReactNode;
+  showUtilities?: boolean;
 }) {
   return (
     <header className="min-w-0 space-y-4">
@@ -19,7 +21,7 @@ export function PageHeader({
             {title}
           </h1>
         </div>
-        <WorkspaceUtilityActions />
+        {showUtilities && <WorkspaceUtilityActions />}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
     </header>

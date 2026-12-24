@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
 import {
+  ArrowLeft,
   ChevronLeft,
   ChevronRight,
   Search,
@@ -41,7 +42,7 @@ import {
 import { isBillingRoutePath, isWorkspaceReadOnly } from "@/lib/billing";
 import { useBusiness } from "@/lib/business-context";
 import { isShiftToggleShortcutEvent } from "@/lib/employee-id";
-import { navigateBackOrFallback } from "@/lib/nav-history";
+import { getBackDestinationLabel, navigateBackOrFallback, peekBackTarget } from "@/lib/nav-history";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { useShopStore } from "@/lib/shop-store";
@@ -171,6 +172,7 @@ export function BackHeader({
   title,
   subtitle,
   backTo,
+  backLabel,
   onBack,
   hideBack = false,
   right,
@@ -178,12 +180,19 @@ export function BackHeader({
   title: string;
   subtitle?: string;
   backTo?: string;
+  backLabel?: string;
   onBack?: () => void;
   hideBack?: boolean;
   right?: ReactNode;
 }) {
   const navigate = useNavigate();
   const currentPathname = useRouterState({ select: (s) => s.location.pathname });
+
+  const resolvedDestination = !onBack
+    ? (peekBackTarget(currentPathname) ?? backTo ?? "/dashboard")
+    : backTo;
+  const destinationName = backLabel ?? getBackDestinationLabel(resolvedDestination);
+  const buttonText = destinationName ? `Back to ${destinationName}` : "Back";
 
   function handleBack() {
     if (onBack) {
@@ -198,32 +207,38 @@ export function BackHeader({
   }
 
   return (
-    <header className="mb-4 min-w-0 max-w-full space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-        <div className="flex min-w-[min(100%,9.5rem)] flex-1 items-center gap-2.5 sm:gap-3">
+    <header className="mb-4 min-w-0 max-w-full space-y-2.5 sm:mb-5">
+      {(!hideBack || right) && (
+        <div className="flex min-h-11 flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           {!hideBack && (
             <button
               type="button"
               onClick={handleBack}
-              aria-label="Go back"
-              className="grid size-11 shrink-0 place-items-center rounded-[10px] border border-border bg-card text-foreground shadow-[var(--shadow-card)] hover:bg-muted/60"
+              aria-label={buttonText}
+              title={buttonText}
+              className="group inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-full border border-border bg-card pl-2 pr-3.5 text-sm font-semibold text-foreground shadow-[var(--shadow-card)] transition-all duration-150 hover:border-primary/45 hover:bg-secondary/70 hover:text-primary active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-accent"
             >
-              <ChevronLeft className="size-5 stroke-[2.2]" />
+              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground transition-colors duration-150 group-hover:bg-primary/12 group-hover:text-primary">
+                <ArrowLeft className="size-4 stroke-[2.2] transition-transform duration-150 group-hover:-translate-x-0.5" />
+              </span>
+              <span className="truncate whitespace-nowrap">{buttonText}</span>
             </button>
           )}
-          <h1 className="shop-title-fluid min-w-0 flex-1 font-display font-extrabold leading-tight tracking-tight text-foreground">
-            {title}
-          </h1>
+          {right && (
+            <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
+              {right}
+            </div>
+          )}
         </div>
-        {right && (
-          <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
-            {right}
-          </div>
+      )}
+      <div className="min-w-0 space-y-1">
+        <h1 className="shop-title-fluid min-w-0 font-display font-extrabold leading-tight tracking-tight text-foreground">
+          {title}
+        </h1>
+        {subtitle && (
+          <span className="shop-body-fluid block max-w-2xl text-muted-foreground">{subtitle}</span>
         )}
       </div>
-      {subtitle && (
-        <span className="shop-body-fluid block max-w-2xl text-muted-foreground">{subtitle}</span>
-      )}
     </header>
   );
 }

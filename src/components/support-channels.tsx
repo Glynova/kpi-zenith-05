@@ -37,7 +37,7 @@ export function PublicSupportLinks() {
   return (
     <div
       aria-label="After-sales support channels"
-      className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-[var(--dl-mute)] sm:gap-x-5 sm:gap-y-2"
+      className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm font-medium text-[var(--dl-mute)] sm:gap-x-5 sm:gap-y-2"
     >
       <span className="w-full font-semibold text-[var(--dl-text)] sm:w-auto">
         After-sales support:

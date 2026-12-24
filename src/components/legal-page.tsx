@@ -55,7 +55,7 @@ export function LegalPage({
         <section className="dl-hero-bg border-b border-[var(--dl-line)] py-10 sm:py-16">
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <div className="max-w-[74ch]">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-medium text-[var(--dl-mute)]">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-medium text-[var(--dl-mute)]">
                 <span>Legal documentation</span>
                 <span aria-hidden="true">·</span>
                 <span>Version {version}</span>
@@ -150,7 +150,7 @@ export function LegalPage({
 
               <div className="rounded-2xl border border-[var(--dl-line)] bg-[var(--dl-surface)] p-4 text-sm sm:p-5">
                 <div className="font-semibold text-[var(--dl-text)]">Related document</div>
-                <p className="mt-1 text-xs leading-relaxed text-[var(--dl-mute)]">
+                <p className="mt-1 text-sm leading-relaxed text-[var(--dl-mute)]">
                   {docKey === "terms"
                     ? "Review how merchant, employee, and customer records are handled under Republic Act No. 10173."
                     : "Review account duties, All-Access billing terms, tax notices, and limitation of liability."}

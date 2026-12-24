@@ -203,6 +203,42 @@ describe("business-costing engine", () => {
     expect(Number.isFinite(res.stickerPrice)).toBe(true);
   });
 
+  it("supports uncapped target margins above 90% and down to 0% when fees allow", () => {
+    const base = {
+      ...buildPresetInput("retail", "USD"),
+      pricingMode: "margin" as const,
+      unitCost: 10,
+      packagingCost: 0,
+      laborCost: 0,
+      shippingCost: 0,
+      marketingCostPerOrder: 0,
+      wastagePct: 0,
+      returnsPct: 0,
+      discountPct: 0,
+      paymentFeePct: 0,
+      taxMode: "non_vat" as const,
+    };
+
+    const margin95 = calculateBusinessCosting({ ...base, targetMarginPct: 95 });
+    expect(margin95.infeasibleMargin).toBe(false);
+    expect(margin95.stickerPrice).toBeCloseTo(200, 4);
+    expect(margin95.netMarginPct).toBeCloseTo(95, 2);
+
+    const margin99 = calculateBusinessCosting({ ...base, targetMarginPct: 99 });
+    expect(margin99.infeasibleMargin).toBe(false);
+    expect(margin99.stickerPrice).toBeCloseTo(1000, 4);
+    expect(margin99.netMarginPct).toBeCloseTo(99, 2);
+
+    const margin0 = calculateBusinessCosting({ ...base, targetMarginPct: 0 });
+    expect(margin0.infeasibleMargin).toBe(false);
+    expect(margin0.stickerPrice).toBeCloseTo(10, 4);
+    expect(margin0.netMarginPct).toBeCloseTo(0, 2);
+
+    const margin120 = calculateBusinessCosting({ ...base, targetMarginPct: 120 });
+    expect(margin120.infeasibleMargin).toBe(true);
+    expect(Number.isFinite(margin120.stickerPrice)).toBe(true);
+  });
+
   it("compares in-store vs online apps profit accurately", () => {
     const input = {
       ...buildPresetInput("retail", "USD"),

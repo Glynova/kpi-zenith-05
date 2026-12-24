@@ -440,7 +440,7 @@ export function HeroTutorialShowcase() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => handleSelectFormat(key)}
-                className={`inline-flex min-h-[44px] flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)] sm:min-h-[38px] sm:flex-none sm:text-xs ${
+                className={`inline-flex min-h-[44px] flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)] sm:min-h-[38px] sm:flex-none ${
                   active
                     ? "bg-[var(--dl-blue)] text-white"
                     : "text-[var(--dl-mute)] hover:text-[var(--dl-text)]"
@@ -458,7 +458,7 @@ export function HeroTutorialShowcase() {
             type="button"
             onClick={handleTogglePlay}
             aria-label={isPlaying ? "Pause tutorial" : "Play tutorial"}
-            className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3 text-sm font-semibold text-[var(--dl-text)] transition-colors duration-150 hover:border-[var(--dl-sky)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)] sm:min-h-[38px] sm:text-xs"
+            className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3 text-sm font-semibold text-[var(--dl-text)] transition-colors duration-150 hover:border-[var(--dl-sky)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)] sm:min-h-[38px]"
           >
             {isPlaying ? (
               <Pause className="size-3.5 shrink-0" />
@@ -473,7 +473,7 @@ export function HeroTutorialShowcase() {
             onClick={handleToggleMute}
             aria-pressed={!isMuted}
             aria-label={isMuted ? "Unmute narration audio" : "Mute narration audio"}
-            className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-sm font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)] sm:min-h-[38px] sm:text-xs ${
+            className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-sm font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)] sm:min-h-[38px] ${
               isMuted
                 ? "border-[var(--dl-line)] bg-[var(--dl-bg-alt)] text-[var(--dl-mute)] hover:border-[var(--dl-sky)] hover:text-[var(--dl-text)]"
                 : "border-[var(--dl-blue)] bg-[var(--dl-blue)]/10 text-[var(--dl-sky)]"
@@ -490,7 +490,7 @@ export function HeroTutorialShowcase() {
       </div>
 
       {/* Quiet unboxed metadata line + standalone player link */}
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-xs text-[var(--dl-mute)]">
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-sm text-[var(--dl-mute)]">
         <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
           <span>{cfg.resolution}</span>
           <span aria-hidden="true">·</span>
@@ -520,7 +520,7 @@ export function HeroTutorialShowcase() {
               type="button"
               onClick={() => handleJumpToChapter(chapter, idx)}
               aria-current={active ? "true" : undefined}
-              className={`flex min-h-[44px] w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)] sm:min-h-[40px] sm:px-2.5 sm:py-1.5 sm:text-xs ${
+              className={`flex min-h-[44px] w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)] sm:min-h-[40px] sm:px-2.5 sm:py-1.5 ${
                 active
                   ? "border-[var(--dl-blue)] bg-[var(--dl-blue)]/10 text-[var(--dl-text)]"
                   : "border-[var(--dl-line)] bg-[var(--dl-surface)] text-[var(--dl-mute)] hover:border-[var(--dl-sky)] hover:text-[var(--dl-text)]"

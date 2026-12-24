@@ -125,7 +125,7 @@ function InventoryAccountingPage() {
         <section className="dl-hero-bg border-b border-[var(--dl-line)] py-12 sm:py-20">
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <div className="max-w-[46em]">
-              <p className="m-0 mb-3 text-xs font-semibold text-[var(--dl-sky)]">
+              <p className="m-0 mb-3 text-sm font-semibold text-[var(--dl-sky)]">
                 Solutions · Automated Inventory &amp; Cloud ERP
               </p>
               <h1 className="m-0 mb-4 text-3xl font-semibold leading-[1.12] tracking-[-0.025em] text-[var(--dl-text)] sm:text-4xl md:text-5xl">
@@ -153,7 +153,7 @@ function InventoryAccountingPage() {
                   Watch Walkthrough
                 </Link>
               </div>
-              <p className="m-0 mt-3.5 text-xs font-medium text-[var(--dl-mute)]">
+              <p className="m-0 mt-3.5 text-sm font-medium text-[var(--dl-mute)]">
                 No credit card required · Unlimited warehouses &amp; staff · Cancel anytime
               </p>
             </div>

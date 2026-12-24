@@ -314,6 +314,7 @@ export function TablesProductionWorkspace({
             .filter(Boolean)
             .join(" · ")}
           onBack={() => setActiveTableId(null)}
+          backLabel="Tables"
           right={
             <StatusPill
               tone={

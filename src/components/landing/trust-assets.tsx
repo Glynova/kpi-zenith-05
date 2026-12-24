@@ -53,7 +53,7 @@ export function CapabilityTrustBar() {
                 <p className="m-0 text-sm font-semibold leading-snug text-[var(--dl-text)]">
                   {item.title}
                 </p>
-                <p className="m-0 mt-1 text-xs leading-relaxed text-[var(--dl-mute)]">
+                <p className="m-0 mt-1 text-sm leading-relaxed text-[var(--dl-mute)]">
                   {item.detail}
                 </p>
               </div>
@@ -337,10 +337,10 @@ function SealBadgeCard({ seal }: { seal: RegistrationSeal }) {
         </svg>
       </div>
       <div className="min-w-0">
-        <p className="m-0 truncate text-xs font-semibold text-[var(--dl-text)]">
+        <p className="m-0 truncate text-sm font-semibold text-[var(--dl-text)]">
           {seal.shortLabel}
         </p>
-        <p className="m-0 truncate text-xs text-[var(--dl-mute)]">{seal.description}</p>
+        <p className="m-0 truncate text-sm text-[var(--dl-mute)]">{seal.description}</p>
       </div>
     </div>
   );
@@ -357,11 +357,11 @@ export function OfficialRegistrationSeals({
   return (
     <div className={compact ? "space-y-2.5" : "space-y-4"}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs font-semibold text-[var(--dl-text)]">
+        <div className="flex items-center gap-2 text-sm font-semibold text-[var(--dl-text)]">
           <ShieldCheck className="size-4 shrink-0 text-[var(--dl-sky)]" aria-hidden="true" />
           <span>{heading}</span>
         </div>
-        <span className="text-xs text-[var(--dl-mute)]">
+        <span className="text-sm text-[var(--dl-mute)]">
           Glynova Website Application Services · Davao City, Philippines
         </span>
       </div>
