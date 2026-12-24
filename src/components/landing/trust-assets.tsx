@@ -247,7 +247,7 @@ export function MerchantCategoryGrid() {
               <Icon className="size-4.5" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <h4 className="m-0 text-[1.125rem] font-semibold text-[var(--dl-text)] md:text-[1.25rem]">
+              <h4 className="m-0 text-lg font-semibold text-[var(--dl-text)] md:text-xl">
                 {category.name}
               </h4>
               <p className="m-0 mt-1 text-sm leading-relaxed text-[var(--dl-mute)]">

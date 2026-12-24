@@ -260,7 +260,7 @@ export function DaravenLandingPage({
         <section className="dl-hero-bg border-b border-[var(--dl-line)]">
           <div className="mx-auto max-w-[1180px] px-4 pb-12 pt-12 sm:px-7 sm:pb-16 sm:pt-16 lg:pb-24 lg:pt-20">
             <div className="mx-auto max-w-[48rem] text-center">
-              <h1 className="m-0 mb-5 text-[2rem] font-semibold leading-[1.12] tracking-[-0.025em] text-[var(--dl-text)] [text-wrap:balance] sm:mb-6 md:text-[3rem]">
+              <h1 className="m-0 mb-5 text-3xl font-semibold leading-[1.12] tracking-[-0.025em] text-[var(--dl-text)] [text-wrap:balance] sm:mb-6 sm:text-4xl md:text-5xl">
                 {isPhilippines ? (
                   <>
                     Offline POS, BIR CAS, and inventory{" "}
@@ -328,7 +328,7 @@ export function DaravenLandingPage({
         >
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <div className="mx-auto mb-8 max-w-[42em] text-center sm:mb-10">
-              <h2 className="m-0 mb-3 text-[1.5rem] font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance] md:text-[2.25rem]">
+              <h2 className="m-0 mb-3 text-2xl font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance] md:text-4xl">
                 See Daraven in action
               </h2>
               <p className="m-0 text-base leading-relaxed text-[var(--dl-mute)]">
@@ -377,7 +377,7 @@ export function DaravenLandingPage({
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <div className="mb-8 flex flex-wrap items-end justify-between gap-4 sm:mb-10">
               <div className="max-w-[38em]">
-                <h2 className="m-0 mb-2.5 text-[1.5rem] font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance] md:text-[2.25rem]">
+                <h2 className="m-0 mb-2.5 text-2xl font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance] md:text-4xl">
                   Built around the workflows that protect margin
                 </h2>
                 <p className="m-0 text-base leading-relaxed text-[var(--dl-mute)]">
@@ -425,7 +425,7 @@ export function DaravenLandingPage({
         >
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <div className="mb-8 max-w-[44em]">
-              <h2 className="m-0 mb-2.5 text-[1.5rem] font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance] md:text-[2.25rem]">
+              <h2 className="m-0 mb-2.5 text-2xl font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance] md:text-4xl">
                 Find the right price in seconds
               </h2>
               <p className="m-0 text-base leading-relaxed text-[var(--dl-mute)]">
@@ -452,7 +452,7 @@ export function DaravenLandingPage({
         >
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <div className="mx-auto mb-8 max-w-[38em] text-center sm:mb-10">
-              <h2 className="m-0 mb-2.5 text-[1.5rem] font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance] md:text-[2.25rem]">
+              <h2 className="m-0 mb-2.5 text-2xl font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance] md:text-4xl">
                 One flat price. Everything included.
               </h2>
               <p className="m-0 text-base leading-relaxed text-[var(--dl-mute)]">
@@ -470,7 +470,7 @@ export function DaravenLandingPage({
                   1 business per subscription · Billed in USD or PHP equivalent
                 </p>
 
-                <div className="tabular-nums mb-1.5 mt-5 text-[42px] font-semibold leading-[1.05] text-[var(--dl-text)] sm:text-[58px]">
+                <div className="tabular-nums mb-1.5 mt-5 text-4xl font-semibold leading-[1.05] text-[var(--dl-text)] sm:text-5xl">
                   {pricingDisplay.monthlyLabel}
                   <span className="text-base font-medium text-[var(--dl-mute)]">
                     {" "}
@@ -495,7 +495,7 @@ export function DaravenLandingPage({
                         type="button"
                         aria-pressed={active}
                         onClick={() => setSelectedSlug(term.slug)}
-                        className={`grid min-h-[46px] min-w-[68px] flex-1 basis-[calc(25%-0.5rem)] cursor-pointer place-content-center whitespace-nowrap rounded-lg border px-1.5 py-2 text-center text-xs font-medium transition-colors sm:min-w-0 sm:basis-auto sm:px-1 sm:py-2.5 sm:text-[12.5px] ${
+                        className={`grid min-h-[46px] min-w-[68px] flex-1 basis-[calc(25%-0.5rem)] cursor-pointer place-content-center whitespace-nowrap rounded-lg border px-1.5 py-2 text-center text-xs font-medium transition-colors sm:min-w-0 sm:basis-auto sm:px-1 sm:py-2.5 ${
                           active
                             ? "border-[var(--dl-blue)] bg-[var(--dl-blue)] text-white"
                             : "border-[var(--dl-line)] bg-[var(--dl-bg)] text-[var(--dl-mute)] hover:border-[var(--dl-sky)] hover:text-[var(--dl-text)]"
@@ -562,7 +562,7 @@ export function DaravenLandingPage({
           className="scroll-mt-20 bg-[var(--dl-bg)] py-12 sm:scroll-mt-24 sm:py-16 md:py-20"
         >
           <div className="mx-auto max-w-[820px] px-4 sm:px-7">
-            <h2 className="m-0 mb-4 text-[1.5rem] font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] md:text-[2.25rem]">
+            <h2 className="m-0 mb-4 text-2xl font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] md:text-4xl">
               Common questions
             </h2>
             <div>
@@ -593,7 +593,7 @@ export function DaravenLandingPage({
               <div className="mb-5 flex justify-center">
                 <BrandIdentity />
               </div>
-              <h2 className="m-0 mb-3 text-[1.5rem] font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance] md:text-[2.25rem]">
+              <h2 className="m-0 mb-3 text-2xl font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--dl-text)] [text-wrap:balance] md:text-4xl">
                 Ready to simplify your store operations?
               </h2>
               <p className="mx-auto max-w-[36em] text-base leading-relaxed text-[var(--dl-mute)]">

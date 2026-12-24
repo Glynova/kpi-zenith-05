@@ -180,7 +180,7 @@ function GlobalTaxCompliancePage() {
               <p className="m-0 mb-3 text-xs font-semibold text-[var(--dl-sky)]">
                 Solutions · Multi-Country Tax, VAT &amp; Audit Readiness
               </p>
-              <h1 className="m-0 mb-4 text-[2rem] font-semibold leading-[1.12] tracking-[-0.025em] text-[var(--dl-text)] md:text-[3rem]">
+              <h1 className="m-0 mb-4 text-3xl font-semibold leading-[1.12] tracking-[-0.025em] text-[var(--dl-text)] sm:text-4xl md:text-5xl">
                 Local tax rules and audit trails built into every receipt
               </h1>
               <p className="m-0 mb-7 text-base leading-relaxed text-[var(--dl-mute)]">
@@ -211,7 +211,7 @@ function GlobalTaxCompliancePage() {
         {/* Interactive Region Selector */}
         <section className="bg-[var(--dl-bg)] py-12 sm:py-16 md:py-20">
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
-            <h2 className="m-0 mb-2.5 text-[1.5rem] font-semibold leading-[1.2] text-[var(--dl-text)] md:text-[2.25rem]">
+            <h2 className="m-0 mb-2.5 text-2xl font-semibold leading-[1.2] text-[var(--dl-text)] md:text-4xl">
               Interactive regional tax framework explorer
             </h2>
             <p className="m-0 mb-6 max-w-[42em] text-base text-[var(--dl-mute)]">
@@ -380,7 +380,7 @@ function GlobalTaxCompliancePage() {
 
         <section id="tax-faq" className="bg-[var(--dl-bg)] py-12 sm:py-16">
           <div className="mx-auto max-w-[820px] px-4 sm:px-7">
-            <h2 className="m-0 mb-4 text-[1.5rem] font-semibold leading-[1.2] text-[var(--dl-text)] md:text-[2.25rem]">
+            <h2 className="m-0 mb-4 text-2xl font-semibold leading-[1.2] text-[var(--dl-text)] md:text-4xl">
               Tax &amp; Compliance FAQs
             </h2>
             {TAX_FAQS.map((item) => (
@@ -399,7 +399,7 @@ function GlobalTaxCompliancePage() {
         <section className="bg-[var(--dl-bg)] pb-14 pt-4 sm:pb-16">
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <div className="dl-end-bg rounded-2xl border border-[var(--dl-line)] px-5 py-10 text-center sm:px-6 sm:py-14">
-              <h2 className="m-0 mb-3 text-[1.5rem] font-semibold leading-[1.2] text-[var(--dl-text)] md:text-[2.25rem]">
+              <h2 className="m-0 mb-3 text-2xl font-semibold leading-[1.2] text-[var(--dl-text)] md:text-4xl">
                 Audit-ready books from your very first sale
               </h2>
               <p className="mx-auto mb-6 max-w-[36em] text-base text-[var(--dl-mute)]">

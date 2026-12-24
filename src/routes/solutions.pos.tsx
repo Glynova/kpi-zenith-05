@@ -141,7 +141,7 @@ function SolutionsPosPage() {
               <p className="m-0 mb-3 text-xs font-semibold text-[var(--dl-sky)]">
                 Solutions · Offline Retail &amp; F&amp;B Point of Sale
               </p>
-              <h1 className="m-0 mb-4 text-[2rem] font-semibold leading-[1.12] tracking-[-0.025em] text-[var(--dl-text)] md:text-[3rem]">
+              <h1 className="m-0 mb-4 text-3xl font-semibold leading-[1.12] tracking-[-0.025em] text-[var(--dl-text)] sm:text-4xl md:text-5xl">
                 Checkout that keeps running even when the internet stops
               </h1>
               <p className="m-0 mb-7 text-base leading-relaxed text-[var(--dl-mute)]">
@@ -176,7 +176,7 @@ function SolutionsPosPage() {
         {/* Offline Sync Flow */}
         <section className="bg-[var(--dl-bg)] py-12 sm:py-16">
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
-            <h2 className="m-0 mb-2.5 text-[1.5rem] font-semibold leading-[1.2] text-[var(--dl-text)] md:text-[2.25rem]">
+            <h2 className="m-0 mb-2.5 text-2xl font-semibold leading-[1.2] text-[var(--dl-text)] md:text-4xl">
               How zero-downtime offline sync works
             </h2>
             <p className="m-0 mb-8 max-w-[42em] text-base text-[var(--dl-mute)]">
@@ -221,7 +221,7 @@ function SolutionsPosPage() {
         {/* Capabilities Grid */}
         <section className="bg-[var(--dl-bg-alt)] py-12 sm:py-16 md:py-20">
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
-            <h2 className="m-0 mb-8 text-[1.5rem] font-semibold leading-[1.2] text-[var(--dl-text)] md:text-[2.25rem]">
+            <h2 className="m-0 mb-8 text-2xl font-semibold leading-[1.2] text-[var(--dl-text)] md:text-4xl">
               Everything your counter team needs
             </h2>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -251,7 +251,7 @@ function SolutionsPosPage() {
         {/* FAQ */}
         <section id="pos-faq" className="bg-[var(--dl-bg)] py-12 sm:py-16">
           <div className="mx-auto max-w-[820px] px-4 sm:px-7">
-            <h2 className="m-0 mb-4 text-[1.5rem] font-semibold leading-[1.2] text-[var(--dl-text)] md:text-[2.25rem]">
+            <h2 className="m-0 mb-4 text-2xl font-semibold leading-[1.2] text-[var(--dl-text)] md:text-4xl">
               Point of Sale FAQs
             </h2>
             {POS_FAQS.map((item) => (
@@ -271,7 +271,7 @@ function SolutionsPosPage() {
         <section className="bg-[var(--dl-bg)] pb-14 pt-4 sm:pb-16">
           <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
             <div className="dl-end-bg rounded-2xl border border-[var(--dl-line)] px-5 py-10 text-center sm:px-6 sm:py-14">
-              <h2 className="m-0 mb-3 text-[1.5rem] font-semibold leading-[1.2] text-[var(--dl-text)] md:text-[2.25rem]">
+              <h2 className="m-0 mb-3 text-2xl font-semibold leading-[1.2] text-[var(--dl-text)] md:text-4xl">
                 Ready for faster, uninterrupted checkout?
               </h2>
               <p className="mx-auto mb-6 max-w-[36em] text-base text-[var(--dl-mute)]">

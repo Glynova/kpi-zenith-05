@@ -63,7 +63,7 @@ export function LegalPage({
                 <span>Effective {effectiveDate}</span>
               </div>
 
-              <h1 className="mt-3.5 text-[2rem] font-semibold leading-[1.12] tracking-[-0.025em] text-[var(--dl-text)] md:text-[3rem]">
+              <h1 className="mt-3.5 text-3xl font-semibold leading-[1.12] tracking-[-0.025em] text-[var(--dl-text)] sm:text-4xl md:text-5xl">
                 {title}
               </h1>
               <p className="mt-4 text-base leading-relaxed text-[var(--dl-mute)]">{subtitle}</p>
@@ -174,7 +174,7 @@ export function LegalPage({
                   id={section.id}
                   className="scroll-mt-24 border-b border-[var(--dl-line)] pb-10 last:border-b-0 last:pb-0"
                 >
-                  <h2 className="text-[1.5rem] font-semibold leading-[1.2] tracking-[-0.015em] text-[var(--dl-text)] md:text-[2.25rem]">
+                  <h2 className="text-2xl font-semibold leading-[1.2] tracking-[-0.015em] text-[var(--dl-text)] md:text-4xl">
                     {index + 1}. {section.title}
                   </h2>
                   <div className="mt-4 space-y-3.5 text-base leading-[1.7] text-[var(--dl-mute)]">
