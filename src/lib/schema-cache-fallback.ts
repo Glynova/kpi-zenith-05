@@ -69,6 +69,61 @@ export function isMissingZReadingRegisterColumnError(error: unknown): boolean {
   return col !== null && OPTIONAL_Z_READING_REGISTER_COLUMNS.has(col);
 }
 
+function normalizeTableName(raw: string): string {
+  const trimmed = raw
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .toLowerCase();
+  const dot = trimmed.lastIndexOf(".");
+  return dot >= 0 ? trimmed.slice(dot + 1) : trimmed;
+}
+
+/**
+ * Extracts the missing table name from PostgREST schema-cache errors (PGRST205)
+ * or PostgreSQL undefined-table errors (42P01).
+ */
+export function extractMissingSchemaTable(error: unknown): string | null {
+  const { code, message } = readErrorParts(error);
+  if (!message) return null;
+
+  // PostgREST: "Could not find the table 'public.legal_entities' in the schema cache"
+  const postgrestMatch = message.match(/could not find the table ['"]?([a-zA-Z0-9_.-]+)['"]?/i);
+  if (postgrestMatch?.[1]) {
+    return normalizeTableName(postgrestMatch[1]);
+  }
+
+  // PostgreSQL: relation "public.legal_entities" does not exist
+  // Skip column-missing messages like: column "x" of relation "y" does not exist
+  if (!/\bcolumn\b.+\bof relation\b/i.test(message)) {
+    const pgRelationMatch = message.match(/relation ['"]?([a-zA-Z0-9_.-]+)['"]? does not exist/i);
+    if (pgRelationMatch?.[1] && (code === "42P01" || /does not exist/i.test(message))) {
+      return normalizeTableName(pgRelationMatch[1]);
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Detects whether an error indicates a missing database table in PostgREST (PGRST205)
+ * or PostgreSQL (42P01), optionally scoped to a specific table name.
+ */
+export function isMissingSchemaTableError(error: unknown, tableName?: string): boolean {
+  if (!error) return false;
+  const { code } = readErrorParts(error);
+  const extracted = extractMissingSchemaTable(error);
+
+  if (tableName) {
+    const expected = normalizeTableName(tableName);
+    if (extracted !== null) {
+      return extracted === expected;
+    }
+    return code === "PGRST205" || code === "42P01";
+  }
+
+  return extracted !== null || code === "PGRST205" || code === "42P01";
+}
+
 /**
  * Retries a Supabase insert/upsert/update by removing only the exact column(s)
  * reported missing from the PostgREST schema cache (bounded retry loop).

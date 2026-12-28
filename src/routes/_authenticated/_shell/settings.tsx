@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -31,6 +31,7 @@ import { csvTextCell } from "@/lib/csv-escape";
 import { GmailConnectionCard } from "@/components/gmail/gmail-connection-card";
 import { ConfirmPayrollCountryBanner } from "@/components/payroll/confirm-payroll-country-banner";
 import { LegalEntitiesPanel } from "@/components/payroll/legal-entities-panel";
+import { PayrollSchemaSetupNotice } from "@/components/payroll/payroll-schema-setup-notice";
 import { TeamAccess } from "@/components/team-access";
 import {
   buildSampleSaleReceiptPayload,
@@ -70,8 +71,14 @@ import {
   listLegalEntitiesWithCounts,
   type LegalEntitySummary,
 } from "@/lib/payroll";
+import {
+  ensureDefaultLegalEntityFromBusiness,
+  planDefaultLegalEntitySync,
+  sanitizeIsoCountryCode,
+} from "@/lib/payroll-entity-autosync";
 import { ROLE_LABEL } from "@/lib/permissions";
 import { usePWAInstall, usePwa } from "@/lib/pwa";
+import { isMissingSchemaTableError } from "@/lib/schema-cache-fallback";
 import { useShopStore, type ShopLanguage } from "@/lib/shop-store";
 import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { useTheme } from "@/lib/theme";
@@ -129,12 +136,24 @@ function SettingsPage() {
     enabled: !!state.businessId && (sub === "menu" || sub === "printer"),
     queryFn: () => loadBusinessTaxWorkspace(state.businessId!),
   });
-  const { data: legalEntities = [] } = useQuery<LegalEntitySummary[]>({
+  const {
+    data: legalEntities = [],
+    error: legalEntitiesError,
+    isPending: legalEntitiesPending,
+    isFetching: legalEntitiesFetching,
+    isSuccess: legalEntitiesSuccess,
+    refetch: refetchLegalEntities,
+  } = useQuery<LegalEntitySummary[]>({
     queryKey: ["legal-entities", state.businessId],
     enabled:
       !!state.businessId && hasConfiguredSupabaseEnv() && (sub === "menu" || sub === "entities"),
-    queryFn: () => listLegalEntitiesWithCounts(db as never, state.businessId!).catch(() => []),
+    queryFn: () => listLegalEntitiesWithCounts(db as never, state.businessId!),
+    retry: (failureCount, error) =>
+      !isMissingSchemaTableError(error, "legal_entities") && failureCount < 1,
   });
+  const missingLegalEntitiesTable = isMissingSchemaTableError(legalEntitiesError, "legal_entities");
+  const autoSyncedEntityKeysRef = useRef<Set<string>>(new Set());
+  const [autoSyncVersion, setAutoSyncVersion] = useState(0);
 
   // Account form (Y11)
   const [userName, setUserName] = useState<string | null>(null);
@@ -159,6 +178,79 @@ function SettingsPage() {
       setSub("entities");
     }
   }, [redirectTargetTab, tab, entity, navigate]);
+
+  const activeRoleForSync = ctxRole ?? state.businessRole;
+  const canAutoSyncEntities =
+    canConfirmPayrollCountry(activeRoleForSync) &&
+    !isReadOnly &&
+    hasConfiguredSupabaseEnv() &&
+    !!state.businessId &&
+    legalEntitiesSuccess &&
+    !missingLegalEntitiesTable &&
+    (sub === "menu" || sub === "entities");
+
+  useEffect(() => {
+    if (!canAutoSyncEntities || !state.businessId) return;
+
+    const sourceLegalName = taxWorkspace?.profile?.legalEntityName?.trim() || state.shopName;
+    const sourceCountry =
+      sanitizeIsoCountryCode(state.country) ??
+      sanitizeIsoCountryCode(taxWorkspace?.profile?.countryCode);
+    const sourceCurrency = state.currencyCode || null;
+
+    const plan = planDefaultLegalEntitySync(
+      legalEntities.map((row) => ({
+        id: row.id,
+        business_id: row.businessId,
+        code: row.code,
+        legal_name: row.legalName,
+        country_code: row.countryCode,
+        currency_code: row.currencyCode,
+        locale: row.locale,
+        is_default: row.isDefault,
+      })),
+      {
+        businessId: state.businessId,
+        legalName: sourceLegalName,
+        countryCode: sourceCountry,
+        currencyCode: sourceCurrency,
+      },
+    );
+    if (plan.action === "noop") return;
+
+    const syncKey = `${state.businessId}:${sourceLegalName}:${sourceCountry ?? ""}:${sourceCurrency ?? ""}`;
+    if (autoSyncedEntityKeysRef.current.has(syncKey)) return;
+    autoSyncedEntityKeysRef.current.add(syncKey);
+
+    let cancelled = false;
+    void ensureDefaultLegalEntityFromBusiness(db, {
+      businessId: state.businessId,
+      legalName: sourceLegalName,
+      countryCode: sourceCountry,
+      currencyCode: sourceCurrency,
+    }).then((res) => {
+      if (cancelled) return;
+      if (res.status === "created" || res.status === "updated") {
+        setAutoSyncVersion((v) => v + 1);
+        void qc.invalidateQueries({ queryKey: ["legal-entities", state.businessId] });
+        toast.success("Default legal entity synced from your business setup.");
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    canAutoSyncEntities,
+    legalEntities,
+    qc,
+    state.businessId,
+    state.country,
+    state.currencyCode,
+    state.shopName,
+    taxWorkspace?.profile?.countryCode,
+    taxWorkspace?.profile?.legalEntityName,
+  ]);
 
   if (loading || redirectTargetTab) {
     return (
@@ -216,17 +308,44 @@ function SettingsPage() {
             }
           }}
         />
-        <LegalEntitiesPanel
-          businessId={effectiveBusinessId || null}
-          canManage={canManageBrand && !isReadOnly}
-          userRole={ctxRole}
-          focusEntityId={entity ?? null}
-          fallbackBusinessName={state.shopName}
-          fallbackCurrency={state.currency}
-          onEntitiesChanged={(rows) => {
-            qc.setQueryData(["legal-entities", state.businessId], rows);
-          }}
-        />
+        {missingLegalEntitiesTable ? (
+          <PayrollSchemaSetupNotice
+            canManage={canManageBrand}
+            retrying={legalEntitiesFetching}
+            onRetry={() => {
+              void refetchLegalEntities().then((res) => {
+                if (!res.error) {
+                  toast.success("Payroll database tables detected.");
+                } else if (isMissingSchemaTableError(res.error, "legal_entities")) {
+                  toast.error(
+                    "public.legal_entities is still missing. Run the SQL script in Supabase SQL Editor and retry.",
+                  );
+                } else {
+                  toast.error(
+                    res.error instanceof Error
+                      ? res.error.message
+                      : "Could not reach legal entities.",
+                  );
+                }
+              });
+            }}
+          />
+        ) : legalEntitiesPending && !!state.businessId && hasConfiguredSupabaseEnv() ? (
+          <ShopLoadingState />
+        ) : (
+          <LegalEntitiesPanel
+            key={autoSyncVersion}
+            businessId={effectiveBusinessId || null}
+            canManage={canManageBrand && !isReadOnly}
+            userRole={ctxRole}
+            focusEntityId={entity ?? null}
+            fallbackBusinessName={state.shopName}
+            fallbackCurrency={state.currency}
+            onEntitiesChanged={(rows) => {
+              qc.setQueryData(["legal-entities", state.businessId], rows);
+            }}
+          />
+        )}
       </PageStage>
     );
   }
@@ -778,12 +897,16 @@ function SettingsPage() {
               }
               title="Legal entities & payroll country"
               subtitle={
-                legalEntities.length === 0
-                  ? "Configure payroll entities & currencies"
-                  : `${legalEntities.length} entit${legalEntities.length === 1 ? "y" : "ies"}`
+                missingLegalEntitiesTable
+                  ? "Database setup required before adding entities"
+                  : legalEntities.length === 0
+                    ? "Configure payroll entities & currencies"
+                    : `${legalEntities.length} entit${legalEntities.length === 1 ? "y" : "ies"}`
               }
               trailing={
-                unconfirmedPayroll.hasUnconfirmedCountry ? (
+                missingLegalEntitiesTable ? (
+                  <StatusPill tone="amber">Setup required</StatusPill>
+                ) : unconfirmedPayroll.hasUnconfirmedCountry ? (
                   <StatusPill tone="amber">Country unconfirmed</StatusPill>
                 ) : confirmedCountries.length > 0 ? (
                   <StatusPill tone="green">{confirmedCountries.join(", ")}</StatusPill>

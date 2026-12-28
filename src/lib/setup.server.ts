@@ -2,6 +2,7 @@
 import { ALL_ACCESS_TRIAL_DAYS } from "@/lib/billing";
 import { resolveOrSeedAllAccessPlan } from "@/lib/billing.server";
 import { defaultsForType, DEFAULT_SETTINGS } from "@/lib/business-config";
+import { ensureDefaultLegalEntityFromBusiness } from "@/lib/payroll-entity-autosync";
 import {
   deriveOnboardingTaxSummary,
   extractErrorMessage,
@@ -426,6 +427,14 @@ export async function performServerShopSetup(
     { onConflict: "business_id" },
   );
   if (onbErr) throw new Error(extractErrorMessage(onbErr, "Could not mark setup complete."));
+
+  // Best-effort: never block onboarding if public.legal_entities is not installed yet.
+  await ensureDefaultLegalEntityFromBusiness(admin, {
+    businessId: bizId,
+    legalName: cleanName,
+    countryCode: cleanCountry,
+    currencyCode: cleanCurrency,
+  });
 
   const cleanRef = input.referralCode?.trim();
   if (cleanRef && !options?.allowAdminOverride) {

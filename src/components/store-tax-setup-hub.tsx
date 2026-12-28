@@ -32,12 +32,18 @@ import {
   inferCountryIsoFromProfile,
   PINNED_COUNTRY_CODES,
 } from "@/data/countries";
+import { db } from "@/lib/db";
+import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import {
   formatSequencePreview,
   loadLiveDocumentSequences,
   normalizeSequencePrefix,
   type LiveSequenceRow,
 } from "@/lib/live-doc-sequences";
+import {
+  ensureDefaultLegalEntityFromBusiness,
+  sanitizeIsoCountryCode,
+} from "@/lib/payroll-entity-autosync";
 import { useShopStore } from "@/lib/shop-store";
 import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import {
@@ -563,6 +569,20 @@ export function StoreTaxSetupHub({
           }
         } catch {
           // Non-blocking if legacy document_series table is absent; live sequence counters remain untouched.
+        }
+      }
+
+      if (hasConfiguredSupabaseEnv() && state.businessId) {
+        const entityCountry =
+          sanitizeIsoCountryCode(activeCountry.code) ?? sanitizeIsoCountryCode(state.country);
+        const syncRes = await ensureDefaultLegalEntityFromBusiness(db, {
+          businessId: state.businessId,
+          legalName: nextProfile.legalEntityName?.trim() || trimmedName,
+          countryCode: entityCountry,
+          currencyCode: currencyDraft,
+        });
+        if (syncRes.status === "created" || syncRes.status === "updated") {
+          await qc.invalidateQueries({ queryKey: ["legal-entities", state.businessId] });
         }
       }
 

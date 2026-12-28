@@ -40,7 +40,7 @@ const FORMAT_CONFIGS: Record<TutorialFormat, FormatConfig> = {
     key: "desktop",
     label: "Desktop",
     resolution: "1280 × 720",
-    durationFallback: "6:54",
+    durationFallback: "16:38",
     poster: "/demo-videos/poster-desktop.jpg",
     mp4: "/demo-videos/daraven-tutorial-desktop.mp4",
     webm: "/demo-videos/daraven-tutorial-desktop.webm",
@@ -52,7 +52,7 @@ const FORMAT_CONFIGS: Record<TutorialFormat, FormatConfig> = {
     key: "tablet",
     label: "Tablet",
     resolution: "960 × 720",
-    durationFallback: "6:54",
+    durationFallback: "16:41",
     poster: "/demo-videos/poster-tablet.jpg",
     mp4: "/demo-videos/daraven-tutorial-tablet.mp4",
     webm: "/demo-videos/daraven-tutorial-tablet.webm",
@@ -64,7 +64,7 @@ const FORMAT_CONFIGS: Record<TutorialFormat, FormatConfig> = {
     key: "mobile",
     label: "Mobile",
     resolution: "720 × 1280",
-    durationFallback: "6:58",
+    durationFallback: "16:39",
     poster: "/demo-videos/poster-mobile.jpg",
     mp4: "/demo-videos/daraven-tutorial-mobile.mp4",
     webm: "/demo-videos/daraven-tutorial-mobile.webm",
@@ -75,55 +75,83 @@ const FORMAT_CONFIGS: Record<TutorialFormat, FormatConfig> = {
 };
 
 const DEFAULT_CHAPTERS: TutorialChapter[] = [
-  { id: "signup", number: "01", label: "01 · Welcome & Signup", description: "", timeSec: 6 },
+  { id: "signup", number: "01", label: "01 · Public Site & Signup", description: "", timeSec: 6 },
   {
     id: "onboarding",
     number: "02",
-    label: "02 · Shop Setup & Tour",
+    label: "02 · Setup Wizard & Tour",
     description: "",
-    timeSec: 56,
+    timeSec: 118,
+  },
+  {
+    id: "dashboard",
+    number: "03",
+    label: "03 · Dashboard & Search",
+    description: "",
+    timeSec: 161,
   },
   {
     id: "catalog",
-    number: "03",
-    label: "03 · Dashboard & Catalog",
+    number: "04",
+    label: "04 · Catalog & Labels",
     description: "",
-    timeSec: 104,
+    timeSec: 220,
+  },
+  {
+    id: "production",
+    number: "05",
+    label: "05 · Production & Stock Ops",
+    description: "",
+    timeSec: 337,
+  },
+  {
+    id: "purchasing",
+    number: "06",
+    label: "06 · Suppliers & Purchasing",
+    description: "",
+    timeSec: 423,
+  },
+  {
+    id: "customers",
+    number: "07",
+    label: "07 · Customers & Loyalty",
+    description: "",
+    timeSec: 465,
   },
   {
     id: "team",
-    number: "04",
-    label: "04 · Team & Employee IDs",
+    number: "08",
+    label: "08 · Team, Time Clock & Pay",
     description: "",
-    timeSec: 172,
-  },
-  {
-    id: "timeclock",
-    number: "05",
-    label: "05 · Staff Login & Time Clock",
-    description: "",
-    timeSec: 204,
+    timeSec: 524,
   },
   {
     id: "pos",
-    number: "06",
-    label: "06 · Daily POS Checkout",
+    number: "09",
+    label: "09 · POS & Cash Drawer",
     description: "",
-    timeSec: 259,
+    timeSec: 680,
   },
   {
     id: "close",
-    number: "07",
-    label: "07 · Sales & Daily Close",
+    number: "10",
+    label: "10 · Sales & Daily Close",
     description: "",
-    timeSec: 314,
+    timeSec: 762,
   },
   {
     id: "finance",
-    number: "08",
-    label: "08 · Money, Tax & Reports",
+    number: "11",
+    label: "11 · Money, Tax & Gmail",
     description: "",
-    timeSec: 341,
+    timeSec: 799,
+  },
+  {
+    id: "admin",
+    number: "12",
+    label: "12 · Reports, Billing & Setup",
+    description: "",
+    timeSec: 893,
   },
 ];
 
@@ -507,7 +535,7 @@ export function HeroTutorialShowcase() {
         </a>
       </div>
 
-      {/* Inline 8-Chapter Click-to-Jump List */}
+      {/* Inline 12-Chapter Click-to-Jump List */}
       <div
         aria-label="Tutorial chapters"
         className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-1.5"

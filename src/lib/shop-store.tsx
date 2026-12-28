@@ -93,6 +93,7 @@ import { hasEntitledSubscriptionRow, isAllAccessSlug, type AllAccessSlug } from 
 import { SUBSCRIPTION_READ_ONLY_ERROR, SubscriptionReadOnlyError } from "@/lib/subscription-guard";
 import { ensureBusinessTrialSubscription } from "@/lib/billing.functions";
 import { completeShopSetup } from "@/lib/setup.functions";
+import { ensureDefaultLegalEntityFromBusiness } from "@/lib/payroll-entity-autosync";
 import {
   deriveOnboardingTaxSummary,
   extractErrorMessage,
@@ -15870,6 +15871,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         if (onbErr) {
           throw new Error(extractErrorMessage(onbErr, "Could not mark setup complete."));
         }
+        // Best-effort: never block onboarding if public.legal_entities is not installed yet.
+        await ensureDefaultLegalEntityFromBusiness(db, {
+          businessId: bizId,
+          legalName: cleanName,
+          countryCode: cleanCountry,
+          currencyCode: cleanCurrency,
+        });
         resolvedSetupBizId = bizId;
       }
 
@@ -15903,6 +15911,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         queryClient.invalidateQueries({ queryKey: ["shop-workspace"] }),
         queryClient.invalidateQueries({ queryKey: ["business-settings"] }),
         queryClient.invalidateQueries({ queryKey: ["business-onboarding"] }),
+        ...(resolvedSetupBizId
+          ? [queryClient.invalidateQueries({ queryKey: ["legal-entities", resolvedSetupBizId] })]
+          : []),
       ]);
       await Promise.all([
         queryClient.refetchQueries({ queryKey: ["shop-workspace"] }),

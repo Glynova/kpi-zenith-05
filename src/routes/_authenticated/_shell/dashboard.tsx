@@ -871,7 +871,9 @@ function HomeDashboardPage() {
                     onClick={() => navigate({ to: "/sales" })}
                     leading={
                       <IconTile tone="green" rounded="full">
-                        {sale.receiptNo.replace("#", "").slice(0, 4)}
+                        {(sale.receiptNo.replace("#", "").split("-").pop() ?? sale.receiptNo).slice(
+                          -4,
+                        )}
                       </IconTile>
                     }
                     title={`${sale.items[0]?.name ?? "Sale"}${

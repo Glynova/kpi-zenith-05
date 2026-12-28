@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ChevronRight,
@@ -112,6 +112,20 @@ function StaffPage() {
   const [editAvatarUrl, setEditAvatarUrl] = useState<string | null>(null);
   const [editDefaultAvatar, setEditDefaultAvatar] = useState<StaffDefaultAvatar>("unspecified");
   const [editBusy, setEditBusy] = useState(false);
+
+  useEffect(() => {
+    if (!openAdd && !editingStaff) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      if (editingStaff) {
+        setEditingStaff(null);
+      } else if (openAdd) {
+        setOpenAdd(false);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [openAdd, editingStaff]);
 
   if (loading) {
     return (
@@ -400,12 +414,12 @@ function StaffPage() {
         title="Staff"
         backTo="/more"
         right={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
             {state.staff.some((s) => Boolean(normalizeEmployeeId(s.employeeCode))) && (
               <button
                 type="button"
                 onClick={() => void printAllBadges()}
-                className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground hover:bg-muted"
+                className="inline-flex h-10 w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground hover:bg-muted sm:w-auto"
               >
                 <Printer className="size-3.5 text-primary" />
                 Print badges
@@ -413,14 +427,14 @@ function StaffPage() {
             )}
             <Link
               to="/time-clock"
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-secondary px-3.5 text-xs font-semibold text-primary dark:text-blue-300"
+              className="inline-flex h-10 w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-secondary px-3.5 text-xs font-semibold text-primary dark:text-blue-300 sm:w-auto"
             >
               <QrCode className="size-3.5" />
               Time clock
             </Link>
             <Link
               to="/attendance"
-              className="inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-full bg-secondary px-3.5 text-xs font-semibold text-primary dark:text-blue-300"
+              className="inline-flex h-10 w-full shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-secondary px-3.5 text-xs font-semibold text-primary dark:text-blue-300 sm:w-auto"
             >
               Payslips
             </Link>
@@ -432,6 +446,7 @@ function StaffPage() {
                 resetAddForm();
                 setOpenAdd(true);
               }}
+              className="h-10 w-full justify-center sm:h-11 sm:w-auto"
             />
           </div>
         }
@@ -584,8 +599,18 @@ function StaffPage() {
 
       {/* Add staff */}
       {openAdd && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-6">
-          <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border/80 bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[16px] sm:border sm:p-5">
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-6"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setOpenAdd(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Add staff"
+            className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border/80 bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[16px] sm:border sm:p-5"
+          >
             <div
               aria-hidden="true"
               className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25 sm:hidden"
@@ -801,8 +826,18 @@ function StaffPage() {
 
       {/* Edit staff & manage dedicated PIN */}
       {editingStaff && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-6">
-          <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border/80 bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[16px] sm:border sm:p-5">
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-6"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditingStaff(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Edit staff & PIN"
+            className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border/80 bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[16px] sm:border sm:p-5"
+          >
             <div
               aria-hidden="true"
               className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25 sm:hidden"

@@ -308,6 +308,9 @@ function SetupWizardForm({ isNewBusiness }: { isNewBusiness: boolean }) {
                       : `${selectedCountry.name} · ${activePack.countryName} (${activePack.authorityName}) rules`}
                   </span>
                 )}
+                <span className="block text-xs text-muted-foreground">
+                  Also pre-fills your default legal entity &amp; payroll country.
+                </span>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">

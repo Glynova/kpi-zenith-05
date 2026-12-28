@@ -1,8 +1,8 @@
 /* Daraven Offline-First Service Worker */
-const SHELL_CACHE = "daraven-shell-v7";
-const STATIC_CACHE = "daraven-static-v7";
-const PAGE_CACHE = "daraven-pages-v7";
-const CACHE_VERSION = "v7";
+const SHELL_CACHE = "daraven-shell-v8";
+const STATIC_CACHE = "daraven-static-v8";
+const PAGE_CACHE = "daraven-pages-v8";
+const CACHE_VERSION = "v8";
 const EXPECTED_CACHES = new Set([SHELL_CACHE, STATIC_CACHE, PAGE_CACHE]);
 const DEFAULT_CORE_ROUTES = [
   "/",
@@ -64,6 +64,15 @@ async function fetchWithTimeout(resource, timeoutMs, extraInit) {
   }
 }
 
+function isViteDevModulePath(pathname) {
+  return (
+    pathname.startsWith("/@") ||
+    pathname.startsWith("/__vite_ping") ||
+    pathname.startsWith("/node_modules/") ||
+    pathname.startsWith("/src/")
+  );
+}
+
 function normalizeAssetCandidate(raw, cleanOrigin) {
   const trimmed = String(raw || "").trim();
   if (
@@ -99,14 +108,14 @@ function normalizeAssetCandidate(raw, cleanOrigin) {
   }
 
   const pathnameOnly = withoutHash.split("?")[0] || "";
+  if (isViteDevModulePath(pathnameOnly)) {
+    return null;
+  }
   if (
     pathnameOnly.startsWith("/assets/") ||
     pathnameOnly.startsWith("/_build/") ||
-    pathnameOnly.startsWith("/src/") ||
-    pathnameOnly.startsWith("/node_modules/") ||
-    pathnameOnly.startsWith("/@") ||
     pathnameOnly === "/site.webmanifest" ||
-    /\.(?:js|mjs|cjs|css|tsx?|jsx?|woff2?|png|jpe?g|svg|ico|webp)$/i.test(pathnameOnly)
+    /\.(?:js|mjs|cjs|css|woff2?|png|jpe?g|svg|ico|webp)$/i.test(pathnameOnly)
   ) {
     return withoutHash;
   }
@@ -251,7 +260,8 @@ function shouldBypassRequest(request, url) {
     url.pathname.startsWith("/_serverFn/") ||
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/auth/callback") ||
-    url.pathname === "/pwa-assets.json"
+    url.pathname === "/pwa-assets.json" ||
+    isViteDevModulePath(url.pathname)
   ) {
     return true;
   }
@@ -579,50 +589,7 @@ async function staleWhileRevalidateAsset(request) {
   return networkRes || new Response("", { status: 504 });
 }
 
-function isViteDevModulePath(pathname) {
-  return (
-    pathname.startsWith("/@") ||
-    pathname.startsWith("/__vite_ping") ||
-    pathname.startsWith("/node_modules/") ||
-    pathname.startsWith("/src/")
-  );
-}
-
-async function networkFirstModule(request, url) {
-  // Never abort live Vite dev module transforms/imports with a short timeout —
-  // doing so returns HTTP 504 and breaks dynamic imports (e.g. client.tsx).
-  if (isViteDevModulePath(url.pathname)) {
-    const cache = await caches.open(STATIC_CACHE);
-    try {
-      const networkRes = await fetch(request);
-      if (isCacheableModuleResponse(networkRes)) {
-        void cache.put(request, networkRes.clone());
-        return networkRes;
-      }
-      if (networkRes && networkRes.status >= 500) {
-        const cached = await cache.match(request, { ignoreVary: true });
-        if (cached && isCacheableModuleResponse(cached)) return cached;
-      }
-      return networkRes;
-    } catch {
-      const cached = await cache.match(request, { ignoreVary: true });
-      if (cached && isCacheableModuleResponse(cached)) return cached;
-      if (url.pathname.startsWith("/__vite_ping")) {
-        return new Response("{}", {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      if (url.pathname.startsWith("/@vite/") || url.pathname.startsWith("/@react-refresh")) {
-        return new Response("export {};\n", {
-          status: 200,
-          headers: { "Content-Type": "application/javascript; charset=utf-8" },
-        });
-      }
-      return new Response("", { status: 504 });
-    }
-  }
-
+async function networkFirstModule(request) {
   const cache = await caches.open(STATIC_CACHE);
   try {
     const networkRes = await fetchWithTimeout(request, 8000);
@@ -676,20 +643,14 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Dev & CSS/JS module requests (NetworkFirst preserves dev reload changes and still works offline)
+  // Production CSS/JS module requests (dev module paths are bypassed in shouldBypassRequest)
   if (
     request.destination === "script" ||
     request.destination === "style" ||
     request.destination === "worker" ||
-    url.pathname.startsWith("/@") ||
-    url.pathname.startsWith("/__vite_ping") ||
-    url.pathname.startsWith("/src/") ||
-    url.pathname.startsWith("/node_modules/") ||
     url.pathname.endsWith(".css") ||
-    url.pathname.endsWith(".js") ||
-    url.pathname.endsWith(".ts") ||
-    url.pathname.endsWith(".tsx")
+    url.pathname.endsWith(".js")
   ) {
-    event.respondWith(networkFirstModule(request, url));
+    event.respondWith(networkFirstModule(request));
   }
 });

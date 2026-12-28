@@ -1,88 +1,235 @@
 WEBVTT
 
-00:00:06.020 --> 00:00:21.006
-Welcome to Daraven ERP — POS, inventory, team tracking, and accounting in one place.
+00:00:05.785 --> 00:00:20.675
+Welcome to Daraven ERP — one connected workspace for every part of your business.
 
-00:00:22.436 --> 00:00:34.302
-Simple all-access pricing includes a 14-day free trial with unlimited users and stores.
+00:00:20.778 --> 00:00:33.340
+Run point of sale, inventory, accounting, and staff operations on any device.
 
-00:00:38.083 --> 00:00:49.349
-Create a new owner account in seconds to start configuring your shop workspace.
+00:00:33.993 --> 00:00:46.531
+Dedicated POS solution overview highlights offline selling and receipt compliance.
 
-00:00:53.515 --> 00:01:08.549
-Step 1 of Setup: pick your business type, shop name, and operating country.
+00:00:47.127 --> 00:00:59.713
+Global tax compliance adapts rules automatically for your country.
 
-00:01:08.760 --> 00:01:22.522
-Step 2 of Setup: confirm tax status, currency, timezone, and city — then launch.
+00:01:00.341 --> 00:01:12.303
+Inventory and accounting stay linked behind every single sale and restock.
 
-00:01:22.736 --> 00:01:35.850
-A quick 3-slide welcome tour highlights checkout, stock tracking, and tax readiness.
+00:01:12.898 --> 00:01:24.500
+Dropshipping and supplier tools connect multi-channel catalogs effortlessly.
 
-00:01:41.884 --> 00:01:56.798
-Now loaded with active cafe data: track today's sales, alerts, and recent receipts.
+00:01:25.073 --> 00:01:37.563
+Transparent All-Access pricing includes a 14-day free trial.
 
-00:01:57.652 --> 00:02:12.278
-Stock catalog shows real-time quantities, unit costs, selling prices, and profit margins.
+00:01:42.565 --> 00:01:52.823
+Create your new owner account in seconds to launch setup.
 
-00:02:13.218 --> 00:02:26.596
-Recipes & BOM automatically deduct ingredients and calculate true combo margins.
+00:01:57.786 --> 00:02:08.068
+Step 1: Choose your business type and name your shop.
 
-00:02:27.431 --> 00:02:37.425
-Built-in Barcode Generator creates printable scannable labels for shelves and items.
+00:02:08.174 --> 00:02:22.728
+Step 2: Confirm country, currency, timezone, and tax registration.
 
-00:02:38.254 --> 00:02:49.112
-Purchase Orders manage supplier restocks from draft approval through receiving.
+00:02:22.832 --> 00:02:34.458
+A quick welcome tour introduces checkout, stock tracking, and reports.
 
-00:02:49.952 --> 00:03:04.386
-Add staff with auto-suggested Employee IDs (EMP-0001..EMP-0003), roles, and PINs.
+00:02:40.908 --> 00:02:55.222
+Executive Dashboard tracks today's sales, alerts, receivables, and activity.
 
-00:03:04.644 --> 00:03:16.654
-Each staff profile includes a scannable barcode ID badge for quick counter clock-ins.
+00:02:55.327 --> 00:03:05.393
+Quick shortcuts and health metrics put daily priorities front and center.
 
-00:03:20.212 --> 00:03:33.470
-Staff sign in with their work email and personal PIN at /auth/staff.
+00:03:06.003 --> 00:03:17.197
+Cashier Home gives front-counter teams a calm, focused starting screen.
 
-00:03:33.682 --> 00:03:46.460
-Right after sign-in, the Time-in / Time-out scanner captures attendance automatically.
+00:03:17.799 --> 00:03:27.793
+Global Search jumps across products, customers, sales, and staff instantly.
 
-00:03:46.682 --> 00:03:59.652
-Scanning EMP-0001 clocks Ana Cruz in immediately and updates her live shift status.
+00:03:28.374 --> 00:03:39.376
+Notifications flag low stock, pending approvals, and payment updates.
 
-00:04:00.691 --> 00:04:12.749
-Back as owner, Attendance logs every shift, overtime window, and payroll review row.
+00:03:40.009 --> 00:03:52.643
+Stock Catalog shows real-time quantities, costs, prices, and profit margins.
 
-00:04:14.977 --> 00:04:26.651
-Start a POS shift by entering the opening cash float to track drawer balance accurately.
+00:03:52.747 --> 00:04:02.405
+Filter by category, import bulk lists, or adjust items in seconds.
 
-00:04:26.858 --> 00:04:40.332
-Tap products or scan barcodes to build an order: Latte, Croissant, and Cold Brew.
+00:04:03.025 --> 00:04:13.403
+Inventory Ledger logs every movement in and out with full traceability.
 
-00:04:40.539 --> 00:04:53.413
-Proceed to Charge, confirm Cash payment, and complete the sale in one tap.
+00:04:13.965 --> 00:04:25.135
+Categories keep menus, shelves, and POS filters neatly organized.
 
-00:04:53.621 --> 00:05:07.503
-An itemized VAT-compliant sales invoice receipt is generated and ready to print.
+00:04:35.788 --> 00:04:46.502
+Variants handle sizes, flavors, colors, and pack options cleanly.
 
-00:05:09.481 --> 00:05:22.499
-Sales history records SI-000415 immediately; filter by date range or payment method.
+00:04:47.119 --> 00:04:55.121
+Units of Measure convert bulk purchases into exact selling or recipe units.
 
-00:05:23.399 --> 00:05:35.505
-Daily Close & Audit summarizes X and Z readings, tender totals, and cash variance.
+00:04:55.691 --> 00:05:05.637
+Bulk Edit updates prices, costs, and reorder levels across many items at once.
 
-00:05:36.511 --> 00:05:49.121
-Money combines cash vaults, e-wallets, and bank accounts with live cashflow projection.
+00:05:06.195 --> 00:05:14.317
+Barcode Generator creates crisp, scannable product and shelf codes.
 
-00:05:50.024 --> 00:06:01.410
-Track customer quotations, unpaid balances, and paid B2B invoices in one place.
+00:05:14.881 --> 00:05:23.195
+Print Labels formats thermal rolls and A4 sticker sheets for the floor.
 
-00:06:02.264 --> 00:06:12.546
-Expenses captures rent, utilities, and supplies linked straight to payment accounts.
+00:05:35.058 --> 00:05:49.276
+Recipes and BOM link finished products to raw ingredients automatically.
 
-00:06:13.347 --> 00:06:24.229
-Tax Hub organizes VAT summaries, withholding tax records, and compliance exports.
+00:05:49.887 --> 00:05:59.449
+Batches track lot numbers, expiry dates, and FIFO cost layers.
 
-00:06:25.038 --> 00:06:35.584
-Reports deliver instant sales, product profit, and store performance snapshots.
+00:06:00.040 --> 00:06:10.202
+Serial Numbers follow high-value items unit by unit from receipt to sale.
 
-00:06:36.440 --> 00:06:47.658
-That's Daraven ERP — one connected workspace from setup to daily close and reports.
+00:06:10.785 --> 00:06:19.891
+Stock Counts streamline cycle counts and reconcile variances automatically.
+
+00:06:20.465 --> 00:06:31.011
+Transfers move inventory smoothly between branches or stockrooms.
+
+00:06:31.576 --> 00:06:41.330
+Wastage records spoilage, breakage, and samples to protect profit margins.
+
+00:06:52.033 --> 00:07:00.371
+Restock highlights low items and suggests smart reorder quantities.
+
+00:07:00.961 --> 00:07:11.651
+Suppliers store contacts, payment terms, and tax details in one directory.
+
+00:07:12.247 --> 00:07:21.809
+Purchase Orders guide restocks from draft to approved to received.
+
+00:07:22.362 --> 00:07:30.820
+Supplier Returns document damaged or incorrect deliveries cleanly.
+
+00:07:31.377 --> 00:07:42.235
+Costing Calculator helps price recipes and retail items for healthy margins.
+
+00:07:42.805 --> 00:07:53.567
+Customers organize contact details, purchase history, and credit balances.
+
+00:07:54.128 --> 00:08:03.234
+Customer Statements share clear, printable account summaries anytime.
+
+00:08:03.774 --> 00:08:12.616
+Loyalty turns repeat visits into points and simple reward redemptions.
+
+00:08:13.196 --> 00:08:21.198
+Gift Cards issue, track, and redeem store credit right at the register.
+
+00:08:21.737 --> 00:08:31.011
+Promos automate happy hours, percentage deals, and bundle discounts.
+
+00:08:31.599 --> 00:08:41.953
+Tables manages dine-in floor status and live kitchen production tickets.
+
+00:08:42.522 --> 00:08:56.404
+Staff directory manages roles, pay rates, Employee IDs, and PIN access.
+
+00:08:56.509 --> 00:09:09.719
+Add a new team member with a unique Employee ID and passcode.
+
+00:09:09.823 --> 00:09:21.209
+Preview and print scannable Code 128 barcode ID badges directly.
+
+00:09:26.070 --> 00:09:38.392
+Staff sign in quickly with email and personal PIN at /auth/staff.
+
+00:09:38.499 --> 00:09:53.005
+Time Clock accepts barcode scans or manual Employee IDs for instant clock-in.
+
+00:09:53.110 --> 00:10:02.960
+Filter today's roster by All, On shift, or Off today.
+
+00:10:03.835 --> 00:10:16.949
+Employee Payslip Management calculates net pay, overtime, and statutory items.
+
+00:10:17.055 --> 00:10:31.609
+Inspect itemized earnings, deductions, PDF downloads, and email options.
+
+00:10:42.437 --> 00:10:53.343
+Payroll workspace organizes multi-country pay runs and compliance settings.
+
+00:11:16.300 --> 00:11:26.246
+Open Day starts the register cleanly with your verified opening cash float.
+
+00:11:28.929 --> 00:11:40.171
+Tap visual product cards or scan barcodes to build an order fast.
+
+00:11:40.275 --> 00:11:52.357
+Review order details, apply discounts or payment methods, and complete sale.
+
+00:11:52.462 --> 00:12:05.864
+Generate an itemized, VAT-compliant sales invoice receipt immediately.
+
+00:12:06.581 --> 00:12:17.055
+Offline Queue safeguards sales locally when internet drops.
+
+00:12:27.784 --> 00:12:37.610
+Cash Drawer tracks cash-ins, payouts, and expected closing balance.
+
+00:12:38.284 --> 00:12:50.702
+Sales Ledger captures every receipt with instant search and date filters.
+
+00:12:51.391 --> 00:13:02.921
+Daily Close & Audit consolidates X-Readings, Z-Readings, and cash variance.
+
+00:13:03.027 --> 00:13:14.029
+Continuous E-Journal keeps a searchable audit tape for tax readiness.
+
+00:13:14.718 --> 00:13:25.696
+Money combines cash vaults, wallets, and bank accounts in one view.
+
+00:13:36.692 --> 00:13:46.254
+Cash Flow projects upcoming balances across 30, 60, and 90 days.
+
+00:13:47.476 --> 00:13:58.766
+Invoices manage quotations, partial payments, and B2B billing.
+
+00:13:59.323 --> 00:14:07.589
+Receivables monitors aging balances so you collect faster.
+
+00:14:08.149 --> 00:14:16.247
+Payables schedules vendor bills and prevents missed due dates.
+
+00:14:16.796 --> 00:14:27.030
+Expenses records rent, utilities, and supplies linked to payment accounts.
+
+00:14:27.663 --> 00:14:37.609
+Tax Hub prepares VAT summaries, withholding records, and compliance exports.
+
+00:14:38.179 --> 00:14:48.485
+Gmail integration sends invoices, receipts, and payslips directly.
+
+00:14:49.036 --> 00:15:01.142
+Analytics reveals peak hours, product winners, and margin trends.
+
+00:15:01.772 --> 00:15:10.614
+Reports deliver accountant-ready sales, stock, and profit exports.
+
+00:15:11.157 --> 00:15:21.919
+Audit Logs keep a tamper-evident history of sensitive workspace changes.
+
+00:15:22.466 --> 00:15:30.660
+Backup exports your business data safely for offline safekeeping.
+
+00:15:31.369 --> 00:15:40.859
+Billing manages your All-Access plan, trial timeline, and invoices.
+
+00:15:41.500 --> 00:15:51.542
+Settings configures store profile, receipts, team access, and legal entities.
+
+00:15:52.322 --> 00:16:01.716
+Store and Tax Setup keeps tax registration and numbering aligned.
+
+00:16:02.450 --> 00:16:10.596
+Text Size adjusts display comfort for tablets, counters, and mobile screens.
+
+00:16:11.154 --> 00:16:19.492
+Help gathers quick guides, shortcuts, and support resources.
+
+00:16:20.098 --> 00:16:33.212
+Daraven ERP — every sale, shift, stock count, and peso in sync.

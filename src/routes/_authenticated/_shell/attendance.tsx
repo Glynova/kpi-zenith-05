@@ -1035,36 +1035,41 @@ function EmployeePayslipManagementPage() {
       {/* Clean two-row Header & Toolbar */}
       <header className="flex flex-col gap-2">
         {/* Row 1: Identity & Primary Actions */}
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
           <div className="min-w-0">
             <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground">
               <span className="truncate">{(state.shopName || "Daraven").toUpperCase()}</span>
               <span aria-hidden="true">·</span>
               <span>{cadenceInfo.label.toUpperCase()}</span>
             </p>
-            <h1 className="mt-0.5 truncate text-lg font-extrabold tracking-tight text-foreground sm:text-xl">
+            <h1 className="mt-0.5 text-lg font-extrabold leading-tight tracking-tight text-foreground sm:truncate sm:text-xl">
               Employee Payslip Management
             </h1>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0 sm:items-center sm:gap-1.5">
             <Button
               type="button"
               variant="outline"
-              className="h-8 gap-1.5 rounded-lg border-border bg-card px-3 text-xs font-semibold shadow-none hover:bg-muted/50 whitespace-nowrap"
+              className="h-10 w-full justify-center gap-1.5 rounded-lg border-border bg-card px-3 text-xs font-semibold shadow-none hover:bg-muted/50 whitespace-nowrap sm:h-8 sm:w-auto"
               onClick={handleExportBankCsv}
             >
-              <Download className="size-3.5" />
-              Export Bank File
+              <Download className="size-3.5 shrink-0" />
+              <span className="truncate sm:hidden">Export</span>
+              <span className="hidden sm:inline">Export Bank File</span>
             </Button>
             <Button
               type="button"
-              className="h-8 gap-1.5 rounded-lg px-3 text-xs font-semibold whitespace-nowrap"
+              className="h-10 w-full justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold whitespace-nowrap sm:h-8 sm:w-auto"
               onClick={() => setGenerateDialogOpen(true)}
             >
-              <Send className="size-3.5" />
-              Generate &amp; Send
-              {selectedRows.length > 0 ? ` (${selectedRows.length})` : ""}
+              <Send className="size-3.5 shrink-0" />
+              <span className="truncate sm:hidden">
+                Generate{selectedRows.length > 0 ? ` (${selectedRows.length})` : ""}
+              </span>
+              <span className="hidden sm:inline">
+                Generate &amp; Send{selectedRows.length > 0 ? ` (${selectedRows.length})` : ""}
+              </span>
             </Button>
           </div>
         </div>
@@ -1194,14 +1199,16 @@ function EmployeePayslipManagementPage() {
       ) : null}
 
       {/* Slim 4-column KPI strip */}
-      <section className="grid grid-cols-2 gap-2.5 xl:grid-cols-4">
-        <div className="flex flex-col justify-center rounded-xl border border-border bg-card px-3.5 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted-foreground">Total Net Pay</span>
-            <Banknote className="size-3.5 text-muted-foreground/75" />
+      <section className="grid grid-cols-2 items-stretch gap-2 sm:gap-2.5 xl:grid-cols-4">
+        <div className="flex h-full min-w-0 flex-col justify-between rounded-xl border border-border bg-card p-3 sm:justify-center sm:px-3.5 sm:py-2.5">
+          <div className="flex items-start justify-between gap-1.5 sm:items-center sm:gap-2">
+            <span className="text-xs font-medium leading-snug text-muted-foreground">
+              Total Net Pay
+            </span>
+            <Banknote className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/75 sm:mt-0" />
           </div>
-          <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-            <span className="text-lg font-extrabold tracking-tight text-foreground tabular-nums">
+          <div className="mt-1.5 flex min-w-0 flex-col items-start gap-0.5 sm:mt-1 sm:flex-row sm:flex-wrap sm:items-baseline sm:justify-between sm:gap-x-2">
+            <span className="max-w-full truncate text-base font-extrabold tracking-tight text-foreground tabular-nums sm:text-lg">
               {formatExactPayCurrency(kpis.totalNet, state.currency)}
             </span>
             {kpis.delta ? (
@@ -1223,55 +1230,59 @@ function EmployeePayslipManagementPage() {
           </div>
         </div>
 
-        <div className="flex flex-col justify-center rounded-xl border border-border bg-card px-3.5 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted-foreground">Employees Paid</span>
-            <UserCheck className="size-3.5 text-muted-foreground/75" />
+        <div className="flex h-full min-w-0 flex-col justify-between rounded-xl border border-border bg-card p-3 sm:justify-center sm:px-3.5 sm:py-2.5">
+          <div className="flex items-start justify-between gap-1.5 sm:items-center sm:gap-2">
+            <span className="text-xs font-medium leading-snug text-muted-foreground">
+              Employees Paid
+            </span>
+            <UserCheck className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/75 sm:mt-0" />
           </div>
-          <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-            <span className="text-lg font-extrabold tracking-tight text-foreground tabular-nums">
+          <div className="mt-1.5 flex min-w-0 flex-col items-start gap-0.5 sm:mt-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-2">
+            <span className="max-w-full truncate text-base font-extrabold tracking-tight text-foreground tabular-nums sm:text-lg">
               {kpis.paidCount} / {kpis.totalStaff}
             </span>
-            <span className="inline-flex items-center rounded-full border border-border bg-muted/60 px-2 py-0 text-xs font-semibold text-foreground/80 tabular-nums whitespace-nowrap">
+            <span className="inline-flex items-center text-xs font-semibold text-foreground/80 tabular-nums whitespace-nowrap sm:rounded-full sm:border sm:border-border sm:bg-muted/60 sm:px-2 sm:py-0">
               {kpis.pendingCount} Pending
             </span>
           </div>
         </div>
 
-        <div className="flex flex-col justify-center rounded-xl border border-border bg-card px-3.5 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted-foreground">Pending Review</span>
-            <FileText className="size-3.5 text-muted-foreground/75" />
+        <div className="flex h-full min-w-0 flex-col justify-between rounded-xl border border-border bg-card p-3 sm:justify-center sm:px-3.5 sm:py-2.5">
+          <div className="flex items-start justify-between gap-1.5 sm:items-center sm:gap-2">
+            <span className="text-xs font-medium leading-snug text-muted-foreground">
+              Pending Review
+            </span>
+            <FileText className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/75 sm:mt-0" />
           </div>
-          <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-            <span className="text-lg font-extrabold tracking-tight text-foreground tabular-nums">
+          <div className="mt-1.5 flex min-w-0 flex-col items-start gap-0.5 sm:mt-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-2">
+            <span className="max-w-full truncate text-base font-extrabold tracking-tight text-foreground tabular-nums sm:text-lg">
               {kpis.pendingCount} {kpis.pendingCount === 1 ? "Employee" : "Employees"}
             </span>
             {kpis.pendingCount > 0 ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0 text-xs font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 whitespace-nowrap">
-                <AlertTriangle className="size-2.5" />
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-300 whitespace-nowrap sm:rounded-full sm:bg-amber-100 sm:px-2 sm:py-0 sm:text-amber-800 sm:dark:bg-amber-500/20">
+                <AlertTriangle className="size-3 shrink-0 sm:size-2.5" />
                 Needs approval
               </span>
             ) : (
-              <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 whitespace-nowrap">
+              <span className="inline-flex items-center text-xs font-semibold text-emerald-700 dark:text-emerald-300 whitespace-nowrap sm:rounded-full sm:bg-emerald-100 sm:px-2 sm:py-0 sm:dark:bg-emerald-500/20">
                 All reviewed
               </span>
             )}
           </div>
         </div>
 
-        <div className="flex flex-col justify-center rounded-xl border border-border bg-card px-3.5 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted-foreground">
+        <div className="flex h-full min-w-0 flex-col justify-between rounded-xl border border-border bg-card p-3 sm:justify-center sm:px-3.5 sm:py-2.5">
+          <div className="flex items-start justify-between gap-1.5 sm:items-center sm:gap-2">
+            <span className="text-xs font-medium leading-snug text-muted-foreground">
               Gov&apos;t Contributions
             </span>
-            <Landmark className="size-3.5 text-muted-foreground/75" />
+            <Landmark className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/75 sm:mt-0" />
           </div>
-          <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-            <span className="text-lg font-extrabold tracking-tight text-foreground tabular-nums">
+          <div className="mt-1.5 flex min-w-0 flex-col items-start gap-0.5 sm:mt-1 sm:flex-row sm:flex-wrap sm:items-baseline sm:justify-between sm:gap-x-2">
+            <span className="max-w-full truncate text-base font-extrabold tracking-tight text-foreground tabular-nums sm:text-lg">
               {formatExactPayCurrency(kpis.totalStatutory, state.currency)}
             </span>
-            <span className="text-xs text-muted-foreground whitespace-nowrap">
+            <span className="text-xs leading-snug text-muted-foreground sm:max-w-full sm:truncate sm:whitespace-nowrap">
               SSS · PH · HDMF · BIR
             </span>
           </div>
@@ -1824,7 +1835,7 @@ function EmployeePayslipManagementPage() {
           side="right"
           className="w-[min(94vw,440px)] bg-card p-5 sm:max-w-[440px] sm:p-5"
         >
-          <div className="flex items-center justify-between gap-2 pr-8">
+          <div className="flex flex-wrap items-center justify-between gap-2 pr-12 sm:pr-11">
             <SheetTitle className="text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground">
               Payslip Preview
             </SheetTitle>

@@ -579,7 +579,9 @@ function MoneyPage() {
                       : "text-destructive",
                   )}
                 >
-                  {formatPhp(cashFlowTotals.netBalance)}
+                  {cashFlowTotals.netBalance < 0
+                    ? `-${formatPhp(Math.abs(cashFlowTotals.netBalance))}`
+                    : formatPhp(cashFlowTotals.netBalance)}
                 </dd>
               </dl>
             </div>

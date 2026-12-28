@@ -425,8 +425,9 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       navigator.serviceWorker.addEventListener("message", handleSwMessage);
       navigator.serviceWorker.addEventListener("controllerchange", handleControllerChange);
       navigator.serviceWorker
-        .register("/sw.js", { scope: "/" })
+        .register("/sw.js", { scope: "/", updateViaCache: "none" })
         .then((reg) => {
+          void reg.update().catch(() => {});
           setSwReady(true);
           const target = reg.active || reg.waiting;
           if (target) {
@@ -443,9 +444,6 @@ export function PwaProvider({ children }: { children: ReactNode }) {
                 });
               })
               .catch(() => {});
-          } else {
-            // In dev mode, warm gently after boot so initial module transforms aren't starved
-            scheduleLoadedAssetWarm();
           }
           void updateStorageEstimate();
         })

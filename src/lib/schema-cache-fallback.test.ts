@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   executeWithMissingColumnFallback,
   extractMissingSchemaColumn,
+  extractMissingSchemaTable,
   isMissingSchemaColumnError,
+  isMissingSchemaTableError,
   isMissingZReadingRegisterColumnError,
 } from "@/lib/schema-cache-fallback";
 
@@ -107,5 +109,64 @@ describe("schema-cache-fallback helpers", () => {
       message: "new row violates row-level security policy",
     });
     expect(rlsError.strippedColumns).toEqual([]);
+  });
+
+  it("extracts and scopes missing tables from PostgREST PGRST205 and Postgres 42P01 errors", () => {
+    const postgrest = {
+      code: "PGRST205",
+      message: "Could not find the table 'public.legal_entities' in the schema cache",
+    };
+    expect(extractMissingSchemaTable(postgrest)).toBe("legal_entities");
+    expect(isMissingSchemaTableError(postgrest)).toBe(true);
+    expect(isMissingSchemaTableError(postgrest, "legal_entities")).toBe(true);
+    expect(isMissingSchemaTableError(postgrest, "public.legal_entities")).toBe(true);
+    expect(isMissingSchemaTableError(postgrest, "employments")).toBe(false);
+
+    const wrapped = new Error(
+      "Could not load legal entities: Could not find the table 'public.legal_entities' in the schema cache",
+    );
+    expect(extractMissingSchemaTable(wrapped)).toBe("legal_entities");
+    expect(isMissingSchemaTableError(wrapped, "legal_entities")).toBe(true);
+
+    const pgQuoted = {
+      code: "42P01",
+      message: 'relation "public.legal_entities" does not exist',
+    };
+    expect(extractMissingSchemaTable(pgQuoted)).toBe("legal_entities");
+    expect(isMissingSchemaTableError(pgQuoted, "legal_entities")).toBe(true);
+
+    const pgUnquoted = {
+      code: "42P01",
+      message: "relation legal_entities does not exist",
+    };
+    expect(extractMissingSchemaTable(pgUnquoted)).toBe("legal_entities");
+    expect(isMissingSchemaTableError(pgUnquoted, "legal_entities")).toBe(true);
+  });
+
+  it("does not misclassify missing-column, RLS, or network errors as missing tables", () => {
+    const missingCol = {
+      code: "PGRST204",
+      message:
+        "Could not find the 'pos_serial_no' column of 'business_compliance' in the schema cache",
+    };
+    expect(extractMissingSchemaTable(missingCol)).toBeNull();
+    expect(isMissingSchemaTableError(missingCol)).toBe(false);
+
+    const pgMissingCol = {
+      code: "42703",
+      message: 'column "machine_id_no" of relation "cash_registers" does not exist',
+    };
+    expect(extractMissingSchemaTable(pgMissingCol)).toBeNull();
+    expect(isMissingSchemaTableError(pgMissingCol, "cash_registers")).toBe(false);
+
+    const rlsError = {
+      code: "42501",
+      message: "new row violates row-level security policy",
+    };
+    expect(isMissingSchemaTableError(rlsError, "legal_entities")).toBe(false);
+
+    const networkError = new Error("Failed to fetch");
+    expect(isMissingSchemaTableError(networkError, "legal_entities")).toBe(false);
+    expect(isMissingSchemaTableError(null, "legal_entities")).toBe(false);
   });
 });
