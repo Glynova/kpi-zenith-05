@@ -1,4 +1,5 @@
 import type {
+  AttendanceBreakPolicy,
   AttendanceShiftRecord,
   OvertimeRateMode,
   PayslipPeriodAdjustment,
@@ -1391,6 +1392,7 @@ export type LocalPreviewShop = {
     defaultAvatar?: "unspecified" | "male" | "female";
   }>;
   attendanceLogs?: AttendanceShiftRecord[];
+  attendancePolicy?: AttendanceBreakPolicy;
   payslipAdjustments?: Record<string, PayslipPeriodAdjustment>;
   payrollPayouts?: PayrollPayoutRecord[];
   statutoryConfigs?: Record<string, StaffStatutoryConfig>;

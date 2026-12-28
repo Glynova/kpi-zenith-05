@@ -2,16 +2,17 @@ import { csvCell } from "@/lib/csv";
 import {
   buildPayslipAdjustmentKey,
   computePayrollBreakdown,
-  computeShiftDurationMs,
   formatExactPayCurrency,
   formatOvertimeMultiplierLabel,
   formatShiftClockTime,
   formatShiftDuration,
-  MINUTES_PER_WORKDAY,
   resolveAttendanceShiftMinutes,
   resolveDailyShiftOvertimeAllocations,
   resolvePayslipPayAdjustments,
   STANDARD_WORKDAY_HOURS,
+  type AttendanceBreakPolicy,
+  type AttendanceEvaluationOptions,
+  type AttendanceRowMinutesResult,
   type AttendanceShiftRecord,
   type OvertimeRateMode,
   type PayslipPeriodAdjustment,
@@ -49,8 +50,13 @@ export type TimeHistoryShiftItem = {
   clockInLabel: string;
   clockOutLabel: string;
   isOpenShift: boolean;
+  isMissingClockOut?: boolean;
   isLegacyCredit: boolean;
   workedMinutes: number;
+  grossMinutes?: number;
+  breakMinutes?: number;
+  breakSource?: "auto" | "manual" | "none";
+  unpaidBreakMinutes?: number | null;
   regularMinutes: number;
   overtimeMinutes: number;
   overtimeSource: "auto" | "manual";
@@ -63,7 +69,7 @@ export type TimeHistoryShiftItem = {
   regularPay: number;
   overtimePay: number;
   shiftPay: number;
-  statusLabel: "On shift" | "Completed" | "Legacy 8h";
+  statusLabel: "On shift" | "Completed" | "Missing clock-out";
   notes: string | null;
 };
 
@@ -82,11 +88,13 @@ export type StaffPayslipData = {
   workedMinutes: number;
   regularMinutes: number;
   overtimeMinutes: number;
+  totalBreakMinutes?: number;
   durationLabel: string;
   overtimeDurationLabel: string;
   shiftCount: number;
   workingDays: number;
   openShiftCount: number;
+  missingClockOutCount?: number;
   regularPay: number;
   overtimePay: number;
   calculatedPay: number;
@@ -113,6 +121,9 @@ export type TimeHistoryReport = {
   staffCount: number;
   totalShifts: number;
   totalMinutes: number;
+  totalBreakMinutes?: number;
+  totalOpenShifts?: number;
+  totalMissingClockOuts?: number;
   totalRegularMinutes: number;
   totalOvertimeMinutes: number;
   totalDurationLabel: string;
@@ -209,20 +220,9 @@ export function formatDateRangeLabel(startDate: string, endDate: string): string
 export function computeAttendanceRowMinutes(
   row: AttendanceShiftRecord,
   nowMs = Date.now(),
-): { workedMinutes: number; isOpenShift: boolean; isLegacyCredit: boolean } {
-  if (!row.timeIn) {
-    return { workedMinutes: 0, isOpenShift: false, isLegacyCredit: false };
-  }
-  const todayStr = new Date(nowMs).toISOString().slice(0, 10);
-  if (row.timeOut) {
-    const mins = Math.floor(computeShiftDurationMs(row.timeIn, row.timeOut, nowMs) / 60_000);
-    return { workedMinutes: Math.max(0, mins), isOpenShift: false, isLegacyCredit: false };
-  }
-  if (row.workDate && row.workDate < todayStr) {
-    return { workedMinutes: MINUTES_PER_WORKDAY, isOpenShift: false, isLegacyCredit: true };
-  }
-  const mins = Math.floor(computeShiftDurationMs(row.timeIn, null, nowMs) / 60_000);
-  return { workedMinutes: Math.max(0, mins), isOpenShift: true, isLegacyCredit: false };
+  options?: AttendanceEvaluationOptions,
+): AttendanceRowMinutesResult {
+  return resolveAttendanceShiftMinutes(row, nowMs, options);
 }
 
 export function buildTimeHistoryReport(params: {
@@ -233,10 +233,16 @@ export function buildTimeHistoryReport(params: {
   endDate: string;
   employeeId?: string | null;
   nowMs?: number;
+  timeZone?: string | null;
+  breakPolicy?: Partial<AttendanceBreakPolicy> | null;
 }): TimeHistoryReport {
   const startDate = params.startDate.trim();
   const endDate = params.endDate.trim();
   const nowMs = params.nowMs ?? Date.now();
+  const evalOptions: AttendanceEvaluationOptions = {
+    timeZone: params.timeZone,
+    breakPolicy: params.breakPolicy,
+  };
   const targetEmployeeId =
     params.employeeId && params.employeeId !== "all" ? params.employeeId : null;
   const adjustmentsMap = params.payslipAdjustments ?? {};
@@ -257,7 +263,7 @@ export function buildTimeHistoryReport(params: {
       return (b.timeIn ?? "").localeCompare(a.timeIn ?? "");
     });
 
-  const allocations = resolveDailyShiftOvertimeAllocations(filteredLogs, nowMs);
+  const allocations = resolveDailyShiftOvertimeAllocations(filteredLogs, nowMs, evalOptions);
   const shiftsByStaff = new Map<string, TimeHistoryShiftItem[]>();
   const allShifts: TimeHistoryShiftItem[] = [];
 
@@ -269,26 +275,32 @@ export function buildTimeHistoryReport(params: {
     const dailyRate = member?.dailyRate ?? 0;
 
     const alloc = allocations.get(row.id);
-    const fallbackMins = alloc ? null : resolveAttendanceShiftMinutes(row, nowMs);
+    const fallbackMins = alloc ? null : resolveAttendanceShiftMinutes(row, nowMs, evalOptions);
     const workedMinutes = alloc ? alloc.workedMinutes : (fallbackMins?.workedMinutes ?? 0);
+    const grossMinutes = alloc ? alloc.grossMinutes : (fallbackMins?.grossMinutes ?? workedMinutes);
+    const breakMinutes = alloc ? alloc.breakMinutes : (fallbackMins?.breakMinutes ?? 0);
+    const breakSource = alloc ? alloc.breakSource : (fallbackMins?.breakSource ?? "none");
     const regularMinutes = alloc ? alloc.regularMinutes : workedMinutes;
     const overtimeMinutes = alloc ? alloc.overtimeMinutes : 0;
     const overtimeSource: "auto" | "manual" = alloc?.overtimeSource ?? "auto";
     const isOpenShift = alloc ? alloc.isOpenShift : (fallbackMins?.isOpenShift ?? false);
-    const isLegacyCredit = alloc ? alloc.isLegacyCredit : (fallbackMins?.isLegacyCredit ?? false);
+    const isMissingClockOut = alloc
+      ? alloc.isMissingClockOut
+      : (fallbackMins?.isMissingClockOut ?? false);
+    const isLegacyCredit = false;
 
     const rowBreakdown = computePayrollBreakdown({
       dailyRate,
-      workedMinutes,
-      overtimeMinutes,
+      workedMinutes: isOpenShift || isMissingClockOut ? 0 : workedMinutes,
+      overtimeMinutes: isOpenShift || isMissingClockOut ? 0 : overtimeMinutes,
       overtimeMode: member?.overtimeMode,
       overtimeMultiplier: member?.overtimeMultiplier,
       overtimeHourlyRate: member?.overtimeHourlyRate,
     });
     const statusLabel: TimeHistoryShiftItem["statusLabel"] = isOpenShift
       ? "On shift"
-      : isLegacyCredit
-        ? "Legacy 8h"
+      : isMissingClockOut
+        ? "Missing clock-out"
         : "Completed";
 
     const item: TimeHistoryShiftItem = {
@@ -303,12 +315,17 @@ export function buildTimeHistoryReport(params: {
       clockInLabel: formatShiftClockTime(row.timeIn),
       clockOutLabel: isOpenShift
         ? "On shift"
-        : isLegacyCredit
-          ? "Auto 8h"
+        : isMissingClockOut
+          ? "Missing"
           : formatShiftClockTime(row.timeOut),
       isOpenShift,
+      isMissingClockOut,
       isLegacyCredit,
       workedMinutes,
+      grossMinutes,
+      breakMinutes,
+      breakSource,
+      unpaidBreakMinutes: row.unpaidBreakMinutes ?? null,
       regularMinutes,
       overtimeMinutes,
       overtimeSource,
@@ -344,8 +361,15 @@ export function buildTimeHistoryReport(params: {
   ): StaffPayslipData => {
     const dailyRate = member?.dailyRate ?? 0;
     const workedMinutes = staffShifts.reduce((sum, s) => sum + s.workedMinutes, 0);
+    const regularMinutes = staffShifts.reduce((sum, s) => sum + s.regularMinutes, 0);
     const overtimeMinutes = staffShifts.reduce((sum, s) => sum + s.overtimeMinutes, 0);
-    const breakdown = computePayrollBreakdown({
+    const totalBreakMinutes = staffShifts.reduce((sum, s) => sum + (s.breakMinutes ?? 0), 0);
+    // Sum rounded per-shift pay directly so period totals always match closed shift rows (zero centavo drift)
+    const summedRegularPay = roundToCentavos(staffShifts.reduce((sum, s) => sum + s.regularPay, 0));
+    const summedOvertimePay = roundToCentavos(
+      staffShifts.reduce((sum, s) => sum + s.overtimePay, 0),
+    );
+    const rateInfo = computePayrollBreakdown({
       dailyRate,
       workedMinutes,
       overtimeMinutes,
@@ -360,8 +384,8 @@ export function buildTimeHistoryReport(params: {
     });
     const periodAdjustment = adjustmentsMap[periodKey] ?? null;
     const adj = resolvePayslipPayAdjustments({
-      regularPay: breakdown.regularPay,
-      overtimePay: breakdown.overtimePay,
+      regularPay: summedRegularPay,
+      overtimePay: summedOvertimePay,
       recurring: member,
       periodAdjustment,
     });
@@ -371,23 +395,27 @@ export function buildTimeHistoryReport(params: {
       name: member?.name ?? staffShifts[0]?.employeeName ?? "Staff member",
       employeeCode: String(member?.employeeCode ?? staffShifts[0]?.employeeCode ?? "").trim(),
       role: member?.role ?? staffShifts[0]?.role ?? "Staff",
-      dailyRate: breakdown.dailyRate,
-      hourlyRate: breakdown.hourlyRate,
-      perMinuteRate: breakdown.perMinuteRate,
-      overtimeMode: breakdown.overtimeMode,
-      overtimeMultiplier: breakdown.overtimeMultiplier,
-      overtimeHourlyRate: breakdown.overtimeHourlyRate,
-      overtimePerMinuteRate: breakdown.overtimePerMinuteRate,
-      workedMinutes: breakdown.workedMinutes,
-      regularMinutes: breakdown.regularMinutes,
-      overtimeMinutes: breakdown.overtimeMinutes,
-      durationLabel: formatShiftDuration(breakdown.workedMinutes * 60_000),
-      overtimeDurationLabel: formatShiftDuration(breakdown.overtimeMinutes * 60_000),
+      dailyRate: rateInfo.dailyRate,
+      hourlyRate: rateInfo.hourlyRate,
+      perMinuteRate: rateInfo.perMinuteRate,
+      overtimeMode: rateInfo.overtimeMode,
+      overtimeMultiplier: rateInfo.overtimeMultiplier,
+      overtimeHourlyRate: rateInfo.overtimeHourlyRate,
+      overtimePerMinuteRate: rateInfo.overtimePerMinuteRate,
+      workedMinutes,
+      regularMinutes,
+      overtimeMinutes,
+      totalBreakMinutes,
+      durationLabel: formatShiftDuration(workedMinutes * 60_000),
+      overtimeDurationLabel: formatShiftDuration(overtimeMinutes * 60_000),
       shiftCount: staffShifts.length,
-      workingDays: new Set(staffShifts.map((s) => s.workDate)).size,
+      workingDays: new Set(
+        staffShifts.filter((s) => !s.isOpenShift && !s.isMissingClockOut).map((s) => s.workDate),
+      ).size,
       openShiftCount: staffShifts.filter((s) => s.isOpenShift).length,
-      regularPay: breakdown.regularPay,
-      overtimePay: breakdown.overtimePay,
+      missingClockOutCount: staffShifts.filter((s) => s.isMissingClockOut).length,
+      regularPay: summedRegularPay,
+      overtimePay: summedOvertimePay,
       calculatedPay: adj.calculatedPay,
       basePayOverride: adj.basePayOverride,
       effectiveBasePay: adj.effectiveBasePay,
@@ -433,6 +461,9 @@ export function buildTimeHistoryReport(params: {
   }
 
   const totalMinutes = payslips.reduce((sum, p) => sum + p.workedMinutes, 0);
+  const totalBreakMinutes = payslips.reduce((sum, p) => sum + (p.totalBreakMinutes ?? 0), 0);
+  const totalOpenShifts = payslips.reduce((sum, p) => sum + p.openShiftCount, 0);
+  const totalMissingClockOuts = payslips.reduce((sum, p) => sum + (p.missingClockOutCount ?? 0), 0);
   const totalRegularMinutes = payslips.reduce((sum, p) => sum + p.regularMinutes, 0);
   const totalOvertimeMinutes = payslips.reduce((sum, p) => sum + p.overtimeMinutes, 0);
   const totalRegularPay = roundToCentavos(payslips.reduce((sum, p) => sum + p.regularPay, 0));
@@ -451,6 +482,9 @@ export function buildTimeHistoryReport(params: {
     staffCount: payslips.length,
     totalShifts: allShifts.length,
     totalMinutes,
+    totalBreakMinutes,
+    totalOpenShifts,
+    totalMissingClockOuts,
     totalRegularMinutes,
     totalOvertimeMinutes,
     totalDurationLabel: formatShiftDuration(totalMinutes * 60_000),
@@ -485,6 +519,8 @@ export function buildTimeHistoryCsv(params: {
     "Clock Out",
     "Status",
     "Duration",
+    "Gross Minutes",
+    "Unpaid Break Minutes",
     "Worked Minutes",
     "Regular Minutes",
     "Overtime Minutes",
@@ -526,6 +562,8 @@ export function buildTimeHistoryCsv(params: {
           "",
           "No shifts",
           p.durationLabel,
+          p.workedMinutes + (p.totalBreakMinutes ?? 0),
+          p.totalBreakMinutes ?? 0,
           p.workedMinutes,
           p.regularMinutes,
           p.overtimeMinutes,
@@ -579,6 +617,8 @@ export function buildTimeHistoryCsv(params: {
         shift.clockOutLabel,
         shift.statusLabel,
         shift.durationLabel,
+        shift.grossMinutes ?? shift.workedMinutes,
+        shift.breakMinutes ?? 0,
         shift.workedMinutes,
         shift.regularMinutes,
         shift.overtimeMinutes,
@@ -692,6 +732,8 @@ export function buildStaffPayslipCsv(params: {
       "Clock Out",
       "Status",
       "Duration",
+      "Gross Minutes",
+      "Unpaid Break Minutes",
       "Worked Minutes",
       "Regular Minutes",
       "Overtime Minutes",
@@ -713,6 +755,8 @@ export function buildStaffPayslipCsv(params: {
         s.clockOutLabel,
         s.statusLabel,
         s.durationLabel,
+        s.grossMinutes ?? s.workedMinutes,
+        s.breakMinutes ?? 0,
         s.workedMinutes,
         s.regularMinutes,
         s.overtimeMinutes,
@@ -1034,6 +1078,7 @@ function renderSinglePayslipCardHtml(params: {
     currency,
   });
 
+  const hasBreakMinutes = (payslip.totalBreakMinutes ?? 0) > 0;
   const shiftRowsHtml =
     payslip.shifts.length > 0
       ? `<table>
@@ -1043,9 +1088,10 @@ function renderSinglePayslipCardHtml(params: {
               <th>Clock In</th>
               <th>Clock Out</th>
               <th>Status</th>
-              <th class="num">Duration</th>
+              ${hasBreakMinutes ? `<th class="num">Break</th>` : ""}
+              <th class="num">Paid Time</th>
               <th class="num">OT</th>
-              <th class="num">Minutes</th>
+              <th class="num">Paid Min</th>
               <th class="num">Shift Pay</th>
             </tr>
           </thead>
@@ -1056,9 +1102,10 @@ function renderSinglePayslipCardHtml(params: {
                   <td class="mono">${escapeHtml(s.workDate)}</td>
                   <td class="mono">${escapeHtml(s.clockInLabel)}</td>
                   <td class="mono">${escapeHtml(s.clockOutLabel)}</td>
-                  <td>${escapeHtml(s.statusLabel)}</td>
-                  <td class="mono num">${escapeHtml(s.durationLabel)}</td>
-                  <td class="mono num">${formatShiftOtCellHtml(s)}</td>
+                  <td${s.isMissingClockOut ? ` style="color:#B45309;font-weight:700;"` : ""}>${escapeHtml(s.statusLabel)}</td>
+                  ${hasBreakMinutes ? `<td class="mono num">${(s.breakMinutes ?? 0) > 0 ? `${s.breakMinutes}m` : "—"}</td>` : ""}
+                  <td class="mono num">${s.isOpenShift || s.isMissingClockOut ? "—" : escapeHtml(s.durationLabel)}</td>
+                  <td class="mono num">${s.isOpenShift || s.isMissingClockOut ? "—" : formatShiftOtCellHtml(s)}</td>
                   <td class="mono num">${s.workedMinutes}</td>
                   <td class="mono num">${escapeHtml(formatExactPayCurrency(s.shiftPay, currency))}</td>
                 </tr>`,
@@ -1068,6 +1115,7 @@ function renderSinglePayslipCardHtml(params: {
           <tfoot>
             <tr>
               <td colspan="4">Total (${payslip.shiftCount} ${payslip.shiftCount === 1 ? "shift" : "shifts"})</td>
+              ${hasBreakMinutes ? `<td class="mono num">${payslip.totalBreakMinutes ?? 0}m</td>` : ""}
               <td class="mono num">${escapeHtml(payslip.durationLabel)}</td>
               <td class="mono num">${payslip.overtimeMinutes > 0 ? escapeHtml(payslip.overtimeDurationLabel) : "—"}</td>
               <td class="mono num">${payslip.workedMinutes}</td>
@@ -1192,9 +1240,17 @@ function renderSinglePayslipCardHtml(params: {
       ${deductionRowHtml}
       ${noteRowHtml}
       <div class="breakdown-row">
-        <div class="breakdown-label">Total Worked Time <span class="breakdown-sub">(${payslip.workingDays} ${payslip.workingDays === 1 ? "working day" : "working days"} · ${payslip.shiftCount} ${payslip.shiftCount === 1 ? "shift" : "shifts"} · ${escapeHtml(payslip.durationLabel)})</span></div>
+        <div class="breakdown-label">Total Paid Time <span class="breakdown-sub">(${payslip.workingDays} ${payslip.workingDays === 1 ? "working day" : "working days"} · ${payslip.shiftCount} ${payslip.shiftCount === 1 ? "shift" : "shifts"} · ${escapeHtml(payslip.durationLabel)}${hasBreakMinutes ? ` · ${payslip.totalBreakMinutes}m unpaid break deducted` : ""})</span></div>
         <div class="mono num">${payslip.workedMinutes} min</div>
       </div>
+      ${
+        (payslip.missingClockOutCount ?? 0) > 0 || payslip.openShiftCount > 0
+          ? `<div class="breakdown-row">
+              <div class="breakdown-label" style="color:#B45309;font-weight:700;">Excluded Unclosed Shifts <span class="breakdown-sub" style="color:#92400E;">(${payslip.missingClockOutCount ?? 0} missing clock-out · ${payslip.openShiftCount} ongoing — excluded until clocked out)</span></div>
+              <div class="mono num" style="color:#B45309;">₱0.00</div>
+            </div>`
+          : ""
+      }
     </div>
 
     <div class="net-pay-box">
@@ -1341,9 +1397,13 @@ export function buildCombinedPayrollSheetHtml(params: {
         <div class="kpi-value mono">${report.totalShifts}</div>
       </div>
       <div class="kpi-box">
-        <div class="kpi-label">Worked Time</div>
+        <div class="kpi-label">Paid Work Time</div>
         <div class="kpi-value mono">${escapeHtml(report.totalDurationLabel)}</div>
-        ${report.totalOvertimeMinutes > 0 ? `<div class="kpi-sub mono">Includes ${escapeHtml(report.totalOvertimeDurationLabel)} OT</div>` : ""}
+        ${
+          report.totalOvertimeMinutes > 0 || (report.totalBreakMinutes ?? 0) > 0
+            ? `<div class="kpi-sub mono">${report.totalOvertimeMinutes > 0 ? `${escapeHtml(report.totalOvertimeDurationLabel)} OT` : ""}${report.totalOvertimeMinutes > 0 && (report.totalBreakMinutes ?? 0) > 0 ? " · " : ""}${(report.totalBreakMinutes ?? 0) > 0 ? `${report.totalBreakMinutes}m unpaid break` : ""}</div>`
+            : ""
+        }
       </div>
       <div class="kpi-box">
         <div class="kpi-label">Total Net Pay</div>
@@ -1351,6 +1411,13 @@ export function buildCombinedPayrollSheetHtml(params: {
         <div class="kpi-sub mono">${netPayKpiSub}</div>
       </div>
     </div>
+    ${
+      (report.totalMissingClockOuts ?? 0) > 0 || (report.totalOpenShifts ?? 0) > 0
+        ? `<div style="margin-bottom:14px;padding:10px 12px;border:1px solid #F59E0B;border-radius:8px;background:#FFFBEB;color:#92400E;font-size:12px;">
+            <strong>Excluded from totals:</strong> ${report.totalMissingClockOuts ?? 0} missing clock-out and ${report.totalOpenShifts ?? 0} ongoing shift(s). Resolve unclosed shifts before releasing pay.
+          </div>`
+        : ""
+    }
 
     <div class="section-title">Staff Payroll Breakdown (${STANDARD_WORKDAY_HOURS}h Standard Workday)</div>
     <table>

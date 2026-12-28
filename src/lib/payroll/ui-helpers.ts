@@ -1,3 +1,5 @@
+import { sanitizeIsoCountryCode } from "@/lib/payroll-entity-autosync";
+
 import { formatPayslipCurrencyLocale, formatPayslipMinorLocale } from "./email-format";
 import { PackRegistry, resolvePack } from "./registry";
 import type {
@@ -88,12 +90,15 @@ export function resolveStatutoryDialogMeta(params: {
   workCountry?: string | null;
   taxResidency?: string | null;
   legalEntityCountryCode?: string | null;
+  fallbackCountryCode?: string | null;
   legacySource?: string | null;
 }): ResolvedStatutoryDialogMeta {
+  const effectiveEntityCountry =
+    params.legalEntityCountryCode || sanitizeIsoCountryCode(params.fallbackCountryCode);
   const resolution = resolvePack(params.registry, {
     workCountry: params.workCountry,
     taxResidency: params.taxResidency,
-    legalEntityCountryCode: params.legalEntityCountryCode,
+    legalEntityCountryCode: effectiveEntityCountry,
   });
 
   const warnings: PayrollWarning[] = [...resolution.warnings];

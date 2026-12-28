@@ -340,6 +340,10 @@ function SettingsPage() {
             userRole={ctxRole}
             focusEntityId={entity ?? null}
             fallbackBusinessName={state.shopName}
+            fallbackCountry={
+              sanitizeIsoCountryCode(state.country) ??
+              sanitizeIsoCountryCode(taxWorkspace?.profile?.countryCode)
+            }
             fallbackCurrency={state.currency}
             onEntitiesChanged={(rows) => {
               qc.setQueryData(["legal-entities", state.businessId], rows);

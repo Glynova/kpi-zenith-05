@@ -165,6 +165,10 @@ export function canAdjustShiftOvertime(role: AppRole | null): boolean {
   return role === "owner" || role === "admin" || role === "manager" || role === "hr";
 }
 
+export function canManageTimeClockShifts(role: AppRole | null): boolean {
+  return role === "owner" || role === "admin" || role === "manager" || role === "hr";
+}
+
 export function canAdjustPayslipPay(role: AppRole | null): boolean {
   return (
     role === "owner" ||

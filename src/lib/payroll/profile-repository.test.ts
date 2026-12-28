@@ -611,4 +611,52 @@ describe("mode-aware dual-read & dual-write payroll profile repository", () => {
     expect(events).toHaveLength(1);
     expect(events[0]?.reason).toContain("constraint violation on row 2");
   });
+
+  it("inherits default legal entity for unlinked employees and fills blank country from business setup without overwriting confirmed countries", () => {
+    const mergedBlank = mergeDualReadPayrollContexts({
+      businessId: BIZ_ID,
+      employeeIds: [EMP_C],
+      legalEntityRows: [
+        {
+          id: LE_ID,
+          business_id: BIZ_ID,
+          code: "DEFAULT",
+          legal_name: "Setup Business",
+          country_code: null,
+          currency_code: "PHP",
+          locale: null,
+          is_default: true,
+        },
+      ],
+      employmentRows: [],
+      profileRows: [],
+      fallbackBusinessCountry: "PH",
+    });
+    expect(mergedBlank[EMP_C]?.legalEntity?.id).toBe(LE_ID);
+    expect(mergedBlank[EMP_C]?.legalEntity?.countryCode).toBe("PH");
+    expect(mergedBlank[EMP_C]?.legalEntity?.locale).toBe("en-PH");
+
+    // Confirmed country on the default entity is never overwritten
+    const mergedConfirmed = mergeDualReadPayrollContexts({
+      businessId: BIZ_ID,
+      employeeIds: [EMP_C],
+      legalEntityRows: [
+        {
+          id: LE_ID,
+          business_id: BIZ_ID,
+          code: "DEFAULT",
+          legal_name: "SG Subsidiary",
+          country_code: "SG",
+          currency_code: "SGD",
+          locale: "en-SG",
+          is_default: true,
+        },
+      ],
+      employmentRows: [],
+      profileRows: [],
+      fallbackBusinessCountry: "PH",
+    });
+    expect(mergedConfirmed[EMP_C]?.legalEntity?.countryCode).toBe("SG");
+    expect(mergedConfirmed[EMP_C]?.legalEntity?.locale).toBe("en-SG");
+  });
 });

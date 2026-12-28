@@ -672,4 +672,136 @@ describe("time history & payslip engine", () => {
       }),
     ).toContain("Account: Maya");
   });
+
+  it("sums rounded per-shift pay with zero centavo drift and excludes unclosed shifts", () => {
+    const testStaff = [
+      {
+        id: "emp-drift",
+        name: "Luz Mendoza",
+        employeeCode: "EMP-0100",
+        role: "Barista",
+        dailyRate: 500, // 500 / 480 = 1.041666.../min -> 20m = 20.8333 -> 20.83 per shift
+      },
+    ];
+    const testLogs: AttendanceShiftRecord[] = [
+      {
+        id: "d1",
+        employeeId: "emp-drift",
+        workDate: "2026-12-15",
+        timeIn: "2026-12-15T01:00:00.000Z",
+        timeOut: "2026-12-15T01:20:00.000Z",
+        status: "present",
+      },
+      {
+        id: "d2",
+        employeeId: "emp-drift",
+        workDate: "2026-12-16",
+        timeIn: "2026-12-16T01:00:00.000Z",
+        timeOut: "2026-12-16T01:20:00.000Z",
+        status: "present",
+      },
+      {
+        id: "d3",
+        employeeId: "emp-drift",
+        workDate: "2026-12-17",
+        timeIn: "2026-12-17T01:00:00.000Z",
+        timeOut: "2026-12-17T01:20:00.000Z",
+        status: "present",
+      },
+      // Missing prior-day clock-out -> flagged, ₱0.00
+      {
+        id: "d-missing",
+        employeeId: "emp-drift",
+        workDate: "2026-12-14",
+        timeIn: "2026-12-14T01:00:00.000Z",
+        timeOut: null,
+        status: "present",
+      },
+      // Ongoing shift today -> excluded, ₱0.00
+      {
+        id: "d-open",
+        employeeId: "emp-drift",
+        workDate: "2026-12-18",
+        timeIn: "2026-12-18T01:00:00.000Z",
+        timeOut: null,
+        status: "present",
+      },
+    ];
+
+    const report = buildTimeHistoryReport({
+      staff: testStaff,
+      attendanceLogs: testLogs,
+      startDate: "2026-12-14",
+      endDate: "2026-12-18",
+      nowMs: Date.parse("2026-12-18T03:00:00.000Z"),
+      timeZone: "Asia/Manila",
+    });
+    const luz = report.payslips[0]!;
+    // Each 20m shift rounds to 20.83; sum = 62.49 (NOT 62.50 from recomputing 60m)
+    expect(luz.regularPay).toBe(62.49);
+    expect(luz.calculatedPay).toBe(62.49);
+    expect(luz.netPay).toBe(62.49);
+    expect(luz.workedMinutes).toBe(60);
+    expect(luz.openShiftCount).toBe(1);
+    expect(luz.missingClockOutCount).toBe(1);
+    expect(report.totalOpenShifts).toBe(1);
+    expect(report.totalMissingClockOuts).toBe(1);
+
+    const csv = buildTimeHistoryCsv({ report, currency: "₱" });
+    expect(csv).toContain("Gross Minutes");
+    expect(csv).toContain("Unpaid Break Minutes");
+    expect(csv).toContain("Missing clock-out");
+
+    const singleCsv = buildStaffPayslipCsv({
+      payslip: luz,
+      businessName: "Cafe",
+      currency: "₱",
+      startDate: "2026-12-14",
+      endDate: "2026-12-18",
+    });
+    expect(singleCsv).toContain("Unpaid Break Minutes");
+
+    const html = buildIndividualPayslipHtml({
+      payslip: luz,
+      business: { shopName: "Cafe", currency: "₱" },
+      startDate: "2026-12-14",
+      endDate: "2026-12-18",
+    });
+    expect(html).toContain("Missing clock-out");
+    expect(html).toContain("Excluded Unclosed Shifts");
+  });
+
+  it("applies unpaid break policy before overtime and shows break minutes on payslip", () => {
+    const report = buildTimeHistoryReport({
+      staff: [{ id: "e1", name: "Ana", employeeCode: "E-1", role: "Cashier", dailyRate: 800 }],
+      attendanceLogs: [
+        {
+          id: "s1",
+          employeeId: "e1",
+          workDate: "2026-12-18",
+          timeIn: "2026-12-18T00:00:00.000Z",
+          timeOut: "2026-12-18T09:00:00.000Z",
+          status: "present",
+        },
+      ],
+      startDate: "2026-12-18",
+      endDate: "2026-12-18",
+      nowMs: Date.parse("2026-12-18T12:00:00.000Z"),
+      timeZone: "Asia/Manila",
+      breakPolicy: { defaultBreakMinutes: 60, breakAppliesAfterMinutes: 300 },
+    });
+    const ana = report.payslips[0]!;
+    expect(ana.totalBreakMinutes).toBe(60);
+    expect(ana.workedMinutes).toBe(480);
+    expect(ana.regularMinutes).toBe(480);
+    expect(ana.overtimeMinutes).toBe(0);
+    expect(ana.netPay).toBe(800);
+    const html = buildIndividualPayslipHtml({
+      payslip: ana,
+      business: { shopName: "Cafe", currency: "₱" },
+      startDate: "2026-12-18",
+      endDate: "2026-12-18",
+    });
+    expect(html).toContain("60m unpaid break deducted");
+  });
 });

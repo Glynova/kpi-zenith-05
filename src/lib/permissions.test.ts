@@ -7,6 +7,7 @@ import {
   canAdjustShiftOvertime,
   canApprovePurchaseOrders,
   canConfirmPayrollPayout,
+  canManageTimeClockShifts,
   canViewTimeHistoryAndPayslips,
 } from "./permissions";
 
@@ -167,6 +168,21 @@ describe("route RBAC permissions", () => {
     expect(canAdjustShiftOvertime("inventory_staff")).toBe(false);
     expect(canAdjustShiftOvertime("auditor")).toBe(false);
     expect(canAdjustShiftOvertime(null)).toBe(false);
+  });
+
+  it("allows owner, admin, manager, and hr roles to view Today's Shift Board and clock other staff", () => {
+    expect(canManageTimeClockShifts("owner")).toBe(true);
+    expect(canManageTimeClockShifts("admin")).toBe(true);
+    expect(canManageTimeClockShifts("manager")).toBe(true);
+    expect(canManageTimeClockShifts("hr")).toBe(true);
+
+    expect(canManageTimeClockShifts("cashier")).toBe(false);
+    expect(canManageTimeClockShifts("accountant")).toBe(false);
+    expect(canManageTimeClockShifts("employee")).toBe(false);
+    expect(canManageTimeClockShifts("warehouse_staff")).toBe(false);
+    expect(canManageTimeClockShifts("inventory_staff")).toBe(false);
+    expect(canManageTimeClockShifts("auditor")).toBe(false);
+    expect(canManageTimeClockShifts(null)).toBe(false);
   });
 
   it("allows owner, admin, manager, hr, and accountant roles to adjust payslip overrides, additions, and deductions", () => {

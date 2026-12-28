@@ -112,6 +112,7 @@ import {
   canAdjustShiftOvertime,
   canApprovePurchaseOrders,
   canConfirmPayrollPayout,
+  canManageTimeClockShifts,
   type AppRole,
 } from "@/lib/permissions";
 import {
@@ -207,17 +208,24 @@ import {
 } from "@/lib/invoices";
 import {
   buildPayslipAdjustmentKey,
+  canonicalEmployeeIdKey,
   computePeriodHoursForEmployee,
   computeShiftDurationMs,
+  DEFAULT_ATTENDANCE_BREAK_POLICY,
   findStaffByEmployeeId,
+  getDateStringInTimezone,
   isPayslipPeriodAdjustmentEmpty,
+  isShiftStaleOpen,
+  normalizeAttendanceBreakPolicy,
   normalizeEmployeeId,
   normalizePayslipPeriodAdjustment,
   normalizeStaffOvertimeConfig,
   normalizeStaffProfileMedia,
   normalizeStaffRecurringPayConfig,
   resolveAttendanceShiftMinutes,
+  resolveCurrentStaffMember,
   validateEmployeeId,
+  type AttendanceBreakPolicy,
   type AttendanceShiftRecord,
   type ClockToggleOutcome,
   type EmployeeIdClockOutcome,
@@ -864,6 +872,7 @@ export type ShopState = {
   tables: DiningTable[];
   staff: StaffMember[];
   attendanceLogs: AttendanceShiftRecord[];
+  attendancePolicy: AttendanceBreakPolicy;
   payslipAdjustments: Record<string, PayslipPeriodAdjustment>;
   payrollPayouts: PayrollPayoutRecord[];
   statutoryConfigs: Record<string, StaffStatutoryConfig>;
@@ -1029,6 +1038,7 @@ export const EMPTY_STATE: ShopState = {
   tables: [],
   staff: [],
   attendanceLogs: [],
+  attendancePolicy: { ...DEFAULT_ATTENDANCE_BREAK_POLICY },
   payslipAdjustments: {},
   payrollPayouts: [],
   statutoryConfigs: {},
@@ -1501,6 +1511,16 @@ type ShopStoreCtx = {
     shiftId: string;
     manualOvertimeMinutes: number | null;
   }) => Promise<void>;
+  saveAttendanceBreakPolicy: (policy: Partial<AttendanceBreakPolicy>) => Promise<void>;
+  updateAttendanceShift: (input: {
+    shiftId: string;
+    workDate?: string;
+    timeIn?: string | null;
+    timeOut?: string | null;
+    unpaidBreakMinutes?: number | null;
+    manualOvertimeMinutes?: number | null;
+    notes?: string | null;
+  }) => Promise<void>;
   setPayslipPayAdjustment: (input: {
     staffId: string;
     startDate: string;
@@ -1731,6 +1751,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
   const rawLogoMapRef = useRef<Map<string, string | null>>(new Map());
   const logoSyncAttemptedRef = useRef<Set<string>>(new Set());
   const shiftOvertimeOverridesRef = useRef<Map<string, Map<string, number>>>(new Map());
+  const shiftBreakOverridesRef = useRef<Map<string, Map<string, number>>>(new Map());
 
   // Ephemeral register/POS session state (cart, active discount, active counter cashier)
   const [localCart, setLocalCart] = useState<SaleItemLine[]>([]);
@@ -2257,14 +2278,26 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               (shop.staffPinCredentials ?? []).map((c) => [c.employeeId, c]),
             );
             const previewLogs = shop.attendanceLogs ?? [];
+            const previewBreakPolicy = normalizeAttendanceBreakPolicy(shop.attendancePolicy);
+            const nowMs = Date.now();
             return (shop.staff ?? []).map((st) => {
               const cred = credByEmp.get(st.id);
               const otConfig = normalizeStaffOvertimeConfig(st);
               const payDefaults = normalizeStaffRecurringPayConfig(st);
               const media = normalizeStaffProfileMedia(st);
+              const activeOpenShift = previewLogs.find(
+                (a) =>
+                  a.employeeId === st.id &&
+                  Boolean(a.timeIn) &&
+                  !a.timeOut &&
+                  !isShiftStaleOpen(a, nowMs, tz),
+              );
               const computedHours =
                 previewLogs.length > 0
-                  ? computePeriodHoursForEmployee(st.id, previewLogs)
+                  ? computePeriodHoursForEmployee(st.id, previewLogs, nowMs, {
+                      timeZone: tz,
+                      breakPolicy: previewBreakPolicy,
+                    })
                   : st.hoursThisPeriod;
               return {
                 ...st,
@@ -2272,6 +2305,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 ...payDefaults,
                 ...media,
                 employeeCode: normalizeEmployeeId(st.employeeCode),
+                status: activeOpenShift
+                  ? ("On shift" as const)
+                  : previewLogs.some((a) => a.employeeId === st.id)
+                    ? ("Off today" as const)
+                    : st.status,
                 hoursThisPeriod: computedHours,
                 hasPin: Boolean(cred),
                 pinUpdatedAt: cred?.updatedAt ?? null,
@@ -2279,6 +2317,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             });
           })(),
           attendanceLogs: shop.attendanceLogs ?? [],
+          attendancePolicy: normalizeAttendanceBreakPolicy(shop.attendancePolicy),
           payslipAdjustments: (() => {
             const rawMap = shop.payslipAdjustments ?? {};
             const normalized: Record<string, PayslipPeriodAdjustment> = {};
@@ -2531,7 +2570,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               .from("attendance")
               .select("*")
               .eq("business_id", businessId)
-              .gte("work_date", new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10))
+              .gte("work_date", new Date(Date.now() - 16 * 86400000).toISOString().slice(0, 10))
               .order("time_in", { ascending: false }),
             db
               .from("payroll")
@@ -3677,6 +3716,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           staffOtRates.set(empId, normalizeStaffOvertimeConfig(rawCfg));
         }
 
+        const attendancePolicy = normalizeAttendanceBreakPolicy(
+          extra.attendance_policy && typeof extra.attendance_policy === "object"
+            ? (extra.attendance_policy as Partial<AttendanceBreakPolicy>)
+            : null,
+        );
+
         const rawShiftOtOverrides =
           extra.shift_overtime_overrides && typeof extra.shift_overtime_overrides === "object"
             ? (extra.shift_overtime_overrides as Record<string, unknown>)
@@ -3690,10 +3735,24 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         }
         shiftOvertimeOverridesRef.current.set(businessId, shiftOtOverrides);
 
+        const rawShiftBreakOverrides =
+          extra.shift_break_overrides && typeof extra.shift_break_overrides === "object"
+            ? (extra.shift_break_overrides as Record<string, unknown>)
+            : {};
+        const shiftBreakOverrides = new Map<string, number>();
+        for (const [shiftId, rawMins] of Object.entries(rawShiftBreakOverrides)) {
+          const parsed = Number(rawMins);
+          if (shiftId && Number.isFinite(parsed) && parsed >= 0) {
+            shiftBreakOverrides.set(shiftId, Math.min(240, Math.floor(parsed)));
+          }
+        }
+        shiftBreakOverridesRef.current.set(businessId, shiftBreakOverrides);
+
         const attendanceRows = (attendanceRes.data ?? []) as Row[];
         const attendanceLogs: AttendanceShiftRecord[] = attendanceRows.map((a) => {
           const shiftId = String(a.id);
           const manualOverride = shiftOtOverrides.get(shiftId);
+          const manualBreak = shiftBreakOverrides.get(shiftId);
           return {
             id: shiftId,
             employeeId: String(a.employee_id),
@@ -3704,6 +3763,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             notes: a.notes ? String(a.notes) : null,
             overtimeHours: Number(a.overtime_hours ?? 0),
             manualOvertimeMinutes: manualOverride !== undefined ? manualOverride : null,
+            unpaidBreakMinutes: manualBreak !== undefined ? manualBreak : null,
           };
         });
         const payrollRows = (payrollRes.data ?? []) as Row[];
@@ -3766,8 +3826,10 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         const payrollContexts = await loadBusinessPayrollContexts({
           client: db,
           businessId,
+          employeeIds: staffRows.map((e) => String(e.id)),
           legacyJsonConfigs: rawStatutoryConfigs,
           engineMode: payrollEngineMode,
+          fallbackBusinessCountry: resolvedCountry,
         });
         const statutoryConfigs: Record<string, StaffStatutoryConfig> = {};
         for (const [empId, ctx] of Object.entries(payrollContexts)) {
@@ -3800,10 +3862,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           staffProfiles.set(empId, normalizeStaffProfileMedia(rawProf));
         }
 
+        const evalNowMs = Date.now();
         const staff: StaffMember[] = staffRows.map((e) => {
           const eid = String(e.id);
           const openShift = attendanceLogs.find(
-            (a) => a.employeeId === eid && a.timeIn && !a.timeOut,
+            (a) =>
+              a.employeeId === eid &&
+              a.timeIn &&
+              !a.timeOut &&
+              !isShiftStaleOpen(a, evalNowMs, resolvedTimezone),
           );
           const todayAtt =
             openShift ??
@@ -3827,12 +3894,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             ...payDefaults,
             ...profileMedia,
             clockedInAt: openShift?.timeIn
-              ? formatShortDate(openShift.timeIn)
+              ? formatShortDate(openShift.timeIn, resolvedTimezone)
               : todayAtt?.timeIn
-                ? formatShortDate(todayAtt.timeIn)
+                ? formatShortDate(todayAtt.timeIn, resolvedTimezone)
                 : undefined,
             status: openShift ? "On shift" : "Off today",
-            hoursThisPeriod: computePeriodHoursForEmployee(eid, attendanceLogs),
+            hoursThisPeriod: computePeriodHoursForEmployee(eid, attendanceLogs, evalNowMs, {
+              timeZone: resolvedTimezone,
+              breakPolicy: attendancePolicy,
+            }),
             salesThisPeriod: Number(latestPay?.net_pay ?? 0),
             hasPin: pinMeta?.hasPin ?? false,
             pinUpdatedAt: pinMeta?.updatedAt ?? null,
@@ -4307,6 +4377,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           tables: savedTables,
           staff,
           attendanceLogs,
+          attendancePolicy,
           payslipAdjustments,
           payrollPayouts,
           statutoryConfigs,
@@ -12199,26 +12270,33 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (!state.businessId) {
         throw new Error("No active business selected.");
       }
-      const nowIso = new Date().toISOString();
-      const todayStr = nowIso.slice(0, 10);
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const todayStr = getDateStringInTimezone(nowMs, state.timezone);
 
       if (!hasConfiguredSupabaseEnv()) {
         const curShop = loadLocalPreviewShop();
         const prevLogs = [...(curShop.attendanceLogs ?? [])];
-        const openIdx = prevLogs.findIndex((a) => a.employeeId === employeeId && !a.timeOut);
+        const openRow =
+          prevLogs
+            .filter((a) => a.employeeId === employeeId && Boolean(a.timeIn) && !a.timeOut)
+            .sort((a, b) => (b.timeIn ?? "").localeCompare(a.timeIn ?? ""))[0] ?? null;
+        const staleOpen =
+          openRow && isShiftStaleOpen(openRow, nowMs, state.timezone) ? openRow : null;
+        const activeOpen = openRow && !staleOpen ? openRow : null;
+
         let outcome: ClockToggleOutcome;
         let nextLogs: AttendanceShiftRecord[];
 
-        if (openIdx >= 0) {
-          const openRow = prevLogs[openIdx]!;
-          const durationMs = computeShiftDurationMs(openRow.timeIn, nowIso);
-          nextLogs = prevLogs.map((row, idx) =>
-            idx === openIdx ? { ...row, timeOut: nowIso } : row,
+        if (activeOpen) {
+          const durationMs = computeShiftDurationMs(activeOpen.timeIn, nowIso, nowMs);
+          nextLogs = prevLogs.map((row) =>
+            row.id === activeOpen.id ? { ...row, timeOut: nowIso } : row,
           );
           outcome = {
             action: "time_out",
             timestampIso: nowIso,
-            shiftId: openRow.id,
+            shiftId: activeOpen.id,
             durationMs,
           };
         } else {
@@ -12237,6 +12315,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             action: "time_in",
             timestampIso: nowIso,
             shiftId: newId,
+            staleUnclosedShiftId: staleOpen?.id ?? null,
+            staleUnclosedWorkDate: staleOpen?.workDate ?? null,
           };
         }
 
@@ -12244,6 +12324,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           hour: "numeric",
           minute: "2-digit",
         });
+        const evalOpts = { timeZone: state.timezone, breakPolicy: state.attendancePolicy };
         const nextStaff = (curShop.staff ?? []).map((st) => {
           if (st.id !== employeeId) return st;
           const clockingIn = outcome.action === "time_in";
@@ -12251,7 +12332,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             ...st,
             status: clockingIn ? ("On shift" as const) : ("Off today" as const),
             clockedInAt: clockingIn ? `Today, ${nowTime}` : st.clockedInAt,
-            hoursThisPeriod: computePeriodHoursForEmployee(employeeId, nextLogs),
+            hoursThisPeriod: computePeriodHoursForEmployee(employeeId, nextLogs, nowMs, evalOpts),
           };
         });
         updateLocalPreviewShop({ staff: nextStaff, attendanceLogs: nextLogs });
@@ -12273,7 +12354,19 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         throw new Error(extractErrorMessage(lookupError, "Could not load current shift status."));
       }
 
-      if (openAtt) {
+      const openIsStale =
+        openAtt &&
+        isShiftStaleOpen(
+          {
+            workDate: String(openAtt.work_date ?? ""),
+            timeIn: openAtt.time_in ? String(openAtt.time_in) : null,
+            timeOut: null,
+          },
+          nowMs,
+          state.timezone,
+        );
+
+      if (openAtt && !openIsStale) {
         const { error: updateErr } = await db
           .from("attendance")
           .update({ time_out: nowIso })
@@ -12290,6 +12383,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           durationMs: computeShiftDurationMs(
             openAtt.time_in ? String(openAtt.time_in) : null,
             nowIso,
+            nowMs,
           ),
         };
       }
@@ -12314,9 +12408,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         action: "time_in",
         timestampIso: nowIso,
         shiftId: insertedAtt?.id ? String(insertedAtt.id) : undefined,
+        staleUnclosedShiftId: openIsStale && openAtt ? String(openAtt.id) : null,
+        staleUnclosedWorkDate:
+          openIsStale && openAtt ? String(openAtt.work_date ?? "") || null : null,
       };
     },
-    [state.businessId, refresh],
+    [state.businessId, state.timezone, state.attendancePolicy, refresh],
   );
 
   const clockByEmployeeId = useCallback(
@@ -12328,6 +12425,18 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (!cleanCode) {
         throw new Error("Please scan or enter an Employee ID number.");
       }
+      if (!canManageTimeClockShifts(state.businessRole)) {
+        const ownStaff = resolveCurrentStaffMember({
+          staff: state.staff,
+          activeCashierEmployeeId: state.activePosCashier?.employeeId,
+          userEmail: state.userEmail,
+          userId: state.userId,
+        });
+        const ownKey = canonicalEmployeeIdKey(ownStaff?.employeeCode);
+        if (!ownStaff || !ownKey || canonicalEmployeeIdKey(cleanCode) !== ownKey) {
+          throw new Error("You can only clock in or out for your own profile.");
+        }
+      }
       const matched = findStaffByEmployeeId(state.staff, cleanCode);
       if (!matched) {
         throw new Error(`No staff member found with Employee ID "${cleanCode}".`);
@@ -12338,7 +12447,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         staff: matched,
       };
     },
-    [state.staff, toggleClockIn],
+    [
+      state.activePosCashier?.employeeId,
+      state.businessRole,
+      state.staff,
+      state.userEmail,
+      state.userId,
+      toggleClockIn,
+    ],
   );
 
   const undoAttendanceScan = useCallback(
@@ -12346,6 +12462,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       if (!state.businessId || !input.shiftId) return;
 
       if (!hasConfiguredSupabaseEnv()) {
+        const nowMs = Date.now();
         const curShop = loadLocalPreviewShop();
         const prevLogs = [...(curShop.attendanceLogs ?? [])];
         const nextLogs =
@@ -12353,13 +12470,25 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             ? prevLogs.filter((r) => r.id !== input.shiftId)
             : prevLogs.map((r) => (r.id === input.shiftId ? { ...r, timeOut: null } : r));
 
-        const nowOnShift = nextLogs.some((r) => r.employeeId === input.employeeId && !r.timeOut);
+        const nowOnShift = nextLogs.some(
+          (r) =>
+            r.employeeId === input.employeeId &&
+            Boolean(r.timeIn) &&
+            !r.timeOut &&
+            !isShiftStaleOpen(r, nowMs, state.timezone),
+        );
+        const evalOpts = { timeZone: state.timezone, breakPolicy: state.attendancePolicy };
         const nextStaff = (curShop.staff ?? []).map((st) =>
           st.id === input.employeeId
             ? {
                 ...st,
                 status: nowOnShift ? ("On shift" as const) : ("Off today" as const),
-                hoursThisPeriod: computePeriodHoursForEmployee(input.employeeId, nextLogs),
+                hoursThisPeriod: computePeriodHoursForEmployee(
+                  input.employeeId,
+                  nextLogs,
+                  nowMs,
+                  evalOpts,
+                ),
               }
             : st,
         );
@@ -12389,26 +12518,149 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       }
       refresh();
     },
-    [state.businessId, refresh],
+    [state.businessId, state.timezone, state.attendancePolicy, refresh],
   );
 
-  const setShiftOvertimeOverride = useCallback(
-    async (input: { shiftId: string; manualOvertimeMinutes: number | null }) => {
+  const saveAttendanceBreakPolicy = useCallback(
+    async (policy: Partial<AttendanceBreakPolicy>) => {
       if (!state.businessId) {
         throw new Error("No active business selected.");
       }
       if (!canAdjustShiftOvertime(state.businessRole)) {
-        throw new Error("Only business owners, admins, managers, or HR can adjust shift overtime.");
+        throw new Error(
+          "Only business owners, admins, managers, or HR can update attendance break policy.",
+        );
+      }
+      const nextPolicy = normalizeAttendanceBreakPolicy(policy);
+
+      if (!hasConfiguredSupabaseEnv()) {
+        updateLocalPreviewShop({ attendancePolicy: nextPolicy });
+        refresh();
+        return;
+      }
+
+      const { data: currentSet, error: setErr } = await db
+        .from("business_settings")
+        .select("extra")
+        .eq("business_id", state.businessId)
+        .maybeSingle();
+      if (setErr) {
+        throw new Error(extractErrorMessage(setErr, "Could not load business settings."));
+      }
+      const currentExtra = (currentSet?.extra as Record<string, any>) ?? {};
+      const { error: updateErr } = await db
+        .from("business_settings")
+        .update({
+          extra: {
+            ...currentExtra,
+            attendance_policy: nextPolicy,
+          },
+        })
+        .eq("business_id", state.businessId);
+      if (updateErr) {
+        throw new Error(extractErrorMessage(updateErr, "Could not save break policy."));
+      }
+      refresh();
+    },
+    [state.businessId, state.businessRole, refresh],
+  );
+
+  const updateAttendanceShift = useCallback(
+    async (input: {
+      shiftId: string;
+      workDate?: string;
+      timeIn?: string | null;
+      timeOut?: string | null;
+      unpaidBreakMinutes?: number | null;
+      manualOvertimeMinutes?: number | null;
+      notes?: string | null;
+    }) => {
+      if (!state.businessId) {
+        throw new Error("No active business selected.");
+      }
+      if (!canAdjustShiftOvertime(state.businessRole)) {
+        throw new Error("Only business owners, admins, managers, or HR can edit shifts.");
       }
       const shiftId = input.shiftId.trim();
       if (!shiftId) {
         throw new Error("Select a valid shift record.");
       }
-
-      const rawMinutes = input.manualOvertimeMinutes;
-      if (rawMinutes !== null && (!Number.isFinite(rawMinutes) || rawMinutes < 0)) {
-        throw new Error("Overtime minutes must be 0 or higher.");
+      if (input.workDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(input.workDate.trim())) {
+        throw new Error("Enter a valid shift date (YYYY-MM-DD).");
       }
+      if (input.manualOvertimeMinutes !== undefined && input.manualOvertimeMinutes !== null) {
+        if (!Number.isFinite(input.manualOvertimeMinutes) || input.manualOvertimeMinutes < 0) {
+          throw new Error("Overtime minutes must be 0 or higher.");
+        }
+      }
+      if (input.unpaidBreakMinutes !== undefined && input.unpaidBreakMinutes !== null) {
+        if (
+          !Number.isFinite(input.unpaidBreakMinutes) ||
+          input.unpaidBreakMinutes < 0 ||
+          input.unpaidBreakMinutes > 240
+        ) {
+          throw new Error("Unpaid break minutes must be between 0 and 240.");
+        }
+      }
+
+      const evalOpts = { timeZone: state.timezone, breakPolicy: state.attendancePolicy };
+      const nowMs = Date.now();
+
+      const buildValidatedShift = (base: AttendanceShiftRecord): AttendanceShiftRecord => {
+        const nextWorkDate = input.workDate !== undefined ? input.workDate.trim() : base.workDate;
+        const nextTimeIn =
+          input.timeIn !== undefined ? (input.timeIn ? input.timeIn.trim() : null) : base.timeIn;
+        const nextTimeOut =
+          input.timeOut !== undefined
+            ? input.timeOut
+              ? input.timeOut.trim()
+              : null
+            : base.timeOut;
+        if (nextTimeIn && Number.isNaN(Date.parse(nextTimeIn))) {
+          throw new Error("Enter a valid clock-in time.");
+        }
+        if (nextTimeOut && Number.isNaN(Date.parse(nextTimeOut))) {
+          throw new Error("Enter a valid clock-out time.");
+        }
+        if (nextTimeIn && nextTimeOut && Date.parse(nextTimeOut) <= Date.parse(nextTimeIn)) {
+          throw new Error("Clock-out time must be later than clock-in time.");
+        }
+        const nextBreak =
+          input.unpaidBreakMinutes !== undefined
+            ? input.unpaidBreakMinutes === null
+              ? null
+              : Math.min(240, Math.max(0, Math.floor(input.unpaidBreakMinutes)))
+            : (base.unpaidBreakMinutes ?? null);
+        const nextNotes =
+          input.notes !== undefined
+            ? input.notes && input.notes.trim()
+              ? input.notes.trim().slice(0, 300)
+              : null
+            : (base.notes ?? null);
+
+        const provisional: AttendanceShiftRecord = {
+          ...base,
+          workDate: nextWorkDate,
+          timeIn: nextTimeIn,
+          timeOut: nextTimeOut,
+          unpaidBreakMinutes: nextBreak,
+          notes: nextNotes,
+        };
+        const { workedMinutes } = resolveAttendanceShiftMinutes(provisional, nowMs, evalOpts);
+        const nextManualOt =
+          input.manualOvertimeMinutes !== undefined
+            ? input.manualOvertimeMinutes === null
+              ? null
+              : Math.max(0, Math.min(workedMinutes, Math.floor(input.manualOvertimeMinutes)))
+            : base.manualOvertimeMinutes !== null && base.manualOvertimeMinutes !== undefined
+              ? Math.max(0, Math.min(workedMinutes, Math.floor(base.manualOvertimeMinutes)))
+              : null;
+        return {
+          ...provisional,
+          manualOvertimeMinutes: nextManualOt,
+          overtimeHours: nextManualOt === null ? 0 : Math.round((nextManualOt / 60) * 100) / 100,
+        };
+      };
 
       if (!hasConfiguredSupabaseEnv()) {
         const curShop = loadLocalPreviewShop();
@@ -12417,22 +12669,24 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         if (!target) {
           throw new Error("Shift record not found.");
         }
-        const { workedMinutes } = resolveAttendanceShiftMinutes(target);
-        const clampedMinutes =
-          rawMinutes === null ? null : Math.max(0, Math.min(workedMinutes, Math.floor(rawMinutes)));
-        const overtimeHours =
-          clampedMinutes === null ? 0 : Math.round((clampedMinutes / 60) * 100) / 100;
-
-        const nextLogs = prevLogs.map((r) =>
-          r.id === shiftId
-            ? {
-                ...r,
-                manualOvertimeMinutes: clampedMinutes,
-                overtimeHours,
-              }
-            : r,
-        );
-        updateLocalPreviewShop({ attendanceLogs: nextLogs });
+        const updated = buildValidatedShift(target);
+        const nextLogs = prevLogs.map((r) => (r.id === shiftId ? updated : r));
+        const nextStaff = (curShop.staff ?? []).map((st) => {
+          if (st.id !== updated.employeeId) return st;
+          const activeOpen = nextLogs.some(
+            (a) =>
+              a.employeeId === st.id &&
+              Boolean(a.timeIn) &&
+              !a.timeOut &&
+              !isShiftStaleOpen(a, nowMs, state.timezone),
+          );
+          return {
+            ...st,
+            status: activeOpen ? ("On shift" as const) : ("Off today" as const),
+            hoursThisPeriod: computePeriodHoursForEmployee(st.id, nextLogs, nowMs, evalOpts),
+          };
+        });
+        updateLocalPreviewShop({ attendanceLogs: nextLogs, staff: nextStaff });
         refresh();
         return;
       }
@@ -12452,6 +12706,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           throw new Error("Shift record not found.");
         }
         const r = rowData as Row;
+        const otRef = shiftOvertimeOverridesRef.current.get(state.businessId);
+        const brkRef = shiftBreakOverridesRef.current.get(state.businessId);
         targetShift = {
           id: String(r.id),
           employeeId: String(r.employee_id),
@@ -12460,14 +12716,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           timeOut: r.time_out ? String(r.time_out) : null,
           status: String(r.status ?? "present"),
           notes: r.notes ? String(r.notes) : null,
+          overtimeHours: Number(r.overtime_hours ?? 0),
+          manualOvertimeMinutes: otRef?.get(shiftId) ?? null,
+          unpaidBreakMinutes: brkRef?.get(shiftId) ?? null,
         };
       }
 
-      const { workedMinutes } = resolveAttendanceShiftMinutes(targetShift);
-      const clampedMinutes =
-        rawMinutes === null ? null : Math.max(0, Math.min(workedMinutes, Math.floor(rawMinutes)));
-      const overtimeHours =
-        clampedMinutes === null ? 0 : Math.round((clampedMinutes / 60) * 100) / 100;
+      const updated = buildValidatedShift(targetShift);
 
       const { data: currentSet, error: setErr } = await db
         .from("business_settings")
@@ -12478,15 +12733,25 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         throw new Error(extractErrorMessage(setErr, "Could not load business settings."));
       }
       const currentExtra = (currentSet?.extra as Record<string, any>) ?? {};
-      const currentOverrides =
+      const currentOtOverrides =
         currentExtra.shift_overtime_overrides &&
         typeof currentExtra.shift_overtime_overrides === "object"
           ? { ...(currentExtra.shift_overtime_overrides as Record<string, unknown>) }
           : {};
-      if (clampedMinutes === null) {
-        delete currentOverrides[shiftId];
+      if (updated.manualOvertimeMinutes === null || updated.manualOvertimeMinutes === undefined) {
+        delete currentOtOverrides[shiftId];
       } else {
-        currentOverrides[shiftId] = clampedMinutes;
+        currentOtOverrides[shiftId] = updated.manualOvertimeMinutes;
+      }
+
+      const currentBreakOverrides =
+        currentExtra.shift_break_overrides && typeof currentExtra.shift_break_overrides === "object"
+          ? { ...(currentExtra.shift_break_overrides as Record<string, unknown>) }
+          : {};
+      if (updated.unpaidBreakMinutes === null || updated.unpaidBreakMinutes === undefined) {
+        delete currentBreakOverrides[shiftId];
+      } else {
+        currentBreakOverrides[shiftId] = updated.unpaidBreakMinutes;
       }
 
       const { error: updateSettingsErr } = await db
@@ -12494,37 +12759,68 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         .update({
           extra: {
             ...currentExtra,
-            shift_overtime_overrides: currentOverrides,
+            shift_overtime_overrides: currentOtOverrides,
+            shift_break_overrides: currentBreakOverrides,
           },
         })
         .eq("business_id", state.businessId);
       if (updateSettingsErr) {
-        throw new Error(
-          extractErrorMessage(updateSettingsErr, "Could not save shift overtime override."),
-        );
+        throw new Error(extractErrorMessage(updateSettingsErr, "Could not save shift overrides."));
       }
 
       const { error: attErr } = await db
         .from("attendance")
-        .update({ overtime_hours: overtimeHours })
+        .update({
+          work_date: updated.workDate,
+          time_in: updated.timeIn,
+          time_out: updated.timeOut,
+          notes: updated.notes ?? null,
+          overtime_hours: updated.overtimeHours ?? 0,
+        })
         .eq("id", shiftId)
         .eq("business_id", state.businessId);
       if (attErr) {
-        throw new Error(extractErrorMessage(attErr, "Could not update shift overtime hours."));
+        throw new Error(extractErrorMessage(attErr, "Could not update shift record."));
       }
 
-      const refMap =
+      const otRefMap =
         shiftOvertimeOverridesRef.current.get(state.businessId) ?? new Map<string, number>();
-      if (clampedMinutes === null) {
-        refMap.delete(shiftId);
+      if (updated.manualOvertimeMinutes === null || updated.manualOvertimeMinutes === undefined) {
+        otRefMap.delete(shiftId);
       } else {
-        refMap.set(shiftId, clampedMinutes);
+        otRefMap.set(shiftId, updated.manualOvertimeMinutes);
       }
-      shiftOvertimeOverridesRef.current.set(state.businessId, refMap);
+      shiftOvertimeOverridesRef.current.set(state.businessId, otRefMap);
+
+      const breakRefMap =
+        shiftBreakOverridesRef.current.get(state.businessId) ?? new Map<string, number>();
+      if (updated.unpaidBreakMinutes === null || updated.unpaidBreakMinutes === undefined) {
+        breakRefMap.delete(shiftId);
+      } else {
+        breakRefMap.set(shiftId, updated.unpaidBreakMinutes);
+      }
+      shiftBreakOverridesRef.current.set(state.businessId, breakRefMap);
 
       refresh();
     },
-    [state.businessId, state.businessRole, state.attendanceLogs, refresh],
+    [
+      state.businessId,
+      state.businessRole,
+      state.attendanceLogs,
+      state.timezone,
+      state.attendancePolicy,
+      refresh,
+    ],
+  );
+
+  const setShiftOvertimeOverride = useCallback(
+    async (input: { shiftId: string; manualOvertimeMinutes: number | null }) => {
+      await updateAttendanceShift({
+        shiftId: input.shiftId,
+        manualOvertimeMinutes: input.manualOvertimeMinutes,
+      });
+    },
+    [updateAttendanceShift],
   );
 
   const setPayslipPayAdjustment = useCallback(
@@ -13208,7 +13504,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       }
 
       let overrideMap = shiftOvertimeOverridesRef.current.get(state.businessId);
-      if (!overrideMap) {
+      let breakMap = shiftBreakOverridesRef.current.get(state.businessId);
+      if (!overrideMap || !breakMap) {
         const { data: settingsData } = await db
           .from("business_settings")
           .select("extra")
@@ -13228,6 +13525,19 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           }
         }
         shiftOvertimeOverridesRef.current.set(state.businessId, overrideMap);
+
+        const rawBreaks =
+          extraData.shift_break_overrides && typeof extraData.shift_break_overrides === "object"
+            ? (extraData.shift_break_overrides as Record<string, unknown>)
+            : {};
+        breakMap = new Map<string, number>();
+        for (const [sid, mins] of Object.entries(rawBreaks)) {
+          const num = Number(mins);
+          if (sid && Number.isFinite(num) && num >= 0) {
+            breakMap.set(sid, Math.min(240, Math.floor(num)));
+          }
+        }
+        shiftBreakOverridesRef.current.set(state.businessId, breakMap);
       }
 
       let query = db
@@ -13252,6 +13562,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const mapped: AttendanceShiftRecord[] = ((data ?? []) as Row[]).map((a) => {
         const shiftId = String(a.id);
         const manualOverride = overrideMap.get(shiftId);
+        const manualBreak = breakMap.get(shiftId);
         return {
           id: shiftId,
           employeeId: String(a.employee_id),
@@ -13262,6 +13573,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           notes: a.notes ? String(a.notes) : null,
           overtimeHours: Number(a.overtime_hours ?? 0),
           manualOvertimeMinutes: manualOverride !== undefined ? manualOverride : null,
+          unpaidBreakMinutes: manualBreak !== undefined ? manualBreak : null,
         };
       });
       return filterByRangeAndStaff(mapped);
@@ -16032,6 +16344,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       clockByEmployeeId: guardAsync(clockByEmployeeId),
       undoAttendanceScan: guardAsync(undoAttendanceScan),
       setShiftOvertimeOverride: guardAsync(setShiftOvertimeOverride),
+      saveAttendanceBreakPolicy: guardAsync(saveAttendanceBreakPolicy),
+      updateAttendanceShift: guardAsync(updateAttendanceShift),
       setPayslipPayAdjustment: guardAsync(setPayslipPayAdjustment),
       saveStaffStatutoryConfig: guardAsync(saveStaffStatutoryConfig),
       bulkSaveStaffStatutoryConfigs: guardAsync(bulkSaveStaffStatutoryConfigs),
@@ -16149,6 +16463,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
     clockByEmployeeId,
     undoAttendanceScan,
     setShiftOvertimeOverride,
+    saveAttendanceBreakPolicy,
+    updateAttendanceShift,
     setPayslipPayAdjustment,
     saveStaffStatutoryConfig,
     bulkSaveStaffStatutoryConfigs,

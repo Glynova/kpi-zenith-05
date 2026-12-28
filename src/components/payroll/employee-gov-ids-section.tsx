@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import {
+  getEmployeeGovIdEncryptionStatus,
   listMaskedEmployeeGovIds,
   revealEmployeeGovId,
   saveEmployeeGovId,
@@ -14,6 +15,12 @@ import {
 import type { PayrollEmployeeFieldDescriptor } from "@/lib/payroll";
 
 const DEFAULT_REVEAL_MASK_MS = 30_000;
+const ENCRYPTION_CONFIG_ERROR_RE =
+  /Database encryption setup is pending|No server encryption secret|PAYROLL_ID_ACTIVE_KEY_ID|PAYROLL_ID_ENCRYPTION_KEYS|Encryption key .* (?:empty|must decode)|Active encryption key|Decryption key .* not found/i;
+
+function isEncryptionConfigError(message: string): boolean {
+  return ENCRYPTION_CONFIG_ERROR_RE.test(message);
+}
 
 export function EmployeeGovIdsSection({
   businessId,
@@ -34,6 +41,10 @@ export function EmployeeGovIdsSection({
   const [loading, setLoading] = useState(false);
   const [busyType, setBusyType] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [encryptionStatus, setEncryptionStatus] = useState<{
+    configured: boolean;
+    message: string | null;
+  }>({ configured: true, message: null });
 
   const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
@@ -63,9 +74,14 @@ export function EmployeeGovIdsSection({
     setLoading(true);
     setLoadError(null);
     try {
-      const list = await listMaskedEmployeeGovIds({
-        data: { businessId, employeeId },
-      });
+      const [list, status] = await Promise.all([
+        listMaskedEmployeeGovIds({
+          data: { businessId, employeeId },
+        }),
+        getEmployeeGovIdEncryptionStatus({
+          data: { businessId },
+        }),
+      ]);
       const map: Record<string, string> = {};
       for (const item of list) {
         if (item.countryCode.toUpperCase() === countryCode.toUpperCase()) {
@@ -73,6 +89,7 @@ export function EmployeeGovIdsSection({
         }
       }
       setMaskedByType(map);
+      setEncryptionStatus(status);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Could not load masked government IDs.");
     } finally {
@@ -126,7 +143,17 @@ export function EmployeeGovIdsSection({
         `${field.label} revealed (audit-logged). Auto-masks in ${Math.round(maskAfter / 1000)}s.`,
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : `Could not reveal ${field.label}.`);
+      const msg = err instanceof Error ? err.message : `Could not reveal ${field.label}.`;
+      if (isEncryptionConfigError(msg)) {
+        setEncryptionStatus({ configured: false, message: msg });
+        toast.error(
+          /migration|pending/i.test(msg)
+            ? "Database encryption setup is pending. Apply the latest database migration to enable saving and revealing IDs."
+            : "Government ID encryption is temporarily unavailable.",
+        );
+      } else {
+        toast.error(msg);
+      }
     } finally {
       setBusyType(null);
     }
@@ -170,7 +197,17 @@ export function EmployeeGovIdsSection({
       });
       toast.success(`Saved encrypted ${field.label}.`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : `Could not save ${field.label}.`);
+      const msg = err instanceof Error ? err.message : `Could not save ${field.label}.`;
+      if (isEncryptionConfigError(msg)) {
+        setEncryptionStatus({ configured: false, message: msg });
+        toast.error(
+          /migration|pending/i.test(msg)
+            ? "Database encryption setup is pending. Apply the latest database migration to enable saving and revealing IDs."
+            : "Government ID encryption is temporarily unavailable.",
+        );
+      } else {
+        toast.error(msg);
+      }
     } finally {
       setBusyType(null);
     }
@@ -204,6 +241,28 @@ export function EmployeeGovIdsSection({
         <span className="text-xs text-muted-foreground">Encrypted · Reveal audited</span>
       </div>
 
+      {!encryptionStatus.configured ? (
+        <div
+          role="status"
+          aria-label="Government ID encryption unavailable"
+          className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-900 dark:text-amber-200"
+        >
+          <p className="flex items-start gap-1.5 font-semibold">
+            <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>
+              {/migration|pending/i.test(encryptionStatus.message ?? "")
+                ? "Database encryption setup is pending"
+                : "Government ID encryption is temporarily unavailable"}
+            </span>
+          </p>
+          <p className="pl-5 text-amber-800/90 dark:text-amber-200/90">
+            {/migration|pending/i.test(encryptionStatus.message ?? "")
+              ? "Apply the latest database migration to enable automatic staff government ID encryption without server secrets."
+              : "Saving and revealing IDs stay paused to protect staff records until encryption is ready."}
+          </p>
+        </div>
+      ) : null}
+
       {loadError ? (
         <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
           <ShieldAlert className="size-3.5 shrink-0" />
@@ -230,9 +289,9 @@ export function EmployeeGovIdsSection({
                     <span className="font-mono text-xs text-foreground">{revealed ?? masked}</span>
                     <button
                       type="button"
-                      disabled={isBusy}
+                      disabled={isBusy || (!revealed && !encryptionStatus.configured)}
                       onClick={() => void handleToggleReveal(field)}
-                      className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {revealed ? (
                         <>
@@ -259,9 +318,16 @@ export function EmployeeGovIdsSection({
                   id={`gov-${key}`}
                   type="text"
                   autoComplete="off"
+                  disabled={!encryptionStatus.configured}
                   value={draft}
                   onChange={(e) => setDraftByType((prev) => ({ ...prev, [key]: e.target.value }))}
-                  placeholder={masked ? "Enter new value to replace" : field.placeholder}
+                  placeholder={
+                    !encryptionStatus.configured
+                      ? "Temporarily unavailable"
+                      : masked
+                        ? "Enter new value to replace"
+                        : field.placeholder
+                  }
                   className="h-9 text-xs font-mono"
                 />
                 <Button
@@ -269,7 +335,7 @@ export function EmployeeGovIdsSection({
                   size="sm"
                   variant="outline"
                   className="h-9 shrink-0 text-xs"
-                  disabled={isBusy || !draft.trim()}
+                  disabled={isBusy || !encryptionStatus.configured || !draft.trim()}
                   onClick={() => void handleSaveField(field)}
                 >
                   <Save className="mr-1 size-3" />

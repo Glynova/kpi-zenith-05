@@ -52,6 +52,7 @@ export function PayslipStatutoryDialog({
   endDate,
   periodFactor,
   currency,
+  fallbackCountryCode,
   payrollContext,
   onSaved,
 }: {
@@ -62,6 +63,7 @@ export function PayslipStatutoryDialog({
   endDate: string;
   periodFactor: number;
   currency: string;
+  fallbackCountryCode?: string | null;
   payrollContext?: EmployeePayrollContext | null;
   onSaved?: () => void;
 }) {
@@ -75,9 +77,10 @@ export function PayslipStatutoryDialog({
         workCountry: payrollContext?.employment?.workCountry ?? null,
         taxResidency: payrollContext?.employment?.taxResidency ?? null,
         legalEntityCountryCode: payrollContext?.legalEntity?.countryCode ?? null,
+        fallbackCountryCode: fallbackCountryCode ?? null,
         legacySource: payrollContext?.legacySource ?? null,
       }),
-    [packRegistry, payrollContext],
+    [fallbackCountryCode, packRegistry, payrollContext],
   );
 
   const entityCurrency = payrollContext?.legalEntity?.currencyCode || currency;

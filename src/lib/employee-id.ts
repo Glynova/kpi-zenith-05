@@ -11,6 +11,70 @@ export type StaffOvertimeConfig = {
   overtimeHourlyRate?: number | null;
 };
 
+export const STALE_SHIFT_THRESHOLD_MS = 16 * 3_600_000;
+
+export type AttendanceBreakPolicy = {
+  defaultBreakMinutes: number;
+  breakAppliesAfterMinutes: number;
+};
+
+export const DEFAULT_ATTENDANCE_BREAK_POLICY: AttendanceBreakPolicy = {
+  defaultBreakMinutes: 0,
+  breakAppliesAfterMinutes: 300,
+};
+
+export function normalizeAttendanceBreakPolicy(
+  input?: Partial<AttendanceBreakPolicy> | null,
+): AttendanceBreakPolicy {
+  const rawBreak = Number(input?.defaultBreakMinutes);
+  const rawThreshold = Number(input?.breakAppliesAfterMinutes);
+  const defaultBreakMinutes =
+    Number.isFinite(rawBreak) && rawBreak >= 0
+      ? Math.min(240, Math.floor(rawBreak))
+      : DEFAULT_ATTENDANCE_BREAK_POLICY.defaultBreakMinutes;
+  const breakAppliesAfterMinutes =
+    Number.isFinite(rawThreshold) && rawThreshold >= 0
+      ? Math.min(1440, Math.floor(rawThreshold))
+      : DEFAULT_ATTENDANCE_BREAK_POLICY.breakAppliesAfterMinutes;
+  return { defaultBreakMinutes, breakAppliesAfterMinutes };
+}
+
+export type AttendanceEvaluationOptions = {
+  timeZone?: string | null;
+  breakPolicy?: Partial<AttendanceBreakPolicy> | null;
+};
+
+export function getDateStringInTimezone(
+  dateOrMs: Date | string | number = Date.now(),
+  timeZone?: string | null,
+): string {
+  const dt = dateOrMs instanceof Date ? dateOrMs : new Date(dateOrMs);
+  const safeDt = Number.isNaN(dt.getTime()) ? new Date() : dt;
+  const cleanTz = typeof timeZone === "string" ? timeZone.trim() : "";
+  if (cleanTz) {
+    try {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: cleanTz,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(safeDt);
+      const year = parts.find((p) => p.type === "year")?.value;
+      const month = parts.find((p) => p.type === "month")?.value;
+      const day = parts.find((p) => p.type === "day")?.value;
+      if (year && month && day) {
+        return `${year}-${month}-${day}`;
+      }
+    } catch {
+      // Invalid IANA timezone string — fall back to local device date below
+    }
+  }
+  const y = safeDt.getFullYear();
+  const m = String(safeDt.getMonth() + 1).padStart(2, "0");
+  const d = String(safeDt.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 export type AttendanceShiftRecord = {
   id: string;
   employeeId: string;
@@ -21,13 +85,31 @@ export type AttendanceShiftRecord = {
   notes?: string | null;
   overtimeHours?: number;
   manualOvertimeMinutes?: number | null;
+  unpaidBreakMinutes?: number | null;
 };
+
+export function isShiftStaleOpen(
+  row: Pick<AttendanceShiftRecord, "workDate" | "timeIn" | "timeOut">,
+  nowMs = Date.now(),
+  timeZone?: string | null,
+): boolean {
+  if (!row.timeIn || row.timeOut) return false;
+  const todayStr = getDateStringInTimezone(nowMs, timeZone);
+  if (row.workDate && row.workDate < todayStr) return true;
+  const startMs = Date.parse(row.timeIn);
+  if (Number.isFinite(startMs) && nowMs - startMs > STALE_SHIFT_THRESHOLD_MS) {
+    return true;
+  }
+  return false;
+}
 
 export type ClockToggleOutcome = {
   action: "time_in" | "time_out";
   timestampIso: string;
   shiftId?: string;
   durationMs?: number;
+  staleUnclosedShiftId?: string | null;
+  staleUnclosedWorkDate?: string | null;
 };
 
 export type EmployeeIdClockOutcome<TStaff> = ClockToggleOutcome & {
@@ -161,6 +243,7 @@ export type StaffShiftStatusSummary = {
 export function resolveStaffShiftSummary(
   member: { id: string; status?: string; clockedInAt?: string | null } | null | undefined,
   attendanceLogs: readonly AttendanceShiftRecord[],
+  options?: { nowMs?: number; timeZone?: string | null },
 ): StaffShiftStatusSummary {
   if (!member) {
     return {
@@ -172,12 +255,15 @@ export function resolveStaffShiftSummary(
     };
   }
 
-  const openLog =
-    attendanceLogs.find(
-      (row) => row.employeeId === member.id && Boolean(row.timeIn) && !row.timeOut,
-    ) ?? null;
-  const isOnShift = member.status === "On shift" || Boolean(openLog);
-  const startedAtIso = openLog?.timeIn ?? null;
+  const nowMs = options?.nowMs ?? Date.now();
+  const timeZone = options?.timeZone;
+  const openLogs = attendanceLogs.filter(
+    (row) => row.employeeId === member.id && Boolean(row.timeIn) && !row.timeOut,
+  );
+  const activeOpenLog = openLogs.find((row) => !isShiftStaleOpen(row, nowMs, timeZone)) ?? null;
+  const hasOnlyStaleOpen = openLogs.length > 0 && !activeOpenLog;
+  const isOnShift = activeOpenLog ? true : hasOnlyStaleOpen ? false : member.status === "On shift";
+  const startedAtIso = activeOpenLog?.timeIn ?? null;
   const fallbackClockLabel =
     member.clockedInAt && isOnShift
       ? member.clockedInAt.replace(/^Today,\s*/i, "").trim() || null
@@ -350,43 +436,108 @@ export function formatStaffOvertimeSummary(
 
 export type AttendanceRowMinutesResult = {
   workedMinutes: number;
+  grossMinutes: number;
+  breakMinutes: number;
+  breakSource: "auto" | "manual" | "none";
   isOpenShift: boolean;
+  isMissingClockOut: boolean;
+  /** @deprecated Auto-8h legacy credits are no longer paid; always false. */
   isLegacyCredit: boolean;
 };
 
 export function resolveAttendanceShiftMinutes(
   row: AttendanceShiftRecord,
   nowMs = Date.now(),
+  options?: AttendanceEvaluationOptions,
 ): AttendanceRowMinutesResult {
   if (!row.timeIn) {
-    return { workedMinutes: 0, isOpenShift: false, isLegacyCredit: false };
+    return {
+      workedMinutes: 0,
+      grossMinutes: 0,
+      breakMinutes: 0,
+      breakSource: "none",
+      isOpenShift: false,
+      isMissingClockOut: false,
+      isLegacyCredit: false,
+    };
   }
-  const todayStr = new Date(nowMs).toISOString().slice(0, 10);
   if (row.timeOut) {
-    const mins = Math.floor(computeShiftDurationMs(row.timeIn, row.timeOut, nowMs) / 60_000);
-    return { workedMinutes: Math.max(0, mins), isOpenShift: false, isLegacyCredit: false };
+    const grossMinutes = Math.max(
+      0,
+      Math.floor(computeShiftDurationMs(row.timeIn, row.timeOut, nowMs) / 60_000),
+    );
+    const hasManualBreak =
+      row.unpaidBreakMinutes !== null &&
+      row.unpaidBreakMinutes !== undefined &&
+      Number.isFinite(Number(row.unpaidBreakMinutes));
+    const policy = normalizeAttendanceBreakPolicy(options?.breakPolicy);
+    let breakMinutes = 0;
+    let breakSource: "auto" | "manual" | "none" = "none";
+    if (hasManualBreak) {
+      breakMinutes = Math.min(
+        grossMinutes,
+        Math.max(0, Math.floor(Number(row.unpaidBreakMinutes))),
+      );
+      breakSource = "manual";
+    } else if (policy.defaultBreakMinutes > 0 && grossMinutes >= policy.breakAppliesAfterMinutes) {
+      breakMinutes = Math.min(grossMinutes, policy.defaultBreakMinutes);
+      breakSource = "auto";
+    }
+    const workedMinutes = Math.max(0, grossMinutes - breakMinutes);
+    return {
+      workedMinutes,
+      grossMinutes,
+      breakMinutes,
+      breakSource,
+      isOpenShift: false,
+      isMissingClockOut: false,
+      isLegacyCredit: false,
+    };
   }
-  if (row.workDate && row.workDate < todayStr) {
-    // Legacy attendance rows created without time_out keep standard 8h day credit
-    return { workedMinutes: MINUTES_PER_WORKDAY, isOpenShift: false, isLegacyCredit: true };
+  const elapsedMinutes = Math.max(
+    0,
+    Math.floor(computeShiftDurationMs(row.timeIn, null, nowMs) / 60_000),
+  );
+  if (isShiftStaleOpen(row, nowMs, options?.timeZone)) {
+    return {
+      workedMinutes: 0,
+      grossMinutes: elapsedMinutes,
+      breakMinutes: 0,
+      breakSource: "none",
+      isOpenShift: false,
+      isMissingClockOut: true,
+      isLegacyCredit: false,
+    };
   }
-  const mins = Math.floor(computeShiftDurationMs(row.timeIn, null, nowMs) / 60_000);
-  return { workedMinutes: Math.max(0, mins), isOpenShift: true, isLegacyCredit: false };
+  return {
+    workedMinutes: 0,
+    grossMinutes: elapsedMinutes,
+    breakMinutes: 0,
+    breakSource: "none",
+    isOpenShift: true,
+    isMissingClockOut: false,
+    isLegacyCredit: false,
+  };
 }
 
 export type ShiftOvertimeAllocation = {
   shiftId: string;
   workedMinutes: number;
+  grossMinutes: number;
+  breakMinutes: number;
+  breakSource: "auto" | "manual" | "none";
   regularMinutes: number;
   overtimeMinutes: number;
   overtimeSource: "auto" | "manual";
   isOpenShift: boolean;
+  isMissingClockOut: boolean;
   isLegacyCredit: boolean;
 };
 
 export function resolveDailyShiftOvertimeAllocations(
   attendanceLogs: readonly AttendanceShiftRecord[],
   nowMs = Date.now(),
+  options?: AttendanceEvaluationOptions,
 ): Map<string, ShiftOvertimeAllocation> {
   const groups = new Map<string, AttendanceShiftRecord[]>();
 
@@ -413,10 +564,33 @@ export function resolveDailyShiftOvertimeAllocations(
     let regularUsed = 0;
 
     for (const shift of chronological) {
-      const { workedMinutes, isOpenShift, isLegacyCredit } = resolveAttendanceShiftMinutes(
-        shift,
-        nowMs,
-      );
+      const resolved = resolveAttendanceShiftMinutes(shift, nowMs, options);
+      const {
+        workedMinutes,
+        grossMinutes,
+        breakMinutes,
+        breakSource,
+        isOpenShift,
+        isMissingClockOut,
+        isLegacyCredit,
+      } = resolved;
+
+      if (isOpenShift || isMissingClockOut) {
+        allocations.set(shift.id, {
+          shiftId: shift.id,
+          workedMinutes: 0,
+          grossMinutes,
+          breakMinutes: 0,
+          breakSource: "none",
+          regularMinutes: 0,
+          overtimeMinutes: 0,
+          overtimeSource: "auto",
+          isOpenShift,
+          isMissingClockOut,
+          isLegacyCredit,
+        });
+        continue;
+      }
 
       const hasManualOverride =
         shift.manualOvertimeMinutes !== null &&
@@ -446,10 +620,14 @@ export function resolveDailyShiftOvertimeAllocations(
       allocations.set(shift.id, {
         shiftId: shift.id,
         workedMinutes,
+        grossMinutes,
+        breakMinutes,
+        breakSource,
         regularMinutes,
         overtimeMinutes,
         overtimeSource,
         isOpenShift,
+        isMissingClockOut,
         isLegacyCredit,
       });
     }
@@ -462,11 +640,12 @@ export function computePeriodMinutesForEmployee(
   employeeId: string,
   attendanceLogs: readonly AttendanceShiftRecord[],
   nowMs = Date.now(),
+  options?: AttendanceEvaluationOptions,
 ): number {
   let totalMinutes = 0;
   for (const row of attendanceLogs) {
     if (row.employeeId !== employeeId) continue;
-    totalMinutes += resolveAttendanceShiftMinutes(row, nowMs).workedMinutes;
+    totalMinutes += resolveAttendanceShiftMinutes(row, nowMs, options).workedMinutes;
   }
   return Math.max(0, totalMinutes);
 }
@@ -475,8 +654,9 @@ export function computePeriodHoursForEmployee(
   employeeId: string,
   attendanceLogs: readonly AttendanceShiftRecord[],
   nowMs = Date.now(),
+  options?: AttendanceEvaluationOptions,
 ): number {
-  const totalMinutes = computePeriodMinutesForEmployee(employeeId, attendanceLogs, nowMs);
+  const totalMinutes = computePeriodMinutesForEmployee(employeeId, attendanceLogs, nowMs, options);
   return Math.round((totalMinutes / 60) * 100) / 100;
 }
 
@@ -485,12 +665,17 @@ export function resolveStaffWorkedMinutes(params: {
   attendanceLogs: readonly AttendanceShiftRecord[];
   fallbackHours?: number;
   nowMs?: number;
+  timeZone?: string | null;
+  breakPolicy?: Partial<AttendanceBreakPolicy> | null;
 }): number {
   const hasLogs = params.attendanceLogs.some(
     (row) => row.employeeId === params.employeeId && Boolean(row.timeIn),
   );
   if (hasLogs) {
-    return computePeriodMinutesForEmployee(params.employeeId, params.attendanceLogs, params.nowMs);
+    return computePeriodMinutesForEmployee(params.employeeId, params.attendanceLogs, params.nowMs, {
+      timeZone: params.timeZone,
+      breakPolicy: params.breakPolicy,
+    });
   }
   const safeHours =
     typeof params.fallbackHours === "number" && Number.isFinite(params.fallbackHours)
@@ -505,6 +690,8 @@ export function resolveStaffRegularAndOvertimeMinutes(params: {
   allocations?: Map<string, ShiftOvertimeAllocation>;
   fallbackHours?: number;
   nowMs?: number;
+  timeZone?: string | null;
+  breakPolicy?: Partial<AttendanceBreakPolicy> | null;
 }): {
   workedMinutes: number;
   regularMinutes: number;
@@ -521,8 +708,12 @@ export function resolveStaffRegularAndOvertimeMinutes(params: {
       overtimeMinutes: 0,
     };
   }
+  const evalOptions: AttendanceEvaluationOptions = {
+    timeZone: params.timeZone,
+    breakPolicy: params.breakPolicy,
+  };
   const allocations =
-    params.allocations ?? resolveDailyShiftOvertimeAllocations(empLogs, params.nowMs);
+    params.allocations ?? resolveDailyShiftOvertimeAllocations(empLogs, params.nowMs, evalOptions);
   let workedMinutes = 0;
   let regularMinutes = 0;
   let overtimeMinutes = 0;
@@ -533,7 +724,7 @@ export function resolveStaffRegularAndOvertimeMinutes(params: {
       regularMinutes += alloc.regularMinutes;
       overtimeMinutes += alloc.overtimeMinutes;
     } else {
-      const { workedMinutes: mins } = resolveAttendanceShiftMinutes(row, params.nowMs);
+      const { workedMinutes: mins } = resolveAttendanceShiftMinutes(row, params.nowMs, evalOptions);
       workedMinutes += mins;
       regularMinutes += mins;
     }

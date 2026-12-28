@@ -5,12 +5,17 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 import {
+  getEmployeeGovIdEncryptionStatusCore,
   listMaskedEmployeeGovIdsCore,
   revealEmployeeGovIdCore,
   saveEmployeeGovIdCore,
   type MaskedEmployeeGovId,
   type RevealedEmployeeGovId,
 } from "./payroll-gov-ids.server";
+
+const BusinessInputSchema = z.object({
+  businessId: z.string().uuid(),
+});
 
 const ListInputSchema = z.object({
   businessId: z.string().uuid(),
@@ -38,6 +43,16 @@ const RevealInputSchema = z.object({
     .regex(/^[A-Za-z]{2}$/),
   idType: z.string().trim().min(1).max(48),
 });
+
+export const getEmployeeGovIdEncryptionStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((raw: unknown) => BusinessInputSchema.parse(raw))
+  .handler(async ({ data, context }) => {
+    return getEmployeeGovIdEncryptionStatusCore({
+      supabase: context.supabase as any,
+      businessId: data.businessId,
+    });
+  });
 
 export const listMaskedEmployeeGovIds = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

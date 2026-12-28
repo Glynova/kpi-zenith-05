@@ -663,6 +663,16 @@ export function TimeHistoryPayslipsPanel({
                         <InlineStatus tone="nominal">On shift</InlineStatus>
                       </>
                     ) : null}
+                    {(p.missingClockOutCount ?? 0) > 0 ? (
+                      <>
+                        <span className="text-xs text-muted-foreground" aria-hidden="true">
+                          ·
+                        </span>
+                        <InlineStatus tone="accent">
+                          {p.missingClockOutCount} missing clock-out
+                        </InlineStatus>
+                      </>
+                    ) : null}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground tabular-nums">
                     <span>
@@ -893,7 +903,7 @@ export function TimeHistoryPayslipsPanel({
                               tone={
                                 shift.isOpenShift
                                   ? "nominal"
-                                  : shift.isLegacyCredit
+                                  : shift.isMissingClockOut
                                     ? "accent"
                                     : "muted"
                               }

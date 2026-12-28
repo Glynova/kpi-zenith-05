@@ -15,12 +15,16 @@ import {
   formatShiftDuration,
   formatStaffOvertimeSummary,
   formatStaffPayAdjustmentSummary,
+  getDateStringInTimezone,
   isPayslipPeriodAdjustmentEmpty,
+  isShiftStaleOpen,
   isShiftToggleShortcutEvent,
+  normalizeAttendanceBreakPolicy,
   normalizeEmployeeId,
   normalizePayslipPeriodAdjustment,
   normalizeStaffOvertimeConfig,
   normalizeStaffRecurringPayConfig,
+  resolveAttendanceShiftMinutes,
   resolveCurrentStaffMember,
   resolveDailyShiftOvertimeAllocations,
   resolvePayslipPayAdjustments,
@@ -114,8 +118,8 @@ describe("employee ID helpers", () => {
       },
     ];
 
-    // 4h morning + 4h afternoon (13:00 -> 17:00) + 8h legacy prior-day unclosed row = 16h
-    expect(computePeriodHoursForEmployee("s1", logs, nowMs)).toBe(16);
+    // Only closed shift counts toward pay: 4h morning (ongoing afternoon & prior-day missing clock-out excluded)
+    expect(computePeriodHoursForEmployee("s1", logs, nowMs)).toBe(4);
     expect(computePeriodHoursForEmployee("s2", logs, nowMs)).toBe(1.5);
   });
 
@@ -199,13 +203,14 @@ describe("employee ID helpers", () => {
       },
     ];
 
-    const onShift = resolveStaffShiftSummary(staff[1], logs);
+    const evalOpts = { nowMs: Date.parse("2026-12-17T12:00:00.000Z"), timeZone: "UTC" };
+    const onShift = resolveStaffShiftSummary(staff[1], logs, evalOpts);
     expect(onShift.isOnShift).toBe(true);
     expect(onShift.label).toBe("On shift");
     expect(onShift.shortLabel).toBe("On");
     expect(onShift.startedAtLabel).toBeTruthy();
 
-    const offShift = resolveStaffShiftSummary(staff[0], logs);
+    const offShift = resolveStaffShiftSummary(staff[0], logs, evalOpts);
     expect(offShift.isOnShift).toBe(false);
     expect(offShift.label).toBe("Off shift");
     expect(offShift.shortLabel).toBe("Off");
@@ -479,13 +484,15 @@ describe("employee ID helpers", () => {
       overtimeSource: "manual",
     });
 
-    // Legacy 8h row stays regular
+    // Prior-day unclosed row is flagged as missing clock-out (0 paid min, no auto-8h credit)
     expect(alloc.get("s4-legacy")).toMatchObject({
-      workedMinutes: 480,
-      regularMinutes: 480,
+      workedMinutes: 0,
+      regularMinutes: 0,
       overtimeMinutes: 0,
       overtimeSource: "auto",
-      isLegacyCredit: true,
+      isMissingClockOut: true,
+      isOpenShift: false,
+      isLegacyCredit: false,
     });
 
     expect(
@@ -610,5 +617,122 @@ describe("employee ID helpers", () => {
     });
     expect(clamped.netPayBeforeClamp).toBe(-250);
     expect(clamped.netPay).toBe(0);
+  });
+  it("formats dates in the business timezone and detects stale unclosed shifts", () => {
+    // 2026-12-17T23:30:00Z is already 2026-12-18 07:30 in Asia/Manila (UTC+8)
+    const utcLateMs = Date.parse("2026-12-17T23:30:00.000Z");
+    expect(getDateStringInTimezone(utcLateMs, "UTC")).toBe("2026-12-17");
+    expect(getDateStringInTimezone(utcLateMs, "Asia/Manila")).toBe("2026-12-18");
+
+    const priorDayOpen: AttendanceShiftRecord = {
+      id: "stale-1",
+      employeeId: "emp-1",
+      workDate: "2026-12-17",
+      timeIn: "2026-12-17T01:00:00.000Z",
+      timeOut: null,
+      status: "present",
+    };
+    expect(isShiftStaleOpen(priorDayOpen, utcLateMs, "Asia/Manila")).toBe(true);
+    expect(
+      resolveAttendanceShiftMinutes(priorDayOpen, utcLateMs, { timeZone: "Asia/Manila" }),
+    ).toMatchObject({
+      workedMinutes: 0,
+      isOpenShift: false,
+      isMissingClockOut: true,
+      isLegacyCredit: false,
+    });
+
+    // Ongoing recent shift today is On shift, not stale, and contributes 0 paid minutes
+    const recentOpen: AttendanceShiftRecord = {
+      id: "open-1",
+      employeeId: "emp-1",
+      workDate: "2026-12-18",
+      timeIn: "2026-12-17T21:00:00.000Z",
+      timeOut: null,
+      status: "present",
+    };
+    expect(isShiftStaleOpen(recentOpen, utcLateMs, "Asia/Manila")).toBe(false);
+    expect(
+      resolveAttendanceShiftMinutes(recentOpen, utcLateMs, { timeZone: "Asia/Manila" }),
+    ).toMatchObject({
+      workedMinutes: 0,
+      grossMinutes: 150,
+      isOpenShift: true,
+      isMissingClockOut: false,
+    });
+
+    // Stale open log alone does not leave staff stuck as "On shift"
+    expect(
+      resolveStaffShiftSummary({ id: "emp-1", status: "On shift" }, [priorDayOpen], {
+        nowMs: utcLateMs,
+        timeZone: "Asia/Manila",
+      }).isOnShift,
+    ).toBe(false);
+  });
+
+  it("deducts unpaid breaks before splitting regular and overtime minutes", () => {
+    const policy = normalizeAttendanceBreakPolicy({
+      defaultBreakMinutes: 60,
+      breakAppliesAfterMinutes: 300,
+    });
+    const logs: AttendanceShiftRecord[] = [
+      // 9h elapsed with 60m auto break -> 8h paid (480m regular, 0m OT)
+      {
+        id: "brk-auto",
+        employeeId: "emp-1",
+        workDate: "2026-12-18",
+        timeIn: "2026-12-18T00:00:00.000Z",
+        timeOut: "2026-12-18T09:00:00.000Z",
+        status: "present",
+      },
+      // 4h elapsed (< 5h threshold) -> 0m auto break -> 240m paid
+      {
+        id: "brk-short",
+        employeeId: "emp-2",
+        workDate: "2026-12-18",
+        timeIn: "2026-12-18T00:00:00.000Z",
+        timeOut: "2026-12-18T04:00:00.000Z",
+        status: "present",
+      },
+      // 9h elapsed with explicit 0m break waiver -> 540m paid (480m regular + 60m OT)
+      {
+        id: "brk-waived",
+        employeeId: "emp-3",
+        workDate: "2026-12-18",
+        timeIn: "2026-12-18T00:00:00.000Z",
+        timeOut: "2026-12-18T09:00:00.000Z",
+        status: "present",
+        unpaidBreakMinutes: 0,
+      },
+    ];
+    const alloc = resolveDailyShiftOvertimeAllocations(
+      logs,
+      Date.parse("2026-12-18T12:00:00.000Z"),
+      { timeZone: "Asia/Manila", breakPolicy: policy },
+    );
+    expect(alloc.get("brk-auto")).toMatchObject({
+      grossMinutes: 540,
+      breakMinutes: 60,
+      breakSource: "auto",
+      workedMinutes: 480,
+      regularMinutes: 480,
+      overtimeMinutes: 0,
+    });
+    expect(alloc.get("brk-short")).toMatchObject({
+      grossMinutes: 240,
+      breakMinutes: 0,
+      breakSource: "none",
+      workedMinutes: 240,
+      regularMinutes: 240,
+      overtimeMinutes: 0,
+    });
+    expect(alloc.get("brk-waived")).toMatchObject({
+      grossMinutes: 540,
+      breakMinutes: 0,
+      breakSource: "manual",
+      workedMinutes: 540,
+      regularMinutes: 480,
+      overtimeMinutes: 60,
+    });
   });
 });

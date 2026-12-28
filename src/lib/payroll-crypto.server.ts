@@ -1,4 +1,6 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
+
+import { readConfiguredEnv } from "@/lib/env";
 
 /**
  * Server-only AES-256-GCM encryption helper for employee government IDs
@@ -6,13 +8,21 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
  *
  * Security invariants:
  * - Never import this module into browser/client bundles.
- * - Uses versioned key IDs (`PAYROLL_ID_ACTIVE_KEY_ID` + `PAYROLL_ID_ENCRYPTION_KEYS`).
+ * - Uses versioned key IDs (`PAYROLL_ID_ACTIVE_KEY_ID` + `PAYROLL_ID_ENCRYPTION_KEYS`),
+ *   falling back automatically to a deterministic HKDF-SHA256 key (`auto-srk-v1`)
+ *   derived from server-only `SUPABASE_SERVICE_ROLE_KEY` when explicit keys are unset.
+ * - Keeps `auto-srk-v1` loaded whenever `SUPABASE_SERVICE_ROLE_KEY` is present so rows
+ *   saved before adding dedicated keys remain decryptable seamlessly.
  * - Binds every ciphertext to its owning row via AAD:
  *     `${businessId}|${employeeId}|${idType}`
  *   so moving ciphertext across tenants, employees, or ID types fails authentication.
  * - Plaintext government IDs must never be logged or written to audit_logs; UI displays
  *   `masked_last4` only.
  */
+
+export const AUTO_DERIVED_KEY_ID = "auto-srk-v1";
+const AUTO_KEY_SALT = "daraven:payroll-gov-ids:salt:v1";
+const AUTO_KEY_INFO = "daraven:payroll-gov-ids:key:v1";
 
 export type GovernmentIdAadContext = {
   businessId: string;
@@ -54,14 +64,46 @@ function decodeKeyMaterial(raw: string, keyId: string): Buffer {
   return buf;
 }
 
+function deriveKeyFromServiceRole(env: NodeJS.ProcessEnv): Buffer | null {
+  const secret = readConfiguredEnv(env.SUPABASE_SERVICE_ROLE_KEY);
+  if (!secret) return null;
+  const derived = hkdfSync(
+    "sha256",
+    Buffer.from(secret, "utf8"),
+    Buffer.from(AUTO_KEY_SALT, "utf8"),
+    Buffer.from(AUTO_KEY_INFO, "utf8"),
+    REQUIRED_KEY_BYTES,
+  );
+  return Buffer.from(derived);
+}
+
 /**
  * Loads the versioned AES-256-GCM keyring from server-side environment variables:
  *   PAYROLL_ID_ACTIVE_KEY_ID="v2"
  *   PAYROLL_ID_ENCRYPTION_KEYS='{"v1":"<base64-or-hex-32b>","v2":"<base64-or-hex-32b>"}'
+ *
+ * When neither explicit variable is set, automatically derives a deterministic 32-byte key
+ * (`auto-srk-v1`) from server-only `SUPABASE_SERVICE_ROLE_KEY` via HKDF-SHA256.
+ * When explicit keys are added later, `auto-srk-v1` stays in the keyring so existing rows
+ * remain readable seamlessly.
  */
 export function loadPayrollKeyRingFromEnv(env: NodeJS.ProcessEnv = process.env): PayrollKeyRing {
   const activeKeyId = (env.PAYROLL_ID_ACTIVE_KEY_ID ?? "").trim();
   const rawJson = (env.PAYROLL_ID_ENCRYPTION_KEYS ?? "").trim();
+  const autoKey = deriveKeyFromServiceRole(env);
+
+  if (!activeKeyId && !rawJson) {
+    if (autoKey) {
+      return {
+        activeKeyId: AUTO_DERIVED_KEY_ID,
+        keys: new Map([[AUTO_DERIVED_KEY_ID, autoKey]]),
+      };
+    }
+    throw new Error(
+      "No server encryption secret is available. Ensure SUPABASE_SERVICE_ROLE_KEY or dedicated PAYROLL_ID_ACTIVE_KEY_ID and PAYROLL_ID_ENCRYPTION_KEYS are set.",
+    );
+  }
+
   if (!activeKeyId) {
     throw new Error("Missing PAYROLL_ID_ACTIVE_KEY_ID environment variable.");
   }
@@ -94,7 +136,32 @@ export function loadPayrollKeyRingFromEnv(env: NodeJS.ProcessEnv = process.env):
     );
   }
 
+  if (autoKey && !keys.has(AUTO_DERIVED_KEY_ID)) {
+    keys.set(AUTO_DERIVED_KEY_ID, autoKey);
+  }
+
   return { activeKeyId, keys };
+}
+
+export type PayrollEncryptionKeyStatus = {
+  configured: boolean;
+  message: string | null;
+};
+
+/**
+ * Safe readiness check for server-side government ID encryption.
+ * Returns only configuration status and a non-secret message — never key material.
+ */
+export function getPayrollEncryptionKeyStatus(
+  env: NodeJS.ProcessEnv = process.env,
+): PayrollEncryptionKeyStatus {
+  try {
+    loadPayrollKeyRingFromEnv(env);
+    return { configured: true, message: null };
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : "Encryption keys are not configured.";
+    return { configured: false, message: raw };
+  }
 }
 
 export function buildGovernmentIdAad(ctx: GovernmentIdAadContext): Buffer {

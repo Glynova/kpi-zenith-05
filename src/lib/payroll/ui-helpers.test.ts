@@ -166,6 +166,40 @@ describe("resolveStatutoryDialogMeta", () => {
 
     expect(meta.warnings.some((w) => w.code === "CROSS_BORDER")).toBe(true);
   });
+
+  it("uses sanitized business setup fallbackCountryCode when entity country is unset, rejecting XX", () => {
+    const registry = createDefaultPackRegistry();
+    const withSetupCountry = resolveStatutoryDialogMeta({
+      registry,
+      legalEntityCountryCode: null,
+      fallbackCountryCode: "ph",
+      legacySource: null,
+    });
+    expect(withSetupCountry.autoDisabled).toBe(false);
+    expect(withSetupCountry.autoButtonLabel).toBe("Auto (PH)");
+    expect(withSetupCountry.resolvedCountryCode).toBe("PH");
+    expect(withSetupCountry.requiresCountryConfirmation).toBe(false);
+
+    // Explicit legal entity country always wins over business setup fallback
+    const explicitWins = resolveStatutoryDialogMeta({
+      registry,
+      legalEntityCountryCode: "SG",
+      fallbackCountryCode: "PH",
+      legacySource: null,
+    });
+    expect(explicitWins.resolvedCountryCode).toBe("SG");
+
+    // Generic XX sentinel never bypasses country confirmation
+    const xxFallback = resolveStatutoryDialogMeta({
+      registry,
+      legalEntityCountryCode: null,
+      fallbackCountryCode: "XX",
+      legacySource: null,
+    });
+    expect(xxFallback.autoDisabled).toBe(true);
+    expect(xxFallback.blockedReason).toBe("MISSING_COUNTRY");
+    expect(xxFallback.requiresCountryConfirmation).toBe(true);
+  });
 });
 
 describe("entity currency and locale formatting", () => {

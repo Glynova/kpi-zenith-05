@@ -1,4 +1,8 @@
 import { normalizeStaffStatutoryConfig, type StaffStatutoryConfig } from "@/lib/payroll-statutory";
+import {
+  resolveDefaultLocaleForCountry,
+  sanitizeIsoCountryCode,
+} from "@/lib/payroll-entity-autosync";
 
 import { PAYROLL_TABLES, type PayrollEngineMode } from "./engine-flag";
 import type { StatutoryDeductionMode } from "./types";
@@ -241,13 +245,40 @@ export function mergeDualReadPayrollContexts(params: {
   profileRows: readonly Record<string, unknown>[];
   legacyJsonConfigs?: Record<string, Partial<StaffStatutoryConfig> | undefined> | null;
   engineMode?: PayrollEngineMode;
+  fallbackBusinessCountry?: string | null;
 }): Record<string, EmployeePayrollContext> {
+  const businessEntityRows = params.legalEntityRows.filter(
+    (row) => String(row.business_id) === params.businessId,
+  );
   const entitiesById = new Map<string, LegalEntityContext>();
-  for (const row of params.legalEntityRows) {
-    if (String(row.business_id) !== params.businessId) continue;
+  let defaultEntityId: string | null = null;
+  for (const row of businessEntityRows) {
     const entity = mapLegalEntity(row);
     entitiesById.set(entity.id, entity);
+    if (!defaultEntityId && Boolean(row.is_default)) {
+      defaultEntityId = entity.id;
+    }
   }
+  if (!defaultEntityId && businessEntityRows.length === 1) {
+    defaultEntityId = String(businessEntityRows[0].id);
+  }
+  const fallbackCountry = sanitizeIsoCountryCode(params.fallbackBusinessCountry);
+  const enrichDefaultEntityCountry = (
+    entity: LegalEntityContext | null,
+  ): LegalEntityContext | null => {
+    if (!entity) return null;
+    if (entity.countryCode || !fallbackCountry || entity.id !== defaultEntityId) {
+      return entity;
+    }
+    return {
+      ...entity,
+      countryCode: fallbackCountry,
+      locale: entity.locale ?? resolveDefaultLocaleForCountry(fallbackCountry),
+    };
+  };
+  const defaultEntity = defaultEntityId
+    ? enrichDefaultEntityCountry(entitiesById.get(defaultEntityId) ?? null)
+    : null;
 
   const primaryEmploymentByEmp = new Map<string, EmploymentContext>();
   for (const row of params.employmentRows) {
@@ -278,7 +309,9 @@ export function mergeDualReadPayrollContexts(params: {
   for (const employeeId of allEmployeeIds) {
     if (!employeeId) continue;
     const employment = primaryEmploymentByEmp.get(employeeId) ?? null;
-    const legalEntity = employment ? (entitiesById.get(employment.legalEntityId) ?? null) : null;
+    const legalEntity = employment
+      ? enrichDefaultEntityCountry(entitiesById.get(employment.legalEntityId) ?? defaultEntity)
+      : defaultEntity;
     const profile = employment ? (profileByEmploymentId.get(employment.id) ?? null) : null;
     const rawProfile = employment ? (rawProfileRowByEmploymentId.get(employment.id) ?? null) : null;
     const legacyCfg = params.legacyJsonConfigs?.[employeeId];
@@ -352,12 +385,15 @@ export async function loadBusinessPayrollContexts(params: {
   employeeIds?: readonly string[];
   legacyJsonConfigs?: Record<string, Partial<StaffStatutoryConfig> | undefined> | null;
   engineMode?: PayrollEngineMode;
+  fallbackBusinessCountry?: string | null;
 }): Promise<Record<string, EmployeePayrollContext>> {
   const [entitiesRes, employmentsRes, profilesRes] = await Promise.all([
     Promise.resolve(
       params.client
         .from(PAYROLL_TABLES.legalEntities)
-        .select("id, business_id, code, legal_name, country_code, currency_code, locale")
+        .select(
+          "id, business_id, code, legal_name, country_code, currency_code, locale, is_default",
+        )
         .eq("business_id", params.businessId),
     ).catch(() => ({ data: null, error: { message: "unavailable" } })),
     Promise.resolve(
@@ -399,6 +435,7 @@ export async function loadBusinessPayrollContexts(params: {
     profileRows,
     legacyJsonConfigs: params.legacyJsonConfigs,
     engineMode: params.engineMode,
+    fallbackBusinessCountry: params.fallbackBusinessCountry,
   });
 }
 

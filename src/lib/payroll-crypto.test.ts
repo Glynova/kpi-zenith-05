@@ -2,8 +2,10 @@ import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import {
+  AUTO_DERIVED_KEY_ID,
   decryptGovernmentId,
   encryptGovernmentId,
+  getPayrollEncryptionKeyStatus,
   loadPayrollKeyRingFromEnv,
   maskGovernmentId,
   rotateGovernmentIdCiphertext,
@@ -125,5 +127,79 @@ describe("payroll-crypto.server (AES-256-GCM with versioned keys & AAD)", () => 
     expect(maskGovernmentId("1234-5678-9012")).toBe("••••9012");
     expect(maskGovernmentId("123")).toBe("•••3");
     expect(maskGovernmentId("---")).toBe("••••");
+  });
+
+  it("reports encryption key readiness safely without exposing secret material", () => {
+    const noSecret = getPayrollEncryptionKeyStatus({});
+    expect(noSecret.configured).toBe(false);
+    expect(noSecret.message).toContain("No server encryption secret");
+
+    const placeholderSecret = getPayrollEncryptionKeyStatus({
+      SUPABASE_SERVICE_ROLE_KEY: "your-project-id-placeholder",
+    });
+    expect(placeholderSecret.configured).toBe(false);
+
+    const missingKeys = getPayrollEncryptionKeyStatus({ PAYROLL_ID_ACTIVE_KEY_ID: "v1" });
+    expect(missingKeys.configured).toBe(false);
+    expect(missingKeys.message).toContain("PAYROLL_ID_ENCRYPTION_KEYS");
+
+    const secret = randomBytes(32).toString("base64");
+    const badJson = getPayrollEncryptionKeyStatus({
+      PAYROLL_ID_ACTIVE_KEY_ID: "v1",
+      PAYROLL_ID_ENCRYPTION_KEYS: "{not-json",
+      SUPABASE_SERVICE_ROLE_KEY: "sb_secret_runtime_key_for_test",
+    });
+    expect(badJson.configured).toBe(false);
+    expect(badJson.message).toContain("valid JSON");
+
+    const mismatch = getPayrollEncryptionKeyStatus({
+      PAYROLL_ID_ACTIVE_KEY_ID: "v2",
+      PAYROLL_ID_ENCRYPTION_KEYS: JSON.stringify({ v1: secret }),
+    });
+    expect(mismatch.configured).toBe(false);
+    expect(mismatch.message).not.toContain(secret);
+
+    const ready = getPayrollEncryptionKeyStatus({
+      PAYROLL_ID_ACTIVE_KEY_ID: "v1",
+      PAYROLL_ID_ENCRYPTION_KEYS: JSON.stringify({ v1: secret }),
+    });
+    expect(ready).toEqual({ configured: true, message: null });
+
+    const autoReady = getPayrollEncryptionKeyStatus({
+      SUPABASE_SERVICE_ROLE_KEY: "sb_secret_runtime_key_for_test",
+    });
+    expect(autoReady).toEqual({ configured: true, message: null });
+  });
+
+  it("auto-derives a deterministic key from SUPABASE_SERVICE_ROLE_KEY and keeps old rows readable after adding dedicated keys", () => {
+    const serviceSecret = "sb_secret_test_value_for_hkdf_derivation_123456";
+    const autoRingA = loadPayrollKeyRingFromEnv({ SUPABASE_SERVICE_ROLE_KEY: serviceSecret });
+    const autoRingB = loadPayrollKeyRingFromEnv({ SUPABASE_SERVICE_ROLE_KEY: serviceSecret });
+
+    expect(autoRingA.activeKeyId).toBe(AUTO_DERIVED_KEY_ID);
+    expect(autoRingA.keys.get(AUTO_DERIVED_KEY_ID)).toEqual(
+      autoRingB.keys.get(AUTO_DERIVED_KEY_ID),
+    );
+    expect(autoRingA.keys.get(AUTO_DERIVED_KEY_ID)?.equals(Buffer.from(serviceSecret))).toBe(false);
+
+    const encryptedAuto = encryptGovernmentId("12-3456789-0", aad, autoRingA);
+    expect(encryptedAuto.keyId).toBe(AUTO_DERIVED_KEY_ID);
+    expect(encryptedAuto.maskedLast4).toBe("••••7890");
+    expect(decryptGovernmentId(encryptedAuto, aad, autoRingB)).toBe("12-3456789-0");
+
+    // Adding dedicated payroll keys later: new writes use v1, old auto-srk-v1 rows remain decryptable.
+    const dedicatedV1 = randomBytes(32).toString("base64");
+    const upgradedRing = loadPayrollKeyRingFromEnv({
+      SUPABASE_SERVICE_ROLE_KEY: serviceSecret,
+      PAYROLL_ID_ACTIVE_KEY_ID: "v1",
+      PAYROLL_ID_ENCRYPTION_KEYS: JSON.stringify({ v1: dedicatedV1 }),
+    });
+
+    expect(upgradedRing.activeKeyId).toBe("v1");
+    expect(decryptGovernmentId(encryptedAuto, aad, upgradedRing)).toBe("12-3456789-0");
+
+    const rotated = rotateGovernmentIdCiphertext(encryptedAuto, aad, upgradedRing);
+    expect(rotated.keyId).toBe("v1");
+    expect(decryptGovernmentId(rotated, aad, upgradedRing)).toBe("12-3456789-0");
   });
 });

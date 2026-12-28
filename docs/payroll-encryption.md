@@ -6,6 +6,12 @@ Employee government IDs (`public.employee_government_ids`) and legal-entity tax 
 
 Never expose these with a `VITE_` prefix or commit real keys to source control.
 
+When neither variable below is set:
+1. If server-only `SUPABASE_SERVICE_ROLE_KEY` is present, the server derives a deterministic 256-bit key (`key_id = "auto-srk-v1"`) via HKDF-SHA256.
+2. Otherwise, when migration `20261228000100_payroll_gov_id_db_encryption.sql` is applied, Postgres automatically generates and keeps a 256-bit key (`key_id = "db-v1"`) inside the locked `private.payroll_encryption_keys` table (never exposed to clients or Data API) and handles encrypt/decrypt inside role-checked `SECURITY DEFINER` RPCs.
+
+Existing `auto-srk-v1` and `db-v1` rows remain decryptable seamlessly if you later configure dedicated keys below.
+
 ```bash
 PAYROLL_ID_ACTIVE_KEY_ID=v1
 PAYROLL_ID_ENCRYPTION_KEYS='{"v1":"<32-byte-base64-or-64-char-hex-key>"}'

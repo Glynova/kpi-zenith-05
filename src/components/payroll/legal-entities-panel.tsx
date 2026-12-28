@@ -33,6 +33,10 @@ import {
   type LegalEntitySummary,
 } from "@/lib/payroll";
 import { confirmLegalEntityCountryFn } from "@/lib/payroll-legal-entities.functions";
+import {
+  resolveDefaultLocaleForCountry,
+  sanitizeIsoCountryCode,
+} from "@/lib/payroll-entity-autosync";
 import { cn } from "@/lib/utils";
 import { GenericRulesetsPanel } from "./generic-rulesets-panel";
 
@@ -44,6 +48,7 @@ export function LegalEntitiesPanel({
   userRole,
   focusEntityId,
   fallbackBusinessName,
+  fallbackCountry,
   fallbackCurrency,
   onEntitiesChanged,
 }: {
@@ -52,6 +57,7 @@ export function LegalEntitiesPanel({
   userRole?: string | null;
   focusEntityId?: string | null;
   fallbackBusinessName?: string;
+  fallbackCountry?: string | null;
   fallbackCurrency?: string;
   onEntitiesChanged?: (entities: LegalEntitySummary[]) => void;
 }) {
@@ -99,13 +105,20 @@ export function LegalEntitiesPanel({
   }, [reload]);
 
   const openCreate = () => {
+    const isFirstEntity = entities.length === 0;
+    const defaultCountry = isFirstEntity ? sanitizeIsoCountryCode(fallbackCountry) : null;
+    const countryMeta = defaultCountry
+      ? COMMON_PAYROLL_COUNTRIES.find((c) => c.code === defaultCountry)
+      : undefined;
     setEditing(null);
-    setCode(entities.length === 0 ? "DEFAULT" : "");
-    setLegalName(entities.length === 0 ? fallbackBusinessName || "" : "");
-    setCountryCode(UNSET_COUNTRY);
-    setCurrencyCode(fallbackCurrency || "PHP");
-    setLocale("en-PH");
-    setIsDefault(entities.length === 0);
+    setCode(isFirstEntity ? "DEFAULT" : "");
+    setLegalName(isFirstEntity ? fallbackBusinessName || "" : "");
+    setCountryCode(defaultCountry ?? UNSET_COUNTRY);
+    setCurrencyCode(countryMeta?.defaultCurrency || fallbackCurrency || "PHP");
+    setLocale(
+      countryMeta?.defaultLocale || resolveDefaultLocaleForCountry(defaultCountry) || "en-PH",
+    );
+    setIsDefault(isFirstEntity);
     setDialogOpen(true);
   };
 

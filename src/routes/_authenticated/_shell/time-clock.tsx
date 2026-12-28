@@ -32,11 +32,13 @@ import {
   computeShiftDurationMs,
   formatShiftClockTime,
   formatShiftDuration,
+  getDateStringInTimezone,
+  isShiftStaleOpen,
   normalizeEmployeeId,
   resolveCurrentStaffMember,
 } from "@/lib/employee-id";
 import { useBusiness } from "@/lib/business-context";
-import { canAccessRoute } from "@/lib/permissions";
+import { canAccessRoute, canManageTimeClockShifts } from "@/lib/permissions";
 import { useShopStore, type StaffMember } from "@/lib/shop-store";
 import { useLiveClockMs } from "@/lib/use-live-clock";
 import {
@@ -98,6 +100,7 @@ function TimeClockPage() {
 
   const activeRole = bizRole ?? state.businessRole;
   const showManagementControls = isManagementWorkspaceRole(activeRole);
+  const canManageShiftBoard = canManageTimeClockShifts(activeRole);
 
   const [employeeIdInput, setEmployeeIdInput] = useState("");
   const [scannerEnabled, setScannerEnabled] = useState(true);
@@ -167,10 +170,10 @@ function TimeClockPage() {
         return;
       }
 
-      if (isRegularOnly) {
+      if (!canManageShiftBoard) {
         const ownKey = canonicalEmployeeIdKey(signedInStaff?.employeeCode);
         if (!signedInStaff || !ownKey || canonicalEmployeeIdKey(cleanCode) !== ownKey) {
-          const msg = "Regular accounts can only clock in or out for their own profile.";
+          const msg = "You can only clock in or out for your own profile.";
           setScanError(msg);
           if (soundEnabled) playScanTone("error");
           toast.error(msg);
@@ -202,6 +205,12 @@ function TimeClockPage() {
             ? `${res.staff.name} timed in at ${formatShiftClockTime(res.timestampIso)}`
             : `${res.staff.name} timed out (${formatShiftDuration(res.durationMs ?? 0)})`,
         );
+        if (res.staleUnclosedShiftId) {
+          toast.warning(
+            `Earlier shift${res.staleUnclosedWorkDate ? ` (${res.staleUnclosedWorkDate})` : ""} had no clock-out and was flagged for manager review. Started a new shift for today.`,
+            { duration: 7000 },
+          );
+        }
 
         if (shouldAutoRedirectAfterTimeIn(activeRole, res.action)) {
           redirectingToCashierHome = true;
@@ -231,56 +240,14 @@ function TimeClockPage() {
     },
     [
       activeRole,
+      canManageShiftBoard,
       clockByEmployeeId,
       isReadOnly,
-      isRegularOnly,
       navigate,
       signedInStaff,
       soundEnabled,
     ],
   );
-
-  const handleOwnAccountToggle = useCallback(async () => {
-    if (busyRef.current || !signedInStaff) return;
-    if (isReadOnly) {
-      setScanError(SUBSCRIPTION_READ_ONLY_ERROR);
-      if (soundEnabled) playScanTone("error");
-      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
-      return;
-    }
-
-    busyRef.current = true;
-    setBusy(true);
-    setScanError(null);
-    try {
-      const outcome = await toggleClockIn(signedInStaff.id, { source: "manual" });
-      if (soundEnabled) playScanTone("success");
-      setLastScan({
-        employeeId: signedInStaff.id,
-        employeeCode: signedInStaff.employeeCode || "Self",
-        fullName: signedInStaff.name,
-        role: signedInStaff.role,
-        action: outcome.action,
-        timestampIso: outcome.timestampIso,
-        shiftId: outcome.shiftId,
-        durationMs: outcome.durationMs,
-        source: "manual",
-      });
-      toast.success(
-        outcome.action === "time_in"
-          ? `${signedInStaff.name} timed in at ${formatShiftClockTime(outcome.timestampIso)}`
-          : `${signedInStaff.name} timed out (${formatShiftDuration(outcome.durationMs ?? 0)})`,
-      );
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Could not update your shift.";
-      setScanError(msg);
-      if (soundEnabled) playScanTone("error");
-      toast.error(msg);
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-  }, [isReadOnly, signedInStaff, soundEnabled, toggleClockIn]);
 
   useHardwareBarcodeScanner({
     enabled: scannerEnabled && !loading,
@@ -319,7 +286,7 @@ function TimeClockPage() {
     }
   }
 
-  const todayStr = new Date(nowMs).toISOString().slice(0, 10);
+  const todayStr = getDateStringInTimezone(nowMs, state.timezone);
 
   const shiftSummaries = useMemo(() => {
     const byEmp = new Map<
@@ -341,7 +308,12 @@ function TimeClockPage() {
         lastTimeIn: null,
         lastTimeOut: null,
       };
-      if (log.timeIn && !log.timeOut && !existing.openShift) {
+      if (
+        log.timeIn &&
+        !log.timeOut &&
+        !isShiftStaleOpen(log, nowMs, state.timezone) &&
+        !existing.openShift
+      ) {
         existing.openShift = log;
       }
       if (log.workDate === todayStr && log.timeIn) {
@@ -355,7 +327,7 @@ function TimeClockPage() {
       byEmp.set(log.employeeId, existing);
     }
     return byEmp;
-  }, [state.attendanceLogs, todayStr, nowMs]);
+  }, [state.attendanceLogs, state.timezone, todayStr, nowMs]);
 
   const onShiftCount = state.staff.filter((s) => s.status === "On shift").length;
   const completedTodayCount = state.staff.filter((s) => {
@@ -374,7 +346,7 @@ function TimeClockPage() {
 
   if (loading) {
     return (
-      <PageStage size="wide">
+      <PageStage size={canManageShiftBoard ? "wide" : "balanced"}>
         <BackHeader title="Time clock" backTo={continueRoute} />
         <ShopLoadingState />
       </PageStage>
@@ -421,6 +393,7 @@ function TimeClockPage() {
             <span className="tabular-nums text-foreground">
               In {formatShiftClockTime(activeStart)} ({formatShiftDuration(elapsedMs)})
             </span>
+            <span className="text-muted-foreground">· counts after clock-out</span>
           </>
         ) : summary?.todayCompletedMs ? (
           <>
@@ -434,14 +407,8 @@ function TimeClockPage() {
     );
   }
 
-  const signedInSummary = signedInStaff ? shiftSummaries.get(signedInStaff.id) : undefined;
-  const signedInActiveStart = signedInSummary?.openShift?.timeIn ?? null;
-  const signedInElapsedMs = signedInActiveStart
-    ? computeShiftDurationMs(signedInActiveStart, null, nowMs)
-    : 0;
-
   return (
-    <PageStage size={isRegularOnly ? "balanced" : "wide"}>
+    <PageStage size={canManageShiftBoard ? "wide" : "balanced"}>
       <BackHeader
         title="Time clock"
         subtitle={state.shopName || "Staff shift terminal"}
@@ -459,98 +426,10 @@ function TimeClockPage() {
 
       <ReadOnlyUpgradeNotice actionLabel="record staff time in or time out" />
 
-      {(showManagementControls || isRegularOnly) && signedInStaff && (
-        <GroupCard className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3">
-            <StaffAvatar
-              name={signedInStaff.name}
-              avatarUrl={signedInStaff.avatarUrl}
-              defaultAvatar={signedInStaff.defaultAvatar}
-              seed={signedInStaff.id}
-              size="md"
-              className={
-                signedInStaff.status === "On shift"
-                  ? "ring-2 ring-emerald-500/70 ring-offset-2 ring-offset-card"
-                  : undefined
-              }
-            />
-            <div>
-              <div className="text-sm font-bold text-foreground">
-                Signed in as {signedInStaff.name}
-              </div>
-              <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-                <span>{signedInStaff.role}</span>
-                {signedInStaff.employeeCode ? (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono font-semibold tabular-nums text-foreground">
-                      {signedInStaff.employeeCode}
-                    </span>
-                  </>
-                ) : null}
-                <span aria-hidden="true">·</span>
-                <span
-                  className={cn(
-                    "font-semibold",
-                    signedInStaff.status === "On shift" ? "text-[#16A34A]" : "text-[#D97706]",
-                  )}
-                >
-                  {signedInStaff.status === "On shift" ? "Currently on shift" : "Off shift"}
-                </span>
-                {signedInStaff.status === "On shift" && signedInActiveStart ? (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="tabular-nums text-foreground">
-                      In {formatShiftClockTime(signedInActiveStart)} (
-                      {formatShiftDuration(signedInElapsedMs)})
-                    </span>
-                  </>
-                ) : signedInSummary?.todayCompletedMs ? (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="tabular-nums">
-                      Today {formatShiftDuration(signedInSummary.todayCompletedMs)}
-                    </span>
-                  </>
-                ) : null}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {!isReadOnly && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleOwnAccountToggle()}
-                className={cn(
-                  "inline-flex h-10 shrink-0 items-center justify-center rounded-xl px-4 text-xs font-bold whitespace-nowrap transition disabled:opacity-50",
-                  signedInStaff.status === "On shift"
-                    ? "border border-border bg-card text-foreground hover:bg-muted"
-                    : "bg-[#16A34A] text-white hover:bg-[#15803D]",
-                )}
-              >
-                {signedInStaff.status === "On shift" ? "Time out my shift" : "Time in my shift"}
-              </button>
-            )}
-            {showManagementControls && (
-              <button
-                type="button"
-                onClick={() => void navigate({ to: continueRoute as never })}
-                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-4 text-xs font-bold text-foreground whitespace-nowrap transition hover:bg-muted"
-              >
-                <span>Open {workspaceLabel}</span>
-                <ArrowRight className="size-3.5" />
-              </button>
-            )}
-          </div>
-        </GroupCard>
-      )}
-
       <div
         className={cn(
           "grid gap-5 lg:items-start",
-          !isRegularOnly && "lg:grid-cols-[1.05fr_0.95fr]",
+          canManageShiftBoard && "lg:grid-cols-[1.05fr_0.95fr]",
         )}
       >
         {/* Left: ID & Barcode Scanner Terminal */}
@@ -731,7 +610,7 @@ function TimeClockPage() {
             )}
           </GroupCard>
 
-          {!isRegularOnly && staffWithIdCount === 0 && state.staff.length > 0 && (
+          {canManageShiftBoard && staffWithIdCount === 0 && state.staff.length > 0 && (
             <GroupCard className="p-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span>
@@ -751,8 +630,8 @@ function TimeClockPage() {
           )}
         </div>
 
-        {/* Right: Today's Shift Board (hidden for Regular self-only staff) */}
-        {!isRegularOnly && (
+        {/* Right: Today's Shift Board (Owner, Admin, Manager, and HR only) */}
+        {canManageShiftBoard && (
           <GroupCard className="overflow-hidden">
             <div className="grid grid-cols-3 divide-x divide-divider border-b border-divider">
               <div className="p-3.5">

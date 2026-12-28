@@ -551,11 +551,25 @@ export function PayslipFullBreakdownDialog({
                           {formatIsoDateDisplay(shift.workDate)}
                         </p>
                         <p className="truncate text-xs text-muted-foreground tabular-nums">
-                          {shift.clockInLabel} – {shift.clockOutLabel} ·{" "}
-                          {formatShiftDuration(shift.workedMinutes)}
-                          {shift.overtimeMinutes > 0
-                            ? ` · OT ${formatShiftDuration(shift.overtimeMinutes)}`
-                            : ""}
+                          {shift.clockInLabel} – {shift.clockOutLabel}
+                          {shift.isMissingClockOut ? (
+                            <span className="ml-1 font-medium text-amber-600 dark:text-amber-400">
+                              · Missing clock-out
+                            </span>
+                          ) : shift.isOpenShift ? (
+                            <span className="ml-1">· On shift (excluded until clock-out)</span>
+                          ) : (
+                            <>
+                              {" · "}
+                              {formatShiftDuration(shift.workedMinutes * 60_000)}
+                              {(shift.breakMinutes ?? 0) > 0
+                                ? ` (-${shift.breakMinutes}m brk)`
+                                : ""}
+                              {shift.overtimeMinutes > 0
+                                ? ` · OT ${formatShiftDuration(shift.overtimeMinutes * 60_000)}`
+                                : ""}
+                            </>
+                          )}
                         </p>
                       </div>
                       <div className="shrink-0">
@@ -564,14 +578,23 @@ export function PayslipFullBreakdownDialog({
                             type="button"
                             variant="outline"
                             size="sm"
-                            className="h-7 px-2 text-xs text-primary"
+                            className={cn(
+                              "h-7 px-2 text-xs",
+                              shift.isMissingClockOut
+                                ? "border-amber-500/50 text-amber-700 dark:text-amber-300"
+                                : "text-primary",
+                            )}
                             onClick={() => onAdjustShiftOvertime(shift)}
                           >
-                            Adjust OT
+                            {shift.isMissingClockOut ? "Fix clock-out" : "Edit"}
                           </Button>
                         ) : shift.isOpenShift ? (
                           <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
                             Active
+                          </span>
+                        ) : shift.isMissingClockOut ? (
+                          <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                            Missing
                           </span>
                         ) : (
                           <span className="text-xs text-muted-foreground">—</span>
@@ -588,7 +611,8 @@ export function PayslipFullBreakdownDialog({
                       <tr>
                         <th className="px-3 py-2">Date</th>
                         <th className="px-3 py-2">Clock In / Out</th>
-                        <th className="px-3 py-2">Worked</th>
+                        <th className="px-3 py-2">Break</th>
+                        <th className="px-3 py-2">Paid Time</th>
                         <th className="px-3 py-2">Overtime</th>
                         <th className="px-3 py-2 text-right">Action</th>
                       </tr>
@@ -600,14 +624,28 @@ export function PayslipFullBreakdownDialog({
                             {formatIsoDateDisplay(shift.workDate)}
                           </td>
                           <td className="px-3 py-2 text-muted-foreground whitespace-nowrap tabular-nums">
-                            {shift.clockInLabel} – {shift.clockOutLabel}
+                            {shift.clockInLabel} –{" "}
+                            <span
+                              className={
+                                shift.isMissingClockOut
+                                  ? "font-semibold text-amber-600 dark:text-amber-400"
+                                  : ""
+                              }
+                            >
+                              {shift.clockOutLabel}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 tabular-nums whitespace-nowrap text-muted-foreground">
+                            {(shift.breakMinutes ?? 0) > 0 ? `${shift.breakMinutes}m` : "—"}
                           </td>
                           <td className="px-3 py-2 tabular-nums whitespace-nowrap">
-                            {formatShiftDuration(shift.workedMinutes)}
+                            {shift.isOpenShift || shift.isMissingClockOut
+                              ? "—"
+                              : formatShiftDuration(shift.workedMinutes * 60_000)}
                           </td>
                           <td className="px-3 py-2 tabular-nums whitespace-nowrap">
                             {shift.overtimeMinutes > 0
-                              ? `${formatShiftDuration(shift.overtimeMinutes)} (${shift.overtimeSource})`
+                              ? `${formatShiftDuration(shift.overtimeMinutes * 60_000)} (${shift.overtimeSource})`
                               : "—"}
                           </td>
                           <td className="px-3 py-2 text-right whitespace-nowrap">
@@ -616,14 +654,23 @@ export function PayslipFullBreakdownDialog({
                                 type="button"
                                 variant="ghost"
                                 size="sm"
-                                className="h-7 px-2 text-xs text-primary"
+                                className={cn(
+                                  "h-7 px-2 text-xs",
+                                  shift.isMissingClockOut
+                                    ? "font-semibold text-amber-700 dark:text-amber-300"
+                                    : "text-primary",
+                                )}
                                 onClick={() => onAdjustShiftOvertime(shift)}
                               >
-                                Adjust OT
+                                {shift.isMissingClockOut ? "Fix clock-out" : "Edit"}
                               </Button>
                             ) : shift.isOpenShift ? (
                               <span className="text-xs text-amber-600 dark:text-amber-400">
                                 Active
+                              </span>
+                            ) : shift.isMissingClockOut ? (
+                              <span className="text-xs text-amber-600 dark:text-amber-400">
+                                Missing
                               </span>
                             ) : (
                               <span className="text-muted-foreground">—</span>

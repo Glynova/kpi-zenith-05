@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createFileRoute, Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   AlertTriangle,
+  ArrowLeft,
   Banknote,
   Calendar as CalendarIcon,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Columns3,
   Download,
   Eye,
@@ -68,7 +70,11 @@ import { StaffAvatar } from "@/components/staff-avatar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useBusiness } from "@/lib/business-context";
-import { formatExactPayCurrency, type AttendanceShiftRecord } from "@/lib/employee-id";
+import {
+  formatExactPayCurrency,
+  normalizeAttendanceBreakPolicy,
+  type AttendanceShiftRecord,
+} from "@/lib/employee-id";
 import { sendPayslipEmail } from "@/lib/payslip-email.functions";
 import {
   buildPayslipBankExportCsv,
@@ -110,6 +116,11 @@ import {
   canAdjustShiftOvertime,
   canViewTimeHistoryAndPayslips,
 } from "@/lib/permissions";
+import { getBackDestinationLabel, navigateBackOrFallback, peekBackTarget } from "@/lib/nav-history";
+import {
+  ensureDefaultLegalEntityFromBusiness,
+  sanitizeIsoCountryCode,
+} from "@/lib/payroll-entity-autosync";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import { useShopStore } from "@/lib/shop-store";
 import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
@@ -163,14 +174,27 @@ function downloadCsvFile(filename: string, csv: string) {
 
 function EmployeePayslipManagementPage() {
   const navigate = useNavigate();
+  const currentPathname = useRouterState({ select: (s) => s.location.pathname });
   const searchParams = Route.useSearch();
+  const backTarget = peekBackTarget(currentPathname) ?? "/employees";
+  const backDestinationName = getBackDestinationLabel(backTarget);
+  const backButtonText = backDestinationName ? `Back to ${backDestinationName}` : "Back";
+  const handleBack = () => {
+    navigateBackOrFallback({
+      navigate,
+      currentPathname,
+      fallbackTo: "/employees",
+    });
+  };
   const { role: bizRole, loading: bizLoading } = useBusiness();
   const {
     state,
     loading: shopLoading,
     fetchAttendanceHistory,
+    saveAttendanceBreakPolicy,
     voidPayrollPayout,
     bulkSaveStaffStatutoryConfigs,
+    refresh,
   } = useShopStore();
   const { isReadOnly: isSubscriptionReadOnly } = useWorkspaceWriteAccess();
 
@@ -203,6 +227,51 @@ function EmployeePayslipManagementPage() {
   const [customFrom, setCustomFrom] = useState(startDate);
   const [customTo, setCustomTo] = useState(endDate);
 
+  // Break policy popover state
+  const [breakPopoverOpen, setBreakPopoverOpen] = useState(false);
+  const [breakMinsDraft, setBreakMinsDraft] = useState("0");
+  const [breakAfterDraft, setBreakAfterDraft] = useState("300");
+  const [savingBreakPolicy, setSavingBreakPolicy] = useState(false);
+  const activeBreakPolicy = useMemo(
+    () => normalizeAttendanceBreakPolicy(state.attendancePolicy),
+    [state.attendancePolicy],
+  );
+
+  useEffect(() => {
+    setBreakMinsDraft(String(activeBreakPolicy.defaultBreakMinutes));
+    setBreakAfterDraft(String(activeBreakPolicy.breakAppliesAfterMinutes));
+  }, [activeBreakPolicy]);
+
+  async function handleSaveBreakPolicy() {
+    const breakMins = Number(breakMinsDraft);
+    const afterMins = Number(breakAfterDraft);
+    if (!Number.isFinite(breakMins) || breakMins < 0 || breakMins > 240) {
+      toast.error("Unpaid break must be between 0 and 240 minutes.");
+      return;
+    }
+    if (!Number.isFinite(afterMins) || afterMins < 0 || afterMins > 1440) {
+      toast.error("Minimum shift length must be between 0 and 1440 minutes.");
+      return;
+    }
+    setSavingBreakPolicy(true);
+    try {
+      await saveAttendanceBreakPolicy({
+        defaultBreakMinutes: Math.floor(breakMins),
+        breakAppliesAfterMinutes: Math.floor(afterMins),
+      });
+      toast.success(
+        breakMins > 0
+          ? `Unpaid break policy saved (${Math.floor(breakMins)}m after ${Math.floor(afterMins)}m)`
+          : "Automatic unpaid break deduction turned off",
+      );
+      setBreakPopoverOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save break policy.");
+    } finally {
+      setSavingBreakPolicy(false);
+    }
+  }
+
   useEffect(() => {
     setCustomFrom(startDate);
     setCustomTo(endDate);
@@ -232,7 +301,11 @@ function EmployeePayslipManagementPage() {
       })
       .catch(() => {
         if (!active) return;
-        setCurrentLogs(state.attendanceLogs);
+        setCurrentLogs(
+          state.attendanceLogs.filter(
+            (row) => row.workDate >= startDate && row.workDate <= endDate,
+          ),
+        );
         setPreviousLogs([]);
       })
       .finally(() => {
@@ -279,6 +352,8 @@ function EmployeePayslipManagementPage() {
       payslipAdjustments: state.payslipAdjustments,
       startDate,
       endDate,
+      timeZone: state.timezone,
+      breakPolicy: state.attendancePolicy,
     });
     const baseById = new Map(report.payslips.map((p) => [p.staffId, p]));
 
@@ -325,11 +400,23 @@ function EmployeePayslipManagementPage() {
     state.payslipAdjustments,
     state.payrollPayouts,
     state.statutoryConfigs,
+    state.timezone,
+    state.attendancePolicy,
     currentLogs,
     startDate,
     endDate,
     periodFactor,
   ]);
+
+  const unclosedShiftSummary = useMemo(() => {
+    let openCount = 0;
+    let missingClockOutCount = 0;
+    for (const row of currentRows) {
+      openCount += row.openShiftCount ?? 0;
+      missingClockOutCount += row.missingClockOutCount ?? 0;
+    }
+    return { openCount, missingClockOutCount };
+  }, [currentRows]);
 
   // Phase 3 orchestration hook: runs only when tenant flag is SHADOW or PACK.
   // In LEGACY mode (default), zero extra DB calls run and legacy values are served directly.
@@ -398,6 +485,7 @@ function EmployeePayslipManagementPage() {
   }, [orchestratedByStaffId]);
 
   const [legalEntities, setLegalEntities] = useState<LegalEntitySummary[]>([]);
+  const autoSyncedEntityKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!isReady || !state.businessId || !canViewPayroll || !hasConfiguredSupabaseEnv()) {
@@ -405,9 +493,36 @@ function EmployeePayslipManagementPage() {
       return;
     }
     let active = true;
-    listLegalEntitiesWithCounts(db as never, state.businessId)
-      .then((rows) => {
-        if (active) setLegalEntities(rows);
+    const businessId = state.businessId;
+    const sourceCountry = sanitizeIsoCountryCode(state.country);
+    const sourceCurrency = state.currencyCode || null;
+    const canSync =
+      canConfirmPayrollCountry(resolvedRole) && !isSubscriptionReadOnly && Boolean(sourceCountry);
+
+    listLegalEntitiesWithCounts(db as never, businessId)
+      .then(async (rows) => {
+        if (!active) return;
+        setLegalEntities(rows);
+        if (!canSync) return;
+        const syncKey = `${businessId}:${state.shopName}:${sourceCountry ?? ""}:${sourceCurrency ?? ""}`;
+        if (autoSyncedEntityKeysRef.current.has(syncKey)) return;
+        const needsSync =
+          rows.length === 0 ||
+          rows.some((r) => (r.isDefault || rows.length === 1) && r.needsCountryConfirmation);
+        if (!needsSync) return;
+        autoSyncedEntityKeysRef.current.add(syncKey);
+        const res = await ensureDefaultLegalEntityFromBusiness(db, {
+          businessId,
+          legalName: state.shopName,
+          countryCode: sourceCountry,
+          currencyCode: sourceCurrency,
+        });
+        if (!active) return;
+        if (res.status === "created" || res.status === "updated") {
+          const nextRows = await listLegalEntitiesWithCounts(db as never, businessId);
+          if (active) setLegalEntities(nextRows);
+          refresh();
+        }
       })
       .catch(() => {
         if (active) setLegalEntities([]);
@@ -415,7 +530,18 @@ function EmployeePayslipManagementPage() {
     return () => {
       active = false;
     };
-  }, [isReady, state.businessId, canViewPayroll, refreshTick]);
+  }, [
+    isReady,
+    state.businessId,
+    state.country,
+    state.currencyCode,
+    state.shopName,
+    canViewPayroll,
+    resolvedRole,
+    isSubscriptionReadOnly,
+    refresh,
+    refreshTick,
+  ]);
 
   const unconfirmedCountrySummary = useMemo(
     () => getUnconfirmedPayrollCountrySummary(legalEntities),
@@ -434,6 +560,8 @@ function EmployeePayslipManagementPage() {
       payslipAdjustments: state.payslipAdjustments,
       startDate: previousPeriod.startDate,
       endDate: previousPeriod.endDate,
+      timeZone: state.timezone,
+      breakPolicy: state.attendancePolicy,
     });
     return prevReport.payslips.reduce((sum, base) => {
       const enriched = enrichPayslipRow({
@@ -452,6 +580,8 @@ function EmployeePayslipManagementPage() {
     state.staff,
     state.payslipAdjustments,
     state.statutoryConfigs,
+    state.timezone,
+    state.attendancePolicy,
     previousLogs,
     previousPeriod.startDate,
     previousPeriod.endDate,
@@ -1034,6 +1164,21 @@ function EmployeePayslipManagementPage() {
 
       {/* Clean two-row Header & Toolbar */}
       <header className="flex flex-col gap-2">
+        <div className="flex min-h-11 items-center">
+          <button
+            type="button"
+            onClick={handleBack}
+            aria-label={backButtonText}
+            title={backButtonText}
+            className="group inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-full border border-border bg-card pl-2 pr-3.5 text-sm font-semibold text-foreground shadow-[var(--shadow-card)] transition-all duration-150 hover:border-primary/45 hover:bg-secondary/70 hover:text-primary active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-accent"
+          >
+            <span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground transition-colors duration-150 group-hover:bg-primary/12 group-hover:text-primary">
+              <ArrowLeft className="size-4 stroke-[2.2] transition-transform duration-150 group-hover:-translate-x-0.5" />
+            </span>
+            <span className="truncate whitespace-nowrap">{backButtonText}</span>
+          </button>
+        </div>
+
         {/* Row 1: Identity & Primary Actions */}
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
           <div className="min-w-0">
@@ -1156,12 +1301,116 @@ function EmployeePayslipManagementPage() {
             </PopoverContent>
           </Popover>
 
+          {canAdjustOt ? (
+            <Popover open={breakPopoverOpen} onOpenChange={setBreakPopoverOpen}>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-8 gap-1.5 rounded-lg border-border bg-card px-2.5 text-xs font-medium text-foreground shadow-none hover:bg-muted/50"
+                >
+                  <Clock className="size-3.5 text-muted-foreground" />
+                  <span className="whitespace-nowrap">
+                    Break:{" "}
+                    {activeBreakPolicy.defaultBreakMinutes > 0
+                      ? `${activeBreakPolicy.defaultBreakMinutes}m`
+                      : "Off"}
+                  </span>
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-72 space-y-3 p-3.5">
+                <div>
+                  <p className="text-xs font-bold text-foreground">Unpaid break policy</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Deducted before counting paid time and daily overtime.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <div className="space-y-1">
+                    <Label htmlFor="break-default-mins" className="text-xs">
+                      Unpaid break (minutes)
+                    </Label>
+                    <Input
+                      id="break-default-mins"
+                      type="number"
+                      min={0}
+                      max={240}
+                      value={breakMinsDraft}
+                      onChange={(e) => setBreakMinsDraft(e.target.value)}
+                      className="h-8 text-xs tabular-nums"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="break-applies-after" className="text-xs">
+                      Applies to shifts of at least (min)
+                    </Label>
+                    <Input
+                      id="break-applies-after"
+                      type="number"
+                      min={0}
+                      max={1440}
+                      value={breakAfterDraft}
+                      onChange={(e) => setBreakAfterDraft(e.target.value)}
+                      className="h-8 text-xs tabular-nums"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 text-xs"
+                    onClick={() => setBreakPopoverOpen(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8 text-xs"
+                    disabled={savingBreakPolicy}
+                    onClick={() => void handleSaveBreakPolicy()}
+                  >
+                    {savingBreakPolicy ? "Saving..." : "Save policy"}
+                  </Button>
+                </div>
+              </PopoverContent>
+            </Popover>
+          ) : null}
+
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground whitespace-nowrap">
             <span className={cn("size-1.5 rounded-full shrink-0", periodStatusBadge.dotClass)} />
             {periodStatusBadge.label}
           </span>
         </div>
       </header>
+
+      {unclosedShiftSummary.missingClockOutCount > 0 || unclosedShiftSummary.openCount > 0 ? (
+        <section
+          role="status"
+          aria-label="Unclosed shifts notice"
+          className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-900 dark:text-amber-200"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <p>
+              <span className="font-semibold">Excluded from pay totals:</span>{" "}
+              {unclosedShiftSummary.missingClockOutCount > 0
+                ? `${unclosedShiftSummary.missingClockOutCount} missing clock-out shift${unclosedShiftSummary.missingClockOutCount === 1 ? "" : "s"}`
+                : ""}
+              {unclosedShiftSummary.missingClockOutCount > 0 && unclosedShiftSummary.openCount > 0
+                ? " and "
+                : ""}
+              {unclosedShiftSummary.openCount > 0
+                ? `${unclosedShiftSummary.openCount} ongoing shift${unclosedShiftSummary.openCount === 1 ? "" : "s"}`
+                : ""}
+              . Open an employee&apos;s Full Breakdown to add missing clock-out times before
+              releasing payroll.
+            </p>
+          </div>
+        </section>
+      ) : null}
 
       {unconfirmedCountrySummary.hasUnconfirmedCountry ? (
         <ConfirmPayrollCountryBanner
@@ -2165,6 +2414,7 @@ function EmployeePayslipManagementPage() {
             ? state.payrollContexts?.[editingRow.staffId]?.legalEntity?.currencyCode
             : null) || state.currency
         }
+        fallbackCountryCode={state.country}
         payrollContext={editingRow ? (state.payrollContexts?.[editingRow.staffId] ?? null) : null}
         onSaved={() => setRefreshTick((t) => t + 1)}
       />
@@ -2231,8 +2481,21 @@ function EmployeePayslipManagementPage() {
             clockInLabel: shift.clockInLabel,
             clockOutLabel: shift.clockOutLabel,
             workedMinutes: shift.workedMinutes,
+            grossMinutes: shift.grossMinutes,
+            breakMinutes: shift.breakMinutes,
+            unpaidBreakMinutes: shift.unpaidBreakMinutes ?? null,
             currentOvertimeMinutes: shift.overtimeMinutes,
             overtimeSource: shift.overtimeSource,
+            timeIn: shift.timeIn,
+            timeOut: shift.timeOut,
+            dailyRate: shift.dailyRate,
+            overtimeMode: shift.overtimeMode,
+            overtimeMultiplier: shift.overtimeMultiplier,
+            overtimeHourlyRate: shift.overtimeHourlyRate,
+            currency: state.currency,
+            isMissingClockOut: shift.isMissingClockOut,
+            isOpenShift: shift.isOpenShift,
+            notes: shift.notes,
           });
         }}
         onVoidPayout={handleVoidPayout}
