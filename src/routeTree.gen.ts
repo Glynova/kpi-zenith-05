@@ -14,7 +14,6 @@ import { Route as UsernameRouteImport } from './routes/$username'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as CheckEmailRouteImport } from './routes/check-email'
-import { Route as DemoRouteImport } from './routes/demo'
 import { Route as DropshippingSuppliersRouteImport } from './routes/dropshipping-suppliers'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as GlobalTaxComplianceRouteImport } from './routes/global-tax-compliance'
@@ -53,6 +52,7 @@ import { Route as AuthenticatedShellCashDrawerRouteImport } from './routes/_auth
 import { Route as AuthenticatedShellCashFlowRouteImport } from './routes/_authenticated/_shell/cash-flow'
 import { Route as AuthenticatedShellCashierHomeRouteImport } from './routes/_authenticated/_shell/cashier-home'
 import { Route as AuthenticatedShellCategoriesRouteImport } from './routes/_authenticated/_shell/categories'
+import { Route as AuthenticatedShellCostingCalculatorRouteImport } from './routes/_authenticated/_shell/costing-calculator'
 import { Route as AuthenticatedShellCustomerStatementRouteImport } from './routes/_authenticated/_shell/customer-statement'
 import { Route as AuthenticatedShellCustomersRouteImport } from './routes/_authenticated/_shell/customers'
 import { Route as AuthenticatedShellDailyCloseRouteImport } from './routes/_authenticated/_shell/daily-close'
@@ -152,11 +152,6 @@ const AuthRoute = AuthRouteImport.update({
 const CheckEmailRoute = CheckEmailRouteImport.update({
   id: '/check-email',
   path: '/check-email',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DemoRoute = DemoRouteImport.update({
-  id: '/demo',
-  path: '/demo',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DropshippingSuppliersRoute = DropshippingSuppliersRouteImport.update({
@@ -361,6 +356,12 @@ const AuthenticatedShellCategoriesRoute =
   AuthenticatedShellCategoriesRouteImport.update({
     id: '/categories',
     path: '/categories',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
+const AuthenticatedShellCostingCalculatorRoute =
+  AuthenticatedShellCostingCalculatorRouteImport.update({
+    id: '/costing-calculator',
+    path: '/costing-calculator',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
 const AuthenticatedShellCustomerStatementRoute =
@@ -811,7 +812,6 @@ export interface FileRoutesByFullPath {
   '/$username': typeof UsernameRoute
   '/auth': typeof AuthRoute
   '/check-email': typeof CheckEmailRoute
-  '/demo': typeof DemoRoute
   '/dropshipping-suppliers': typeof DropshippingSuppliersRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/global-tax-compliance': typeof GlobalTaxComplianceRoute
@@ -849,6 +849,7 @@ export interface FileRoutesByFullPath {
   '/cash-flow': typeof AuthenticatedShellCashFlowRoute
   '/cashier-home': typeof AuthenticatedShellCashierHomeRoute
   '/categories': typeof AuthenticatedShellCategoriesRoute
+  '/costing-calculator': typeof AuthenticatedShellCostingCalculatorRoute
   '/customer-statement': typeof AuthenticatedShellCustomerStatementRoute
   '/customers': typeof AuthenticatedShellCustomersRoute
   '/daily-close': typeof AuthenticatedShellDailyCloseRoute
@@ -931,7 +932,6 @@ export interface FileRoutesByTo {
   '/$username': typeof UsernameRoute
   '/auth': typeof AuthRoute
   '/check-email': typeof CheckEmailRoute
-  '/demo': typeof DemoRoute
   '/dropshipping-suppliers': typeof DropshippingSuppliersRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/global-tax-compliance': typeof GlobalTaxComplianceRoute
@@ -967,6 +967,7 @@ export interface FileRoutesByTo {
   '/cash-flow': typeof AuthenticatedShellCashFlowRoute
   '/cashier-home': typeof AuthenticatedShellCashierHomeRoute
   '/categories': typeof AuthenticatedShellCategoriesRoute
+  '/costing-calculator': typeof AuthenticatedShellCostingCalculatorRoute
   '/customer-statement': typeof AuthenticatedShellCustomerStatementRoute
   '/customers': typeof AuthenticatedShellCustomersRoute
   '/daily-close': typeof AuthenticatedShellDailyCloseRoute
@@ -1051,7 +1052,6 @@ export interface FileRoutesById {
   '/$username': typeof UsernameRoute
   '/auth': typeof AuthRoute
   '/check-email': typeof CheckEmailRoute
-  '/demo': typeof DemoRoute
   '/dropshipping-suppliers': typeof DropshippingSuppliersRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/global-tax-compliance': typeof GlobalTaxComplianceRoute
@@ -1090,6 +1090,7 @@ export interface FileRoutesById {
   '/_authenticated/_shell/cash-flow': typeof AuthenticatedShellCashFlowRoute
   '/_authenticated/_shell/cashier-home': typeof AuthenticatedShellCashierHomeRoute
   '/_authenticated/_shell/categories': typeof AuthenticatedShellCategoriesRoute
+  '/_authenticated/_shell/costing-calculator': typeof AuthenticatedShellCostingCalculatorRoute
   '/_authenticated/_shell/customer-statement': typeof AuthenticatedShellCustomerStatementRoute
   '/_authenticated/_shell/customers': typeof AuthenticatedShellCustomersRoute
   '/_authenticated/_shell/daily-close': typeof AuthenticatedShellDailyCloseRoute
@@ -1174,7 +1175,6 @@ export interface FileRouteTypes {
     | '/$username'
     | '/auth'
     | '/check-email'
-    | '/demo'
     | '/dropshipping-suppliers'
     | '/forgot-password'
     | '/global-tax-compliance'
@@ -1212,6 +1212,7 @@ export interface FileRouteTypes {
     | '/cash-flow'
     | '/cashier-home'
     | '/categories'
+    | '/costing-calculator'
     | '/customer-statement'
     | '/customers'
     | '/daily-close'
@@ -1294,7 +1295,6 @@ export interface FileRouteTypes {
     | '/$username'
     | '/auth'
     | '/check-email'
-    | '/demo'
     | '/dropshipping-suppliers'
     | '/forgot-password'
     | '/global-tax-compliance'
@@ -1330,6 +1330,7 @@ export interface FileRouteTypes {
     | '/cash-flow'
     | '/cashier-home'
     | '/categories'
+    | '/costing-calculator'
     | '/customer-statement'
     | '/customers'
     | '/daily-close'
@@ -1413,7 +1414,6 @@ export interface FileRouteTypes {
     | '/$username'
     | '/auth'
     | '/check-email'
-    | '/demo'
     | '/dropshipping-suppliers'
     | '/forgot-password'
     | '/global-tax-compliance'
@@ -1452,6 +1452,7 @@ export interface FileRouteTypes {
     | '/_authenticated/_shell/cash-flow'
     | '/_authenticated/_shell/cashier-home'
     | '/_authenticated/_shell/categories'
+    | '/_authenticated/_shell/costing-calculator'
     | '/_authenticated/_shell/customer-statement'
     | '/_authenticated/_shell/customers'
     | '/_authenticated/_shell/daily-close'
@@ -1536,7 +1537,6 @@ export interface RootRouteChildren {
   UsernameRoute: typeof UsernameRoute
   AuthRoute: typeof AuthRoute
   CheckEmailRoute: typeof CheckEmailRoute
-  DemoRoute: typeof DemoRoute
   DropshippingSuppliersRoute: typeof DropshippingSuppliersRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   GlobalTaxComplianceRoute: typeof GlobalTaxComplianceRoute
@@ -1596,13 +1596,6 @@ declare module '@tanstack/react-router' {
       path: '/check-email'
       fullPath: '/check-email'
       preLoaderRoute: typeof CheckEmailRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/demo': {
-      id: '/demo'
-      path: '/demo'
-      fullPath: '/demo'
-      preLoaderRoute: typeof DemoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/dropshipping-suppliers': {
@@ -1869,6 +1862,13 @@ declare module '@tanstack/react-router' {
       path: '/categories'
       fullPath: '/categories'
       preLoaderRoute: typeof AuthenticatedShellCategoriesRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/costing-calculator': {
+      id: '/_authenticated/_shell/costing-calculator'
+      path: '/costing-calculator'
+      fullPath: '/costing-calculator'
+      preLoaderRoute: typeof AuthenticatedShellCostingCalculatorRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
     '/_authenticated/_shell/customer-statement': {
@@ -2420,6 +2420,7 @@ interface AuthenticatedShellRouteRouteChildren {
   AuthenticatedShellCashFlowRoute: typeof AuthenticatedShellCashFlowRoute
   AuthenticatedShellCashierHomeRoute: typeof AuthenticatedShellCashierHomeRoute
   AuthenticatedShellCategoriesRoute: typeof AuthenticatedShellCategoriesRoute
+  AuthenticatedShellCostingCalculatorRoute: typeof AuthenticatedShellCostingCalculatorRoute
   AuthenticatedShellCustomerStatementRoute: typeof AuthenticatedShellCustomerStatementRoute
   AuthenticatedShellCustomersRoute: typeof AuthenticatedShellCustomersRoute
   AuthenticatedShellDailyCloseRoute: typeof AuthenticatedShellDailyCloseRoute
@@ -2491,6 +2492,8 @@ const AuthenticatedShellRouteRouteChildren: AuthenticatedShellRouteRouteChildren
     AuthenticatedShellCashFlowRoute: AuthenticatedShellCashFlowRoute,
     AuthenticatedShellCashierHomeRoute: AuthenticatedShellCashierHomeRoute,
     AuthenticatedShellCategoriesRoute: AuthenticatedShellCategoriesRoute,
+    AuthenticatedShellCostingCalculatorRoute:
+      AuthenticatedShellCostingCalculatorRoute,
     AuthenticatedShellCustomerStatementRoute:
       AuthenticatedShellCustomerStatementRoute,
     AuthenticatedShellCustomersRoute: AuthenticatedShellCustomersRoute,
@@ -2655,7 +2658,6 @@ const rootRouteChildren: RootRouteChildren = {
   UsernameRoute: UsernameRoute,
   AuthRoute: AuthRoute,
   CheckEmailRoute: CheckEmailRoute,
-  DemoRoute: DemoRoute,
   DropshippingSuppliersRoute: DropshippingSuppliersRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   GlobalTaxComplianceRoute: GlobalTaxComplianceRoute,

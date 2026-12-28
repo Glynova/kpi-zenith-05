@@ -5,6 +5,7 @@ import { ArrowRight, Check } from "lucide-react";
 
 import { BrandIdentity } from "@/components/brand-logo";
 import { HeroTutorialShowcase } from "@/components/landing/hero-tutorial-showcase";
+import { PayrollTutorialSection } from "@/components/landing/payroll-tutorial-section";
 import { ProductCostingCalculator } from "@/components/landing/product-costing-calculator";
 import { PublicFooter, PublicNavbar } from "@/components/landing/public-chrome";
 import {
@@ -418,7 +419,10 @@ export function DaravenLandingPage({
           </div>
         </section>
 
-        {/* 5. Business Costing & Margin Calculator */}
+        {/* 5. Dedicated PH Payroll Tutorial (Inline multi-device walkthrough) */}
+        <PayrollTutorialSection />
+
+        {/* 6. Business Costing & Margin Calculator */}
         <section
           id="try"
           className="scroll-mt-20 bg-[var(--dl-bg)] py-12 sm:scroll-mt-24 sm:py-16 md:py-20"

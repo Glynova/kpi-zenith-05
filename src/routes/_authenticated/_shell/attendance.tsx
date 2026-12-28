@@ -20,7 +20,6 @@ import {
   Pencil,
   Printer,
   Search,
-  Send,
   SlidersHorizontal,
   UserCheck,
   Users,
@@ -75,7 +74,6 @@ import {
   normalizeAttendanceBreakPolicy,
   type AttendanceShiftRecord,
 } from "@/lib/employee-id";
-import { sendPayslipEmail } from "@/lib/payslip-email.functions";
 import {
   buildPayslipBankExportCsv,
   buildPrintablePayslipsHtml,
@@ -714,7 +712,6 @@ function EmployeePayslipManagementPage() {
   const [otTarget, setOtTarget] = useState<ShiftOvertimeTarget | null>(null);
   const [generateDialogOpen, setGenerateDialogOpen] = useState(false);
   const [payoutRows, setPayoutRows] = useState<EnrichedPayslipRow[] | null>(null);
-  const [sendingStaffId, setSendingStaffId] = useState<string | null>(null);
   const [batchBusy, setBatchBusy] = useState(false);
 
   const selectedRows = useMemo(
@@ -863,199 +860,6 @@ function EmployeePayslipManagementPage() {
     const ok = openPrintablePayslips(html);
     if (!ok) {
       toast.error("Could not open print preview for this browser.");
-    }
-  };
-
-  const handleSendSingleEmail = async (row: EnrichedPayslipRow) => {
-    if (!state.businessId) return;
-    if (!row.email) {
-      toast.error(`${row.name} has no saved email address. Add one in Employees first.`);
-      return;
-    }
-    if (!hasConfiguredSupabaseEnv()) {
-      toast.info(
-        "Email sending requires a connected server email provider (RESEND_API_KEY). Use Download PDF instead.",
-      );
-      return;
-    }
-    setSendingStaffId(row.staffId);
-    try {
-      const orchestrated = orchestratedByStaffId[row.staffId];
-      const staffCtx = state.payrollContexts?.[row.staffId];
-      const result = await sendPayslipEmail({
-        data: {
-          businessId: state.businessId,
-          staffId: row.staffId,
-          startDate,
-          endDate,
-          recipientEmail: row.email,
-          payslip: {
-            name: row.name,
-            role: row.role,
-            employeeCode: row.employeeCode || "",
-            taxStatus: row.statutory.taxStatus,
-            refCode: row.refCode,
-            regularPay: row.regularPay,
-            overtimePay: row.overtimePay,
-            overtimeMinutes: row.overtimeMinutes,
-            effectiveBasePay: row.effectiveBasePay,
-            isBasePayOverridden: row.isBasePayOverridden,
-            additionAmount: row.additionAmount,
-            allowanceLabel: row.allowanceLabel,
-            grossEarnings: row.grossEarnings,
-            sssEmployee: row.statutory.sssEmployee,
-            philHealthEmployee: row.statutory.philHealthEmployee,
-            pagIbigEmployee: row.statutory.pagIbigEmployee,
-            withholdingTax: row.statutory.withholdingTax,
-            ...(orchestrated
-              ? {
-                  lines: orchestrated.lines.map((l) => ({
-                    componentCode: l.componentCode,
-                    label: l.label,
-                    side: l.side,
-                    amountMinor: l.amountMinor,
-                    currencyCode: l.currencyCode,
-                    currencyMinorUnit: l.currencyMinorUnit,
-                  })),
-                  currencyCode: orchestrated.currencyCode,
-                  ...(orchestrated.locale ? { locale: orchestrated.locale } : {}),
-                  ...(orchestrated.warnings.length > 0
-                    ? {
-                        warnings: orchestrated.warnings.map((w) => ({
-                          code: w.code,
-                          message: w.message,
-                        })),
-                      }
-                    : {}),
-                }
-              : staffCtx?.legalEntity?.currencyCode
-                ? {
-                    currencyCode: staffCtx.legalEntity.currencyCode,
-                    ...(staffCtx.legalEntity.locale ? { locale: staffCtx.legalEntity.locale } : {}),
-                  }
-                : {}),
-            otherDeductions: row.otherDeductions,
-            otherDeductionLabel: row.otherDeductionLabel,
-            totalDeductions: row.totalDeductions,
-            netTakeHomePay: row.netTakeHomePay,
-          },
-        },
-      });
-      if (result.sent) {
-        toast.success(`Payslip emailed to ${row.email}.`);
-      } else {
-        toast.warning(result.message);
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not send payslip email.");
-    } finally {
-      setSendingStaffId(null);
-    }
-  };
-
-  const handleBatchSendEmails = async (rows: readonly EnrichedPayslipRow[]) => {
-    if (!state.businessId) return;
-    if (!hasConfiguredSupabaseEnv()) {
-      toast.info(
-        "Server email sending requires RESEND_API_KEY. Use Print / Save PDF to distribute payslips.",
-      );
-      return;
-    }
-    const withEmail = rows.filter((r) => r.email.includes("@"));
-    if (withEmail.length === 0) {
-      toast.error("None of the selected employees have a saved email address.");
-      return;
-    }
-    setBatchBusy(true);
-    let sent = 0;
-    let skipped = rows.length - withEmail.length;
-    let unconfigured = false;
-    try {
-      for (const row of withEmail) {
-        try {
-          const orchestrated = orchestratedByStaffId[row.staffId];
-          const staffCtx = state.payrollContexts?.[row.staffId];
-          const res = await sendPayslipEmail({
-            data: {
-              businessId: state.businessId,
-              staffId: row.staffId,
-              startDate,
-              endDate,
-              recipientEmail: row.email,
-              payslip: {
-                name: row.name,
-                role: row.role,
-                employeeCode: row.employeeCode || "",
-                taxStatus: row.statutory.taxStatus,
-                refCode: row.refCode,
-                regularPay: row.regularPay,
-                overtimePay: row.overtimePay,
-                overtimeMinutes: row.overtimeMinutes,
-                effectiveBasePay: row.effectiveBasePay,
-                isBasePayOverridden: row.isBasePayOverridden,
-                additionAmount: row.additionAmount,
-                allowanceLabel: row.allowanceLabel,
-                grossEarnings: row.grossEarnings,
-                sssEmployee: row.statutory.sssEmployee,
-                philHealthEmployee: row.statutory.philHealthEmployee,
-                pagIbigEmployee: row.statutory.pagIbigEmployee,
-                withholdingTax: row.statutory.withholdingTax,
-                ...(orchestrated
-                  ? {
-                      lines: orchestrated.lines.map((l) => ({
-                        componentCode: l.componentCode,
-                        label: l.label,
-                        side: l.side,
-                        amountMinor: l.amountMinor,
-                        currencyCode: l.currencyCode,
-                        currencyMinorUnit: l.currencyMinorUnit,
-                      })),
-                      currencyCode: orchestrated.currencyCode,
-                      ...(orchestrated.locale ? { locale: orchestrated.locale } : {}),
-                      ...(orchestrated.warnings.length > 0
-                        ? {
-                            warnings: orchestrated.warnings.map((w) => ({
-                              code: w.code,
-                              message: w.message,
-                            })),
-                          }
-                        : {}),
-                    }
-                  : staffCtx?.legalEntity?.currencyCode
-                    ? {
-                        currencyCode: staffCtx.legalEntity.currencyCode,
-                        ...(staffCtx.legalEntity.locale
-                          ? { locale: staffCtx.legalEntity.locale }
-                          : {}),
-                      }
-                    : {}),
-                otherDeductions: row.otherDeductions,
-                otherDeductionLabel: row.otherDeductionLabel,
-                totalDeductions: row.totalDeductions,
-                netTakeHomePay: row.netTakeHomePay,
-              },
-            },
-          });
-          if (res.sent) sent += 1;
-          else if (res.reason === "not_configured") {
-            unconfigured = true;
-            break;
-          } else {
-            skipped += 1;
-          }
-        } catch {
-          skipped += 1;
-        }
-      }
-      if (unconfigured) {
-        toast.warning("Email provider is not configured yet (RESEND_API_KEY).");
-      } else {
-        toast.success(
-          `Sent ${sent} payslip email${sent === 1 ? "" : "s"}${skipped > 0 ? ` (${skipped} skipped)` : ""}.`,
-        );
-      }
-    } finally {
-      setBatchBusy(false);
     }
   };
 
@@ -1208,12 +1012,12 @@ function EmployeePayslipManagementPage() {
               className="h-10 w-full justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold whitespace-nowrap sm:h-8 sm:w-auto"
               onClick={() => setGenerateDialogOpen(true)}
             >
-              <Send className="size-3.5 shrink-0" />
+              <FileText className="size-3.5 shrink-0" />
               <span className="truncate sm:hidden">
                 Generate{selectedRows.length > 0 ? ` (${selectedRows.length})` : ""}
               </span>
               <span className="hidden sm:inline">
-                Generate &amp; Send{selectedRows.length > 0 ? ` (${selectedRows.length})` : ""}
+                Generate Payslips{selectedRows.length > 0 ? ` (${selectedRows.length})` : ""}
               </span>
             </Button>
           </div>
@@ -1743,17 +1547,6 @@ function EmployeePayslipManagementPage() {
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
-                  className="h-7 px-2.5 text-xs bg-card"
-                  disabled={batchBusy}
-                  onClick={() => handleBatchSendEmails(selectedRows)}
-                >
-                  <Mail className="mr-1 size-3" />
-                  Send emails
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
                   variant="ghost"
                   className="h-7 px-2 text-xs text-muted-foreground"
                   onClick={() => setSelectedIds(new Set())}
@@ -2276,27 +2069,15 @@ function EmployeePayslipManagementPage() {
                   <Mail className="size-3.5" />
                   Send via Gmail
                 </Button>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="h-10 gap-1.5 rounded-xl text-xs font-semibold"
-                    onClick={() => handlePrintPdf([activeRow])}
-                  >
-                    <Download className="size-3.5" />
-                    Download PDF
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="h-10 gap-1.5 rounded-xl text-xs font-semibold"
-                    disabled={sendingStaffId === activeRow.staffId}
-                    onClick={() => handleSendSingleEmail(activeRow)}
-                  >
-                    <Send className="size-3.5" />
-                    {sendingStaffId === activeRow.staffId ? "Sending..." : "Server Email"}
-                  </Button>
-                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-10 w-full gap-1.5 rounded-xl text-xs font-semibold"
+                  onClick={() => handlePrintPdf([activeRow])}
+                >
+                  <Download className="size-3.5" />
+                  Download PDF
+                </Button>
               </div>
 
               <div className="text-center">
@@ -2316,11 +2097,11 @@ function EmployeePayslipManagementPage() {
         </SheetContent>
       </Sheet>
 
-      {/* Generate & Send Payslips Modal */}
+      {/* Generate Payslips Modal */}
       <Dialog open={generateDialogOpen} onOpenChange={setGenerateDialogOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Generate &amp; Send Payslips</DialogTitle>
+            <DialogTitle>Generate Payslips</DialogTitle>
             <DialogDescription>
               {selectedRows.length > 0
                 ? `${selectedRows.length} selected employee${selectedRows.length === 1 ? "" : "s"}`
@@ -2356,26 +2137,6 @@ function EmployeePayslipManagementPage() {
                 </div>
               </button>
             ) : null}
-
-            <button
-              type="button"
-              disabled={batchBusy}
-              onClick={() => {
-                setGenerateDialogOpen(false);
-                void handleBatchSendEmails(targetForGenerate);
-              }}
-              className="flex w-full items-start gap-3 rounded-xl border border-border bg-card p-3.5 text-left transition-colors hover:bg-muted/40 disabled:opacity-60"
-            >
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
-                <Mail className="size-4" />
-              </div>
-              <div>
-                <div className="text-sm font-semibold text-foreground">Send Payslip Emails</div>
-                <p className="text-xs text-muted-foreground">
-                  Email formatted payslips to every targeted employee with a saved email address.
-                </p>
-              </div>
-            </button>
 
             <button
               type="button"
@@ -2471,7 +2232,6 @@ function EmployeePayslipManagementPage() {
         }
         canAdjustOvertime={canAdjustOt}
         canManagePay={canManagePay}
-        sendingEmail={sendingStaffId === breakdownRow?.staffId}
         onEditAdjustments={(row) => setEditingRow(row)}
         onAdjustShiftOvertime={(shift) => {
           setOtTarget({
@@ -2500,7 +2260,6 @@ function EmployeePayslipManagementPage() {
         }}
         onVoidPayout={handleVoidPayout}
         onDownloadPdf={(row) => handlePrintPdf([row])}
-        onSendEmail={(row) => void handleSendSingleEmail(row)}
         onSendGmail={(row) => setGmailPayslipRow(row)}
       />
 

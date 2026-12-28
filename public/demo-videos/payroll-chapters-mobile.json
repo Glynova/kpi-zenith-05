@@ -1,0 +1,65 @@
+[
+  {
+    "id": "ch1_setup",
+    "number": "01",
+    "label": "01 · Payroll Setup & Legal Entity",
+    "description": "Settings, PH legal entity country, PHP currency, tax defaults & break policy.",
+    "timeSec": 5
+  },
+  {
+    "id": "ch2_staff",
+    "number": "02",
+    "label": "02 · Staff Creation & Validation",
+    "description": "Add staff field-by-field, test blank name & short PIN rules, save Paolo Mendoza.",
+    "timeSec": 67
+  },
+  {
+    "id": "ch3_gov_ids",
+    "number": "03",
+    "label": "03 · PH Government IDs",
+    "description": "Enter, save, mask, audit-reveal & hide SSS, PhilHealth, Pag-IBIG, and BIR TIN.",
+    "timeSec": 145
+  },
+  {
+    "id": "ch4_signin",
+    "number": "04",
+    "label": "04 · Staff Sign-In Portal",
+    "description": "Sign out owner, reject wrong PIN, reveal PIN & sign in to staff workspace.",
+    "timeSec": 216
+  },
+  {
+    "id": "ch5_clock",
+    "number": "05",
+    "label": "05 · Time Clock Operations",
+    "description": "Punch in by Employee ID, test Undo, re-punch & review live punch status.",
+    "timeSec": 256
+  },
+  {
+    "id": "ch6_attendance",
+    "number": "06",
+    "label": "06 · Attendance & Overtime",
+    "description": "KPI overview, period selector, filters, break policy & shift overtime override.",
+    "timeSec": 296
+  },
+  {
+    "id": "ch7_statutory",
+    "number": "07",
+    "label": "07 · PH Statutory Contributions",
+    "description": "Adjustments, tax status, Off vs Auto (PH) vs Manual SSS, PhilHealth & Pag-IBIG.",
+    "timeSec": 359
+  },
+  {
+    "id": "ch8_payslip",
+    "number": "08",
+    "label": "08 · Payslip, PDF & Exports",
+    "description": "Full breakdown, PDF download, HTML draft email preview & bank CSV export.",
+    "timeSec": 422
+  },
+  {
+    "id": "ch9_release",
+    "number": "09",
+    "label": "09 · Salary Release & Final Status",
+    "description": "Release payout dialog, payment method, Released status & safe void guard.",
+    "timeSec": 473
+  }
+]

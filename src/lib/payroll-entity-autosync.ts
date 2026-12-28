@@ -320,3 +320,209 @@ export async function ensureDefaultLegalEntityFromBusiness(
     return classifyWriteFailure(err);
   }
 }
+
+const EMPLOYMENTS_TABLE = "employments";
+
+export interface EnsurePrimaryEmploymentsResult {
+  employmentIdByEmployeeId: Record<string, string>;
+  createdCount: number;
+  status: "ready" | "skipped_missing_table" | "skipped_permission" | "skipped_error";
+  message?: string;
+}
+
+function pickPreferredLegalEntityId(rows: readonly LegalEntityRowLike[]): string | null {
+  const chosen = rows.find((row) => Boolean(row.is_default)) ?? rows[0];
+  return chosen?.id ? String(chosen.id) : null;
+}
+
+function pickExistingEmploymentIds(
+  rows: readonly Record<string, unknown>[],
+): Record<string, string> {
+  const map: Record<string, string> = {};
+  const isPrimaryMap: Record<string, boolean> = {};
+  for (const row of rows) {
+    const empId = row.employee_id ? String(row.employee_id) : "";
+    const id = row.id ? String(row.id) : "";
+    if (!empId || !id) continue;
+    const isPrimary = Boolean(row.is_primary);
+    if (!map[empId] || (isPrimary && !isPrimaryMap[empId])) {
+      map[empId] = id;
+      isPrimaryMap[empId] = isPrimary;
+    }
+  }
+  return map;
+}
+
+function classifyEmploymentFailure(
+  error: unknown,
+  table: string,
+  employmentIdByEmployeeId: Record<string, string>,
+  createdCount: number,
+): EnsurePrimaryEmploymentsResult {
+  if (isMissingSchemaTableError(error, table)) {
+    return { employmentIdByEmployeeId, createdCount, status: "skipped_missing_table" };
+  }
+  if (readDbErrorCode(error) === "42501") {
+    return { employmentIdByEmployeeId, createdCount, status: "skipped_permission" };
+  }
+  return {
+    employmentIdByEmployeeId,
+    createdCount,
+    status: "skipped_error",
+    message: readDbErrorMessage(error),
+  };
+}
+
+/**
+ * Ensures every listed employee in a business has a primary `public.employments` row
+ * linked to the business's default legal entity. Strictly idempotent and safe against
+ * concurrent inserts so saving statutory settings never fails solely because an employee
+ * was added after the initial payroll backfill.
+ */
+export async function ensurePrimaryEmploymentsForEmployees(
+  client: LegalEntitySyncClient,
+  source: LegalEntitySyncSource & { employeeIds: readonly string[] },
+): Promise<EnsurePrimaryEmploymentsResult> {
+  const uniqueIds = Array.from(new Set(source.employeeIds.map((id) => id.trim()).filter(Boolean)));
+  const employmentIdByEmployeeId: Record<string, string> = {};
+  let createdCount = 0;
+
+  if (!source.businessId || uniqueIds.length === 0) {
+    return { employmentIdByEmployeeId, createdCount, status: "ready" };
+  }
+
+  try {
+    const { data: existingEmpRows, error: empReadErr } = await client
+      .from(EMPLOYMENTS_TABLE)
+      .select("id, employee_id, is_primary")
+      .eq("business_id", source.businessId)
+      .in("employee_id", uniqueIds);
+
+    if (empReadErr) {
+      return classifyEmploymentFailure(
+        empReadErr,
+        EMPLOYMENTS_TABLE,
+        employmentIdByEmployeeId,
+        createdCount,
+      );
+    }
+
+    if (Array.isArray(existingEmpRows)) {
+      Object.assign(
+        employmentIdByEmployeeId,
+        pickExistingEmploymentIds(existingEmpRows as Record<string, unknown>[]),
+      );
+    }
+
+    const missingIds = uniqueIds.filter((id) => !employmentIdByEmployeeId[id]);
+    if (missingIds.length === 0) {
+      return { employmentIdByEmployeeId, createdCount, status: "ready" };
+    }
+
+    const { data: existingEntities, error: entityReadErr } = await client
+      .from(LEGAL_ENTITIES_TABLE)
+      .select("id, is_default")
+      .eq("business_id", source.businessId);
+
+    if (entityReadErr) {
+      return classifyEmploymentFailure(
+        entityReadErr,
+        LEGAL_ENTITIES_TABLE,
+        employmentIdByEmployeeId,
+        createdCount,
+      );
+    }
+
+    let legalEntityId = Array.isArray(existingEntities)
+      ? pickPreferredLegalEntityId(existingEntities as LegalEntityRowLike[])
+      : null;
+
+    if (!legalEntityId) {
+      const syncResult = await ensureDefaultLegalEntityFromBusiness(client, {
+        ...source,
+        legalName: cleanLegalName(source.legalName) || "Workspace Legal Entity",
+      });
+      if (syncResult.status === "created" && syncResult.entityId) {
+        legalEntityId = syncResult.entityId;
+      } else if (syncResult.status === "skipped_missing_table") {
+        return { employmentIdByEmployeeId, createdCount, status: "skipped_missing_table" };
+      } else if (syncResult.status === "skipped_permission") {
+        return { employmentIdByEmployeeId, createdCount, status: "skipped_permission" };
+      } else {
+        const { data: refreshedEntities } = await client
+          .from(LEGAL_ENTITIES_TABLE)
+          .select("id, is_default")
+          .eq("business_id", source.businessId);
+        legalEntityId = Array.isArray(refreshedEntities)
+          ? pickPreferredLegalEntityId(refreshedEntities as LegalEntityRowLike[])
+          : null;
+      }
+    }
+
+    if (!legalEntityId) {
+      return {
+        employmentIdByEmployeeId,
+        createdCount,
+        status: "skipped_error",
+        message: "No legal entity available for employment creation.",
+      };
+    }
+
+    const country = sanitizeIsoCountryCode(source.countryCode);
+
+    for (const employeeId of missingIds) {
+      const { data: inserted, error: insertErr } = await client
+        .from(EMPLOYMENTS_TABLE)
+        .insert({
+          business_id: source.businessId,
+          employee_id: employeeId,
+          legal_entity_id: legalEntityId,
+          work_country: country,
+          tax_residency: country,
+          pay_frequency: "semi_monthly",
+          is_primary: true,
+        })
+        .select("id")
+        .maybeSingle();
+
+      if (!insertErr && inserted?.id) {
+        employmentIdByEmployeeId[employeeId] = String(inserted.id);
+        createdCount += 1;
+        continue;
+      }
+
+      if (insertErr && readDbErrorCode(insertErr) === "23505") {
+        const { data: existingRow } = await client
+          .from(EMPLOYMENTS_TABLE)
+          .select("id")
+          .eq("business_id", source.businessId)
+          .eq("employee_id", employeeId)
+          .order("is_primary", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (existingRow?.id) {
+          employmentIdByEmployeeId[employeeId] = String(existingRow.id);
+        }
+        continue;
+      }
+
+      if (insertErr) {
+        return classifyEmploymentFailure(
+          insertErr,
+          EMPLOYMENTS_TABLE,
+          employmentIdByEmployeeId,
+          createdCount,
+        );
+      }
+    }
+
+    return { employmentIdByEmployeeId, createdCount, status: "ready" };
+  } catch (err) {
+    return classifyEmploymentFailure(
+      err,
+      EMPLOYMENTS_TABLE,
+      employmentIdByEmployeeId,
+      createdCount,
+    );
+  }
+}

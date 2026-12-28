@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   ensureDefaultLegalEntityFromBusiness,
+  ensurePrimaryEmploymentsForEmployees,
   planDefaultLegalEntitySync,
   resolveDefaultLocaleForCountry,
   sanitizeBcp47Locale,
@@ -292,5 +293,177 @@ describe("payroll-entity-autosync helpers", () => {
       updatedFields: ["country_code", "currency_code", "locale"],
     });
     expect(patches).toEqual([{ country_code: "SG", currency_code: "SGD", locale: "en-SG" }]);
+  });
+});
+
+describe("ensurePrimaryEmploymentsForEmployees", () => {
+  it("creates a default legal entity and primary employment for employees missing one", async () => {
+    const insertedEntities: unknown[] = [];
+    const insertedEmployments: unknown[] = [];
+
+    const client = {
+      from: vi.fn((table: string) => {
+        if (table === "employments") {
+          return {
+            select: () => ({
+              eq: () => ({
+                in: async () => ({
+                  data: [{ id: "emp-row-existing", employee_id: "emp-1", is_primary: true }],
+                  error: null,
+                }),
+              }),
+            }),
+            insert: (payload: unknown) => {
+              insertedEmployments.push(payload);
+              return {
+                select: () => ({
+                  maybeSingle: async () => ({ data: { id: "emp-row-new" }, error: null }),
+                }),
+              };
+            },
+          };
+        }
+        if (table === "legal_entities") {
+          return {
+            select: () => ({
+              eq: async () => ({ data: [], error: null }),
+            }),
+            insert: (payload: unknown) => {
+              insertedEntities.push(payload);
+              return {
+                select: () => ({
+                  maybeSingle: async () => ({ data: { id: "ent-created" }, error: null }),
+                }),
+              };
+            },
+          };
+        }
+        throw new Error(`Unexpected table: ${table}`);
+      }),
+    };
+
+    const result = await ensurePrimaryEmploymentsForEmployees(client, {
+      businessId: "biz-1",
+      employeeIds: ["emp-1", "emp-2"],
+      legalName: "",
+      countryCode: "ph",
+      currencyCode: "php",
+    });
+
+    expect(result).toEqual({
+      employmentIdByEmployeeId: {
+        "emp-1": "emp-row-existing",
+        "emp-2": "emp-row-new",
+      },
+      createdCount: 1,
+      status: "ready",
+    });
+    expect(insertedEntities).toHaveLength(1);
+    expect(insertedEntities[0]).toMatchObject({
+      business_id: "biz-1",
+      code: "DEFAULT",
+      legal_name: "Workspace Legal Entity",
+      country_code: "PH",
+      currency_code: "PHP",
+      is_default: true,
+    });
+    expect(insertedEmployments).toEqual([
+      {
+        business_id: "biz-1",
+        employee_id: "emp-2",
+        legal_entity_id: "ent-created",
+        work_country: "PH",
+        tax_residency: "PH",
+        pay_frequency: "semi_monthly",
+        is_primary: true,
+      },
+    ]);
+  });
+
+  it("reuses concurrent primary employment on 23505 conflict and skips on permission error", async () => {
+    const conflictClient = {
+      from: vi.fn((table: string) => {
+        if (table === "employments") {
+          return {
+            select: () => ({
+              eq: () => ({
+                in: async () => ({ data: [], error: null }),
+                eq: () => ({
+                  order: () => ({
+                    limit: () => ({
+                      maybeSingle: async () => ({ data: { id: "emp-row-race" }, error: null }),
+                    }),
+                  }),
+                }),
+              }),
+            }),
+            insert: () => ({
+              select: () => ({
+                maybeSingle: async () => ({
+                  data: null,
+                  error: { code: "23505", message: "duplicate key" },
+                }),
+              }),
+            }),
+          };
+        }
+        return {
+          select: () => ({
+            eq: async () => ({ data: [{ id: "ent-1", is_default: true }], error: null }),
+          }),
+        };
+      }),
+    };
+
+    await expect(
+      ensurePrimaryEmploymentsForEmployees(conflictClient, {
+        businessId: "biz-1",
+        employeeIds: ["emp-2"],
+        countryCode: "XX",
+      }),
+    ).resolves.toEqual({
+      employmentIdByEmployeeId: { "emp-2": "emp-row-race" },
+      createdCount: 0,
+      status: "ready",
+    });
+
+    const forbiddenClient = {
+      from: vi.fn((table: string) => {
+        if (table === "employments") {
+          return {
+            select: () => ({
+              eq: () => ({
+                in: async () => ({ data: [], error: null }),
+              }),
+            }),
+            insert: () => ({
+              select: () => ({
+                maybeSingle: async () => ({
+                  data: null,
+                  error: { code: "42501", message: "row-level security" },
+                }),
+              }),
+            }),
+          };
+        }
+        return {
+          select: () => ({
+            eq: async () => ({ data: [{ id: "ent-1", is_default: true }], error: null }),
+          }),
+        };
+      }),
+    };
+
+    await expect(
+      ensurePrimaryEmploymentsForEmployees(forbiddenClient, {
+        businessId: "biz-1",
+        employeeIds: ["emp-2"],
+        countryCode: "PH",
+      }),
+    ).resolves.toEqual({
+      employmentIdByEmployeeId: {},
+      createdCount: 0,
+      status: "skipped_permission",
+    });
   });
 });

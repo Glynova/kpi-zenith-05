@@ -36,10 +36,10 @@ AS $$
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtext('private.payroll_encryption_keys'));
 
-  IF NOT EXISTS (SELECT 1 FROM private.payroll_encryption_keys WHERE is_active = true) THEN
+  IF NOT EXISTS (SELECT 1 FROM private.payroll_encryption_keys k WHERE k.is_active = true) THEN
     INSERT INTO private.payroll_encryption_keys (key_id, key_secret, is_active)
     VALUES ('db-v1', encode(extensions.gen_random_bytes(32), 'base64'), true)
-    ON CONFLICT (key_id) DO NOTHING;
+    ON CONFLICT ON CONSTRAINT payroll_encryption_keys_pkey DO NOTHING;
   END IF;
 
   RETURN QUERY

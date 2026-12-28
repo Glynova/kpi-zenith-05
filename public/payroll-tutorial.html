@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Daraven ERP — End-to-End Payroll Tutorial</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #f4f7fc;
+        --surface: #ffffff;
+        --border: #e2e8f0;
+        --text: #0f172a;
+        --muted: #475569;
+        --primary: #2563eb;
+        --primary-hover: #1d4ed8;
+        --navy: #0c1426;
+        --emerald: #059669;
+        --emerald-bg: #ecfdf5;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+      }
+      h1,
+      h2,
+      h3,
+      h4 {
+        font-family: "Montserrat", ui-sans-serif, system-ui, sans-serif;
+        margin: 0;
+      }
+      header {
+        background: var(--navy);
+        color: #f8fafc;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .header-inner {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 14px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 700;
+        font-size: 16px;
+        color: #ffffff;
+        text-decoration: none;
+      }
+      .brand-mark {
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
+        background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+        display: grid;
+        place-items: center;
+        font-size: 15px;
+        font-weight: 800;
+        color: #fff;
+      }
+      .header-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .header-link {
+        color: #cbd5e1;
+        text-decoration: none;
+        font-size: 13px;
+        font-weight: 600;
+        padding: 7px 12px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        transition: all 0.15s ease;
+      }
+      .header-link:hover {
+        color: #ffffff;
+        background: rgba(255, 255, 255, 0.08);
+      }
+      main {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 28px 24px 56px;
+      }
+      .hero {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 20px;
+        flex-wrap: wrap;
+        margin-bottom: 22px;
+      }
+      .hero h1 {
+        font-size: clamp(24px, 3vw, 32px);
+        font-weight: 800;
+        letter-spacing: -0.025em;
+        color: var(--text);
+      }
+      .hero p {
+        margin: 6px 0 0;
+        color: var(--muted);
+        max-width: 660px;
+        font-size: 15px;
+      }
+      .switcher {
+        display: inline-flex;
+        padding: 4px;
+        border-radius: 12px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      }
+      .switch-btn {
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 700;
+        padding: 9px 15px;
+        border-radius: 9px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+      .switch-btn:hover {
+        color: var(--text);
+      }
+      .switch-btn.active {
+        background: var(--primary);
+        color: #ffffff;
+        box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 340px;
+        gap: 22px;
+        align-items: start;
+      }
+      @media (max-width: 980px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        overflow: hidden;
+        box-shadow: 0 6px 24px rgba(15, 23, 42, 0.05);
+      }
+      .stage {
+        background: #020617;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 12px;
+        min-height: 400px;
+      }
+      .video-shell {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .video-shell.desktop video {
+        width: 100%;
+        aspect-ratio: 16 / 9;
+      }
+      .video-shell.tablet video {
+        width: min(100%, 720px);
+        aspect-ratio: 4 / 3;
+      }
+      .video-shell.mobile video {
+        width: min(100%, 340px);
+        aspect-ratio: 9 / 16;
+      }
+      video {
+        border-radius: 10px;
+        background: #020617;
+        max-height: 74vh;
+        outline: none;
+      }
+      .player-meta {
+        padding: 16px 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        flex-wrap: wrap;
+        border-top: 1px solid var(--border);
+      }
+      .meta-info h2 {
+        font-size: 16px;
+        font-weight: 700;
+      }
+      .meta-info span {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .download-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .btn-dl {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        text-decoration: none;
+        font-size: 12.5px;
+        font-weight: 700;
+        padding: 8px 13px;
+        border-radius: 9px;
+        border: 1px solid var(--border);
+        color: var(--text);
+        background: var(--surface);
+        transition: background 0.15s ease;
+      }
+      .btn-dl:hover {
+        background: #f1f5f9;
+      }
+      .btn-dl.primary {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: #fff;
+      }
+      .btn-dl.primary:hover {
+        background: var(--primary-hover);
+      }
+      .sidebar-header {
+        padding: 16px 18px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .sidebar-header h3 {
+        font-size: 14px;
+        font-weight: 700;
+      }
+      .duration-tag {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--primary);
+      }
+      .chapters-list {
+        list-style: none;
+        margin: 0;
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .chapter-btn {
+        width: 100%;
+        border: 1px solid transparent;
+        background: transparent;
+        border-radius: 10px;
+        padding: 10px 12px;
+        text-align: left;
+        cursor: pointer;
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 2px 10px;
+        align-items: center;
+        font-family: inherit;
+        transition: all 0.15s ease;
+      }
+      .chapter-btn:hover {
+        background: #f1f5f9;
+      }
+      .chapter-btn.active {
+        background: #eff6ff;
+        border-color: #bfdbfe;
+      }
+      .chapter-title {
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--text);
+      }
+      .chapter-desc {
+        grid-column: 1 / -1;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .chapter-time {
+        font-size: 11.5px;
+        font-weight: 700;
+        color: var(--primary);
+        font-variant-numeric: tabular-nums;
+      }
+      .checks-card {
+        margin-top: 20px;
+        padding: 18px 20px;
+      }
+      .checks-card h3 {
+        font-size: 15px;
+        font-weight: 700;
+        margin-bottom: 10px;
+      }
+      .checks-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 10px;
+      }
+      .check-item {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        background: var(--emerald-bg);
+        border: 1px solid #a7f3d0;
+        border-radius: 10px;
+        padding: 10px 12px;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: #065f46;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="header-inner">
+        <a class="brand" href="/">
+          <span class="brand-mark">D</span>
+          <span>Daraven ERP · Payroll Tutorial</span>
+        </a>
+        <div class="header-actions">
+          <a class="header-link" href="/demo-video.html">Full Product Demo</a>
+          <a class="header-link" href="/attendance">Open Payroll</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <div class="hero">
+        <div>
+          <h1>Deep-Dive PH Payroll Tutorial</h1>
+          <p>
+            Uncut, click-by-click 9-chapter walkthrough with visible cursor highlights—from PH legal
+            entity setup, staff creation, encrypted SSS/PhilHealth/Pag-IBIG/TIN IDs, Staff Sign-In,
+            and Time Clock punches to PH statutory deductions, PDF/HTML draft/CSV exports, and final
+            Released salary status across Desktop, Tablet, and Mobile.
+          </p>
+        </div>
+        <div class="switcher" role="tablist" aria-label="Device format">
+          <button class="switch-btn active" data-mode="desktop" role="tab" aria-selected="true">
+            Desktop 16:9
+          </button>
+          <button class="switch-btn" data-mode="tablet" role="tab" aria-selected="false">
+            Tablet 4:3
+          </button>
+          <button class="switch-btn" data-mode="mobile" role="tab" aria-selected="false">
+            Mobile 9:16
+          </button>
+        </div>
+      </div>
+
+      <div class="grid">
+        <section class="card">
+          <div class="stage">
+            <div id="videoShell" class="video-shell desktop">
+              <video
+                id="tutorialVideo"
+                controls
+                playsinline
+                preload="metadata"
+                crossorigin="anonymous"
+                poster="/demo-videos/payroll-poster-desktop.jpg"
+              >
+                <source
+                  id="srcMp4"
+                  src="/demo-videos/payroll-tutorial-desktop.mp4"
+                  type="video/mp4"
+                />
+                <track
+                  id="trackCaptions"
+                  kind="captions"
+                  srclang="en"
+                  label="English Captions"
+                  src="/demo-videos/payroll-captions-desktop.vtt"
+                  default
+                />
+              </video>
+            </div>
+          </div>
+
+          <div class="player-meta">
+            <div class="meta-info">
+              <h2 id="formatLabel">Desktop Walkthrough (1280×720)</h2>
+              <span id="voiceInfo">Narrator: en-US-AvaNeural · Synced WebVTT captions</span>
+            </div>
+            <div class="download-row">
+              <a
+                id="dlMp4"
+                class="btn-dl primary"
+                href="/demo-videos/payroll-tutorial-desktop.mp4"
+                download
+              >
+                Download MP4
+              </a>
+            </div>
+          </div>
+        </section>
+
+        <aside class="card">
+          <div class="sidebar-header">
+            <h3>Chapters</h3>
+            <span id="totalDuration" class="duration-tag">~9:25</span>
+          </div>
+          <ul id="chaptersList" class="chapters-list"></ul>
+        </aside>
+      </div>
+
+      <section class="card checks-card">
+        <h3>9-Chapter Checks Verified During Recording</h3>
+        <div class="checks-grid">
+          <div class="check-item">✓ 01 · Settings, PH payroll country &amp; PHP currency</div>
+          <div class="check-item">✓ 02 · Blank name &amp; short PIN blocked; Paolo Mendoza saved</div>
+          <div class="check-item">✓ 03 · SSS, PhilHealth, Pag-IBIG &amp; TIN saved &amp; revealed</div>
+          <div class="check-item">✓ 04 · Staff Sign-In denied wrong PIN; valid PIN opened</div>
+          <div class="check-item">✓ 05 · Time Clock punch-in, Undo &amp; re-punch verified</div>
+          <div class="check-item">✓ 06 · Attendance KPIs, filters &amp; shift views reviewed</div>
+          <div class="check-item">✓ 07 · Off vs Auto (PH) &amp; Manual statutory modes tested</div>
+          <div class="check-item">✓ 08 · PDF export &amp; HTML draft verified (no Server Email)</div>
+          <div class="check-item">✓ 09 · Confirm payroll released salaries to Released status</div>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      const FORMAT_LABELS = {
+        desktop: "Desktop Walkthrough (1280×720)",
+        tablet: "Tablet Walkthrough (960×720)",
+        mobile: "Mobile Walkthrough (720×1280)",
+      };
+
+      const video = document.getElementById("tutorialVideo");
+      const shell = document.getElementById("videoShell");
+      const srcMp4 = document.getElementById("srcMp4");
+      const trackCaptions = document.getElementById("trackCaptions");
+      const dlMp4 = document.getElementById("dlMp4");
+      const formatLabel = document.getElementById("formatLabel");
+      const totalDuration = document.getElementById("totalDuration");
+      const chaptersList = document.getElementById("chaptersList");
+      const buttons = Array.from(document.querySelectorAll(".switch-btn"));
+
+      let activeChapters = [];
+
+      function formatTime(sec) {
+        const s = Math.max(0, Math.round(sec));
+        const m = Math.floor(s / 60);
+        const r = s % 60;
+        return `${m}:${String(r).padStart(2, "0")}`;
+      }
+
+      function renderChapters(chapters) {
+        activeChapters = chapters;
+        chaptersList.innerHTML = "";
+        chapters.forEach((ch, idx) => {
+          const li = document.createElement("li");
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "chapter-btn" + (idx === 0 ? " active" : "");
+          btn.dataset.time = String(ch.timeSec);
+          btn.innerHTML = `
+            <span class="chapter-title">${ch.label}</span>
+            <span class="chapter-time">${formatTime(ch.timeSec)}</span>
+            <span class="chapter-desc">${ch.description}</span>
+          `;
+          btn.addEventListener("click", () => {
+            video.currentTime = ch.timeSec;
+            video.play().catch(() => {});
+          });
+          li.appendChild(btn);
+          chaptersList.appendChild(li);
+        });
+      }
+
+      function highlightCurrentChapter() {
+        const t = video.currentTime || 0;
+        let currentIdx = 0;
+        for (let i = 0; i < activeChapters.length; i++) {
+          if (t + 0.5 >= activeChapters[i].timeSec) currentIdx = i;
+        }
+        Array.from(chaptersList.querySelectorAll(".chapter-btn")).forEach((el, idx) => {
+          el.classList.toggle("active", idx === currentIdx);
+        });
+      }
+
+      async function loadMode(mode) {
+        buttons.forEach((b) => {
+          const isMatch = b.dataset.mode === mode;
+          b.classList.toggle("active", isMatch);
+          b.setAttribute("aria-selected", String(isMatch));
+        });
+        shell.className = `video-shell ${mode}`;
+        formatLabel.textContent = FORMAT_LABELS[mode];
+        const mp4Url = `/demo-videos/payroll-tutorial-${mode}.mp4`;
+        const vttUrl = `/demo-videos/payroll-captions-${mode}.vtt`;
+        const posterUrl = `/demo-videos/payroll-poster-${mode}.jpg`;
+
+        video.pause();
+        video.poster = posterUrl;
+        srcMp4.src = mp4Url;
+        trackCaptions.src = vttUrl;
+        dlMp4.href = mp4Url;
+        video.load();
+
+        try {
+          const res = await fetch(`/demo-videos/payroll-chapters-${mode}.json`);
+          if (res.ok) renderChapters(await res.json());
+        } catch {
+          // ignore fetch errors
+        }
+      }
+
+      video.addEventListener("loadedmetadata", () => {
+        if (Number.isFinite(video.duration) && video.duration > 0) {
+          totalDuration.textContent = formatTime(video.duration);
+        }
+      });
+      video.addEventListener("timeupdate", highlightCurrentChapter);
+      buttons.forEach((btn) =>
+        btn.addEventListener("click", () => {
+          void loadMode(btn.dataset.mode);
+        }),
+      );
+
+      void loadMode("desktop");
+    </script>
+  </body>
+</html>

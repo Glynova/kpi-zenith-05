@@ -93,7 +93,10 @@ import { hasEntitledSubscriptionRow, isAllAccessSlug, type AllAccessSlug } from 
 import { SUBSCRIPTION_READ_ONLY_ERROR, SubscriptionReadOnlyError } from "@/lib/subscription-guard";
 import { ensureBusinessTrialSubscription } from "@/lib/billing.functions";
 import { completeShopSetup } from "@/lib/setup.functions";
-import { ensureDefaultLegalEntityFromBusiness } from "@/lib/payroll-entity-autosync";
+import {
+  ensureDefaultLegalEntityFromBusiness,
+  ensurePrimaryEmploymentsForEmployees,
+} from "@/lib/payroll-entity-autosync";
 import {
   deriveOnboardingTaxSummary,
   extractErrorMessage,
@@ -12957,20 +12960,42 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      // Ensure a primary employment exists so employees added after the initial
+      // payroll backfill can save statutory settings without a manual backfill step.
+      const existingCtx = state.payrollContexts?.[staffId];
+      let resolvedEmploymentId = existingCtx?.employment?.id ?? null;
+      if (!resolvedEmploymentId) {
+        const ensured = await ensurePrimaryEmploymentsForEmployees(db, {
+          businessId: state.businessId,
+          employeeIds: [staffId],
+          legalName: state.shopName,
+          countryCode: state.country,
+          currencyCode: state.currencyCode,
+        });
+        resolvedEmploymentId = ensured.employmentIdByEmployeeId[staffId] ?? null;
+      }
+
       // Dual-write: persist to public.payroll_profiles and mirror to legacy JSON
       // so rolling back from SHADOW/PACK to LEGACY never reads stale config.
-      const existingCtx = state.payrollContexts?.[staffId];
       await savePayrollProfile({
         client: db,
         businessId: state.businessId,
         employeeId: staffId,
-        employmentId: existingCtx?.employment?.id ?? null,
+        employmentId: resolvedEmploymentId,
         config: clean,
         dualWriteLegacyJson: true,
       });
       refresh();
     },
-    [state.businessId, state.businessRole, state.payrollContexts, refresh],
+    [
+      state.businessId,
+      state.businessRole,
+      state.payrollContexts,
+      state.shopName,
+      state.country,
+      state.currencyCode,
+      refresh,
+    ],
   );
 
   const bulkSaveStaffStatutoryConfigs = useCallback(
@@ -12997,6 +13022,20 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      // Ensure every targeted employee has a primary employment before bulk upsert.
+      const missingEmploymentIds = uniqueIds.filter(
+        (id) => !state.payrollContexts?.[id]?.employment?.id,
+      );
+      if (missingEmploymentIds.length > 0) {
+        await ensurePrimaryEmploymentsForEmployees(db, {
+          businessId: state.businessId,
+          employeeIds: missingEmploymentIds,
+          legalName: state.shopName,
+          countryCode: state.country,
+          currencyCode: state.currencyCode,
+        });
+      }
+
       // Dual-write: persist to public.payroll_profiles and mirror to legacy JSON
       // so rolling back from SHADOW/PACK to LEGACY never reads stale config.
       await bulkSavePayrollProfiles({
@@ -13009,7 +13048,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       });
       refresh();
     },
-    [state.businessId, state.businessRole, state.payrollContexts, refresh],
+    [
+      state.businessId,
+      state.businessRole,
+      state.payrollContexts,
+      state.shopName,
+      state.country,
+      state.currencyCode,
+      refresh,
+    ],
   );
 
   const confirmPayrollPayout = useCallback(

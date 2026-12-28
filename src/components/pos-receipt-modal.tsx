@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, Copy, Mail, Send, X } from "lucide-react";
+import { Check, Copy, Mail, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { GmailComposeDialog } from "@/components/gmail/gmail-compose-dialog";
 import { GmailWebDraftLink } from "@/components/gmail/gmail-web-draft-link";
-import { GroupCard, PrimaryButton } from "@/components/shop-ui";
+import { GroupCard } from "@/components/shop-ui";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { buildReceiptGmailPayload } from "@/lib/gmail-document-payloads";
 import { buildReceiptMailtoUrl } from "@/lib/receipt-email";
-import { sendReceiptEmail } from "@/lib/receipt-email.functions";
 import type { ShopCustomer, ShopSale } from "@/lib/shop-store";
 import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import { buildReceiptPlainText, type ThermalReceiptPayload } from "@/lib/thermal-printer";
@@ -20,7 +19,7 @@ export function SendReceiptModal({
   sale,
   receiptPayload,
   customers,
-  businessId,
+  businessId: _businessId,
   formatPhp,
   onSaveCustomerEmail,
   onSentSuccess,
@@ -55,8 +54,6 @@ export function SendReceiptModal({
     sale.customerEmail ?? customers.find((c) => c.id === matchedInitialCustomerId)?.email ?? "",
   );
   const [saveToCustomer, setSaveToCustomer] = useState(true);
-  const [sending, setSending] = useState(false);
-  const [fallbackMode, setFallbackMode] = useState(false);
   const [gmailOpen, setGmailOpen] = useState(false);
 
   useEffect(() => {
@@ -66,7 +63,6 @@ export function SendReceiptModal({
       sale.customerEmail || customers.find((c) => c.id === matchedInitialCustomerId)?.email || "";
     setRecipientEmail(initialEmail);
     setSaveToCustomer(true);
-    setFallbackMode(false);
     setGmailOpen(false);
   }, [open, matchedInitialCustomerId, sale.customerEmail, customers]);
 
@@ -84,7 +80,6 @@ export function SendReceiptModal({
 
   function handleSelectCustomer(nextId: string) {
     setSelectedCustomerId(nextId);
-    setFallbackMode(false);
     const cust = customers.find((c) => c.id === nextId);
     if (cust?.email) {
       setRecipientEmail(cust.email);
@@ -96,55 +91,6 @@ export function SendReceiptModal({
   async function persistCustomerEmailIfWanted() {
     if (isReadOnly || !shouldOfferSave || !saveToCustomer || !selectedCustomer) return;
     await onSaveCustomerEmail(selectedCustomer.id, trimmedEmail).catch(() => {});
-  }
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (isReadOnly) {
-      toast.error("Renew in Billing to send receipt emails from Daraven.");
-      return;
-    }
-    if (!emailValid) {
-      toast.error("Please enter a valid customer email address.");
-      return;
-    }
-
-    setSending(true);
-    try {
-      await persistCustomerEmailIfWanted();
-
-      if (!businessId) {
-        setFallbackMode(true);
-        return;
-      }
-
-      const result = await sendReceiptEmail({
-        data: {
-          businessId,
-          saleId: sale.id,
-          recipientEmail: trimmedEmail,
-        },
-      });
-
-      if (result.sent) {
-        onSentSuccess(trimmedEmail);
-        onClose();
-        return;
-      }
-
-      if (result.reason === "not_configured") {
-        setFallbackMode(true);
-        return;
-      }
-
-      toast.error(result.message || "Could not send email receipt.");
-      setFallbackMode(true);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not send receipt email.");
-      setFallbackMode(true);
-    } finally {
-      setSending(false);
-    }
   }
 
   async function handleCopyReceipt() {
@@ -186,12 +132,9 @@ export function SendReceiptModal({
           </button>
         </div>
 
-        <ReadOnlyUpgradeNotice
-          actionLabel="send receipt emails or save customer profiles"
-          className="mb-3"
-        />
+        <ReadOnlyUpgradeNotice actionLabel="save customer profiles" className="mb-3" />
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="space-y-4">
           <GroupCard className="space-y-3 p-4">
             {customers.length > 0 && (
               <div>
@@ -222,7 +165,6 @@ export function SendReceiptModal({
                 value={recipientEmail}
                 onChange={(e) => {
                   setRecipientEmail(e.target.value);
-                  setFallbackMode(false);
                 }}
                 placeholder="customer@email.com"
                 className="mt-1 h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm font-medium text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
@@ -243,100 +185,31 @@ export function SendReceiptModal({
             )}
           </GroupCard>
 
-          {fallbackMode ? (
-            <div className="space-y-3 rounded-2xl bg-muted/80 p-4 text-left ring-1 ring-border">
-              <span className="block text-xs font-semibold leading-snug text-foreground">
-                Open a pre-filled draft in Gmail, use your email app, or copy below.
-              </span>
-              <div className="flex flex-col gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    void persistCustomerEmailIfWanted();
-                    setGmailOpen(true);
-                  }}
-                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-bold text-primary-foreground shadow-sm hover:opacity-95"
-                >
-                  <Mail className="size-4 shrink-0" />
-                  Send email
-                </button>
-                <GmailWebDraftLink
-                  to={gmailPayload.to}
-                  subject={gmailPayload.subject}
-                  body={gmailPayload.bodyText}
-                  label="Draft in Gmail"
-                  variant="secondary"
-                  size="lg"
-                  className="h-11 w-full"
-                  onClick={() => void persistCustomerEmailIfWanted()}
-                />
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  {mailtoUrl && (
-                    <a
-                      href={mailtoUrl}
-                      onClick={() => {
-                        onSentSuccess(trimmedEmail);
-                        onClose();
-                      }}
-                      className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-card px-4 text-sm font-bold text-foreground ring-1 ring-border hover:bg-muted"
-                    >
-                      <Mail className="size-4 shrink-0" />
-                      Open email app
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyReceipt()}
-                    className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-card px-4 text-sm font-bold text-foreground ring-1 ring-border hover:bg-muted"
-                  >
-                    <Copy className="size-4 shrink-0" />
-                    Copy receipt
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  void persistCustomerEmailIfWanted();
-                  setGmailOpen(true);
-                }}
-                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 font-display text-sm font-bold text-primary-foreground shadow-xs hover:opacity-95"
-              >
-                <Mail className="size-4 shrink-0" />
-                Send email
-              </button>
-              <GmailWebDraftLink
-                to={gmailPayload.to}
-                subject={gmailPayload.subject}
-                body={gmailPayload.bodyText}
-                label="Draft in Gmail"
-                variant="secondary"
-                size="lg"
-                className="h-11 w-full"
-                onClick={() => void persistCustomerEmailIfWanted()}
-              />
-              <PrimaryButton
-                type="submit"
-                disabled={sending || !emailValid || isReadOnly}
-                title={isReadOnly ? "Renew in Billing to send email receipts" : undefined}
-                className="!bg-card !text-foreground ring-1 ring-border hover:!bg-muted"
-              >
-                {sending ? (
-                  "Sending..."
-                ) : (
-                  <>
-                    <Send className="size-4 shrink-0" />
-                    Send via Daraven email
-                  </>
-                )}
-              </PrimaryButton>
-            </div>
-          )}
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                void persistCustomerEmailIfWanted();
+                setGmailOpen(true);
+              }}
+              className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 font-display text-sm font-bold text-primary-foreground shadow-xs hover:opacity-95"
+            >
+              <Mail className="size-4 shrink-0" />
+              Send email
+            </button>
+            <GmailWebDraftLink
+              to={gmailPayload.to}
+              subject={gmailPayload.subject}
+              body={gmailPayload.bodyText}
+              label="Draft in Gmail"
+              variant="secondary"
+              size="lg"
+              className="h-11 w-full"
+              onClick={() => void persistCustomerEmailIfWanted()}
+            />
+          </div>
 
-          {!fallbackMode && emailValid && (
+          {emailValid && (
             <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
               <a
                 href={mailtoUrl}
@@ -361,7 +234,7 @@ export function SendReceiptModal({
               </button>
             </div>
           )}
-        </form>
+        </div>
       </div>
 
       <GmailComposeDialog
