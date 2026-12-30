@@ -17,7 +17,7 @@ import {
   CAPABILITY_USED_BY,
   capabilityLabel,
   capabilityStatus,
-  configurationHealth,
+  configurationTips,
   dependentsOf,
   withPrerequisites,
 } from "@/lib/capabilities";
@@ -72,7 +72,7 @@ export function InventorySettings() {
 
   const flag = (key: FeatureKey) => config[key] ?? settings[key] ?? false;
 
-  const health = configurationHealth(config as any);
+  const tips = configurationTips(config as any);
 
   /** Turning a capability on pulls in its prerequisites; turning it off turns
    *  off whatever depends on it, so a broken combination cannot be saved. */
@@ -265,12 +265,12 @@ export function InventorySettings() {
                     <p className="text-sm font-medium">{item.label}</p>
                     <p className="text-xs text-muted-foreground">{item.hint}</p>
                     {usedBy.length > 0 && (
-                      <p className="mt-1 text-[11px] text-muted-foreground">
+                      <p className="mt-1 text-xs text-muted-foreground">
                         Used by: {usedBy.join(", ")}
                       </p>
                     )}
                     {status.enabled && status.missing.length > 0 && (
-                      <p className="mt-1 text-[11px] font-medium text-destructive">
+                      <p className="mt-1 text-xs font-medium text-destructive">
                         Needs {status.missing.map(capabilityLabel).join(" and ")}
                       </p>
                     )}
@@ -287,31 +287,31 @@ export function InventorySettings() {
         </Card>
       ))}
 
-      {health.length > 0 && (
-        <Card className="border-destructive/40">
+      {tips.length > 0 && (
+        <Card className="border-warning/50">
           <CardHeader>
-            <CardTitle className="text-base text-destructive">Configuration health</CardTitle>
+            <CardTitle className="text-base font-extrabold">Setup tips</CardTitle>
             <CardDescription>
-              These are switched on but cannot work until what they depend on is switched on too.
+              These tools need another setting turned on before they can work properly.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
-            {health.map((h) => (
+            {tips.map((tip) => (
               <div
-                key={h.key}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm"
+                key={tip.key}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm"
               >
                 <span>
-                  <span className="font-medium">{h.label}</span> needs{" "}
-                  {h.missing.map(capabilityLabel).join(" and ")}
+                  <span className="font-semibold">{tip.label}</span> needs{" "}
+                  {tip.missing.map(capabilityLabel).join(" and ")}
                 </span>
                 <Button
                   size="sm"
                   variant="outline"
                   disabled={!isAdmin}
-                  onClick={() => toggle(h.key, true)}
+                  onClick={() => toggle(tip.key, true)}
                 >
-                  Fix it
+                  Turn on
                 </Button>
               </div>
             ))}
@@ -390,8 +390,8 @@ export function InventorySettings() {
               onChange={(e) => setConfig({ ...config, discount_limit_percent: e.target.value })}
             />
             <p className="mt-1.5 text-xs text-muted-foreground">
-              Bigger discounts are blocked unless an owner, admin or manager records the sale. 0
-              disables the rule.
+              Staff discounts are capped at 20%. Discounts above that require an owner, admin or
+              manager. A lower configured limit is also enforced.
             </p>
           </div>
           <div className="flex items-start justify-between gap-3 rounded-lg border border-border p-3 sm:col-span-2">

@@ -10,56 +10,90 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as UsernameRouteImport } from './routes/$username'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as CheckEmailRouteImport } from './routes/check-email'
+import { Route as DropshippingSuppliersRouteImport } from './routes/dropshipping-suppliers'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
+import { Route as GlobalTaxComplianceRouteImport } from './routes/global-tax-compliance'
+import { Route as InventoryAccountingRouteImport } from './routes/inventory-accounting'
 import { Route as InventoryManagementSoftwarePhilippinesRouteImport } from './routes/inventory-management-software-philippines'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as SignedOutRouteImport } from './routes/signed-out'
 import { Route as TermsRouteImport } from './routes/terms'
+import { Route as WebsiteRouteImport } from './routes/website'
 import { Route as AuthenticatedShellRouteRouteImport } from './routes/_authenticated/_shell/route'
 import { Route as AuthenticatedAdminRouteRouteImport } from './routes/_authenticated/admin/route'
 import { Route as AuthenticatedAffiliateRouteRouteImport } from './routes/_authenticated/affiliate/route'
 import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
 import { Route as AuthenticatedSetupRouteImport } from './routes/_authenticated/setup'
+import { Route as AuthenticatedTourRouteImport } from './routes/_authenticated/tour'
 import { Route as AdminLoginRouteImport } from './routes/admin.login'
 import { Route as AffiliateLoginRouteImport } from './routes/affiliate.login'
 import { Route as AffiliateSignupRouteImport } from './routes/affiliate.signup'
 import { Route as AuthCallbackRouteImport } from './routes/auth_.callback'
+import { Route as AuthStaffRouteImport } from './routes/auth_.staff'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as RCodeRouteImport } from './routes/r.$code'
+import { Route as SolutionsPosRouteImport } from './routes/solutions.pos'
 import { Route as AuthenticatedShellAnalyticsRouteImport } from './routes/_authenticated/_shell/analytics'
 import { Route as AuthenticatedShellArAgingRouteImport } from './routes/_authenticated/_shell/ar-aging'
 import { Route as AuthenticatedShellAttendanceRouteImport } from './routes/_authenticated/_shell/attendance'
 import { Route as AuthenticatedShellAuditLogsRouteImport } from './routes/_authenticated/_shell/audit-logs'
+import { Route as AuthenticatedShellBackupRouteImport } from './routes/_authenticated/_shell/backup'
+import { Route as AuthenticatedShellBarcodeGeneratorRouteImport } from './routes/_authenticated/_shell/barcode-generator'
 import { Route as AuthenticatedShellBatchesRouteImport } from './routes/_authenticated/_shell/batches'
 import { Route as AuthenticatedShellBillingRouteImport } from './routes/_authenticated/_shell/billing'
+import { Route as AuthenticatedShellBulkEditRouteImport } from './routes/_authenticated/_shell/bulk-edit'
+import { Route as AuthenticatedShellCashDrawerRouteImport } from './routes/_authenticated/_shell/cash-drawer'
 import { Route as AuthenticatedShellCashFlowRouteImport } from './routes/_authenticated/_shell/cash-flow'
+import { Route as AuthenticatedShellCashierHomeRouteImport } from './routes/_authenticated/_shell/cashier-home'
 import { Route as AuthenticatedShellCategoriesRouteImport } from './routes/_authenticated/_shell/categories'
+import { Route as AuthenticatedShellCostingCalculatorRouteImport } from './routes/_authenticated/_shell/costing-calculator'
+import { Route as AuthenticatedShellCustomerStatementRouteImport } from './routes/_authenticated/_shell/customer-statement'
 import { Route as AuthenticatedShellCustomersRouteImport } from './routes/_authenticated/_shell/customers'
 import { Route as AuthenticatedShellDailyCloseRouteImport } from './routes/_authenticated/_shell/daily-close'
 import { Route as AuthenticatedShellDashboardRouteImport } from './routes/_authenticated/_shell/dashboard'
 import { Route as AuthenticatedShellEmployeesRouteImport } from './routes/_authenticated/_shell/employees'
 import { Route as AuthenticatedShellExpensesRouteImport } from './routes/_authenticated/_shell/expenses'
+import { Route as AuthenticatedShellGiftCardsRouteImport } from './routes/_authenticated/_shell/gift-cards'
+import { Route as AuthenticatedShellGmailRouteImport } from './routes/_authenticated/_shell/gmail'
+import { Route as AuthenticatedShellHelpRouteImport } from './routes/_authenticated/_shell/help'
 import { Route as AuthenticatedShellInventoryRouteImport } from './routes/_authenticated/_shell/inventory'
 import { Route as AuthenticatedShellInvoicesRouteImport } from './routes/_authenticated/_shell/invoices'
-import { Route as AuthenticatedShellLocationsRouteImport } from './routes/_authenticated/_shell/locations'
+import { Route as AuthenticatedShellLoyaltyRouteImport } from './routes/_authenticated/_shell/loyalty'
+import { Route as AuthenticatedShellMoneyRouteImport } from './routes/_authenticated/_shell/money'
+import { Route as AuthenticatedShellMoreRouteImport } from './routes/_authenticated/_shell/more'
 import { Route as AuthenticatedShellNotificationsRouteImport } from './routes/_authenticated/_shell/notifications'
+import { Route as AuthenticatedShellOfflineQueueRouteImport } from './routes/_authenticated/_shell/offline-queue'
+import { Route as AuthenticatedShellOpenDayRouteImport } from './routes/_authenticated/_shell/open-day'
 import { Route as AuthenticatedShellPayablesRouteImport } from './routes/_authenticated/_shell/payables'
 import { Route as AuthenticatedShellPayrollRouteImport } from './routes/_authenticated/_shell/payroll'
 import { Route as AuthenticatedShellPlatformBillingRouteImport } from './routes/_authenticated/_shell/platform-billing'
 import { Route as AuthenticatedShellPosRouteImport } from './routes/_authenticated/_shell/pos'
+import { Route as AuthenticatedShellPrintLabelsRouteImport } from './routes/_authenticated/_shell/print-labels'
 import { Route as AuthenticatedShellProductsRouteImport } from './routes/_authenticated/_shell/products'
+import { Route as AuthenticatedShellPromosRouteImport } from './routes/_authenticated/_shell/promos'
 import { Route as AuthenticatedShellPurchaseOrdersRouteImport } from './routes/_authenticated/_shell/purchase-orders'
 import { Route as AuthenticatedShellReceivablesRouteImport } from './routes/_authenticated/_shell/receivables'
+import { Route as AuthenticatedShellRecipesRouteImport } from './routes/_authenticated/_shell/recipes'
 import { Route as AuthenticatedShellReportsRouteImport } from './routes/_authenticated/_shell/reports'
 import { Route as AuthenticatedShellRestockRouteImport } from './routes/_authenticated/_shell/restock'
 import { Route as AuthenticatedShellSalesRouteImport } from './routes/_authenticated/_shell/sales'
+import { Route as AuthenticatedShellSearchRouteImport } from './routes/_authenticated/_shell/search'
 import { Route as AuthenticatedShellSerialsRouteImport } from './routes/_authenticated/_shell/serials'
 import { Route as AuthenticatedShellSettingsRouteImport } from './routes/_authenticated/_shell/settings'
+import { Route as AuthenticatedShellStockRouteImport } from './routes/_authenticated/_shell/stock'
 import { Route as AuthenticatedShellStockCountsRouteImport } from './routes/_authenticated/_shell/stock-counts'
+import { Route as AuthenticatedShellSupplierReturnsRouteImport } from './routes/_authenticated/_shell/supplier-returns'
 import { Route as AuthenticatedShellSuppliersRouteImport } from './routes/_authenticated/_shell/suppliers'
+import { Route as AuthenticatedShellTablesRouteImport } from './routes/_authenticated/_shell/tables'
 import { Route as AuthenticatedShellTaxRouteImport } from './routes/_authenticated/_shell/tax'
+import { Route as AuthenticatedShellTextSizeRouteImport } from './routes/_authenticated/_shell/text-size'
+import { Route as AuthenticatedShellTimeClockRouteImport } from './routes/_authenticated/_shell/time-clock'
 import { Route as AuthenticatedShellTransfersRouteImport } from './routes/_authenticated/_shell/transfers'
 import { Route as AuthenticatedShellUnitsRouteImport } from './routes/_authenticated/_shell/units'
 import { Route as AuthenticatedShellUpgradeRouteImport } from './routes/_authenticated/_shell/upgrade'
@@ -69,9 +103,12 @@ import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authentic
 import { Route as AuthenticatedAdminActivityRouteImport } from './routes/_authenticated/admin/activity'
 import { Route as AuthenticatedAdminAffiliatesRouteImport } from './routes/_authenticated/admin/affiliates'
 import { Route as AuthenticatedAdminBusinessesRouteImport } from './routes/_authenticated/admin/businesses'
+import { Route as AuthenticatedAdminCountryPacksRouteImport } from './routes/_authenticated/admin/country-packs'
+import { Route as AuthenticatedAdminDemoRequestsRouteImport } from './routes/_authenticated/admin/demo-requests'
 import { Route as AuthenticatedAdminPayoutsRouteImport } from './routes/_authenticated/admin/payouts'
 import { Route as AuthenticatedAdminPromoCodesRouteImport } from './routes/_authenticated/admin/promo-codes'
 import { Route as AuthenticatedAdminSubscriptionsRouteImport } from './routes/_authenticated/admin/subscriptions'
+import { Route as AuthenticatedAdminTeamRouteImport } from './routes/_authenticated/admin/team'
 import { Route as AuthenticatedAdminUsersRouteImport } from './routes/_authenticated/admin/users'
 import { Route as AuthenticatedAffiliateIndexRouteImport } from './routes/_authenticated/affiliate/index'
 import { Route as AuthenticatedAffiliateAssetsRouteImport } from './routes/_authenticated/affiliate/assets'
@@ -82,16 +119,25 @@ import { Route as AuthenticatedAffiliatePayoutsRouteImport } from './routes/_aut
 import { Route as AuthenticatedAffiliatePromoCodesRouteImport } from './routes/_authenticated/affiliate/promo-codes'
 import { Route as AuthenticatedAffiliateReferralsRouteImport } from './routes/_authenticated/affiliate/referrals'
 import { Route as AuthenticatedAffiliateSettingsRouteImport } from './routes/_authenticated/affiliate/settings'
+import { Route as AdminInviteTokenRouteImport } from './routes/admin.invite.$token'
 import { Route as AuthenticatedShellCommerceSalesChannelsRouteImport } from './routes/_authenticated/_shell/commerce.sales-channels'
 import { Route as AuthenticatedShellCommerceStorefrontRouteImport } from './routes/_authenticated/_shell/commerce.storefront'
 import { Route as AuthenticatedShellCommerceSupplierHubRouteImport } from './routes/_authenticated/_shell/commerce.supplier-hub'
 import { Route as AuthenticatedShellInventoryMasterDataRouteImport } from './routes/_authenticated/_shell/inventory_.master-data'
 import { Route as AuthenticatedShellProductsProductIdRouteImport } from './routes/_authenticated/_shell/products_.$productId'
+import { Route as AuthenticatedShellSettingsStoreTaxRouteImport } from './routes/_authenticated/_shell/settings_.store-tax'
+import { Route as AuthenticatedShellStockAddRouteImport } from './routes/_authenticated/_shell/stock_.add'
 import { Route as ApiPublicWebhooksPaymongoRouteImport } from './routes/api/public/webhooks/paymongo'
+import { Route as ApiPublicWebhooksPaypalRouteImport } from './routes/api/public/webhooks/paypal'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UsernameRoute = UsernameRouteImport.update({
+  id: '/$username',
+  path: '/$username',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
@@ -101,6 +147,31 @@ const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CheckEmailRoute = CheckEmailRouteImport.update({
+  id: '/check-email',
+  path: '/check-email',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DropshippingSuppliersRoute = DropshippingSuppliersRouteImport.update({
+  id: '/dropshipping-suppliers',
+  path: '/dropshipping-suppliers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GlobalTaxComplianceRoute = GlobalTaxComplianceRouteImport.update({
+  id: '/global-tax-compliance',
+  path: '/global-tax-compliance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InventoryAccountingRoute = InventoryAccountingRouteImport.update({
+  id: '/inventory-accounting',
+  path: '/inventory-accounting',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InventoryManagementSoftwarePhilippinesRoute =
@@ -124,9 +195,19 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
   path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SignedOutRoute = SignedOutRouteImport.update({
+  id: '/signed-out',
+  path: '/signed-out',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TermsRoute = TermsRouteImport.update({
   id: '/terms',
   path: '/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WebsiteRoute = WebsiteRouteImport.update({
+  id: '/website',
+  path: '/website',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedShellRouteRoute = AuthenticatedShellRouteRouteImport.update({
@@ -154,6 +235,11 @@ const AuthenticatedSetupRoute = AuthenticatedSetupRouteImport.update({
   path: '/setup',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedTourRoute = AuthenticatedTourRouteImport.update({
+  id: '/tour',
+  path: '/tour',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AdminLoginRoute = AdminLoginRouteImport.update({
   id: '/admin/login',
   path: '/admin/login',
@@ -174,6 +260,11 @@ const AuthCallbackRoute = AuthCallbackRouteImport.update({
   path: '/auth/callback',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthStaffRoute = AuthStaffRouteImport.update({
+  id: '/auth_/staff',
+  path: '/auth/staff',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const InviteTokenRoute = InviteTokenRouteImport.update({
   id: '/invite/$token',
   path: '/invite/$token',
@@ -182,6 +273,11 @@ const InviteTokenRoute = InviteTokenRouteImport.update({
 const RCodeRoute = RCodeRouteImport.update({
   id: '/r/$code',
   path: '/r/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SolutionsPosRoute = SolutionsPosRouteImport.update({
+  id: '/solutions/pos',
+  path: '/solutions/pos',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedShellAnalyticsRoute =
@@ -208,6 +304,18 @@ const AuthenticatedShellAuditLogsRoute =
     path: '/audit-logs',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
+const AuthenticatedShellBackupRoute =
+  AuthenticatedShellBackupRouteImport.update({
+    id: '/backup',
+    path: '/backup',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
+const AuthenticatedShellBarcodeGeneratorRoute =
+  AuthenticatedShellBarcodeGeneratorRouteImport.update({
+    id: '/barcode-generator',
+    path: '/barcode-generator',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
 const AuthenticatedShellBatchesRoute =
   AuthenticatedShellBatchesRouteImport.update({
     id: '/batches',
@@ -220,16 +328,46 @@ const AuthenticatedShellBillingRoute =
     path: '/billing',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
+const AuthenticatedShellBulkEditRoute =
+  AuthenticatedShellBulkEditRouteImport.update({
+    id: '/bulk-edit',
+    path: '/bulk-edit',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
+const AuthenticatedShellCashDrawerRoute =
+  AuthenticatedShellCashDrawerRouteImport.update({
+    id: '/cash-drawer',
+    path: '/cash-drawer',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
 const AuthenticatedShellCashFlowRoute =
   AuthenticatedShellCashFlowRouteImport.update({
     id: '/cash-flow',
     path: '/cash-flow',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
+const AuthenticatedShellCashierHomeRoute =
+  AuthenticatedShellCashierHomeRouteImport.update({
+    id: '/cashier-home',
+    path: '/cashier-home',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
 const AuthenticatedShellCategoriesRoute =
   AuthenticatedShellCategoriesRouteImport.update({
     id: '/categories',
     path: '/categories',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
+const AuthenticatedShellCostingCalculatorRoute =
+  AuthenticatedShellCostingCalculatorRouteImport.update({
+    id: '/costing-calculator',
+    path: '/costing-calculator',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
+const AuthenticatedShellCustomerStatementRoute =
+  AuthenticatedShellCustomerStatementRouteImport.update({
+    id: '/customer-statement',
+    path: '/customer-statement',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
 const AuthenticatedShellCustomersRoute =
@@ -262,6 +400,22 @@ const AuthenticatedShellExpensesRoute =
     path: '/expenses',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
+const AuthenticatedShellGiftCardsRoute =
+  AuthenticatedShellGiftCardsRouteImport.update({
+    id: '/gift-cards',
+    path: '/gift-cards',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
+const AuthenticatedShellGmailRoute = AuthenticatedShellGmailRouteImport.update({
+  id: '/gmail',
+  path: '/gmail',
+  getParentRoute: () => AuthenticatedShellRouteRoute,
+} as any)
+const AuthenticatedShellHelpRoute = AuthenticatedShellHelpRouteImport.update({
+  id: '/help',
+  path: '/help',
+  getParentRoute: () => AuthenticatedShellRouteRoute,
+} as any)
 const AuthenticatedShellInventoryRoute =
   AuthenticatedShellInventoryRouteImport.update({
     id: '/inventory',
@@ -274,16 +428,38 @@ const AuthenticatedShellInvoicesRoute =
     path: '/invoices',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
-const AuthenticatedShellLocationsRoute =
-  AuthenticatedShellLocationsRouteImport.update({
-    id: '/locations',
-    path: '/locations',
+const AuthenticatedShellLoyaltyRoute =
+  AuthenticatedShellLoyaltyRouteImport.update({
+    id: '/loyalty',
+    path: '/loyalty',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
+const AuthenticatedShellMoneyRoute = AuthenticatedShellMoneyRouteImport.update({
+  id: '/money',
+  path: '/money',
+  getParentRoute: () => AuthenticatedShellRouteRoute,
+} as any)
+const AuthenticatedShellMoreRoute = AuthenticatedShellMoreRouteImport.update({
+  id: '/more',
+  path: '/more',
+  getParentRoute: () => AuthenticatedShellRouteRoute,
+} as any)
 const AuthenticatedShellNotificationsRoute =
   AuthenticatedShellNotificationsRouteImport.update({
     id: '/notifications',
     path: '/notifications',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
+const AuthenticatedShellOfflineQueueRoute =
+  AuthenticatedShellOfflineQueueRouteImport.update({
+    id: '/offline-queue',
+    path: '/offline-queue',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
+const AuthenticatedShellOpenDayRoute =
+  AuthenticatedShellOpenDayRouteImport.update({
+    id: '/open-day',
+    path: '/open-day',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
 const AuthenticatedShellPayablesRoute =
@@ -309,10 +485,22 @@ const AuthenticatedShellPosRoute = AuthenticatedShellPosRouteImport.update({
   path: '/pos',
   getParentRoute: () => AuthenticatedShellRouteRoute,
 } as any)
+const AuthenticatedShellPrintLabelsRoute =
+  AuthenticatedShellPrintLabelsRouteImport.update({
+    id: '/print-labels',
+    path: '/print-labels',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
 const AuthenticatedShellProductsRoute =
   AuthenticatedShellProductsRouteImport.update({
     id: '/products',
     path: '/products',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
+const AuthenticatedShellPromosRoute =
+  AuthenticatedShellPromosRouteImport.update({
+    id: '/promos',
+    path: '/promos',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
 const AuthenticatedShellPurchaseOrdersRoute =
@@ -325,6 +513,12 @@ const AuthenticatedShellReceivablesRoute =
   AuthenticatedShellReceivablesRouteImport.update({
     id: '/receivables',
     path: '/receivables',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
+const AuthenticatedShellRecipesRoute =
+  AuthenticatedShellRecipesRouteImport.update({
+    id: '/recipes',
+    path: '/recipes',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
 const AuthenticatedShellReportsRoute =
@@ -344,6 +538,12 @@ const AuthenticatedShellSalesRoute = AuthenticatedShellSalesRouteImport.update({
   path: '/sales',
   getParentRoute: () => AuthenticatedShellRouteRoute,
 } as any)
+const AuthenticatedShellSearchRoute =
+  AuthenticatedShellSearchRouteImport.update({
+    id: '/search',
+    path: '/search',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
 const AuthenticatedShellSerialsRoute =
   AuthenticatedShellSerialsRouteImport.update({
     id: '/serials',
@@ -356,10 +556,21 @@ const AuthenticatedShellSettingsRoute =
     path: '/settings',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
+const AuthenticatedShellStockRoute = AuthenticatedShellStockRouteImport.update({
+  id: '/stock',
+  path: '/stock',
+  getParentRoute: () => AuthenticatedShellRouteRoute,
+} as any)
 const AuthenticatedShellStockCountsRoute =
   AuthenticatedShellStockCountsRouteImport.update({
     id: '/stock-counts',
     path: '/stock-counts',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
+const AuthenticatedShellSupplierReturnsRoute =
+  AuthenticatedShellSupplierReturnsRouteImport.update({
+    id: '/supplier-returns',
+    path: '/supplier-returns',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
 const AuthenticatedShellSuppliersRoute =
@@ -368,11 +579,29 @@ const AuthenticatedShellSuppliersRoute =
     path: '/suppliers',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
+const AuthenticatedShellTablesRoute =
+  AuthenticatedShellTablesRouteImport.update({
+    id: '/tables',
+    path: '/tables',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
 const AuthenticatedShellTaxRoute = AuthenticatedShellTaxRouteImport.update({
   id: '/tax',
   path: '/tax',
   getParentRoute: () => AuthenticatedShellRouteRoute,
 } as any)
+const AuthenticatedShellTextSizeRoute =
+  AuthenticatedShellTextSizeRouteImport.update({
+    id: '/text-size',
+    path: '/text-size',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
+const AuthenticatedShellTimeClockRoute =
+  AuthenticatedShellTimeClockRouteImport.update({
+    id: '/time-clock',
+    path: '/time-clock',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
 const AuthenticatedShellTransfersRoute =
   AuthenticatedShellTransfersRouteImport.update({
     id: '/transfers',
@@ -425,6 +654,18 @@ const AuthenticatedAdminBusinessesRoute =
     path: '/businesses',
     getParentRoute: () => AuthenticatedAdminRouteRoute,
   } as any)
+const AuthenticatedAdminCountryPacksRoute =
+  AuthenticatedAdminCountryPacksRouteImport.update({
+    id: '/country-packs',
+    path: '/country-packs',
+    getParentRoute: () => AuthenticatedAdminRouteRoute,
+  } as any)
+const AuthenticatedAdminDemoRequestsRoute =
+  AuthenticatedAdminDemoRequestsRouteImport.update({
+    id: '/demo-requests',
+    path: '/demo-requests',
+    getParentRoute: () => AuthenticatedAdminRouteRoute,
+  } as any)
 const AuthenticatedAdminPayoutsRoute =
   AuthenticatedAdminPayoutsRouteImport.update({
     id: '/payouts',
@@ -443,6 +684,11 @@ const AuthenticatedAdminSubscriptionsRoute =
     path: '/subscriptions',
     getParentRoute: () => AuthenticatedAdminRouteRoute,
   } as any)
+const AuthenticatedAdminTeamRoute = AuthenticatedAdminTeamRouteImport.update({
+  id: '/team',
+  path: '/team',
+  getParentRoute: () => AuthenticatedAdminRouteRoute,
+} as any)
 const AuthenticatedAdminUsersRoute = AuthenticatedAdminUsersRouteImport.update({
   id: '/users',
   path: '/users',
@@ -502,6 +748,11 @@ const AuthenticatedAffiliateSettingsRoute =
     path: '/settings',
     getParentRoute: () => AuthenticatedAffiliateRouteRoute,
   } as any)
+const AdminInviteTokenRoute = AdminInviteTokenRouteImport.update({
+  id: '/admin/invite/$token',
+  path: '/admin/invite/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedShellCommerceSalesChannelsRoute =
   AuthenticatedShellCommerceSalesChannelsRouteImport.update({
     id: '/commerce/sales-channels',
@@ -532,63 +783,114 @@ const AuthenticatedShellProductsProductIdRoute =
     path: '/products/$productId',
     getParentRoute: () => AuthenticatedShellRouteRoute,
   } as any)
+const AuthenticatedShellSettingsStoreTaxRoute =
+  AuthenticatedShellSettingsStoreTaxRouteImport.update({
+    id: '/settings_/store-tax',
+    path: '/settings/store-tax',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
+const AuthenticatedShellStockAddRoute =
+  AuthenticatedShellStockAddRouteImport.update({
+    id: '/stock_/add',
+    path: '/stock/add',
+    getParentRoute: () => AuthenticatedShellRouteRoute,
+  } as any)
 const ApiPublicWebhooksPaymongoRoute =
   ApiPublicWebhooksPaymongoRouteImport.update({
     id: '/api/public/webhooks/paymongo',
     path: '/api/public/webhooks/paymongo',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicWebhooksPaypalRoute = ApiPublicWebhooksPaypalRouteImport.update({
+  id: '/api/public/webhooks/paypal',
+  path: '/api/public/webhooks/paypal',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/$username': typeof UsernameRoute
   '/auth': typeof AuthRoute
+  '/check-email': typeof CheckEmailRoute
+  '/dropshipping-suppliers': typeof DropshippingSuppliersRoute
+  '/forgot-password': typeof ForgotPasswordRoute
+  '/global-tax-compliance': typeof GlobalTaxComplianceRoute
+  '/inventory-accounting': typeof InventoryAccountingRoute
   '/inventory-management-software-philippines': typeof InventoryManagementSoftwarePhilippinesRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/signed-out': typeof SignedOutRoute
   '/terms': typeof TermsRoute
+  '/website': typeof WebsiteRoute
   '/admin': typeof AuthenticatedAdminRouteRouteWithChildren
   '/affiliate': typeof AuthenticatedAffiliateRouteRouteWithChildren
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/setup': typeof AuthenticatedSetupRoute
+  '/tour': typeof AuthenticatedTourRoute
   '/admin/login': typeof AdminLoginRoute
   '/affiliate/login': typeof AffiliateLoginRoute
   '/affiliate/signup': typeof AffiliateSignupRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/auth/staff': typeof AuthStaffRoute
   '/invite/$token': typeof InviteTokenRoute
   '/r/$code': typeof RCodeRoute
+  '/solutions/pos': typeof SolutionsPosRoute
   '/analytics': typeof AuthenticatedShellAnalyticsRoute
   '/ar-aging': typeof AuthenticatedShellArAgingRoute
   '/attendance': typeof AuthenticatedShellAttendanceRoute
   '/audit-logs': typeof AuthenticatedShellAuditLogsRoute
+  '/backup': typeof AuthenticatedShellBackupRoute
+  '/barcode-generator': typeof AuthenticatedShellBarcodeGeneratorRoute
   '/batches': typeof AuthenticatedShellBatchesRoute
   '/billing': typeof AuthenticatedShellBillingRoute
+  '/bulk-edit': typeof AuthenticatedShellBulkEditRoute
+  '/cash-drawer': typeof AuthenticatedShellCashDrawerRoute
   '/cash-flow': typeof AuthenticatedShellCashFlowRoute
+  '/cashier-home': typeof AuthenticatedShellCashierHomeRoute
   '/categories': typeof AuthenticatedShellCategoriesRoute
+  '/costing-calculator': typeof AuthenticatedShellCostingCalculatorRoute
+  '/customer-statement': typeof AuthenticatedShellCustomerStatementRoute
   '/customers': typeof AuthenticatedShellCustomersRoute
   '/daily-close': typeof AuthenticatedShellDailyCloseRoute
   '/dashboard': typeof AuthenticatedShellDashboardRoute
   '/employees': typeof AuthenticatedShellEmployeesRoute
   '/expenses': typeof AuthenticatedShellExpensesRoute
+  '/gift-cards': typeof AuthenticatedShellGiftCardsRoute
+  '/gmail': typeof AuthenticatedShellGmailRoute
+  '/help': typeof AuthenticatedShellHelpRoute
   '/inventory': typeof AuthenticatedShellInventoryRoute
   '/invoices': typeof AuthenticatedShellInvoicesRoute
-  '/locations': typeof AuthenticatedShellLocationsRoute
+  '/loyalty': typeof AuthenticatedShellLoyaltyRoute
+  '/money': typeof AuthenticatedShellMoneyRoute
+  '/more': typeof AuthenticatedShellMoreRoute
   '/notifications': typeof AuthenticatedShellNotificationsRoute
+  '/offline-queue': typeof AuthenticatedShellOfflineQueueRoute
+  '/open-day': typeof AuthenticatedShellOpenDayRoute
   '/payables': typeof AuthenticatedShellPayablesRoute
   '/payroll': typeof AuthenticatedShellPayrollRoute
   '/platform-billing': typeof AuthenticatedShellPlatformBillingRoute
   '/pos': typeof AuthenticatedShellPosRoute
+  '/print-labels': typeof AuthenticatedShellPrintLabelsRoute
   '/products': typeof AuthenticatedShellProductsRoute
+  '/promos': typeof AuthenticatedShellPromosRoute
   '/purchase-orders': typeof AuthenticatedShellPurchaseOrdersRoute
   '/receivables': typeof AuthenticatedShellReceivablesRoute
+  '/recipes': typeof AuthenticatedShellRecipesRoute
   '/reports': typeof AuthenticatedShellReportsRoute
   '/restock': typeof AuthenticatedShellRestockRoute
   '/sales': typeof AuthenticatedShellSalesRoute
+  '/search': typeof AuthenticatedShellSearchRoute
   '/serials': typeof AuthenticatedShellSerialsRoute
   '/settings': typeof AuthenticatedShellSettingsRoute
+  '/stock': typeof AuthenticatedShellStockRoute
   '/stock-counts': typeof AuthenticatedShellStockCountsRoute
+  '/supplier-returns': typeof AuthenticatedShellSupplierReturnsRoute
   '/suppliers': typeof AuthenticatedShellSuppliersRoute
+  '/tables': typeof AuthenticatedShellTablesRoute
   '/tax': typeof AuthenticatedShellTaxRoute
+  '/text-size': typeof AuthenticatedShellTextSizeRoute
+  '/time-clock': typeof AuthenticatedShellTimeClockRoute
   '/transfers': typeof AuthenticatedShellTransfersRoute
   '/units': typeof AuthenticatedShellUnitsRoute
   '/upgrade': typeof AuthenticatedShellUpgradeRoute
@@ -597,9 +899,12 @@ export interface FileRoutesByFullPath {
   '/admin/activity': typeof AuthenticatedAdminActivityRoute
   '/admin/affiliates': typeof AuthenticatedAdminAffiliatesRoute
   '/admin/businesses': typeof AuthenticatedAdminBusinessesRoute
+  '/admin/country-packs': typeof AuthenticatedAdminCountryPacksRoute
+  '/admin/demo-requests': typeof AuthenticatedAdminDemoRequestsRoute
   '/admin/payouts': typeof AuthenticatedAdminPayoutsRoute
   '/admin/promo-codes': typeof AuthenticatedAdminPromoCodesRoute
   '/admin/subscriptions': typeof AuthenticatedAdminSubscriptionsRoute
+  '/admin/team': typeof AuthenticatedAdminTeamRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/affiliate/assets': typeof AuthenticatedAffiliateAssetsRoute
   '/affiliate/commissions': typeof AuthenticatedAffiliateCommissionsRoute
@@ -609,6 +914,7 @@ export interface FileRoutesByFullPath {
   '/affiliate/promo-codes': typeof AuthenticatedAffiliatePromoCodesRoute
   '/affiliate/referrals': typeof AuthenticatedAffiliateReferralsRoute
   '/affiliate/settings': typeof AuthenticatedAffiliateSettingsRoute
+  '/admin/invite/$token': typeof AdminInviteTokenRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/affiliate/': typeof AuthenticatedAffiliateIndexRoute
   '/commerce/sales-channels': typeof AuthenticatedShellCommerceSalesChannelsRoute
@@ -616,56 +922,93 @@ export interface FileRoutesByFullPath {
   '/commerce/supplier-hub': typeof AuthenticatedShellCommerceSupplierHubRoute
   '/inventory/master-data': typeof AuthenticatedShellInventoryMasterDataRoute
   '/products/$productId': typeof AuthenticatedShellProductsProductIdRoute
+  '/settings/store-tax': typeof AuthenticatedShellSettingsStoreTaxRoute
+  '/stock/add': typeof AuthenticatedShellStockAddRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
+  '/api/public/webhooks/paypal': typeof ApiPublicWebhooksPaypalRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/$username': typeof UsernameRoute
   '/auth': typeof AuthRoute
+  '/check-email': typeof CheckEmailRoute
+  '/dropshipping-suppliers': typeof DropshippingSuppliersRoute
+  '/forgot-password': typeof ForgotPasswordRoute
+  '/global-tax-compliance': typeof GlobalTaxComplianceRoute
+  '/inventory-accounting': typeof InventoryAccountingRoute
   '/inventory-management-software-philippines': typeof InventoryManagementSoftwarePhilippinesRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/signed-out': typeof SignedOutRoute
   '/terms': typeof TermsRoute
+  '/website': typeof WebsiteRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/setup': typeof AuthenticatedSetupRoute
+  '/tour': typeof AuthenticatedTourRoute
   '/admin/login': typeof AdminLoginRoute
   '/affiliate/login': typeof AffiliateLoginRoute
   '/affiliate/signup': typeof AffiliateSignupRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/auth/staff': typeof AuthStaffRoute
   '/invite/$token': typeof InviteTokenRoute
   '/r/$code': typeof RCodeRoute
+  '/solutions/pos': typeof SolutionsPosRoute
   '/analytics': typeof AuthenticatedShellAnalyticsRoute
   '/ar-aging': typeof AuthenticatedShellArAgingRoute
   '/attendance': typeof AuthenticatedShellAttendanceRoute
   '/audit-logs': typeof AuthenticatedShellAuditLogsRoute
+  '/backup': typeof AuthenticatedShellBackupRoute
+  '/barcode-generator': typeof AuthenticatedShellBarcodeGeneratorRoute
   '/batches': typeof AuthenticatedShellBatchesRoute
   '/billing': typeof AuthenticatedShellBillingRoute
+  '/bulk-edit': typeof AuthenticatedShellBulkEditRoute
+  '/cash-drawer': typeof AuthenticatedShellCashDrawerRoute
   '/cash-flow': typeof AuthenticatedShellCashFlowRoute
+  '/cashier-home': typeof AuthenticatedShellCashierHomeRoute
   '/categories': typeof AuthenticatedShellCategoriesRoute
+  '/costing-calculator': typeof AuthenticatedShellCostingCalculatorRoute
+  '/customer-statement': typeof AuthenticatedShellCustomerStatementRoute
   '/customers': typeof AuthenticatedShellCustomersRoute
   '/daily-close': typeof AuthenticatedShellDailyCloseRoute
   '/dashboard': typeof AuthenticatedShellDashboardRoute
   '/employees': typeof AuthenticatedShellEmployeesRoute
   '/expenses': typeof AuthenticatedShellExpensesRoute
+  '/gift-cards': typeof AuthenticatedShellGiftCardsRoute
+  '/gmail': typeof AuthenticatedShellGmailRoute
+  '/help': typeof AuthenticatedShellHelpRoute
   '/inventory': typeof AuthenticatedShellInventoryRoute
   '/invoices': typeof AuthenticatedShellInvoicesRoute
-  '/locations': typeof AuthenticatedShellLocationsRoute
+  '/loyalty': typeof AuthenticatedShellLoyaltyRoute
+  '/money': typeof AuthenticatedShellMoneyRoute
+  '/more': typeof AuthenticatedShellMoreRoute
   '/notifications': typeof AuthenticatedShellNotificationsRoute
+  '/offline-queue': typeof AuthenticatedShellOfflineQueueRoute
+  '/open-day': typeof AuthenticatedShellOpenDayRoute
   '/payables': typeof AuthenticatedShellPayablesRoute
   '/payroll': typeof AuthenticatedShellPayrollRoute
   '/platform-billing': typeof AuthenticatedShellPlatformBillingRoute
   '/pos': typeof AuthenticatedShellPosRoute
+  '/print-labels': typeof AuthenticatedShellPrintLabelsRoute
   '/products': typeof AuthenticatedShellProductsRoute
+  '/promos': typeof AuthenticatedShellPromosRoute
   '/purchase-orders': typeof AuthenticatedShellPurchaseOrdersRoute
   '/receivables': typeof AuthenticatedShellReceivablesRoute
+  '/recipes': typeof AuthenticatedShellRecipesRoute
   '/reports': typeof AuthenticatedShellReportsRoute
   '/restock': typeof AuthenticatedShellRestockRoute
   '/sales': typeof AuthenticatedShellSalesRoute
+  '/search': typeof AuthenticatedShellSearchRoute
   '/serials': typeof AuthenticatedShellSerialsRoute
   '/settings': typeof AuthenticatedShellSettingsRoute
+  '/stock': typeof AuthenticatedShellStockRoute
   '/stock-counts': typeof AuthenticatedShellStockCountsRoute
+  '/supplier-returns': typeof AuthenticatedShellSupplierReturnsRoute
   '/suppliers': typeof AuthenticatedShellSuppliersRoute
+  '/tables': typeof AuthenticatedShellTablesRoute
   '/tax': typeof AuthenticatedShellTaxRoute
+  '/text-size': typeof AuthenticatedShellTextSizeRoute
+  '/time-clock': typeof AuthenticatedShellTimeClockRoute
   '/transfers': typeof AuthenticatedShellTransfersRoute
   '/units': typeof AuthenticatedShellUnitsRoute
   '/upgrade': typeof AuthenticatedShellUpgradeRoute
@@ -674,9 +1017,12 @@ export interface FileRoutesByTo {
   '/admin/activity': typeof AuthenticatedAdminActivityRoute
   '/admin/affiliates': typeof AuthenticatedAdminAffiliatesRoute
   '/admin/businesses': typeof AuthenticatedAdminBusinessesRoute
+  '/admin/country-packs': typeof AuthenticatedAdminCountryPacksRoute
+  '/admin/demo-requests': typeof AuthenticatedAdminDemoRequestsRoute
   '/admin/payouts': typeof AuthenticatedAdminPayoutsRoute
   '/admin/promo-codes': typeof AuthenticatedAdminPromoCodesRoute
   '/admin/subscriptions': typeof AuthenticatedAdminSubscriptionsRoute
+  '/admin/team': typeof AuthenticatedAdminTeamRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/affiliate/assets': typeof AuthenticatedAffiliateAssetsRoute
   '/affiliate/commissions': typeof AuthenticatedAffiliateCommissionsRoute
@@ -686,6 +1032,7 @@ export interface FileRoutesByTo {
   '/affiliate/promo-codes': typeof AuthenticatedAffiliatePromoCodesRoute
   '/affiliate/referrals': typeof AuthenticatedAffiliateReferralsRoute
   '/affiliate/settings': typeof AuthenticatedAffiliateSettingsRoute
+  '/admin/invite/$token': typeof AdminInviteTokenRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/affiliate': typeof AuthenticatedAffiliateIndexRoute
   '/commerce/sales-channels': typeof AuthenticatedShellCommerceSalesChannelsRoute
@@ -693,61 +1040,98 @@ export interface FileRoutesByTo {
   '/commerce/supplier-hub': typeof AuthenticatedShellCommerceSupplierHubRoute
   '/inventory/master-data': typeof AuthenticatedShellInventoryMasterDataRoute
   '/products/$productId': typeof AuthenticatedShellProductsProductIdRoute
+  '/settings/store-tax': typeof AuthenticatedShellSettingsStoreTaxRoute
+  '/stock/add': typeof AuthenticatedShellStockAddRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
+  '/api/public/webhooks/paypal': typeof ApiPublicWebhooksPaypalRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/$username': typeof UsernameRoute
   '/auth': typeof AuthRoute
+  '/check-email': typeof CheckEmailRoute
+  '/dropshipping-suppliers': typeof DropshippingSuppliersRoute
+  '/forgot-password': typeof ForgotPasswordRoute
+  '/global-tax-compliance': typeof GlobalTaxComplianceRoute
+  '/inventory-accounting': typeof InventoryAccountingRoute
   '/inventory-management-software-philippines': typeof InventoryManagementSoftwarePhilippinesRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/signed-out': typeof SignedOutRoute
   '/terms': typeof TermsRoute
+  '/website': typeof WebsiteRoute
   '/_authenticated/_shell': typeof AuthenticatedShellRouteRouteWithChildren
   '/_authenticated/admin': typeof AuthenticatedAdminRouteRouteWithChildren
   '/_authenticated/affiliate': typeof AuthenticatedAffiliateRouteRouteWithChildren
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
   '/_authenticated/setup': typeof AuthenticatedSetupRoute
+  '/_authenticated/tour': typeof AuthenticatedTourRoute
   '/admin/login': typeof AdminLoginRoute
   '/affiliate/login': typeof AffiliateLoginRoute
   '/affiliate/signup': typeof AffiliateSignupRoute
   '/auth_/callback': typeof AuthCallbackRoute
+  '/auth_/staff': typeof AuthStaffRoute
   '/invite/$token': typeof InviteTokenRoute
   '/r/$code': typeof RCodeRoute
+  '/solutions/pos': typeof SolutionsPosRoute
   '/_authenticated/_shell/analytics': typeof AuthenticatedShellAnalyticsRoute
   '/_authenticated/_shell/ar-aging': typeof AuthenticatedShellArAgingRoute
   '/_authenticated/_shell/attendance': typeof AuthenticatedShellAttendanceRoute
   '/_authenticated/_shell/audit-logs': typeof AuthenticatedShellAuditLogsRoute
+  '/_authenticated/_shell/backup': typeof AuthenticatedShellBackupRoute
+  '/_authenticated/_shell/barcode-generator': typeof AuthenticatedShellBarcodeGeneratorRoute
   '/_authenticated/_shell/batches': typeof AuthenticatedShellBatchesRoute
   '/_authenticated/_shell/billing': typeof AuthenticatedShellBillingRoute
+  '/_authenticated/_shell/bulk-edit': typeof AuthenticatedShellBulkEditRoute
+  '/_authenticated/_shell/cash-drawer': typeof AuthenticatedShellCashDrawerRoute
   '/_authenticated/_shell/cash-flow': typeof AuthenticatedShellCashFlowRoute
+  '/_authenticated/_shell/cashier-home': typeof AuthenticatedShellCashierHomeRoute
   '/_authenticated/_shell/categories': typeof AuthenticatedShellCategoriesRoute
+  '/_authenticated/_shell/costing-calculator': typeof AuthenticatedShellCostingCalculatorRoute
+  '/_authenticated/_shell/customer-statement': typeof AuthenticatedShellCustomerStatementRoute
   '/_authenticated/_shell/customers': typeof AuthenticatedShellCustomersRoute
   '/_authenticated/_shell/daily-close': typeof AuthenticatedShellDailyCloseRoute
   '/_authenticated/_shell/dashboard': typeof AuthenticatedShellDashboardRoute
   '/_authenticated/_shell/employees': typeof AuthenticatedShellEmployeesRoute
   '/_authenticated/_shell/expenses': typeof AuthenticatedShellExpensesRoute
+  '/_authenticated/_shell/gift-cards': typeof AuthenticatedShellGiftCardsRoute
+  '/_authenticated/_shell/gmail': typeof AuthenticatedShellGmailRoute
+  '/_authenticated/_shell/help': typeof AuthenticatedShellHelpRoute
   '/_authenticated/_shell/inventory': typeof AuthenticatedShellInventoryRoute
   '/_authenticated/_shell/invoices': typeof AuthenticatedShellInvoicesRoute
-  '/_authenticated/_shell/locations': typeof AuthenticatedShellLocationsRoute
+  '/_authenticated/_shell/loyalty': typeof AuthenticatedShellLoyaltyRoute
+  '/_authenticated/_shell/money': typeof AuthenticatedShellMoneyRoute
+  '/_authenticated/_shell/more': typeof AuthenticatedShellMoreRoute
   '/_authenticated/_shell/notifications': typeof AuthenticatedShellNotificationsRoute
+  '/_authenticated/_shell/offline-queue': typeof AuthenticatedShellOfflineQueueRoute
+  '/_authenticated/_shell/open-day': typeof AuthenticatedShellOpenDayRoute
   '/_authenticated/_shell/payables': typeof AuthenticatedShellPayablesRoute
   '/_authenticated/_shell/payroll': typeof AuthenticatedShellPayrollRoute
   '/_authenticated/_shell/platform-billing': typeof AuthenticatedShellPlatformBillingRoute
   '/_authenticated/_shell/pos': typeof AuthenticatedShellPosRoute
+  '/_authenticated/_shell/print-labels': typeof AuthenticatedShellPrintLabelsRoute
   '/_authenticated/_shell/products': typeof AuthenticatedShellProductsRoute
+  '/_authenticated/_shell/promos': typeof AuthenticatedShellPromosRoute
   '/_authenticated/_shell/purchase-orders': typeof AuthenticatedShellPurchaseOrdersRoute
   '/_authenticated/_shell/receivables': typeof AuthenticatedShellReceivablesRoute
+  '/_authenticated/_shell/recipes': typeof AuthenticatedShellRecipesRoute
   '/_authenticated/_shell/reports': typeof AuthenticatedShellReportsRoute
   '/_authenticated/_shell/restock': typeof AuthenticatedShellRestockRoute
   '/_authenticated/_shell/sales': typeof AuthenticatedShellSalesRoute
+  '/_authenticated/_shell/search': typeof AuthenticatedShellSearchRoute
   '/_authenticated/_shell/serials': typeof AuthenticatedShellSerialsRoute
   '/_authenticated/_shell/settings': typeof AuthenticatedShellSettingsRoute
+  '/_authenticated/_shell/stock': typeof AuthenticatedShellStockRoute
   '/_authenticated/_shell/stock-counts': typeof AuthenticatedShellStockCountsRoute
+  '/_authenticated/_shell/supplier-returns': typeof AuthenticatedShellSupplierReturnsRoute
   '/_authenticated/_shell/suppliers': typeof AuthenticatedShellSuppliersRoute
+  '/_authenticated/_shell/tables': typeof AuthenticatedShellTablesRoute
   '/_authenticated/_shell/tax': typeof AuthenticatedShellTaxRoute
+  '/_authenticated/_shell/text-size': typeof AuthenticatedShellTextSizeRoute
+  '/_authenticated/_shell/time-clock': typeof AuthenticatedShellTimeClockRoute
   '/_authenticated/_shell/transfers': typeof AuthenticatedShellTransfersRoute
   '/_authenticated/_shell/units': typeof AuthenticatedShellUnitsRoute
   '/_authenticated/_shell/upgrade': typeof AuthenticatedShellUpgradeRoute
@@ -756,9 +1140,12 @@ export interface FileRoutesById {
   '/_authenticated/admin/activity': typeof AuthenticatedAdminActivityRoute
   '/_authenticated/admin/affiliates': typeof AuthenticatedAdminAffiliatesRoute
   '/_authenticated/admin/businesses': typeof AuthenticatedAdminBusinessesRoute
+  '/_authenticated/admin/country-packs': typeof AuthenticatedAdminCountryPacksRoute
+  '/_authenticated/admin/demo-requests': typeof AuthenticatedAdminDemoRequestsRoute
   '/_authenticated/admin/payouts': typeof AuthenticatedAdminPayoutsRoute
   '/_authenticated/admin/promo-codes': typeof AuthenticatedAdminPromoCodesRoute
   '/_authenticated/admin/subscriptions': typeof AuthenticatedAdminSubscriptionsRoute
+  '/_authenticated/admin/team': typeof AuthenticatedAdminTeamRoute
   '/_authenticated/admin/users': typeof AuthenticatedAdminUsersRoute
   '/_authenticated/affiliate/assets': typeof AuthenticatedAffiliateAssetsRoute
   '/_authenticated/affiliate/commissions': typeof AuthenticatedAffiliateCommissionsRoute
@@ -768,6 +1155,7 @@ export interface FileRoutesById {
   '/_authenticated/affiliate/promo-codes': typeof AuthenticatedAffiliatePromoCodesRoute
   '/_authenticated/affiliate/referrals': typeof AuthenticatedAffiliateReferralsRoute
   '/_authenticated/affiliate/settings': typeof AuthenticatedAffiliateSettingsRoute
+  '/admin/invite/$token': typeof AdminInviteTokenRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/_authenticated/affiliate/': typeof AuthenticatedAffiliateIndexRoute
   '/_authenticated/_shell/commerce/sales-channels': typeof AuthenticatedShellCommerceSalesChannelsRoute
@@ -775,60 +1163,97 @@ export interface FileRoutesById {
   '/_authenticated/_shell/commerce/supplier-hub': typeof AuthenticatedShellCommerceSupplierHubRoute
   '/_authenticated/_shell/inventory_/master-data': typeof AuthenticatedShellInventoryMasterDataRoute
   '/_authenticated/_shell/products_/$productId': typeof AuthenticatedShellProductsProductIdRoute
+  '/_authenticated/_shell/settings_/store-tax': typeof AuthenticatedShellSettingsStoreTaxRoute
+  '/_authenticated/_shell/stock_/add': typeof AuthenticatedShellStockAddRoute
   '/api/public/webhooks/paymongo': typeof ApiPublicWebhooksPaymongoRoute
+  '/api/public/webhooks/paypal': typeof ApiPublicWebhooksPaypalRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/$username'
     | '/auth'
+    | '/check-email'
+    | '/dropshipping-suppliers'
+    | '/forgot-password'
+    | '/global-tax-compliance'
+    | '/inventory-accounting'
     | '/inventory-management-software-philippines'
     | '/pricing'
     | '/privacy'
     | '/reset-password'
+    | '/signed-out'
     | '/terms'
+    | '/website'
     | '/admin'
     | '/affiliate'
     | '/onboarding'
     | '/setup'
+    | '/tour'
     | '/admin/login'
     | '/affiliate/login'
     | '/affiliate/signup'
     | '/auth/callback'
+    | '/auth/staff'
     | '/invite/$token'
     | '/r/$code'
+    | '/solutions/pos'
     | '/analytics'
     | '/ar-aging'
     | '/attendance'
     | '/audit-logs'
+    | '/backup'
+    | '/barcode-generator'
     | '/batches'
     | '/billing'
+    | '/bulk-edit'
+    | '/cash-drawer'
     | '/cash-flow'
+    | '/cashier-home'
     | '/categories'
+    | '/costing-calculator'
+    | '/customer-statement'
     | '/customers'
     | '/daily-close'
     | '/dashboard'
     | '/employees'
     | '/expenses'
+    | '/gift-cards'
+    | '/gmail'
+    | '/help'
     | '/inventory'
     | '/invoices'
-    | '/locations'
+    | '/loyalty'
+    | '/money'
+    | '/more'
     | '/notifications'
+    | '/offline-queue'
+    | '/open-day'
     | '/payables'
     | '/payroll'
     | '/platform-billing'
     | '/pos'
+    | '/print-labels'
     | '/products'
+    | '/promos'
     | '/purchase-orders'
     | '/receivables'
+    | '/recipes'
     | '/reports'
     | '/restock'
     | '/sales'
+    | '/search'
     | '/serials'
     | '/settings'
+    | '/stock'
     | '/stock-counts'
+    | '/supplier-returns'
     | '/suppliers'
+    | '/tables'
     | '/tax'
+    | '/text-size'
+    | '/time-clock'
     | '/transfers'
     | '/units'
     | '/upgrade'
@@ -837,9 +1262,12 @@ export interface FileRouteTypes {
     | '/admin/activity'
     | '/admin/affiliates'
     | '/admin/businesses'
+    | '/admin/country-packs'
+    | '/admin/demo-requests'
     | '/admin/payouts'
     | '/admin/promo-codes'
     | '/admin/subscriptions'
+    | '/admin/team'
     | '/admin/users'
     | '/affiliate/assets'
     | '/affiliate/commissions'
@@ -849,6 +1277,7 @@ export interface FileRouteTypes {
     | '/affiliate/promo-codes'
     | '/affiliate/referrals'
     | '/affiliate/settings'
+    | '/admin/invite/$token'
     | '/admin/'
     | '/affiliate/'
     | '/commerce/sales-channels'
@@ -856,56 +1285,93 @@ export interface FileRouteTypes {
     | '/commerce/supplier-hub'
     | '/inventory/master-data'
     | '/products/$productId'
+    | '/settings/store-tax'
+    | '/stock/add'
     | '/api/public/webhooks/paymongo'
+    | '/api/public/webhooks/paypal'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/$username'
     | '/auth'
+    | '/check-email'
+    | '/dropshipping-suppliers'
+    | '/forgot-password'
+    | '/global-tax-compliance'
+    | '/inventory-accounting'
     | '/inventory-management-software-philippines'
     | '/pricing'
     | '/privacy'
     | '/reset-password'
+    | '/signed-out'
     | '/terms'
+    | '/website'
     | '/onboarding'
     | '/setup'
+    | '/tour'
     | '/admin/login'
     | '/affiliate/login'
     | '/affiliate/signup'
     | '/auth/callback'
+    | '/auth/staff'
     | '/invite/$token'
     | '/r/$code'
+    | '/solutions/pos'
     | '/analytics'
     | '/ar-aging'
     | '/attendance'
     | '/audit-logs'
+    | '/backup'
+    | '/barcode-generator'
     | '/batches'
     | '/billing'
+    | '/bulk-edit'
+    | '/cash-drawer'
     | '/cash-flow'
+    | '/cashier-home'
     | '/categories'
+    | '/costing-calculator'
+    | '/customer-statement'
     | '/customers'
     | '/daily-close'
     | '/dashboard'
     | '/employees'
     | '/expenses'
+    | '/gift-cards'
+    | '/gmail'
+    | '/help'
     | '/inventory'
     | '/invoices'
-    | '/locations'
+    | '/loyalty'
+    | '/money'
+    | '/more'
     | '/notifications'
+    | '/offline-queue'
+    | '/open-day'
     | '/payables'
     | '/payroll'
     | '/platform-billing'
     | '/pos'
+    | '/print-labels'
     | '/products'
+    | '/promos'
     | '/purchase-orders'
     | '/receivables'
+    | '/recipes'
     | '/reports'
     | '/restock'
     | '/sales'
+    | '/search'
     | '/serials'
     | '/settings'
+    | '/stock'
     | '/stock-counts'
+    | '/supplier-returns'
     | '/suppliers'
+    | '/tables'
     | '/tax'
+    | '/text-size'
+    | '/time-clock'
     | '/transfers'
     | '/units'
     | '/upgrade'
@@ -914,9 +1380,12 @@ export interface FileRouteTypes {
     | '/admin/activity'
     | '/admin/affiliates'
     | '/admin/businesses'
+    | '/admin/country-packs'
+    | '/admin/demo-requests'
     | '/admin/payouts'
     | '/admin/promo-codes'
     | '/admin/subscriptions'
+    | '/admin/team'
     | '/admin/users'
     | '/affiliate/assets'
     | '/affiliate/commissions'
@@ -926,6 +1395,7 @@ export interface FileRouteTypes {
     | '/affiliate/promo-codes'
     | '/affiliate/referrals'
     | '/affiliate/settings'
+    | '/admin/invite/$token'
     | '/admin'
     | '/affiliate'
     | '/commerce/sales-channels'
@@ -933,60 +1403,97 @@ export interface FileRouteTypes {
     | '/commerce/supplier-hub'
     | '/inventory/master-data'
     | '/products/$productId'
+    | '/settings/store-tax'
+    | '/stock/add'
     | '/api/public/webhooks/paymongo'
+    | '/api/public/webhooks/paypal'
   id:
     | '__root__'
     | '/'
     | '/_authenticated'
+    | '/$username'
     | '/auth'
+    | '/check-email'
+    | '/dropshipping-suppliers'
+    | '/forgot-password'
+    | '/global-tax-compliance'
+    | '/inventory-accounting'
     | '/inventory-management-software-philippines'
     | '/pricing'
     | '/privacy'
     | '/reset-password'
+    | '/signed-out'
     | '/terms'
+    | '/website'
     | '/_authenticated/_shell'
     | '/_authenticated/admin'
     | '/_authenticated/affiliate'
     | '/_authenticated/onboarding'
     | '/_authenticated/setup'
+    | '/_authenticated/tour'
     | '/admin/login'
     | '/affiliate/login'
     | '/affiliate/signup'
     | '/auth_/callback'
+    | '/auth_/staff'
     | '/invite/$token'
     | '/r/$code'
+    | '/solutions/pos'
     | '/_authenticated/_shell/analytics'
     | '/_authenticated/_shell/ar-aging'
     | '/_authenticated/_shell/attendance'
     | '/_authenticated/_shell/audit-logs'
+    | '/_authenticated/_shell/backup'
+    | '/_authenticated/_shell/barcode-generator'
     | '/_authenticated/_shell/batches'
     | '/_authenticated/_shell/billing'
+    | '/_authenticated/_shell/bulk-edit'
+    | '/_authenticated/_shell/cash-drawer'
     | '/_authenticated/_shell/cash-flow'
+    | '/_authenticated/_shell/cashier-home'
     | '/_authenticated/_shell/categories'
+    | '/_authenticated/_shell/costing-calculator'
+    | '/_authenticated/_shell/customer-statement'
     | '/_authenticated/_shell/customers'
     | '/_authenticated/_shell/daily-close'
     | '/_authenticated/_shell/dashboard'
     | '/_authenticated/_shell/employees'
     | '/_authenticated/_shell/expenses'
+    | '/_authenticated/_shell/gift-cards'
+    | '/_authenticated/_shell/gmail'
+    | '/_authenticated/_shell/help'
     | '/_authenticated/_shell/inventory'
     | '/_authenticated/_shell/invoices'
-    | '/_authenticated/_shell/locations'
+    | '/_authenticated/_shell/loyalty'
+    | '/_authenticated/_shell/money'
+    | '/_authenticated/_shell/more'
     | '/_authenticated/_shell/notifications'
+    | '/_authenticated/_shell/offline-queue'
+    | '/_authenticated/_shell/open-day'
     | '/_authenticated/_shell/payables'
     | '/_authenticated/_shell/payroll'
     | '/_authenticated/_shell/platform-billing'
     | '/_authenticated/_shell/pos'
+    | '/_authenticated/_shell/print-labels'
     | '/_authenticated/_shell/products'
+    | '/_authenticated/_shell/promos'
     | '/_authenticated/_shell/purchase-orders'
     | '/_authenticated/_shell/receivables'
+    | '/_authenticated/_shell/recipes'
     | '/_authenticated/_shell/reports'
     | '/_authenticated/_shell/restock'
     | '/_authenticated/_shell/sales'
+    | '/_authenticated/_shell/search'
     | '/_authenticated/_shell/serials'
     | '/_authenticated/_shell/settings'
+    | '/_authenticated/_shell/stock'
     | '/_authenticated/_shell/stock-counts'
+    | '/_authenticated/_shell/supplier-returns'
     | '/_authenticated/_shell/suppliers'
+    | '/_authenticated/_shell/tables'
     | '/_authenticated/_shell/tax'
+    | '/_authenticated/_shell/text-size'
+    | '/_authenticated/_shell/time-clock'
     | '/_authenticated/_shell/transfers'
     | '/_authenticated/_shell/units'
     | '/_authenticated/_shell/upgrade'
@@ -995,9 +1502,12 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/activity'
     | '/_authenticated/admin/affiliates'
     | '/_authenticated/admin/businesses'
+    | '/_authenticated/admin/country-packs'
+    | '/_authenticated/admin/demo-requests'
     | '/_authenticated/admin/payouts'
     | '/_authenticated/admin/promo-codes'
     | '/_authenticated/admin/subscriptions'
+    | '/_authenticated/admin/team'
     | '/_authenticated/admin/users'
     | '/_authenticated/affiliate/assets'
     | '/_authenticated/affiliate/commissions'
@@ -1007,6 +1517,7 @@ export interface FileRouteTypes {
     | '/_authenticated/affiliate/promo-codes'
     | '/_authenticated/affiliate/referrals'
     | '/_authenticated/affiliate/settings'
+    | '/admin/invite/$token'
     | '/_authenticated/admin/'
     | '/_authenticated/affiliate/'
     | '/_authenticated/_shell/commerce/sales-channels'
@@ -1014,25 +1525,40 @@ export interface FileRouteTypes {
     | '/_authenticated/_shell/commerce/supplier-hub'
     | '/_authenticated/_shell/inventory_/master-data'
     | '/_authenticated/_shell/products_/$productId'
+    | '/_authenticated/_shell/settings_/store-tax'
+    | '/_authenticated/_shell/stock_/add'
     | '/api/public/webhooks/paymongo'
+    | '/api/public/webhooks/paypal'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
+  UsernameRoute: typeof UsernameRoute
   AuthRoute: typeof AuthRoute
+  CheckEmailRoute: typeof CheckEmailRoute
+  DropshippingSuppliersRoute: typeof DropshippingSuppliersRoute
+  ForgotPasswordRoute: typeof ForgotPasswordRoute
+  GlobalTaxComplianceRoute: typeof GlobalTaxComplianceRoute
+  InventoryAccountingRoute: typeof InventoryAccountingRoute
   InventoryManagementSoftwarePhilippinesRoute: typeof InventoryManagementSoftwarePhilippinesRoute
   PricingRoute: typeof PricingRoute
   PrivacyRoute: typeof PrivacyRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  SignedOutRoute: typeof SignedOutRoute
   TermsRoute: typeof TermsRoute
+  WebsiteRoute: typeof WebsiteRoute
   AdminLoginRoute: typeof AdminLoginRoute
   AffiliateLoginRoute: typeof AffiliateLoginRoute
   AffiliateSignupRoute: typeof AffiliateSignupRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
+  AuthStaffRoute: typeof AuthStaffRoute
   InviteTokenRoute: typeof InviteTokenRoute
   RCodeRoute: typeof RCodeRoute
+  SolutionsPosRoute: typeof SolutionsPosRoute
+  AdminInviteTokenRoute: typeof AdminInviteTokenRoute
   ApiPublicWebhooksPaymongoRoute: typeof ApiPublicWebhooksPaymongoRoute
+  ApiPublicWebhooksPaypalRoute: typeof ApiPublicWebhooksPaypalRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1042,6 +1568,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$username': {
+      id: '/$username'
+      path: '/$username'
+      fullPath: '/$username'
+      preLoaderRoute: typeof UsernameRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated': {
@@ -1056,6 +1589,41 @@ declare module '@tanstack/react-router' {
       path: '/auth'
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/check-email': {
+      id: '/check-email'
+      path: '/check-email'
+      fullPath: '/check-email'
+      preLoaderRoute: typeof CheckEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dropshipping-suppliers': {
+      id: '/dropshipping-suppliers'
+      path: '/dropshipping-suppliers'
+      fullPath: '/dropshipping-suppliers'
+      preLoaderRoute: typeof DropshippingSuppliersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/global-tax-compliance': {
+      id: '/global-tax-compliance'
+      path: '/global-tax-compliance'
+      fullPath: '/global-tax-compliance'
+      preLoaderRoute: typeof GlobalTaxComplianceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/inventory-accounting': {
+      id: '/inventory-accounting'
+      path: '/inventory-accounting'
+      fullPath: '/inventory-accounting'
+      preLoaderRoute: typeof InventoryAccountingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/inventory-management-software-philippines': {
@@ -1086,11 +1654,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/signed-out': {
+      id: '/signed-out'
+      path: '/signed-out'
+      fullPath: '/signed-out'
+      preLoaderRoute: typeof SignedOutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/terms': {
       id: '/terms'
       path: '/terms'
       fullPath: '/terms'
       preLoaderRoute: typeof TermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/website': {
+      id: '/website'
+      path: '/website'
+      fullPath: '/website'
+      preLoaderRoute: typeof WebsiteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/_shell': {
@@ -1128,6 +1710,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSetupRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/tour': {
+      id: '/_authenticated/tour'
+      path: '/tour'
+      fullPath: '/tour'
+      preLoaderRoute: typeof AuthenticatedTourRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/admin/login': {
       id: '/admin/login'
       path: '/admin/login'
@@ -1156,6 +1745,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/auth_/staff': {
+      id: '/auth_/staff'
+      path: '/auth/staff'
+      fullPath: '/auth/staff'
+      preLoaderRoute: typeof AuthStaffRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/invite/$token': {
       id: '/invite/$token'
       path: '/invite/$token'
@@ -1168,6 +1764,13 @@ declare module '@tanstack/react-router' {
       path: '/r/$code'
       fullPath: '/r/$code'
       preLoaderRoute: typeof RCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/solutions/pos': {
+      id: '/solutions/pos'
+      path: '/solutions/pos'
+      fullPath: '/solutions/pos'
+      preLoaderRoute: typeof SolutionsPosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/_shell/analytics': {
@@ -1198,6 +1801,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedShellAuditLogsRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
+    '/_authenticated/_shell/backup': {
+      id: '/_authenticated/_shell/backup'
+      path: '/backup'
+      fullPath: '/backup'
+      preLoaderRoute: typeof AuthenticatedShellBackupRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/barcode-generator': {
+      id: '/_authenticated/_shell/barcode-generator'
+      path: '/barcode-generator'
+      fullPath: '/barcode-generator'
+      preLoaderRoute: typeof AuthenticatedShellBarcodeGeneratorRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
     '/_authenticated/_shell/batches': {
       id: '/_authenticated/_shell/batches'
       path: '/batches'
@@ -1212,6 +1829,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedShellBillingRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
+    '/_authenticated/_shell/bulk-edit': {
+      id: '/_authenticated/_shell/bulk-edit'
+      path: '/bulk-edit'
+      fullPath: '/bulk-edit'
+      preLoaderRoute: typeof AuthenticatedShellBulkEditRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/cash-drawer': {
+      id: '/_authenticated/_shell/cash-drawer'
+      path: '/cash-drawer'
+      fullPath: '/cash-drawer'
+      preLoaderRoute: typeof AuthenticatedShellCashDrawerRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
     '/_authenticated/_shell/cash-flow': {
       id: '/_authenticated/_shell/cash-flow'
       path: '/cash-flow'
@@ -1219,11 +1850,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedShellCashFlowRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
+    '/_authenticated/_shell/cashier-home': {
+      id: '/_authenticated/_shell/cashier-home'
+      path: '/cashier-home'
+      fullPath: '/cashier-home'
+      preLoaderRoute: typeof AuthenticatedShellCashierHomeRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
     '/_authenticated/_shell/categories': {
       id: '/_authenticated/_shell/categories'
       path: '/categories'
       fullPath: '/categories'
       preLoaderRoute: typeof AuthenticatedShellCategoriesRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/costing-calculator': {
+      id: '/_authenticated/_shell/costing-calculator'
+      path: '/costing-calculator'
+      fullPath: '/costing-calculator'
+      preLoaderRoute: typeof AuthenticatedShellCostingCalculatorRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/customer-statement': {
+      id: '/_authenticated/_shell/customer-statement'
+      path: '/customer-statement'
+      fullPath: '/customer-statement'
+      preLoaderRoute: typeof AuthenticatedShellCustomerStatementRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
     '/_authenticated/_shell/customers': {
@@ -1261,6 +1913,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedShellExpensesRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
+    '/_authenticated/_shell/gift-cards': {
+      id: '/_authenticated/_shell/gift-cards'
+      path: '/gift-cards'
+      fullPath: '/gift-cards'
+      preLoaderRoute: typeof AuthenticatedShellGiftCardsRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/gmail': {
+      id: '/_authenticated/_shell/gmail'
+      path: '/gmail'
+      fullPath: '/gmail'
+      preLoaderRoute: typeof AuthenticatedShellGmailRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/help': {
+      id: '/_authenticated/_shell/help'
+      path: '/help'
+      fullPath: '/help'
+      preLoaderRoute: typeof AuthenticatedShellHelpRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
     '/_authenticated/_shell/inventory': {
       id: '/_authenticated/_shell/inventory'
       path: '/inventory'
@@ -1275,11 +1948,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedShellInvoicesRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
-    '/_authenticated/_shell/locations': {
-      id: '/_authenticated/_shell/locations'
-      path: '/locations'
-      fullPath: '/locations'
-      preLoaderRoute: typeof AuthenticatedShellLocationsRouteImport
+    '/_authenticated/_shell/loyalty': {
+      id: '/_authenticated/_shell/loyalty'
+      path: '/loyalty'
+      fullPath: '/loyalty'
+      preLoaderRoute: typeof AuthenticatedShellLoyaltyRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/money': {
+      id: '/_authenticated/_shell/money'
+      path: '/money'
+      fullPath: '/money'
+      preLoaderRoute: typeof AuthenticatedShellMoneyRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/more': {
+      id: '/_authenticated/_shell/more'
+      path: '/more'
+      fullPath: '/more'
+      preLoaderRoute: typeof AuthenticatedShellMoreRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
     '/_authenticated/_shell/notifications': {
@@ -1287,6 +1974,20 @@ declare module '@tanstack/react-router' {
       path: '/notifications'
       fullPath: '/notifications'
       preLoaderRoute: typeof AuthenticatedShellNotificationsRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/offline-queue': {
+      id: '/_authenticated/_shell/offline-queue'
+      path: '/offline-queue'
+      fullPath: '/offline-queue'
+      preLoaderRoute: typeof AuthenticatedShellOfflineQueueRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/open-day': {
+      id: '/_authenticated/_shell/open-day'
+      path: '/open-day'
+      fullPath: '/open-day'
+      preLoaderRoute: typeof AuthenticatedShellOpenDayRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
     '/_authenticated/_shell/payables': {
@@ -1317,11 +2018,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedShellPosRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
+    '/_authenticated/_shell/print-labels': {
+      id: '/_authenticated/_shell/print-labels'
+      path: '/print-labels'
+      fullPath: '/print-labels'
+      preLoaderRoute: typeof AuthenticatedShellPrintLabelsRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
     '/_authenticated/_shell/products': {
       id: '/_authenticated/_shell/products'
       path: '/products'
       fullPath: '/products'
       preLoaderRoute: typeof AuthenticatedShellProductsRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/promos': {
+      id: '/_authenticated/_shell/promos'
+      path: '/promos'
+      fullPath: '/promos'
+      preLoaderRoute: typeof AuthenticatedShellPromosRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
     '/_authenticated/_shell/purchase-orders': {
@@ -1336,6 +2051,13 @@ declare module '@tanstack/react-router' {
       path: '/receivables'
       fullPath: '/receivables'
       preLoaderRoute: typeof AuthenticatedShellReceivablesRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/recipes': {
+      id: '/_authenticated/_shell/recipes'
+      path: '/recipes'
+      fullPath: '/recipes'
+      preLoaderRoute: typeof AuthenticatedShellRecipesRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
     '/_authenticated/_shell/reports': {
@@ -1359,6 +2081,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedShellSalesRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
+    '/_authenticated/_shell/search': {
+      id: '/_authenticated/_shell/search'
+      path: '/search'
+      fullPath: '/search'
+      preLoaderRoute: typeof AuthenticatedShellSearchRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
     '/_authenticated/_shell/serials': {
       id: '/_authenticated/_shell/serials'
       path: '/serials'
@@ -1373,11 +2102,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedShellSettingsRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
+    '/_authenticated/_shell/stock': {
+      id: '/_authenticated/_shell/stock'
+      path: '/stock'
+      fullPath: '/stock'
+      preLoaderRoute: typeof AuthenticatedShellStockRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
     '/_authenticated/_shell/stock-counts': {
       id: '/_authenticated/_shell/stock-counts'
       path: '/stock-counts'
       fullPath: '/stock-counts'
       preLoaderRoute: typeof AuthenticatedShellStockCountsRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/supplier-returns': {
+      id: '/_authenticated/_shell/supplier-returns'
+      path: '/supplier-returns'
+      fullPath: '/supplier-returns'
+      preLoaderRoute: typeof AuthenticatedShellSupplierReturnsRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
     '/_authenticated/_shell/suppliers': {
@@ -1387,11 +2130,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedShellSuppliersRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
+    '/_authenticated/_shell/tables': {
+      id: '/_authenticated/_shell/tables'
+      path: '/tables'
+      fullPath: '/tables'
+      preLoaderRoute: typeof AuthenticatedShellTablesRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
     '/_authenticated/_shell/tax': {
       id: '/_authenticated/_shell/tax'
       path: '/tax'
       fullPath: '/tax'
       preLoaderRoute: typeof AuthenticatedShellTaxRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/text-size': {
+      id: '/_authenticated/_shell/text-size'
+      path: '/text-size'
+      fullPath: '/text-size'
+      preLoaderRoute: typeof AuthenticatedShellTextSizeRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/time-clock': {
+      id: '/_authenticated/_shell/time-clock'
+      path: '/time-clock'
+      fullPath: '/time-clock'
+      preLoaderRoute: typeof AuthenticatedShellTimeClockRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
     '/_authenticated/_shell/transfers': {
@@ -1457,6 +2221,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminBusinessesRouteImport
       parentRoute: typeof AuthenticatedAdminRouteRoute
     }
+    '/_authenticated/admin/country-packs': {
+      id: '/_authenticated/admin/country-packs'
+      path: '/country-packs'
+      fullPath: '/admin/country-packs'
+      preLoaderRoute: typeof AuthenticatedAdminCountryPacksRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
+    '/_authenticated/admin/demo-requests': {
+      id: '/_authenticated/admin/demo-requests'
+      path: '/demo-requests'
+      fullPath: '/admin/demo-requests'
+      preLoaderRoute: typeof AuthenticatedAdminDemoRequestsRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
     '/_authenticated/admin/payouts': {
       id: '/_authenticated/admin/payouts'
       path: '/payouts'
@@ -1476,6 +2254,13 @@ declare module '@tanstack/react-router' {
       path: '/subscriptions'
       fullPath: '/admin/subscriptions'
       preLoaderRoute: typeof AuthenticatedAdminSubscriptionsRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
+    '/_authenticated/admin/team': {
+      id: '/_authenticated/admin/team'
+      path: '/team'
+      fullPath: '/admin/team'
+      preLoaderRoute: typeof AuthenticatedAdminTeamRouteImport
       parentRoute: typeof AuthenticatedAdminRouteRoute
     }
     '/_authenticated/admin/users': {
@@ -1548,6 +2333,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAffiliateSettingsRouteImport
       parentRoute: typeof AuthenticatedAffiliateRouteRoute
     }
+    '/admin/invite/$token': {
+      id: '/admin/invite/$token'
+      path: '/admin/invite/$token'
+      fullPath: '/admin/invite/$token'
+      preLoaderRoute: typeof AdminInviteTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/_shell/commerce/sales-channels': {
       id: '/_authenticated/_shell/commerce/sales-channels'
       path: '/commerce/sales-channels'
@@ -1583,11 +2375,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedShellProductsProductIdRouteImport
       parentRoute: typeof AuthenticatedShellRouteRoute
     }
+    '/_authenticated/_shell/settings_/store-tax': {
+      id: '/_authenticated/_shell/settings_/store-tax'
+      path: '/settings/store-tax'
+      fullPath: '/settings/store-tax'
+      preLoaderRoute: typeof AuthenticatedShellSettingsStoreTaxRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
+    '/_authenticated/_shell/stock_/add': {
+      id: '/_authenticated/_shell/stock_/add'
+      path: '/stock/add'
+      fullPath: '/stock/add'
+      preLoaderRoute: typeof AuthenticatedShellStockAddRouteImport
+      parentRoute: typeof AuthenticatedShellRouteRoute
+    }
     '/api/public/webhooks/paymongo': {
       id: '/api/public/webhooks/paymongo'
       path: '/api/public/webhooks/paymongo'
       fullPath: '/api/public/webhooks/paymongo'
       preLoaderRoute: typeof ApiPublicWebhooksPaymongoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/webhooks/paypal': {
+      id: '/api/public/webhooks/paypal'
+      path: '/api/public/webhooks/paypal'
+      fullPath: '/api/public/webhooks/paypal'
+      preLoaderRoute: typeof ApiPublicWebhooksPaypalRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -1598,34 +2411,57 @@ interface AuthenticatedShellRouteRouteChildren {
   AuthenticatedShellArAgingRoute: typeof AuthenticatedShellArAgingRoute
   AuthenticatedShellAttendanceRoute: typeof AuthenticatedShellAttendanceRoute
   AuthenticatedShellAuditLogsRoute: typeof AuthenticatedShellAuditLogsRoute
+  AuthenticatedShellBackupRoute: typeof AuthenticatedShellBackupRoute
+  AuthenticatedShellBarcodeGeneratorRoute: typeof AuthenticatedShellBarcodeGeneratorRoute
   AuthenticatedShellBatchesRoute: typeof AuthenticatedShellBatchesRoute
   AuthenticatedShellBillingRoute: typeof AuthenticatedShellBillingRoute
+  AuthenticatedShellBulkEditRoute: typeof AuthenticatedShellBulkEditRoute
+  AuthenticatedShellCashDrawerRoute: typeof AuthenticatedShellCashDrawerRoute
   AuthenticatedShellCashFlowRoute: typeof AuthenticatedShellCashFlowRoute
+  AuthenticatedShellCashierHomeRoute: typeof AuthenticatedShellCashierHomeRoute
   AuthenticatedShellCategoriesRoute: typeof AuthenticatedShellCategoriesRoute
+  AuthenticatedShellCostingCalculatorRoute: typeof AuthenticatedShellCostingCalculatorRoute
+  AuthenticatedShellCustomerStatementRoute: typeof AuthenticatedShellCustomerStatementRoute
   AuthenticatedShellCustomersRoute: typeof AuthenticatedShellCustomersRoute
   AuthenticatedShellDailyCloseRoute: typeof AuthenticatedShellDailyCloseRoute
   AuthenticatedShellDashboardRoute: typeof AuthenticatedShellDashboardRoute
   AuthenticatedShellEmployeesRoute: typeof AuthenticatedShellEmployeesRoute
   AuthenticatedShellExpensesRoute: typeof AuthenticatedShellExpensesRoute
+  AuthenticatedShellGiftCardsRoute: typeof AuthenticatedShellGiftCardsRoute
+  AuthenticatedShellGmailRoute: typeof AuthenticatedShellGmailRoute
+  AuthenticatedShellHelpRoute: typeof AuthenticatedShellHelpRoute
   AuthenticatedShellInventoryRoute: typeof AuthenticatedShellInventoryRoute
   AuthenticatedShellInvoicesRoute: typeof AuthenticatedShellInvoicesRoute
-  AuthenticatedShellLocationsRoute: typeof AuthenticatedShellLocationsRoute
+  AuthenticatedShellLoyaltyRoute: typeof AuthenticatedShellLoyaltyRoute
+  AuthenticatedShellMoneyRoute: typeof AuthenticatedShellMoneyRoute
+  AuthenticatedShellMoreRoute: typeof AuthenticatedShellMoreRoute
   AuthenticatedShellNotificationsRoute: typeof AuthenticatedShellNotificationsRoute
+  AuthenticatedShellOfflineQueueRoute: typeof AuthenticatedShellOfflineQueueRoute
+  AuthenticatedShellOpenDayRoute: typeof AuthenticatedShellOpenDayRoute
   AuthenticatedShellPayablesRoute: typeof AuthenticatedShellPayablesRoute
   AuthenticatedShellPayrollRoute: typeof AuthenticatedShellPayrollRoute
   AuthenticatedShellPlatformBillingRoute: typeof AuthenticatedShellPlatformBillingRoute
   AuthenticatedShellPosRoute: typeof AuthenticatedShellPosRoute
+  AuthenticatedShellPrintLabelsRoute: typeof AuthenticatedShellPrintLabelsRoute
   AuthenticatedShellProductsRoute: typeof AuthenticatedShellProductsRoute
+  AuthenticatedShellPromosRoute: typeof AuthenticatedShellPromosRoute
   AuthenticatedShellPurchaseOrdersRoute: typeof AuthenticatedShellPurchaseOrdersRoute
   AuthenticatedShellReceivablesRoute: typeof AuthenticatedShellReceivablesRoute
+  AuthenticatedShellRecipesRoute: typeof AuthenticatedShellRecipesRoute
   AuthenticatedShellReportsRoute: typeof AuthenticatedShellReportsRoute
   AuthenticatedShellRestockRoute: typeof AuthenticatedShellRestockRoute
   AuthenticatedShellSalesRoute: typeof AuthenticatedShellSalesRoute
+  AuthenticatedShellSearchRoute: typeof AuthenticatedShellSearchRoute
   AuthenticatedShellSerialsRoute: typeof AuthenticatedShellSerialsRoute
   AuthenticatedShellSettingsRoute: typeof AuthenticatedShellSettingsRoute
+  AuthenticatedShellStockRoute: typeof AuthenticatedShellStockRoute
   AuthenticatedShellStockCountsRoute: typeof AuthenticatedShellStockCountsRoute
+  AuthenticatedShellSupplierReturnsRoute: typeof AuthenticatedShellSupplierReturnsRoute
   AuthenticatedShellSuppliersRoute: typeof AuthenticatedShellSuppliersRoute
+  AuthenticatedShellTablesRoute: typeof AuthenticatedShellTablesRoute
   AuthenticatedShellTaxRoute: typeof AuthenticatedShellTaxRoute
+  AuthenticatedShellTextSizeRoute: typeof AuthenticatedShellTextSizeRoute
+  AuthenticatedShellTimeClockRoute: typeof AuthenticatedShellTimeClockRoute
   AuthenticatedShellTransfersRoute: typeof AuthenticatedShellTransfersRoute
   AuthenticatedShellUnitsRoute: typeof AuthenticatedShellUnitsRoute
   AuthenticatedShellUpgradeRoute: typeof AuthenticatedShellUpgradeRoute
@@ -1636,6 +2472,8 @@ interface AuthenticatedShellRouteRouteChildren {
   AuthenticatedShellCommerceSupplierHubRoute: typeof AuthenticatedShellCommerceSupplierHubRoute
   AuthenticatedShellInventoryMasterDataRoute: typeof AuthenticatedShellInventoryMasterDataRoute
   AuthenticatedShellProductsProductIdRoute: typeof AuthenticatedShellProductsProductIdRoute
+  AuthenticatedShellSettingsStoreTaxRoute: typeof AuthenticatedShellSettingsStoreTaxRoute
+  AuthenticatedShellStockAddRoute: typeof AuthenticatedShellStockAddRoute
 }
 
 const AuthenticatedShellRouteRouteChildren: AuthenticatedShellRouteRouteChildren =
@@ -1644,36 +2482,63 @@ const AuthenticatedShellRouteRouteChildren: AuthenticatedShellRouteRouteChildren
     AuthenticatedShellArAgingRoute: AuthenticatedShellArAgingRoute,
     AuthenticatedShellAttendanceRoute: AuthenticatedShellAttendanceRoute,
     AuthenticatedShellAuditLogsRoute: AuthenticatedShellAuditLogsRoute,
+    AuthenticatedShellBackupRoute: AuthenticatedShellBackupRoute,
+    AuthenticatedShellBarcodeGeneratorRoute:
+      AuthenticatedShellBarcodeGeneratorRoute,
     AuthenticatedShellBatchesRoute: AuthenticatedShellBatchesRoute,
     AuthenticatedShellBillingRoute: AuthenticatedShellBillingRoute,
+    AuthenticatedShellBulkEditRoute: AuthenticatedShellBulkEditRoute,
+    AuthenticatedShellCashDrawerRoute: AuthenticatedShellCashDrawerRoute,
     AuthenticatedShellCashFlowRoute: AuthenticatedShellCashFlowRoute,
+    AuthenticatedShellCashierHomeRoute: AuthenticatedShellCashierHomeRoute,
     AuthenticatedShellCategoriesRoute: AuthenticatedShellCategoriesRoute,
+    AuthenticatedShellCostingCalculatorRoute:
+      AuthenticatedShellCostingCalculatorRoute,
+    AuthenticatedShellCustomerStatementRoute:
+      AuthenticatedShellCustomerStatementRoute,
     AuthenticatedShellCustomersRoute: AuthenticatedShellCustomersRoute,
     AuthenticatedShellDailyCloseRoute: AuthenticatedShellDailyCloseRoute,
     AuthenticatedShellDashboardRoute: AuthenticatedShellDashboardRoute,
     AuthenticatedShellEmployeesRoute: AuthenticatedShellEmployeesRoute,
     AuthenticatedShellExpensesRoute: AuthenticatedShellExpensesRoute,
+    AuthenticatedShellGiftCardsRoute: AuthenticatedShellGiftCardsRoute,
+    AuthenticatedShellGmailRoute: AuthenticatedShellGmailRoute,
+    AuthenticatedShellHelpRoute: AuthenticatedShellHelpRoute,
     AuthenticatedShellInventoryRoute: AuthenticatedShellInventoryRoute,
     AuthenticatedShellInvoicesRoute: AuthenticatedShellInvoicesRoute,
-    AuthenticatedShellLocationsRoute: AuthenticatedShellLocationsRoute,
+    AuthenticatedShellLoyaltyRoute: AuthenticatedShellLoyaltyRoute,
+    AuthenticatedShellMoneyRoute: AuthenticatedShellMoneyRoute,
+    AuthenticatedShellMoreRoute: AuthenticatedShellMoreRoute,
     AuthenticatedShellNotificationsRoute: AuthenticatedShellNotificationsRoute,
+    AuthenticatedShellOfflineQueueRoute: AuthenticatedShellOfflineQueueRoute,
+    AuthenticatedShellOpenDayRoute: AuthenticatedShellOpenDayRoute,
     AuthenticatedShellPayablesRoute: AuthenticatedShellPayablesRoute,
     AuthenticatedShellPayrollRoute: AuthenticatedShellPayrollRoute,
     AuthenticatedShellPlatformBillingRoute:
       AuthenticatedShellPlatformBillingRoute,
     AuthenticatedShellPosRoute: AuthenticatedShellPosRoute,
+    AuthenticatedShellPrintLabelsRoute: AuthenticatedShellPrintLabelsRoute,
     AuthenticatedShellProductsRoute: AuthenticatedShellProductsRoute,
+    AuthenticatedShellPromosRoute: AuthenticatedShellPromosRoute,
     AuthenticatedShellPurchaseOrdersRoute:
       AuthenticatedShellPurchaseOrdersRoute,
     AuthenticatedShellReceivablesRoute: AuthenticatedShellReceivablesRoute,
+    AuthenticatedShellRecipesRoute: AuthenticatedShellRecipesRoute,
     AuthenticatedShellReportsRoute: AuthenticatedShellReportsRoute,
     AuthenticatedShellRestockRoute: AuthenticatedShellRestockRoute,
     AuthenticatedShellSalesRoute: AuthenticatedShellSalesRoute,
+    AuthenticatedShellSearchRoute: AuthenticatedShellSearchRoute,
     AuthenticatedShellSerialsRoute: AuthenticatedShellSerialsRoute,
     AuthenticatedShellSettingsRoute: AuthenticatedShellSettingsRoute,
+    AuthenticatedShellStockRoute: AuthenticatedShellStockRoute,
     AuthenticatedShellStockCountsRoute: AuthenticatedShellStockCountsRoute,
+    AuthenticatedShellSupplierReturnsRoute:
+      AuthenticatedShellSupplierReturnsRoute,
     AuthenticatedShellSuppliersRoute: AuthenticatedShellSuppliersRoute,
+    AuthenticatedShellTablesRoute: AuthenticatedShellTablesRoute,
     AuthenticatedShellTaxRoute: AuthenticatedShellTaxRoute,
+    AuthenticatedShellTextSizeRoute: AuthenticatedShellTextSizeRoute,
+    AuthenticatedShellTimeClockRoute: AuthenticatedShellTimeClockRoute,
     AuthenticatedShellTransfersRoute: AuthenticatedShellTransfersRoute,
     AuthenticatedShellUnitsRoute: AuthenticatedShellUnitsRoute,
     AuthenticatedShellUpgradeRoute: AuthenticatedShellUpgradeRoute,
@@ -1689,6 +2554,9 @@ const AuthenticatedShellRouteRouteChildren: AuthenticatedShellRouteRouteChildren
       AuthenticatedShellInventoryMasterDataRoute,
     AuthenticatedShellProductsProductIdRoute:
       AuthenticatedShellProductsProductIdRoute,
+    AuthenticatedShellSettingsStoreTaxRoute:
+      AuthenticatedShellSettingsStoreTaxRoute,
+    AuthenticatedShellStockAddRoute: AuthenticatedShellStockAddRoute,
   }
 
 const AuthenticatedShellRouteRouteWithChildren =
@@ -1700,9 +2568,12 @@ interface AuthenticatedAdminRouteRouteChildren {
   AuthenticatedAdminActivityRoute: typeof AuthenticatedAdminActivityRoute
   AuthenticatedAdminAffiliatesRoute: typeof AuthenticatedAdminAffiliatesRoute
   AuthenticatedAdminBusinessesRoute: typeof AuthenticatedAdminBusinessesRoute
+  AuthenticatedAdminCountryPacksRoute: typeof AuthenticatedAdminCountryPacksRoute
+  AuthenticatedAdminDemoRequestsRoute: typeof AuthenticatedAdminDemoRequestsRoute
   AuthenticatedAdminPayoutsRoute: typeof AuthenticatedAdminPayoutsRoute
   AuthenticatedAdminPromoCodesRoute: typeof AuthenticatedAdminPromoCodesRoute
   AuthenticatedAdminSubscriptionsRoute: typeof AuthenticatedAdminSubscriptionsRoute
+  AuthenticatedAdminTeamRoute: typeof AuthenticatedAdminTeamRoute
   AuthenticatedAdminUsersRoute: typeof AuthenticatedAdminUsersRoute
   AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
 }
@@ -1712,9 +2583,12 @@ const AuthenticatedAdminRouteRouteChildren: AuthenticatedAdminRouteRouteChildren
     AuthenticatedAdminActivityRoute: AuthenticatedAdminActivityRoute,
     AuthenticatedAdminAffiliatesRoute: AuthenticatedAdminAffiliatesRoute,
     AuthenticatedAdminBusinessesRoute: AuthenticatedAdminBusinessesRoute,
+    AuthenticatedAdminCountryPacksRoute: AuthenticatedAdminCountryPacksRoute,
+    AuthenticatedAdminDemoRequestsRoute: AuthenticatedAdminDemoRequestsRoute,
     AuthenticatedAdminPayoutsRoute: AuthenticatedAdminPayoutsRoute,
     AuthenticatedAdminPromoCodesRoute: AuthenticatedAdminPromoCodesRoute,
     AuthenticatedAdminSubscriptionsRoute: AuthenticatedAdminSubscriptionsRoute,
+    AuthenticatedAdminTeamRoute: AuthenticatedAdminTeamRoute,
     AuthenticatedAdminUsersRoute: AuthenticatedAdminUsersRoute,
     AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,
   }
@@ -1762,6 +2636,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAffiliateRouteRoute: typeof AuthenticatedAffiliateRouteRouteWithChildren
   AuthenticatedOnboardingRoute: typeof AuthenticatedOnboardingRoute
   AuthenticatedSetupRoute: typeof AuthenticatedSetupRoute
+  AuthenticatedTourRoute: typeof AuthenticatedTourRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
@@ -1771,6 +2646,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
     AuthenticatedAffiliateRouteRouteWithChildren,
   AuthenticatedOnboardingRoute: AuthenticatedOnboardingRoute,
   AuthenticatedSetupRoute: AuthenticatedSetupRoute,
+  AuthenticatedTourRoute: AuthenticatedTourRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
@@ -1779,20 +2655,32 @@ const AuthenticatedRouteRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
+  UsernameRoute: UsernameRoute,
   AuthRoute: AuthRoute,
+  CheckEmailRoute: CheckEmailRoute,
+  DropshippingSuppliersRoute: DropshippingSuppliersRoute,
+  ForgotPasswordRoute: ForgotPasswordRoute,
+  GlobalTaxComplianceRoute: GlobalTaxComplianceRoute,
+  InventoryAccountingRoute: InventoryAccountingRoute,
   InventoryManagementSoftwarePhilippinesRoute:
     InventoryManagementSoftwarePhilippinesRoute,
   PricingRoute: PricingRoute,
   PrivacyRoute: PrivacyRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  SignedOutRoute: SignedOutRoute,
   TermsRoute: TermsRoute,
+  WebsiteRoute: WebsiteRoute,
   AdminLoginRoute: AdminLoginRoute,
   AffiliateLoginRoute: AffiliateLoginRoute,
   AffiliateSignupRoute: AffiliateSignupRoute,
   AuthCallbackRoute: AuthCallbackRoute,
+  AuthStaffRoute: AuthStaffRoute,
   InviteTokenRoute: InviteTokenRoute,
   RCodeRoute: RCodeRoute,
+  SolutionsPosRoute: SolutionsPosRoute,
+  AdminInviteTokenRoute: AdminInviteTokenRoute,
   ApiPublicWebhooksPaymongoRoute: ApiPublicWebhooksPaymongoRoute,
+  ApiPublicWebhooksPaypalRoute: ApiPublicWebhooksPaypalRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

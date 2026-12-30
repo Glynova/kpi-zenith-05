@@ -1,0 +1,86 @@
+[
+  {
+    "id": "signup",
+    "number": "01",
+    "label": "01 · Public Site & Signup",
+    "description": "Explore Daraven ERP plans, solutions, and create a new owner account",
+    "timeSec": 6
+  },
+  {
+    "id": "onboarding",
+    "number": "02",
+    "label": "02 · Setup Wizard & Tour",
+    "description": "Configure business profile, tax defaults, currency, and welcome tour",
+    "timeSec": 119
+  },
+  {
+    "id": "dashboard",
+    "number": "03",
+    "label": "03 · Dashboard & Search",
+    "description": "Executive overview, cashier home, global search, and live notifications",
+    "timeSec": 162
+  },
+  {
+    "id": "catalog",
+    "number": "04",
+    "label": "04 · Catalog & Labels",
+    "description": "Stock catalog, inventory, categories, variants, units, bulk edit, and barcodes",
+    "timeSec": 221
+  },
+  {
+    "id": "production",
+    "number": "05",
+    "label": "05 · Production & Stock Ops",
+    "description": "Recipes, batches, serial tracking, stock counts, transfers, wastage, and restock",
+    "timeSec": 337
+  },
+  {
+    "id": "purchasing",
+    "number": "06",
+    "label": "06 · Suppliers & Purchasing",
+    "description": "Suppliers, purchase orders, supplier returns, and product costing calculator",
+    "timeSec": 423
+  },
+  {
+    "id": "customers",
+    "number": "07",
+    "label": "07 · Customers & Loyalty",
+    "description": "Customer profiles, statements, loyalty points, gift cards, promos, and tables",
+    "timeSec": 465
+  },
+  {
+    "id": "team",
+    "number": "08",
+    "label": "08 · Team, Time Clock & Pay",
+    "description": "Staff roster, Employee ID badges, PIN login, Time Clock, payslips, and payroll",
+    "timeSec": 524
+  },
+  {
+    "id": "pos",
+    "number": "09",
+    "label": "09 · POS & Cash Drawer",
+    "description": "Open day float, fast checkout, discounts, receipts, offline queue, and drawer",
+    "timeSec": 679
+  },
+  {
+    "id": "close",
+    "number": "10",
+    "label": "10 · Sales & Daily Close",
+    "description": "Completed sales ledger, X and Z readings, and continuous E-Journal audit",
+    "timeSec": 761
+  },
+  {
+    "id": "finance",
+    "number": "11",
+    "label": "11 · Money, Tax & Gmail",
+    "description": "Account deck, cash flow, invoices, receivables, payables, expenses, and tax",
+    "timeSec": 797
+  },
+  {
+    "id": "admin",
+    "number": "12",
+    "label": "12 · Reports, Billing & Setup",
+    "description": "Analytics, reports, audit logs, backups, billing, settings, text size, and help",
+    "timeSec": 891
+  }
+]

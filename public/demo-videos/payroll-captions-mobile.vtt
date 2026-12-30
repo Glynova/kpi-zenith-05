@@ -1,0 +1,115 @@
+WEBVTT
+
+00:00:04.777 --> 00:00:22.427
+Welcome to the complete, uncut Daraven ERP Philippines payroll tutorial.
+
+00:00:22.423 --> 00:00:37.793
+Step 1: Open Settings to confirm your business profile and currency.
+
+00:00:37.789 --> 00:00:53.591
+Confirm Legal entities & payroll country is set to Philippines (PH).
+
+00:00:53.584 --> 00:01:06.002
+Verify tax compliance and payroll defaults before adding employees.
+
+00:01:06.542 --> 00:01:18.168
+Step 2: Review existing staff (Ana Cruz, Ben Santos, Clara Reyes).
+
+00:01:18.165 --> 00:01:30.031
+Click Add staff to open the full employee creation dialog.
+
+00:01:30.028 --> 00:01:41.678
+Validation test: Submitting a blank name is blocked immediately.
+
+00:01:41.674 --> 00:01:53.948
+Validation test: A 2-digit passcode (12) is rejected.
+
+00:01:53.942 --> 00:02:13.176
+Fill every field for Paolo Mendoza (EMP-0004, ₱700/day, PIN 4826).
+
+00:02:13.171 --> 00:02:25.133
+Click Save staff member — Paolo Mendoza joins the roster.
+
+00:02:25.130 --> 00:02:39.012
+Step 3: Open Paolo Mendoza's profile to add PH government IDs.
+
+00:02:39.008 --> 00:02:57.522
+Enter and save SSS Number (01-2345678-9) & PhilHealth (12-345678901-2).
+
+00:02:57.516 --> 00:03:15.574
+Enter and save Pag-IBIG MID (1234-5678-9012) & BIR TIN (123-456-789-000).
+
+00:03:15.570 --> 00:03:30.796
+Click Reveal to audit-view a stored ID, then Hide to re-mask it.
+
+00:03:35.596 --> 00:03:47.702
+Step 4: Sign out owner and open the Staff Sign-In portal.
+
+00:03:47.696 --> 00:04:01.794
+Security check: Entering wrong PIN (0000) is denied immediately.
+
+00:04:01.788 --> 00:04:15.022
+Toggle Show PIN, enter valid PIN (4826) & sign in.
+
+00:04:15.672 --> 00:04:24.970
+Step 5: Open Time Clock to record shift punches by Employee ID.
+
+00:04:24.967 --> 00:04:41.249
+Punch in EMP-0001 (Ana Cruz), click Undo, then re-punch cleanly.
+
+00:04:41.243 --> 00:04:54.933
+Punch in new hire Paolo Mendoza (EMP-0004) & verify activity.
+
+00:04:55.584 --> 00:05:09.898
+Step 6: Attendance & Employee Payslip Management dashboard.
+
+00:05:09.895 --> 00:05:22.361
+Check pay period selector, search box, and status filter.
+
+00:05:22.356 --> 00:05:39.190
+Open a shift row and test the Shift Overtime Override dialog.
+
+00:05:39.185 --> 00:05:51.267
+Switch to manual overtime preview, add a note, and save cleanly.
+
+00:05:59.163 --> 00:06:13.501
+Step 7: Open Edit Pay & Statutory Deductions for Ana Cruz.
+
+00:06:13.500 --> 00:06:28.582
+Fill Allowance Label (De Minimis Allowance), ₱500 addition & note.
+
+00:06:28.579 --> 00:06:46.685
+Compare Off mode vs Auto (PH) — SSS, PhilHealth, Pag-IBIG & Tax.
+
+00:06:46.680 --> 00:07:02.194
+Test Manual mode overrides, then return to Auto (PH) and save.
+
+00:07:02.190 --> 00:07:18.016
+Step 8: Open Full Payslip Breakdown for Ana Cruz.
+
+00:07:18.011 --> 00:07:30.861
+Click Download PDF to generate a print-ready payslip.
+
+00:07:30.856 --> 00:07:43.178
+Open HTML Draft composer to preview formatted email delivery.
+
+00:07:43.173 --> 00:07:52.975
+Export the Bank CSV batch file for payroll disbursement.
+
+00:07:52.971 --> 00:08:05.893
+Step 9: Select payable staff and click Release selected.
+
+00:08:05.890 --> 00:08:24.356
+Fill Confirm payroll: Method, Payout Date, Note & Ledger Mode.
+
+00:08:24.349 --> 00:08:37.319
+Click Confirm to post payout — statuses flip to Released!
+
+00:08:37.314 --> 00:08:49.924
+Re-open Full Payslip Breakdown → Released Payout Records.
+
+00:08:49.919 --> 00:09:02.793
+Inspect Void payout safety guard, then cancel to stay Released.
+
+00:09:02.788 --> 00:09:23.366
+End-to-end PH payroll complete — setup through Released status!

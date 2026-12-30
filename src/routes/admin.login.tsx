@@ -1,282 +1,455 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
-import { Loader2, ShieldCheck } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Shield, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
-import { z } from "zod";
 
-import { BrandLogo } from "@/components/brand-logo";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { BackHeader, GroupCard, PrimaryButton, ShopLoadingState } from "@/components/shop-ui";
 import { supabase } from "@/integrations/supabase/client";
+import { PLATFORM_ADMIN_ROLE_META, type PlatformAdminRole } from "@/lib/admin-roles";
+import { ADMIN_ROBOTS_META } from "@/lib/admin-route-security";
 import {
-  bootstrapPlatformAdmin,
-  getPlatformAdminSession,
-  logAdminAuthEvent,
-} from "@/lib/platform-auth.functions";
-
-const searchSchema = z.object({ redirect: z.string().optional() });
+  adminTeamAcceptInviteSignedIn,
+  adminTeamAcceptInviteSignup,
+  adminTeamLookupInvite,
+} from "@/lib/admin-team.functions";
+import { amIPlatformAdmin } from "@/lib/billing.functions";
+import { extractErrorMessage } from "@/lib/setup-helpers";
+import { isSupabaseConfigured } from "@/lib/shop-store";
 
 export const Route = createFileRoute("/admin/login")({
-  ssr: false,
-  validateSearch: searchSchema,
   head: () => ({
-    meta: [
-      { title: "Platform Admin Sign in — Daraven" },
-      {
-        name: "description",
-        content: "Restricted sign-in for the Daraven platform administration portal.",
-      },
-      { property: "og:title", content: "Platform Admin Sign in — Daraven" },
-      {
-        property: "og:description",
-        content: "Restricted sign-in for the Daraven platform administration portal.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-      { property: "og:url", content: "https://daraven.com/admin/login" },
-    ],
-    links: [{ rel: "canonical", href: "https://daraven.com/admin/login" }],
+    meta: [{ title: "Daraven" }, ...ADMIN_ROBOTS_META.map((m) => ({ ...m }))],
+  }),
+  validateSearch: (search: Record<string, unknown>): { invite?: string; redirect?: string } => ({
+    invite:
+      typeof search.invite === "string" && search.invite.trim() ? search.invite.trim() : undefined,
+    redirect:
+      typeof search.redirect === "string" &&
+      search.redirect.startsWith("/admin") &&
+      !search.redirect.startsWith("//") &&
+      !search.redirect.startsWith("/admin/login")
+        ? search.redirect
+        : undefined,
   }),
   component: AdminLoginPage,
 });
 
-/** Only same-origin admin paths may be used as a post-login destination. */
-function safeRedirect(value?: string) {
-  if (!value || !value.startsWith("/admin") || value.startsWith("//")) return "/admin";
-  if (value.startsWith("/admin/login")) return "/admin";
-  return value;
-}
+type InviteLookupState =
+  | { valid: false; status: "invalid" | "accepted" | "revoked" | "expired" }
+  | {
+      valid: true;
+      status: "pending";
+      expired: boolean;
+      email: string;
+      fullName: string | null;
+      role: PlatformAdminRole;
+      hasAccount: boolean;
+    };
 
 function AdminLoginPage() {
   const navigate = useNavigate();
-  const search = Route.useSearch();
-  const target = safeRedirect(search.redirect);
+  const queryClient = useQueryClient();
+  const { invite: inviteToken, redirect: redirectTo } = Route.useSearch();
 
-  const checkSession = useServerFn(getPlatformAdminSession);
-  const logEvent = useServerFn(logAdminAuthEvent);
-  const claim = useServerFn(bootstrapPlatformAdmin);
-
+  // Standard staff sign-in state
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [token, setToken] = useState("");
   const [loading, setLoading] = useState(false);
-  const [checking, setChecking] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [needsBootstrap, setNeedsBootstrap] = useState(false);
+
+  // Invite onboarding state (when ?invite=<token> is present)
+  const [inviteLoading, setInviteLoading] = useState(Boolean(inviteToken));
+  const [invite, setInvite] = useState<InviteLookupState | null>(null);
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
+  const [fullName, setFullName] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [existingPassword, setExistingPassword] = useState("");
+  const [inviteSubmitting, setInviteSubmitting] = useState(false);
 
-  // If a session already exists, resolve authorization server-side.
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const { data } = await supabase.auth.getUser();
-      if (cancelled) return;
-      if (!data.user) {
-        setChecking(false);
-        return;
-      }
-      try {
-        const session = await checkSession();
-        if (cancelled) return;
-        if (session.isPlatformAdmin) {
-          navigate({ to: target, replace: true });
-          return;
-        }
-        setSignedInEmail(session.email ?? data.user.email ?? null);
-        setNeedsBootstrap(session.needsBootstrap);
-        setError(
-          session.needsBootstrap
-            ? null
-            : "This account is signed in but is not authorized for the platform admin portal.",
-        );
-      } catch {
-        setError("Could not verify platform admin access. Please sign in again.");
-      } finally {
-        if (!cancelled) setChecking(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [checkSession, navigate, target]);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setLoading(true);
-    const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
-    if (signInError) {
-      setLoading(false);
-      setError("Invalid email or password.");
+    if (!inviteToken) {
+      setInviteLoading(false);
+      setInvite(null);
       return;
     }
 
-    try {
-      const session = await checkSession();
-      if (!session.isPlatformAdmin) {
-        setSignedInEmail(session.email ?? email);
-        setNeedsBootstrap(session.needsBootstrap);
-        void logEvent({
-          data: {
-            action: "admin_access_denied",
-            reason: "not_platform_admin",
-            path: target,
-          },
-        });
-        if (!session.needsBootstrap) {
-          await supabase.auth.signOut();
-          setError("This account is not authorized for the platform admin portal.");
+    let active = true;
+    setInviteLoading(true);
+    Promise.all([adminTeamLookupInvite({ data: { token: inviteToken } }), supabase.auth.getUser()])
+      .then(([lookup, authRes]) => {
+        if (!active) return;
+        setInvite(lookup as InviteLookupState);
+        if (lookup.valid && lookup.fullName) {
+          setFullName(lookup.fullName);
         }
+        setSignedInEmail(authRes.data.user?.email?.toLowerCase() ?? null);
+      })
+      .catch(() => {
+        if (active) setInvite({ valid: false, status: "invalid" });
+      })
+      .finally(() => {
+        if (active) setInviteLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [inviteToken]);
+
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!isSupabaseConfigured()) {
+      toast.error("Supabase connection is not configured yet.");
+      return;
+    }
+    if (!email.trim() || !password) {
+      toast.error("Please enter your staff email and password.");
+      return;
+    }
+    setLoading(true);
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    if (error) {
+      setLoading(false);
+      toast.error(error.message);
+      return;
+    }
+    try {
+      const check = await amIPlatformAdmin();
+      if (!check.isPlatformAdmin) {
+        await supabase.auth.signOut();
         setLoading(false);
+        toast.error("This account does not have platform admin access.");
         return;
       }
-      void logEvent({
-        data: { action: "admin_login_success", path: target },
-      });
-      toast.success("Welcome back, admin.");
-      navigate({ to: target, replace: true });
+      await queryClient.invalidateQueries({ queryKey: ["admin"] });
+      setLoading(false);
+      navigate({ to: redirectTo || "/admin" });
     } catch {
       setLoading(false);
-      setError("Could not verify platform admin access. Please try again.");
+      toast.error("Could not verify admin permissions.");
     }
   }
 
-  async function claimPlatform() {
-    setLoading(true);
+  async function handleAcceptSignedIn() {
+    if (!inviteToken) return;
+    setInviteSubmitting(true);
     try {
-      await claim({ data: { token: token || undefined } });
-      toast.success("Platform admin access granted.");
-      navigate({ to: target, replace: true });
+      const res = await adminTeamAcceptInviteSignedIn({ data: { token: inviteToken } });
+      if (!res.ok) {
+        toast.error(res.message);
+        setInviteSubmitting(false);
+        return;
+      }
+      await queryClient.invalidateQueries({ queryKey: ["admin"] });
+      toast.success(`Joined Daraven Admin as ${PLATFORM_ADMIN_ROLE_META[res.role].label}.`);
+      navigate({ to: "/admin" });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Bootstrap failed.");
-    } finally {
-      setLoading(false);
+      toast.error(extractErrorMessage(err, "Could not accept admin invitation."));
+      setInviteSubmitting(false);
     }
   }
 
-  /** Supabase Auth sends the reset link; no credential is ever created here. */
-  async function sendReset() {
-    if (!email) {
-      setError("Enter your work email first, then request a reset link.");
+  async function handleSignOutMismatch() {
+    await supabase.auth.signOut();
+    setSignedInEmail(null);
+  }
+
+  async function handleSignInAndAccept(e: React.FormEvent) {
+    e.preventDefault();
+    if (!inviteToken || !invite || !invite.valid) return;
+    if (!existingPassword) {
+      toast.error("Enter your password.");
       return;
     }
-    setLoading(true);
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/reset-password`,
-    });
-    setLoading(false);
-    if (resetError) {
-      setError("Could not send the reset link. Try again shortly.");
+    setInviteSubmitting(true);
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: invite.email,
+        password: existingPassword,
+      });
+      if (error) {
+        toast.error(error.message);
+        setInviteSubmitting(false);
+        return;
+      }
+      const res = await adminTeamAcceptInviteSignedIn({ data: { token: inviteToken } });
+      if (!res.ok) {
+        toast.error(res.message);
+        setInviteSubmitting(false);
+        return;
+      }
+      await queryClient.invalidateQueries({ queryKey: ["admin"] });
+      toast.success(`Joined Daraven Admin as ${PLATFORM_ADMIN_ROLE_META[res.role].label}.`);
+      navigate({ to: "/admin" });
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Could not sign in and accept invite."));
+      setInviteSubmitting(false);
+    }
+  }
+
+  async function handleSignupAndAccept(e: React.FormEvent) {
+    e.preventDefault();
+    if (!inviteToken || !invite || !invite.valid) return;
+    if (!fullName.trim()) {
+      toast.error("Enter your full name.");
       return;
     }
-    toast.success("If that address is registered, a password reset link is on its way.");
+    if (newPassword.length < 8) {
+      toast.error("Use at least 8 characters for your password.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.error("Passwords do not match.");
+      return;
+    }
+    setInviteSubmitting(true);
+    try {
+      const res = await adminTeamAcceptInviteSignup({
+        data: {
+          token: inviteToken,
+          email: invite.email,
+          password: newPassword,
+          fullName: fullName.trim(),
+        },
+      });
+      if (!res.ok) {
+        toast.error(res.message);
+        setInviteSubmitting(false);
+        return;
+      }
+      await supabase.auth.setSession({
+        access_token: res.session.access_token,
+        refresh_token: res.session.refresh_token,
+      });
+      await queryClient.invalidateQueries({ queryKey: ["admin"] });
+      toast.success(`Welcome to Daraven Admin (${PLATFORM_ADMIN_ROLE_META[res.role].label}).`);
+      navigate({ to: "/admin" });
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Could not create account and join Admin Portal."));
+      setInviteSubmitting(false);
+    }
+  }
+
+  if (inviteToken) {
+    if (inviteLoading) {
+      return (
+        <div className="min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
+          <div className="mx-auto w-full max-w-[440px]">
+            <ShopLoadingState label="Checking your Admin Portal invitation..." />
+          </div>
+        </div>
+      );
+    }
+
+    const validInvite = invite?.valid ? invite : null;
+    const emailMatchesSignedIn =
+      Boolean(validInvite) &&
+      Boolean(signedInEmail) &&
+      signedInEmail === validInvite?.email.toLowerCase();
+
+    return (
+      <div className="min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
+        <div className="mx-auto w-full max-w-[440px] space-y-4">
+          <BackHeader
+            title="Admin sign in"
+            subtitle="Set up your password or sign in to open Daraven Admin."
+            backTo="/"
+          />
+
+          {!validInvite ? (
+            <GroupCard className="space-y-4 p-6 text-center">
+              <div className="mx-auto grid size-14 place-items-center rounded-[12px] bg-navy text-gold">
+                <Shield className="size-6" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="font-display text-lg font-bold text-foreground">
+                  {invite?.status === "expired"
+                    ? "This admin invite has expired"
+                    : invite?.status === "accepted"
+                      ? "Invite already used"
+                      : invite?.status === "revoked"
+                        ? "This admin invite was revoked"
+                        : "Admin invitation not found"}
+                </h2>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Ask a Superadmin for a fresh invitation link, or sign in with your existing staff
+                  account.
+                </p>
+              </div>
+              <PrimaryButton
+                type="button"
+                onClick={() => navigate({ to: "/admin/login", search: {}, replace: true })}
+              >
+                Go to Admin sign in
+              </PrimaryButton>
+            </GroupCard>
+          ) : (
+            <>
+              <GroupCard className="space-y-4 p-5 sm:p-6">
+                <div className="flex items-start gap-3">
+                  <div className="grid size-11 shrink-0 place-items-center rounded-[10px] bg-navy text-gold">
+                    <ShieldCheck className="size-5" />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <h2 className="font-display text-base font-bold text-foreground">
+                      Join Daraven Admin Portal
+                    </h2>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                      <span className="font-medium text-foreground">{validInvite.email}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{PLATFORM_ADMIN_ROLE_META[validInvite.role].label}</span>
+                    </div>
+                    <span className="block text-xs leading-relaxed text-muted-foreground">
+                      {PLATFORM_ADMIN_ROLE_META[validInvite.role].description}
+                    </span>
+                  </div>
+                </div>
+
+                {emailMatchesSignedIn ? (
+                  <div className="space-y-3 border-t border-border pt-4">
+                    <p className="text-xs text-muted-foreground">
+                      Signed in as <strong className="text-foreground">{signedInEmail}</strong>.
+                      Confirm below to activate your admin access.
+                    </p>
+                    <PrimaryButton
+                      type="button"
+                      disabled={inviteSubmitting}
+                      onClick={() => void handleAcceptSignedIn()}
+                    >
+                      {inviteSubmitting ? "Activating access..." : "Accept & open Admin Portal"}
+                    </PrimaryButton>
+                  </div>
+                ) : signedInEmail ? (
+                  <div className="space-y-3 border-t border-border pt-4">
+                    <p className="text-xs leading-relaxed text-amber-700 dark:text-amber-300">
+                      Currently signed in as <strong>{signedInEmail}</strong>. Sign out first to
+                      continue as <strong>{validInvite.email}</strong>.
+                    </p>
+                    <PrimaryButton type="button" onClick={() => void handleSignOutMismatch()}>
+                      Sign out & continue as {validInvite.email}
+                    </PrimaryButton>
+                  </div>
+                ) : validInvite.hasAccount ? (
+                  <form
+                    onSubmit={handleSignInAndAccept}
+                    className="space-y-3 border-t border-border pt-4"
+                  >
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-semibold text-foreground">
+                        Account password for {validInvite.email}
+                      </span>
+                      <input
+                        type="password"
+                        required
+                        autoComplete="current-password"
+                        value={existingPassword}
+                        onChange={(e) => setExistingPassword(e.target.value)}
+                        placeholder="Enter your password"
+                        className="h-12 w-full rounded-[10px] border border-border bg-input-bg px-4 text-sm text-foreground"
+                      />
+                    </label>
+                    <PrimaryButton type="submit" disabled={inviteSubmitting}>
+                      {inviteSubmitting ? "Signing in..." : "Sign in & open Admin Portal"}
+                    </PrimaryButton>
+                  </form>
+                ) : (
+                  <form
+                    onSubmit={handleSignupAndAccept}
+                    className="space-y-3 border-t border-border pt-4"
+                  >
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-semibold text-foreground">Full name</span>
+                      <input
+                        type="text"
+                        required
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        placeholder="Enter your full name"
+                        className="h-12 w-full rounded-[10px] border border-border bg-input-bg px-4 text-sm text-foreground"
+                      />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-semibold text-foreground">Create password</span>
+                      <input
+                        type="password"
+                        required
+                        minLength={8}
+                        autoComplete="new-password"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="At least 8 characters"
+                        className="h-12 w-full rounded-[10px] border border-border bg-input-bg px-4 text-sm text-foreground"
+                      />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-semibold text-foreground">
+                        Confirm password
+                      </span>
+                      <input
+                        type="password"
+                        required
+                        minLength={8}
+                        autoComplete="new-password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Re-enter your password"
+                        className="h-12 w-full rounded-[10px] border border-border bg-input-bg px-4 text-sm text-foreground"
+                      />
+                    </label>
+                    <PrimaryButton type="submit" disabled={inviteSubmitting}>
+                      {inviteSubmitting
+                        ? "Creating password..."
+                        : "Create password & open Admin Portal"}
+                    </PrimaryButton>
+                  </form>
+                )}
+              </GroupCard>
+
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => navigate({ to: "/admin/login", search: {}, replace: true })}
+                  className="text-xs font-medium text-muted-foreground hover:text-foreground hover:underline"
+                >
+                  Use standard staff sign in instead
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    );
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-6 py-16">
-      <div className="pointer-events-none absolute -top-40 left-1/2 size-[38rem] -translate-x-1/2 rounded-full bg-primary/20 blur-3xl" />
-      <div className="relative w-full max-w-md">
-        <div className="mb-6 flex flex-col items-center gap-3 text-center">
-          <BrandLogo markClassName="size-10" />
-          <div className="inline-flex items-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
-            <ShieldCheck className="size-3.5" /> Platform Admin
-          </div>
-        </div>
-
-        <Card className="shadow-elevate-2">
-          <CardContent className="space-y-5 py-8">
-            <div className="space-y-1 text-center">
-              <h1 className="font-display text-2xl font-semibold">Restricted sign-in</h1>
-              <p className="text-sm text-muted-foreground">
-                For the Daraven platform team. Workspace accounts cannot access this portal.
-              </p>
+    <div className="min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
+      <div className="mx-auto w-full max-w-[440px] space-y-4">
+        <BackHeader title="Admin sign in" subtitle="For Daraven platform staff only." backTo="/" />
+        <form onSubmit={handleLogin} className="space-y-4">
+          <GroupCard className="space-y-4 p-5 sm:p-6">
+            <div className="mx-auto grid size-14 place-items-center rounded-[12px] bg-navy text-gold">
+              <Shield className="size-6" />
             </div>
-
-            {checking ? (
-              <div className="flex justify-center py-6">
-                <Loader2 className="size-5 animate-spin text-muted-foreground" />
-              </div>
-            ) : needsBootstrap ? (
-              <div className="space-y-4">
-                <p className="rounded-md border border-primary/30 bg-primary/5 p-3 text-sm">
-                  No platform administrator exists yet. Signed in as{" "}
-                  <span className="font-medium">{signedInEmail}</span> — claim platform
-                  administration for this account.
-                </p>
-                <div className="space-y-2">
-                  <Label htmlFor="token">Bootstrap token (only if admins already exist)</Label>
-                  <Input
-                    id="token"
-                    value={token}
-                    onChange={(e) => setToken(e.target.value)}
-                    placeholder="Optional"
-                    autoComplete="off"
-                  />
-                </div>
-                {error ? <p className="text-sm text-destructive">{error}</p> : null}
-                <Button className="w-full" disabled={loading} onClick={claimPlatform}>
-                  {loading ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
-                  Claim platform admin access
-                </Button>
-              </div>
-            ) : (
-              <form className="space-y-4" onSubmit={submit}>
-                <div className="space-y-2">
-                  <Label htmlFor="admin-email">Work email</Label>
-                  <Input
-                    id="admin-email"
-                    type="email"
-                    required
-                    autoComplete="username"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@daraven.com"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Label htmlFor="admin-password">Password</Label>
-                    <button
-                      type="button"
-                      onClick={sendReset}
-                      className="text-xs text-primary underline-offset-4 hover:underline"
-                    >
-                      Set / reset password
-                    </button>
-                  </div>
-                  <Input
-                    id="admin-password"
-                    type="password"
-                    required
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </div>
-
-                {error ? (
-                  <p role="alert" className="text-sm text-destructive">
-                    {error}
-                  </p>
-                ) : null}
-                <Button type="submit" className="w-full" disabled={loading}>
-                  {loading ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
-                  Sign in to admin portal
-                </Button>
-              </form>
-            )}
-
-            <div className="border-t pt-4 text-center text-xs text-muted-foreground">
-              Not platform staff?{" "}
-              <a href="/auth" className="text-primary underline-offset-4 hover:underline">
-                Go to workspace sign-in
-              </a>
-            </div>
-          </CardContent>
-        </Card>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Staff email"
+              className="h-12 w-full rounded-[10px] border border-border bg-input-bg px-4 text-sm text-foreground"
+            />
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Password"
+              className="h-12 w-full rounded-[10px] border border-border bg-input-bg px-4 text-sm text-foreground"
+            />
+          </GroupCard>
+          <PrimaryButton type="submit" disabled={loading}>
+            {loading ? "Signing in..." : "Open Admin"}
+          </PrimaryButton>
+        </form>
       </div>
     </div>
   );

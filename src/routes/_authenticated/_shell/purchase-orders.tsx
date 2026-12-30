@@ -1,58 +1,42 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useMemo, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
-  Plus,
-  Search,
-  Eye,
-  PackageCheck,
-  Printer,
   CheckCircle2,
-  Send,
-  AlertTriangle,
+  ClipboardCheck,
   Copy,
-  Ban,
-  Undo2,
+  ExternalLink,
+  Loader2,
+  Lock,
+  Mail,
+  Phone,
+  Plus,
+  Printer,
+  RotateCcw,
+  ShieldCheck,
   Trash2,
+  Truck,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { db, type Row } from "@/lib/db";
-import { useBusiness } from "@/lib/business-context";
-import { formatCurrency, formatDate, formatNumber, titleCase, todayISO } from "@/lib/format";
-import { toStockUnit, unitsFor, type UnitConversionRule } from "@/lib/units";
-import { canApprovePurchaseOrders } from "@/lib/permissions";
+import { GmailComposeDialog } from "@/components/gmail/gmail-compose-dialog";
+import { GmailWebDraftLink } from "@/components/gmail/gmail-web-draft-link";
+import { PoReceivingInspector } from "@/components/po-receiving-inspector";
 import {
-  DEFAULT_PRICE_ALERT_PERCENT,
-  LANDED_COST_METHODS,
-  PAYMENT_TERMS,
-  PO_STATUSES,
-  PO_TRANSITIONS,
-  RECEIVABLE_STATUSES,
-  nextDocNumber,
-  poLineTotal,
-  priceVariance,
-  round2,
-} from "@/lib/purchasing";
-import { printDocument } from "@/lib/print";
-import { PageHeader, EmptyState } from "@/components/page-header";
-import { ReceiveDialog } from "@/components/receive-dialog";
-import { SupplierReturnDialog } from "@/components/supplier-return-dialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import { Textarea } from "@/components/ui/textarea";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+  ActionBar,
+  BackHeader,
+  FilterPills,
+  GroupCard,
+  IconTile,
+  InlineAddButton,
+  ListRow,
+  PageStage,
+  PrimaryButton,
+  SearchField,
+  ShopLoadingState,
+  StatusPill,
+} from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import {
   Dialog,
   DialogContent,
@@ -61,1286 +45,1646 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { copyRichEmailToClipboard, type RichEmailCopyResult } from "@/lib/email-clipboard";
+import { hasConfiguredSupabaseEnv } from "@/lib/env";
+import { fetchUserGmailStatus, startLovableGmailConnect } from "@/lib/gmail-broker";
+import { createPoGmailDraft } from "@/lib/gmail-connector.functions";
+import type { GmailConnectorStatus } from "@/lib/gmail-connector.server";
+import { buildPurchaseOrderGmailPayload } from "@/lib/gmail-document-payloads";
+import { buildGmailWebComposeUrl as buildDirectGmailWebComposeUrl } from "@/lib/gmail-web-compose";
+import { canApprovePurchaseOrders } from "@/lib/permissions";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { TablePagination } from "@/components/table-pagination";
-import { DEFAULT_ROW_LIMIT, fetchAllQueryRows, type RowLimitOption } from "@/lib/pagination";
+  buildGmailWebComposeUrl,
+  buildPurchaseOrderPrintHtml,
+  buildSupplierTelHref,
+  formatPurchaseOrderSummaryText,
+  isPoOutreachUnlocked,
+  isPoReceivable,
+  isValidSupplierEmail,
+  poFilterMatches,
+  poStatusLabel,
+  poStatusTone,
+  resolvePoOutreachDraftAction,
+  resolveUnitConversionFactor,
+  type PoFilterBucket,
+  type PoOutreachDraftAction,
+  type ReceivingInspectionLineComputed,
+} from "@/lib/po-workflow";
+import { printHtmlDocument } from "@/lib/print-frame";
+import { roundMoney2 } from "@/lib/recipes-bom";
+import { useShopStore, type ShopPurchaseOrder } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
+import { unitsFor } from "@/lib/units";
+import { cn } from "@/lib/utils";
 
-type PoLine = {
-  key: string;
-  product_id: string | null;
-  variant_id: string | null;
-  supplier_sku: string;
-  unit: string;
-  quantity: number;
-  unit_cost: number;
-  discount: number;
-  tax: number;
-  last_price: number | null;
-  moq: number;
-  notes: string;
+export type PurchaseOrdersSearch = {
+  po?: string;
+  gmail_ready?: "1" | "pending";
 };
 
-function emptyLine(): PoLine {
+export const Route = createFileRoute("/_authenticated/_shell/purchase-orders")({
+  validateSearch: (search: Record<string, unknown>): PurchaseOrdersSearch => {
+    const out: PurchaseOrdersSearch = {};
+    if (typeof search.po === "string" && search.po.trim()) {
+      out.po = search.po.trim();
+    }
+    if (search.gmail_ready === "1" || search.gmail_ready === "pending") {
+      out.gmail_ready = search.gmail_ready;
+    }
+    return out;
+  },
+  component: OrdersToSuppliersPage,
+});
+
+type DraftPoLine = {
+  key: string;
+  itemId: string;
+  qty: string;
+  unit: string;
+  unitCost: string;
+};
+
+function makeDraftLine(item?: { id: string; sellBy: string; cost: number }): DraftPoLine {
   return {
-    key: Math.random().toString(36).slice(2),
-    product_id: null,
-    variant_id: null,
-    supplier_sku: "",
-    unit: "",
-    quantity: 1,
-    unit_cost: 0,
-    discount: 0,
-    tax: 0,
-    last_price: null,
-    moq: 0,
-    notes: "",
+    key: crypto.randomUUID(),
+    itemId: item?.id ?? "",
+    qty: "10",
+    unit: item?.sellBy || "pcs",
+    unitCost: String(item?.cost ?? 0),
   };
 }
 
-function PurchaseOrdersPage() {
-  const { businessId, business, currency, canWrite, userId, role, feature } = useBusiness();
-  const canApprove = canApprovePurchaseOrders(role);
-  const queryClient = useQueryClient();
-
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState<RowLimitOption>(DEFAULT_ROW_LIMIT);
-  const [open, setOpen] = useState(false);
-  const [viewing, setViewing] = useState<Row | null>(null);
-  const [deleting, setDeleting] = useState<Row | null>(null);
-  const [cancelReason, setCancelReason] = useState("");
-  const [receiving, setReceiving] = useState<Row | null>(null);
-  const [returning, setReturning] = useState<Row | null>(null);
-  const [items, setItems] = useState<PoLine[]>([emptyLine()]);
-  const [form, setForm] = useState<Row>({});
-
-  useEffect(() => setPage(0), [search, statusFilter, pageSize]);
-
-  const ordersQuery = useQuery({
-    queryKey: ["purchase-orders", businessId, statusFilter, page, pageSize, search],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const buildQuery = () => {
-        let q = db
-          .from("purchase_orders")
-          .select("*, suppliers(name,email,phone,payment_terms), warehouses(name)", {
-            count: "exact",
-          })
-          .eq("business_id", businessId);
-        if (statusFilter !== "all") q = q.eq("status", statusFilter);
-        if (search.trim()) q = q.ilike("po_number", `%${search.trim()}%`);
-        return q.order("order_date", { ascending: false });
-      };
-
-      if (pageSize === "all") {
-        const allRows = await fetchAllQueryRows<Row>((from, to) => buildQuery().range(from, to));
-        return { rows: allRows, count: allRows.length };
-      }
-
-      const from = page * pageSize;
-      const to = from + pageSize - 1;
-      const { data, error, count } = await buildQuery().range(from, to);
-      if (error) throw error;
-      return { rows: (data ?? []) as Row[], count: count ?? 0 };
-    },
-  });
-
-  const rows = ordersQuery.data?.rows ?? [];
-  const total = ordersQuery.data?.count ?? 0;
-
-  const { data: progress = {} } = useQuery({
-    queryKey: ["po-progress", businessId, rows.map((r) => r.id).join(",")],
-    enabled: rows.length > 0,
-    queryFn: async () => {
-      const { data } = await db
-        .from("purchase_order_items")
-        .select("purchase_order_id,quantity,received_quantity")
-        .in(
-          "purchase_order_id",
-          rows.map((r) => r.id),
-        );
-      const out: Record<string, { ordered: number; received: number }> = {};
-      for (const i of (data ?? []) as Row[]) {
-        const bucket = (out[i.purchase_order_id] ??= { ordered: 0, received: 0 });
-        bucket.ordered += Number(i.quantity ?? 0);
-        bucket.received += Number(i.received_quantity ?? 0);
-      }
-      return out;
-    },
-  });
-
-  const { data: products = [] } = useQuery({
-    queryKey: ["products-lite", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data } = await db
-        .from("products")
-        .select("id,name,cost_price,stock,unit,purchase_unit")
-        .eq("business_id", businessId)
-        .order("name");
-      return (data ?? []) as Row[];
-    },
-  });
-
-  const { data: productVariants = [] } = useQuery({
-    queryKey: ["variants-lite", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data } = await db
-        .from("product_variants")
-        .select("id,product_id,name,sku,cost_price,stock,status")
-        .eq("business_id", businessId)
-        .order("name");
-      return (data ?? []) as Row[];
-    },
-  });
-
-  const { data: conversionRules = [] } = useQuery({
-    queryKey: ["unit-conversions", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data, error } = await db
-        .from("unit_conversions")
-        .select("*")
-        .eq("business_id", businessId);
-      if (error) throw error;
-      return (data ?? []) as (Row & UnitConversionRule)[];
-    },
-  });
-
-  const { data: suppliers = [] } = useQuery({
-    queryKey: ["suppliers-lite", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data } = await db
-        .from("suppliers")
-        .select("id,name,email,phone,payment_terms,currency,status")
-        .eq("business_id", businessId)
-        .neq("status", "blocked")
-        .order("name");
-      return (data ?? []) as Row[];
-    },
-  });
-
-  const { data: locations = [] } = useQuery({
-    queryKey: ["warehouses-lite", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data } = await db
-        .from("warehouses")
-        .select("id,name,is_default")
-        .eq("business_id", businessId)
-        .order("name");
-      return (data ?? []) as Row[];
-    },
-  });
-
-  const { data: catalog = [] } = useQuery({
-    queryKey: ["supplier-catalog", businessId, form.supplier_id],
-    enabled: !!businessId && !!form.supplier_id,
-    queryFn: async () => {
-      const { data } = await db
-        .from("supplier_products")
-        .select("*, products(id,name,unit)")
-        .eq("business_id", businessId)
-        .eq("supplier_id", form.supplier_id)
-        .eq("is_active", true);
-      return (data ?? []) as Row[];
-    },
-  });
-
-  const { data: viewItems = [] } = useQuery({
-    queryKey: ["po-items", viewing?.id],
-    enabled: !!viewing?.id,
-    queryFn: async () => {
-      const { data } = await db
-        .from("purchase_order_items")
-        .select("*, products(name)")
-        .eq("purchase_order_id", viewing!.id);
-      return (data ?? []) as Row[];
-    },
-  });
-
-  const subtotal = round2(items.reduce((s, i) => s + poLineTotal(i), 0));
-  const shipping = Number(form.shipping_cost ?? 0);
-  const discount = Number(form.discount ?? 0);
-  const other = Number(form.other_charges ?? 0);
-  const taxRate = Number(form.tax_rate ?? business?.tax_rate ?? 0);
-  const tax = round2((subtotal * taxRate) / 100);
-  const grandTotal = round2(subtotal + tax + shipping + other - discount);
-
-  /** Sorted product options: this supplier's catalog first. */
-  const productOptions = useMemo(() => {
-    const catalogIds = new Set(catalog.map((c) => c.product_id));
-    const inCatalog = products.filter((p) => catalogIds.has(p.id));
-    const rest = products.filter((p) => !catalogIds.has(p.id));
-    return { inCatalog, rest };
-  }, [products, catalog]);
-
-  const variantsFor = (productId: string | null) =>
-    productId
-      ? productVariants.filter((v) => v.product_id === productId && v.status !== "archived")
-      : [];
-
-  function pickVariant(key: string, variantId: string) {
-    const v = productVariants.find((x) => x.id === variantId);
-    const line = items.find((item) => item.key === key);
-    const product = products.find((p) => p.id === line?.product_id);
-    const rules = conversionRules.filter(
-      (rule) =>
-        (rule.product_id == null || rule.product_id === line?.product_id) &&
-        (rule.variant_id == null || rule.variant_id === variantId),
+function PoStageStepper({ po }: { po: ShopPurchaseOrder }) {
+  const s = po.rawStatus;
+  if (s === "cancelled") {
+    return (
+      <GroupCard className="flex items-center justify-between gap-3 border-destructive/30 bg-destructive/5 p-4">
+        <div>
+          <div className="text-sm font-bold text-destructive">Order cancelled</div>
+          {po.cancelReason && (
+            <div className="mt-0.5 text-xs text-muted-foreground">Reason: {po.cancelReason}</div>
+          )}
+        </div>
+        <StatusPill tone="red">Cancelled</StatusPill>
+      </GroupCard>
     );
-    const cost = Number(v?.cost_price ?? 0);
-    updateLine(key, {
-      variant_id: variantId,
-      ...(cost > 0 ? { unit_cost: cost } : {}),
-      ...(line &&
-      product &&
-      toStockUnit(1, line.unit, String(product.unit ?? ""), rules, product.id, variantId) == null
-        ? { unit: String(product.unit ?? "") }
-        : {}),
-    });
   }
 
-  function pickProduct(key: string, productId: string) {
-    const product = products.find((p) => p.id === productId);
-    const sp = catalog.find((c) => c.product_id === productId);
-    const availableUnits = unitsFor(
-      product?.unit,
-      conversionRules.filter((rule) => rule.product_id == null || rule.product_id === productId),
-      productId,
-      null,
+  const steps = [
+    { label: "Requested", done: true },
+    {
+      label: "Manager Approved",
+      done: isPoOutreachUnlocked(s),
+    },
+    {
+      label: "Supplier Confirmed",
+      done:
+        s === "sent" ||
+        s === "partially_received" ||
+        s === "received" ||
+        s === "closed" ||
+        Boolean(po.sentAt),
+    },
+    {
+      label: s === "partially_received" ? "Partial Delivery" : "Received",
+      done: s === "partially_received" || s === "received" || s === "closed",
+    },
+  ];
+
+  return (
+    <GroupCard className="p-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        {steps.map((step, index) => (
+          <div
+            key={step.label}
+            className={cn(
+              "flex items-center gap-2 rounded-[10px] border px-3 py-2 text-xs font-bold",
+              step.done
+                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                : "border-border bg-muted/40 text-muted-foreground",
+            )}
+          >
+            <span
+              className={cn(
+                "grid size-5 shrink-0 place-items-center rounded-full text-xs font-extrabold",
+                step.done ? "bg-emerald-600 text-white" : "bg-muted text-muted-foreground",
+              )}
+            >
+              {step.done ? "✓" : index + 1}
+            </span>
+            <span className="truncate">{step.label}</span>
+          </div>
+        ))}
+      </div>
+    </GroupCard>
+  );
+}
+
+function openExternalGmailLink(url: string): void {
+  if (typeof document === "undefined" || !url.startsWith("https://mail.google.com/")) return;
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.target = "_blank";
+  anchor.rel = "noopener noreferrer";
+  anchor.style.display = "none";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
+function OrdersToSuppliersPage() {
+  const navigate = useNavigate();
+  const routeSearch = Route.useSearch();
+  const {
+    state,
+    loading,
+    updateSupplier,
+    createPurchaseOrder,
+    approvePurchaseOrder,
+    confirmPurchaseOrderWithSupplier,
+    cancelPurchaseOrder,
+    receivePurchaseOrder,
+    formatPhp,
+  } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
+
+  const [filter, setFilter] = useState<PoFilterBucket>("all");
+  const [search, setSearch] = useState("");
+  const [selectedPoId, setSelectedPoId] = useState<string | null>(routeSearch.po ?? null);
+  const [mode, setMode] = useState<"detail" | "receive">("detail");
+  const [openNew, setOpenNew] = useState(false);
+
+  // New PO modal state
+  const [supplierId, setSupplierId] = useState("");
+  const [expectedDate, setExpectedDate] = useState("");
+  const [poNotes, setPoNotes] = useState("");
+  const [draftLines, setDraftLines] = useState<DraftPoLine[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  // Detail outreach confirmation & cancel confirmation state
+  const [confirmExpectedDate, setConfirmExpectedDate] = useState("");
+  const [confirmNotes, setConfirmNotes] = useState("");
+  const [outreachPoId, setOutreachPoId] = useState<string | null>(null);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+
+  // Per-user Lovable Gmail connector & outreach modals
+  const [gmailStatus, setGmailStatus] = useState<GmailConnectorStatus>({
+    configured: false,
+    connected: false,
+    email: null,
+    mode: "unconfigured",
+    scope: null,
+    gatewayConfigured: false,
+  });
+  const [gmailBusy, setGmailBusy] = useState(false);
+  const [connectingGmail, setConnectingGmail] = useState(false);
+
+  const [supplierEmailModalPo, setSupplierEmailModalPo] = useState<ShopPurchaseOrder | null>(null);
+  const [pendingEmailDraftAction, setPendingEmailDraftAction] =
+    useState<PoOutreachDraftAction | null>(null);
+  const [supplierEmailInput, setSupplierEmailInput] = useState("");
+  const [supplierEmailError, setSupplierEmailError] = useState<string | null>(null);
+  const [savingSupplierEmail, setSavingSupplierEmail] = useState(false);
+
+  const [gmailConnectModalPo, setGmailConnectModalPo] = useState<ShopPurchaseOrder | null>(null);
+  const [gmailConnectNotice, setGmailConnectNotice] = useState<string | null>(null);
+  const [gmailDialogPo, setGmailDialogPo] = useState<ShopPurchaseOrder | null>(null);
+  const [directDraftReady, setDirectDraftReady] = useState<{
+    poId: string;
+    to: string;
+    subject: string;
+    bodyText: string;
+    bodyHtml: string | null;
+    copyStatus: RichEmailCopyResult;
+  } | null>(null);
+  const [draftReady, setDraftReady] = useState<{
+    poId: string;
+    gmailDraftUrl: string;
+    connectedEmail: string | null;
+  } | null>(null);
+
+  const canApprove = canApprovePurchaseOrders(state.businessRole);
+
+  const refreshGmailStatus = useCallback(async () => {
+    const next = await fetchUserGmailStatus();
+    setGmailStatus(next);
+    return next;
+  }, []);
+
+  useEffect(() => {
+    void refreshGmailStatus();
+  }, [refreshGmailStatus]);
+
+  useEffect(() => {
+    if (routeSearch.po && state.purchaseOrders.some((p) => p.id === routeSearch.po)) {
+      setSelectedPoId(routeSearch.po);
+      setMode("detail");
+    }
+  }, [routeSearch.po, state.purchaseOrders]);
+
+  useEffect(() => {
+    if (!routeSearch.gmail_ready) return;
+    const readyMode = routeSearch.gmail_ready;
+    const returnPoId = routeSearch.po;
+    navigate({ to: "/purchase-orders", search: {}, replace: true });
+    void refreshGmailStatus().then((statusInfo) => {
+      if (readyMode === "1" && statusInfo.connected) {
+        toast.success(
+          statusInfo.email
+            ? `Gmail connected (${statusInfo.email}) via Lovable.`
+            : "Gmail connected via Lovable.",
+        );
+      } else if (readyMode === "pending") {
+        const target = returnPoId
+          ? (state.purchaseOrders.find((p) => p.id === returnPoId) ?? null)
+          : null;
+        if (target) {
+          setGmailConnectNotice(
+            statusInfo.reason ||
+              "Google sign-in completed, but Gmail draft permission is not active yet. You can open Gmail web compose directly.",
+          );
+          setGmailConnectModalPo(target);
+        }
+      }
+    });
+  }, [routeSearch.gmail_ready, routeSearch.po, navigate, refreshGmailStatus, state.purchaseOrders]);
+
+  const selectedPo = useMemo(
+    () => (selectedPoId ? (state.purchaseOrders.find((p) => p.id === selectedPoId) ?? null) : null),
+    [selectedPoId, state.purchaseOrders],
+  );
+
+  // Sync outreach editor defaults cleanly when selecting another PO
+  if (selectedPo && outreachPoId !== selectedPo.id) {
+    setOutreachPoId(selectedPo.id);
+    setConfirmExpectedDate(selectedPo.expectedDate?.slice(0, 10) ?? "");
+    setConfirmNotes(selectedPo.notes ?? "");
+    setConfirmingCancel(false);
+    setCancelReason("");
+    setDraftReady(null);
+  }
+
+  const stageCounts = useMemo(() => {
+    const counts: Record<PoFilterBucket, number> = {
+      all: state.purchaseOrders.length,
+      pending_approval: 0,
+      approved: 0,
+      sent: 0,
+      partially_received: 0,
+      received: 0,
+    };
+    for (const po of state.purchaseOrders) {
+      if (poFilterMatches(po.rawStatus, "pending_approval")) counts.pending_approval += 1;
+      else if (poFilterMatches(po.rawStatus, "approved")) counts.approved += 1;
+      else if (poFilterMatches(po.rawStatus, "sent")) counts.sent += 1;
+      else if (poFilterMatches(po.rawStatus, "partially_received")) counts.partially_received += 1;
+      else if (poFilterMatches(po.rawStatus, "received")) counts.received += 1;
+    }
+    return counts;
+  }, [state.purchaseOrders]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return state.purchaseOrders.filter((po) => {
+      if (!poFilterMatches(po.rawStatus, filter)) return false;
+      if (!q) return true;
+      return (
+        po.poNumber.toLowerCase().includes(q) ||
+        po.supplierName.toLowerCase().includes(q) ||
+        po.items.some((it) => it.name.toLowerCase().includes(q))
+      );
+    });
+  }, [state.purchaseOrders, filter, search]);
+
+  if (loading) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Orders to suppliers" backTo="/stock" />
+        <ShopLoadingState />
+      </PageStage>
     );
-    const preferredUnit = sp?.purchase_unit ?? product?.purchase_unit;
-    const selectedUnit =
-      preferredUnit && availableUnits.includes(preferredUnit)
-        ? preferredUnit
-        : String(product?.unit ?? "");
-    setItems((prev) =>
-      prev.map((i) =>
-        i.key === key
+  }
+
+  const activeSupplierId = supplierId || state.suppliers[0]?.id || "";
+  const activeSupplier = state.suppliers.find((s) => s.id === activeSupplierId);
+  const itemLookup = new Map(state.items.map((it) => [it.id, it]));
+
+  function openNewOrderModal() {
+    setSupplierId(state.suppliers[0]?.id ?? "");
+    setExpectedDate("");
+    setPoNotes("");
+    setDraftLines([makeDraftLine(state.items[0])]);
+    setOpenNew(true);
+  }
+
+  function updateDraftLine(key: string, patch: Partial<DraftPoLine>) {
+    setDraftLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  }
+
+  function handleDraftItemChange(key: string, nextItemId: string) {
+    const item = itemLookup.get(nextItemId);
+    setDraftLines((prev) =>
+      prev.map((l) =>
+        l.key === key
           ? {
-              ...i,
-              product_id: productId,
-              variant_id: null,
-              supplier_sku: sp?.supplier_sku ?? "",
-              unit: selectedUnit,
-              unit_cost: Number(sp?.unit_cost ?? product?.cost_price ?? 0),
-              last_price: sp?.last_purchase_price != null ? Number(sp.last_purchase_price) : null,
-              moq: Number(sp?.min_order_quantity ?? 0),
-              quantity: Math.max(i.quantity, Number(sp?.min_order_quantity ?? 0) || i.quantity),
+              ...l,
+              itemId: nextItemId,
+              unit: item?.sellBy || "pcs",
+              unitCost: String(item?.cost ?? 0),
             }
-          : i,
+          : l,
       ),
     );
   }
 
-  function updateLine(key: string, patch: Partial<PoLine>) {
-    setItems((prev) => prev.map((i) => (i.key === key ? { ...i, ...patch } : i)));
+  function handleDraftUnitChange(key: string, nextUnit: string) {
+    setDraftLines((prev) =>
+      prev.map((l) => {
+        if (l.key !== key) return l;
+        const item = itemLookup.get(l.itemId);
+        const stockUnit = item?.sellBy || "pcs";
+        const oldFactor =
+          resolveUnitConversionFactor(l.unit, stockUnit, state.unitConversions, l.itemId) ?? 1;
+        const newFactor =
+          resolveUnitConversionFactor(nextUnit, stockUnit, state.unitConversions, l.itemId) ?? 1;
+        const ratio = oldFactor > 0 ? newFactor / oldFactor : 1;
+        const scaledCost = roundMoney2((Number(l.unitCost) || 0) * ratio);
+        return { ...l, unit: nextUnit, unitCost: String(scaledCost) };
+      }),
+    );
   }
 
-  const save = useMutation({
-    mutationFn: async () => {
-      const valid = items.filter((i) => i.product_id && i.quantity > 0);
-      if (!valid.length) throw new Error("Add at least one line item");
-      for (const i of valid) {
-        if (variantsFor(i.product_id).length && !i.variant_id) throw new Error("Choose a variant");
-        const product = products.find((p) => p.id === i.product_id);
-        const rules = conversionRules.filter(
-          (rule) =>
-            (rule.product_id == null || rule.product_id === i.product_id) &&
-            (rule.variant_id == null || rule.variant_id === i.variant_id),
-        );
-        if (
-          !product ||
-          toStockUnit(
-            i.quantity,
-            i.unit,
-            String(product.unit ?? ""),
-            rules,
-            i.product_id,
-            i.variant_id,
-          ) == null
-        )
-          throw new Error(
-            `${i.unit || "Selected unit"} cannot convert to the stock unit for this item`,
-          );
-      }
-      if (!form.supplier_id) throw new Error("Choose a supplier");
+  const draftGrandTotal = roundMoney2(
+    draftLines.reduce(
+      (sum, l) => sum + Math.max(0, Number(l.qty) || 0) * Math.max(0, Number(l.unitCost) || 0),
+      0,
+    ),
+  );
 
-      const poNumber = form.po_number || (await nextDocNumber(businessId!, "PO"));
+  async function handleCreateOrder(e: React.FormEvent) {
+    e.preventDefault();
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
+    const sup = state.suppliers.find((s) => s.id === activeSupplierId);
+    if (!sup) {
+      toast.error("Add a supplier first.");
+      return;
+    }
+    const prepared = draftLines
+      .filter((l) => l.itemId && (Number(l.qty) || 0) > 0)
+      .map((l) => ({
+        itemId: l.itemId,
+        qty: Math.max(0.0001, Number(l.qty) || 0),
+        unit: l.unit,
+        unitCost: Math.max(0, Number(l.unitCost) || 0),
+      }));
+    if (prepared.length === 0) {
+      toast.error("Add at least one item with a quantity above zero.");
+      return;
+    }
 
-      const { data: po, error } = await db
-        .from("purchase_orders")
-        .insert({
-          business_id: businessId,
-          supplier_id: form.supplier_id,
-          warehouse_id: form.warehouse_id || null,
-          po_number: poNumber,
-          status: form.status ?? "draft",
-          order_date: form.order_date ?? todayISO(),
-          expected_date: form.expected_date || null,
-          currency: form.currency || currency,
-          exchange_rate: Number(form.exchange_rate ?? 1) || 1,
-          payment_terms: form.payment_terms || null,
-          landed_cost_method: form.landed_cost_method ?? "none",
-          shipping_cost: shipping,
-          discount,
-          other_charges: other,
-          subtotal,
-          tax,
-          total: grandTotal,
-          paid: 0,
-          notes: form.notes || null,
-          created_by: userId,
-        })
-        .select("id, po_number")
-        .single();
-      if (error) throw error;
-
-      const { error: itemsError } = await db.from("purchase_order_items").insert(
-        valid.map((i) => ({
-          business_id: businessId,
-          purchase_order_id: po.id,
-          product_id: i.product_id,
-          variant_id: i.variant_id,
-          supplier_sku: i.supplier_sku || null,
-          unit: i.unit || null,
-          quantity: i.quantity,
-          entered_quantity: i.quantity,
-          entered_unit: i.unit || null,
-          received_quantity: 0,
-          unit_cost: i.unit_cost,
-          discount: i.discount,
-          tax: i.tax,
-          total: poLineTotal(i),
-          expected_date: form.expected_date || null,
-          notes: i.notes || null,
-        })),
-      );
-      if (itemsError) throw itemsError;
-
-      return po;
-    },
-    onSuccess: () => {
-      toast.success("Purchase order created — stock is unchanged until goods are received");
-      queryClient.invalidateQueries({ queryKey: ["purchase-orders", businessId] });
-      setOpen(false);
-    },
-    onError: (e: any) => toast.error(e.message ?? "Could not save the purchase order"),
-  });
-
-  const setStatus = useMutation({
-    mutationFn: async ({ po, status }: { po: Row; status: string }) => {
-      const patch: Row = { status };
-      if (status === "approved") {
-        patch.approved_by = userId;
-        patch.approved_at = new Date().toISOString();
-      }
-      if (status === "sent") patch.sent_at = new Date().toISOString();
-      if (status === "closed") patch.closed_at = new Date().toISOString();
-      const { error } = await db.from("purchase_orders").update(patch).eq("id", po.id);
-      if (error) throw error;
-      return status;
-    },
-    onSuccess: (status) => {
-      toast.success(`Order moved to ${titleCase(status)}`);
-      queryClient.invalidateQueries({ queryKey: ["purchase-orders", businessId] });
-    },
-    onError: (e: any) => toast.error(e.message ?? "Could not update the order status"),
-  });
-
-  const duplicate = useMutation({
-    mutationFn: async (po: Row) => {
-      const { data: lines } = await db
-        .from("purchase_order_items")
-        .select("*")
-        .eq("purchase_order_id", po.id);
-      const number = await nextDocNumber(businessId!, "PO");
-      const { data: copy, error } = await db
-        .from("purchase_orders")
-        .insert({
-          business_id: businessId,
-          supplier_id: po.supplier_id,
-          warehouse_id: po.warehouse_id,
-          po_number: number,
-          status: "draft",
-          order_date: todayISO(),
-          currency: po.currency,
-          payment_terms: po.payment_terms,
-          shipping_cost: po.shipping_cost,
-          discount: po.discount,
-          other_charges: po.other_charges,
-          subtotal: po.subtotal,
-          tax: po.tax,
-          total: po.total,
-          notes: po.notes,
-          created_by: userId,
-        })
-        .select("id")
-        .single();
-      if (error) throw error;
-      if (lines?.length) {
-        await db.from("purchase_order_items").insert(
-          (lines as Row[]).map((l) => ({
-            business_id: businessId,
-            purchase_order_id: copy.id,
-            product_id: l.product_id,
-            variant_id: l.variant_id,
-            supplier_sku: l.supplier_sku,
-            unit: l.unit,
-            quantity: l.quantity,
-            received_quantity: 0,
-            unit_cost: l.unit_cost,
-            discount: l.discount,
-            tax: l.tax,
-            total: l.total,
-          })),
-        );
-      }
-    },
-    onSuccess: () => {
-      toast.success("Draft copy created");
-      queryClient.invalidateQueries({ queryKey: ["purchase-orders", businessId] });
-    },
-    onError: (e: any) => toast.error(e.message ?? "Could not duplicate"),
-  });
-
-  const cancelOrder = useMutation({
-    mutationFn: async (row: Row) => {
-      const { error } = await db.rpc("cancel_purchase_order", {
-        _purchase_order_id: row.id,
-        _reason: cancelReason,
-      });
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      toast.success("Purchase order cancelled and retained in history");
-      queryClient.invalidateQueries({ queryKey: ["purchase-orders", businessId] });
-      setDeleting(null);
-      setCancelReason("");
-    },
-    onError: (e: any) => toast.error(e.message ?? "Could not cancel purchase order"),
-  });
-
-  async function printPo(po: Row) {
+    setBusy(true);
     try {
-      const { data, error } = await db
-        .from("purchase_order_items")
-        .select("*, products(name)")
-        .eq("purchase_order_id", po.id);
-      if (error) throw error;
-      const opened = await printDocument({
-        title: "Purchase Order",
-        business,
-        doc: po,
-        party: suppliers.find((s) => s.id === po.supplier_id) ?? null,
-        items: (data ?? []).map((i: Row) => ({
-          product_name: i.products?.name ?? "Item",
-          quantity: i.quantity,
-          unit_price: i.unit_cost,
-          total: i.total,
-        })),
-        currency,
+      const createdId = await createPurchaseOrder({
+        supplierId: sup.id,
+        items: prepared,
+        expectedDate: expectedDate || null,
+        notes: poNotes.trim() || null,
       });
-      if (!opened) toast.error("Could not open print preview for this purchase order");
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Could not log or print the purchase order",
-      );
+      toast.success(`PO submitted for manager approval (${sup.name})`);
+      setOpenNew(false);
+      if (createdId) {
+        setSelectedPoId(createdId);
+        setMode("detail");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not create order.");
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function openCreate() {
-    const defaultLocation = locations.find((l) => l.is_default) ?? locations[0];
-    setForm({
-      po_number: "",
-      status: "draft",
-      order_date: todayISO(),
-      tax_rate: business?.tax_rate ?? 0,
-      currency,
-      exchange_rate: 1,
-      warehouse_id: defaultLocation?.id,
-      landed_cost_method: "none",
-      shipping_cost: 0,
-      discount: 0,
-      other_charges: 0,
+  async function handleApprovePo(po: ShopPurchaseOrder) {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
+    setBusy(true);
+    try {
+      await approvePurchaseOrder(po.id);
+      toast.success(`${po.poNumber} approved. You can now print, email, or call the supplier.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not approve order.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleConfirmSupplier(po: ShopPurchaseOrder) {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
+    setBusy(true);
+    try {
+      await confirmPurchaseOrderWithSupplier(po.id, {
+        expectedDate: confirmExpectedDate || null,
+        notes: confirmNotes.trim() || null,
+      });
+      toast.success(
+        po.rawStatus === "approved"
+          ? `Supplier stock confirmed for ${po.poNumber}. Ready for receiving.`
+          : `Updated confirmation details for ${po.poNumber}.`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update order confirmation.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCancelPo(po: ShopPurchaseOrder) {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
+    setBusy(true);
+    try {
+      await cancelPurchaseOrder(po.id, cancelReason);
+      toast.success(`${po.poNumber} cancelled.`);
+      setConfirmingCancel(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not cancel order.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePrintPo(po: ShopPurchaseOrder) {
+    const html = buildPurchaseOrderPrintHtml({
+      po,
+      businessName: state.shopName,
+      businessAddress: state.address,
+      businessPhone: state.userPhone,
+      businessEmail: state.userEmail,
+      businessLogoUrl: state.businessLogoUrl,
+      currencyCode: state.currencyCode,
     });
-    setItems([emptyLine()]);
-    setOpen(true);
+    const ok = await printHtmlDocument(html);
+    if (!ok) {
+      toast.error("Print dialog could not be opened on this device.");
+    }
   }
 
-  function statusTone(status: string) {
-    if (status === "received" || status === "closed") return "default";
-    if (status === "cancelled") return "destructive";
-    return "secondary";
+  async function handleCopySummary(po: ShopPurchaseOrder) {
+    const text = formatPurchaseOrderSummaryText(po, state.shopName, state.currencyCode);
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("Copied PO summary to clipboard.");
+    } catch {
+      toast.error("Could not copy to clipboard.");
+    }
   }
 
+  async function launchGmailDraftForPo(po: ShopPurchaseOrder) {
+    if (!hasConfiguredSupabaseEnv() || !state.businessId) {
+      setGmailConnectNotice(
+        "Lovable Gmail connector requires a connected cloud workspace. You can open a pre-filled Gmail compose window right away.",
+      );
+      setGmailConnectModalPo(po);
+      return;
+    }
+
+    setGmailBusy(true);
+    try {
+      const res = await createPoGmailDraft({
+        data: {
+          businessId: state.businessId,
+          poId: po.id,
+        },
+      });
+
+      if (res.ok) {
+        setGmailConnectModalPo(null);
+        setDraftReady({
+          poId: po.id,
+          gmailDraftUrl: res.gmailDraftUrl,
+          connectedEmail: res.connectedEmail,
+        });
+        toast.success(`Gmail draft created for ${po.poNumber}.`);
+        openExternalGmailLink(res.gmailDraftUrl);
+        return;
+      }
+
+      if (res.code === "missing_supplier_email") {
+        setSupplierEmailInput(po.supplierEmail ?? "");
+        setSupplierEmailError(null);
+        setSupplierEmailModalPo(po);
+        return;
+      }
+
+      if (
+        res.code === "not_connected" ||
+        res.code === "reconnect_required" ||
+        res.code === "unconfigured"
+      ) {
+        await refreshGmailStatus();
+        setGmailConnectNotice(res.message);
+        setGmailConnectModalPo(po);
+        return;
+      }
+
+      toast.error(res.message);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not create Gmail draft for this PO.";
+      setGmailConnectNotice(message);
+      setGmailConnectModalPo(po);
+    } finally {
+      setGmailBusy(false);
+    }
+  }
+
+  function buildPoDraftPayload(po: ShopPurchaseOrder) {
+    return buildPurchaseOrderGmailPayload({
+      po,
+      businessName: state.shopName,
+      businessAddress: state.address,
+      businessPhone: state.userPhone,
+      businessEmail: state.userEmail,
+      businessLogoUrl: state.businessLogoUrl,
+      currencyCode: state.currencyCode,
+    });
+  }
+
+  function handleRequestPoDraft(po: ShopPurchaseOrder, action: PoOutreachDraftAction) {
+    const decision = resolvePoOutreachDraftAction({
+      supplierEmail: po.supplierEmail,
+      action,
+    });
+    if (decision.kind === "prompt_email") {
+      setPendingEmailDraftAction(action);
+      setSupplierEmailInput(po.supplierEmail ?? "");
+      setSupplierEmailError(null);
+      setSupplierEmailModalPo(po);
+      return;
+    }
+    if (action === "preview") {
+      setDirectDraftReady(null);
+      setGmailDialogPo(po);
+    }
+  }
+
+  async function handleSaveSupplierEmail(e: React.FormEvent) {
+    e.preventDefault();
+    if (!supplierEmailModalPo) return;
+    const cleaned = supplierEmailInput.trim();
+    if (!isValidSupplierEmail(cleaned)) {
+      setSupplierEmailError("Enter a valid supplier email address.");
+      return;
+    }
+
+    setSavingSupplierEmail(true);
+    setSupplierEmailError(null);
+    const pendingAction = pendingEmailDraftAction;
+    try {
+      await updateSupplier(supplierEmailModalPo.supplierId, { email: cleaned });
+      const updatedPo: ShopPurchaseOrder = {
+        ...supplierEmailModalPo,
+        supplierEmail: cleaned,
+      };
+      toast.success(`Saved email for ${supplierEmailModalPo.supplierName}.`);
+      setSupplierEmailModalPo(null);
+      setPendingEmailDraftAction(null);
+
+      if (pendingAction === "preview") {
+        setDirectDraftReady(null);
+        setGmailDialogPo(updatedPo);
+        return;
+      }
+
+      if (pendingAction === "direct") {
+        const payload = buildPoDraftPayload(updatedPo);
+        const copyStatus = payload.bodyHtml
+          ? await copyRichEmailToClipboard(payload.bodyHtml, payload.bodyText)
+          : "failed";
+        setDirectDraftReady({
+          poId: updatedPo.id,
+          to: payload.to,
+          subject: payload.subject,
+          bodyText: payload.bodyText,
+          bodyHtml: payload.bodyHtml,
+          copyStatus,
+        });
+        if (copyStatus === "rich") {
+          toast.success("HTML layout copied — click Open draft in Gmail and press Ctrl+V.");
+        } else if (copyStatus === "plain") {
+          toast.warning("Copied plain text only. Open draft in Gmail to paste.");
+        } else {
+          toast.info("Supplier email saved. Click Open draft in Gmail to continue.");
+        }
+        return;
+      }
+
+      const latestStatus = await refreshGmailStatus();
+      if (!latestStatus.connected) {
+        setGmailConnectNotice(latestStatus.reason ?? null);
+        setGmailConnectModalPo(updatedPo);
+      } else {
+        await launchGmailDraftForPo(updatedPo);
+      }
+    } catch (err) {
+      setSupplierEmailError(err instanceof Error ? err.message : "Could not save supplier email.");
+    } finally {
+      setSavingSupplierEmail(false);
+    }
+  }
+
+  async function handleConnectGmailWithLovable(po: ShopPurchaseOrder | null) {
+    setConnectingGmail(true);
+    setGmailConnectNotice(null);
+    try {
+      const outcome = await startLovableGmailConnect(po?.id ?? null);
+      if (outcome.status === "redirected") {
+        return;
+      }
+      if (outcome.status === "connected") {
+        setGmailStatus(outcome.statusInfo);
+        toast.success(
+          outcome.statusInfo.email
+            ? `Gmail connected (${outcome.statusInfo.email}) via Lovable.`
+            : "Gmail connected via Lovable.",
+        );
+        if (po) {
+          await launchGmailDraftForPo(po);
+        } else {
+          setGmailConnectModalPo(null);
+        }
+        return;
+      }
+      if (outcome.status === "no_grant") {
+        if (outcome.statusInfo) setGmailStatus(outcome.statusInfo);
+        setGmailConnectNotice(outcome.message);
+        return;
+      }
+      setGmailConnectNotice(outcome.message);
+    } finally {
+      setConnectingGmail(false);
+    }
+  }
+
+  async function handlePostReceiving(
+    po: ShopPurchaseOrder,
+    lines: ReceivingInspectionLineComputed[],
+    options: { closeShort: boolean; receiptNotes: string; invoiceRef: string },
+  ) {
+    await receivePurchaseOrder(po.id, lines, options);
+    toast.success(
+      options.closeShort
+        ? `Posted actuals & closed ${po.poNumber} short.`
+        : `Posted delivery actuals for ${po.poNumber}.`,
+    );
+    setMode("detail");
+  }
+
+  // Stage 2: Receiving & Variance Inspection
+  if (selectedPo && mode === "receive") {
+    return (
+      <PoReceivingInspector
+        po={selectedPo}
+        unitConversions={state.unitConversions}
+        formatPhp={formatPhp}
+        onBack={() => setMode("detail")}
+        onConfirm={(lines, options) => handlePostReceiving(selectedPo, lines, options)}
+      />
+    );
+  }
+
+  // Stage 1: PO Detail, Manager Approval & Supplier Verification
+  if (selectedPo) {
+    const outreachUnlocked = isPoOutreachUnlocked(selectedPo.rawStatus);
+    const receivable = isPoReceivable(selectedPo.rawStatus);
+    const telHref = buildSupplierTelHref(selectedPo.supplierPhone);
+    const gmailComposeFallbackHref = buildGmailWebComposeUrl(
+      selectedPo,
+      state.shopName,
+      state.currencyCode,
+    );
+    const canCancel =
+      selectedPo.rawStatus !== "received" &&
+      selectedPo.rawStatus !== "closed" &&
+      selectedPo.rawStatus !== "cancelled";
+
+    return (
+      <PageStage size="balanced">
+        <BackHeader
+          title={`${selectedPo.poNumber} · ${selectedPo.supplierName}`}
+          subtitle={`Order date ${selectedPo.date}${selectedPo.expectedDate ? ` · Expected ${selectedPo.expectedDate.slice(0, 10)}` : ""}`}
+          onBack={() => {
+            setSelectedPoId(null);
+            setDirectDraftReady(null);
+            setMode("detail");
+          }}
+          right={
+            <StatusPill tone={poStatusTone(selectedPo.rawStatus)}>
+              {poStatusLabel(selectedPo.rawStatus)}
+            </StatusPill>
+          }
+        />
+
+        <ReadOnlyUpgradeNotice actionLabel="approve, confirm, cancel, or receive purchase orders" />
+
+        <PoStageStepper po={selectedPo} />
+
+        {/* Manager Approval Gate */}
+        {(selectedPo.rawStatus === "pending_approval" || selectedPo.rawStatus === "draft") && (
+          <GroupCard className="space-y-3 border-amber-500/35 bg-amber-500/5 p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <IconTile tone="amber">
+                  <Lock className="size-5" />
+                </IconTile>
+                <div>
+                  <h2 className="font-display text-base font-bold text-foreground">
+                    Manager approval required before contacting supplier
+                  </h2>
+                  <div className="mt-1 text-xs text-muted-foreground">
+                    Review requested items and expected costs below. Printing, emailing, calling,
+                    and receiving unlock once approved.
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {canApprove ? (
+              <ActionBar align="start">
+                <PrimaryButton
+                  inline
+                  disabled={isReadOnly || busy}
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                  onClick={() => handleApprovePo(selectedPo)}
+                >
+                  <ShieldCheck className="size-4 shrink-0" />
+                  {busy ? "Approving..." : "Approve purchase order"}
+                </PrimaryButton>
+                <button
+                  type="button"
+                  disabled={isReadOnly || busy}
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                  onClick={() => setConfirmingCancel((v) => !v)}
+                  className="inline-flex h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] border border-border bg-card px-4 text-sm font-bold text-destructive hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Cancel PO
+                </button>
+              </ActionBar>
+            ) : (
+              <div className="rounded-[10px] border border-border bg-card px-3.5 py-2.5 text-xs font-semibold text-muted-foreground">
+                Waiting for an Owner, Admin, or Manager to approve this purchase order.
+              </div>
+            )}
+          </GroupCard>
+        )}
+
+        {/* Supplier Verification & Outreach */}
+        {outreachUnlocked && selectedPo.rawStatus !== "cancelled" && (
+          <GroupCard className="space-y-4 p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border pb-3">
+              <div>
+                <h2 className="font-display text-base font-bold text-foreground">
+                  Supplier Verification & Outreach
+                </h2>
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <span>Contact: {selectedPo.supplierContact || "Not specified"}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Phone: {selectedPo.supplierPhone || "Not saved"}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Email: {selectedPo.supplierEmail || "Not saved"}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={() => handlePrintPo(selectedPo)}
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] border border-border bg-card px-3.5 text-sm font-bold text-foreground hover:bg-muted"
+              >
+                <Printer className="size-4 shrink-0 text-primary" />
+                Print / PDF PO
+              </button>
+
+              <button
+                type="button"
+                disabled={isReadOnly}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                onClick={() => handleRequestPoDraft(selectedPo, "preview")}
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-primary px-3.5 text-sm font-bold text-primary-foreground hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Mail className="size-4 shrink-0" />
+                HTML draft
+              </button>
+
+              {isValidSupplierEmail(String(selectedPo.supplierEmail ?? "").trim()) &&
+              !isReadOnly ? (
+                (() => {
+                  const directPayload = buildPoDraftPayload(selectedPo);
+                  return (
+                    <GmailWebDraftLink
+                      to={directPayload.to}
+                      subject={directPayload.subject}
+                      body={directPayload.bodyText}
+                      bodyHtml={directPayload.bodyHtml}
+                      label="Draft in Gmail"
+                      variant="outline"
+                      size="md"
+                      className="h-10 rounded-[10px] px-3.5 text-sm font-bold"
+                    />
+                  );
+                })()
+              ) : (
+                <button
+                  type="button"
+                  disabled={isReadOnly}
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                  onClick={() => handleRequestPoDraft(selectedPo, "direct")}
+                  className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] border border-border bg-card px-3.5 text-sm font-bold text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <ExternalLink className="size-4 shrink-0 text-primary" />
+                  Draft in Gmail
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => handleCopySummary(selectedPo)}
+                className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] border border-border bg-card px-3.5 text-sm font-bold text-foreground hover:bg-muted"
+              >
+                <Copy className="size-4 shrink-0 text-muted-foreground" />
+                Copy PO summary
+              </button>
+
+              {telHref ? (
+                <a
+                  href={telHref}
+                  className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] border border-border bg-card px-3.5 text-sm font-bold text-foreground hover:bg-muted"
+                >
+                  <Phone className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  Call {selectedPo.supplierPhone}
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  title="Add a phone number on the Suppliers page"
+                  className="inline-flex h-10 shrink-0 cursor-not-allowed items-center gap-2 whitespace-nowrap rounded-[10px] border border-border bg-muted/40 px-3.5 text-sm font-bold text-muted-foreground opacity-70"
+                >
+                  <Phone className="size-4 shrink-0" />
+                  No phone saved
+                </button>
+              )}
+            </div>
+
+            {directDraftReady?.poId === selectedPo.id && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs">
+                <div className="min-w-0">
+                  <div className="font-bold text-emerald-800 dark:text-emerald-200">
+                    {directDraftReady.copyStatus === "rich"
+                      ? `Formatted HTML copied for ${selectedPo.poNumber}`
+                      : directDraftReady.copyStatus === "plain"
+                        ? `Plain text copied for ${selectedPo.poNumber}`
+                        : `Email saved for ${selectedPo.poNumber}`}
+                  </div>
+                  <div className="mt-0.5 truncate text-muted-foreground">
+                    To: {directDraftReady.to} — open Gmail and press Ctrl+V (or Cmd+V) to paste.
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={buildDirectGmailWebComposeUrl({
+                      to: directDraftReady.to,
+                      subject: directDraftReady.subject,
+                      body: directDraftReady.bodyHtml ? undefined : directDraftReady.bodyText,
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => {
+                      if (!directDraftReady.bodyHtml) return;
+                      void copyRichEmailToClipboard(
+                        directDraftReady.bodyHtml,
+                        directDraftReady.bodyText,
+                      );
+                    }}
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] bg-primary px-3 text-xs font-bold text-primary-foreground hover:opacity-95"
+                  >
+                    <ExternalLink className="size-3.5 shrink-0" />
+                    Open draft in Gmail
+                  </a>
+                  <button
+                    type="button"
+                    aria-label="Dismiss copied draft notice"
+                    onClick={() => setDirectDraftReady(null)}
+                    className="grid size-8 place-items-center rounded-[8px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {draftReady?.poId === selectedPo.id && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs">
+                <div className="min-w-0">
+                  <div className="font-bold text-emerald-800 dark:text-emerald-200">
+                    Gmail draft ready for {selectedPo.poNumber}
+                  </div>
+                  <div className="mt-0.5 truncate text-muted-foreground">
+                    To: {selectedPo.supplierEmail}
+                    {draftReady.connectedEmail ? ` · From: ${draftReady.connectedEmail}` : ""}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={draftReady.gmailDraftUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] bg-primary px-3 text-xs font-bold text-primary-foreground hover:opacity-95"
+                  >
+                    <ExternalLink className="size-3.5 shrink-0" />
+                    Open draft in Gmail
+                  </a>
+                  <a
+                    href={gmailComposeFallbackHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-border bg-card px-3 text-xs font-bold text-foreground hover:bg-muted"
+                  >
+                    Web compose
+                  </a>
+                  <button
+                    type="button"
+                    aria-label="Dismiss draft notice"
+                    onClick={() => setDraftReady(null)}
+                    className="grid size-8 place-items-center rounded-[8px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {(selectedPo.rawStatus === "approved" || selectedPo.rawStatus === "sent") && (
+              <div className="space-y-3 rounded-[12px] border border-border bg-muted/30 p-3.5">
+                <div className="text-xs font-bold text-foreground">
+                  Confirm Stock Availability & Delivery Schedule
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Expected Delivery Date
+                    </label>
+                    <input
+                      type="date"
+                      value={confirmExpectedDate}
+                      onChange={(e) => setConfirmExpectedDate(e.target.value)}
+                      className="mt-1 h-10 w-full rounded-[10px] border border-border bg-input-bg px-3 text-sm font-semibold text-foreground"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Call / Email Confirmation Note
+                    </label>
+                    <input
+                      value={confirmNotes}
+                      onChange={(e) => setConfirmNotes(e.target.value)}
+                      placeholder="Spoke with rep, stock confirmed, ETA..."
+                      className="mt-1 h-10 w-full rounded-[10px] border border-border bg-input-bg px-3 text-sm text-foreground"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={isReadOnly || busy}
+                    title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                    onClick={() => handleConfirmSupplier(selectedPo)}
+                    className="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-primary px-4 text-sm font-bold text-primary-foreground hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="size-4 shrink-0" />
+                    {selectedPo.rawStatus === "approved"
+                      ? "Mark supplier confirmed"
+                      : "Update confirmation"}
+                  </button>
+                </div>
+              </div>
+            )}
+          </GroupCard>
+        )}
+
+        {/* Inline Cancel Confirmation (replaces window.confirm) */}
+        {confirmingCancel && canCancel && (
+          <GroupCard className="space-y-3 border-destructive/40 bg-destructive/5 p-4">
+            <div className="text-sm font-bold text-destructive">Cancel {selectedPo.poNumber}?</div>
+            <input
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              placeholder="Optional reason for cancellation"
+              className="h-10 w-full rounded-[10px] border border-border bg-input-bg px-3 text-sm text-foreground"
+            />
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleCancelPo(selectedPo)}
+                className="inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-[10px] bg-destructive px-4 text-sm font-bold text-white hover:opacity-95"
+              >
+                Confirm cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmingCancel(false)}
+                className="inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-[10px] border border-border bg-card px-4 text-sm font-bold text-foreground hover:bg-muted"
+              >
+                Keep order
+              </button>
+            </div>
+          </GroupCard>
+        )}
+
+        {/* Requested Items */}
+        <GroupCard className="overflow-hidden">
+          <div className="flex items-center justify-between border-b border-border px-4 py-3.5 sm:px-5">
+            <h2 className="font-display text-base font-bold text-foreground">Requested Items</h2>
+            <span className="text-sm font-extrabold tabular-nums text-foreground">
+              Total {formatPhp(selectedPo.total)}
+            </span>
+          </div>
+          {selectedPo.items.length === 0 ? (
+            <div className="p-6 text-center text-sm text-muted-foreground">
+              No line items recorded on this purchase order.
+            </div>
+          ) : (
+            selectedPo.items.map((line, idx) => {
+              const lineTotal = roundMoney2(line.ordered * line.unitCost);
+              const processedCount = line.received + line.damaged + line.rejected;
+              return (
+                <ListRow
+                  key={line.poItemId || `${line.itemId}-${idx}`}
+                  title={line.name}
+                  subtitle={[
+                    `Requested ${line.ordered} ${line.unit}`,
+                    `${formatPhp(line.unitCost)}/${line.unit}`,
+                    processedCount > 0
+                      ? `Accepted ${line.received} ${line.stockUnit}${line.rejected > 0 ? ` · Rejected ${line.rejected}` : ""}`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  trailing={
+                    <span className="font-display text-sm font-extrabold tabular-nums text-foreground">
+                      {formatPhp(lineTotal)}
+                    </span>
+                  }
+                />
+              );
+            })
+          )}
+        </GroupCard>
+
+        {selectedPo.notes && (
+          <GroupCard className="p-4">
+            <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              Order Notes
+            </div>
+            <div className="mt-1 whitespace-pre-wrap text-sm text-foreground">
+              {selectedPo.notes}
+            </div>
+          </GroupCard>
+        )}
+
+        <ActionBar>
+          {canCancel && selectedPo.rawStatus !== "pending_approval" && !confirmingCancel && (
+            <button
+              type="button"
+              disabled={isReadOnly}
+              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+              onClick={() => setConfirmingCancel(true)}
+              className="inline-flex h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] border border-border bg-card px-4 text-sm font-bold text-destructive hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Cancel PO
+            </button>
+          )}
+          {receivable && (
+            <PrimaryButton
+              inline
+              disabled={isReadOnly}
+              title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+              onClick={() => setMode("receive")}
+            >
+              <ClipboardCheck className="size-4 shrink-0" />
+              Inspect & receive delivery
+            </PrimaryButton>
+          )}
+        </ActionBar>
+
+        {/* Prompt & Save Supplier Email First */}
+        <Dialog
+          open={Boolean(supplierEmailModalPo)}
+          onOpenChange={(open) => {
+            if (!open && !savingSupplierEmail) {
+              setSupplierEmailModalPo(null);
+              setPendingEmailDraftAction(null);
+              setSupplierEmailError(null);
+            }
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Save supplier email</DialogTitle>
+              <DialogDescription>
+                {supplierEmailModalPo
+                  ? `${supplierEmailModalPo.supplierName} · ${supplierEmailModalPo.poNumber}`
+                  : ""}
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleSaveSupplierEmail} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="po-supplier-email-input"
+                  className="text-xs font-semibold text-muted-foreground"
+                >
+                  Supplier email address
+                </label>
+                <input
+                  id="po-supplier-email-input"
+                  type="email"
+                  autoFocus
+                  required
+                  value={supplierEmailInput}
+                  onChange={(e) => {
+                    setSupplierEmailInput(e.target.value);
+                    if (supplierEmailError) setSupplierEmailError(null);
+                  }}
+                  placeholder="orders@supplier.com"
+                  className="mt-1 h-11 w-full rounded-[10px] border border-border bg-input-bg px-3 text-sm font-medium text-foreground"
+                />
+                {supplierEmailError && (
+                  <div className="mt-1.5 text-xs font-medium text-destructive">
+                    {supplierEmailError}
+                  </div>
+                )}
+              </div>
+              <DialogFooter>
+                <button
+                  type="button"
+                  disabled={savingSupplierEmail}
+                  onClick={() => {
+                    setSupplierEmailModalPo(null);
+                    setPendingEmailDraftAction(null);
+                  }}
+                  className="inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] border border-border bg-card px-4 text-sm font-bold text-foreground hover:bg-muted disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <PrimaryButton inline type="submit" disabled={savingSupplierEmail}>
+                  {savingSupplierEmail ? "Saving..." : "Save & continue"}
+                </PrimaryButton>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+
+        {/* Lovable Broker Gmail Connect & Web Compose Fallback */}
+        <Dialog
+          open={Boolean(gmailConnectModalPo)}
+          onOpenChange={(open) => {
+            if (!open && !connectingGmail && !gmailBusy) {
+              setGmailConnectModalPo(null);
+              setGmailConnectNotice(null);
+            }
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Connect Gmail</DialogTitle>
+              <DialogDescription>
+                {gmailConnectModalPo
+                  ? `${gmailConnectModalPo.poNumber} · ${gmailConnectModalPo.supplierEmail ?? "Supplier"}`
+                  : ""}
+              </DialogDescription>
+            </DialogHeader>
+
+            {gmailConnectNotice && (
+              <div className="rounded-[10px] border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-800 dark:text-amber-200">
+                {gmailConnectNotice}
+              </div>
+            )}
+
+            <DialogFooter className="sm:justify-between">
+              <a
+                href={
+                  gmailConnectModalPo
+                    ? buildGmailWebComposeUrl(
+                        gmailConnectModalPo,
+                        state.shopName,
+                        state.currencyCode,
+                      )
+                    : "https://mail.google.com/mail/?view=cm&fs=1"
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setGmailConnectModalPo(null)}
+                className="inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] border border-border bg-card px-4 text-sm font-bold text-foreground hover:bg-muted"
+              >
+                <ExternalLink className="size-4 shrink-0 text-primary" />
+                Open in Gmail web compose
+              </a>
+
+              <PrimaryButton
+                inline
+                type="button"
+                disabled={connectingGmail || gmailBusy}
+                onClick={() => handleConnectGmailWithLovable(gmailConnectModalPo)}
+              >
+                {connectingGmail ? (
+                  <Loader2 className="size-4 shrink-0 animate-spin" />
+                ) : (
+                  <Mail className="size-4 shrink-0" />
+                )}
+                {connectingGmail ? "Connecting..." : "Connect Gmail with Lovable"}
+              </PrimaryButton>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </PageStage>
+    );
+  }
+
+  /* PO List View */
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Purchase Orders"
-        description="Order from suppliers. Stock only moves when a goods receipt is confirmed."
-        actions={
-          canWrite && (
-            <Button size="sm" onClick={openCreate}>
-              <Plus className="size-4" /> New order
-            </Button>
-          )
+    <PageStage size="balanced">
+      <BackHeader
+        title="Orders to suppliers"
+        backTo="/stock"
+        right={
+          <InlineAddButton
+            label="New order"
+            disabled={isReadOnly}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+            onClick={openNewOrderModal}
+          />
         }
       />
 
-      <div className="flex flex-wrap gap-2">
-        <div className="relative max-w-sm flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search PO number..."
-            className="pl-9"
-          />
-        </div>
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-48">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All statuses</SelectItem>
-            {PO_STATUSES.map((s) => (
-              <SelectItem key={s} value={s}>
-                {titleCase(s)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      <ReadOnlyUpgradeNotice actionLabel="create or receive supplier orders" />
+
+      <SearchField
+        value={search}
+        onChange={setSearch}
+        placeholder="Search by PO number, supplier, or item"
+      />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterPills<PoFilterBucket>
+          singleRow
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { id: "all", label: `All (${stageCounts.all})` },
+            { id: "pending_approval", label: `Pending (${stageCounts.pending_approval})` },
+            { id: "approved", label: `Approved (${stageCounts.approved})` },
+            { id: "sent", label: `Confirmed (${stageCounts.sent})` },
+            { id: "partially_received", label: `Partial (${stageCounts.partially_received})` },
+            { id: "received", label: `Received (${stageCounts.received})` },
+          ]}
+        />
+        <button
+          type="button"
+          onClick={() => navigate({ to: "/supplier-returns" as never })}
+          className="inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-border bg-card px-3.5 py-1.5 text-xs font-semibold text-foreground transition hover:border-foreground/25 hover:bg-muted/60 sm:text-sm"
+        >
+          <RotateCcw className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+          Supplier returns
+        </button>
       </div>
 
-      {ordersQuery.isLoading ? (
-        <div className="space-y-2">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-12 w-full" />
-          ))}
-        </div>
-      ) : rows.length === 0 ? (
-        <EmptyState
-          title="No purchase orders"
-          description="Create an order to restock products from your suppliers."
-          action={canWrite ? <Button onClick={openCreate}>Create order</Button> : undefined}
-        />
-      ) : (
-        <>
-          <div className="surface-panel overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>PO #</TableHead>
-                  <TableHead>Supplier</TableHead>
-                  <TableHead>Location</TableHead>
-                  <TableHead>Ordered</TableHead>
-                  <TableHead>Expected</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
-                  <TableHead className="text-right">Received</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((row) => {
-                  const p = progress[row.id];
-                  const next = PO_TRANSITIONS[String(row.status)] ?? [];
-                  const canReceive = canWrite && RECEIVABLE_STATUSES.includes(String(row.status));
-                  return (
-                    <TableRow key={row.id}>
-                      <TableCell className="whitespace-nowrap font-medium">
-                        {row.po_number}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        {row.suppliers?.name ?? <span className="text-muted-foreground">—</span>}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-muted-foreground">
-                        {row.warehouses?.name ?? "—"}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        {formatDate(row.order_date)}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        {formatDate(row.expected_date)}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-right">
-                        {formatCurrency(row.total, row.currency ?? currency)}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-right tabular-nums">
-                        {p ? `${formatNumber(p.received, 0)}/${formatNumber(p.ordered, 0)}` : "—"}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={statusTone(String(row.status)) as any}>
-                          {titleCase(String(row.status))}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-right">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setViewing(row)}
-                          aria-label="View"
-                        >
-                          <Eye className="size-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => printPo(row)}
-                          aria-label="Print"
-                        >
-                          <Printer className="size-4" />
-                        </Button>
-                        {canWrite && next.includes("pending_approval") && !canApprove && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() =>
-                              setStatus.mutate({ po: row, status: "pending_approval" })
-                            }
-                            title="Submit for owner approval"
-                            aria-label="Submit for approval"
-                          >
-                            <Send className="size-4" />
-                          </Button>
-                        )}
-                        {canApprove && next.includes("approved") && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => setStatus.mutate({ po: row, status: "approved" })}
-                            title="Approve purchase order"
-                            aria-label="Approve"
-                          >
-                            <CheckCircle2 className="size-4 text-primary" />
-                          </Button>
-                        )}
-                        {canWrite && next.includes("sent") && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => setStatus.mutate({ po: row, status: "sent" })}
-                            title="Mark as sent to supplier"
-                            aria-label="Send"
-                          >
-                            <Send className="size-4 text-primary" />
-                          </Button>
-                        )}
-                        {canReceive && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => setReceiving(row)}
-                            title="Receive goods"
-                            aria-label="Receive goods"
-                          >
-                            <PackageCheck className="size-4" />
-                          </Button>
-                        )}
-                        {canWrite && feature("enable_returns") && (p?.received ?? 0) > 0 && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => setReturning(row)}
-                            title="Return goods to supplier"
-                            aria-label="Return goods to supplier"
-                          >
-                            <Undo2 className="size-4" />
-                          </Button>
-                        )}
-                        {canWrite && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => duplicate.mutate(row)}
-                            title="Duplicate as draft"
-                            aria-label="Duplicate"
-                          >
-                            <Copy className="size-4" />
-                          </Button>
-                        )}
-                        {canWrite && next.includes("cancelled") && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => {
-                              setCancelReason("");
-                              setDeleting(row);
-                            }}
-                            title="Cancel order"
-                            aria-label="Cancel"
-                          >
-                            <Ban className="size-4 text-destructive" />
-                          </Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </div>
-          <TablePagination
-            total={total}
-            page={page}
-            pageSize={pageSize}
-            onPageChange={setPage}
-            onPageSizeChange={(next) => {
-              setPageSize(next);
-              setPage(0);
-            }}
-            className="rounded-xl border border-border/70 bg-card/40"
-          />
-        </>
-      )}
-
-      {/* -------- create -------- */}
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
-          <DialogHeader>
-            <DialogTitle>New purchase order</DialogTitle>
-            <DialogDescription>
-              Products from the chosen supplier's catalog are listed first with their agreed price.
-              Creating this order does not change stock.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="min-w-0">
-              <Label className="mb-1.5 block text-xs">Supplier *</Label>
-              <Select
-                value={form.supplier_id ?? undefined}
-                onValueChange={(v) => {
-                  const s = suppliers.find((x) => x.id === v);
-                  setForm({
-                    ...form,
-                    supplier_id: v,
-                    payment_terms: s?.payment_terms ?? form.payment_terms,
-                    currency: s?.currency || form.currency,
-                  });
+      {filtered.length === 0 ? (
+        <GroupCard className="p-8 text-center">
+          <h2 className="font-display text-lg font-bold text-foreground">
+            {state.purchaseOrders.length === 0
+              ? "No supplier orders yet"
+              : "No matching purchase orders"}
+          </h2>
+          <div className="mt-5 flex justify-center">
+            {state.purchaseOrders.length === 0 ? (
+              <PrimaryButton
+                inline
+                disabled={isReadOnly}
+                title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                onClick={openNewOrderModal}
+              >
+                New order
+              </PrimaryButton>
+            ) : (
+              <PrimaryButton
+                inline
+                variant="white"
+                onClick={() => {
+                  setSearch("");
+                  setFilter("all");
                 }}
               >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select supplier" />
-                </SelectTrigger>
-                <SelectContent>
-                  {suppliers.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="min-w-0">
-              <Label className="mb-1.5 block text-xs">Deliver to</Label>
-              <Select
-                value={form.warehouse_id ?? undefined}
-                onValueChange={(v) => setForm({ ...form, warehouse_id: v })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Location" />
-                </SelectTrigger>
-                <SelectContent>
-                  {locations.map((l) => (
-                    <SelectItem key={l.id} value={l.id}>
-                      {l.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="min-w-0">
-              <Label className="mb-1.5 block text-xs">Payment terms</Label>
-              <Select
-                value={form.payment_terms ?? undefined}
-                onValueChange={(v) => setForm({ ...form, payment_terms: v })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Terms" />
-                </SelectTrigger>
-                <SelectContent>
-                  {PAYMENT_TERMS.map((t) => (
-                    <SelectItem key={t.value} value={t.value}>
-                      {t.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Order date</Label>
-              <Input
-                type="date"
-                value={form.order_date ?? ""}
-                onChange={(e) => setForm({ ...form, order_date: e.target.value })}
-              />
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Expected delivery</Label>
-              <Input
-                type="date"
-                value={form.expected_date ?? ""}
-                onChange={(e) => setForm({ ...form, expected_date: e.target.value })}
-              />
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Tax rate (%)</Label>
-              <Input
-                type="number"
-                step="any"
-                value={form.tax_rate ?? 0}
-                onChange={(e) => setForm({ ...form, tax_rate: e.target.value })}
-              />
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Currency</Label>
-              <Input
-                value={form.currency ?? ""}
-                onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })}
-              />
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Exchange rate</Label>
-              <Input
-                type="number"
-                step="any"
-                value={form.exchange_rate ?? 1}
-                onChange={(e) => setForm({ ...form, exchange_rate: e.target.value })}
-              />
-            </div>
-            <div className="min-w-0">
-              <Label className="mb-1.5 block text-xs">Landed cost</Label>
-              <Select
-                value={form.landed_cost_method ?? "none"}
-                onValueChange={(v) => setForm({ ...form, landed_cost_method: v })}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {LANDED_COST_METHODS.map((m) => (
-                    <SelectItem key={m.value} value={m.value}>
-                      {m.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          {/* line items */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <Label className="text-xs">Items</Label>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setItems([...items, emptyLine()])}
-              >
-                <Plus className="size-4" /> Add line
-              </Button>
-            </div>
-            {items.map((item) => {
-              const variance = priceVariance(item.unit_cost, item.last_price);
-              const warn = variance !== null && Math.abs(variance) >= DEFAULT_PRICE_ALERT_PERCENT;
-              const belowMoq = item.moq > 0 && item.quantity < item.moq;
-              const product = products.find((p) => p.id === item.product_id);
-              const availableUnits = product
-                ? unitsFor(product.unit, conversionRules, item.product_id, item.variant_id)
-                : [];
-              if (item.unit && !availableUnits.includes(item.unit)) availableUnits.push(item.unit);
-              return (
-                <div key={item.key} className="space-y-2 rounded-lg border border-border p-3">
-                  <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[minmax(0,2fr)_90px_110px_100px_100px_auto]">
-                    <div className="col-span-2 min-w-0 sm:col-span-1">
-                      <Label className="mb-1 block text-[11px] text-muted-foreground">
-                        Product
-                      </Label>
-                      <Select
-                        value={item.product_id ?? undefined}
-                        onValueChange={(v) => pickProduct(item.key, v)}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select product" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {productOptions.inCatalog.map((p) => (
-                            <SelectItem key={p.id} value={p.id}>
-                              ★ {p.name}
-                            </SelectItem>
-                          ))}
-                          {productOptions.rest.map((p) => (
-                            <SelectItem key={p.id} value={p.id}>
-                              {p.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {variantsFor(item.product_id).length > 0 && (
-                        <div className="mt-2">
-                          <Label className="mb-1 block text-[11px] text-muted-foreground">
-                            Variant
-                          </Label>
-                          <Select
-                            value={item.variant_id ?? undefined}
-                            onValueChange={(v) => pickVariant(item.key, v)}
-                          >
-                            <SelectTrigger>
-                              <SelectValue placeholder="Select variant" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {variantsFor(item.product_id).map((v) => (
-                                <SelectItem key={v.id} value={v.id}>
-                                  {v.name}
-                                  {v.sku ? ` · ${v.sku}` : ""}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      )}
-                      <div className="mt-2">
-                        <Label className="mb-1 block text-[11px] text-muted-foreground">Unit</Label>
-                        <Select
-                          value={item.unit || undefined}
-                          onValueChange={(unit) => updateLine(item.key, { unit })}
-                          disabled={!product}
-                        >
-                          <SelectTrigger>
-                            <SelectValue placeholder="Choose unit" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {availableUnits.map((unit) => (
-                              <SelectItem key={unit} value={unit}>
-                                {unit}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                    <div>
-                      <Label className="mb-1 block text-[11px] text-muted-foreground">Qty</Label>
-                      <Input
-                        type="number"
-                        step="any"
-                        value={item.quantity}
-                        onChange={(e) => updateLine(item.key, { quantity: Number(e.target.value) })}
-                      />
-                    </div>
-                    <div>
-                      <Label className="mb-1 block text-[11px] text-muted-foreground">
-                        Unit cost
-                      </Label>
-                      <Input
-                        type="number"
-                        step="any"
-                        value={item.unit_cost}
-                        onChange={(e) =>
-                          updateLine(item.key, { unit_cost: Number(e.target.value) })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <Label className="mb-1 block text-[11px] text-muted-foreground">
-                        Discount
-                      </Label>
-                      <Input
-                        type="number"
-                        step="any"
-                        value={item.discount}
-                        onChange={(e) => updateLine(item.key, { discount: Number(e.target.value) })}
-                      />
-                    </div>
-                    <div>
-                      <Label className="mb-1 block text-[11px] text-muted-foreground">Tax</Label>
-                      <Input
-                        type="number"
-                        step="any"
-                        value={item.tax}
-                        onChange={(e) => updateLine(item.key, { tax: Number(e.target.value) })}
-                      />
-                    </div>
-                    <div className="flex items-center justify-between gap-2 sm:justify-end">
-                      <span className="text-sm font-medium tabular-nums">
-                        {formatCurrency(poLineTotal(item), form.currency ?? currency)}
-                      </span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => setItems(items.filter((i) => i.key !== item.key))}
-                        aria-label="Remove line"
-                      >
-                        <Trash2 className="size-4 text-destructive" />
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-3 text-[11px] text-muted-foreground">
-                    {item.supplier_sku && <span>SKU {item.supplier_sku}</span>}
-                    {item.last_price != null && (
-                      <span>
-                        Last purchase {formatCurrency(item.last_price, form.currency ?? currency)}
-                      </span>
-                    )}
-                    {item.moq > 0 && <span>MOQ {item.moq}</span>}
-                  </div>
-                  {warn && (
-                    <p className="flex items-center gap-1.5 text-[11px] font-medium text-destructive">
-                      <AlertTriangle className="size-3.5" />
-                      Purchase price {variance! > 0 ? "increased" : "decreased"} by{" "}
-                      {Math.abs(variance!).toFixed(1)}% versus the last purchase.
-                    </p>
-                  )}
-                  {belowMoq && (
-                    <p className="text-[11px] font-medium text-destructive">
-                      Below the supplier minimum order quantity of {item.moq}.
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-4">
-            <div>
-              <Label className="mb-1.5 block text-xs">Shipping</Label>
-              <Input
-                type="number"
-                step="any"
-                value={form.shipping_cost ?? 0}
-                onChange={(e) => setForm({ ...form, shipping_cost: e.target.value })}
-              />
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Order discount</Label>
-              <Input
-                type="number"
-                step="any"
-                value={form.discount ?? 0}
-                onChange={(e) => setForm({ ...form, discount: e.target.value })}
-              />
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Other charges</Label>
-              <Input
-                type="number"
-                step="any"
-                value={form.other_charges ?? 0}
-                onChange={(e) => setForm({ ...form, other_charges: e.target.value })}
-              />
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">PO number</Label>
-              <Input
-                placeholder="Auto"
-                value={form.po_number ?? ""}
-                onChange={(e) => setForm({ ...form, po_number: e.target.value })}
-              />
-            </div>
-          </div>
-
-          <div>
-            <Label className="mb-1.5 block text-xs">Notes</Label>
-            <Textarea
-              value={form.notes ?? ""}
-              onChange={(e) => setForm({ ...form, notes: e.target.value })}
-            />
-          </div>
-
-          <div className="ml-auto w-full max-w-xs space-y-1 rounded-lg border border-border p-3 text-sm">
-            {[
-              ["Subtotal", subtotal],
-              ["Tax", tax],
-              ["Shipping", shipping],
-              ["Other charges", other],
-              ["Discount", -discount],
-            ].map(([label, value]) => (
-              <div key={label as string} className="flex justify-between">
-                <span className="text-muted-foreground">{label}</span>
-                <span>{formatCurrency(value as number, form.currency ?? currency)}</span>
-              </div>
-            ))}
-            <div className="flex justify-between border-t border-border pt-1 font-semibold">
-              <span>Grand total</span>
-              <span>{formatCurrency(grandTotal, form.currency ?? currency)}</span>
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={() => save.mutate()} disabled={save.isPending}>
-              {save.isPending ? "Saving..." : "Create order"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* -------- detail -------- */}
-      <Dialog open={!!viewing} onOpenChange={(o) => !o && setViewing(null)}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Order {viewing?.po_number}</DialogTitle>
-            <DialogDescription>
-              {viewing?.suppliers?.name ?? "No supplier"} · {formatDate(viewing?.order_date)} ·
-              expected {formatDate(viewing?.expected_date)} ·{" "}
-              {viewing?.warehouses?.name ?? "No location"}
-            </DialogDescription>
-          </DialogHeader>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Item</TableHead>
-                <TableHead className="text-right">Ordered</TableHead>
-                <TableHead className="text-right">Received</TableHead>
-                <TableHead className="text-right">Remaining</TableHead>
-                <TableHead className="text-right">Unit cost</TableHead>
-                <TableHead className="text-right">Total</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {viewItems.map((i) => (
-                <TableRow key={i.id}>
-                  <TableCell>
-                    {i.products?.name ?? "Item"}
-                    {i.supplier_sku && (
-                      <span className="block text-[11px] text-muted-foreground">
-                        SKU {i.supplier_sku}
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">{formatNumber(i.quantity, 0)}</TableCell>
-                  <TableCell className="text-right">
-                    {formatNumber(i.received_quantity ?? 0, 0)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {formatNumber(
-                      Math.max(
-                        0,
-                        Number(i.quantity) -
-                          Number(i.received_quantity ?? 0) -
-                          Number(i.damaged_quantity ?? 0) -
-                          Number(i.rejected_quantity ?? 0),
-                      ),
-                      0,
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {formatCurrency(i.unit_cost, viewing?.currency ?? currency)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {formatCurrency(i.total, viewing?.currency ?? currency)}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          <div className="ml-auto w-full max-w-xs space-y-1 text-sm">
-            {viewing && (
-              <>
-                {[
-                  ["Subtotal", viewing.subtotal],
-                  ["Tax", viewing.tax],
-                  ["Shipping", viewing.shipping_cost],
-                  ["Other", viewing.other_charges],
-                  ["Discount", -Number(viewing.discount ?? 0)],
-                ].map(([label, value]) => (
-                  <div key={label as string} className="flex justify-between">
-                    <span className="text-muted-foreground">{label}</span>
-                    <span>{formatCurrency(Number(value ?? 0), viewing.currency ?? currency)}</span>
-                  </div>
-                ))}
-                <div className="flex justify-between border-t border-border pt-1 font-semibold">
-                  <span>Grand total</span>
-                  <span>{formatCurrency(viewing.total, viewing.currency ?? currency)}</span>
-                </div>
-              </>
+                Clear filters
+              </PrimaryButton>
             )}
           </div>
-        </DialogContent>
-      </Dialog>
-
-      {receiving && (
-        <ReceiveDialog
-          order={receiving}
-          open={!!receiving}
-          onClose={() => setReceiving(null)}
-          trackBatch={feature("track_batch")}
-          trackExpiry={feature("track_expiry")}
-          trackSerial={feature("track_serial")}
-        />
+        </GroupCard>
+      ) : (
+        <GroupCard>
+          {filtered.map((po) => {
+            const tone = poStatusTone(po.rawStatus);
+            const iconTone =
+              tone === "red"
+                ? "red"
+                : tone === "green"
+                  ? "green"
+                  : tone === "blue"
+                    ? "blue"
+                    : "amber";
+            return (
+              <ListRow
+                key={po.id}
+                onClick={() => {
+                  setSelectedPoId(po.id);
+                  setMode("detail");
+                }}
+                leading={
+                  <IconTile tone={iconTone}>
+                    <Truck className="size-5" />
+                  </IconTile>
+                }
+                title={`${po.poNumber} · ${po.supplierName}`}
+                subtitle={[
+                  po.date,
+                  `${po.items.length} ${po.items.length === 1 ? "item" : "items"}`,
+                  poStatusLabel(po.rawStatus),
+                  po.expectedDate ? `Exp ${po.expectedDate.slice(0, 10)}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                trailing={
+                  <span className="font-display text-sm font-extrabold tabular-nums text-foreground">
+                    {formatPhp(po.total)}
+                  </span>
+                }
+                showChevron
+              />
+            );
+          })}
+        </GroupCard>
       )}
 
-      <SupplierReturnDialog order={returning} onOpenChange={(o) => !o && setReturning(null)} />
+      {/* Multi-Item New Purchase Order Modal */}
+      {openNew && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-6">
+          <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[16px] sm:border sm:p-5">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25 sm:hidden"
+            />
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl font-bold text-foreground">New purchase order</h2>
+              <button
+                type="button"
+                onClick={() => setOpenNew(false)}
+                aria-label="Close modal"
+                className="grid size-11 shrink-0 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border hover:bg-muted sm:size-9 sm:rounded-[10px]"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
 
-      <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Cancel purchase order {deleting?.po_number}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The order will remain in the audit history. Orders with received goods must be
-              reversed through a supplier return instead.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <Textarea
-            placeholder="Reason for cancellation (required)"
-            value={cancelReason}
-            onChange={(event) => setCancelReason(event.target.value)}
-          />
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={cancelReason.trim().length < 3 || cancelOrder.isPending}
-              onClick={() => deleting && cancelOrder.mutate(deleting)}
-            >
-              Cancel order
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </div>
+            {state.suppliers.length === 0 || state.items.length === 0 ? (
+              <GroupCard className="p-5 text-center">
+                <span className="block text-sm text-muted-foreground">
+                  Add a supplier and at least one catalog item before creating a purchase order.
+                </span>
+              </GroupCard>
+            ) : (
+              <form onSubmit={handleCreateOrder} className="space-y-4">
+                <GroupCard className="space-y-3 p-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="text-xs font-semibold text-muted-foreground">
+                        Supplier
+                      </label>
+                      <select
+                        value={activeSupplierId}
+                        onChange={(e) => setSupplierId(e.target.value)}
+                        className="mt-1 h-11 w-full rounded-[10px] border border-border bg-input-bg px-3 text-sm font-semibold text-foreground"
+                      >
+                        {state.suppliers.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                      {activeSupplier && (
+                        <div className="mt-1 truncate text-xs text-muted-foreground">
+                          {[activeSupplier.phone, activeSupplier.email]
+                            .filter(Boolean)
+                            .join(" · ") || "No phone/email saved"}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-semibold text-muted-foreground">
+                        Expected Delivery Date
+                      </label>
+                      <input
+                        type="date"
+                        value={expectedDate}
+                        onChange={(e) => setExpectedDate(e.target.value)}
+                        className="mt-1 h-11 w-full rounded-[10px] border border-border bg-input-bg px-3 text-sm font-semibold text-foreground"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Notes / Delivery Instructions
+                    </label>
+                    <input
+                      value={poNotes}
+                      onChange={(e) => setPoNotes(e.target.value)}
+                      placeholder="Optional delivery instructions or quotation ref"
+                      className="mt-1 h-11 w-full rounded-[10px] border border-border bg-input-bg px-3 text-sm text-foreground"
+                    />
+                  </div>
+                </GroupCard>
+
+                <GroupCard className="space-y-3 p-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Requested Items
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraftLines((prev) => [...prev, makeDraftLine(state.items[0])])
+                      }
+                      className="inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-[8px] border border-border bg-card px-3 text-xs font-bold text-foreground hover:bg-muted"
+                    >
+                      <Plus className="size-3.5" />
+                      Add item
+                    </button>
+                  </div>
+
+                  <div className="space-y-3">
+                    {draftLines.map((line) => {
+                      const prod = itemLookup.get(line.itemId);
+                      const unitOpts = unitsFor(
+                        prod?.sellBy || "pcs",
+                        state.unitConversions,
+                        line.itemId,
+                      );
+                      const lineSub = roundMoney2(
+                        (Number(line.qty) || 0) * (Number(line.unitCost) || 0),
+                      );
+                      return (
+                        <div
+                          key={line.key}
+                          className="grid grid-cols-12 items-end gap-2 rounded-[10px] border border-border bg-muted/30 p-3"
+                        >
+                          <div className="col-span-12 sm:col-span-5">
+                            <label className="text-xs font-semibold text-muted-foreground">
+                              Item
+                            </label>
+                            <select
+                              value={line.itemId}
+                              onChange={(e) => handleDraftItemChange(line.key, e.target.value)}
+                              className="mt-1 h-10 w-full rounded-[8px] border border-border bg-input-bg px-2.5 text-sm font-semibold text-foreground"
+                            >
+                              {state.items.map((it) => (
+                                <option key={it.id} value={it.id}>
+                                  {it.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="col-span-4 sm:col-span-2">
+                            <label className="text-xs font-semibold text-muted-foreground">
+                              Qty
+                            </label>
+                            <input
+                              type="number"
+                              min={0.01}
+                              step="any"
+                              value={line.qty}
+                              onChange={(e) => updateDraftLine(line.key, { qty: e.target.value })}
+                              className="mt-1 h-10 w-full rounded-[8px] border border-border bg-input-bg px-2.5 text-sm font-bold tabular-nums text-foreground"
+                            />
+                          </div>
+
+                          <div className="col-span-4 sm:col-span-2">
+                            <label className="text-xs font-semibold text-muted-foreground">
+                              Unit
+                            </label>
+                            <select
+                              value={line.unit}
+                              onChange={(e) => handleDraftUnitChange(line.key, e.target.value)}
+                              className="mt-1 h-10 w-full rounded-[8px] border border-border bg-input-bg px-2 text-sm font-semibold text-foreground"
+                            >
+                              {unitOpts.map((u) => (
+                                <option key={u} value={u}>
+                                  {u}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="col-span-4 sm:col-span-2">
+                            <label className="text-xs font-semibold text-muted-foreground">
+                              Unit cost
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={line.unitCost}
+                              onChange={(e) =>
+                                updateDraftLine(line.key, { unitCost: e.target.value })
+                              }
+                              className="mt-1 h-10 w-full rounded-[8px] border border-border bg-input-bg px-2.5 text-sm font-bold tabular-nums text-foreground"
+                            />
+                          </div>
+
+                          <div className="col-span-12 flex items-center justify-between gap-2 pt-1 sm:col-span-1 sm:justify-end sm:pt-0">
+                            <span className="text-xs font-bold tabular-nums text-foreground sm:hidden">
+                              Subtotal: {formatPhp(lineSub)}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={draftLines.length <= 1}
+                              onClick={() =>
+                                setDraftLines((prev) => prev.filter((l) => l.key !== line.key))
+                              }
+                              aria-label="Remove item"
+                              className="grid size-10 place-items-center rounded-[8px] border border-border bg-card text-muted-foreground hover:text-destructive disabled:opacity-40"
+                            >
+                              <Trash2 className="size-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-border pt-3 text-sm tabular-nums">
+                    <span className="font-semibold text-muted-foreground">
+                      Estimated Order Total (requires manager approval)
+                    </span>
+                    <span className="font-display text-base font-extrabold text-foreground">
+                      {formatPhp(draftGrandTotal)}
+                    </span>
+                  </div>
+                </GroupCard>
+
+                <PrimaryButton
+                  type="submit"
+                  disabled={isReadOnly || busy}
+                  title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+                >
+                  {busy ? "Submitting..." : "Submit for manager approval"}
+                </PrimaryButton>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+      {gmailDialogPo &&
+        (() => {
+          const payload = buildPoDraftPayload(gmailDialogPo);
+          return (
+            <GmailComposeDialog
+              open={Boolean(gmailDialogPo)}
+              onOpenChange={(next) => !next && setGmailDialogPo(null)}
+              title="Send purchase order"
+              description="Formatted PO HTML is copied automatically on open — review below, then click HTML draft to open Gmail and paste (Ctrl+V / Cmd+V)."
+              initialTo={payload.to}
+              initialSubject={payload.subject}
+              initialBodyText={payload.bodyText}
+              initialBodyHtml={payload.bodyHtml}
+              documentLabel={payload.documentLabel}
+              autoCopyOnOpen
+            />
+          );
+        })()}
+    </PageStage>
   );
 }
-
-export const Route = createFileRoute("/_authenticated/_shell/purchase-orders")({
-  head: () => ({
-    meta: [
-      { title: "Purchase Orders — Daraven ERP" },
-      {
-        name: "description",
-        content: "Raise supplier orders, approve them and receive goods with full audit history.",
-      },
-      { property: "og:title", content: "Purchase Orders — Daraven ERP" },
-      {
-        property: "og:description",
-        content: "Raise supplier orders, approve them and receive goods with full audit history.",
-      },
-    ],
-  }),
-  component: PurchaseOrdersPage,
-});

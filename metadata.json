@@ -1,0 +1,6 @@
+{
+  "name": "Daraven ERP & POS",
+  "description": "Comprehensive POS, Inventory, and Business Management ERP with multi-store, tax compliance, and analytics.",
+  "capabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"],
+  "permissions": []
+}

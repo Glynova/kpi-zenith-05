@@ -13,14 +13,13 @@ import {
 } from "./setup-wizard";
 
 describe("setup-wizard helpers", () => {
-  it("defines all 10 wizard steps in the expected sequence", () => {
+  it("defines all 9 single-location wizard steps in the expected sequence", () => {
     expect(WIZARD_STEPS).toEqual([
       "Business profile",
       "Legal & tax",
       "What you sell",
       "Inventory & tracking",
       "Sales & purchasing",
-      "Locations",
       "Units",
       "Costing",
       "Product defaults",
@@ -126,7 +125,7 @@ describe("setup-wizard helpers", () => {
     ).toHaveLength(1);
   });
 
-  it("deduplicates warehouses and starter units case-insensitively", () => {
+  it("keeps a single primary warehouse and deduplicates starter units case-insensitively", () => {
     const whPlan = planWarehouseMutations(
       [{ id: "w1", name: "Main Store", is_default: true }],
       [
@@ -136,8 +135,19 @@ describe("setup-wizard helpers", () => {
       true,
     );
     expect(whPlan.updates).toHaveLength(0);
-    expect(whPlan.inserts).toHaveLength(1);
-    expect(whPlan.inserts[0]?.name).toBe("Kitchen");
+    expect(whPlan.inserts).toHaveLength(0);
+
+    const freshWhPlan = planWarehouseMutations(
+      [],
+      [
+        { name: "Primary Shop", type: "store", address: "Makati" },
+        { name: "Extra Branch", type: "warehouse", address: "QC" },
+      ],
+      true,
+    );
+    expect(freshWhPlan.updates).toHaveLength(0);
+    expect(freshWhPlan.inserts).toHaveLength(1);
+    expect(freshWhPlan.inserts[0]?.name).toBe("Primary Shop");
 
     const unitPlan = planUnitMutations(
       ["PCS", "kg"],

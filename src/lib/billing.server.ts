@@ -152,6 +152,16 @@ function paymentMethodSummary(source: any): {
 
 /* ------------------------------------------------------------ plan sync */
 
+function providerIntervalForMonths(months: number): {
+  interval: "month" | "year";
+  intervalCount: number;
+} {
+  if (months >= 12 && months % 12 === 0) {
+    return { interval: "year", intervalCount: Math.max(1, months / 12) };
+  }
+  return { interval: "month", intervalCount: Math.max(1, months) };
+}
+
 export async function ensureProviderPlan(
   admin: Admin,
   plan: {
@@ -159,31 +169,42 @@ export async function ensureProviderPlan(
     slug: string;
     name: string;
     price: number | string;
+    currency?: string | null;
+    billing_interval?: string | null;
     description?: string | null;
     paymongo_plan_id?: string | null;
     paymongo_test_plan_id?: string | null;
   },
   mode: PayMongoMode,
 ): Promise<string> {
+  const { getUsdToPhpRateInfo } = await import("./fx.server");
+  const { resolvePlanPhpAmount, termLabelForPlan, termMonthsForPlan } = await import("./billing");
+  const fx = await getUsdToPhpRateInfo();
+  const phpAmount = resolvePlanPhpAmount(plan.price, plan.currency, fx.rate);
+  const months = termMonthsForPlan(plan);
+  const { interval, intervalCount } = providerIntervalForMonths(months);
+
   const col = providerPlanColumn(mode);
   const priceCol = mode === "test" ? "paymongo_test_synced_price" : "paymongo_synced_price";
   const existing = (plan as any)[col] as string | null | undefined;
   const syncedPrice = (plan as any)[priceCol];
   const priceUnchanged =
-    syncedPrice === null || syncedPrice === undefined || Number(syncedPrice) === Number(plan.price);
+    syncedPrice === null || syncedPrice === undefined || Number(syncedPrice) === phpAmount;
   if (existing && priceUnchanged) return existing;
   const client = paymongoClient(mode);
   const created = await client.createPlan({
     name: `Daraven ${plan.name}`,
-    description: plan.description ?? `Daraven ERP ${plan.name} plan (monthly)`,
-    amount: Number(plan.price),
+    description: plan.description ?? `Daraven All-Access (${termLabelForPlan(plan)})`,
+    amount: phpAmount,
     slug: plan.slug,
+    interval,
+    intervalCount,
   });
   await admin
     .from("subscription_plans")
     .update({
       [col]: created.data.id,
-      [priceCol]: Number(plan.price),
+      [priceCol]: phpAmount,
       paymongo_synced_at: nowIso(),
     })
     .eq("id", plan.id);
@@ -198,8 +219,178 @@ export type PlanSyncResult = {
   error?: string;
 };
 
+/**
+ * Idempotently upsert all 7 All-Access plan rows (plus their active features,
+ * retired flags, and 1-business / 1-location quotas in `plan_entitlements`,
+ * marking retired legacy `free`/`pro`/`business` rows inactive) whenever any
+ * active All-Access slug is missing or its entitlements drift.
+ */
+export async function ensureAllAccessPlansSeeded(admin: Admin): Promise<any[]> {
+  const {
+    ALL_ACCESS_SLUGS,
+    ALL_ACCESS_TERMS,
+    FEATURE_KEYS,
+    LIMIT_DEFAULT_VALUES,
+    LIMIT_KEYS,
+    RETIRED_FEATURE_KEYS,
+    isAllAccessSlug,
+  } = await import("./billing");
+
+  const { data: existingAll, error: checkErr } = await admin
+    .from("subscription_plans")
+    .select("*")
+    .in("slug", [...ALL_ACCESS_SLUGS]);
+  if (checkErr) throw checkErr;
+
+  const bySlug = new Map<string, any>((existingAll ?? []).map((p: any) => [String(p.slug), p]));
+  const missingOrInactive = ALL_ACCESS_TERMS.filter((t) => {
+    const row = bySlug.get(t.slug);
+    return !row || row.status !== "active";
+  });
+
+  if (missingOrInactive.length > 0) {
+    // 1. Retire legacy tiers without breaking historical subscription FKs.
+    await admin
+      .from("subscription_plans")
+      .update({ status: "inactive" })
+      .in("slug", ["free", "pro", "business"])
+      .eq("status", "active");
+
+    // 2. Upsert all 7 canonical All-Access terms by unique slug.
+    const planRows = ALL_ACCESS_TERMS.map((t) => ({
+      name: t.name,
+      slug: t.slug,
+      description: t.description,
+      price: t.totalUsd,
+      currency: "USD",
+      billing_interval: t.billingInterval,
+      trial_days: t.trialDays,
+      sort_order: t.sortOrder,
+      status: "active",
+    }));
+
+    const { data: upserted, error: upsertErr } = await admin
+      .from("subscription_plans")
+      .upsert(planRows, { onConflict: "slug" })
+      .select("*");
+    if (upsertErr) throw upsertErr;
+
+    for (const p of (upserted ?? []) as any[]) {
+      if (isAllAccessSlug(p?.slug)) bySlug.set(p.slug, p);
+    }
+
+    // Re-read if the Supabase client/double did not return rows from upsert().select().
+    if (ALL_ACCESS_TERMS.some((t) => !bySlug.get(t.slug)?.id)) {
+      const { data: reloaded } = await admin
+        .from("subscription_plans")
+        .select("*")
+        .in("slug", [...ALL_ACCESS_SLUGS]);
+      for (const p of (reloaded ?? []) as any[]) {
+        if (isAllAccessSlug(p?.slug)) bySlug.set(p.slug, p);
+      }
+    }
+  }
+
+  // 3. Ensure active entitlements match canonical keys, retired flags, and quotas (1 business / 1 location).
+  const activePlans = ALL_ACCESS_TERMS.map((t) => bySlug.get(t.slug)).filter(Boolean);
+  const planIds = activePlans.map((p: any) => p.id).filter(Boolean);
+  if (planIds.length > 0) {
+    const retiredSet = new Set<string>(RETIRED_FEATURE_KEYS);
+    const expectedEntries: Array<{
+      feature_key: string;
+      enabled: boolean;
+      limit_value: number | null;
+    }> = [
+      ...FEATURE_KEYS.map((feature_key) => ({
+        feature_key,
+        enabled: !retiredSet.has(feature_key),
+        limit_value: null,
+      })),
+      ...LIMIT_KEYS.map((feature_key) => ({
+        feature_key,
+        enabled: true,
+        limit_value: LIMIT_DEFAULT_VALUES[feature_key],
+      })),
+    ];
+
+    let needsEntUpsert = missingOrInactive.length > 0;
+    if (!needsEntUpsert) {
+      const { data: existingEnts } = await admin
+        .from("plan_entitlements")
+        .select("plan_id, feature_key, enabled, limit_value")
+        .in("plan_id", planIds);
+      const entMap = new Map<string, { enabled: boolean; limit_value: number | null }>();
+      for (const row of (existingEnts ?? []) as any[]) {
+        entMap.set(`${row.plan_id}:${row.feature_key}`, {
+          enabled: Boolean(row.enabled),
+          limit_value: row.limit_value == null ? null : Number(row.limit_value),
+        });
+      }
+      for (const p of activePlans) {
+        for (const exp of expectedEntries) {
+          const cur = entMap.get(`${p.id}:${exp.feature_key}`);
+          if (!cur || cur.enabled !== exp.enabled || cur.limit_value !== exp.limit_value) {
+            needsEntUpsert = true;
+            break;
+          }
+        }
+        if (needsEntUpsert) break;
+      }
+    }
+
+    if (needsEntUpsert) {
+      const entitlementRows: Array<{
+        plan_id: string;
+        feature_key: string;
+        enabled: boolean;
+        limit_value: number | null;
+      }> = [];
+      for (const p of activePlans) {
+        if (!p?.id) continue;
+        for (const exp of expectedEntries) {
+          entitlementRows.push({
+            plan_id: p.id,
+            feature_key: exp.feature_key,
+            enabled: exp.enabled,
+            limit_value: exp.limit_value,
+          });
+        }
+      }
+      const { error: entErr } = await admin
+        .from("plan_entitlements")
+        .upsert(entitlementRows, { onConflict: "plan_id,feature_key" });
+      if (entErr) {
+        console.error("Failed to upsert All-Access plan entitlements during auto-seed", entErr);
+      }
+    }
+  }
+
+  return activePlans;
+}
+
+/**
+ * Look up an active plan by slug, automatically seeding the All-Access catalog
+ * on the fly if `slug` is a valid `ALL_ACCESS_SLUGS` term and is missing from DB.
+ */
+export async function resolveOrSeedAllAccessPlan(admin: Admin, slug: string): Promise<any | null> {
+  const { data: direct, error } = await admin
+    .from("subscription_plans")
+    .select("*")
+    .eq("slug", slug)
+    .maybeSingle();
+  if (error) throw error;
+  if (direct && direct.status === "active") return direct;
+
+  const { isAllAccessSlug } = await import("./billing");
+  if (!isAllAccessSlug(slug)) return direct ?? null;
+
+  const seeded = await ensureAllAccessPlansSeeded(admin);
+  return seeded.find((p: any) => p?.slug === slug) ?? null;
+}
+
 /** Make sure every paid plan exists at PayMongo for the given mode. Never throws per plan. */
 export async function syncPlans(admin: Admin, mode: PayMongoMode): Promise<PlanSyncResult[]> {
+  await ensureAllAccessPlansSeeded(admin);
   const { data: plans, error } = await admin
     .from("subscription_plans")
     .select("*")
@@ -241,15 +432,6 @@ async function planByProviderId(admin: Admin, providerPlanId: string | null) {
     .from("subscription_plans")
     .select("*")
     .or(`paymongo_plan_id.eq.${providerPlanId},paymongo_test_plan_id.eq.${providerPlanId}`)
-    .maybeSingle();
-  return data ?? null;
-}
-
-async function planBySlug(admin: Admin, slug: string) {
-  const { data } = await admin
-    .from("subscription_plans")
-    .select("*")
-    .eq("slug", slug)
     .maybeSingle();
   return data ?? null;
 }
@@ -422,11 +604,17 @@ export async function createCheckout(
     };
   const mode = cfg.mode;
 
-  const plan = await planBySlug(admin, input.planSlug);
+  const plan = await resolveOrSeedAllAccessPlan(admin, input.planSlug);
   if (!plan || plan.status !== "active")
     return { ok: false, code: "plan_not_found", reason: "That plan is not available." };
   if (Number(plan.price) <= 0)
-    return { ok: false, code: "free_plan", reason: "The Free plan does not need a checkout." };
+    return { ok: false, code: "free_plan", reason: "This plan does not require payment." };
+
+  const { getUsdToPhpRateInfo } = await import("./fx.server");
+  const { resolvePlanPhpAmount, resolvePlanUsdAmount } = await import("./billing");
+  const fx = await getUsdToPhpRateInfo();
+  const phpAmount = resolvePlanPhpAmount(plan.price, plan.currency, fx.rate);
+  const usdAmount = resolvePlanUsdAmount(plan.price, plan.currency, fx.rate);
 
   const { data: business } = await admin
     .from("businesses")
@@ -457,7 +645,7 @@ export async function createCheckout(
       ok: false,
       code: "use_change_plan",
       reason:
-        "This workspace already has an active subscription. Change the plan from Billing instead.",
+        "This workspace already has an active subscription. Change the term from Plan & billing instead.",
     };
 
   // Promo: validate now, redeem at activation (a failed checkout must not burn a code).
@@ -470,7 +658,7 @@ export async function createCheckout(
       code: input.promoCode,
       businessId: input.businessId,
       planSlug: plan.slug,
-      amount: Number(plan.price),
+      amount: phpAmount,
     });
     if (!check.ok)
       return {
@@ -491,6 +679,9 @@ export async function createCheckout(
       originalAmount: check.originalAmount,
       discountAmount: check.discountAmount,
       finalAmount: check.finalAmount,
+      minimumApplied: check.minimumApplied,
+      usdAmount,
+      fxRate: fx.rate,
     };
   }
 
@@ -522,12 +713,14 @@ export async function createCheckout(
       plan_id: plan.id,
       created_by: input.userId,
       status: "pending",
-      amount: Number(plan.price),
+      amount: phpAmount,
       currency: "PHP",
       test_mode: mode === "test",
       payment_method_type: input.paymentMethodType ?? null,
       promo_code: promoCode,
-      promo_snapshot: promoSnapshot ? { ...promoSnapshot, providerPlanId } : { providerPlanId },
+      promo_snapshot: promoSnapshot
+        ? { ...promoSnapshot, providerPlanId }
+        : { providerPlanId, usdAmount, fxRate: fx.rate },
       paymongo_customer_id: customerId,
       expires_at: new Date(Date.now() + CHECKOUT_TTL_HOURS * 3600_000).toISOString(),
     })
@@ -584,9 +777,11 @@ export async function activateFromProvider(
   if (!planId)
     throw new BillingError("plan_unresolved", "Could not resolve the plan for this subscription.");
 
+  const resolvedPlan = await planById(admin, planId);
+  const { termMonthsForPlan } = await import("./billing");
   const period = periodFromSubscription(attrs);
   const start = period.start ?? nowIso();
-  const end = period.end ?? addMonths(start, 1);
+  const end = period.end ?? addMonths(start, termMonthsForPlan(resolvedPlan));
   const invoiceId = invoiceIdFromSubscription(attrs);
   const piId =
     paymentIntentIdFromSubscription(attrs) ?? input.checkout?.paymongo_payment_intent_id ?? null;
@@ -681,25 +876,21 @@ export async function activateFromProvider(
       status: "superseded",
     });
 
-    if (checkout.promo_snapshot?.["code"]) {
-      const { validatePromoCode, redeemPromoCode } = await import("./affiliate.server");
+    if (checkout.promo_code || checkout.promo_snapshot?.["code"]) {
+      const { redeemCheckoutPromoSnapshot } = await import("./affiliate.server");
       const { PROVIDER_APPLIES_DISCOUNTS } = await import("./billing");
-      const check = await validatePromoCode(admin, {
-        code: String(checkout.promo_snapshot["code"]),
+      await redeemCheckoutPromoSnapshot(admin, {
+        checkoutId: checkout.id,
+        promoCode: checkout.promo_code,
+        promoSnapshot: checkout.promo_snapshot,
         businessId: input.businessId,
-        planSlug: (await planById(admin, planId))?.slug ?? "pro",
-        amount: Number(checkout.amount),
+        subscriptionId: subRow.id,
+        planId,
+        planSlug: resolvedPlan?.slug ?? "all_access_1m",
+        fallbackAmount: Number(checkout.amount),
+        userId: checkout.created_by,
+        providerApplied: PROVIDER_APPLIES_DISCOUNTS,
       });
-      if (check.ok) {
-        await redeemPromoCode(admin, {
-          check,
-          providerApplied: PROVIDER_APPLIES_DISCOUNTS,
-          businessId: input.businessId,
-          subscriptionId: subRow.id,
-          planId,
-          userId: checkout.created_by,
-        });
-      }
     }
   }
 
@@ -854,6 +1045,8 @@ export async function applyInvoicePaid(
     statusOverride: "paid",
   });
 
+  const { termMonthsForPlan } = await import("./billing");
+  const subPlan = await planById(admin, sub.plan_id);
   const start = toIso(attrs["billing_cycle_start"] ?? attrs["period_start"]);
   const end = toIso(attrs["billing_cycle_end"] ?? attrs["period_end"]);
   const patch: Record<string, unknown> = {
@@ -865,7 +1058,7 @@ export async function applyInvoicePaid(
   if (piId) patch["latest_payment_intent_id"] = piId;
   if (start) patch["current_period_start"] = start;
   if (end) patch["current_period_end"] = end;
-  else if (start) patch["current_period_end"] = addMonths(start, 1);
+  else if (start) patch["current_period_end"] = addMonths(start, termMonthsForPlan(subPlan));
   // A scheduled downgrade takes effect on the first invoice of the new cycle.
   if (sub.pending_plan_id) {
     patch["plan_id"] = sub.pending_plan_id;
@@ -1414,8 +1607,6 @@ export async function cancelSubscriptionForBusiness(
     .eq("business_id", input.businessId)
     .maybeSingle();
   if (!sub) return { ok: false as const, reason: "No subscription found." };
-  const free = await planBySlug(admin, "free");
-  if (!free) return { ok: false as const, reason: "Free plan missing." };
 
   await closeOpenCheckouts(admin, input.businessId, { status: "cancelled" });
 
@@ -1522,14 +1713,14 @@ export async function changePlanForBusiness(
     .select("*")
     .eq("business_id", input.businessId)
     .maybeSingle();
-  const target = await planBySlug(admin, input.planSlug);
+  const target = await resolveOrSeedAllAccessPlan(admin, input.planSlug);
   if (!sub || !target)
     return { ok: false as const, code: "not_found", reason: "Subscription or plan not found." };
   if (Number(target.price) <= 0)
     return {
       ok: false as const,
       code: "use_cancel",
-      reason: "Cancel the subscription to move to Free.",
+      reason: "Cancel the subscription instead.",
     };
   if (
     !sub.paymongo_subscription_id ||
@@ -2189,3 +2380,67 @@ export function checkoutToView(
 }
 
 export type CheckoutView = ReturnType<typeof checkoutToView>;
+
+export async function upsertBusinessSubscription(
+  admin: Admin,
+  input: {
+    businessId: string;
+    planSlug: string;
+    status: string;
+    currentPeriodStart: string;
+    currentPeriodEnd: string;
+    provider?: string;
+    providerSubscriptionId?: string;
+    testMode?: boolean;
+  },
+) {
+  const plan = await resolveOrSeedAllAccessPlan(admin, input.planSlug);
+  if (!plan) throw new BillingError("plan_not_found", "Plan not found");
+
+  const { data: current } = await admin
+    .from("subscriptions")
+    .select("*")
+    .eq("business_id", input.businessId)
+    .maybeSingle();
+
+  const patch: Record<string, unknown> = {
+    business_id: input.businessId,
+    plan_id: plan.id,
+    status: input.status,
+    test_mode: input.testMode ?? false,
+    trial_ends_at: null,
+    cancelled_at: null,
+    cancel_at_period_end: false,
+    ended_at: null,
+    pending_plan_id: null,
+    pending_plan_effective_at: null,
+    payment_method_type: input.provider ?? "paypal",
+    current_period_start: input.currentPeriodStart,
+    current_period_end: input.currentPeriodEnd,
+    paymongo_subscription_id:
+      input.providerSubscriptionId ?? current?.paymongo_subscription_id ?? null,
+    activated_at: current?.activated_at ?? nowIso(),
+    last_synced_at: nowIso(),
+  };
+
+  const { data, error } = await admin
+    .from("subscriptions")
+    .upsert(patch, { onConflict: "business_id" })
+    .select("*")
+    .single();
+  if (error) throw error;
+
+  const { setReferralStatus } = await import("./affiliate.server");
+  await setReferralStatus(admin, input.businessId, "active");
+
+  await logEvent(admin, {
+    businessId: input.businessId,
+    subscriptionId: data?.id ?? null,
+    type: "subscription.activated",
+    source: "user",
+    payload: { provider: input.provider ?? "paypal", plan_slug: input.planSlug },
+    livemode: true,
+  });
+
+  return data;
+}

@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { canCollectQrPayment, matchesExactQrAmount, resolvePosQrSettlement } from "@/lib/qrph-core";
 
 const QR_TTL_MS = 30 * 60 * 1000;
 
@@ -49,17 +50,21 @@ export const createQrPhPayment = createServerFn({ method: "POST" })
     if (inv.document_status === "void" || ["cancelled", "voided", "draft"].includes(inv.status))
       throw new Error("This invoice can't be paid");
 
-    const { data: canWrite } = await supabase.rpc("can_write_business", {
+    const { data: role, error: roleError } = await supabase.rpc("business_role", {
       _business_id: inv.business_id,
     });
-    if (!canWrite) throw new Error("You don't have permission to collect payments");
+    if (roleError || !canCollectQrPayment(String(role ?? ""))) {
+      throw new Error("You don't have permission to collect payments");
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as any;
+    const { assertServerActiveSubscription } = await import("@/lib/subscription-guard.server");
+    await assertServerActiveSubscription(admin, inv.business_id);
 
     const balance = Number(inv.total ?? 0) - Number(inv.paid ?? 0);
     const amount = Math.round(balance * 100);
     if (amount < 100) throw new Error("Balance must be at least ₱1.00 for QR Ph");
-
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const admin = supabaseAdmin as any;
 
     // Reuse a still-valid pending QR for the same amount.
     const { data: existing } = await admin
@@ -126,10 +131,16 @@ export const checkQrPhPayment = createServerFn({ method: "POST" })
     const supabase = context.supabase as any;
     const { data: row } = await supabase
       .from("qrph_payments")
-      .select("status, amount_centavos, payment_intent_id")
+      .select("business_id, status, amount_centavos, payment_intent_id")
       .eq("payment_intent_id", data.paymentIntentId)
       .maybeSingle();
     if (!row) throw new Error("Payment not found");
+    const { data: role, error: permissionError } = await supabase.rpc("business_role", {
+      _business_id: row.business_id,
+    });
+    if (permissionError || !canCollectQrPayment(String(role ?? ""))) {
+      throw new Error("You do not have permission to verify this payment.");
+    }
     if (row.status !== "pending") return { status: row.status };
 
     const { readConfig } = await import("@/lib/paymongo.server");
@@ -149,3 +160,192 @@ export const checkQrPhPayment = createServerFn({ method: "POST" })
     }
     return { status: row.status };
   });
+
+export type PosQrPhResult =
+  | {
+      configured: false;
+      mode: "test" | "live";
+    }
+  | {
+      configured: true;
+      mode: "test" | "live";
+      qr_image: string;
+      payment_intent_id: string;
+      expires_at: string;
+      amount_centavos: number;
+      status: string;
+    };
+
+/** Check PayMongo readiness and create a real QR Ph payment intent for a POS counter total. */
+export const createPosQrPhPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().uuid(),
+        amountPhp: z.number().finite().min(1).max(21_474_836.47),
+        description: z.string().max(160).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<PosQrPhResult> => {
+    const supabase = context.supabase as any;
+    const { data: role, error: permErr } = await supabase.rpc("business_role", {
+      _business_id: data.businessId,
+    });
+    if (permErr) throw new Error(permErr.message);
+    if (!canCollectQrPayment(String(role ?? ""))) {
+      throw new Error("You don't have permission to collect payments");
+    }
+
+    const { readServerEnv } = await import("@/lib/env");
+    if (readServerEnv("SUPABASE_URL") && readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { assertServerActiveSubscription } = await import("@/lib/subscription-guard.server");
+      await assertServerActiveSubscription(supabaseAdmin as any, data.businessId);
+    }
+
+    const { readConfig } = await import("@/lib/paymongo.server");
+    const cfg = readConfig();
+    if (!cfg.configured || !cfg.secretKey) {
+      return { configured: false, mode: cfg.mode };
+    }
+
+    const amount = Math.round(data.amountPhp * 100);
+    if (amount < 100) {
+      throw new Error("QR Ph requires at least ₱1.00");
+    }
+
+    const pi = await pm("/payment_intents", cfg.secretKey, cfg.apiBase, {
+      data: {
+        attributes: {
+          amount,
+          currency: "PHP",
+          payment_method_allowed: ["qrph"],
+          description: data.description?.trim() || "Daraven POS sale",
+          metadata: { business_id: data.businessId, source: "daraven_pos_qrph" },
+        },
+      },
+    });
+    const method = await pm("/payment_methods", cfg.secretKey, cfg.apiBase, {
+      data: { attributes: { type: "qrph" } },
+    });
+    const att = await pm(`/payment_intents/${pi.data.id}/attach`, cfg.secretKey, cfg.apiBase, {
+      data: {
+        attributes: { payment_method: method.data.id, client_key: pi.data.attributes.client_key },
+      },
+    });
+    const qr: string | undefined = att?.data?.attributes?.next_action?.code?.image_url;
+    if (!qr) throw new Error("PayMongo did not return a QR code");
+
+    const expiresAt = new Date(Date.now() + QR_TTL_MS).toISOString();
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error: saveError } = await (supabaseAdmin as any).from("pos_qrph_payments").insert({
+      business_id: data.businessId,
+      payment_intent_id: pi.data.id,
+      amount_centavos: amount,
+      mode: cfg.mode,
+      status: "pending",
+      expires_at: expiresAt,
+      created_by: context.userId,
+    });
+    if (saveError) throw new Error("Could not register this QR payment for the current shop.");
+
+    return {
+      configured: true,
+      mode: cfg.mode,
+      qr_image: qr,
+      payment_intent_id: pi.data.id as string,
+      expires_at: expiresAt,
+      amount_centavos: amount,
+      status: String(att?.data?.attributes?.status ?? "awaiting_next_action"),
+    };
+  });
+
+/** Poll PayMongo for whether a POS QR Ph payment intent has succeeded. */
+export const checkPosQrPhPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().uuid(),
+        paymentIntentId: z.string().regex(/^pi_[A-Za-z0-9_-]{6,120}$/),
+      })
+      .parse(d),
+  )
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<{ status: string; paid: boolean; paymentId: string | null }> => {
+      const supabase = context.supabase as any;
+      const { data: role, error: permErr } = await supabase.rpc("business_role", {
+        _business_id: data.businessId,
+      });
+      if (permErr) throw new Error(permErr.message);
+      if (!canCollectQrPayment(String(role ?? ""))) throw new Error("Forbidden");
+
+      const { data: row, error: rowError } = await supabase
+        .from("pos_qrph_payments")
+        .select(
+          "id, business_id, payment_intent_id, amount_centavos, status, expires_at, paymongo_payment_id",
+        )
+        .eq("business_id", data.businessId)
+        .eq("payment_intent_id", data.paymentIntentId)
+        .maybeSingle();
+      if (rowError || !row) throw new Error("Payment not found for this shop.");
+      if (row.status === "paid") {
+        return { status: "paid", paid: true, paymentId: row.paymongo_payment_id ?? null };
+      }
+      if (!["pending", "expired"].includes(row.status)) {
+        return { status: row.status, paid: false, paymentId: null };
+      }
+
+      const { readConfig } = await import("@/lib/paymongo.server");
+      const cfg = readConfig();
+      if (!cfg.configured || !cfg.secretKey) {
+        return { status: "unconfigured", paid: false, paymentId: null };
+      }
+
+      const pi = await pm(`/payment_intents/${row.payment_intent_id}`, cfg.secretKey, cfg.apiBase);
+      const attrs = pi?.data?.attributes ?? {};
+      if (
+        attrs?.metadata?.business_id !== data.businessId ||
+        attrs?.metadata?.source !== "daraven_pos_qrph" ||
+        String(attrs?.currency ?? "").toUpperCase() !== "PHP" ||
+        !matchesExactQrAmount(Number(attrs?.amount), Number(row.amount_centavos))
+      ) {
+        throw new Error("Payment intent does not belong to this shop");
+      }
+      const status = String(attrs.status ?? "pending");
+      const settlement = resolvePosQrSettlement(status, row.expires_at, Date.now());
+      const payment = (attrs.payments ?? [])[0];
+      const paymentAmount = Number(payment?.attributes?.amount ?? attrs.amount);
+      if (status === "succeeded") {
+        if (!matchesExactQrAmount(paymentAmount, Number(row.amount_centavos))) {
+          throw new Error("PayMongo payment amount does not match the recorded QR total.");
+        }
+        const paymentId = (payment?.id as string) ?? null;
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { error: updateError } = await (supabaseAdmin as any)
+          .from("pos_qrph_payments")
+          .update({ status: "paid", paymongo_payment_id: paymentId })
+          .eq("id", row.id)
+          .in("status", ["pending", "expired"]);
+        if (updateError) throw new Error("Could not confirm the QR payment for this shop.");
+      } else if (settlement === "expired" && row.status === "pending") {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { error: updateError } = await (supabaseAdmin as any)
+          .from("pos_qrph_payments")
+          .update({ status: "expired" })
+          .eq("id", row.id)
+          .eq("status", "pending");
+        if (updateError) throw new Error("Could not update this QR payment.");
+      }
+      return {
+        status: settlement === "expired" ? "expired" : status,
+        paid: status === "succeeded",
+        paymentId: (payment?.id as string) ?? null,
+      };
+    },
+  );

@@ -1,891 +1,1132 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { useMemo, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Search, Trash2, Eye, Printer, FileText, Undo2, Ban } from "lucide-react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { Download, FileText, Printer, Receipt, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
-import { db, type Row } from "@/lib/db";
-import { useBusiness } from "@/lib/business-context";
-import { formatCurrency, formatDate, titleCase, todayISO } from "@/lib/format";
-import { fetchAllQueryRows, usePagination } from "@/lib/pagination";
-import { printDocument } from "@/lib/print";
-import { PageHeader, EmptyState } from "@/components/page-header";
-import { TablePagination } from "@/components/table-pagination";
-import { ReturnDialog } from "@/components/return-dialog";
-import { LineItemsEditor, emptyLine, type LineItem } from "@/components/line-items";
-import { createSale, orderTotals, completeSale, ManagerApprovalRequiredError } from "@/lib/sales";
-import { isPostedSale } from "@/lib/kpi";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import { Textarea } from "@/components/ui/textarea";
-import { Skeleton } from "@/components/ui/skeleton";
-import { REGEXP_ONLY_DIGITS } from "input-otp";
+import { InlineStatus, LedgerSurface, SegmentedBar } from "@/components/financial-ui";
+import { ReceiptPaperPreview } from "@/components/receipt/receipt-paper-preview";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+  ActionBar,
+  BackHeader,
+  FilterPills,
+  GroupCard,
+  IconTile,
+  ListRow,
+  ManagerPinModal,
+  PageStage,
+  PrimaryButton,
+  SearchField,
+  ShopLoadingState,
+  StatusPill,
+} from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  DEFAULT_BUSINESS_TIMEZONE,
+  formatBusinessRelativeDateLabel,
+  getDateRange,
+  isoDateKey,
+  useBusinessDateKey,
+} from "@/lib/date-range";
+import { formatExactReceiptDateTime } from "@/lib/format";
+import { getInvoiceStatusTone, getQuotationStatusTone, isInvoiceOverdue } from "@/lib/invoices";
+import { resolvePackCountryCode } from "@/lib/locale-catalog";
+import { formatOrderFulfillmentSummary, getOrderFulfillmentLabel } from "@/lib/pos-order-details";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+  formatPaymentMethodSummaryLabel,
+  formatSalePaymentReferenceSummary,
+} from "@/lib/pos-split-payment";
+import { printHtmlDocument } from "@/lib/print-frame";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  buildSalesLedgerCsv,
+  buildSalesLedgerPrintHtml,
+  buildUnifiedSalesLedgerRows,
+  isInvoiceFinancialRecord,
+  summarizeSalesLedger,
+} from "@/lib/sales-ledger";
+import { useShopStore, type ShopSale } from "@/lib/shop-store";
+import { isManagerOrOwnerStaffRole } from "@/lib/staff-pins";
+import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
+import { buildThermalReceiptPayloadFromSaleAndSnapshots } from "@/lib/tax/receipt-template";
+import {
+  getCompliancePack,
+  getEffectiveTaxIdLabel,
+  normalizeComplianceCountryCode,
+} from "@/lib/tax/compliance-packs";
+import { loadBusinessTaxWorkspace } from "@/lib/tax/service";
+import { printThermalReceipt } from "@/lib/thermal-printer";
+import { cn } from "@/lib/utils";
 
-const SALE_TYPES = ["walk_in", "wholesale", "credit", "return", "refund"];
-const PAYMENT_METHODS = ["cash", "card", "bank_transfer", "mobile_money", "cheque", "credit"];
+type SalesHistoryTab = "ledger" | "pos" | "invoices" | "quotations";
 
-function SalesPage() {
-  const { businessId, business, currency, canWrite, userId, feature, settings, role } =
-    useBusiness();
-  const queryClient = useQueryClient();
+export const Route = createFileRoute("/_authenticated/_shell/sales")({
+  component: SalesHistoryPage,
+});
+
+function downloadCsvFile(filename: string, content: string) {
+  const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+function SalesHistoryPage() {
+  const navigate = useNavigate();
+  const { state, loading, refundSale, discardOfflineSaleItem, verifyStaffPin, formatPhp } =
+    useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
+  const readOnlyTitle = isReadOnly ? "Renew in Billing to refund sales" : undefined;
+  const [activeTab, setActiveTab] = useState<SalesHistoryTab>("ledger");
   const [search, setSearch] = useState("");
-  const [open, setOpen] = useState(false);
-  const [viewing, setViewing] = useState<Row | null>(null);
-  const [deleting, setDeleting] = useState<Row | null>(null);
-  const [returning, setReturning] = useState<Row | null>(null);
-  const [items, setItems] = useState<LineItem[]>([emptyLine()]);
-  const [form, setForm] = useState<Row>({});
-  const [approvalSaleId, setApprovalSaleId] = useState<string | null>(null);
-  const [managerPin, setManagerPin] = useState("");
+  const [filter, setFilter] = useState<"all" | "Paid" | "Pay later" | "Refunded">("all");
+  const [dateWindow, setDateWindow] = useState<"all" | "today" | "last7" | "last30">("all");
+  const [selected, setSelected] = useState<ShopSale | null>(null);
+  const [refundMode, setRefundMode] = useState(false);
+  const [refundMethod, setRefundMethod] = useState<"Cash" | "GCash">("Cash");
+  const [refundReason, setRefundReason] = useState("Customer changed mind");
+  const [refunding, setRefunding] = useState(false);
+  const [refundPinOpen, setRefundPinOpen] = useState(false);
+  const [cancelPendingOpen, setCancelPendingOpen] = useState(false);
+  const [cancelPendingReason, setCancelPendingReason] = useState("Canceled before sync");
+  const [cancelingPending, setCancelingPending] = useState(false);
+  const [printingReceipt, setPrintingReceipt] = useState(false);
 
-  const salesQuery = useQuery({
-    queryKey: ["sales", businessId],
-    enabled: !!businessId,
-    queryFn: () =>
-      fetchAllQueryRows<Row>((from, to) =>
-        db
-          .from("sales")
-          .select("*, customers(name,email,phone)")
-          .eq("business_id", businessId)
-          .order("sale_date", { ascending: false })
-          .range(from, to),
-      ),
+  const tz = state.timezone || DEFAULT_BUSINESS_TIMEZONE;
+  const todayKey = useBusinessDateKey(tz);
+
+  const { data: taxWorkspace } = useQuery({
+    queryKey: ["tax-workspace", state.businessId],
+    enabled: !!state.businessId,
+    queryFn: () => loadBusinessTaxWorkspace(state.businessId!),
   });
 
-  const { data: products = [] } = useQuery({
-    queryKey: ["products-lite", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data } = await db
-        .from("products")
-        .select(
-          "id,name,selling_price,cost_price,average_cost,tax_rate,default_tax_type,stock,negative_stock_mode",
-        )
-        .eq("business_id", businessId)
-        .order("name");
-      return (data ?? []) as Row[];
-    },
-  });
-
-  const complianceQuery = useQuery({
-    queryKey: ["compliance", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data, error } = await db
-        .from("business_compliance")
-        .select("jurisdiction,vat_registration_type")
-        .eq("business_id", businessId)
-        .maybeSingle();
-      if (error) throw error;
-      return data as Row | null;
-    },
-  });
-  const taxEnabled =
-    complianceQuery.data?.jurisdiction !== "PH" ||
-    complianceQuery.data?.vat_registration_type === "vat";
-
-  const { data: productVariants = [] } = useQuery({
-    queryKey: ["variants-lite", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data } = await db
-        .from("product_variants")
-        .select("id,product_id,name,sku,barcode,selling_price,cost_price,stock,status")
-        .eq("business_id", businessId)
-        .order("name");
-      return (data ?? []) as Row[];
-    },
-  });
-
-  const { data: customers = [] } = useQuery({
-    queryKey: ["customers-lite", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const { data } = await db
-        .from("customers")
-        .select("id,name,email,phone,address,tax_id,type")
-        .eq("business_id", businessId)
-        .order("name");
-      return (data ?? []) as Row[];
-    },
-  });
-
-  const { data: viewItems = [] } = useQuery({
-    queryKey: ["sale-items", viewing?.id],
-    enabled: !!viewing?.id,
-    queryFn: async () => {
-      const { data } = await db.from("sale_items").select("*").eq("sale_id", viewing!.id);
-      return (data ?? []) as Row[];
-    },
-  });
-
-  const orderDiscount = Number(form.discount ?? 0);
-  const totals = orderTotals(
-    items
-      .filter((item) => item.product_id && item.quantity > 0)
-      .map((item) => ({
-        key: item.key,
-        product_id: item.product_id!,
-        product_name: item.product_name,
-        quantity: Number(item.quantity),
-        unit_price: Number(item.unit_price),
-        unit_cost: Number(item.unit_cost),
-        discount: Number(item.discount || 0),
-        discount_type: "amount" as const,
-        tax_rate: taxEnabled ? Number(item.tax_rate ?? business?.tax_rate ?? 0) : 0,
-        tax_type: item.tax_type,
-      })),
-    { orderDiscount, orderDiscountType: "amount" },
+  const activeComplianceCode = normalizeComplianceCountryCode(
+    ((taxWorkspace?.profile?.invoiceTemplateConfig as Record<string, unknown> | undefined)
+      ?.compliancePackCode as string | undefined) ?? taxWorkspace?.profile?.countryCode,
+    taxWorkspace?.profile,
   );
-  const { subtotal, discount, tax, total } = totals;
-  const paid = form.payment_status === "paid" ? total : Number(form.paid ?? 0);
+  const activeCompliancePack = getCompliancePack(activeComplianceCode, taxWorkspace?.profile);
+  const activeTaxIdLabel = getEffectiveTaxIdLabel(activeCompliancePack, taxWorkspace?.profile);
+  const isVatRegistered = Boolean(
+    taxWorkspace?.profile?.taxStatus === "vat_registered" ||
+    taxWorkspace?.profile?.taxStatus === "gst_registered" ||
+    taxWorkspace?.profile?.taxStatus === "sales_tax_registered" ||
+    state.vatRegistered,
+  );
 
-  const save = useMutation({
-    mutationFn: async () => {
-      const valid = items.filter((i) => i.product_id && i.quantity > 0);
-      if (!valid.length) throw new Error("Add at least one line item");
-      if (!complianceQuery.data)
-        throw new Error("Load the business tax registration before saving");
-      for (const i of valid) {
-        const needsVariant = productVariants.some(
-          (v) => v.product_id === i.product_id && v.status !== "archived",
-        );
-        if (needsVariant && !i.variant_id)
-          throw new Error(`Choose a variant for ${i.product_name || "the selected product"}`);
-      }
-      const buyer = customers.find((customer) => customer.id === form.customer_id);
-      if (
-        complianceQuery.data.jurisdiction === "PH" &&
-        ["business", "company", "wholesale", "corporate"].includes(String(buyer?.type)) &&
-        !String(buyer?.tax_id ?? "").trim()
-      ) {
-        throw new Error("A business buyer TIN is required");
-      }
+  const financialInvoices = useMemo(
+    () => state.invoices.filter((inv) => isInvoiceFinancialRecord(inv)),
+    [state.invoices],
+  );
+  const quotationPipeline = useMemo(
+    () => state.invoices.filter((inv) => !isInvoiceFinancialRecord(inv)),
+    [state.invoices],
+  );
 
-      const paidNow = form.payment_status === "paid" ? total : Math.min(paid, Number(total));
-      // Create the draft, its lines and initial payment atomically, then post
-      // through complete_sale(), which updates stock and accounting.
-      const sale = await createSale({
-        businessId: businessId!,
-        documentType: "sale",
-        customerId: form.customer_id || null,
-        locationId: form.location_id || null,
-        channel: "manual",
-        saleDate: form.sale_date ?? todayISO(),
-        paymentMethod: form.payment_method ?? "cash",
-        notes: form.notes || null,
-        status: "draft",
-        orderDiscount,
-        orderDiscountType: "amount",
-        createdBy: userId,
-        payments:
-          paidNow > 0.001
-            ? [
-                {
-                  method: form.payment_method ?? "cash",
-                  amount: paidNow,
-                },
-              ]
-            : [],
-        lines: valid.map((i) => ({
-          key: i.key,
-          product_id: i.product_id!,
-          variant_id: i.variant_id,
-          product_name: i.product_name,
-          quantity: Number(i.quantity),
-          unit_price: Number(i.unit_price),
-          unit_cost: Number(i.unit_cost),
-          discount: Number(i.discount || 0),
-          tax_rate: taxEnabled ? Number(i.tax_rate ?? business?.tax_rate ?? 0) : 0,
-          tax_type: i.tax_type,
-        })),
-      });
-      try {
-        await completeSale(sale.id);
-      } catch (err) {
-        if (err instanceof ManagerApprovalRequiredError) {
-          setApprovalSaleId(sale.id);
-          setManagerPin("");
-          return { sale, approvalPending: true as const };
-        }
-        throw err;
-      }
-      return { sale, approvalPending: false as const };
-    },
-    onSuccess: (res) => {
-      if (res.approvalPending) {
-        toast.info("Manager approval required — enter an enrolled PIN to post this sale.");
-        return;
-      }
-      toast.success("Sale recorded — stock and cash updated");
-      queryClient.invalidateQueries({ queryKey: ["sales", businessId] });
-      queryClient.invalidateQueries({ queryKey: ["products-lite", businessId] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard", businessId] });
-      setOpen(false);
-    },
-    onError: (e: any) => toast.error(e.message ?? "Could not record the sale"),
-  });
+  const allLedgerRows = useMemo(
+    () =>
+      buildUnifiedSalesLedgerRows({
+        invoices: state.invoices,
+        sales: state.sales,
+        customers: state.customers,
+        isVatRegistered,
+      }),
+    [state.invoices, state.sales, state.customers, isVatRegistered],
+  );
 
-  const approveWithPin = useMutation({
-    mutationFn: async () => {
-      if (!approvalSaleId) throw new Error("No pending sale to approve");
-      await completeSale(approvalSaleId, { pin: managerPin });
-    },
-    onSuccess: () => {
-      toast.success("Sale approved and posted — stock and cash updated");
-      setApprovalSaleId(null);
-      setManagerPin("");
-      setOpen(false);
-      queryClient.invalidateQueries({ queryKey: ["sales", businessId] });
-      queryClient.invalidateQueries({ queryKey: ["products-lite", businessId] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard", businessId] });
-    },
-    onError: (e: any) => toast.error(e.message ?? "Manager approval failed"),
-  });
-
-  const [voidReason, setVoidReason] = useState("");
-  const isPosted = (row: Row | null) =>
-    !!row && (row.inventory_posted || ["completed", "fulfilled"].includes(String(row.status)));
-  const remove = useMutation({
-    mutationFn: async (row: Row) => {
-      if (isPosted(row)) {
-        const { error } = await db.rpc("void_sale", { _sale_id: row.id, _reason: voidReason });
-        if (error) throw error;
-        return;
-      }
-      const { error } = await db.rpc("cancel_draft_sale", {
-        _sale_id: row.id,
-        _reason: voidReason,
-      });
-      if (error) throw error;
-    },
-    onSuccess: (_d, row) => {
-      toast.success(
-        isPosted(row)
-          ? "Sale voided. The original is kept with a reversal."
-          : "Draft sale cancelled",
-      );
-      setVoidReason("");
-      queryClient.invalidateQueries({ queryKey: ["sales", businessId] });
-      setDeleting(null);
-    },
-    onError: (e: any) => toast.error(e.message ?? "Delete failed"),
-  });
-
-  const createInvoice = useMutation({
-    mutationFn: async (sale: Row) => {
-      const { data: existing } = await db
-        .from("invoices")
-        .select("id")
-        .eq("sale_id", sale.id)
-        .maybeSingle();
-      if (existing) throw new Error("An invoice already exists for this sale");
-      const { error } = await db.from("invoices").insert({
-        business_id: businessId,
-        sale_id: sale.id,
-        customer_id: sale.customer_id,
-        invoice_number: "pending", // replaced by the server's sequential number
-        status: Number(sale.paid) >= Number(sale.total) ? "paid" : "unpaid",
-        issue_date: sale.sale_date,
-        subtotal: sale.subtotal,
-        discount: sale.discount,
-        tax: sale.tax,
-        total: sale.total,
-        paid: sale.paid,
-        terms: business?.invoice_terms ?? null,
-      });
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      toast.success("Invoice created");
-      queryClient.invalidateQueries({ queryKey: ["resource", "invoices", businessId] });
-    },
-    onError: (e: any) => toast.error(e.message ?? "Could not create the invoice"),
-  });
-
-  async function printSale(sale: Row) {
-    try {
-      const { data, error } = await db.from("sale_items").select("*").eq("sale_id", sale.id);
-      if (error) throw error;
-      const customer = customers.find((c) => c.id === sale.customer_id) ?? null;
-      const opened = await printDocument({
-        title: "Receipt",
-        business,
-        doc: sale,
-        party: customer,
-        items: data ?? [],
-        currency,
-      });
-      if (!opened) toast.error("Could not open print preview for this sale");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not log or print the sale");
-    }
+  if (loading) {
+    return <ShopLoadingState label="Loading sales history..." />;
   }
 
-  function openCreate() {
-    setForm({
-      sale_type: "walk_in",
-      payment_method: "cash",
-      payment_status: "paid",
-      sale_date: todayISO(),
-      discount: 0,
-      tax_rate: business?.tax_rate ?? 0,
-      paid: 0,
+  const activeRange =
+    dateWindow === "all" || dateWindow === "today"
+      ? null
+      : getDateRange({ preset: dateWindow }, { timezone: tz });
+
+  const matchesDateWindow = (dateStr: string | null | undefined) => {
+    if (dateWindow === "all") return true;
+    const key = dateStr ? (dateStr.length === 10 ? dateStr : isoDateKey(dateStr, tz)) : "";
+    if (!key) return true;
+    if (dateWindow === "today") return key === todayKey;
+    if (activeRange) return key >= activeRange.fromDate && key <= activeRange.toDate;
+    return true;
+  };
+
+  const qLower = search.trim().toLowerCase();
+
+  const filteredLedger = allLedgerRows.filter((row) => {
+    if (!matchesDateWindow(row.dateIso)) return false;
+    if (!qLower) return true;
+    return (
+      row.docNumber.toLowerCase().includes(qLower) ||
+      row.customerName.toLowerCase().includes(qLower) ||
+      row.customerTin.toLowerCase().includes(qLower) ||
+      row.sourceReference.toLowerCase().includes(qLower) ||
+      row.channel.toLowerCase().includes(qLower) ||
+      row.paymentMethod.toLowerCase().includes(qLower) ||
+      row.paymentStatus.toLowerCase().includes(qLower)
+    );
+  });
+
+  const ledgerTotals = summarizeSalesLedger(filteredLedger);
+
+  const filtered = state.sales.filter((s) => {
+    if (filter !== "all" && s.status !== filter) return false;
+    if (!matchesDateWindow(s.createdAt)) return false;
+    if (!qLower) return true;
+    return (
+      s.receiptNo.toLowerCase().includes(qLower) ||
+      s.customerName.toLowerCase().includes(qLower) ||
+      (getOrderFulfillmentLabel(s.orderType) ?? "").toLowerCase().includes(qLower) ||
+      (s.tableLabel ?? "").toLowerCase().includes(qLower) ||
+      (s.fulfillmentNote ?? "").toLowerCase().includes(qLower) ||
+      (s.gcashRef ?? "").toLowerCase().includes(qLower) ||
+      (s.walletAccountName ?? "").toLowerCase().includes(qLower) ||
+      (s.paymentBreakdown ?? []).some(
+        (p) =>
+          (p.reference ?? "").toLowerCase().includes(qLower) ||
+          (p.walletAccountName ?? "").toLowerCase().includes(qLower),
+      ) ||
+      s.items.some((i) => i.name.toLowerCase().includes(qLower))
+    );
+  });
+
+  const posShiftTotal = filtered.reduce(
+    (sum, s) => (s.status === "Refunded" ? sum : sum + s.total),
+    0,
+  );
+  const filteredInvoices = financialInvoices.filter((inv) => {
+    if (!matchesDateWindow(inv.rawIssuedDate ?? inv.issuedDate)) return false;
+    if (!qLower) return true;
+    return (
+      inv.invoiceNumber.toLowerCase().includes(qLower) ||
+      inv.customerName.toLowerCase().includes(qLower) ||
+      (inv.customerTin ?? "").toLowerCase().includes(qLower) ||
+      (inv.sourceQuotationNumber ?? "").toLowerCase().includes(qLower) ||
+      inv.status.toLowerCase().includes(qLower)
+    );
+  });
+  const invoiceBalanceDueTotal = filteredInvoices.reduce(
+    (sum, inv) => (inv.status === "Void" ? sum : sum + Math.max(0, inv.amount - (inv.paid ?? 0))),
+    0,
+  );
+  const filteredQuotations = quotationPipeline.filter((qt) => {
+    if (!matchesDateWindow(qt.rawIssuedDate ?? qt.issuedDate)) return false;
+    if (!qLower) return true;
+    return (
+      qt.invoiceNumber.toLowerCase().includes(qLower) ||
+      qt.customerName.toLowerCase().includes(qLower) ||
+      (qt.quotationStatus ?? "Draft").toLowerCase().includes(qLower) ||
+      (qt.convertedInvoiceNumber ?? "").toLowerCase().includes(qLower)
+    );
+  });
+
+  const periodLabel =
+    dateWindow === "today"
+      ? `Today (${todayKey})`
+      : dateWindow === "last7"
+        ? "Last 7 days"
+        : dateWindow === "last30"
+          ? "Last 30 days"
+          : "All dates";
+
+  const handleExportLedgerCsv = () => {
+    const csv = buildSalesLedgerCsv(filteredLedger, state.shopName || "Business");
+    downloadCsvFile(`sales-ledger-${todayKey}.csv`, csv);
+    toast.success(`Exported ${filteredLedger.length} rows to CSV`);
+  };
+
+  const handlePrintLedgerPdf = () => {
+    const html = buildSalesLedgerPrintHtml({
+      rows: filteredLedger,
+      businessName: state.shopName || "Business",
+      businessTin: taxWorkspace?.profile?.tin ?? state.tin,
+      currencyCode: state.currencyCode || "PHP",
+      periodLabel,
     });
-    setItems([emptyLine()]);
-    setOpen(true);
+    printHtmlDocument(html, { title: `Unified Sales Ledger (${periodLabel})` });
+  };
+
+  if (selected && refundMode) {
+    return (
+      <PageStage size="narrow">
+        <BackHeader
+          title="Refund"
+          subtitle={`Receipt ${selected.receiptNo} · ${selected.customerName}`}
+          onBack={() => setRefundMode(false)}
+        />
+
+        <ReadOnlyUpgradeNotice actionLabel="process refunds" />
+
+        <GroupCard className="space-y-4 p-5">
+          <div>
+            <span className="block text-xs font-semibold text-muted-foreground">
+              Give money back via
+            </span>
+            <div className="mt-2 grid grid-cols-2 gap-2.5">
+              {(["Cash", "GCash"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setRefundMethod(m)}
+                  className={cn(
+                    "h-12 rounded-2xl text-sm font-semibold",
+                    refundMethod === m
+                      ? "bg-pill-active text-pill-active-foreground"
+                      : "bg-muted text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground">Reason</label>
+            <input
+              value={refundReason}
+              onChange={(e) => setRefundReason(e.target.value)}
+              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground"
+            />
+          </div>
+        </GroupCard>
+
+        <ActionBar>
+          <PrimaryButton
+            inline
+            variant="danger"
+            disabled={refunding || isReadOnly}
+            title={readOnlyTitle}
+            onClick={async () => {
+              if (isReadOnly) return;
+              const effectiveRole = state.activePosCashier?.role ?? state.businessRole;
+              if (!isManagerOrOwnerStaffRole(effectiveRole)) {
+                const hasManagerPin = state.staff.some(
+                  (s) => s.hasPin && isManagerOrOwnerStaffRole(s.role),
+                );
+                if (!hasManagerPin) {
+                  toast.error(
+                    "Manager or owner approval is required for refunds. Set a Manager PIN in Staff first.",
+                  );
+                  return;
+                }
+                setRefundPinOpen(true);
+                return;
+              }
+              setRefunding(true);
+              try {
+                await refundSale(selected.id, `${refundMethod}: ${refundReason}`);
+                toast.success(`Refunded ${formatPhp(selected.total)}`);
+                setRefundMode(false);
+                setSelected(null);
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Could not refund sale.");
+              } finally {
+                setRefunding(false);
+              }
+            }}
+          >
+            {refunding ? "Refunding..." : `Give ${formatPhp(selected.total)} back`}
+          </PrimaryButton>
+        </ActionBar>
+
+        <ManagerPinModal
+          open={refundPinOpen}
+          title="Approve refund"
+          reason="Enter an Owner or Manager 4–6 digit PIN to process this refund."
+          confirmLabel="Approve refund"
+          onClose={() => setRefundPinOpen(false)}
+          onVerifyPin={async (enteredPin) => {
+            const res = await verifyStaffPin({
+              pin: enteredPin,
+              requiredRoles: ["Owner", "Manager"],
+            });
+            if (!res.verified) {
+              return res.message || "A Manager or Owner PIN is required.";
+            }
+            setRefunding(true);
+            try {
+              const approverNote = res.fullName ? ` (Approved by ${res.fullName})` : "";
+              await refundSale(selected.id, `${refundMethod}: ${refundReason}${approverNote}`);
+              toast.success(`Refunded ${formatPhp(selected.total)}`);
+              setRefundMode(false);
+              setSelected(null);
+            } finally {
+              setRefunding(false);
+            }
+            return true;
+          }}
+          onApproved={() => setRefundPinOpen(false)}
+        />
+      </PageStage>
+    );
   }
 
-  const rows = useMemo(() => {
-    const list = (salesQuery.data ?? []).filter(
-      (row) => row.document_type !== "pos_sale" || isPostedSale(row),
+  if (selected) {
+    const serialLookupById = new Map(
+      state.serials.filter((s) => s.id && s.serialNumber).map((s) => [s.id, s.serialNumber]),
     );
-    const q = search.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter((r) =>
-      [r.sale_number, r.sale_type, r.payment_method, r.customers?.name].some((v) =>
-        String(v ?? "")
-          .toLowerCase()
-          .includes(q),
-      ),
-    );
-  }, [salesQuery.data, search]);
+    const receiptPayload = buildThermalReceiptPayloadFromSaleAndSnapshots({
+      sale: selected,
+      activeProfile: taxWorkspace?.profile ?? null,
+      shopFallback: {
+        shopName: state.shopName || "My Shop",
+        logoUrl: state.businessLogoUrl,
+        address: state.address,
+        useRegisteredAddress: state.useRegisteredAddress,
+        customAddress: state.customAddress,
+        tin: state.tin,
+        phone: state.userPhone,
+        email: state.userEmail,
+        footer: state.receiptFooter || state.receiptSettings.footer,
+        currencyCode: state.currencyCode || "PHP",
+        timezone: state.timezone,
+        showVat: state.showVatOnReceipt,
+        countryCode: resolvePackCountryCode(state.country || "PH"),
+        taxStatus: state.taxStatus || undefined,
+        vatRegistered: state.vatRegistered,
+        eightPercentIncomeTaxOption: taxWorkspace?.profile.eightPercentIncomeTaxOption,
+      },
+      serialLookupById,
+    });
 
-  const pagination = usePagination(rows);
+    return (
+      <PageStage size="balanced">
+        <BackHeader
+          title={`Sale ${selected.receiptNo}`}
+          subtitle={`${formatExactReceiptDateTime(selected.createdAt, state.timezone) || selected.timeLabel} · ${selected.cashierName}`}
+          onBack={() => setSelected(null)}
+          right={
+            <StatusPill
+              tone={
+                selected.status === "Paid"
+                  ? "green"
+                  : selected.status === "Refunded"
+                    ? "red"
+                    : "amber"
+              }
+            >
+              {selected.status}
+            </StatusPill>
+          }
+        />
+
+        <div className="grid gap-5 md:grid-cols-[0.82fr_1.18fr] md:items-start">
+          <div className="space-y-4">
+            <dl className="shop-navy-card p-6 text-center">
+              <dt className="text-xs text-white/70">
+                {[
+                  formatPaymentMethodSummaryLabel(
+                    selected.method,
+                    selected.paymentBreakdown,
+                    selected.walletAccountName,
+                  ),
+                  getOrderFulfillmentLabel(selected.orderType),
+                  selected.tableLabel,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </dt>
+              <dd className="shop-hero-fluid mt-1 font-display font-extrabold tabular-nums">
+                {formatPhp(selected.total)}
+              </dd>
+              <dd className="mt-1 text-xs text-white/75">{selected.customerName}</dd>
+              {(() => {
+                const refSummary = formatSalePaymentReferenceSummary({
+                  method: selected.method,
+                  singleRef: selected.gcashRef,
+                  paymentBreakdown: selected.paymentBreakdown,
+                });
+                return refSummary ? (
+                  <dd className="mt-1.5 font-mono text-xs tabular-nums text-white/80">
+                    {refSummary}
+                  </dd>
+                ) : null;
+              })()}
+              {selected.fulfillmentNote && (
+                <dd className="mt-1 text-xs text-white/70">Note: {selected.fulfillmentNote}</dd>
+              )}
+            </dl>
+
+            <ActionBar align="start">
+              <PrimaryButton
+                inline
+                variant="white"
+                disabled={printingReceipt}
+                onClick={async () => {
+                  setPrintingReceipt(true);
+                  try {
+                    const res = await printThermalReceipt(receiptPayload, state.receiptSettings);
+                    toast.success(
+                      res.mode === "system"
+                        ? "Receipt opened for printing"
+                        : `Printed on ${res.printerLabel ?? "thermal printer"}`,
+                    );
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Could not print receipt.");
+                  } finally {
+                    setPrintingReceipt(false);
+                  }
+                }}
+              >
+                <Printer className="size-4" />
+                {printingReceipt ? "Printing..." : "Print receipt"}
+              </PrimaryButton>
+              {selected.status !== "Refunded" &&
+                !selected.queuedOffline &&
+                !selected.pendingInvoiceNumber && (
+                  <PrimaryButton
+                    inline
+                    variant="white"
+                    disabled={isReadOnly}
+                    title={readOnlyTitle}
+                    onClick={() => setRefundMode(true)}
+                  >
+                    <RotateCcw className="size-4 text-destructive" />
+                    Refund this sale
+                  </PrimaryButton>
+                )}
+              {selected.status !== "Refunded" &&
+                (selected.queuedOffline || selected.pendingInvoiceNumber) && (
+                  <PrimaryButton
+                    inline
+                    variant="white"
+                    disabled={isReadOnly || cancelingPending}
+                    title="Cancels this offline order locally without using an official BIR Sales Invoice number"
+                    onClick={() => {
+                      setCancelPendingReason("Canceled before sync");
+                      setCancelPendingOpen(true);
+                    }}
+                  >
+                    <RotateCcw className="size-4 text-amber-700 dark:text-amber-300" />
+                    Cancel local order
+                  </PrimaryButton>
+                )}
+            </ActionBar>
+            {selected.queuedOffline || selected.pendingInvoiceNumber ? (
+              <p className="text-xs text-muted-foreground">
+                Pending Sync · Official BIR void is blocked until synced. Cancel locally to avoid
+                consuming an invoice number.
+              </p>
+            ) : selected.status === "Refunded" ? (
+              <p className="text-xs text-muted-foreground">
+                This record is already refunded/voided and locked for audit compliance.
+              </p>
+            ) : null}
+            {cancelPendingOpen && (
+              <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+                <div className="text-sm font-semibold text-foreground">
+                  Cancel unsynced order locally?
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Removes this pending order from the sync queue so no official BIR Sales Invoice
+                  number is wasted.
+                </p>
+                <input
+                  value={cancelPendingReason}
+                  onChange={(e) => setCancelPendingReason(e.target.value)}
+                  placeholder="Reason (e.g. Duplicate ring-up)"
+                  className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <PrimaryButton inline variant="white" onClick={() => setCancelPendingOpen(false)}>
+                    Keep order
+                  </PrimaryButton>
+                  <PrimaryButton
+                    inline
+                    disabled={cancelingPending || !cancelPendingReason.trim()}
+                    onClick={async () => {
+                      setCancelingPending(true);
+                      try {
+                        await discardOfflineSaleItem(selected.id);
+                        toast.success(
+                          `Canceled local order (${cancelPendingReason.trim()}). No invoice number used.`,
+                        );
+                        setCancelPendingOpen(false);
+                        setSelected(null);
+                      } catch (err) {
+                        toast.error(
+                          err instanceof Error ? err.message : "Could not cancel local order.",
+                        );
+                      } finally {
+                        setCancelingPending(false);
+                      }
+                    }}
+                  >
+                    {cancelingPending ? "Canceling..." : "Confirm local cancel"}
+                  </PrimaryButton>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-4">
+            <GroupCard>
+              {selected.items.length === 0 ? (
+                <div className="p-6 text-center text-sm text-muted-foreground">
+                  No line items recorded on this receipt.
+                </div>
+              ) : (
+                selected.items.map((line, i) => (
+                  <ListRow
+                    key={i}
+                    title={line.name}
+                    subtitle={`${line.qty} × ${formatPhp(line.price)}`}
+                    trailing={
+                      <span className="font-display text-sm font-bold tabular-nums">
+                        {formatPhp(line.qty * line.price)}
+                      </span>
+                    }
+                  />
+                ))
+              )}
+            </GroupCard>
+
+            <ReceiptPaperPreview payload={receiptPayload} compact />
+          </div>
+        </div>
+      </PageStage>
+    );
+  }
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Sales"
-        description="Record walk-in, wholesale and credit sales with live stock, cash and receivables updates."
-        actions={
-          canWrite && (
-            <Button size="sm" onClick={openCreate}>
-              <Plus className="size-4" /> New sale
-            </Button>
-          )
+    <PageStage size="balanced">
+      <BackHeader
+        title="Sales history"
+        backTo="/dashboard"
+        right={
+          activeTab === "ledger" ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportLedgerCsv}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
+              >
+                <Download className="size-3.5" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={handlePrintLedgerPdf}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+              >
+                <Printer className="size-3.5" />
+                PDF
+              </button>
+            </div>
+          ) : undefined
         }
       />
 
-      <div className="relative max-w-sm">
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            pagination.resetPage();
-          }}
-          placeholder="Search sales..."
-          className="pl-9"
+      <SegmentedBar
+        value={activeTab}
+        onChange={setActiveTab}
+        options={[
+          { id: "ledger", label: `All Sales (${allLedgerRows.length})` },
+          { id: "pos", label: `POS Receipts (${state.sales.length})` },
+          { id: "invoices", label: `Invoices (${financialInvoices.length})` },
+          { id: "quotations", label: `Quotations (${quotationPipeline.length})` },
+        ]}
+      />
+
+      <SearchField
+        value={search}
+        onChange={setSearch}
+        placeholder={
+          activeTab === "ledger"
+            ? "Search INV-, POS-, customer, TIN, or ref"
+            : activeTab === "pos"
+              ? "Search POS receipt or item"
+              : activeTab === "invoices"
+                ? "Search INV-, customer, TIN, or QT-"
+                : "Search QT-, customer, or status"
+        }
+      />
+
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        {activeTab === "pos" ? (
+          <FilterPills
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { id: "all", label: `All ${state.sales.length}` },
+              { id: "Paid", label: "Paid" },
+              { id: "Pay later", label: "Pay later" },
+              { id: "Refunded", label: "Refunded" },
+            ]}
+          />
+        ) : (
+          <span className="text-xs font-medium text-muted-foreground">
+            {activeTab === "ledger"
+              ? "Chronological INV- & POS journal · Quotations (QT-) excluded"
+              : activeTab === "invoices"
+                ? `Open balance due: ${formatPhp(invoiceBalanceDueTotal)}`
+                : "Non-financial pipeline · Excluded from revenue, tax & AR totals"}
+          </span>
+        )}
+        <FilterPills
+          value={dateWindow}
+          onChange={setDateWindow}
+          options={[
+            { id: "today", label: "Today" },
+            { id: "last7", label: "7 days" },
+            { id: "last30", label: "30 days" },
+            { id: "all", label: "All dates" },
+          ]}
         />
       </div>
 
-      {salesQuery.isLoading ? (
-        <div className="space-y-2">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-12 w-full" />
-          ))}
-        </div>
-      ) : rows.length === 0 ? (
-        <EmptyState
-          title="No sales yet"
-          description="Record your first sale to start tracking revenue, margin and stock."
-          action={canWrite ? <Button onClick={openCreate}>Record a sale</Button> : undefined}
-        />
-      ) : (
-        <div className="surface-panel">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Sale #</TableHead>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Customer</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Total</TableHead>
-                  <TableHead>Paid</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {pagination.items.map((row) => (
-                  <TableRow key={row.id}>
-                    <TableCell className="whitespace-nowrap font-medium">
-                      {row.sale_number}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">{formatDate(row.sale_date)}</TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {row.customers?.name ?? (
-                        <span className="text-muted-foreground">Walk-in</span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="secondary">{titleCase(String(row.sale_type))}</Badge>
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {formatCurrency(row.total, currency)}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {formatCurrency(row.paid, currency)}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={row.payment_status === "paid" ? "default" : "secondary"}>
-                        {titleCase(String(row.payment_status))}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => setViewing(row)}
-                        aria-label="View"
-                      >
-                        <Eye className="size-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => printSale(row)}
-                        aria-label="Print receipt"
-                      >
-                        <Printer className="size-4" />
-                      </Button>
-                      {canWrite && (
-                        <>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => createInvoice.mutate(row)}
-                            aria-label="Create invoice"
-                          >
-                            <FileText className="size-4" />
-                          </Button>
-                          {feature("enable_returns") &&
-                            String(row.document_type ?? "sale") !== "return" && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => setReturning(row)}
-                                aria-label="Return items"
-                              >
-                                <Undo2 className="size-4" />
-                              </Button>
-                            )}
-                          {row.status !== "voided" && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => setDeleting(row)}
-                              aria-label={isPosted(row) ? "Void sale" : "Delete draft"}
-                            >
-                              {isPosted(row) ? (
-                                <Ban className="size-4 text-destructive" />
-                              ) : (
-                                <Trash2 className="size-4 text-destructive" />
-                              )}
-                            </Button>
-                          )}
-                        </>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+      {activeTab === "ledger" && (
+        <>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <LedgerSurface className="p-3">
+              <span className="block text-xs font-medium text-muted-foreground">
+                Finalized Docs
+              </span>
+              <span className="mt-0.5 block font-display text-lg font-bold tabular-nums text-foreground">
+                {ledgerTotals.totalCount}
+              </span>
+              {ledgerTotals.totalCount > ledgerTotals.count && (
+                <span className="block text-xs text-muted-foreground">
+                  {ledgerTotals.count} active · {ledgerTotals.totalCount - ledgerTotals.count}{" "}
+                  void/refunded
+                </span>
+              )}
+            </LedgerSurface>
+            <LedgerSurface className="p-3">
+              <span className="block text-xs font-medium text-muted-foreground">Gross Sales</span>
+              <span className="mt-0.5 block font-display text-lg font-bold tabular-nums text-foreground">
+                {formatPhp(ledgerTotals.grossTotal)}
+              </span>
+            </LedgerSurface>
+            <LedgerSurface className="p-3">
+              <span className="block text-xs font-medium text-muted-foreground">Output VAT</span>
+              <span className="mt-0.5 block font-display text-lg font-bold tabular-nums text-foreground">
+                {formatPhp(ledgerTotals.vatAmount)}
+              </span>
+            </LedgerSurface>
+            <LedgerSurface className="p-3">
+              <span className="block text-xs font-medium text-muted-foreground">Open Balance</span>
+              <span className="mt-0.5 block font-display text-lg font-bold tabular-nums text-foreground">
+                {formatPhp(ledgerTotals.balanceDueTotal)}
+              </span>
+            </LedgerSurface>
           </div>
-          <TablePagination
-            total={pagination.total}
-            page={pagination.page}
-            pageSize={pagination.pageSize}
-            onPageChange={pagination.setPage}
-            onPageSizeChange={pagination.setPageSize}
-          />
-        </div>
+
+          <LedgerSurface className="overflow-hidden">
+            {filteredLedger.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 p-7 text-center">
+                <h2 className="font-display text-base font-bold text-foreground">
+                  No finalized sales in this view
+                </h2>
+                <span className="text-xs text-muted-foreground">
+                  Quotations (QT-) are excluded until converted into an INV- Sales Invoice.
+                </span>
+              </div>
+            ) : (
+              <>
+                {/* Mobile (< 768px): Thumb-friendly stacked cards, zero horizontal scrolling */}
+                <div className="divide-y divide-border md:hidden">
+                  {filteredLedger.map((row) => (
+                    <button
+                      key={row.id}
+                      type="button"
+                      onClick={() => {
+                        if (row.channel === "POS") {
+                          const matched = state.sales.find((s) => s.id === row.sourceId);
+                          if (matched) setSelected(matched);
+                        } else {
+                          void navigate({ to: "/invoices" });
+                        }
+                      }}
+                      className={cn(
+                        "block w-full space-y-2 p-4 text-left transition-colors active:bg-muted/40",
+                        row.isVoidOrRefunded && "opacity-60",
+                      )}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate font-mono text-sm font-semibold text-foreground">
+                              {row.docNumber}
+                            </span>
+                            <span
+                              className={cn(
+                                "inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide",
+                                row.channel === "Invoice"
+                                  ? "bg-primary/15 text-primary"
+                                  : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+                              )}
+                            >
+                              {row.channel}
+                            </span>
+                          </div>
+                          <span className="mt-0.5 block truncate text-xs font-medium text-foreground">
+                            {row.customerName}
+                            {row.customerTin ? (
+                              <span className="ml-1.5 font-mono text-xs font-normal text-muted-foreground">
+                                {activeTaxIdLabel} {row.customerTin}
+                              </span>
+                            ) : null}
+                          </span>
+                        </div>
+                        <span
+                          className={cn(
+                            "shrink-0 font-mono text-sm font-bold tabular-nums text-foreground",
+                            row.isVoidOrRefunded && "line-through",
+                          )}
+                        >
+                          {formatPhp(row.grossAmount)}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono">{row.dateIso || row.dateLabel}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{row.paymentMethod}</span>
+                        </div>
+                        <InlineStatus
+                          tone={
+                            row.paymentStatus === "Paid"
+                              ? "nominal"
+                              : row.paymentStatus === "Partially Paid"
+                                ? "accent"
+                                : row.paymentStatus === "Late" || row.paymentStatus === "Refunded"
+                                  ? "danger"
+                                  : row.paymentStatus === "Void"
+                                    ? "muted"
+                                    : "warning"
+                          }
+                        >
+                          {row.paymentStatus}
+                        </InlineStatus>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Desktop (>= 768px): Compact full-width table, zero horizontal scrollbars */}
+                <div className="hidden md:block">
+                  <table className="w-full table-fixed border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <th className="w-[12%] px-3 py-2.5">Date</th>
+                        <th className="w-[16%] px-3 py-2.5">Doc No.</th>
+                        <th className="w-[10%] px-2 py-2.5">Channel</th>
+                        <th className="w-[22%] px-3 py-2.5">Customer</th>
+                        <th className="w-[12%] px-3 py-2.5 text-right">Total</th>
+                        <th className="w-[10%] px-2 py-2.5 text-right">
+                          {activeCompliancePack.taxLabelShort}
+                        </th>
+                        <th className="w-[9%] px-2 py-2.5">Method</th>
+                        <th className="w-[9%] px-2 py-2.5">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {filteredLedger.map((row) => (
+                        <tr
+                          key={row.id}
+                          onClick={() => {
+                            if (row.channel === "POS") {
+                              const matched = state.sales.find((s) => s.id === row.sourceId);
+                              if (matched) setSelected(matched);
+                            } else {
+                              void navigate({ to: "/invoices" });
+                            }
+                          }}
+                          className={cn(
+                            "cursor-pointer transition-colors hover:bg-muted/40",
+                            row.isVoidOrRefunded && "opacity-60",
+                          )}
+                        >
+                          <td className="truncate px-3 py-2.5 font-mono text-muted-foreground">
+                            {row.dateIso || row.dateLabel}
+                          </td>
+                          <td
+                            className="truncate px-3 py-2.5 font-mono font-semibold text-foreground"
+                            title={row.docNumber}
+                          >
+                            {row.docNumber}
+                          </td>
+                          <td className="px-2 py-2.5">
+                            <span
+                              className={cn(
+                                "inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide",
+                                row.channel === "Invoice"
+                                  ? "bg-primary/15 text-primary"
+                                  : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+                              )}
+                            >
+                              {row.channel}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <span
+                              className="block truncate font-medium text-foreground"
+                              title={row.customerName}
+                            >
+                              {row.customerName}
+                            </span>
+                            {row.customerTin && (
+                              <span className="block truncate font-mono text-xs text-muted-foreground">
+                                {activeTaxIdLabel} {row.customerTin}
+                              </span>
+                            )}
+                          </td>
+                          <td
+                            className={cn(
+                              "px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-foreground",
+                              row.isVoidOrRefunded && "line-through",
+                            )}
+                          >
+                            {formatPhp(row.grossAmount)}
+                          </td>
+                          <td className="px-2 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
+                            {row.vatAmount > 0 ? formatPhp(row.vatAmount) : "—"}
+                          </td>
+                          <td
+                            className="truncate px-2 py-2.5 text-muted-foreground"
+                            title={row.paymentMethod}
+                          >
+                            {row.paymentMethod}
+                          </td>
+                          <td className="px-2 py-2.5">
+                            <InlineStatus
+                              tone={
+                                row.paymentStatus === "Paid"
+                                  ? "nominal"
+                                  : row.paymentStatus === "Partially Paid"
+                                    ? "accent"
+                                    : row.paymentStatus === "Late" ||
+                                        row.paymentStatus === "Refunded"
+                                      ? "danger"
+                                      : row.paymentStatus === "Void"
+                                        ? "muted"
+                                        : "warning"
+                              }
+                            >
+                              {row.paymentStatus}
+                            </InlineStatus>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </LedgerSurface>
+        </>
       )}
 
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-          <DialogHeader>
-            <DialogTitle>New sale</DialogTitle>
-            <DialogDescription>
-              Stock, cash flow and receivables are updated automatically when you save.
-            </DialogDescription>
-          </DialogHeader>
+      {activeTab === "pos" && (
+        <>
+          <LedgerSurface className="flex items-center justify-between px-4 py-3 text-xs">
+            <span className="font-medium text-muted-foreground">
+              Shift / Filtered POS Total ({filtered.length} receipts)
+            </span>
+            <span className="font-display text-base font-bold tabular-nums text-foreground">
+              {formatPhp(posShiftTotal)}
+            </span>
+          </LedgerSurface>
 
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <Label className="mb-1.5 block text-xs">Sale number</Label>
-              <Input value="Assigned when saved" disabled readOnly />
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Date</Label>
-              <Input
-                type="date"
-                value={form.sale_date ?? ""}
-                onChange={(e) => setForm({ ...form, sale_date: e.target.value })}
-              />
-            </div>
-            <div className="min-w-0">
-              <Label className="mb-1.5 block text-xs">Customer</Label>
-              <Select
-                value={form.customer_id ?? undefined}
-                onValueChange={(v) => setForm({ ...form, customer_id: v })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Walk-in" />
-                </SelectTrigger>
-                <SelectContent>
-                  {customers.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="min-w-0">
-              <Label className="mb-1.5 block text-xs">Sale type</Label>
-              <Select
-                value={form.sale_type}
-                onValueChange={(v) => setForm({ ...form, sale_type: v })}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SALE_TYPES.map((t) => (
-                    <SelectItem key={t} value={t}>
-                      {titleCase(t)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="min-w-0">
-              <Label className="mb-1.5 block text-xs">Payment method</Label>
-              <Select
-                value={form.payment_method}
-                onValueChange={(v) => setForm({ ...form, payment_method: v })}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {PAYMENT_METHODS.map((t) => (
-                    <SelectItem key={t} value={t}>
-                      {titleCase(t)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="min-w-0">
-              <Label className="mb-1.5 block text-xs">Payment status</Label>
-              <Select
-                value={form.payment_status}
-                onValueChange={(v) => setForm({ ...form, payment_status: v })}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {["paid", "partial", "unpaid"].map((t) => (
-                    <SelectItem key={t} value={t}>
-                      {titleCase(t)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <LineItemsEditor
-            items={items}
-            setItems={setItems}
-            products={products}
-            variants={productVariants}
-            currency={currency}
-            defaultTaxRate={Number(business?.tax_rate ?? 0)}
-            taxEnabled={taxEnabled}
-            canOverrideTaxType={["owner", "admin", "manager"].includes(String(role))}
-            negativeStock={{
-              enabled: !!settings.allow_negative_stock,
-              allowedRoles: (settings.negative_stock_allowed_roles ?? [
-                "owner",
-                "admin",
-                "manager",
-                "cashier",
-              ]) as string[],
-              role: role ?? null,
-              maxQuantity:
-                settings.max_negative_qty == null ? null : Number(settings.max_negative_qty),
-            }}
-          />
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <Label className="mb-1.5 block text-xs">Order discount</Label>
-              <Input
-                type="number"
-                step="any"
-                value={form.discount ?? 0}
-                onChange={(e) => setForm({ ...form, discount: e.target.value })}
-              />
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Tax rate (%)</Label>
-              <Input
-                type="number"
-                step="any"
-                value={form.tax_rate ?? 0}
-                onChange={(e) => setForm({ ...form, tax_rate: e.target.value })}
-              />
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Amount paid</Label>
-              <Input
-                type="number"
-                step="any"
-                disabled={form.payment_status === "paid"}
-                value={form.payment_status === "paid" ? total.toFixed(2) : (form.paid ?? 0)}
-                onChange={(e) => setForm({ ...form, paid: e.target.value })}
-              />
-            </div>
-            {form.payment_status !== "paid" && (
-              <div>
-                <Label className="mb-1.5 block text-xs">Balance due date</Label>
-                <Input
-                  type="date"
-                  value={form.due_date ?? ""}
-                  onChange={(e) => setForm({ ...form, due_date: e.target.value })}
-                />
+          <GroupCard>
+            {filtered.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 p-7 text-center">
+                <h2 className="font-display text-base font-bold text-foreground">
+                  {dateWindow === "today" ? "No sales recorded today" : "No sales recorded"}
+                </h2>
+                {dateWindow === "today" && state.sales.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setDateWindow("all")}
+                    className="text-xs font-semibold text-primary hover:underline"
+                  >
+                    Show all dates ({state.sales.length})
+                  </button>
+                )}
               </div>
+            ) : (
+              filtered.map((sale) => (
+                <ListRow
+                  key={sale.id}
+                  onClick={() => setSelected(sale)}
+                  leading={
+                    <IconTile
+                      tone={
+                        sale.status === "Refunded"
+                          ? "red"
+                          : sale.status === "Pay later"
+                            ? "amber"
+                            : "green"
+                      }
+                    >
+                      <Receipt className="size-5" />
+                    </IconTile>
+                  }
+                  title={`${sale.receiptNo} · ${sale.customerName}`}
+                  subtitle={[
+                    sale.timeLabel === "Queued offline"
+                      ? "Queued offline"
+                      : formatBusinessRelativeDateLabel(sale.createdAt, {
+                          timeZone: tz,
+                          todayKey,
+                        }),
+                    formatPaymentMethodSummaryLabel(
+                      sale.method,
+                      sale.paymentBreakdown,
+                      sale.walletAccountName,
+                    ),
+                    formatSalePaymentReferenceSummary({
+                      method: sale.method,
+                      singleRef: sale.gcashRef,
+                      paymentBreakdown: sale.paymentBreakdown,
+                    }),
+                    formatOrderFulfillmentSummary({
+                      orderType: sale.orderType,
+                      tableLabel: sale.tableLabel,
+                      fulfillmentNote: sale.fulfillmentNote,
+                    }),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  trailing={
+                    <div className="text-right">
+                      <span className="block font-display text-[15px] font-bold tabular-nums text-foreground">
+                        {formatPhp(sale.total)}
+                      </span>
+                      {sale.status !== "Paid" && (
+                        <StatusPill tone={sale.status === "Refunded" ? "red" : "amber"}>
+                          {sale.status}
+                        </StatusPill>
+                      )}
+                    </div>
+                  }
+                  showChevron
+                />
+              ))
             )}
-            <div className="sm:col-span-3">
-              <Label className="mb-1.5 block text-xs">Notes</Label>
-              <Textarea
-                value={form.notes ?? ""}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              />
-            </div>
-          </div>
+          </GroupCard>
+        </>
+      )}
 
-          <div className="ml-auto w-full max-w-xs space-y-1 rounded-lg border border-border p-3 text-sm">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Subtotal</span>
-              <span>{formatCurrency(subtotal, currency)}</span>
+      {activeTab === "invoices" && (
+        <GroupCard>
+          {filteredInvoices.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 p-7 text-center">
+              <h2 className="font-display text-base font-bold text-foreground">
+                No INV- invoices in this view
+              </h2>
+              <Link to="/invoices" className="text-xs font-semibold text-primary hover:underline">
+                Open Invoices workspace
+              </Link>
             </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Discount</span>
-              <span>-{formatCurrency(discount, currency)}</span>
+          ) : (
+            filteredInvoices.map((inv) => {
+              const balance = Math.max(0, inv.amount - (inv.paid ?? 0));
+              const overdue = isInvoiceOverdue(inv);
+              return (
+                <ListRow
+                  key={inv.id}
+                  onClick={() => void navigate({ to: "/invoices" })}
+                  leading={
+                    <IconTile tone={inv.status === "Paid" ? "green" : overdue ? "red" : "amber"}>
+                      <FileText className="size-5" />
+                    </IconTile>
+                  }
+                  title={`${inv.invoiceNumber} · ${inv.customerName}`}
+                  subtitle={[
+                    inv.issuedDate,
+                    inv.sourceQuotationNumber ? `From ${inv.sourceQuotationNumber}` : null,
+                    inv.status === "Partially Paid"
+                      ? `Paid ${formatPhp(inv.paid ?? 0)} · Bal ${formatPhp(balance)}`
+                      : inv.dueDate && inv.dueDate !== "—"
+                        ? `Due ${inv.dueDate}`
+                        : null,
+                    overdue ? "Overdue" : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  trailing={
+                    <div className="text-right">
+                      <span
+                        className={cn(
+                          "block font-display text-[15px] font-bold tabular-nums text-foreground",
+                          inv.status === "Void" && "line-through text-muted-foreground",
+                        )}
+                      >
+                        {formatPhp(inv.amount)}
+                      </span>
+                      <InlineStatus tone={getInvoiceStatusTone(inv.status)}>
+                        {inv.status}
+                      </InlineStatus>
+                    </div>
+                  }
+                  showChevron
+                />
+              );
+            })
+          )}
+        </GroupCard>
+      )}
+
+      {activeTab === "quotations" && (
+        <GroupCard>
+          {filteredQuotations.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 p-7 text-center">
+              <h2 className="font-display text-base font-bold text-foreground">
+                No QT- quotations in this view
+              </h2>
+              <Link to="/invoices" className="text-xs font-semibold text-primary hover:underline">
+                Create or manage quotations
+              </Link>
             </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Tax</span>
-              <span>{formatCurrency(tax, currency)}</span>
-            </div>
-            <div className="flex justify-between border-t border-border pt-1 font-semibold">
-              <span>Total</span>
-              <span>{formatCurrency(total, currency)}</span>
-            </div>
-            <div className="flex justify-between text-muted-foreground">
-              <span>Balance</span>
-              <span>{formatCurrency(total - paid, currency)}</span>
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={() => save.mutate()} disabled={save.isPending}>
-              {save.isPending ? "Saving..." : "Record sale"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={!!viewing} onOpenChange={(o) => !o && setViewing(null)}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Sale {viewing?.sale_number}</DialogTitle>
-            <DialogDescription>
-              {formatDate(viewing?.sale_date)} · {viewing?.customers?.name ?? "Walk-in customer"}
-            </DialogDescription>
-          </DialogHeader>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Item</TableHead>
-                <TableHead className="text-right">Qty</TableHead>
-                <TableHead className="text-right">Total</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {viewItems.map((i) => (
-                <TableRow key={i.id}>
-                  <TableCell>{i.product_name}</TableCell>
-                  <TableCell className="text-right">{i.quantity}</TableCell>
-                  <TableCell className="text-right">{formatCurrency(i.total, currency)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          <div className="flex justify-between border-t border-border pt-3 font-semibold">
-            <span>Total</span>
-            <span>{formatCurrency(viewing?.total, currency)}</span>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => viewing && printSale(viewing)}>
-              <Printer className="size-4" /> Print
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {isPosted(deleting)
-                ? `Void sale ${deleting?.sale_number}?`
-                : `Cancel draft ${deleting?.sale_number}?`}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {isPosted(deleting)
-                ? "Posted sales are never deleted. Voiding keeps the original, puts the stock back at its original cost and records a reversal in the audit trail. Only owners, admins and managers can void."
-                : "The draft will be retained with the user, time and reason for cancellation."}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <Textarea
-            placeholder={
-              isPosted(deleting)
-                ? "Reason for voiding (required)"
-                : "Reason for cancelling (required)"
-            }
-            value={voidReason}
-            onChange={(e) => setVoidReason(e.target.value)}
-          />
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={voidReason.trim().length < 3 || remove.isPending}
-              onClick={() => deleting && remove.mutate(deleting)}
-            >
-              {isPosted(deleting) ? "Void sale" : "Cancel draft"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <ReturnDialog sale={returning} onOpenChange={(o) => !o && setReturning(null)} />
-
-      <Dialog
-        open={!!approvalSaleId}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) {
-            setApprovalSaleId(null);
-            setManagerPin("");
-          }
-        }}
-      >
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Manager PIN required</DialogTitle>
-            <DialogDescription>
-              This sale creates negative stock. Enter an enrolled 6-digit manager PIN to approve and
-              post it.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-center py-2">
-            <InputOTP
-              maxLength={6}
-              pattern={REGEXP_ONLY_DIGITS}
-              value={managerPin}
-              onChange={setManagerPin}
-            >
-              <InputOTPGroup>
-                {Array.from({ length: 6 }, (_, index) => (
-                  <InputOTPSlot key={index} index={index} />
-                ))}
-              </InputOTPGroup>
-            </InputOTP>
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setApprovalSaleId(null);
-                setManagerPin("");
-              }}
-              disabled={approveWithPin.isPending}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={() => approveWithPin.mutate()}
-              disabled={managerPin.length !== 6 || approveWithPin.isPending}
-            >
-              {approveWithPin.isPending ? "Verifying…" : "Approve & post sale"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+          ) : (
+            filteredQuotations.map((qt) => {
+              const qStatus = qt.quotationStatus ?? "Draft";
+              return (
+                <ListRow
+                  key={qt.id}
+                  onClick={() => void navigate({ to: "/invoices" })}
+                  leading={
+                    <IconTile tone="blue">
+                      <FileText className="size-5" />
+                    </IconTile>
+                  }
+                  title={`${qt.invoiceNumber} · ${qt.customerName}`}
+                  subtitle={[
+                    `Issued ${qt.issuedDate}`,
+                    qt.convertedInvoiceNumber
+                      ? `Converted to ${qt.convertedInvoiceNumber}`
+                      : qt.dueDate && qt.dueDate !== "—"
+                        ? `Valid until ${qt.dueDate}`
+                        : null,
+                    "Quoted Total",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  trailing={
+                    <div className="text-right">
+                      <span className="block font-display text-[15px] font-bold tabular-nums text-foreground">
+                        {formatPhp(qt.amount)}
+                      </span>
+                      <InlineStatus tone={getQuotationStatusTone(qStatus)}>{qStatus}</InlineStatus>
+                    </div>
+                  }
+                  showChevron
+                />
+              );
+            })
+          )}
+        </GroupCard>
+      )}
+    </PageStage>
   );
 }
-
-export const Route = createFileRoute("/_authenticated/_shell/sales")({
-  head: () => ({
-    meta: [
-      { title: "Sales — Daraven ERP" },
-      {
-        name: "description",
-        content: "Record sales with line items, automatic stock deduction and receivables.",
-      },
-      { property: "og:title", content: "Sales — Daraven ERP" },
-      {
-        property: "og:description",
-        content: "Record sales with line items, automatic stock deduction and receivables.",
-      },
-    ],
-  }),
-  component: SalesPage,
-});

@@ -21,7 +21,7 @@ const CHAPTERS = [
     icon: LineChart,
     kicker: "03 — Performance",
     title: "KPIs recalculated as the day happens",
-    body: "Margin, turnover, growth and the composite health score update from live transactions — no exports, no spreadsheet lag.",
+    body: "Margin, turnover, and sales trends update from live transactions — no exports, no spreadsheet lag.",
   },
   {
     icon: ShieldCheck,
@@ -62,7 +62,7 @@ export function ScrollStory() {
     <section aria-label="How Daraven works" className="border-b border-white/8 bg-black/20">
       <div className="mx-auto max-w-6xl px-5 py-20 sm:px-6 sm:py-28">
         <div data-reveal className="max-w-2xl">
-          <p className="text-[11px] uppercase tracking-[0.24em] text-gold">The workflow</p>
+          <span className="block text-xs uppercase tracking-[0.24em] text-gold">The workflow</span>
           <h2 className="mt-4 font-display text-3xl font-semibold text-white sm:text-4xl">
             One workspace, from the stockroom to the board pack
           </h2>
@@ -118,9 +118,9 @@ export function ScrollStory() {
                     >
                       <c.icon className="size-4" />
                     </span>
-                    <p className="text-[11px] uppercase tracking-[0.22em] text-white/45">
+                    <span className="block text-xs uppercase tracking-[0.22em] text-white/45">
                       {c.kicker}
-                    </p>
+                    </span>
                   </div>
                   <h3 className="mt-4 font-display text-xl font-semibold text-white sm:text-2xl">
                     {c.title}

@@ -6,6 +6,8 @@ import {
   LEGAL_PARENT_ENTITY,
   LEGAL_VENUE,
   SUPPORT_EMAIL,
+  SUPPORT_FACEBOOK_URL,
+  SUPPORT_INSTAGRAM_URL,
 } from "./legal";
 
 describe("legal operator defaults", () => {
@@ -15,5 +17,7 @@ describe("legal operator defaults", () => {
     expect(LEGAL_ADDRESS).toBe("Km.6 Orchids Street Buhangin Davao City, Philippines 8000");
     expect(LEGAL_VENUE).toBe("Davao City");
     expect(SUPPORT_EMAIL).toBe("support@daraven.com");
+    expect(SUPPORT_FACEBOOK_URL).toBe("https://www.facebook.com/daraven.erp");
+    expect(SUPPORT_INSTAGRAM_URL).toBe("https://www.instagram.com/daravenerp/");
   });
 });

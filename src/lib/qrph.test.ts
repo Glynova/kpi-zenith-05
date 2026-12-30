@@ -9,7 +9,10 @@ import {
 import { createQrPhIntent } from "./plan-qrph.server";
 import {
   decidePaidEvent,
+  canCollectQrPayment,
   extractQrImage,
+  matchesExactQrAmount,
+  resolvePosQrSettlement,
   nextPeriodEnd,
   sanitizePayMongoError,
   toCentavos,
@@ -105,6 +108,45 @@ describe("signature verification", () => {
 });
 
 describe("amounts and QR parsing", () => {
+  it("recovers provider-confirmed payment after the local QR deadline", () => {
+    expect(
+      resolvePosQrSettlement(
+        "succeeded",
+        "2026-12-12T00:00:00Z",
+        Date.parse("2026-12-12T01:00:00Z"),
+      ),
+    ).toBe("paid");
+  });
+  it("expires only an unsettled QR after provider reconciliation", () => {
+    expect(
+      resolvePosQrSettlement(
+        "awaiting_next_action",
+        "2026-12-12T00:00:00Z",
+        Date.parse("2026-12-12T01:00:00Z"),
+      ),
+    ).toBe("expired");
+    expect(
+      resolvePosQrSettlement(
+        "processing",
+        "2026-12-12T02:00:00Z",
+        Date.parse("2026-12-12T01:00:00Z"),
+      ),
+    ).toBe("pending");
+  });
+  it("allows only business payment roles to collect QR payments", () => {
+    expect(canCollectQrPayment("owner")).toBe(true);
+    expect(canCollectQrPayment("cashier")).toBe(true);
+    expect(canCollectQrPayment("inventory_staff")).toBe(false);
+    expect(canCollectQrPayment("auditor")).toBe(false);
+    expect(canCollectQrPayment(null)).toBe(false);
+  });
+  it("accepts only an exact positive integer-centavo match for POS QR settlement", () => {
+    expect(matchesExactQrAmount(2000, 2000)).toBe(true);
+    expect(matchesExactQrAmount(1999, 2000)).toBe(false);
+    expect(matchesExactQrAmount(2000, 1999)).toBe(false);
+    expect(matchesExactQrAmount(0, 0)).toBe(false);
+  });
+
   it("converts plan prices to centavos", () => {
     expect(toCentavos(999)).toBe(99900);
     expect(toCentavos("1999.00")).toBe(199900);
@@ -220,5 +262,14 @@ describe("paid event decision", () => {
     const now = new Date("2026-01-10T00:00:00Z");
     const r = nextPeriodEnd(now, { plan_id: "p", current_period_end: "2026-01-20T00:00:00Z" }, "p");
     expect(r.end.toISOString()).toBe("2026-02-20T00:00:00.000Z");
+  });
+  it("extends subscription end across multi-month and multi-year All-Access terms", () => {
+    const now = new Date("2026-01-15T00:00:00Z");
+    expect(nextPeriodEnd(now, null, "p_3m", 3).end.toISOString()).toBe("2026-04-15T00:00:00.000Z");
+    expect(nextPeriodEnd(now, null, "p_6m", 6).end.toISOString()).toBe("2026-07-15T00:00:00.000Z");
+    expect(nextPeriodEnd(now, null, "p_1y", 12).end.toISOString()).toBe("2027-01-15T00:00:00.000Z");
+    expect(nextPeriodEnd(now, null, "p_2y", 24).end.toISOString()).toBe("2028-01-15T00:00:00.000Z");
+    expect(nextPeriodEnd(now, null, "p_3y", 36).end.toISOString()).toBe("2029-01-15T00:00:00.000Z");
+    expect(nextPeriodEnd(now, null, "p_5y", 60).end.toISOString()).toBe("2031-01-15T00:00:00.000Z");
   });
 });

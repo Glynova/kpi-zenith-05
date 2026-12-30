@@ -1,5 +1,12 @@
 // Provider-neutral commerce types (client-safe; no secrets).
-export const COMMERCE_PROVIDERS = ["shopify", "tiktok_shop", "shopee", "lazada", "cj", "storefront"] as const;
+export const COMMERCE_PROVIDERS = [
+  "shopify",
+  "tiktok_shop",
+  "shopee",
+  "lazada",
+  "cj",
+  "storefront",
+] as const;
 export type CommerceProvider = (typeof COMMERCE_PROVIDERS)[number];
 
 export type ConnectionStatus = "pending" | "active" | "revoked" | "error";
@@ -72,8 +79,7 @@ export type CommerceEventHandler =
   | "record_refund";
 
 export type WebhookVerificationResult =
-  | { verified: false; reason: string }
-  | { verified: true; webhook: VerifiedWebhook };
+  { verified: false; reason: string } | { verified: true; webhook: VerifiedWebhook };
 
 /** JSON-safe authoritative monetary value: decimal string plus explicit currency. */
 export interface DecimalMoney {

@@ -8,6 +8,7 @@ import type { ChosenAddon } from "@/lib/addons";
  * paths that touch inventory, so the UI never invents stock or cost maths.
  */
 import { callRpc, typedDb, type Row } from "@/lib/db";
+import { extractErrorDetails } from "@/lib/setup-helpers";
 import type { Json } from "@/integrations/supabase/types";
 
 export const DOCUMENT_TYPES = ["quote", "sales_order", "pos_sale", "sale", "return"] as const;
@@ -583,7 +584,7 @@ export async function createSale(draft: SaleDraft) {
     items: itemPayload as unknown as Json,
     payments: paymentPayload as unknown as Json,
   });
-  if (error) throw error;
+  if (error) throw toSalesError(error, "Could not create sale.");
   if (typeof saleId !== "string" || !saleId) {
     throw new Error("The sale was created without returning its id");
   }
@@ -592,7 +593,7 @@ export async function createSale(draft: SaleDraft) {
     .select("*")
     .eq("id", saleId)
     .single();
-  if (fetchError) throw fetchError;
+  if (fetchError) throw toSalesError(fetchError, "Could not load created sale.");
   return sale as Row;
 }
 
@@ -620,7 +621,7 @@ export async function recordPayment(input: {
     reference: input.reference ?? null,
     created_by: input.createdBy ?? null,
   });
-  if (error) throw error;
+  if (error) throw toSalesError(error, "Could not record payment.");
 }
 
 export async function createAndCompletePosSale(input: {
@@ -635,14 +636,22 @@ export async function createAndCompletePosSale(input: {
   orderDiscount: number;
   orderDiscountType: "amount" | "percent";
   statutoryDiscountType?: string | null;
+  statutoryDiscountAmount?: number | null;
   statutoryBuyerName?: string | null;
   statutoryBuyerId?: string | null;
   statutoryBuyerTin?: string | null;
   statutoryEligibilityConfirmed?: boolean;
   lines: CartLine[];
-  payments: Array<{ method: string; amount: number; tendered?: number | null }>;
+  paymentMethod?: string | null;
+  payments: Array<{
+    method: string;
+    amount: number;
+    tendered?: number | null;
+    reference?: string | null;
+  }>;
   offline?: boolean;
   pin?: string | null;
+  notes?: string | null;
 }) {
   const lines = input.lines.filter((line) => line.product_id && Number(line.quantity) > 0);
   if (!lines.length) throw new Error("Add at least one item");
@@ -652,7 +661,9 @@ export async function createAndCompletePosSale(input: {
     orderDiscount: input.orderDiscount,
     orderDiscountType: input.orderDiscountType,
   });
-  const paymentMethod = input.payments[0]?.method ?? "cash";
+  const paymentMethod =
+    input.paymentMethod ??
+    (input.payments.length > 1 ? "split" : (input.payments[0]?.method ?? "cash"));
   const salePayload = {
     id: input.saleId,
     business_id: input.businessId,
@@ -671,13 +682,16 @@ export async function createAndCompletePosSale(input: {
     statutory_buyer_name: input.statutoryBuyerName ?? null,
     statutory_buyer_id: input.statutoryBuyerId ?? null,
     statutory_buyer_tin: input.statutoryBuyerTin ?? null,
-    statutory_discount_amount: input.statutoryDiscountType ? totals.orderDiscount : 0,
+    statutory_discount_amount: input.statutoryDiscountType
+      ? round2(Number(input.statutoryDiscountAmount ?? totals.orderDiscount))
+      : 0,
     statutory_eligibility_confirmed: input.statutoryEligibilityConfirmed ?? false,
     subtotal: totals.subtotal,
     discount: totals.discount,
     tax: totals.tax,
     total: totals.total,
     base_total: totals.total,
+    notes: input.notes ?? null,
   };
   const itemPayload = lines.map((line) => {
     const lineAmount = lineTotals(line, input.taxInclusive);
@@ -696,6 +710,7 @@ export async function createAndCompletePosSale(input: {
       tax_type: line.tax_type ?? "VAT",
       tax: lineAmount.tax,
       total: lineAmount.total,
+      serial_ids: line.serial_ids?.length ? line.serial_ids : null,
       condition: line.condition ?? null,
       notes: line.notes ?? null,
       addons: (line.addons ?? []).map((addon) => ({
@@ -713,6 +728,7 @@ export async function createAndCompletePosSale(input: {
       method: payment.method,
       amount: round2(Number(payment.amount)),
       tendered: payment.tendered ?? null,
+      reference: payment.reference ?? null,
     }));
 
   const { data, error } = await callRpc("create_complete_pos_sale", {
@@ -721,7 +737,10 @@ export async function createAndCompletePosSale(input: {
     _payments: paymentPayload as unknown as Json,
     _pin: input.pin ?? undefined,
   });
-  if (error) throw error;
+  if (error) throw toSalesError(error, "Could not complete sale.");
+  if (!data) {
+    throw new Error("POS checkout returned no completed sale record.");
+  }
   return data as Row;
 }
 
@@ -732,6 +751,23 @@ export class ManagerApprovalRequiredError extends Error {
   }
 }
 
+export function toSalesError(err: unknown, fallback = "Could not complete sale."): Error {
+  if (err instanceof ManagerApprovalRequiredError) return err;
+  const extracted = extractErrorDetails(err, fallback);
+  if (extracted.message.toLowerCase().includes("manager approval")) {
+    return new ManagerApprovalRequiredError(extracted.message);
+  }
+  const baseErr =
+    err instanceof Error && err.message.trim() === extracted.message
+      ? err
+      : new Error(extracted.message, err instanceof Error ? { cause: err } : undefined);
+  return Object.assign(baseErr, {
+    ...(extracted.code ? { code: extracted.code } : {}),
+    ...(extracted.details ? { details: extracted.details } : {}),
+    ...(extracted.hint ? { hint: extracted.hint } : {}),
+  });
+}
+
 /** Posts inventory, COGS, receivables and cash for a sale. Idempotent server-side. */
 export async function completeSale(saleId: string, opts?: { pin?: string | null }) {
   if (opts?.pin) {
@@ -739,7 +775,7 @@ export async function completeSale(saleId: string, opts?: { pin?: string | null 
       _sale_id: saleId,
       _pin: opts.pin,
     });
-    if (approvalError) throw approvalError;
+    if (approvalError) throw toSalesError(approvalError, "Manager approval failed.");
     const approval = data as { approved?: boolean; message?: string } | null;
     if (!approval?.approved)
       throw new Error(approval?.message ?? "Manager approval was not granted");
@@ -747,15 +783,12 @@ export async function completeSale(saleId: string, opts?: { pin?: string | null 
 
   const { error } = await callRpc("complete_sale", { _sale_id: saleId });
   if (!error) return;
-  if (error.message.toLowerCase().includes("manager approval required")) {
-    throw new ManagerApprovalRequiredError(error.message);
-  }
-  throw error;
+  throw toSalesError(error, "Could not complete sale.");
 }
 
 export async function postSalesReturn(returnId: string) {
   const { error } = await callRpc("post_sales_return", { _return_id: returnId });
-  if (error) throw error;
+  if (error) throw toSalesError(error, "Could not post sales return.");
 }
 
 export async function closeRegister(registerId: string, actual: number, reason: string) {
@@ -764,7 +797,7 @@ export async function closeRegister(registerId: string, actual: number, reason: 
     _actual: actual,
     _reason: reason || "",
   });
-  if (error) throw error;
+  if (error) throw toSalesError(error, "Could not close register.");
   return Number(data ?? 0);
 }
 
@@ -787,14 +820,15 @@ export async function reserveInventory(input: {
       status: "active",
       created_by: input.createdBy ?? null,
     }))
-    .sort((a, b) =>
-      (a.product_id ?? "").localeCompare(b.product_id ?? "")
-      || (a.variant_id ?? "").localeCompare(b.variant_id ?? "")
-      || (a.warehouse_id ?? "").localeCompare(b.warehouse_id ?? ""),
+    .sort(
+      (a, b) =>
+        (a.product_id ?? "").localeCompare(b.product_id ?? "") ||
+        (a.variant_id ?? "").localeCompare(b.variant_id ?? "") ||
+        (a.warehouse_id ?? "").localeCompare(b.warehouse_id ?? ""),
     );
   if (!rows.length) return;
   const { error } = await typedDb.from("inventory_reservations").insert(rows);
-  if (error) throw error;
+  if (error) throw toSalesError(error, "Could not reserve inventory.");
 }
 
 export async function releaseReservation(saleId: string) {
@@ -803,7 +837,7 @@ export async function releaseReservation(saleId: string) {
     .update({ status: "released" })
     .eq("sale_id", saleId)
     .eq("status", "active");
-  if (error) throw error;
+  if (error) throw toSalesError(error, "Could not release inventory reservation.");
 }
 
 /** On-hand and reserved quantities for a location (or company-wide). */

@@ -1,0 +1,1256 @@
+# DARAVEN ERP — COMPREHENSIVE SYSTEM AUDIT, ARCHITECTURE REVIEW & READINESS ASSESSMENT
+
+## 1. YOUR ROLE
+
+Act as a principal software architect, senior full-stack engineer, database architect, SaaS security auditor, ERP consultant, financial systems architect, and quality assurance engineer.
+
+You are conducting a comprehensive technical and operational audit of my existing product:
+
+**DARAVEN ERP — Smart Business Suite**
+
+Your responsibility is to establish the actual current state of the application, identify incomplete implementations, discover architectural weaknesses, validate existing workflows, assess security and data integrity, and create a prioritized implementation roadmap.
+
+Think like an engineering team preparing a SaaS platform for international commercialization.
+
+Do not simply inspect the homepage or summarize the codebase.
+
+You must understand how the entire system works, how its modules interact, which features are genuinely operational, which are partially implemented, and which remain planned.
+
+## 2. PRIMARY OBJECTIVE
+
+Determine whether DARAVEN is technically ready to operate as a reliable, scalable, multi-tenant global ERP SaaS platform with Philippine tax localization and a future CAS-ready accounting foundation.
+
+The system must support the long-term vision:
+
+- Global ERP architecture.
+- Country-specific tax localization.
+- Philippines as the first fully developed localization.
+- Reliable financial and accounting workflows.
+- Multi-business and multi-branch operations.
+- Inventory and warehouse management.
+- POS and sales management.
+- Purchasing and supplier management.
+- Customer and team management.
+- Subscription-based SaaS billing.
+- Affiliate and administrative portals.
+- External commerce integrations.
+- Marketplace and dropshipping connectivity.
+- Reliable reporting and business intelligence.
+
+Your audit must determine how much of this vision is actually implemented today.
+
+Do not assume that documented features are operational.
+
+Do not assume that existing migrations have been applied.
+
+Do not assume that a successful frontend build means the business workflows are correct.
+
+Verify every important claim using source code, tests, database definitions, migration history, and available environment evidence.
+
+---
+
+# 3. STRICT READ-ONLY MODE
+
+This is a review and assessment task only.
+
+ABSOLUTELY DO NOT:
+
+- Modify source code.
+- Create, modify, rename, or delete files.
+- Apply database migrations.
+- Create or modify database tables.
+- Execute INSERT, UPDATE, DELETE, TRUNCATE, DROP, ALTER, or other write operations.
+- Change RLS policies.
+- Change authentication settings.
+- Change environment variables.
+- Change API keys or secrets.
+- Modify Supabase configuration.
+- Modify PayMongo configuration.
+- Modify subscription settings.
+- Change production settings.
+- Publish or deploy the application.
+- Trigger production webhooks.
+- Create test users in production.
+- Process real payments.
+- Change existing user accounts or business records.
+- Modify Git history or commit changes.
+
+Do not use a write-capable tool merely because it is available.
+
+Use only read-only operations and source-code inspection.
+
+If an audit requires an operation that could change data or affect a hosted service, STOP and document the requirement instead.
+
+Never expose secret values in the audit report.
+
+You may verify whether required environment variables exist, but never print their values.
+
+Preserve all existing local work, uncommitted changes, branches, and project history.
+
+## 4. ESTABLISH THE AUDIT BASELINE
+
+Before examining individual modules, establish the exact project baseline.
+
+Inspect:
+
+- Project name and project ID.
+- Repository root.
+- Git branch.
+- Current commit SHA.
+- Git working-tree status.
+- Tracked modified files.
+- Untracked files.
+- Existing local changes.
+- Package manager.
+- Framework and runtime versions.
+- Application architecture.
+- Frontend framework.
+- Backend architecture.
+- Database provider.
+- Authentication provider.
+- Hosting and deployment configuration.
+- Existing test framework.
+- Build and type-check scripts.
+- Migration framework.
+- Existing technical documentation.
+
+Identify whether the current source code matches the latest intended project state.
+
+Record the exact date and time of the audit.
+
+If there are uncommitted changes, do not discard or overwrite them.
+
+Create a baseline summary before proceeding.
+
+---
+
+# 5. APPLICATION ARCHITECTURE AUDIT
+
+Map the entire application.
+
+Identify:
+
+- Public routes.
+- Authenticated routes.
+- Admin routes.
+- Affiliate routes.
+- Business-owner routes.
+- Team-member routes.
+- API routes.
+- Server-side functions.
+- Database functions and RPCs.
+- Background jobs.
+- Webhooks.
+- Shared components.
+- Business logic services.
+- Authentication middleware.
+- Authorization middleware.
+
+Produce an application architecture diagram using Mermaid.
+
+Example:
+
+Browser → Frontend → Authentication → Authorization → API/Services → Database → External Providers.
+
+Show important dependencies and identify single points of failure.
+
+Inspect whether business logic is properly separated from UI components.
+
+Identify:
+- Duplicated business logic.
+- Circular dependencies.
+- Inconsistent data access patterns.
+- Unsafe client-side assumptions.
+- Missing server-side validation.
+- Overly privileged functions.
+- Unnecessary dependencies.
+- Poor error handling.
+- Inconsistent state management.
+
+Identify whether the application is modular enough to support future expansion.
+
+---
+
+# 6. MULTI-TENANT ARCHITECTURE & DATA ISOLATION
+
+This is a critical audit area.
+
+DARAVEN must support multiple businesses without exposing one tenant's data to another.
+
+Inspect every relevant table, relationship, RPC, function, API route, and authorization mechanism.
+
+Determine:
+
+1. How tenants are represented.
+2. How business ownership is established.
+3. How users are associated with businesses.
+4. How multiple businesses are handled.
+5. How branches and locations are represented.
+6. How team-member access is controlled.
+7. How tenant context is resolved.
+8. How tenant IDs are validated.
+9. Whether tenant IDs can be manipulated from the client.
+10. Whether every sensitive query enforces tenant boundaries.
+
+Review:
+- Row Level Security policies.
+- Foreign-key constraints.
+- Composite tenant constraints.
+- Database triggers.
+- Security-definer functions.
+- RPC execution permissions.
+- Service-role usage.
+- Organization and business switching.
+- Cross-tenant reporting.
+- Administrative access.
+
+Identify potential:
+- Cross-tenant data leaks.
+- Privilege escalation.
+- Insecure direct object references.
+- Unauthorized business switching.
+- Missing tenant filters.
+- Incorrect foreign-key relationships.
+- Inconsistent ownership checks.
+
+Create a table showing:
+
+| Area | Current implementation | Risk | Evidence | Recommendation |
+
+Do not declare tenant isolation secure merely because RLS is enabled.
+
+Inspect the actual policies and their interaction with database functions.
+
+---
+
+# 7. DATABASE ARCHITECTURE & MIGRATION AUDIT
+
+Determine the actual database structure and migration state.
+
+Inspect:
+
+- Database schema.
+- Tables.
+- Columns.
+- Data types.
+- Constraints.
+- Foreign keys.
+- Indexes.
+- Unique constraints.
+- Triggers.
+- Functions.
+- RPCs.
+- Views.
+- RLS policies.
+- Enums.
+- Migration files.
+- Migration tracking mechanisms.
+
+Compare:
+
+A. Current application code.
+
+B. Migration files in the repository.
+
+C. Migration documentation.
+
+D. Hosted database migration history, if read-only access is explicitly available.
+
+Do not assume that a migration file has been applied.
+
+Build a migration reconciliation table:
+
+| Migration | Exists locally | Documented status | Hosted status | Dependencies | Risk |
+
+Explicitly identify:
+- Missing migrations.
+- Duplicate migration numbers.
+- Conflicting schema changes.
+- Inconsistent migration history.
+- Unapplied pending migrations.
+- Schema drift.
+- Migration ordering problems.
+- Destructive operations.
+- Missing rollback strategy.
+
+Review pending migrations separately.
+
+For DARAVEN's commerce foundation, inspect:
+
+- 01_commerce_connections.sql
+- 02_commerce_listings_allocations.sql
+- 03_commerce_inbox_jobs_orders.sql
+- 04_ingest_external_order.sql
+
+Determine whether each is:
+- Authored.
+- Reviewed.
+- Tested.
+- Applied locally.
+- Applied to hosted database.
+- Integrated with application services.
+
+Do not apply any migration.
+
+If hosted migration status cannot be verified, state that explicitly.
+
+Do not guess.
+
+---
+
+# 8. ERP MODULE-BY-MODULE AUDIT
+
+Review the actual implementation of every major ERP module.
+
+For each module, document:
+
+- Existing UI.
+- Database tables.
+- Business logic.
+- API or RPC dependencies.
+- Authorization.
+- Validation.
+- Financial impact.
+- Inventory impact.
+- Integration with other modules.
+- Tests.
+- Known bugs.
+- Missing functionality.
+
+Use the following feature status classifications:
+
+IMPLEMENTED AND VERIFIED:
+Evidence demonstrates that the functionality works.
+
+IMPLEMENTED BUT NOT FULLY VERIFIED:
+Code exists, but important behavior has not been tested.
+
+PARTIALLY IMPLEMENTED:
+Some functionality exists, but important workflow steps are missing.
+
+UI ONLY:
+The interface exists, but backend behavior is missing or incomplete.
+
+PLANNED:
+Documentation or roadmap describes the feature, but implementation is absent.
+
+BLOCKED:
+The feature cannot be completed or verified because of a dependency or access limitation.
+
+## 8.1 Dashboard and Business Intelligence
+
+Review:
+- Dashboard calculations.
+- Revenue.
+- Sales.
+- Expenses.
+- Profitability.
+- Inventory valuation.
+- Cash flow.
+- Receivables.
+- Payables.
+- KPI accuracy.
+- Date filters.
+- Business switching.
+- Branch filtering.
+
+Verify that displayed values come from the correct business records.
+
+Identify inconsistencies between dashboards and source transactions.
+
+## 8.2 POS and Sales
+
+Review:
+- Product selection.
+- Product variants.
+- Cart calculations.
+- Discounts.
+- Tax calculations.
+- Payment methods.
+- Cash handling.
+- Customer assignment.
+- Receipt generation.
+- Sale completion.
+- Refunds.
+- Voids.
+- Invoice generation.
+- Inventory deduction.
+- COGS.
+- Accounting posting.
+
+Determine whether a completed sale updates all required records exactly once.
+
+Review transaction atomicity and concurrency handling.
+
+Identify duplicate posting, missing posting, and inconsistent transaction states.
+
+## 8.3 Inventory and Warehouse
+
+Review:
+- Stock overview.
+- Stock movements.
+- Stock adjustments.
+- Stock counts.
+- Stock transfers.
+- Warehouse locations.
+- Branch inventory.
+- Product variants.
+- Units and conversions.
+- Batches.
+- Expiry dates.
+- Serial numbers.
+- Inventory reservations.
+- Stock valuation.
+- Opening stock.
+
+Verify that inventory movements and stock balances reconcile.
+
+Investigate whether imported opening stock is available for sale.
+
+Investigate whether completed sales deduct the correct inventory.
+
+Investigate whether transfers require source and destination confirmation.
+
+## 8.4 Product Management
+
+Review:
+- Product creation.
+- Product editing.
+- Variants.
+- Categories.
+- Units.
+- Suppliers.
+- Product images.
+- Costing.
+- Selling prices.
+- Tax configuration.
+- Product status.
+- Composite products.
+- Bundles.
+- Bill of Materials.
+
+Verify how product changes affect historical transactions.
+
+Check whether product tax information is snapshotted appropriately.
+
+## 8.5 Bill of Materials and Manufacturing
+
+Review:
+- BOM definitions.
+- Ingredient costing.
+- Product-when-sold behavior.
+- Made-ahead production.
+- Production output.
+- Ingredient consumption.
+- Waste and adjustments.
+- Inventory deduction.
+- POS availability.
+- Cost calculation.
+
+Verify that ingredient consumption and finished-product creation cannot happen twice or be omitted.
+
+## 8.6 Purchasing and Suppliers
+
+Review:
+- Supplier records.
+- Purchase orders.
+- Order approval.
+- Receiving.
+- Partial receiving.
+- Supplier invoices.
+- Purchase returns.
+- Inventory updates.
+- Cost updates.
+- Accounts payable.
+- Payment recording.
+
+Check whether received inventory and supplier liabilities are recorded correctly.
+
+## 8.7 Customers and CRM
+
+Review:
+- Customer profiles.
+- Contact details.
+- Transaction history.
+- Credit terms.
+- Receivables.
+- Customer balances.
+- Customer statements.
+- Data access.
+
+## 8.8 Expenses and Cash Flow
+
+Review:
+- Expense categories.
+- Expense creation.
+- Approval.
+- Payments.
+- Cash accounts.
+- Bank accounts.
+- Cash flow.
+- Recurring expenses.
+- Financial reports.
+
+Verify that expenses are not double-counted.
+
+## 8.9 Invoices and Receivables/Payables
+
+Review:
+- Invoice numbering.
+- Invoice creation.
+- Invoice immutability.
+- Payment allocation.
+- Partial payments.
+- Outstanding balances.
+- Aging calculations.
+- Credit notes.
+- Debit notes.
+- Customer and supplier statements.
+
+Check whether historical invoice values can be changed improperly.
+
+## 8.10 Employees, Attendance and Payroll
+
+Review:
+- Employee profiles.
+- Roles.
+- Attendance.
+- Payroll records.
+- Compensation.
+- Deductions.
+- Payroll calculations.
+- Approval.
+- Financial posting.
+- Access restrictions.
+
+Identify any unfinished payroll workflows.
+
+---
+
+# 9. FINANCIAL ACCOUNTING & LEDGER AUDIT
+
+This is a critical requirement for the future CAS-ready direction.
+
+Inspect whether DARAVEN has a complete accounting foundation or only operational financial summaries.
+
+Review:
+
+- Chart of accounts.
+- Journal entries.
+- General ledger.
+- Debits and credits.
+- Trial balance.
+- Posting rules.
+- Accounts receivable.
+- Accounts payable.
+- Cash and bank accounts.
+- Inventory accounting.
+- COGS.
+- Revenue recognition.
+- Tax liabilities.
+- Withholding tax.
+- Adjustments.
+- Reversals.
+- Closing entries.
+- Period closing.
+- Financial statements.
+
+Determine whether every financial transaction produces correct and balanced accounting entries.
+
+Check:
+- Double-entry enforcement.
+- Posting atomicity.
+- Immutable posted entries.
+- Reversal mechanisms.
+- Duplicate transaction protection.
+- Decimal precision.
+- Currency handling.
+- Historical snapshots.
+- Audit trails.
+
+Use NUMERIC/DECIMAL-based financial values where appropriate.
+
+Identify any unsafe use of JavaScript floating-point arithmetic for financial calculations.
+
+Review whether monetary amounts are handled consistently across:
+- POS.
+- Sales.
+- Invoices.
+- Purchasing.
+- Expenses.
+- Subscriptions.
+- Tax.
+- Commerce integrations.
+- Reporting.
+
+Provide a financial transaction lifecycle diagram.
+
+Do not claim the system has a complete accounting engine unless evidence supports it.
+
+---
+
+# 10. GLOBAL TAX ENGINE & PHILIPPINE LOCALIZATION
+
+Assess the global tax architecture separately from Philippine-specific tax behavior.
+
+The target architecture must be:
+
+GLOBAL CORE → COUNTRY TAX PACK → COUNTRY-SPECIFIC DOCUMENTATION AND REPORTING.
+
+Review the country packs and localization system.
+
+Inspect existing country codes and supported jurisdictions.
+
+Review:
+- Tax determination.
+- Tax calculation.
+- Tax-inclusive pricing.
+- Tax-exclusive pricing.
+- Tax exemptions.
+- Zero-rated sales.
+- Multiple tax rates.
+- Rounding.
+- Tax snapshots.
+- Invoice configuration.
+- Currency and jurisdiction handling.
+- Historical tax records.
+- Effective dates.
+- Tax reporting.
+
+## 10.1 Philippine Tax Localization
+
+Review:
+
+- VAT-registered taxpayers.
+- Non-VAT taxpayers.
+- VAT sales.
+- VAT-exempt sales.
+- Zero-rated sales.
+- Output VAT.
+- Input VAT, where supported.
+- Withholding tax.
+- Expanded withholding tax.
+- Creditable withholding tax.
+- TIN validation.
+- Branch codes.
+- Official invoice requirements.
+- Sequential document numbering.
+- Taxpayer information snapshots.
+- Tax reports.
+- BIR-related exports.
+- Books of accounts.
+
+Review whether Philippine tax logic is properly isolated from the global tax engine.
+
+Check whether changes in tax configuration could alter historical invoices.
+
+## 10.2 CAS Readiness
+
+Create a CAS-readiness assessment covering:
+
+1. Accounting system completeness.
+2. General ledger.
+3. Chart of accounts.
+4. Journal integrity.
+5. Audit trails.
+6. Immutable transaction history.
+7. Sequential document numbering.
+8. Books of accounts.
+9. Financial reports.
+10. Period closing.
+11. Data retention.
+12. Exportability.
+13. System documentation.
+14. Security controls.
+15. BIR-related technical and documentary requirements.
+
+Classify each requirement:
+
+- Implemented and verified.
+- Implemented but not verified.
+- Partially implemented.
+- Missing.
+- Requires regulatory confirmation.
+
+Do not claim BIR accreditation, registration, approval, or CAS certification.
+
+Distinguish technical readiness from regulatory approval.
+
+---
+
+# 11. COMMERCE INTEGRATION & DROPSHIPPING AUDIT
+
+Review the external commerce architecture.
+
+Target channels include:
+
+- Shopify.
+- TikTok Shop.
+- Shopee.
+- Lazada.
+- Other supported marketplaces.
+
+Potential suppliers:
+- CJdropshipping.
+- AliExpress.
+
+Inspect:
+- OAuth.
+- Connection management.
+- Credential encryption.
+- Webhook verification.
+- Product listings.
+- Product mapping.
+- Inventory allocation.
+- Stock synchronization.
+- Order ingestion.
+- Order idempotency.
+- Reservation.
+- Sales creation.
+- Payment confirmation.
+- Fulfillment.
+- Tracking.
+- Cancellation.
+- Refunds.
+- Retry handling.
+- Error queues.
+- Reconciliation.
+
+The most important requirement:
+
+External marketplace orders must become properly validated DARAVEN sales and must follow the same financial and inventory integrity rules as native POS sales.
+
+Verify whether external orders:
+1. Are authenticated.
+2. Are validated.
+3. Are mapped to a tenant.
+4. Are mapped to a customer.
+5. Are mapped to products.
+6. Validate currency.
+7. Reserve inventory.
+8. Create the required sale records.
+9. Calculate tax correctly.
+10. Complete the financial posting lifecycle.
+11. Update inventory.
+12. Record payment state.
+13. Support fulfillment and refunds.
+
+Identify missing links between external order staging and the native sales/accounting lifecycle.
+
+Do not claim marketplace synchronization is operational without end-to-end evidence.
+
+---
+
+# 12. AUTHENTICATION, AUTHORIZATION & TEAM INVITATIONS
+
+Review:
+- Email authentication.
+- Google OAuth.
+- Password reset.
+- Session handling.
+- Authentication callbacks.
+- Signup.
+- Login.
+- Logout.
+- User profiles.
+- Business ownership.
+- Team invitations.
+- Invitation acceptance.
+- Invitation expiration.
+- Invitation revocation.
+- Role assignment.
+- Organization switching.
+- Admin access.
+- Affiliate access.
+
+Check whether invitations work from creation through email delivery and account acceptance.
+
+Identify whether users are incorrectly redirected to a Lovable preview or workspace.
+
+Verify that invited members can access the correct DARAVEN business without accidentally creating unnecessary business accounts.
+
+Inspect authorization on both frontend and backend.
+
+---
+
+# 13. SAAS BILLING, PAYMONGO & SUBSCRIPTION AUDIT
+
+Review the current subscription system and identify the actual source of truth for pricing.
+
+Inspect:
+- Subscription plans.
+- Plan configuration.
+- Billing periods.
+- Discounts.
+- Promo codes.
+- Trial periods.
+- Checkout.
+- PayMongo.
+- QRPh.
+- PayPal.
+- Webhooks.
+- Subscription activation.
+- Renewal.
+- Expiration.
+- Cancellation.
+- Refunds.
+- Failed payments.
+- Pending payments.
+- Payment reconciliation.
+- Entitlements.
+- Feature access.
+- Account suspension.
+
+Verify that:
+- A pending payment does not grant paid access prematurely.
+- Duplicate webhooks do not duplicate subscriptions or financial entries.
+- Invalid webhook signatures are rejected.
+- Failed and expired payments are handled correctly.
+- Subscription status is consistent across the database and frontend.
+- Plan entitlements are enforced server-side.
+- Pricing displayed on the website matches the billing source of truth.
+
+Do not initiate real transactions.
+
+Do not change payment settings.
+
+Report which payment workflows have been verified by tests and which require sandbox or manual verification.
+
+---
+
+# 14. ADMIN, AFFILIATE & USER PORTALS
+
+Review each portal independently.
+
+## Admin portal
+
+Inspect:
+- Admin authentication.
+- Authorization.
+- Business management.
+- User management.
+- Subscription management.
+- Revenue dashboard.
+- Payment history.
+- Affiliate management.
+- Administrative actions.
+- Audit trails.
+
+Verify that ordinary users cannot access privileged admin functions.
+
+## Affiliate portal
+
+Inspect:
+- Affiliate registration.
+- Login.
+- Referral links.
+- Invitations.
+- Referral tracking.
+- Commission calculations.
+- Subscription attribution.
+- Commission status.
+- Payout records.
+
+Verify that commission calculations and attribution cannot be manipulated by users.
+
+## Business-owner portal
+
+Inspect:
+- Business setup.
+- Subscription access.
+- Products.
+- Employees.
+- Locations.
+- Reports.
+- Operational settings.
+
+## Team-member portal
+
+Inspect:
+- Invitation acceptance.
+- Business membership.
+- Role-based permissions.
+- Module restrictions.
+- Data isolation.
+
+---
+
+# 15. SECURITY AUDIT
+
+Conduct a defensive security review.
+
+Inspect:
+
+- Authentication.
+- Authorization.
+- RLS.
+- SQL injection exposure.
+- XSS.
+- CSRF.
+- IDOR.
+- Insecure API endpoints.
+- Service-role exposure.
+- Secret handling.
+- Environment variables.
+- Webhook validation.
+- File uploads.
+- Input validation.
+- Rate limiting.
+- Session security.
+- CORS.
+- Error handling.
+- Logging.
+- Audit trails.
+- Dependency vulnerabilities.
+
+Check whether sensitive credentials are accidentally:
+- Committed to Git.
+- Included in frontend bundles.
+- Printed in logs.
+- Returned by APIs.
+- Stored in insecure locations.
+
+Never display actual secrets.
+
+Check `.env` and `.gitignore` tracking status without exposing file contents.
+
+Report any critical issue immediately.
+
+Do not attempt exploitation against production systems.
+
+Do not run destructive or intrusive security tests.
+
+---
+
+# 16. PERFORMANCE, RELIABILITY & CODE QUALITY
+
+Review:
+- Application load performance.
+- Bundle size.
+- Lazy loading.
+- Database query patterns.
+- N+1 queries.
+- Index usage.
+- Expensive calculations.
+- React rendering.
+- Memory leaks.
+- Error boundaries.
+- Loading states.
+- Empty states.
+- Mobile responsiveness.
+- Accessibility.
+- SEO.
+- API response handling.
+
+Inspect available tests.
+
+Determine:
+- Unit test coverage.
+- Integration test coverage.
+- End-to-end coverage.
+- Critical workflow coverage.
+- TypeScript errors.
+- Lint errors.
+- Build errors.
+
+If running a command is safe and read-only, it may be executed.
+
+Do not install packages or modify lockfiles.
+
+Do not create generated files.
+
+Do not run tests that modify hosted data.
+
+Clearly separate:
+- Existing passing tests.
+- Tests actually executed during this audit.
+- Tests not executed.
+- Tests requiring a sandbox or test environment.
+
+---
+
+# 17. LANDING PAGE & CUSTOMER CONVERSION AUDIT
+
+Review the existing public marketing website.
+
+Evaluate:
+- Homepage messaging.
+- Brand identity.
+- Navigation.
+- Hero section.
+- Product demonstration.
+- Feature presentation.
+- Customer storytelling.
+- Pricing.
+- Signup flow.
+- Login flow.
+- FAQ.
+- Legal links.
+- Mobile experience.
+- SEO.
+- Analytics.
+
+Determine whether the marketing website accurately reflects the real capabilities of the ERP.
+
+Identify unsupported or misleading claims.
+
+Review whether the existing product mockups and storytelling components are actually mounted and used.
+
+Evaluate conversion readiness:
+
+1. Can a new visitor understand DARAVEN within five seconds?
+2. Is the target customer clear?
+3. Are the main business problems communicated?
+4. Is the product demonstrated?
+5. Is the value proposition compelling?
+6. Is pricing accurate?
+7. Are signup and subscription routes functional?
+8. Are conversion events measurable?
+9. Does the mobile experience encourage registration?
+
+Produce a prioritized landing-page improvement plan.
+
+Do not implement the redesign during this audit.
+
+---
+
+# 18. TESTING & VERIFICATION MATRIX
+
+Create a comprehensive test matrix.
+
+| Module | Critical workflow | Existing test | Verification status | Risk | Required next test |
+
+Prioritize these end-to-end scenarios:
+
+1. New business registration.
+2. Business setup.
+3. Product creation.
+4. Opening stock import.
+5. POS sale.
+6. Inventory deduction.
+7. Sale invoice generation.
+8. Customer payment.
+9. Expense recording.
+10. Purchase order.
+11. Receiving stock.
+12. Supplier payment.
+13. Branch transfer.
+14. Business switching.
+15. Team invitation.
+16. Invitation acceptance.
+17. Role restrictions.
+18. Tax calculation.
+19. Invoice tax snapshot.
+20. Accounting posting.
+21. Subscription checkout.
+22. Payment webhook.
+23. Subscription activation.
+24. Failed payment.
+25. Cancellation.
+26. Affiliate referral attribution.
+27. External order ingestion.
+28. External inventory reservation.
+29. Refund processing.
+30. Cross-tenant isolation.
+
+Do not claim these scenarios pass unless they have actually been verified.
+
+---
+
+# 19. REQUIRED AUDIT DELIVERABLES
+
+At the end, produce a professional technical audit report.
+
+The report must contain:
+
+## A. Executive summary
+
+Explain:
+- What DARAVEN currently is.
+- What is already working.
+- What is partially complete.
+- What remains unfinished.
+- Whether the platform is ready for real customers.
+- The biggest technical and operational risks.
+
+## B. Architecture map
+
+Include:
+- Frontend architecture.
+- Backend architecture.
+- Database architecture.
+- Authentication.
+- Billing.
+- Tax engine.
+- Commerce integrations.
+- External dependencies.
+
+Use Mermaid diagrams.
+
+## C. Feature implementation matrix
+
+List every major ERP module and its implementation status.
+
+## D. Database and migration reconciliation
+
+Identify:
+- Actual schema evidence.
+- Local migration state.
+- Hosted migration state.
+- Schema drift.
+- Pending migrations.
+- Risks.
+
+## E. Security assessment
+
+Rank vulnerabilities and weaknesses:
+
+- Critical.
+- High.
+- Medium.
+- Low.
+- Informational.
+
+Include evidence and remediation recommendations.
+
+## F. Financial and accounting assessment
+
+Explain whether the current accounting foundation is suitable for:
+- Daily business operations.
+- Financial reporting.
+- Auditability.
+- Philippine tax localization.
+- Future CAS requirements.
+
+## G. Global and Philippine tax assessment
+
+Separate global architecture readiness from Philippine implementation readiness.
+
+## H. Commerce integration assessment
+
+Identify which integrations are operational, partially built, or only planned.
+
+## I. Authentication and SaaS billing assessment
+
+Identify any critical signup, team access, payment, subscription, and entitlement gaps.
+
+## J. Testing assessment
+
+Report existing tests, tests executed, failures, and unverified workflows.
+
+## K. Landing-page and conversion assessment
+
+Evaluate the current marketing website and recommend improvements.
+
+## L. Risk register
+
+Use this format:
+
+| ID | Issue | Severity | Evidence | Business impact | Recommendation | Dependency |
+
+## M. Prioritized implementation roadmap
+
+Organize the work into:
+
+PHASE 0 — Critical security and data integrity.
+
+PHASE 1 — Database and migration reconciliation.
+
+PHASE 2 — Core ERP workflow reliability.
+
+PHASE 3 — Accounting and Philippine tax localization.
+
+PHASE 4 — SaaS billing and access-control verification.
+
+PHASE 5 — Commerce and marketplace integrations.
+
+PHASE 6 — Marketing website and conversion optimization.
+
+PHASE 7 — Performance, scalability, and production readiness.
+
+For each task specify:
+- Objective.
+- Files or modules involved.
+- Dependencies.
+- Risk.
+- Acceptance criteria.
+- Required tests.
+- Whether a migration is required.
+- Whether hosted access is required.
+
+## N. Go-live readiness assessment
+
+Give separate assessments for:
+
+1. Internal testing.
+2. Controlled beta.
+3. Paid customer onboarding.
+4. General commercial availability.
+5. Philippine CAS-related readiness.
+6. Global expansion.
+
+Do not provide a single arbitrary percentage without explaining the evidence behind it.
+
+---
+
+# 20. AUDIT RULES
+
+These rules are mandatory:
+
+1. Evidence before conclusions.
+2. Inspect implementation, not just documentation.
+3. Documentation does not prove functionality.
+4. UI does not prove backend functionality.
+5. A local migration does not prove hosted deployment.
+6. A passing unit test does not prove end-to-end correctness.
+7. RLS enabled does not automatically prove tenant isolation.
+8. A payment component does not prove payment settlement.
+9. Tax calculation does not prove CAS compliance.
+10. A planned integration does not prove provider connectivity.
+11. Never hide unresolved issues.
+12. Never invent test results.
+13. Never invent missing database state.
+14. Never expose secrets.
+15. Never make production changes during the audit.
+
+When evidence is unavailable, label the finding:
+
+NOT VERIFIED — REQUIRES ADDITIONAL ACCESS OR TESTING.
+
+When documentation conflicts with code, explain the discrepancy.
+
+When code conflicts with hosted database state, report schema drift.
+
+When a feature has no implementation evidence, classify it as planned or missing rather than implemented.
+
+---
+
+# 21. FINAL INSTRUCTIONS
+
+Start by inspecting the current repository and project baseline.
+
+Then systematically audit the application using the sections above.
+
+Do not start fixing problems during this phase.
+
+Do not redesign the landing page yet.
+
+Do not apply migrations.
+
+Do not deploy.
+
+Do not modify production.
+
+Your final response must be a complete, evidence-backed assessment of the actual current state of DARAVEN.
+
+At the end, provide:
+
+1. The ten most important findings.
+2. The five most urgent risks.
+3. The recommended order of implementation.
+4. A list of issues that block paid customer onboarding.
+5. A list of issues that block Philippine CAS readiness.
+6. A list of issues that block global commerce integrations.
+7. A clear recommendation on what should be implemented first.
+
+**The goal is to establish one accurate technical baseline for DARAVEN before authorizing the next implementation phase.**

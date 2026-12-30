@@ -42,6 +42,18 @@ async function writeAudit(row: {
   }
 }
 
+export function buildUnprivilegedAdminSession(userId: string) {
+  return {
+    isPlatformAdmin: false as const,
+    role: null,
+    capabilities: null,
+    email: null,
+    userId,
+    needsBootstrap: false,
+    adminConfigured: false,
+  };
+}
+
 /** Who am I, from the platform-admin perspective? Server-authoritative. */
 export const getPlatformAdminSession = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -54,19 +66,47 @@ export const getPlatformAdminSession = createServerFn({ method: "GET" })
       .maybeSingle();
     if (error) throw new Error(error.message);
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { count } = await (supabaseAdmin as any)
-      .from("platform_admins")
-      .select("user_id", { count: "exact", head: true })
-      .eq("status", "active");
+    if (!data) {
+      return buildUnprivilegedAdminSession(context.userId as string);
+    }
+
+    const hasAdminCreds = Boolean(
+      readServerEnv("SUPABASE_URL") && readServerEnv("SUPABASE_SERVICE_ROLE_KEY"),
+    );
+    let activeAdminCount: number | null = null;
+    let resolvedRole: import("@/lib/admin-roles").PlatformAdminRole | null = null;
+    let capabilities: import("@/lib/admin-roles").AdminCapabilities | null = null;
+
+    if (hasAdminCreds) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { count } = await (supabaseAdmin as any)
+        .from("platform_admins")
+        .select("user_id", { count: "exact", head: true })
+        .eq("status", "active");
+      activeAdminCount = count ?? 0;
+
+      const { resolvePlatformAdminAccess } = await import("@/lib/admin-team.server");
+      const resolved = await resolvePlatformAdminAccess(supabaseAdmin as any, context.userId);
+      if (resolved) {
+        resolvedRole = resolved.role;
+        capabilities = resolved.capabilities;
+      }
+    } else {
+      const { getAdminCapabilities, normalizePlatformAdminRole } =
+        await import("@/lib/admin-roles");
+      resolvedRole = normalizePlatformAdminRole(data.role, { hasAnySuperadmin: false });
+      capabilities = getAdminCapabilities(resolvedRole);
+    }
 
     return {
-      isPlatformAdmin: !!data,
-      role: (data?.role ?? null) as string | null,
+      isPlatformAdmin: true,
+      role: resolvedRole,
+      capabilities,
       email: (context.claims as any)?.email ?? null,
       userId: context.userId as string,
       /** True when nobody has claimed the platform yet (first-admin setup). */
-      needsBootstrap: (count ?? 0) === 0,
+      needsBootstrap: hasAdminCreds ? (activeAdminCount ?? 0) === 0 : false,
+      adminConfigured: hasAdminCreds,
     };
   });
 
@@ -126,6 +166,8 @@ export const bootstrapPlatformAdmin = createServerFn({ method: "POST" })
     z.object({ token: z.string().max(300).optional() }).parse(d ?? {}),
   )
   .handler(async ({ data, context }) => {
+    const { assertSupabaseAdminReady } = await import("@/lib/supabase-recovery.server");
+    assertSupabaseAdminReady();
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const admin = supabaseAdmin as any;
     const claims = context.claims as any;

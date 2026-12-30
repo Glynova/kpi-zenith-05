@@ -1,9 +1,28 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { db, type Row } from "@/lib/db";
+import { hasConfiguredSupabaseEnv } from "@/lib/env";
+import { resolveAuthUserWithOfflineFallback } from "@/lib/offline-resilience";
+import {
+  isLikelyOfflineError,
+  isNavigatorOnline,
+  loadLatestOfflineSnapshotForUser,
+  loadOfflineAuthUser,
+  loadOfflineWorkspaceSnapshot,
+  patchOfflineWorkspaceSnapshot,
+  saveOfflineAuthUser,
+  withOfflineTimeout,
+} from "@/lib/offline-store";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  getLocalPreviewAuthSession,
+  loadLocalPreviewShop,
+  PREVIEW_AUTH_CHANGED_EVENT,
+  PREVIEW_AUTH_STORAGE_KEY,
+  PREVIEW_BUSINESS_ID,
+} from "@/lib/tax/local-fallback";
 import {
   DEFAULT_SETTINGS,
   DEFAULT_PRODUCT_CAPABILITIES,
@@ -13,6 +32,12 @@ import {
   type ProductCapability,
 } from "@/lib/business-config";
 import { isCapabilityEnabled } from "@/lib/capabilities";
+import {
+  BUSINESS_CHANGED_EVENT,
+  BUSINESS_STORAGE_KEY,
+  broadcastBusinessSwitch,
+  evictTenantCaches,
+} from "@/lib/tenant-isolation";
 
 export type { AppRole } from "@/lib/permissions";
 import type { AppRole } from "@/lib/permissions";
@@ -68,28 +93,158 @@ const BusinessContext = createContext<Ctx>({
   refreshSettings: () => {},
 });
 
-const STORAGE_KEY = "kpioptiva-business";
-
 export function BusinessProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [userId, setUserId] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => setUserId(data.user?.id ?? null));
-    setSelected(window.localStorage.getItem(STORAGE_KEY));
-  }, []);
+    if (!hasConfiguredSupabaseEnv()) {
+      const syncPreview = () => {
+        const previewAuth = getLocalPreviewAuthSession();
+        const localShop = loadLocalPreviewShop();
+        setUserId(previewAuth.signedIn ? previewAuth.userId : null);
+        setSelected(
+          previewAuth.onboardingCompleted ? localShop.businessId || PREVIEW_BUSINESS_ID : null,
+        );
+        void queryClient.invalidateQueries({ queryKey: ["memberships"] });
+        void queryClient.invalidateQueries({ queryKey: ["business-onboarding"] });
+      };
+      syncPreview();
+      const handleStorage = (event: StorageEvent) => {
+        if (event.key === PREVIEW_AUTH_STORAGE_KEY) syncPreview();
+      };
+      window.addEventListener(PREVIEW_AUTH_CHANGED_EVENT, syncPreview);
+      window.addEventListener("storage", handleStorage);
+      return () => {
+        window.removeEventListener(PREVIEW_AUTH_CHANGED_EVENT, syncPreview);
+        window.removeEventListener("storage", handleStorage);
+      };
+    }
+    let active = true;
+    const resolveUser = async () => {
+      const resolved = await resolveAuthUserWithOfflineFallback({
+        isOnline: isNavigatorOnline(),
+        fetchUser: async () => {
+          const { data, error } = await withOfflineTimeout(
+            supabase.auth.getUser(),
+            5500,
+            "Business user check timed out",
+          );
+          if (error) throw error;
+          return data.user
+            ? {
+                id: data.user.id,
+                email: data.user.email ?? "",
+                name: String((data.user.user_metadata?.full_name ?? data.user.email ?? "").trim()),
+              }
+            : null;
+        },
+        fetchSessionUser: async () => {
+          const { data } = await withOfflineTimeout(
+            supabase.auth.getSession(),
+            3000,
+            "Business session check timed out",
+          );
+          const u = data.session?.user;
+          return u
+            ? {
+                id: u.id,
+                email: u.email ?? "",
+                name: String((u.user_metadata?.full_name ?? u.email ?? "").trim()),
+              }
+            : null;
+        },
+        loadCachedUser: loadOfflineAuthUser,
+        saveCachedUser: saveOfflineAuthUser,
+        isOfflineError: isLikelyOfflineError,
+      });
+      if (!active) return;
+      setUserId(resolved.user?.id ?? null);
+    };
+    void resolveUser();
+    setSelected(window.localStorage.getItem(BUSINESS_STORAGE_KEY));
+
+    const handleBusinessChange = (event: Event) => {
+      const detailId = (event as CustomEvent<{ businessId?: string }>).detail?.businessId;
+      const next = detailId ?? window.localStorage.getItem(BUSINESS_STORAGE_KEY);
+      if (next) setSelected(next);
+    };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === BUSINESS_STORAGE_KEY && event.newValue) {
+        setSelected(event.newValue);
+      }
+    };
+    window.addEventListener(BUSINESS_CHANGED_EVENT, handleBusinessChange);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      active = false;
+      window.removeEventListener(BUSINESS_CHANGED_EVENT, handleBusinessChange);
+      window.removeEventListener("storage", handleStorage);
+    };
+  }, [queryClient]);
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ["memberships", userId],
     enabled: !!userId,
     queryFn: async () => {
-      const { data, error } = await db
-        .from("user_businesses")
-        .select("id, role, business_id, businesses(*)")
-        .eq("user_id", userId)
-        .eq("status", "active");
-      if (error) throw error;
-      return (data ?? []) as Membership[];
+      if (!hasConfiguredSupabaseEnv()) {
+        const previewAuth = getLocalPreviewAuthSession();
+        if (!previewAuth.signedIn || !previewAuth.onboardingCompleted) {
+          return [] as Membership[];
+        }
+        const localShop = loadLocalPreviewShop();
+        return [
+          {
+            id: "preview-membership-1",
+            role: (previewAuth.role ?? "owner") as AppRole,
+            business_id: localShop.businessId,
+            businesses: {
+              id: localShop.businessId,
+              name: localShop.shopName,
+              currency: localShop.currencyCode,
+              type: "retail",
+              address: localShop.address,
+            },
+          },
+        ] as Membership[];
+      }
+      if (!isNavigatorOnline() && userId) {
+        const snap = await loadLatestOfflineSnapshotForUser(userId);
+        if (snap?.memberships) return snap.memberships as Membership[];
+      }
+      try {
+        const { data, error } = await withOfflineTimeout(
+          Promise.resolve(
+            db
+              .from("user_businesses")
+              .select("id, role, business_id, businesses(*)")
+              .eq("user_id", userId)
+              .eq("status", "active"),
+          ),
+          6000,
+          "Memberships query timed out",
+        );
+        if (error) throw error;
+        const clean = ((data ?? []) as Membership[]).filter(
+          (m) => m.businesses?.id && m.businesses?.status !== "deactivated",
+        );
+        const primaryBizId = clean[0]?.business_id;
+        if (userId && primaryBizId) {
+          void patchOfflineWorkspaceSnapshot({
+            userId,
+            businessId: selected ?? primaryBizId,
+            memberships: clean,
+          });
+        }
+        return clean;
+      } catch (err) {
+        if (isLikelyOfflineError(err) && userId) {
+          const snap = await loadLatestOfflineSnapshotForUser(userId);
+          if (snap?.memberships) return snap.memberships as Membership[];
+        }
+        throw err;
+      }
     },
   });
 
@@ -105,13 +260,33 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     queryKey: ["business-settings", businessId],
     enabled: !!businessId,
     queryFn: async () => {
-      const { data, error } = await db
-        .from("business_settings")
-        .select("*")
-        .eq("business_id", businessId)
-        .maybeSingle();
-      if (error) throw error;
-      return (data ?? null) as Row | null;
+      if (!hasConfiguredSupabaseEnv()) return null;
+      if (!isNavigatorOnline() && userId && businessId) {
+        const snap = await loadOfflineWorkspaceSnapshot(userId, businessId);
+        if (snap && snap.settingsRow !== undefined) return (snap.settingsRow ?? null) as Row | null;
+      }
+      try {
+        const { data, error } = await withOfflineTimeout(
+          Promise.resolve(
+            db.from("business_settings").select("*").eq("business_id", businessId).maybeSingle(),
+          ),
+          5500,
+          "Settings query timed out",
+        );
+        if (error) throw error;
+        const row = (data ?? null) as Row | null;
+        if (userId && businessId) {
+          void patchOfflineWorkspaceSnapshot({ userId, businessId, settingsRow: row });
+        }
+        return row;
+      } catch (err) {
+        if (isLikelyOfflineError(err) && userId && businessId) {
+          const snap = await loadOfflineWorkspaceSnapshot(userId, businessId);
+          if (snap && snap.settingsRow !== undefined)
+            return (snap.settingsRow ?? null) as Row | null;
+        }
+        throw err;
+      }
     },
   });
 
@@ -136,13 +311,39 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     queryKey: ["business-onboarding", businessId],
     enabled: !!businessId,
     queryFn: async () => {
-      const { data, error } = await db
-        .from("business_onboarding")
-        .select("*")
-        .eq("business_id", businessId)
-        .maybeSingle();
-      if (error) throw error;
-      return (data ?? null) as Row | null;
+      if (!hasConfiguredSupabaseEnv()) {
+        const previewAuth = getLocalPreviewAuthSession();
+        return { business_id: businessId, completed: previewAuth.onboardingCompleted };
+      }
+      if (!isNavigatorOnline() && userId && businessId) {
+        const snap = await loadOfflineWorkspaceSnapshot(userId, businessId);
+        if (snap && snap.onboardingRow !== undefined) {
+          return (snap.onboardingRow ?? null) as Row | null;
+        }
+      }
+      try {
+        const { data, error } = await withOfflineTimeout(
+          Promise.resolve(
+            db.from("business_onboarding").select("*").eq("business_id", businessId).maybeSingle(),
+          ),
+          5500,
+          "Onboarding query timed out",
+        );
+        if (error) throw error;
+        const row = (data ?? null) as Row | null;
+        if (userId && businessId) {
+          void patchOfflineWorkspaceSnapshot({ userId, businessId, onboardingRow: row });
+        }
+        return row;
+      } catch (err) {
+        if (isLikelyOfflineError(err) && userId && businessId) {
+          const snap = await loadOfflineWorkspaceSnapshot(userId, businessId);
+          if (snap && snap.onboardingRow !== undefined) {
+            return (snap.onboardingRow ?? null) as Row | null;
+          }
+        }
+        throw err;
+      }
     },
   });
 
@@ -164,7 +365,9 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     onboarding: onboardingRow ?? null,
     onboardingLoaded: !!businessId && onboardingLoaded,
     switchBusiness: (id: string) => {
-      window.localStorage.setItem(STORAGE_KEY, id);
+      if (!memberships.some((m) => m.business_id === id)) return;
+      evictTenantCaches(queryClient, id);
+      broadcastBusinessSwitch(id);
       setSelected(id);
     },
     refresh: () => void refetch(),

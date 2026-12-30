@@ -32,6 +32,7 @@ const ALIASES: Record<string, string> = {
 };
 
 export type UnitConversionRule = {
+  id?: string;
   product_id: string | null;
   variant_id?: string | null;
   from_unit: string;

@@ -79,17 +79,15 @@ export function ItemForm({
     refetchOnMount: "always",
     staleTime: 0,
     queryFn: async () => {
-      const [categories, suppliers, employees, locations] = await Promise.all([
+      const [categories, suppliers, employees] = await Promise.all([
         db.from("categories").select("id,name").eq("business_id", businessId),
         db.from("suppliers").select("id,name").eq("business_id", businessId),
         db.from("employees").select("id,name").eq("business_id", businessId),
-        db.from("warehouses").select("id,name").eq("business_id", businessId),
       ]);
       return {
         categories: categories.data ?? [],
         suppliers: suppliers.data ?? [],
         employees: employees.data ?? [],
-        locations: locations.data ?? [],
       } as Record<string, Row[]>;
     },
   });
@@ -420,8 +418,6 @@ export function ItemForm({
                 {text("tax_rate", "Tax rate (%)", "number")}
                 {ownStock && text("reorder_quantity", "Reorder quantity", "number")}
                 {ownStock && text("max_stock", "Maximum stock", "number")}
-                {ownStock &&
-                  choice("default_location_id", "Stock location", references?.locations ?? [])}
                 {!madeFrom &&
                   !isService &&
                   choice("costing_method", "Costing method", [

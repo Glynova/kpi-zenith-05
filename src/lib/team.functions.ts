@@ -4,6 +4,7 @@ import { readServerEnv } from "@/lib/env";
 import { z } from "zod";
 import { APP_URL, buildInviteUrl } from "@/lib/invite-links";
 import { hashInviteToken, isInviteToken, validateInvite } from "@/lib/invite-validation";
+import { hasCurrentSeatSubscription, hasTeamSeatCapacity } from "@/lib/team-seat-limit";
 import type { Database } from "@/integrations/supabase/types";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -175,6 +176,60 @@ async function assertAdmin(supabase: any, userId: string, businessId: string) {
   return data.role as string;
 }
 
+async function assertTeamSeatCapacity(admin: any, businessId: string) {
+  const { data: subscription, error: subscriptionError } = await admin
+    .from("subscriptions")
+    .select("plan_id, status, trial_ends_at")
+    .eq("business_id", businessId)
+    .in("status", ["trialing", "active", "past_due"])
+    .maybeSingle();
+  if (subscriptionError) throw new Error("Could not verify the team's subscription limits.");
+  let planId = hasCurrentSeatSubscription(subscription, Date.now()) ? subscription?.plan_id : null;
+  if (!planId) {
+    const { data: freePlan, error: freePlanError } = await admin
+      .from("subscription_plans")
+      .select("id")
+      .eq("slug", "free")
+      .maybeSingle();
+    if (freePlanError || !freePlan)
+      throw new Error("Could not verify the team's subscription limits.");
+    planId = freePlan.id;
+  }
+
+  const { data: entitlement, error: entitlementError } = await admin
+    .from("plan_entitlements")
+    .select("enabled, limit_value")
+    .eq("plan_id", planId)
+    .eq("feature_key", "max_users")
+    .maybeSingle();
+  if (entitlementError) throw new Error("Could not verify the team's seat allowance.");
+  if (!entitlement) return;
+  if (!entitlement.enabled) throw new Error("This plan does not allow additional team members.");
+  const limit = entitlement.limit_value == null ? null : Number(entitlement.limit_value);
+  if (limit === null) return;
+
+  const now = new Date().toISOString();
+  const [members, invites] = await Promise.all([
+    admin
+      .from("user_businesses")
+      .select("id", { count: "exact", head: true })
+      .eq("business_id", businessId)
+      .eq("status", "active"),
+    admin
+      .from("team_invitations")
+      .select("id", { count: "exact", head: true })
+      .eq("business_id", businessId)
+      .eq("status", "pending")
+      .gt("expires_at", now),
+  ]);
+  if (members.error || invites.error || members.count === null || invites.count === null) {
+    throw new Error("Could not verify the team's current seat usage.");
+  }
+  if (!hasTeamSeatCapacity(members.count, invites.count, limit)) {
+    throw new Error("This business has reached its team member limit.");
+  }
+}
+
 export const listTeam = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: z.string().uuid() }).parse(d))
@@ -206,6 +261,61 @@ export const listTeam = createServerFn({ method: "GET" })
     });
   });
 
+export type BusinessAccountDirectoryItem = {
+  userId: string;
+  fullName: string | null;
+  email: string | null;
+};
+
+export const listBusinessAccountDirectory = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }): Promise<BusinessAccountDirectoryItem[]> => {
+    const { data: membership, error: memberError } = await (context.supabase as any)
+      .from("user_businesses")
+      .select("id")
+      .eq("business_id", data.businessId)
+      .eq("user_id", context.userId)
+      .eq("status", "active")
+      .maybeSingle();
+    if (memberError) throw new Error(memberError.message);
+    if (!membership) {
+      throw new Error("You do not have access to this business.");
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: rows, error } = await (supabaseAdmin as any)
+      .from("user_businesses")
+      .select("user_id")
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+
+    const uniqueIds = Array.from(
+      new Set(
+        (rows ?? [])
+          .map((r: any) => (typeof r.user_id === "string" ? r.user_id.trim() : ""))
+          .filter(Boolean),
+      ),
+    ) as string[];
+    if (uniqueIds.length === 0) return [];
+
+    const { data: profs, error: profError } = await (supabaseAdmin as any)
+      .from("profiles")
+      .select("id, full_name, email")
+      .in("id", uniqueIds);
+    if (profError) throw new Error(profError.message);
+
+    const byId = new Map<string, any>((profs ?? []).map((p: any) => [String(p.id), p]));
+    return uniqueIds.map((userId) => {
+      const profile = byId.get(userId);
+      return {
+        userId,
+        fullName: profile?.full_name ? String(profile.full_name) : null,
+        email: profile?.email ? String(profile.email) : null,
+      };
+    });
+  });
+
 function newToken() {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
@@ -233,10 +343,12 @@ export const addTeamMember = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId, data.businessId);
-    const token = newToken();
-    const link = buildInviteUrl(token, process.env["APP_URL"] || APP_URL);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const admin = supabaseAdmin as any;
+    const { assertServerActiveSubscription } = await import("@/lib/subscription-guard.server");
+    await assertServerActiveSubscription(admin, data.businessId);
+    const token = newToken();
+    const link = buildInviteUrl(token, process.env["APP_URL"] || APP_URL);
     const email = data.email.trim().toLowerCase();
 
     const { data: profile } = await admin
@@ -263,6 +375,7 @@ export const addTeamMember = createServerFn({ method: "POST" })
       .ilike("email", email)
       .eq("status", "pending")
       .maybeSingle();
+    if (!pending) await assertTeamSeatCapacity(admin, data.businessId);
     const { error } = pending
       ? await admin
           .from("team_invitations")
@@ -315,6 +428,8 @@ export const revokeInvitation = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId, data.businessId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { assertServerActiveSubscription } = await import("@/lib/subscription-guard.server");
+    await assertServerActiveSubscription(supabaseAdmin as any, data.businessId);
     const { error } = await (supabaseAdmin as any)
       .from("team_invitations")
       .update({ status: "revoked", updated_at: new Date().toISOString() })
@@ -340,6 +455,8 @@ export const updateTeamMember = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId, data.businessId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { assertServerActiveSubscription } = await import("@/lib/subscription-guard.server");
+    await assertServerActiveSubscription(supabaseAdmin as any, data.businessId);
     const { data: member } = await (supabaseAdmin as any)
       .from("user_businesses")
       .select("id, role, user_id")
@@ -370,6 +487,8 @@ export const removeTeamMember = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId, data.businessId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { assertServerActiveSubscription } = await import("@/lib/subscription-guard.server");
+    await assertServerActiveSubscription(supabaseAdmin as any, data.businessId);
     const { data: member } = await (supabaseAdmin as any)
       .from("user_businesses")
       .select("id, role, user_id")

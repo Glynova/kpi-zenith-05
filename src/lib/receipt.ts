@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { Row } from "@/lib/db";
 import { db } from "@/lib/db";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, formatExactReceiptDateTime } from "@/lib/format";
 import { resolveImageSrc } from "@/lib/storage-images";
 import { logDocumentEvent, logPrintEvent } from "@/lib/audit";
 import {
@@ -11,6 +11,7 @@ import {
   receiptWidthMm,
 } from "@/lib/receipt-settings";
 import { printHtmlDocument } from "@/lib/print-frame";
+import { formatReceiptSerialSubline } from "@/lib/thermal-printer";
 
 type ReceiptInput = {
   business: Row | null;
@@ -23,6 +24,8 @@ type ReceiptInput = {
   taxName?: string;
   receiptSettings?: unknown;
   reprint?: boolean;
+  timezone?: string;
+  serialLookupById?: ReadonlyMap<string, string>;
 };
 
 /** Thermal-style receipt for completed POS sales. */
@@ -48,6 +51,8 @@ async function buildReceiptHtml(
     taxName = "Tax",
     receiptSettings,
     reprint = false,
+    timezone,
+    serialLookupById,
   }: ReceiptInput,
   autoPrint: boolean,
 ): Promise<string> {
@@ -60,18 +65,45 @@ async function buildReceiptHtml(
   let compliance: Row = {};
   let provider: Row = {};
   let wasReprint = reprint;
+  const serialNumberById = new Map<string, string>(serialLookupById);
+  const missingSerialIds = Array.from(
+    new Set(
+      items.flatMap((it) => {
+        const inlineSerials = it.serial_numbers ?? it.serialNumbers;
+        if (Array.isArray(inlineSerials) && inlineSerials.length > 0) return [];
+        return Array.isArray(it.serial_ids)
+          ? it.serial_ids.map(String).filter((id) => Boolean(id) && !serialNumberById.has(id))
+          : [];
+      }),
+    ),
+  );
   if (businessId) {
     const [
       { data: complianceRow, error: complianceError },
       { data: providerRow, error: providerError },
+      serialLookupRes,
     ] = await Promise.all([
       db.from("business_compliance").select("*").eq("business_id", businessId).maybeSingle(),
       db.rpc("get_software_provider_settings"),
+      missingSerialIds.length > 0
+        ? db
+            .from("serial_numbers")
+            .select("id, serial_number")
+            .eq("business_id", businessId)
+            .in("id", missingSerialIds)
+        : Promise.resolve({ data: [] as Row[], error: null }),
     ]);
     if (complianceError) throw complianceError;
     if (providerError) throw providerError;
     compliance = (complianceRow ?? {}) as Row;
     provider = (providerRow ?? {}) as Row;
+    if (!serialLookupRes.error && Array.isArray(serialLookupRes.data)) {
+      for (const sRow of serialLookupRes.data as Row[]) {
+        if (sRow.id && typeof sRow.serial_number === "string" && sRow.serial_number.trim()) {
+          serialNumberById.set(String(sRow.id), sRow.serial_number.trim());
+        }
+      }
+    }
     if (autoPrint) {
       const recordId = String(sale.sale_number ?? sale.id);
       if (reprint) {
@@ -88,12 +120,15 @@ async function buildReceiptHtml(
   }
   const documentTitle = String(compliance.invoice_title ?? "SALES INVOICE");
   const branchTin = [compliance.tin, compliance.tin_branch_code].filter(Boolean).join("-");
-  const isPH = compliance.jurisdiction === "PH";
+  const isPH = (compliance.jurisdiction ?? "PH") === "PH";
+  const isPhVat =
+    isPH && compliance.vat_registration_type === "vat" && compliance.is_vat_registered !== false;
+  const isPhExempt = isPH && compliance.vat_registration_type === "vat_exempt";
   const vatStatusLine = !isPH
     ? ""
-    : compliance.vat_registration_type === "vat"
+    : isPhVat
       ? `VAT REG TIN: ${branchTin}`
-      : compliance.vat_registration_type === "vat_exempt"
+      : isPhExempt
         ? `VAT-EXEMPT BUSINESS · TIN: ${branchTin}`
         : `NON-VAT REG TIN: ${branchTin}`;
 
@@ -113,14 +148,33 @@ async function buildReceiptHtml(
   );
 
   const lines = items
-    .map(
-      (i) =>
-        `<tr><td>${esc(i.product_name)}${
-          i.variant_name ? `<div class="muted">${esc(i.variant_name)}</div>` : ""
-        }<div class="muted">${esc(Number(i.quantity))} × ${money(i.unit_price)}${
-          Number(i.discount) > 0 ? ` − ${money(i.discount)}` : ""
-        }</div><div class="muted">${esc(i.tax_type ?? "")}</div></td><td class="num">${money(i.total)}</td></tr>`,
-    )
+    .map((i) => {
+      const rawTaxType = String(i.tax_type ?? "");
+      const displayTaxType =
+        isPH && !isPhVat && rawTaxType.toUpperCase() === "VAT"
+          ? isPhExempt
+            ? "VAT_EXEMPT"
+            : "NON_VAT"
+          : rawTaxType;
+      const inlineSerials = Array.isArray(i.serial_numbers)
+        ? i.serial_numbers.map(String)
+        : Array.isArray(i.serialNumbers)
+          ? i.serialNumbers.map(String)
+          : [];
+      const lookedUpSerials = Array.isArray(i.serial_ids)
+        ? i.serial_ids
+            .map((id: unknown) => serialNumberById.get(String(id ?? "")))
+            .filter((sn: string | undefined): sn is string => Boolean(sn))
+        : [];
+      const serialLine = formatReceiptSerialSubline(
+        inlineSerials.length > 0 ? inlineSerials : lookedUpSerials,
+      );
+      return `<tr><td>${esc(i.product_name)}${
+        i.variant_name ? `<div class="muted">${esc(i.variant_name)}</div>` : ""
+      }<div class="muted">${esc(Number(i.quantity))} × ${money(i.unit_price)}${
+        Number(i.discount) > 0 ? ` − ${money(i.discount)}` : ""
+      }</div>${serialLine ? `<div class="muted">${esc(serialLine)}</div>` : ""}<div class="muted">${esc(displayTaxType)}</div></td><td class="num">${money(i.total)}</td></tr>`;
+    })
     .join("");
 
   const payRows = payments
@@ -131,19 +185,33 @@ async function buildReceiptHtml(
     .join("");
   const taxRow =
     options.showTaxDetails || isPH
-      ? `<div><span>${esc(taxName)}</span><span>${money(sale.tax)}</span></div>${
-          isPH
-            ? `<div><span>VATable sales</span><span>${money(sale.vatable_amount)}</span></div>
+      ? isPH
+        ? isPhVat
+          ? `<div><span>VATable sales</span><span>${money(sale.vatable_amount)}</span></div>
              <div><span>VAT-exempt sales</span><span>${money(sale.vat_exempt_amount)}</span></div>
              <div><span>Zero-rated sales</span><span>${money(sale.zero_rated_amount)}</span></div>
              <div><span>VAT amount</span><span>${money(sale.vat_amount)}</span></div>`
-            : ""
-        }`
+          : isPhExempt
+            ? `<div><span>VAT-exempt sales</span><span>${money(Number(sale.vat_exempt_amount ?? sale.total ?? 0))}</span></div>`
+            : Number(sale.tax ?? 0) > 0
+              ? `<div><span>${esc(taxName === "Tax" ? "Percentage tax (3%)" : taxName)}</span><span>${money(sale.tax)}</span></div>
+                 <div><span>Non-VAT sales</span><span>${money(Number(sale.non_vat_amount ?? sale.total ?? 0))}</span></div>`
+              : `<div><span>Non-VAT sales</span><span>${money(Number(sale.non_vat_amount ?? sale.total ?? 0))}</span></div>`
+        : `<div><span>${esc(taxName)}</span><span>${money(sale.tax)}</span></div>`
       : "";
   const footer = options.footer.trim()
     ? `<div class="center muted footer">${esc(options.footer.trim())}</div>`
     : "";
 
+  const resolvedTimezone =
+    timezone?.trim() ||
+    (typeof business?.timezone === "string" && business.timezone.trim()) ||
+    (typeof compliance.timezone === "string" && compliance.timezone.trim()) ||
+    undefined;
+  const formattedDateTime = formatExactReceiptDateTime(
+    sale.created_at ?? Date.now(),
+    resolvedTimezone,
+  );
   const html = `<!doctype html><html><head><meta charset="utf-8" /><title>${esc(sale.sale_number)}</title>
   <style>
     @page{size:${paperWidth}mm auto;margin:0}
@@ -173,7 +241,7 @@ async function buildReceiptHtml(
   <hr />
   <h1>${esc(documentTitle)}</h1>
   <div class="muted">${esc(documentTitle)} no.: ${esc(sale.sale_number)}</div>
-  <div class="muted">Date and time: ${esc(new Date(sale.created_at ?? Date.now()).toLocaleString())}</div>
+  <div class="muted">Date &amp; time: ${esc(formattedDateTime)}</div>
   ${cashier ? `<div class="muted">Cashier: ${esc(cashier)}</div>` : ""}
   <div class="muted">Buyer: ${esc(sale.statutory_buyer_name ?? customer?.name ?? "Walk-in")}</div>
   ${customer?.address ? `<div class="muted">Address: ${esc(customer.address)}</div>` : ""}

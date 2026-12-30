@@ -1,641 +1,938 @@
-import { useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Plus, Printer } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import {
+  BarChart3,
+  BookOpen,
+  Briefcase,
+  CalendarCheck,
+  Check,
+  ChevronRight,
+  Copy,
+  Download,
+  FileCheck2,
+  FileSpreadsheet,
+  Landmark,
+  Mail,
+  Send,
+  Settings2,
+  Share2,
+  ShieldCheck,
+  User,
+  UserCheck,
+  Users,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 
-import { typedDb, type Row } from "@/lib/db";
-import { csvCell } from "@/lib/csv";
-import { printHtmlDocument } from "@/lib/print-frame";
-import { buildSlpDat, buildSlsDat } from "@/lib/tax/slsp";
-import { useBusiness } from "@/lib/business-context";
-import { formatCurrency, todayISO, titleCase } from "@/lib/format";
-import { fetchAllQueryRows, usePagination } from "@/lib/pagination";
-import { PageHeader } from "@/components/page-header";
-import { TablePagination } from "@/components/table-pagination";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { InlineStatus, KpiStrip, LedgerRow, LedgerSurface } from "@/components/financial-ui";
+import { ActionBar, BackHeader, PageStage, ShopLoadingState } from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  BooksOfAccountsPanel,
+  CasControlsAndDocsPanel,
+  EisQueuePanel,
+  ExemptionCertificatesPanel,
+  IafExportPanel,
+  ReliefSlspPanel,
+  ReturnsAndPeriodsPanel,
+  StatusChangeNotice,
+  useTaxHubDatasets,
+  Vendors1099Panel,
+} from "@/components/tax/tax-hub-panels";
+import { EJournalAuditPanel } from "@/components/tax/ejournal-audit-panel";
+import { WithholdingCompliancePanel } from "@/components/tax/withholding-compliance-panel";
+import { getCountryConfig, inferCountryIsoFromProfile } from "@/data/countries";
+import { csvTextCell } from "@/lib/csv-escape";
+import { useShopStore } from "@/lib/shop-store";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+  formatMoneyInCurrency,
+  getActiveCurrencyCode,
+  resolveCountryCompliance,
+} from "@/lib/tax/compliance-packs";
+import { resolveCountryPackVariant } from "@/lib/tax/packs";
+import { computeMonthlyTaxSummary, formatTaxCurrency } from "@/lib/tax/reporting";
+import type { TaxHubTileDef, TaxHubTileTargetView } from "@/lib/tax/types";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/tax")({
-  head: () => ({
-    meta: [
-      { title: "Tax Records — Daraven ERP" },
-      {
-        name: "description",
-        content: "VAT, exempt, zero-rated and withholding tax records with certificate exports.",
-      },
-      { property: "og:title", content: "Tax Records — Daraven ERP" },
-      {
-        property: "og:description",
-        content: "VAT, exempt, zero-rated and withholding tax records with certificate exports.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
-  component: TaxPage,
+  component: ReportsAndTaxPage,
 });
 
-const esc = (v: unknown) =>
-  String(v ?? "").replace(
-    /[&<>"]/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!,
-  );
+type TaxHubView =
+  "hub" | "summary" | "today" | "ejournal" | "senior" | "accountant" | TaxHubTileTargetView;
+type ReportsMode = "owner" | "accountant";
 
-async function printCertificate(c: Row, currency: string) {
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(c.certificate_number ?? "Certificate")}</title>
-<style>body{font-family:system-ui,sans-serif;max-width:760px;margin:24px auto;color:#111}h1{font-size:18px}table{width:100%;border-collapse:collapse;margin-top:12px}td,th{border:1px solid #999;padding:6px;font-size:13px;text-align:left}.n{font-size:11px;color:#555;border:1px dashed #999;padding:8px;margin-top:16px}</style></head><body>
-<h1>Certificate of Creditable Tax Withheld at Source (${esc(c.form_code)} format)</h1>
-<div class="n">Generated from your records in Daraven. This is not a BIR-issued form. Check it against the current official form before filing or giving it to the payee.</div>
-<table><tr><th>Period</th><td>${esc(c.period_from)} to ${esc(c.period_to)}</td><th>Certificate no.</th><td>${esc(c.certificate_number)}</td></tr>
-<tr><th>Payee</th><td>${esc(c.payee_name)}</td><th>Payee TIN</th><td>${esc(c.payee_tin)}</td></tr>
-<tr><th>Payer (withholding agent)</th><td>${esc(c.payer_name)}</td><th>Payer TIN</th><td>${esc(c.payer_tin)}</td></tr></table>
-<table><tr><th>ATC</th><th>Income payment</th><th>Amount</th><th>Rate</th><th>Tax withheld</th></tr>
-<tr><td>${esc(c.atc)}</td><td>${esc(c.income_description)}</td><td>${esc(formatCurrency(c.taxable_amount, currency))}</td><td>${esc(c.rate)}%</td><td>${esc(formatCurrency(c.withholding_amount, currency))}</td></tr></table>
-<p style="margin-top:40px">______________________<br/>Signature over printed name</p>
-</body></html>`;
-  const printed = await printHtmlDocument(html);
-  if (!printed) toast.error("Could not open print preview for this certificate");
+function renderTileIcon(iconKey: TaxHubTileDef["iconKey"]) {
+  if (iconKey === "books") return <BookOpen className="size-4" />;
+  if (iconKey === "returns") return <Landmark className="size-4" />;
+  if (iconKey === "relief" || iconKey === "iaf") return <FileSpreadsheet className="size-4" />;
+  if (iconKey === "eis") return <Send className="size-4" />;
+  if (iconKey === "exemptions") return <ShieldCheck className="size-4" />;
+  if (iconKey === "vendors") return <Users className="size-4" />;
+  return <ShieldCheck className="size-4" />;
 }
 
-function TaxPage() {
-  const { businessId, currency, canWrite, isAdmin, business } = useBusiness();
-  const qc = useQueryClient();
-  const [from, setFrom] = useState(todayISO().slice(0, 8) + "01");
-  const [to, setTo] = useState(todayISO());
-  const [open, setOpen] = useState(false);
-  const [f, setF] = useState<Row>({});
+function getModeStorageKey(userKey: string) {
+  return `daraven:reports-tax-mode:${userKey}`;
+}
 
-  const txns = useQuery({
-    queryKey: ["tax-txns", businessId, from, to],
-    enabled: !!businessId,
-    queryFn: async () => {
-      if (!businessId) return [];
-      return fetchAllQueryRows<Row>((rangeFrom, rangeTo) =>
-        typedDb
-          .from("tax_transactions")
-          .select("*")
-          .eq("business_id", businessId)
-          .gte("txn_date", from)
-          .lte("txn_date", to)
-          .order("txn_date", { ascending: false })
-          .range(rangeFrom, rangeTo),
-      );
-    },
-  });
-  const certs = useQuery({
-    queryKey: ["wht", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      if (!businessId) return [];
-      return fetchAllQueryRows<Row>((rangeFrom, rangeTo) =>
-        typedDb
-          .from("withholding_certificates")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .range(rangeFrom, rangeTo),
-      );
-    },
-  });
-  const certsPagination = usePagination(certs.data ?? []);
-  const txnsPagination = usePagination(txns.data ?? []);
+function ReportsAndTaxPage() {
+  const navigate = useNavigate();
+  const { state, loading, saveShopSettings } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
+  const { query, activeProfile, activePack, frozenInvoices, statusBanner } = useTaxHubDatasets();
 
-  const summary = (txns.data ?? []).reduce<Record<string, { base: number; tax: number }>>(
-    (acc, t) => {
-      const k = t.tax_type as string;
-      acc[k] ??= { base: 0, tax: 0 };
-      acc[k].base += Number(t.taxable_amount);
-      acc[k].tax += Number(t.tax_amount);
-      return acc;
-    },
-    {},
-  );
-
-  const add = useMutation({
-    mutationFn: async () => {
-      if (!businessId) throw new Error("Select a business first");
-      const base = Number(f.taxable_amount);
-      const rate = Number(f.rate);
-      if (!f.payer_name || !f.atc || !(base >= 0) || !(rate >= 0))
-        throw new Error("Fill in payer, ATC, amount and rate");
-      const { error } = await typedDb.from("withholding_certificates").insert({
-        business_id: businessId,
-        direction: "received",
-        payer_name: String(f.payer_name),
-        payer_tin: f.payer_tin ? String(f.payer_tin) : null,
-        payee_name: business?.name ?? "This business",
-        payee_tin: f.payee_tin ? String(f.payee_tin) : null,
-        atc: String(f.atc),
-        income_description: f.income_description ? String(f.income_description) : null,
-        taxable_amount: base,
-        rate,
-        withholding_amount: Math.round(base * rate) / 100,
-        period_from: f.period_from ? String(f.period_from) : from,
-        period_to: f.period_to ? String(f.period_to) : to,
-        certificate_number: f.certificate_number ? String(f.certificate_number) : null,
-        reference: f.reference ? String(f.reference) : null,
-      });
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      toast.success("Withholding recorded");
-      setOpen(false);
-      setF({});
-      qc.invalidateQueries({ queryKey: ["wht", businessId] });
-      qc.invalidateQueries({ queryKey: ["tax-txns", businessId] });
-    },
-    onError: (e: Error) => toast.error(e.message),
+  const userStorageKey = state.userEmail || state.businessId || "default";
+  const [mode, setMode] = useState<ReportsMode>(() => {
+    if (typeof window === "undefined") return "owner";
+    try {
+      const saved = window.localStorage.getItem(getModeStorageKey(userStorageKey));
+      return saved === "accountant" ? "accountant" : "owner";
+    } catch {
+      return "owner";
+    }
   });
 
-  async function voidCert(c: Row) {
-    const { error } = await typedDb
-      .from("withholding_certificates")
-      .update({ status: "void" })
-      .eq("id", String(c.id));
-    if (error) return toast.error(error.message);
-    toast.success("Certificate voided");
-    qc.invalidateQueries({ queryKey: ["wht", businessId] });
-    qc.invalidateQueries({ queryKey: ["tax-txns", businessId] });
-  }
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const saved = window.localStorage.getItem(getModeStorageKey(userStorageKey));
+      if (saved === "accountant" || saved === "owner") {
+        setMode(saved);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [userStorageKey]);
 
-  const field = (k: string, label: string, type = "text") => (
-    <div>
-      <Label className="text-xs">{label}</Label>
-      <Input
-        className="mt-1.5"
-        type={type}
-        value={f[k] ?? ""}
-        onChange={(e) => setF({ ...f, [k]: e.target.value })}
-      />
-    </div>
-  );
-
-  // BIR-style sales journal for the selected period: one row per posted sale,
-  // using the VAT breakdown stored on each sale at checkout.
-  async function exportSalesJournal() {
-    if (!businessId) return;
-    const { data, error } = await typedDb
-      .from("sales")
-      .select(
-        "sale_date,sale_number,status,subtotal,discount,statutory_discount_type,statutory_discount_amount,statutory_buyer_name,statutory_buyer_id,vatable_amount,vat_amount,vat_exempt_amount,zero_rated_amount,total,customer_tin_snapshot,statutory_buyer_tin,customers(name,tax_id)",
-      )
-      .eq("business_id", businessId)
-      .gte("sale_date", from)
-      .lte("sale_date", to)
-      .neq("status", "draft")
-      .order("sale_date")
-      .order("sale_number")
-      .limit(10000);
-    if (error) return toast.error(error.message);
-    const header = [
-      "Date",
-      "Sale No.",
-      "Status",
-      "Customer",
-      "Customer TIN",
-      "Gross Sales",
-      "Regular Discount",
-      "SC/PWD Discount Type",
-      "SC/PWD Discount",
-      "SC/PWD Name",
-      "SC/PWD ID",
-      "VATable Sales",
-      "VAT Amount",
-      "VAT-Exempt Sales",
-      "Zero-Rated Sales",
-      "Net Payable",
-    ];
-    const rows = ((data ?? []) as Row[]).map((s) => {
-      const stat = Number(s.statutory_discount_amount ?? 0);
-      return [
-        s.sale_date,
-        s.sale_number,
-        s.status,
-        s.customers?.name ?? "Walk-in",
-        s.customer_tin_snapshot ?? s.statutory_buyer_tin ?? s.customers?.tax_id ?? "",
-        Number(s.subtotal ?? 0),
-        Number((Number(s.discount ?? 0) - stat).toFixed(2)),
-        s.statutory_discount_type ?? "",
-        stat,
-        s.statutory_buyer_name ?? "",
-        s.statutory_buyer_id ?? "",
-        Number(s.vatable_amount ?? 0),
-        Number(s.vat_amount ?? 0),
-        Number(s.vat_exempt_amount ?? 0),
-        Number(s.zero_rated_amount ?? 0),
-        Number(s.total ?? 0),
-      ];
-    });
-    const csv = [header, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
-    const url = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `sales-journal-${from}-to-${to}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  // BIR Summary List of Sales (.DAT) for buyers with a TIN in the period.
-  async function exportSlsDat() {
-    if (!businessId) return;
-    const comp = await typedDb
-      .from("business_compliance")
-      .select("tin,legal_name,trade_name,business_address,rdo_code")
-      .eq("business_id", businessId)
-      .maybeSingle();
-    const c = comp.data;
-    if (!c?.tin || !c?.legal_name)
-      return toast.error("Add your TIN and registered name in Business Settings first.");
-    const { data, error } = await typedDb
-      .from("sales")
-      .select(
-        "vatable_amount,vat_amount,vat_exempt_amount,zero_rated_amount,customer_tin_snapshot,statutory_buyer_tin,status,customers(name,tax_id,address)",
-      )
-      .eq("business_id", businessId)
-      .gte("sale_date", from)
-      .lte("sale_date", to)
-      .not("status", "in", "(draft,cancelled,voided)")
-      .limit(10000);
-    if (error) return toast.error(error.message);
-    const r = buildSlsDat(
-      {
-        tin: c.tin,
-        registered_name: c.legal_name,
-        trade_name: c.trade_name,
-        address: c.business_address,
-        rdo_code: c.rdo_code,
-      },
-      ((data ?? []) as Row[]).map((s) => ({
-        buyer_tin: s.customer_tin_snapshot ?? s.customers?.tax_id ?? s.statutory_buyer_tin,
-        buyer_name: s.customers?.name,
-        buyer_address: s.customers?.address,
-        vatable_amount: s.vatable_amount,
-        vat_amount: s.vat_amount,
-        vat_exempt_amount: s.vat_exempt_amount,
-        zero_rated_amount: s.zero_rated_amount,
-      })),
-      to,
-    );
-    const url = URL.createObjectURL(new Blob([r.content], { type: "text/plain" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${String(c.tin).replace(/\D/g, "").slice(0, 9)}S${to.slice(5, 7)}${to.slice(0, 4)}.DAT`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success(
-      `SLS file: ${r.buyers} buyer(s)` +
-        (r.skipped ? `, ${r.skipped} sale(s) without TIN left out` : ""),
-    );
-  }
-
-  // BIR Summary List of Purchases (.DAT) for confirmed receipts with supplier TINs.
-  async function exportSlpDat() {
-    if (!businessId) return;
-    const comp = await typedDb
-      .from("business_compliance")
-      .select("tin,legal_name,trade_name,business_address,rdo_code")
-      .eq("business_id", businessId)
-      .maybeSingle();
-    const c = comp.data;
-    if (!c?.tin || !c?.legal_name)
-      return toast.error("Add your TIN and registered name in Business Settings first.");
-
-    const [{ data: receipts, error: recErr }, { data: inputTaxRows, error: taxErr }] =
-      await Promise.all([
-        typedDb
-          .from("goods_receipts")
-          .select("id,receipt_date,suppliers(name,tax_number,address,city,state)")
-          .eq("business_id", businessId)
-          .eq("status", "confirmed")
-          .gte("receipt_date", from)
-          .lte("receipt_date", to)
-          .limit(10000),
-        typedDb
-          .from("tax_transactions")
-          .select("source_id,tax_type,taxable_amount,tax_amount,counterparty_name,counterparty_tin")
-          .eq("business_id", businessId)
-          .eq("direction", "input")
-          .gte("txn_date", from)
-          .lte("txn_date", to)
-          .limit(10000),
-      ]);
-    if (recErr || taxErr) return toast.error((recErr ?? taxErr)!.message);
-
-    const taxByReceipt = new Map<string, Row[]>();
-    const standaloneInput: Row[] = [];
-    for (const row of (inputTaxRows ?? []) as Row[]) {
-      if (row.source_id) {
-        const list = taxByReceipt.get(row.source_id) ?? [];
-        list.push(row);
-        taxByReceipt.set(row.source_id, list);
-      } else {
-        standaloneInput.push(row);
+  function handleModeChange(next: ReportsMode) {
+    setMode(next);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(getModeStorageKey(userStorageKey), next);
+      } catch {
+        // ignore storage errors
       }
     }
+  }
 
-    const purchaseEntries = ((receipts ?? []) as Row[]).flatMap((rec) => {
-      const taxes = taxByReceipt.get(rec.id) ?? [];
-      if (taxes.length === 0) return [];
-      const sup = rec.suppliers as Row | null;
-      const addr = [sup?.address, sup?.city, sup?.state].filter(Boolean).join(", ");
-      return taxes.map((t) => ({
-        supplier_tin: t.counterparty_tin ?? sup?.tax_number,
-        supplier_name: t.counterparty_name ?? sup?.name,
-        supplier_address: addr,
-        vat_exempt_amount: t.tax_type === "VAT_EXEMPT" ? Number(t.taxable_amount ?? 0) : 0,
-        zero_rated_amount: t.tax_type === "ZERO_RATED" ? Number(t.taxable_amount ?? 0) : 0,
-        other_goods_amount: t.tax_type === "VAT" ? Number(t.taxable_amount ?? 0) : 0,
-        input_vat_amount: Number(t.tax_amount ?? 0),
-      }));
-    });
+  const [view, setView] = useState<TaxHubView>("hub");
+  const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [shareOpen, setShareOpen] = useState(false);
+  const [accEmail, setAccEmail] = useState(state.accountantEmail);
+  const [accNote, setAccNote] = useState("");
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-    for (const t of standaloneInput) {
-      purchaseEntries.push({
-        supplier_tin: t.counterparty_tin,
-        supplier_name: t.counterparty_name,
-        supplier_address: "",
-        vat_exempt_amount: t.tax_type === "VAT_EXEMPT" ? Number(t.taxable_amount ?? 0) : 0,
-        zero_rated_amount: t.tax_type === "ZERO_RATED" ? Number(t.taxable_amount ?? 0) : 0,
-        other_goods_amount: t.tax_type === "VAT" ? Number(t.taxable_amount ?? 0) : 0,
-        input_vat_amount: Number(t.tax_amount ?? 0),
-      });
+  useEffect(() => {
+    if (state.accountantEmail && !accEmail) {
+      setAccEmail(state.accountantEmail);
     }
+  }, [state.accountantEmail, accEmail]);
 
-    const r = buildSlpDat(
-      {
-        tin: c.tin,
-        registered_name: c.legal_name,
-        trade_name: c.trade_name,
-        address: c.business_address,
-        rdo_code: c.rdo_code,
-      },
-      purchaseEntries,
-      to,
-    );
-    const url = URL.createObjectURL(new Blob([r.content], { type: "text/plain" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${String(c.tin).replace(/\D/g, "").slice(0, 9)}P${to.slice(5, 7)}${to.slice(0, 4)}.DAT`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success(
-      `SLP file: ${r.suppliers} supplier(s)` +
-        (r.skipped ? `, ${r.skipped} receipt(s) without supplier TIN left out` : ""),
+  const resolvedIso = inferCountryIsoFromProfile(activeProfile);
+  const activeCountry = getCountryConfig(resolvedIso);
+  const compliancePack = resolveCountryCompliance(activeCountry);
+  const activeCurrency = getActiveCurrencyCode(
+    activeProfile,
+    state.currencyCode || activeCountry.currencyCode,
+  );
+
+  // Today's sales snapshot (in active store currency)
+  const todayStats = useMemo(() => {
+    const todayPrefix = new Date().toISOString().slice(0, 10);
+    const activeSales = state.sales.filter((s) => {
+      if (s.status === "Refunded") return false;
+      const created = String(s.createdAt ?? "").slice(0, 10);
+      return created === todayPrefix;
+    });
+    const gross = activeSales.reduce((sum, s) => sum + (Number(s.total) || 0), 0);
+    const discounts = activeSales.reduce((sum, s) => sum + (Number(s.discountAmount) || 0), 0);
+    const byMethod = new Map<string, number>();
+    for (const s of activeSales) {
+      const m = s.method || "Other";
+      byMethod.set(m, (byMethod.get(m) ?? 0) + (Number(s.total) || 0));
+    }
+    return {
+      count: activeSales.length,
+      gross,
+      discounts,
+      byMethod: Array.from(byMethod.entries()).sort((a, b) => b[1] - a[1]),
+      allRecentCount: state.sales.length,
+    };
+  }, [state.sales]);
+
+  if (loading || query.isLoading || !activeProfile) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Reports & Tax" backTo="/more" />
+        <ShopLoadingState />
+      </PageStage>
     );
   }
 
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Tax Records"
-        description="Tax recorded automatically when sales and purchases post, plus tax withheld."
-        actions={
-          <div className="page-actions">
-            <Button variant="outline" onClick={() => void exportSalesJournal()}>
-              <Download className="size-4" /> Sales journal (CSV)
-            </Button>
-            <Button variant="outline" onClick={() => void exportSlsDat()}>
-              <Download className="size-4" /> BIR SLS (.DAT)
-            </Button>
-            <Button variant="outline" onClick={() => void exportSlpDat()}>
-              <Download className="size-4" /> BIR SLP (.DAT)
-            </Button>
-            {canWrite && (
-              <Button onClick={() => setOpen(true)}>
-                <Plus className="size-4" /> Record withholding
-              </Button>
+  const variant = resolveCountryPackVariant(
+    activeProfile.countryCode,
+    activeProfile.taxStatus,
+    activeProfile,
+  );
+
+  const monthlySummary = computeMonthlyTaxSummary({
+    invoices: frozenInvoices,
+    month: selectedMonth,
+    activeProfile,
+    statusChangeBanner: statusBanner,
+    currencyCodeOverride: activeCurrency,
+  });
+
+  const seniorSales = state.sales.filter(
+    (s) =>
+      s.status !== "Refunded" &&
+      (s.discountLabel?.toLowerCase().includes("senior") ||
+        s.discountLabel?.toLowerCase().includes("pwd")),
+  );
+
+  // Filter Accountant Mode tools strictly by active country + 6-engine compliance resolver
+  const accountantTiles = variant.hub.rightTiles.filter((tile) => {
+    const tools = compliancePack.accountingTools;
+    if (tile.targetView === "eis") return tools.showBirEis || tools.showInvoiceNow;
+    if (tile.targetView === "relief") return tools.showRelief;
+    if (tile.targetView === "withholding") return tools.showWithholding;
+    if (tile.targetView === "iaf") return tools.showIaf;
+    if (tile.targetView === "exemptions") return tools.showUsExemptions;
+    if (tile.targetView === "vendors_1099") return tools.showUs1099;
+    return true;
+  });
+
+  function buildShareSummaryText() {
+    const lines = [
+      `${state.shopName || "My Shop"} — Sales & Tax Report (${selectedMonth})`,
+      `Country: ${activeCountry.name} (${activeCountry.code}) | Engine: ${compliancePack.engineLabel} | Currency: ${activeCurrency}`,
+      `Total Sales: ${formatMoneyInCurrency(monthlySummary.totalSales, activeCurrency)}`,
+      `Today's Sales: ${formatMoneyInCurrency(todayStats.gross, activeCurrency)} (${todayStats.count} transactions)`,
+      ...monthlySummary.rows.map(
+        (r) => `${r.label}: ${formatMoneyInCurrency(r.amount, activeCurrency)}`,
+      ),
+      accNote.trim() ? `\nNote: ${accNote.trim()}` : "",
+      typeof window !== "undefined" ? `\nOpen in workspace: ${window.location.origin}/tax` : "",
+    ];
+    return lines.filter(Boolean).join("\n");
+  }
+
+  function handleDownloadBundleCsv() {
+    const rows: string[] = [
+      ["Section", "Label", "Currency", "Amount"].map(csvTextCell).join(","),
+      ["Store", state.shopName || "My Shop", activeCurrency, ""].map(csvTextCell).join(","),
+      ["Period", selectedMonth, activeCurrency, ""].map(csvTextCell).join(","),
+      ["Summary", "Total Sales", activeCurrency, monthlySummary.totalSales.toFixed(2)]
+        .map(csvTextCell)
+        .join(","),
+      [
+        "Today",
+        `Today's Sales (${todayStats.count} txns)`,
+        activeCurrency,
+        todayStats.gross.toFixed(2),
+      ]
+        .map(csvTextCell)
+        .join(","),
+      ...monthlySummary.rows.map((r) =>
+        ["Tax Summary", r.label, activeCurrency, r.amount.toFixed(2)].map(csvTextCell).join(","),
+      ),
+    ];
+
+    const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `reports-tax-${selectedMonth}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Downloaded reports-tax-${selectedMonth}.csv`);
+  }
+
+  async function handleCopyShareLink() {
+    const text = buildShareSummaryText();
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedLink(true);
+      toast.success("Report summary & link copied.");
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      toast.error("Copy blocked by browser — select the summary text below to copy.");
+    }
+  }
+
+  async function handleSendEmailShare() {
+    const trimmed = accEmail.trim();
+    if (!trimmed) {
+      toast.error("Enter your accountant's email address first.");
+      return;
+    }
+    setBusy(true);
+    try {
+      if (!isReadOnly) {
+        await saveShopSettings({ accountantEmail: trimmed });
+      }
+      const subject = encodeURIComponent(
+        `${state.shopName || "Store"} — Sales & Tax Report (${selectedMonth})`,
+      );
+      const body = encodeURIComponent(buildShareSummaryText());
+      const mailtoLink = `mailto:${encodeURIComponent(trimmed)}?subject=${subject}&body=${body}`;
+      toast.success(`Saved ${trimmed}. Opening email draft...`);
+      const anchor = document.createElement("a");
+      anchor.href = mailtoLink;
+      anchor.click();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not prepare accountant email.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /* Sub-views (Accountant panels) */
+  if (view === "books") {
+    const meta = variant.hub.subViews.books;
+    return (
+      <PageStage size="wide">
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
+        <BooksOfAccountsPanel />
+      </PageStage>
+    );
+  }
+
+  if (view === "returns") {
+    const meta = variant.hub.subViews.returns;
+    return (
+      <PageStage size="wide">
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
+        <ReturnsAndPeriodsPanel />
+      </PageStage>
+    );
+  }
+
+  if (view === "relief" && compliancePack.accountingTools.showRelief) {
+    const meta = variant.hub.subViews.relief;
+    return (
+      <PageStage size="balanced">
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
+        <ReliefSlspPanel />
+      </PageStage>
+    );
+  }
+
+  if (
+    view === "eis" &&
+    (compliancePack.accountingTools.showBirEis || compliancePack.accountingTools.showInvoiceNow)
+  ) {
+    const meta = variant.hub.subViews.eis;
+    return (
+      <PageStage size="balanced">
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
+        <EisQueuePanel />
+      </PageStage>
+    );
+  }
+
+  if (view === "cas") {
+    const meta = variant.hub.subViews.cas;
+    return (
+      <PageStage size="balanced">
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
+        <CasControlsAndDocsPanel />
+      </PageStage>
+    );
+  }
+
+  if (view === "ejournal") {
+    return (
+      <PageStage size="wide">
+        <BackHeader
+          title="E-Journal & Series Audit Trail"
+          subtitle="Read-only invoice issuance, payment, void, and reprint log"
+          onBack={() => setView("hub")}
+        />
+        <EJournalAuditPanel businessId={state.businessId} />
+      </PageStage>
+    );
+  }
+
+  if (view === "iaf" && compliancePack.accountingTools.showIaf) {
+    const meta = variant.hub.subViews.iaf;
+    return (
+      <PageStage size="balanced">
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
+        <IafExportPanel />
+      </PageStage>
+    );
+  }
+
+  if (view === "exemptions" && compliancePack.accountingTools.showUsExemptions) {
+    const meta = variant.hub.subViews.exemptions;
+    return (
+      <PageStage size="balanced">
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
+        <ExemptionCertificatesPanel />
+      </PageStage>
+    );
+  }
+
+  if (view === "vendors_1099" && compliancePack.accountingTools.showUs1099) {
+    const meta = variant.hub.subViews.vendors_1099;
+    return (
+      <PageStage size="balanced">
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
+        <Vendors1099Panel />
+      </PageStage>
+    );
+  }
+
+  if (view === "withholding" && compliancePack.accountingTools.showWithholding) {
+    const meta = variant.hub.subViews.withholding;
+    return (
+      <PageStage size="wide">
+        <BackHeader title={meta.title} onBack={() => setView("hub")} />
+        <WithholdingCompliancePanel />
+      </PageStage>
+    );
+  }
+
+  /* Today's Sales Summary (Owner-friendly snapshot) */
+  if (view === "today") {
+    return (
+      <PageStage size="balanced">
+        <BackHeader
+          title="Today's Sales Summary"
+          subtitle={`${activeCountry.flag} ${activeCountry.name} · ${activeCurrency}`}
+          onBack={() => setView("hub")}
+        />
+        <div className="space-y-4">
+          <KpiStrip
+            columns={2}
+            items={[
+              {
+                id: "today-gross",
+                label: "Sales today",
+                value: formatMoneyInCurrency(todayStats.gross, activeCurrency),
+                meta: `${todayStats.count} transaction${todayStats.count === 1 ? "" : "s"}`,
+              },
+              {
+                id: "today-discounts",
+                label: "Discounts today",
+                value: formatMoneyInCurrency(todayStats.discounts, activeCurrency),
+              },
+            ]}
+          />
+
+          <LedgerSurface divided>
+            {todayStats.byMethod.length === 0 ? (
+              <div className="p-6 text-center text-sm text-muted-foreground">
+                No completed sales recorded yet today.
+              </div>
+            ) : (
+              todayStats.byMethod.map(([method, amount]) => (
+                <LedgerRow
+                  key={method}
+                  title={method}
+                  trailing={
+                    <span className="font-mono text-sm font-semibold tabular-nums text-foreground">
+                      {formatMoneyInCurrency(amount, activeCurrency)}
+                    </span>
+                  }
+                />
+              ))
             )}
+          </LedgerSurface>
+
+          <ActionBar>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => navigate({ to: "/sales" })}
+              className="min-h-[44px] rounded-xl px-4 text-sm font-medium"
+            >
+              Open Sales History
+            </Button>
+            <Button
+              type="button"
+              onClick={() => setView("summary")}
+              className="min-h-[44px] rounded-xl px-4 text-sm font-semibold"
+            >
+              Monthly Tax Summary
+            </Button>
+          </ActionBar>
+        </div>
+      </PageStage>
+    );
+  }
+
+  /* Monthly Tax Summary */
+  if (view === "summary") {
+    const currentMonth = new Date().toISOString().slice(0, 7);
+    const totalLabel =
+      selectedMonth === currentMonth ? "Total sales this month" : `Total sales (${selectedMonth})`;
+
+    return (
+      <PageStage size="balanced">
+        <BackHeader
+          title="Tax Summary"
+          subtitle={`${activeCountry.flag} ${activeCountry.name} · ${activeCurrency}`}
+          onBack={() => setView("hub")}
+          right={
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground">
+              Month
+              <input
+                type="month"
+                aria-label="Tax summary month"
+                value={selectedMonth}
+                onChange={(e) => {
+                  if (e.target.value) setSelectedMonth(e.target.value);
+                }}
+                className="min-h-[40px] rounded-lg border border-border bg-input-bg px-3 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              />
+            </label>
+          }
+        />
+
+        <div className="space-y-4">
+          <StatusChangeNotice banner={statusBanner} />
+
+          <KpiStrip
+            columns={2}
+            items={[
+              {
+                id: "total-sales",
+                label: totalLabel,
+                value: formatTaxCurrency(monthlySummary.totalSales, activeCurrency),
+              },
+              {
+                id: "tax-profile-status",
+                label: "Tax regime & ID",
+                value: monthlySummary.statusLabel,
+                meta: `${monthlySummary.taxIdLabel} ${monthlySummary.taxIdValue}`,
+              },
+            ]}
+          />
+
+          <LedgerSurface divided>
+            {monthlySummary.rows.map((row) => (
+              <LedgerRow
+                key={row.key}
+                title={row.label}
+                trailing={
+                  <span className="font-mono text-sm font-semibold tabular-nums text-foreground">
+                    {formatTaxCurrency(row.amount, activeCurrency)}
+                  </span>
+                }
+              />
+            ))}
+          </LedgerSurface>
+
+          <ActionBar>
+            <Button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              className="min-h-[44px] rounded-xl px-4 text-sm font-semibold"
+            >
+              <Share2 className="mr-1.5 size-4" />
+              Share Report with Accountant
+            </Button>
+          </ActionBar>
+        </div>
+      </PageStage>
+    );
+  }
+
+  /* Senior and PWD log (PH only) */
+  if (view === "senior" && compliancePack.accountingTools.showSeniorPwdLog) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Senior and PWD log" onBack={() => setView("hub")} />
+        {seniorSales.length === 0 ? (
+          <LedgerSurface className="p-8 text-center">
+            <h2 className="font-display text-base font-semibold text-foreground">
+              No Senior or PWD discounts yet
+            </h2>
+          </LedgerSurface>
+        ) : (
+          <LedgerSurface divided>
+            {seniorSales.map((sale) => {
+              const matchedInvoice = frozenInvoices.find((inv) => inv.id === sale.id);
+              const displayInvoiceNo = matchedInvoice?.invoiceNo ?? sale.receiptNo;
+              return (
+                <LedgerRow
+                  key={sale.id}
+                  title={sale.customerName}
+                  subtitle={`ID: ${sale.discountIdNumber || "Not recorded"} · Invoice ${displayInvoiceNo}`}
+                  trailing={
+                    <InlineStatus tone="nominal">
+                      -{formatTaxCurrency(sale.discountAmount, activeCurrency)}
+                    </InlineStatus>
+                  }
+                />
+              );
+            })}
+          </LedgerSurface>
+        )}
+      </PageStage>
+    );
+  }
+
+  /* Legacy accountant direct sub-view */
+  if (view === "accountant") {
+    return (
+      <PageStage size="narrow">
+        <BackHeader title="Share Report with Accountant" onBack={() => setView("hub")} />
+        <ReadOnlyUpgradeNotice actionLabel="update accountant delivery settings" />
+        <LedgerSurface className="space-y-4 p-5">
+          <div>
+            <label className="text-xs font-medium text-muted-foreground">Accountant email</label>
+            <input
+              type="email"
+              disabled={isReadOnly || busy}
+              value={accEmail}
+              onChange={(e) => setAccEmail(e.target.value)}
+              placeholder="accountant@example.com"
+              className="mt-1 min-h-[44px] w-full rounded-xl border border-border bg-input-bg px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+            />
           </div>
+          <div>
+            <label className="text-xs font-medium text-muted-foreground">Note (optional)</label>
+            <textarea
+              rows={3}
+              disabled={isReadOnly || busy}
+              value={accNote}
+              onChange={(e) => setAccNote(e.target.value)}
+              placeholder="Add context for your accountant"
+              className="mt-1 w-full rounded-xl border border-border bg-input-bg p-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+            />
+          </div>
+        </LedgerSurface>
+        <ActionBar>
+          <Button
+            type="button"
+            disabled={isReadOnly || busy || !accEmail.trim()}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+            className="min-h-[44px] rounded-xl px-4 text-sm font-semibold"
+            onClick={() => void handleSendEmailShare()}
+          >
+            <Mail className="mr-1.5 size-4" />
+            Save &amp; email summary
+          </Button>
+        </ActionBar>
+      </PageStage>
+    );
+  }
+
+  /* Main Reports & Tax Hub */
+  return (
+    <PageStage size="balanced">
+      <BackHeader
+        title="Reports & Tax"
+        subtitle={`${activeCountry.flag} ${activeCountry.name} · ${activeCurrency}`}
+        backTo="/more"
+        right={
+          <button
+            type="button"
+            onClick={() =>
+              navigate({
+                to: "/settings/store-tax" as never,
+                search: { tab: "profile" } as never,
+              })
+            }
+            className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted"
+          >
+            <Settings2 className="size-3.5 text-muted-foreground" />
+            Store &amp; Tax Setup
+          </button>
         }
       />
-      <div className="page-toolbar">
-        <div>
-          <Label className="text-xs">From</Label>
-          <Input
-            type="date"
-            className="mt-1.5"
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-          />
-        </div>
-        <div>
-          <Label className="text-xs">To</Label>
-          <Input
-            type="date"
-            className="mt-1.5"
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-          />
-        </div>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {["VAT", "VAT_EXEMPT", "ZERO_RATED", "WITHHOLDING"].map((k) => (
-          <Card key={k}>
-            <CardContent className="p-4">
-              <p className="text-xs text-muted-foreground">{titleCase(k.toLowerCase())}</p>
-              <p className="mt-1 text-lg font-semibold tabular-nums">
-                {formatCurrency(
-                  k === "VAT" || k === "WITHHOLDING" ? summary[k]?.tax : summary[k]?.base,
-                  currency,
-                )}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                on {formatCurrency(summary[k]?.base, currency)}
-              </p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Withholding certificates (2307 format)</CardTitle>
-        </CardHeader>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Period</TableHead>
-                  <TableHead>Payer</TableHead>
-                  <TableHead>ATC</TableHead>
-                  <TableHead className="text-right">Amount</TableHead>
-                  <TableHead className="text-right">Withheld</TableHead>
-                  <TableHead />
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {certsPagination.items.map((c) => (
-                  <TableRow key={c.id}>
-                    <TableCell className="whitespace-nowrap">
-                      {c.period_from} – {c.period_to}
-                    </TableCell>
-                    <TableCell>
-                      {c.payer_name}
-                      <div className="text-xs text-muted-foreground">{c.payer_tin}</div>
-                    </TableCell>
-                    <TableCell>{c.atc}</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatCurrency(c.taxable_amount, currency)}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatCurrency(c.withholding_amount, currency)}
-                    </TableCell>
-                    <TableCell>
-                      {c.status === "void" && <Badge variant="secondary">Void</Badge>}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label="Print"
-                        onClick={() => void printCertificate(c, currency)}
-                      >
-                        <Printer className="size-4" />
-                      </Button>
-                      {isAdmin && c.status !== "void" && (
-                        <Button variant="ghost" size="sm" onClick={() => voidCert(c)}>
-                          Void
-                        </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {!certs.data?.length && (
-                  <TableRow>
-                    <TableCell colSpan={7} className="text-muted-foreground">
-                      No certificates recorded.
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
-          <TablePagination
-            total={certsPagination.total}
-            page={certsPagination.page}
-            pageSize={certsPagination.pageSize}
-            onPageChange={certsPagination.setPage}
-            onPageSizeChange={certsPagination.setPageSize}
-          />
-        </CardContent>
-      </Card>
+      <div className="space-y-5">
+        <StatusChangeNotice banner={statusBanner} />
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Tax entries</CardTitle>
-        </CardHeader>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Reference</TableHead>
-                  <TableHead>Customer / party</TableHead>
-                  <TableHead className="text-right">Base</TableHead>
-                  <TableHead className="text-right">Tax</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {txnsPagination.items.map((t) => (
-                  <TableRow key={t.id}>
-                    <TableCell>{t.txn_date}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline">{titleCase(String(t.tax_type).toLowerCase())}</Badge>
-                    </TableCell>
-                    <TableCell>
-                      {t.reference}
-                      <div className="text-xs text-muted-foreground">
-                        {titleCase(String(t.source_type))}
-                      </div>
-                    </TableCell>
-                    <TableCell>{t.counterparty_name ?? "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatCurrency(t.taxable_amount, currency)}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatCurrency(t.tax_amount, currency)}
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {!txns.data?.length && (
-                  <TableRow>
-                    <TableCell colSpan={6} className="text-muted-foreground">
-                      No tax entries in this period.
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
-          <TablePagination
-            total={txnsPagination.total}
-            page={txnsPagination.page}
-            pageSize={txnsPagination.pageSize}
-            onPageChange={txnsPagination.setPage}
-            onPageSizeChange={txnsPagination.setPageSize}
-          />
-        </CardContent>
-      </Card>
-
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Record tax withheld by a customer</DialogTitle>
-          </DialogHeader>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {field("payer_name", "Customer (payer) *")}
-            {field("payer_tin", "Customer TIN")}
-            {field("payee_tin", "Your TIN")}
-            {field("atc", "ATC code *")}
-            {field("income_description", "Income payment")}
-            {field("certificate_number", "Certificate no.")}
-            {field("taxable_amount", "Amount of payment *", "number")}
-            {field("rate", "Rate (%) *", "number")}
-            {field("period_from", "Period from", "date")}
-            {field("period_to", "Period to", "date")}
-            {field("reference", "Invoice / reference")}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Tax withheld:{" "}
-            {formatCurrency(
-              ((Number(f.taxable_amount) || 0) * (Number(f.rate) || 0)) / 100,
-              currency,
+        {/* Owner View / Accountant Mode Segmented Switcher */}
+        <div
+          role="tablist"
+          aria-label="Reports view mode"
+          className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/40 p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "owner"}
+            onClick={() => handleModeChange("owner")}
+            className={cn(
+              "inline-flex min-h-[44px] items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors",
+              mode === "owner"
+                ? "bg-card text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground",
             )}
-            . Recorded certificates can't be edited; void and record again to correct.
-          </p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={() => add.mutate()} disabled={add.isPending}>
-              Save
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+          >
+            <User className="size-4 shrink-0" />
+            Owner View
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "accountant"}
+            onClick={() => handleModeChange("accountant")}
+            className={cn(
+              "inline-flex min-h-[44px] items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors",
+              mode === "accountant"
+                ? "bg-card text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Briefcase className="size-4 shrink-0" />
+            Accountant Mode
+          </button>
+        </div>
+
+        {/* OWNER VIEW (DEFAULT) */}
+        {mode === "owner" && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-3.5">
+              {/* Card 1: Close the Day */}
+              <button
+                type="button"
+                onClick={() => navigate({ to: "/daily-close" })}
+                className="group flex min-h-[96px] w-full items-center justify-between gap-4 rounded-2xl border border-border bg-card p-5 text-left transition-colors hover:border-primary/40 hover:bg-muted/20"
+              >
+                <div className="flex min-w-0 items-start gap-4">
+                  <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                    <CalendarCheck className="size-6" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-base font-semibold text-foreground">
+                      Close the Day (Shift / Z-Reading)
+                    </h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Count cash in the drawer, reconcile today&apos;s totals, and lock the shift.
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="size-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+              </button>
+
+              {/* Card 2: Today's Sales Summary */}
+              <button
+                type="button"
+                onClick={() => setView("today")}
+                className="group flex min-h-[96px] w-full items-center justify-between gap-4 rounded-2xl border border-border bg-card p-5 text-left transition-colors hover:border-primary/40 hover:bg-muted/20"
+              >
+                <div className="flex min-w-0 items-start gap-4">
+                  <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                    <BarChart3 className="size-6" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-base font-semibold text-foreground">
+                      Today&apos;s Sales Summary
+                    </h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {formatMoneyInCurrency(todayStats.gross, activeCurrency)} across{" "}
+                      {todayStats.count} completed sale{todayStats.count === 1 ? "" : "s"} today.
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="size-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+              </button>
+
+              {/* Card 3: Share Report with Accountant */}
+              <button
+                type="button"
+                onClick={() => setShareOpen(true)}
+                className="group flex min-h-[96px] w-full items-center justify-between gap-4 rounded-2xl border border-border bg-card p-5 text-left transition-colors hover:border-primary/40 hover:bg-muted/20"
+              >
+                <div className="flex min-w-0 items-start gap-4">
+                  <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                    <Share2 className="size-6" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-base font-semibold text-foreground">
+                      Share Report with Accountant
+                    </h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {state.accountantEmail
+                        ? `Email, download CSV, or copy summary link (${state.accountantEmail}).`
+                        : "Send by email, download CSV bundle, or copy a shareable summary link."}
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="size-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
+              <span>Need journals, tax returns, or filing exports?</span>
+              <button
+                type="button"
+                onClick={() => handleModeChange("accountant")}
+                className="font-medium text-primary hover:underline"
+              >
+                Switch to Accountant Mode
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ACCOUNTANT MODE */}
+        {mode === "accountant" && (
+          <div className="space-y-4">
+            <section className="space-y-2">
+              <h2 className="px-1 text-xs font-medium text-muted-foreground">
+                Books of Accounts &amp; Tax Filings ({activeCountry.flag} {activeCountry.name} ·{" "}
+                {compliancePack.engineLabel})
+              </h2>
+              <LedgerSurface divided>
+                <LedgerRow
+                  onClick={() => setView("summary")}
+                  leading={<FileSpreadsheet className="size-4" />}
+                  title="Monthly Tax Summary"
+                  subtitle={`Live totals for ${selectedMonth} in ${activeCurrency}`}
+                  showChevron
+                />
+                <LedgerRow
+                  onClick={() => setView("ejournal")}
+                  leading={<FileCheck2 className="size-4" />}
+                  title="E-Journal & Series Audit Trail"
+                  subtitle="Read-only document audit log & CSV exports"
+                  showChevron
+                />
+                {accountantTiles.map((tile) => (
+                  <LedgerRow
+                    key={tile.id}
+                    onClick={() => setView(tile.targetView)}
+                    leading={renderTileIcon(tile.iconKey)}
+                    title={tile.title}
+                    subtitle={tile.subtitle}
+                    showChevron
+                  />
+                ))}
+                {compliancePack.accountingTools.showSeniorPwdLog && (
+                  <LedgerRow
+                    onClick={() => setView("senior")}
+                    leading={<UserCheck className="size-4" />}
+                    title="Senior and PWD log"
+                    subtitle={`${seniorSales.length} discounted receipts`}
+                    showChevron
+                  />
+                )}
+              </LedgerSurface>
+            </section>
+          </div>
+        )}
+      </div>
+
+      {/* SHARE REPORT WITH ACCOUNTANT MODAL */}
+      {shareOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Share Report with Accountant"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4"
+          onClick={() => setShareOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg space-y-4 rounded-t-3xl border border-border bg-card p-5 shadow-xl sm:rounded-2xl sm:p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-foreground">
+                  Share Report with Accountant
+                </h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Choose a period and email, download CSV, or copy a summary link.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close modal"
+                onClick={() => setShareOpen(false)}
+                className="flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-muted-foreground">Report Month</span>
+                <input
+                  type="month"
+                  value={selectedMonth}
+                  onChange={(e) => {
+                    if (e.target.value) setSelectedMonth(e.target.value);
+                  }}
+                  className="min-h-[44px] w-full rounded-xl border border-border bg-[hsl(var(--input-bg))] px-3 text-sm text-foreground"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-muted-foreground">Accountant Email</span>
+                <input
+                  type="email"
+                  value={accEmail}
+                  onChange={(e) => setAccEmail(e.target.value)}
+                  placeholder="accountant@example.com"
+                  className="min-h-[44px] w-full rounded-xl border border-border bg-[hsl(var(--input-bg))] px-3 text-sm text-foreground"
+                />
+              </label>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">Note (Optional)</span>
+              <textarea
+                rows={2}
+                value={accNote}
+                onChange={(e) => setAccNote(e.target.value)}
+                placeholder="Any notes or reminders for your accountant..."
+                className="w-full rounded-xl border border-border bg-[hsl(var(--input-bg))] p-3 text-sm text-foreground"
+              />
+            </label>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <Button
+                type="button"
+                disabled={busy || !accEmail.trim()}
+                onClick={() => void handleSendEmailShare()}
+                className="min-h-[44px] rounded-xl text-xs font-semibold"
+              >
+                <Mail className="mr-1.5 size-4" />
+                Email Report
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleDownloadBundleCsv}
+                className="min-h-[44px] rounded-xl text-xs font-semibold"
+              >
+                <Download className="mr-1.5 size-4" />
+                Download CSV
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void handleCopyShareLink()}
+                className="min-h-[44px] rounded-xl text-xs font-semibold"
+              >
+                {copiedLink ? (
+                  <>
+                    <Check className="mr-1.5 size-4 text-emerald-600" />
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="mr-1.5 size-4" />
+                    Copy Summary
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </PageStage>
   );
 }

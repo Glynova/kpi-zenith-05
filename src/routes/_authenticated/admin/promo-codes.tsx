@@ -1,485 +1,725 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useServerFn } from "@tanstack/react-start";
-import { Plus } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Megaphone, Pencil, Ticket, X } from "lucide-react";
 import { toast } from "sonner";
-
-import { PageHeader } from "@/components/page-header";
-import { DataCard, StatusBadge, TableCell, TableRow } from "@/components/portal-table";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
-import { PROMO_DURATIONS } from "@/lib/affiliate";
-import { peso, shortDate } from "@/lib/partner-format";
+  BackHeader,
+  FabPill,
+  GroupCard,
+  IconTile,
+  InlineAddButton,
+  PageStage,
+  PrimaryButton,
+  ShopLoadingState,
+  StatusPill,
+} from "@/components/shop-ui";
+import { PortalErrorState, PortalGuidanceCard } from "@/components/portal-states";
 import {
   adminPromoCodes,
   setPromoCodeActive,
+  setPromoCodeBanner,
   upsertPromoCode,
 } from "@/lib/platform-admin.functions";
+import { ALL_ACCESS_SLUGS, ALL_ACCESS_TERMS, type AllAccessSlug } from "@/lib/billing";
+import { PROMO_DURATIONS, type PromoDuration } from "@/lib/affiliate";
+import { selectPublicHeaderPromo } from "@/lib/promo-banner";
+import { useAdminSession } from "@/lib/use-admin-session";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/admin/promo-codes")({
-  head: () => ({
-    meta: [
-      { title: "Promo Codes — Daraven ERP" },
-      {
-        name: "description",
-        content: "Create, edit and disable promo codes and review redemptions.",
-      },
-      { property: "og:title", content: "Promo Codes — Daraven ERP" },
-      {
-        property: "og:description",
-        content: "Create, edit and disable promo codes and review redemptions.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
-  component: AdminPromoCodes,
+  component: AdminPromoCodesPage,
 });
 
-const PLANS = ["free", "pro", "business"] as const;
+type AdminPromoRow = {
+  id: string;
+  code: string;
+  description?: string | null;
+  discount_type: "percentage" | "fixed";
+  discount_value: number;
+  duration: PromoDuration;
+  applicable_plans?: string[] | null;
+  min_amount?: number | null;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  max_redemptions?: number | null;
+  max_per_business?: number | null;
+  redemption_count?: number | null;
+  active: boolean;
+  show_in_banner?: boolean | null;
+  affiliate_partner_id?: string | null;
+  created_at?: string | null;
+};
 
-function AdminPromoCodes() {
-  const qc = useQueryClient();
-  const fetchCodes = useServerFn(adminPromoCodes);
-  const upsert = useServerFn(upsertPromoCode);
-  const toggle = useServerFn(setPromoCodeActive);
+type PartnerOption = {
+  id: string;
+  display_name: string;
+  referral_code: string;
+  status?: string | null;
+};
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["admin-promo-codes"],
-    queryFn: () => fetchCodes(),
-  });
-  const invalidate = () => void qc.invalidateQueries({ queryKey: ["admin-promo-codes"] });
-
-  const [editing, setEditing] = useState<any>(null);
-  const [open, setOpen] = useState(false);
-
-  const save = useMutation({
-    mutationFn: (input: any) => upsert({ data: input }),
-    onSuccess: () => {
-      toast.success("Promo code saved");
-      setOpen(false);
-      setEditing(null);
-      invalidate();
-    },
-    onError: (e: any) => toast.error(e?.message ?? "Could not save the promo code"),
-  });
-
-  const setActive = useMutation({
-    mutationFn: (input: { id: string; active: boolean }) => toggle({ data: input }),
-    onSuccess: () => invalidate(),
-    onError: (e: any) => toast.error(e?.message ?? "Could not update the code"),
-  });
-
-  if (isLoading || !data) return <Skeleton className="h-96 w-full" />;
-
-  const codes = (data.codes ?? []) as any[];
-  const partners = (data.partners ?? []) as any[];
-  const redemptions = (data.redemptions ?? []) as any[];
-
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Promo codes"
-        description="Discounts applied at checkout, optionally attributed to an affiliate partner."
-      />
-
-      <DataCard
-        title={`${codes.length} codes`}
-        actions={
-          <Button
-            size="sm"
-            onClick={() => {
-              setEditing(null);
-              setOpen(true);
-            }}
-          >
-            <Plus className="size-4" /> New code
-          </Button>
-        }
-        columns={[
-          "Code",
-          "Discount",
-          "Duration",
-          "Plans",
-          "Partner",
-          "Used",
-          "Window",
-          "Active",
-          "",
-        ]}
-        rows={codes}
-        empty={{ title: "No promo codes yet", description: "Create one to run a campaign." }}
-        renderRow={(c: any) => (
-          <TableRow key={c.id}>
-            <TableCell>
-              <div className="font-mono font-medium">{c.code}</div>
-              {c.description && (
-                <div className="max-w-[14rem] truncate text-xs text-muted-foreground">
-                  {c.description}
-                </div>
-              )}
-            </TableCell>
-            <TableCell className="tabular-nums">
-              {c.discount_type === "percentage"
-                ? `${Number(c.discount_value)}%`
-                : peso(c.discount_value)}
-            </TableCell>
-            <TableCell className="capitalize text-muted-foreground">
-              {String(c.duration ?? "").replace(/_/g, " ")}
-            </TableCell>
-            <TableCell className="capitalize text-muted-foreground">
-              {(c.applicable_plans ?? []).length ? (c.applicable_plans ?? []).join(", ") : "All"}
-            </TableCell>
-            <TableCell className="text-muted-foreground">
-              {partners.find((p) => p.id === c.affiliate_partner_id)?.display_name ?? "—"}
-            </TableCell>
-            <TableCell className="tabular-nums">
-              {c.redemption_count ?? 0}
-              {c.max_redemptions ? ` / ${c.max_redemptions}` : ""}
-            </TableCell>
-            <TableCell className="text-muted-foreground">
-              {shortDate(c.starts_at)} – {shortDate(c.ends_at)}
-            </TableCell>
-            <TableCell>
-              <Switch
-                checked={!!c.active}
-                onCheckedChange={(v) => setActive.mutate({ id: c.id, active: v })}
-              />
-            </TableCell>
-            <TableCell className="text-right">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setEditing(c);
-                  setOpen(true);
-                }}
-              >
-                Edit
-              </Button>
-            </TableCell>
-          </TableRow>
-        )}
-      />
-
-      <DataCard
-        title="Recent redemptions"
-        columns={["Code", "Workspace", "Discount", "Status", "Redeemed"]}
-        rows={redemptions}
-        empty={{ title: "No redemptions yet" }}
-        renderRow={(r: any) => (
-          <TableRow key={r.id}>
-            <TableCell className="font-mono text-xs">
-              {codes.find((c) => c.id === r.promo_code_id)?.code ?? "—"}
-            </TableCell>
-            <TableCell className="text-muted-foreground">{r.business_id}</TableCell>
-            <TableCell className="tabular-nums">{peso(r.discount_amount ?? 0)}</TableCell>
-            <TableCell>
-              <StatusBadge status={r.status ?? "applied"} />
-            </TableCell>
-            <TableCell className="text-muted-foreground">{shortDate(r.created_at)}</TableCell>
-          </TableRow>
-        )}
-      />
-
-      <PromoDialog
-        open={open}
-        code={editing}
-        partners={partners}
-        pending={save.isPending}
-        onClose={() => {
-          setOpen(false);
-          setEditing(null);
-        }}
-        onSubmit={(input) => save.mutate(input)}
-      />
-    </div>
-  );
+function toDateTimeLocal(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function PromoDialog({
-  open,
-  code,
-  partners,
-  pending,
-  onClose,
-  onSubmit,
-}: {
-  open: boolean;
-  code: any;
-  partners: any[];
-  pending: boolean;
-  onClose: () => void;
-  onSubmit: (input: any) => void;
-}) {
-  const [form, setForm] = useState<any>(blank());
+function formatShortDate(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" });
+}
 
-  useEffect(() => {
-    if (!open) return;
-    setForm(
-      code
-        ? {
-            id: code.id,
-            code: code.code ?? "",
-            description: code.description ?? "",
-            discountType: code.discount_type ?? "percentage",
-            discountValue: String(code.discount_value ?? ""),
-            duration: code.duration ?? "first_payment",
-            applicablePlans: code.applicable_plans ?? [],
-            minAmount: code.min_amount != null ? String(code.min_amount) : "",
-            startsAt: code.starts_at ? String(code.starts_at).slice(0, 10) : "",
-            endsAt: code.ends_at ? String(code.ends_at).slice(0, 10) : "",
-            maxRedemptions: code.max_redemptions != null ? String(code.max_redemptions) : "",
-            maxPerBusiness: String(code.max_per_business ?? 1),
-            active: !!code.active,
-            affiliatePartnerId: code.affiliate_partner_id ?? "none",
-          }
-        : blank(),
+function summarizeTermScope(plans: string[] | null | undefined): string {
+  const list = Array.isArray(plans) ? plans.filter(Boolean) : [];
+  if (list.length === 0) return "All terms";
+  const allMatch = ALL_ACCESS_SLUGS.every((slug) => list.includes(slug));
+  if (allMatch) return "All terms";
+  const isLegacyOnly =
+    list.some((p) => p === "pro" || p === "business") &&
+    !list.some((p) => p.startsWith("all_access_"));
+  if (isLegacyOnly) return "All terms";
+  const labels = list
+    .map((slug) => ALL_ACCESS_TERMS.find((t) => t.slug === slug)?.shortLabel ?? slug)
+    .filter(Boolean);
+  return labels.join(", ");
+}
+
+function AdminPromoCodesPage() {
+  const queryClient = useQueryClient();
+  const { capabilities } = useAdminSession();
+  const canManagePromos = capabilities.canManagePromos;
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [description, setDescription] = useState("");
+  const [discountType, setDiscountType] = useState<"percentage" | "fixed">("percentage");
+  const [discountValue, setDiscountValue] = useState("");
+  const [duration, setDuration] = useState<PromoDuration>("first_payment");
+  const [maxRedemptions, setMaxRedemptions] = useState("");
+  const [maxPerBusiness, setMaxPerBusiness] = useState("1");
+  const [minAmount, setMinAmount] = useState("");
+  const [startsAt, setStartsAt] = useState("");
+  const [endsAt, setEndsAt] = useState("");
+  const [applicablePlans, setApplicablePlans] = useState<AllAccessSlug[]>([...ALL_ACCESS_SLUGS]);
+  const [affiliatePartnerId, setAffiliatePartnerId] = useState("");
+  const [active, setActive] = useState(true);
+  const [showInBanner, setShowInBanner] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [togglingBannerId, setTogglingBannerId] = useState<string | null>(null);
+
+  const query = useQuery({
+    queryKey: ["admin", "promo-codes"],
+    queryFn: () => adminPromoCodes(),
+  });
+
+  const rawCodes = query.data?.codes;
+  const codes = useMemo(() => (rawCodes ?? []) as AdminPromoRow[], [rawCodes]);
+  const rawRedemptions = query.data?.redemptions;
+  const rawPartners = query.data?.partners;
+
+  const usesByPromo = useMemo(() => {
+    const redemptions = (rawRedemptions ?? []) as Array<{ promo_code_id: string }>;
+    const map = new Map<string, number>();
+    for (const r of redemptions) {
+      map.set(r.promo_code_id, (map.get(r.promo_code_id) ?? 0) + 1);
+    }
+    return map;
+  }, [rawRedemptions]);
+
+  const partners = useMemo(() => (rawPartners ?? []) as PartnerOption[], [rawPartners]);
+
+  const partnerById = useMemo(() => {
+    const map = new Map<string, PartnerOption>();
+    for (const p of partners) map.set(p.id, p);
+    return map;
+  }, [partners]);
+
+  const activeBannerCode = useMemo(() => selectPublicHeaderPromo(codes)?.code ?? null, [codes]);
+
+  if (query.isLoading) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Promo codes" backTo="/admin" />
+        <ShopLoadingState label="Loading promo codes..." />
+      </PageStage>
     );
-  }, [open, code]);
+  }
 
-  const set = (patch: any) => setForm((f: any) => ({ ...f, ...patch }));
+  if (query.isError) {
+    return (
+      <PageStage size="balanced">
+        <BackHeader title="Promo codes" backTo="/admin" />
+        <PortalErrorState error={query.error} />
+      </PageStage>
+    );
+  }
 
-  const submit = () => {
-    if (form.code.trim().length < 3) return toast.error("Code must be at least 3 characters");
-    const value = Number(form.discountValue);
-    if (!value || value <= 0) return toast.error("Enter a discount value");
-    onSubmit({
-      ...(form.id ? { id: form.id } : {}),
-      code: form.code.trim().toUpperCase(),
-      description: form.description || undefined,
-      discountType: form.discountType,
-      discountValue: value,
-      duration: form.duration,
-      applicablePlans: form.applicablePlans,
-      minAmount: form.minAmount ? Number(form.minAmount) : null,
-      startsAt: form.startsAt || null,
-      endsAt: form.endsAt || null,
-      maxRedemptions: form.maxRedemptions ? Number(form.maxRedemptions) : null,
-      maxPerBusiness: Number(form.maxPerBusiness) || 1,
-      active: form.active,
-      affiliatePartnerId:
-        form.affiliatePartnerId && form.affiliatePartnerId !== "none"
-          ? form.affiliatePartnerId
-          : null,
-    });
-  };
+  function openCreateModal() {
+    setEditingId(null);
+    setCode("");
+    setDescription("");
+    setDiscountType("percentage");
+    setDiscountValue("");
+    setDuration("first_payment");
+    setMaxRedemptions("");
+    setMaxPerBusiness("1");
+    setMinAmount("");
+    setStartsAt("");
+    setEndsAt("");
+    setApplicablePlans([...ALL_ACCESS_SLUGS]);
+    setAffiliatePartnerId("");
+    setActive(true);
+    setShowInBanner(false);
+    setModalOpen(true);
+  }
+
+  function openEditModal(promo: AdminPromoRow) {
+    const existingPlans = (promo.applicable_plans ?? []).filter((slug): slug is AllAccessSlug =>
+      ALL_ACCESS_SLUGS.includes(slug as AllAccessSlug),
+    );
+    setEditingId(promo.id);
+    setCode(promo.code);
+    setDescription(promo.description ?? "");
+    setDiscountType(promo.discount_type);
+    setDiscountValue(String(promo.discount_value));
+    setDuration(promo.duration ?? "first_payment");
+    setMaxRedemptions(promo.max_redemptions != null ? String(promo.max_redemptions) : "");
+    setMaxPerBusiness(promo.max_per_business != null ? String(promo.max_per_business) : "");
+    setMinAmount(promo.min_amount != null ? String(promo.min_amount) : "");
+    setStartsAt(toDateTimeLocal(promo.starts_at));
+    setEndsAt(toDateTimeLocal(promo.ends_at));
+    setApplicablePlans(existingPlans.length > 0 ? existingPlans : [...ALL_ACCESS_SLUGS]);
+    setAffiliatePartnerId(promo.affiliate_partner_id ?? "");
+    setActive(promo.active);
+    setShowInBanner(Boolean(promo.show_in_banner));
+    setModalOpen(true);
+  }
+
+  function toggleTerm(slug: AllAccessSlug) {
+    setApplicablePlans((prev) =>
+      prev.includes(slug) ? prev.filter((item) => item !== slug) : [...prev, slug],
+    );
+  }
+
+  async function handleSaveCode(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = code.trim().toUpperCase();
+    const val = Number(discountValue);
+    if (trimmed.length < 3) {
+      toast.error("Promo code must be at least 3 characters.");
+      return;
+    }
+    if (!Number.isFinite(val) || val <= 0) {
+      toast.error("Enter a valid discount amount.");
+      return;
+    }
+    if (discountType === "percentage" && val > 100) {
+      toast.error("Percentage discount cannot exceed 100%.");
+      return;
+    }
+    if (applicablePlans.length === 0) {
+      toast.error("Select at least one All-Access billing term.");
+      return;
+    }
+
+    const parsedMaxTotal = maxRedemptions.trim() ? Number(maxRedemptions) : null;
+    if (parsedMaxTotal !== null && (!Number.isInteger(parsedMaxTotal) || parsedMaxTotal < 1)) {
+      toast.error("Total redemptions limit must be a whole number of at least 1.");
+      return;
+    }
+
+    const parsedMaxPerBiz = maxPerBusiness.trim() ? Number(maxPerBusiness) : null;
+    if (parsedMaxPerBiz !== null && (!Number.isInteger(parsedMaxPerBiz) || parsedMaxPerBiz < 1)) {
+      toast.error("Per-business limit must be a whole number of at least 1.");
+      return;
+    }
+
+    const parsedMinAmount = minAmount.trim() ? Number(minAmount) : null;
+    if (parsedMinAmount !== null && (!Number.isFinite(parsedMinAmount) || parsedMinAmount < 0)) {
+      toast.error("Minimum order amount must be 0 or higher.");
+      return;
+    }
+
+    const parsedStarts = startsAt.trim() ? new Date(startsAt).toISOString() : null;
+    const parsedEnds = endsAt.trim() ? new Date(endsAt).toISOString() : null;
+    if (parsedStarts && parsedEnds && new Date(parsedEnds) < new Date(parsedStarts)) {
+      toast.error("End date must be on or after start date.");
+      return;
+    }
+
+    const plansPayload =
+      applicablePlans.length === ALL_ACCESS_SLUGS.length ? [...ALL_ACCESS_SLUGS] : applicablePlans;
+
+    setSaving(true);
+    try {
+      await upsertPromoCode({
+        data: {
+          ...(editingId ? { id: editingId } : {}),
+          code: trimmed,
+          description: description.trim() || undefined,
+          discountType,
+          discountValue: val,
+          duration,
+          applicablePlans: plansPayload,
+          minAmount: parsedMinAmount,
+          startsAt: parsedStarts,
+          endsAt: parsedEnds,
+          maxRedemptions: parsedMaxTotal,
+          maxPerBusiness: parsedMaxPerBiz,
+          active,
+          showInBanner,
+          affiliatePartnerId: affiliatePartnerId || null,
+        },
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin"] }),
+        queryClient.invalidateQueries({ queryKey: ["public-header-promo"] }),
+      ]);
+      toast.success(editingId ? `Updated promo code ${trimmed}` : `Created promo code ${trimmed}`);
+      setModalOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save promo code.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleToggleActive(promo: AdminPromoRow) {
+    setTogglingId(promo.id);
+    try {
+      await setPromoCodeActive({ data: { id: promo.id, active: !promo.active } });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin"] }),
+        queryClient.invalidateQueries({ queryKey: ["public-header-promo"] }),
+      ]);
+      toast.success(`${promo.code} ${promo.active ? "paused" : "activated"}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update code.");
+    } finally {
+      setTogglingId(null);
+    }
+  }
+
+  async function handleToggleBanner(promo: AdminPromoRow) {
+    const nextValue = !promo.show_in_banner;
+    setTogglingBannerId(promo.id);
+    try {
+      await setPromoCodeBanner({ data: { id: promo.id, showInBanner: nextValue } });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin"] }),
+        queryClient.invalidateQueries({ queryKey: ["public-header-promo"] }),
+      ]);
+      toast.success(
+        nextValue
+          ? `${promo.code} is now shown in the header banner`
+          : `${promo.code} removed from the header banner`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update banner setting.");
+    } finally {
+      setTogglingBannerId(null);
+    }
+  }
+
+  const allTermsSelected = applicablePlans.length === ALL_ACCESS_SLUGS.length;
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{code ? "Edit promo code" : "New promo code"}</DialogTitle>
-          <DialogDescription>
-            Discounts are applied to the subscription price and reduce commissionable revenue.
-          </DialogDescription>
-        </DialogHeader>
+    <PageStage size="balanced">
+      <BackHeader
+        title="Promo codes"
+        subtitle={`${codes.length} code${codes.length === 1 ? "" : "s"} · Active public promos appear in the website banner automatically`}
+        backTo="/admin"
+        right={
+          canManagePromos ? (
+            <InlineAddButton label="New promo" onClick={openCreateModal} />
+          ) : undefined
+        }
+      />
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="promo-code">Code</Label>
-            <Input
-              id="promo-code"
-              value={form.code}
-              onChange={(e) => set({ code: e.target.value.toUpperCase() })}
-              placeholder="LAUNCH20"
-              className="font-mono"
+      {codes.length === 0 ? (
+        <PortalGuidanceCard
+          icon={Ticket}
+          title="No promo codes yet"
+          actionLabel={canManagePromos ? "Create first promo" : undefined}
+          onAction={canManagePromos ? openCreateModal : undefined}
+        />
+      ) : (
+        <GroupCard>
+          {codes.map((c) => {
+            const uses = Math.max(Number(c.redemption_count ?? 0), usesByPromo.get(c.id) ?? 0);
+            const discountSummary =
+              c.discount_type === "percentage"
+                ? `${c.discount_value}% off`
+                : `₱${Number(c.discount_value).toLocaleString("en-PH")} off`;
+            const capSummary =
+              c.max_redemptions != null ? `${uses} / ${c.max_redemptions} used` : `${uses} used`;
+            const perBizSummary =
+              c.max_per_business != null ? `${c.max_per_business}/shop` : "Unlimited/shop";
+            const partner = c.affiliate_partner_id ? partnerById.get(c.affiliate_partner_id) : null;
+            const dateRange =
+              c.starts_at || c.ends_at
+                ? `${c.starts_at ? formatShortDate(c.starts_at) : "Now"} -> ${c.ends_at ? formatShortDate(c.ends_at) : "No expiry"}`
+                : null;
+            const minSummary =
+              c.min_amount != null && Number(c.min_amount) > 0
+                ? `Min ₱${Number(c.min_amount).toLocaleString("en-PH")}`
+                : null;
+            const details = [
+              discountSummary,
+              capSummary,
+              perBizSummary,
+              summarizeTermScope(c.applicable_plans),
+              partner ? `Partner: ${partner.display_name}` : null,
+              minSummary,
+              dateRange,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+
+            return (
+              <div
+                key={c.id}
+                className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-4 py-3.5 last:border-b-0"
+              >
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <IconTile tone={c.active ? "blue" : "slate"}>
+                    <Ticket className="size-5" />
+                  </IconTile>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-display text-sm font-extrabold tracking-tight text-foreground">
+                        {c.code}
+                      </span>
+                      {c.description && (
+                        <span className="truncate text-xs text-muted-foreground">
+                          · {c.description}
+                        </span>
+                      )}
+                    </div>
+                    <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground tabular-nums">
+                      {details}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {canManagePromos ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={togglingBannerId === c.id}
+                        onClick={() => handleToggleBanner(c)}
+                        className={cn(
+                          "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50",
+                          c.show_in_banner
+                            ? "border-amber-400/60 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                            : !c.show_in_banner && activeBannerCode === c.code.trim().toUpperCase()
+                              ? "border-sky-400/50 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                              : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
+                        )}
+                        title={
+                          c.show_in_banner
+                            ? "Unpin from website header banner (auto-selects newest active public promo)"
+                            : "Pin this promo to override the automatic active banner promo"
+                        }
+                      >
+                        <Megaphone className="size-3.5" />
+                        {c.show_in_banner
+                          ? "Pinned in banner"
+                          : activeBannerCode === c.code.trim().toUpperCase()
+                            ? "Auto in banner"
+                            : "Pin to banner"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={togglingId === c.id}
+                        onClick={() => handleToggleActive(c)}
+                        className="shrink-0 whitespace-nowrap rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                        title={c.active ? "Pause promo code" : "Activate promo code"}
+                      >
+                        <StatusPill tone={c.active ? "green" : "slate"}>
+                          {c.active ? "Active" : "Paused"}
+                        </StatusPill>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(c)}
+                        className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
+                      >
+                        <Pencil className="size-3.5" />
+                        Edit
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      {c.show_in_banner ? (
+                        <StatusPill tone="amber">Pinned in banner</StatusPill>
+                      ) : activeBannerCode === c.code.trim().toUpperCase() ? (
+                        <StatusPill tone="blue">Auto in banner</StatusPill>
+                      ) : null}
+                      <StatusPill tone={c.active ? "green" : "slate"}>
+                        {c.active ? "Active" : "Paused"}
+                      </StatusPill>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </GroupCard>
+      )}
+
+      {canManagePromos && <FabPill label="New promo" onClick={openCreateModal} />}
+
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-[20px] border-t border-border/80 bg-background px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[16px] sm:border sm:p-5">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-muted-foreground/25 sm:hidden"
             />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Attributed partner</Label>
-            <Select
-              value={form.affiliatePartnerId}
-              onValueChange={(v) => set({ affiliatePartnerId: v })}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="None" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">None</SelectItem>
-                {partners.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.display_name} ({p.referral_code})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="promo-desc">Description</Label>
-            <Textarea
-              id="promo-desc"
-              value={form.description}
-              onChange={(e) => set({ description: e.target.value })}
-              placeholder="Internal note about this campaign"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Discount type</Label>
-            <Select value={form.discountType} onValueChange={(v) => set({ discountType: v })}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="percentage">Percentage</SelectItem>
-                <SelectItem value="fixed">Fixed amount</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="promo-value">
-              {form.discountType === "percentage" ? "Percent off" : "Amount off (₱)"}
-            </Label>
-            <Input
-              id="promo-value"
-              type="number"
-              min={0}
-              step="0.01"
-              value={form.discountValue}
-              onChange={(e) => set({ discountValue: e.target.value })}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Duration</Label>
-            <Select value={form.duration} onValueChange={(v) => set({ duration: v })}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {PROMO_DURATIONS.map((o) => (
-                  <SelectItem key={o.value} value={o.value}>
-                    {o.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="promo-min">Minimum amount (₱)</Label>
-            <Input
-              id="promo-min"
-              type="number"
-              min={0}
-              value={form.minAmount}
-              onChange={(e) => set({ minAmount: e.target.value })}
-              placeholder="No minimum"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="promo-start">Starts</Label>
-            <Input
-              id="promo-start"
-              type="date"
-              value={form.startsAt}
-              onChange={(e) => set({ startsAt: e.target.value })}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="promo-end">Ends</Label>
-            <Input
-              id="promo-end"
-              type="date"
-              value={form.endsAt}
-              onChange={(e) => set({ endsAt: e.target.value })}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="promo-max">Max redemptions</Label>
-            <Input
-              id="promo-max"
-              type="number"
-              min={1}
-              value={form.maxRedemptions}
-              onChange={(e) => set({ maxRedemptions: e.target.value })}
-              placeholder="Unlimited"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="promo-per">Max per workspace</Label>
-            <Input
-              id="promo-per"
-              type="number"
-              min={1}
-              value={form.maxPerBusiness}
-              onChange={(e) => set({ maxPerBusiness: e.target.value })}
-            />
-          </div>
-          <div className="space-y-2 sm:col-span-2">
-            <Label>Applicable plans</Label>
-            <div className="flex flex-wrap gap-4">
-              {PLANS.map((plan) => (
-                <label key={plan} className="flex items-center gap-2 text-sm capitalize">
-                  <Checkbox
-                    checked={form.applicablePlans.includes(plan)}
-                    onCheckedChange={(v) =>
-                      set({
-                        applicablePlans: v
-                          ? [...form.applicablePlans, plan]
-                          : form.applicablePlans.filter((p: string) => p !== plan),
-                      })
-                    }
-                  />
-                  {plan}
-                </label>
-              ))}
-              <span className="text-xs text-muted-foreground">Leave empty to allow all plans.</span>
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h2 className="font-display text-xl font-bold text-foreground">
+                {editingId ? "Edit promo code" : "New promo code"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="grid size-11 shrink-0 place-items-center rounded-xl bg-card text-foreground ring-1 ring-border hover:bg-muted sm:size-9 sm:rounded-lg"
+                aria-label="Close modal"
+              >
+                <X className="size-5 sm:size-4" />
+              </button>
             </div>
-          </div>
-          <div className="flex items-center gap-3 sm:col-span-2">
-            <Switch checked={form.active} onCheckedChange={(v) => set({ active: v })} />
-            <span className="text-sm">Active</span>
+
+            <form onSubmit={handleSaveCode} className="space-y-4">
+              <GroupCard className="space-y-3 p-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-muted-foreground">Promo code</label>
+                  <input
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    placeholder="e.g. LAUNCH20"
+                    className="h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm font-bold uppercase text-foreground"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-muted-foreground">Description</label>
+                  <input
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Optional note"
+                    className="h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm text-foreground"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Discount type
+                    </label>
+                    <select
+                      value={discountType}
+                      onChange={(e) => setDiscountType(e.target.value as "percentage" | "fixed")}
+                      className="h-11 w-full rounded-xl border border-border bg-input-bg px-3 text-sm font-semibold text-foreground"
+                    >
+                      <option value="percentage">Percentage (%)</option>
+                      <option value="fixed">Fixed amount (₱)</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      {discountType === "percentage" ? "Percent off (%)" : "Discount amount (₱)"}
+                    </label>
+                    <input
+                      type="number"
+                      min="0.01"
+                      max={discountType === "percentage" ? "100" : undefined}
+                      step="0.01"
+                      value={discountValue}
+                      onChange={(e) => setDiscountValue(e.target.value)}
+                      placeholder={discountType === "percentage" ? "20" : "500"}
+                      className="h-11 w-full rounded-xl border border-border bg-input-bg px-3.5 text-sm font-bold tabular-nums text-foreground"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-muted-foreground">Duration</label>
+                  <select
+                    value={duration}
+                    onChange={(e) => setDuration(e.target.value as PromoDuration)}
+                    className="h-11 w-full rounded-xl border border-border bg-input-bg px-3 text-sm font-semibold text-foreground"
+                  >
+                    {PROMO_DURATIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </GroupCard>
+
+              <GroupCard className="space-y-3 p-4">
+                <h3 className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                  Limits &amp; Schedule
+                </h3>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-muted-foreground">Total cap</label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={maxRedemptions}
+                      onChange={(e) => setMaxRedemptions(e.target.value)}
+                      placeholder="Unlimited"
+                      className="h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-sm tabular-nums text-foreground"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Per-shop limit
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={maxPerBusiness}
+                      onChange={(e) => setMaxPerBusiness(e.target.value)}
+                      placeholder="Unlimited"
+                      className="h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-sm tabular-nums text-foreground"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Min subtotal (₱)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={minAmount}
+                      onChange={(e) => setMinAmount(e.target.value)}
+                      placeholder="None"
+                      className="h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-sm tabular-nums text-foreground"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-muted-foreground">Starts at</label>
+                    <input
+                      type="datetime-local"
+                      value={startsAt}
+                      onChange={(e) => setStartsAt(e.target.value)}
+                      className="h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-medium text-foreground"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-muted-foreground">Ends at</label>
+                    <input
+                      type="datetime-local"
+                      value={endsAt}
+                      onChange={(e) => setEndsAt(e.target.value)}
+                      className="h-10 w-full rounded-xl border border-border bg-input-bg px-3 text-xs font-medium text-foreground"
+                    />
+                  </div>
+                </div>
+              </GroupCard>
+
+              <GroupCard className="space-y-3 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                    Eligible All-Access terms
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setApplicablePlans(allTermsSelected ? [] : [...ALL_ACCESS_SLUGS])
+                    }
+                    className="shrink-0 whitespace-nowrap text-xs font-semibold text-primary hover:underline"
+                  >
+                    {allTermsSelected ? "Clear all" : "Select all"}
+                  </button>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7">
+                  {ALL_ACCESS_TERMS.map((term) => {
+                    const selected = applicablePlans.includes(term.slug);
+                    return (
+                      <button
+                        key={term.slug}
+                        type="button"
+                        onClick={() => toggleTerm(term.slug)}
+                        className={cn(
+                          "min-h-11 rounded-xl border px-1.5 text-xs font-bold whitespace-nowrap transition sm:min-h-9",
+                          selected
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-input-bg text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {term.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="space-y-1 pt-1">
+                  <label className="text-xs font-semibold text-muted-foreground">
+                    Affiliate partner
+                  </label>
+                  <select
+                    value={affiliatePartnerId}
+                    onChange={(e) => setAffiliatePartnerId(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-border bg-input-bg px-3 text-sm font-medium text-foreground"
+                  >
+                    <option value="">No affiliate partner linked</option>
+                    {partners.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.display_name} ({p.referral_code})
+                        {p.status && p.status !== "active" ? ` · ${p.status}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <label className="flex cursor-pointer items-center justify-between rounded-xl border border-border/80 bg-input-bg px-3.5 py-2.5 text-sm font-semibold text-foreground">
+                  <span>Promo code active</span>
+                  <input
+                    type="checkbox"
+                    checked={active}
+                    onChange={(e) => setActive(e.target.checked)}
+                    className="size-4 accent-primary"
+                  />
+                </label>
+
+                <label className="flex cursor-pointer items-center justify-between rounded-xl border border-border/80 bg-input-bg px-3.5 py-2.5 text-sm font-semibold text-foreground">
+                  <span className="flex items-center gap-2">
+                    <Megaphone className="size-4 text-amber-600 dark:text-amber-400" />
+                    Pin to header banner (overrides auto-active)
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={showInBanner}
+                    onChange={(e) => setShowInBanner(e.target.checked)}
+                    className="size-4 accent-primary"
+                  />
+                </label>
+              </GroupCard>
+
+              <PrimaryButton type="submit" disabled={saving}>
+                {saving ? "Saving..." : editingId ? "Save changes" : "Create promo code"}
+              </PrimaryButton>
+            </form>
           </div>
         </div>
-
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button disabled={pending} onClick={submit}>
-            {pending ? "Saving…" : code ? "Save changes" : "Create code"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      )}
+    </PageStage>
   );
-}
-
-function blank() {
-  return {
-    code: "",
-    description: "",
-    discountType: "percentage",
-    discountValue: "",
-    duration: "first_payment",
-    applicablePlans: [] as string[],
-    minAmount: "",
-    startsAt: "",
-    endsAt: "",
-    maxRedemptions: "",
-    maxPerBusiness: "1",
-    active: true,
-    affiliatePartnerId: "none",
-  };
 }

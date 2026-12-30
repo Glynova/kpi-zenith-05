@@ -1,4 +1,6 @@
+import type { OrderFulfillmentType } from "@/lib/pos-order-details";
 import type { CartLine } from "@/lib/sales";
+import { computeBirRetryBackoffMs } from "@/lib/unified-sales";
 
 export type OfflineSaleStatus = "queued" | "syncing" | "failed";
 
@@ -7,6 +9,10 @@ export type OfflineSalePayload = {
   businessId: string;
   customerId: string | null;
   customerName?: string | null;
+  orderType?: OrderFulfillmentType;
+  tableLabel?: string;
+  fulfillmentNote?: string;
+  notes?: string | null;
   locationId: string | null;
   registerId: string | null;
   saleDate: string;
@@ -17,10 +23,18 @@ export type OfflineSalePayload = {
   statutoryBuyerId: string | null;
   statutoryBuyerTin: string | null;
   statutoryItemsEligible: boolean;
+  taxInclusive?: boolean;
+  receiptSnapshot?: Record<string, unknown> | null;
   lines: CartLine[];
-  payments: Array<{ method: string; amount: number; tendered?: number | null }>;
+  payments: Array<{
+    method: string;
+    amount: number;
+    tendered?: number | null;
+    reference?: string | null;
+  }>;
   total: number;
   offline?: boolean;
+  pendingInvoiceNumber?: boolean;
 };
 
 export type OfflineSaleRecord = OfflineSalePayload & {
@@ -33,6 +47,15 @@ export type OfflineSaleRecord = OfflineSalePayload & {
 const DB_NAME = "daraven-pos-offline-v1";
 const DB_VERSION = 1;
 const STORE_NAME = "sales";
+
+function notifyOfflineSaleQueueChanged(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.dispatchEvent(new CustomEvent("daraven-offline-queue-changed"));
+  } catch {
+    // ignore in test/non-DOM environments
+  }
+}
 
 const memoryStore = new Map<string, OfflineSaleRecord>();
 
@@ -153,6 +176,10 @@ export async function migrateLegacyOfflineQueue(businessId: string): Promise<num
         businessId,
         customerId: item.customerId ?? null,
         customerName: item.customerName ?? null,
+        orderType: item.orderType,
+        tableLabel: item.tableLabel,
+        fulfillmentNote: item.fulfillmentNote,
+        notes: item.notes ?? null,
         locationId: item.locationId ?? null,
         registerId: item.registerId ?? null,
         saleDate: item.saleDate ?? new Date().toISOString().slice(0, 10),
@@ -163,6 +190,8 @@ export async function migrateLegacyOfflineQueue(businessId: string): Promise<num
         statutoryBuyerId: item.statutoryBuyerId ?? null,
         statutoryBuyerTin: item.statutoryBuyerTin ?? null,
         statutoryItemsEligible: !!item.statutoryItemsEligible,
+        ...(item.taxInclusive !== undefined ? { taxInclusive: !!item.taxInclusive } : {}),
+        ...(item.receiptSnapshot ? { receiptSnapshot: item.receiptSnapshot } : {}),
         lines: Array.isArray(item.lines) ? item.lines : [],
         payments: Array.isArray(item.payments) ? item.payments : [],
         total: Number(item.total ?? 0),
@@ -192,6 +221,7 @@ export async function enqueueOfflineSale(sale: OfflineSalePayload): Promise<Offl
     status: "queued",
   };
   await idbPut(record);
+  notifyOfflineSaleQueueChanged();
   return record;
 }
 
@@ -210,6 +240,7 @@ export async function listOfflineSales(
 
 export async function removeOfflineSale(id: string): Promise<void> {
   await idbDelete(id);
+  notifyOfflineSaleQueueChanged();
 }
 
 export async function updateOfflineSaleStatus(
@@ -219,6 +250,7 @@ export async function updateOfflineSaleStatus(
   const current = await idbGet(id);
   if (!current) return;
   await idbPut({ ...current, ...patch });
+  notifyOfflineSaleQueueChanged();
 }
 
 export async function clearOfflineSalesForTest(): Promise<void> {
@@ -241,6 +273,7 @@ export async function syncOfflineSalesQueue(input: {
   businessId: string;
   registerId?: string | null;
   onlyIds?: string[];
+  onlyQueued?: boolean;
   postSale: (record: OfflineSaleRecord) => Promise<unknown>;
   onProgress?: () => void;
 }): Promise<SyncQueueResult> {
@@ -248,9 +281,11 @@ export async function syncOfflineSalesQueue(input: {
     input.businessId,
     input.registerId !== undefined ? { registerId: input.registerId } : undefined,
   );
-  const targets = input.onlyIds
-    ? scoped.filter((item) => input.onlyIds!.includes(item.id))
-    : scoped;
+  const targets = scoped.filter((item) => {
+    if (input.onlyIds && !input.onlyIds.includes(item.id)) return false;
+    if (input.onlyQueued && item.status === "failed") return false;
+    return true;
+  });
 
   let sent = 0;
   let failed = 0;
@@ -281,4 +316,160 @@ export async function syncOfflineSalesQueue(input: {
 
   const remaining = await listOfflineSales(input.businessId);
   return { sent, failed, remaining, errors };
+}
+
+// ---------------------------------------------------------------------------
+// Pending BIR Invoice Number Retry Queue (strict FIFO + exponential backoff)
+// ---------------------------------------------------------------------------
+export interface PendingBirFinalizationRecord {
+  saleId: string;
+  businessId: string;
+  clientTxId: string;
+  terminalId?: string | null;
+  customerRegisteredName?: string | null;
+  customerTin?: string | null;
+  customerAddress?: string | null;
+  customerBusinessStyle?: string | null;
+  createdAt: string;
+  attempts: number;
+  nextRetryAt: number;
+  lastError: string | null;
+}
+
+const BIR_RETRY_STORAGE_PREFIX = "daraven-bir-finalization-retry-v1:";
+const birRetryMemory = new Map<string, PendingBirFinalizationRecord[]>();
+
+function readBirRetryStore(businessId: string): PendingBirFinalizationRecord[] {
+  if (typeof localStorage === "undefined") {
+    return [...(birRetryMemory.get(businessId) ?? [])];
+  }
+  try {
+    const raw = localStorage.getItem(`${BIR_RETRY_STORAGE_PREFIX}${businessId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as PendingBirFinalizationRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeBirRetryStore(businessId: string, rows: PendingBirFinalizationRecord[]): void {
+  const sorted = [...rows].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  if (typeof localStorage === "undefined") {
+    birRetryMemory.set(businessId, sorted);
+    return;
+  }
+  try {
+    if (sorted.length === 0) {
+      localStorage.removeItem(`${BIR_RETRY_STORAGE_PREFIX}${businessId}`);
+    } else {
+      localStorage.setItem(`${BIR_RETRY_STORAGE_PREFIX}${businessId}`, JSON.stringify(sorted));
+    }
+  } catch {
+    birRetryMemory.set(businessId, sorted);
+  }
+}
+
+export function listPendingBirFinalizations(businessId: string): PendingBirFinalizationRecord[] {
+  return readBirRetryStore(businessId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+export function enqueuePendingBirFinalization(input: {
+  saleId: string;
+  businessId: string;
+  clientTxId?: string | null;
+  terminalId?: string | null;
+  customerRegisteredName?: string | null;
+  customerTin?: string | null;
+  customerAddress?: string | null;
+  customerBusinessStyle?: string | null;
+  lastError?: string | null;
+  createdAt?: string;
+}): PendingBirFinalizationRecord {
+  const rows = readBirRetryStore(input.businessId);
+  const existing = rows.find((r) => r.saleId === input.saleId);
+  if (existing) {
+    return existing;
+  }
+  const created: PendingBirFinalizationRecord = {
+    saleId: input.saleId,
+    businessId: input.businessId,
+    clientTxId: input.clientTxId?.trim() || input.saleId,
+    terminalId: input.terminalId ?? null,
+    customerRegisteredName: input.customerRegisteredName ?? null,
+    customerTin: input.customerTin ?? null,
+    customerAddress: input.customerAddress ?? null,
+    customerBusinessStyle: input.customerBusinessStyle ?? null,
+    createdAt: input.createdAt ?? new Date().toISOString(),
+    attempts: 0,
+    nextRetryAt: 0,
+    lastError: input.lastError ?? null,
+  };
+  writeBirRetryStore(input.businessId, [...rows, created]);
+  notifyOfflineSaleQueueChanged();
+  return created;
+}
+
+export function removePendingBirFinalization(businessId: string, saleId: string): void {
+  const rows = readBirRetryStore(businessId);
+  const next = rows.filter((r) => r.saleId !== saleId);
+  if (next.length !== rows.length) {
+    writeBirRetryStore(businessId, next);
+    notifyOfflineSaleQueueChanged();
+  }
+}
+
+export function clearPendingBirFinalizationsForTest(businessId?: string): void {
+  if (businessId) {
+    birRetryMemory.delete(businessId);
+  } else {
+    birRetryMemory.clear();
+  }
+}
+
+/**
+ * Drains pending BIR invoice-number finalizations strictly FIFO by createdAt.
+ * Respects per-item exponential backoff unless `ignoreBackoff` is true.
+ */
+export async function drainPendingBirFinalizations(input: {
+  businessId: string;
+  nowMs?: number;
+  ignoreBackoff?: boolean;
+  finalize: (record: PendingBirFinalizationRecord) => Promise<{ document_number?: string } | void>;
+}): Promise<{ finalized: number; skippedBackoff: number; failed: number }> {
+  const now = input.nowMs ?? Date.now();
+  const ordered = listPendingBirFinalizations(input.businessId);
+  let finalized = 0;
+  let skippedBackoff = 0;
+  let failed = 0;
+  let remaining = [...ordered];
+
+  for (const rec of ordered) {
+    if (!input.ignoreBackoff && rec.nextRetryAt > now) {
+      skippedBackoff++;
+      break;
+    }
+    try {
+      await input.finalize(rec);
+      remaining = remaining.filter((r) => r.saleId !== rec.saleId);
+      writeBirRetryStore(input.businessId, remaining);
+      finalized++;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const nextAttempts = rec.attempts + 1;
+      const nextRetryAt = now + computeBirRetryBackoffMs(nextAttempts - 1);
+      remaining = remaining.map((r) =>
+        r.saleId === rec.saleId ? { ...r, attempts: nextAttempts, nextRetryAt, lastError: msg } : r,
+      );
+      writeBirRetryStore(input.businessId, remaining);
+      failed++;
+      // Preserve strict FIFO ordering: stop processing later entries after a head-of-line failure.
+      break;
+    }
+  }
+
+  if (finalized > 0 || failed > 0) {
+    notifyOfflineSaleQueueChanged();
+  }
+  return { finalized, skippedBackoff, failed };
 }

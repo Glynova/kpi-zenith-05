@@ -1,516 +1,310 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { useMemo, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ClipboardCheck, Plus } from "lucide-react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { AlertCircle, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
-import { db, type Row } from "@/lib/db";
-import { useBusiness } from "@/lib/business-context";
-import { formatDate, formatNumber } from "@/lib/format";
-import { normalizeUnit, toStockUnit, unitsFor, type UnitConversionRule } from "@/lib/units";
-import { fetchAllQueryRows, usePagination } from "@/lib/pagination";
-import { PageHeader, EmptyState } from "@/components/page-header";
+import {
+  ActionBar,
+  BackHeader,
+  FilterPills,
+  GroupCard,
+  PageStage,
+  PrimaryButton,
+  SearchField,
+  ShopLoadingState,
+  StatusPill,
+} from "@/components/shop-ui";
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { TablePagination } from "@/components/table-pagination";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
+import { usePagination } from "@/lib/pagination";
+import { extractErrorMessage } from "@/lib/setup-helpers";
+import { useShopStore } from "@/lib/shop-store";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-
-const description =
-  "Physical counts per location. Enter what you counted, review the variance, then confirm — adjustments post to the ledger.";
-
-const COUNT_REASONS = [
-  "Counting error",
-  "Damaged",
-  "Expired",
-  "Lost / theft",
-  "Not recorded sale",
-  "Not recorded delivery",
-  "Other",
-];
-
-type CountLine = {
-  product_id: string;
-  name: string;
-  sku: string | null;
-  expected: number;
-  counted: string;
-  unit: string;
-  stock_unit: string;
-  reason?: string;
-};
-
-function StockCounts() {
-  const { businessId, canWrite, feature } = useBusiness();
-  const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const [warehouseId, setWarehouseId] = useState<string>("");
-  const [lines, setLines] = useState<CountLine[]>([]);
-  const [notes, setNotes] = useState("");
-  const [blind, setBlind] = useState(false);
-
-  const { data, isLoading } = useQuery({
-    queryKey: ["stock-counts", businessId],
-    enabled: !!businessId,
-    queryFn: async () => {
-      const [counts, items, products, warehouses, balances, conversions] = await Promise.all([
-        fetchAllQueryRows<Row>((from, to) =>
-          db
-            .from("stock_counts")
-            .select("*")
-            .eq("business_id", businessId)
-            .order("created_at", { ascending: false })
-            .range(from, to),
-        ),
-        db.from("stock_count_items").select("*").eq("business_id", businessId),
-        db
-          .from("products")
-          .select("id, name, sku, unit, stock, status")
-          .eq("business_id", businessId),
-        db.from("warehouses").select("id, name").eq("business_id", businessId),
-        db.from("inventory_balances").select("*").eq("business_id", businessId),
-        db.from("unit_conversions").select("*").eq("business_id", businessId),
-      ]);
-      if (conversions.error) throw conversions.error;
-      return {
-        counts,
-        items: (items.data ?? []) as Row[],
-        products: (products.data ?? []) as Row[],
-        warehouses: (warehouses.data ?? []) as Row[],
-        balances: (balances.data ?? []) as Row[],
-        conversions: (conversions.data ?? []) as (Row & UnitConversionRule)[],
-      };
-    },
-  });
-
-  const pagination = usePagination(data?.counts ?? []);
-
-  const warehouseMap = useMemo(
-    () => Object.fromEntries((data?.warehouses ?? []).map((w) => [w.id, w])),
-    [data],
-  );
-
-  function expectedFor(productId: string, locationId: string) {
-    if (!feature("track_locations") || !locationId) {
-      const p = (data?.products ?? []).find((x) => x.id === productId);
-      return Number(p?.stock ?? 0);
-    }
-    const balance = (data?.balances ?? []).find(
-      (b) => b.product_id === productId && b.warehouse_id === locationId && !b.variant_id,
-    );
-    return Number(balance?.quantity ?? 0);
-  }
-
-  function startCount() {
-    const location = feature("track_locations") ? warehouseId : "";
-    const next = (data?.products ?? [])
-      .filter((p) => p.status !== "inactive")
-      .map((p) => ({
-        product_id: p.id,
-        name: p.name,
-        sku: p.sku ?? null,
-        expected: expectedFor(p.id, location),
-        counted: "",
-        unit: normalizeUnit(p.unit),
-        stock_unit: normalizeUnit(p.unit),
-      }));
-    setLines(next);
-    setOpen(true);
-  }
-
-  const confirm = useMutation({
-    mutationFn: async () => {
-      const counted = lines.filter((l) => l.counted !== "" && !Number.isNaN(Number(l.counted)));
-      if (!counted.length) throw new Error("Enter at least one physical count");
-      const converted = new Map<string, number>();
-      for (const line of counted) {
-        const rules = (data?.conversions ?? []).filter(
-          (rule) => rule.product_id == null || rule.product_id === line.product_id,
-        );
-        const quantity = toStockUnit(
-          Number(line.counted),
-          line.unit,
-          line.stock_unit,
-          rules,
-          line.product_id,
-        );
-        if (quantity == null)
-          throw new Error(`${line.unit} cannot convert to ${line.stock_unit} for ${line.name}`);
-        converted.set(line.product_id, quantity);
-      }
-      if (blind) {
-        setBlind(false);
-        throw new Error("Counts entered. Now review differences and choose reasons.");
-      }
-      const missing = counted.find((l) => converted.get(l.product_id) !== l.expected && !l.reason);
-      if (missing) throw new Error(`Choose a reason for the difference on ${missing.name}`);
-
-      const { data: count, error } = await db
-        .from("stock_counts")
-        .insert({
-          business_id: businessId,
-          warehouse_id: feature("track_locations") ? warehouseId || null : null,
-          reference: `COUNT-${new Date().toISOString().slice(0, 10)}`,
-          status: "confirmed",
-          notes: notes || null,
-          confirmed_at: new Date().toISOString(),
-        })
-        .select()
-        .single();
-      if (error) throw error;
-
-      const itemsPayload = counted.map((l) => ({
-        business_id: businessId,
-        stock_count_id: count.id,
-        product_id: l.product_id,
-        expected_quantity: l.expected,
-        counted_quantity: converted.get(l.product_id),
-        entered_counted_quantity: Number(l.counted),
-        entered_unit: l.unit,
-      }));
-      const { error: itemError } = await db.from("stock_count_items").insert(itemsPayload);
-      if (itemError) throw itemError;
-
-      const movements = counted
-        .map((l) => {
-          const countedStock = converted.get(l.product_id) ?? 0;
-          const variance = countedStock - l.expected;
-          if (variance === 0) return null;
-          const rules = (data?.conversions ?? []).filter(
-            (rule) => rule.product_id == null || rule.product_id === l.product_id,
-          );
-          const expectedEntered =
-            toStockUnit(l.expected, l.stock_unit, l.unit, rules, l.product_id) ?? l.expected;
-          return {
-            business_id: businessId,
-            product_id: l.product_id,
-            warehouse_id: feature("track_locations") ? warehouseId || null : null,
-            type: variance > 0 ? "adjustment_in" : "adjustment_out",
-            quantity: Math.abs(variance),
-            base_quantity: Math.abs(variance),
-            entered_quantity: Math.abs(Number(l.counted) - expectedEntered),
-            entered_unit: l.unit,
-            reason: l.reason ? `Stock count: ${l.reason}` : "Stock count",
-            reference: count.reference,
-            reference_type: "stock_count",
-            reference_id: count.id,
-            notes: `Expected ${l.expected}, counted ${l.counted}`,
-          };
-        })
-        .filter(Boolean);
-
-      if (movements.length) {
-        const { error: moveError } = await db.from("inventory_movements").insert(movements);
-        if (moveError) throw moveError;
-      }
-      return movements.length;
-    },
-    onSuccess: (n) => {
-      toast.success(`Count confirmed — ${n} adjustment${n === 1 ? "" : "s"} posted`);
-      queryClient.invalidateQueries({ queryKey: ["stock-counts", businessId] });
-      queryClient.invalidateQueries({ queryKey: ["stock-movements", businessId] });
-      setOpen(false);
-      setLines([]);
-      setNotes("");
-    },
-    onError: (e: any) => toast.error(e.message ?? "Could not confirm the count"),
-  });
-
-  const varianceTotal = lines.reduce(
-    (a, l) =>
-      a +
-      (l.counted === ""
-        ? 0
-        : (toStockUnit(
-            Number(l.counted),
-            l.unit,
-            l.stock_unit,
-            (data?.conversions ?? []).filter(
-              (rule) => rule.product_id == null || rule.product_id === l.product_id,
-            ),
-            l.product_id,
-          ) ?? l.expected) - l.expected),
-    0,
-  );
-
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Stock Counts"
-        description={description}
-        actions={
-          canWrite ? (
-            <Button size="sm" onClick={startCount}>
-              <Plus className="size-4" /> Start stock count
-            </Button>
-          ) : undefined
-        }
-      />
-
-      {feature("track_locations") && (
-        <div className="max-w-xs">
-          <Label className="mb-1.5 block text-xs">Location to count</Label>
-          <Select value={warehouseId} onValueChange={setWarehouseId}>
-            <SelectTrigger>
-              <SelectValue placeholder="Select location..." />
-            </SelectTrigger>
-            <SelectContent>
-              {(data?.warehouses ?? []).map((w) => (
-                <SelectItem key={w.id} value={w.id}>
-                  {w.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-
-      {isLoading ? (
-        <Skeleton className="h-48 w-full" />
-      ) : (data?.counts.length ?? 0) === 0 ? (
-        <EmptyState
-          title="No stock counts yet"
-          description="Start a count to compare expected stock against what is physically on the shelf."
-          action={canWrite ? <Button onClick={startCount}>Start stock count</Button> : undefined}
-        />
-      ) : (
-        <div className="surface-panel">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Reference</TableHead>
-                  <TableHead>Location</TableHead>
-                  <TableHead className="text-right">Lines</TableHead>
-                  <TableHead className="text-right">Net variance</TableHead>
-                  <TableHead>Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {pagination.items.map((c) => {
-                  const items = (data?.items ?? []).filter((i) => i.stock_count_id === c.id);
-                  const variance = items.reduce(
-                    (a, i) =>
-                      a + (Number(i.counted_quantity ?? 0) - Number(i.expected_quantity ?? 0)),
-                    0,
-                  );
-                  return (
-                    <TableRow key={c.id}>
-                      <TableCell className="whitespace-nowrap">
-                        {formatDate(c.created_at)}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">{c.reference ?? "—"}</TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        {warehouseMap[c.warehouse_id]?.name ?? "All locations"}
-                      </TableCell>
-                      <TableCell className="text-right">{items.length}</TableCell>
-                      <TableCell className="text-right font-medium">
-                        {variance > 0 ? "+" : ""}
-                        {formatNumber(variance, 2)}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="secondary">{c.status}</Badge>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </div>
-          <TablePagination
-            total={pagination.total}
-            page={pagination.page}
-            pageSize={pagination.pageSize}
-            onPageChange={pagination.setPage}
-            onPageSizeChange={pagination.setPageSize}
-          />
-        </div>
-      )}
-
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
-          <DialogHeader>
-            <DialogTitle>Physical stock count</DialogTitle>
-            <DialogDescription>
-              Enter the quantity you physically counted. Leave a row blank to skip it. Every
-              difference needs a reason.
-            </DialogDescription>
-          </DialogHeader>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={blind} onChange={(e) => setBlind(e.target.checked)} />
-            Blind count (hide expected quantities while counting)
-          </label>
-
-          {lines.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No active products to count.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Product</TableHead>
-                    <TableHead>SKU</TableHead>
-                    {!blind && <TableHead className="text-right">Expected</TableHead>}
-                    <TableHead className="w-32 text-right">Counted</TableHead>
-                    {!blind && <TableHead className="text-right">Variance</TableHead>}
-                    {!blind && <TableHead>Reason</TableHead>}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {lines.map((l, i) => {
-                    const rules = (data?.conversions ?? []).filter(
-                      (rule) => rule.product_id == null || rule.product_id === l.product_id,
-                    );
-                    const stockCount =
-                      l.counted === ""
-                        ? null
-                        : toStockUnit(Number(l.counted), l.unit, l.stock_unit, rules, l.product_id);
-                    const varianceStock = stockCount == null ? null : stockCount - l.expected;
-                    return (
-                      <TableRow key={l.product_id}>
-                        <TableCell className="whitespace-nowrap">{l.name}</TableCell>
-                        <TableCell className="whitespace-nowrap text-muted-foreground">
-                          {l.sku ?? "—"}
-                        </TableCell>
-                        {!blind && (
-                          <TableCell className="text-right">
-                            {formatNumber(l.expected, 2)} {l.stock_unit}
-                          </TableCell>
-                        )}
-                        <TableCell>
-                          <div className="flex items-center gap-1">
-                            <Input
-                              type="number"
-                              className="min-w-20 text-right"
-                              value={l.counted}
-                              onChange={(e) => {
-                                const next = [...lines];
-                                next[i] = { ...l, counted: e.target.value };
-                                setLines(next);
-                              }}
-                            />
-                            <select
-                              className="h-9 max-w-24 rounded-md border border-input bg-background px-2 text-sm"
-                              aria-label={`Count unit for ${l.name}`}
-                              value={l.unit}
-                              onChange={(e) => {
-                                const next = [...lines];
-                                next[i] = { ...l, unit: e.target.value };
-                                setLines(next);
-                              }}
-                            >
-                              {unitsFor(l.stock_unit, rules, l.product_id).map((unit) => (
-                                <option key={unit} value={unit}>
-                                  {unit}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        </TableCell>
-                        {!blind && (
-                          <TableCell
-                            className={`text-right font-medium ${varianceStock != null && varianceStock < 0 ? "text-destructive" : ""}`}
-                          >
-                            {varianceStock === null
-                              ? "—"
-                              : `${varianceStock > 0 ? "+" : ""}${formatNumber(varianceStock, 2)} ${l.stock_unit}`}
-                          </TableCell>
-                        )}
-                        {!blind && (
-                          <TableCell>
-                            {varianceStock ? (
-                              <select
-                                className="h-9 rounded-md border border-input bg-background px-2 text-sm"
-                                value={l.reason ?? ""}
-                                onChange={(e) => {
-                                  const next = [...lines];
-                                  next[i] = { ...l, reason: e.target.value };
-                                  setLines(next);
-                                }}
-                              >
-                                <option value="">Choose…</option>
-                                {COUNT_REASONS.map((r) => (
-                                  <option key={r}>{r}</option>
-                                ))}
-                              </select>
-                            ) : (
-                              "—"
-                            )}
-                          </TableCell>
-                        )}
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-
-          <div>
-            <Label className="mb-1.5 block text-xs">Notes</Label>
-            <Input
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Optional"
-            />
-          </div>
-
-          <DialogFooter className="items-center gap-3 sm:justify-between">
-            <p className="text-xs text-muted-foreground">
-              Net variance: <span className="font-medium">{formatNumber(varianceTotal, 2)}</span>
-            </p>
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setOpen(false)}>
-                Cancel
-              </Button>
-              <Button onClick={() => confirm.mutate()} disabled={confirm.isPending}>
-                <ClipboardCheck className="size-4" />
-                {confirm.isPending ? "Confirming..." : "Confirm count"}
-              </Button>
-            </div>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-}
+  filterStockCountItems,
+  summarizeStockCountDraft,
+  type StockCountScope,
+} from "@/lib/stock-counts";
+import { SUBSCRIPTION_READ_ONLY_ERROR, useWorkspaceWriteAccess } from "@/lib/subscription-guard";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/_shell/stock-counts")({
-  head: () => ({
-    meta: [
-      { title: "Stock Counts — Daraven ERP" },
-      { name: "description", content: description },
-      { property: "og:title", content: "Stock Counts — Daraven ERP" },
-      { property: "og:description", content: description },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
-  component: StockCounts,
+  component: CountStockPage,
 });
+
+function CountStockPage() {
+  const navigate = useNavigate();
+  const { state, loading, adjustStockCount } = useShopStore();
+  const { isReadOnly } = useWorkspaceWriteAccess();
+  const [draftCounts, setDraftCounts] = useState<Record<string, number>>({});
+  const [query, setQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [scope, setScope] = useState<StockCountScope>("all");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const hasUncategorized = useMemo(
+    () => state.items.some((item) => !item.categoryId),
+    [state.items],
+  );
+
+  const summary = useMemo(
+    () => summarizeStockCountDraft(state.items, draftCounts),
+    [state.items, draftCounts],
+  );
+
+  const filtered = useMemo(
+    () =>
+      filterStockCountItems(state.items, {
+        query,
+        categoryFilter,
+        scope,
+        draftCounts,
+      }),
+    [state.items, query, categoryFilter, scope, draftCounts],
+  );
+
+  const pagination = usePagination(filtered, 50);
+
+  if (loading) {
+    return <ShopLoadingState label="Loading shelf counts..." />;
+  }
+
+  function handleQueryChange(next: string) {
+    setQuery(next);
+    pagination.resetPage();
+  }
+
+  function handleCategoryChange(next: string) {
+    setCategoryFilter(next);
+    pagination.resetPage();
+  }
+
+  function handleScopeChange(next: StockCountScope) {
+    setScope(next);
+    pagination.resetPage();
+  }
+
+  function handleCountChange(itemId: string, expectedStock: number, rawValue: string) {
+    setSaveError(null);
+    const parsed = rawValue.trim() === "" ? expectedStock : Number(rawValue);
+    const cleanValue = Math.max(0, Number.isFinite(parsed) ? parsed : expectedStock);
+    setDraftCounts((prev) => {
+      if (cleanValue === expectedStock) {
+        if (!(itemId in prev)) return prev;
+        const next = { ...prev };
+        delete next[itemId];
+        return next;
+      }
+      return { ...prev, [itemId]: cleanValue };
+    });
+  }
+
+  function resetAllFilters() {
+    setQuery("");
+    setCategoryFilter("all");
+    setScope("all");
+    pagination.resetPage();
+  }
+
+  async function saveCount() {
+    if (isReadOnly) {
+      toast.error(SUBSCRIPTION_READ_ONLY_ERROR);
+      return;
+    }
+    if (state.items.length === 0) return;
+
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const fullCounts = Object.fromEntries(
+        state.items.map((it) => [it.id, draftCounts[it.id] ?? it.stock]),
+      );
+      await adjustStockCount(fullCounts);
+      toast.success("Stock count saved!");
+      navigate({ to: "/stock" });
+    } catch (err) {
+      const message = extractErrorMessage(err, "Could not save stock count.");
+      setSaveError(message);
+      toast.error(message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <PageStage size="balanced">
+      <BackHeader title="Count stock" backTo="/stock" />
+
+      <ReadOnlyUpgradeNotice actionLabel="save stock counts" />
+
+      {saveError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-[12px] border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive"
+        >
+          <AlertCircle className="mt-0.5 size-4 shrink-0" />
+          <span className="min-w-0 break-words">{saveError}</span>
+        </div>
+      )}
+
+      {state.items.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            <SearchField
+              value={query}
+              onChange={handleQueryChange}
+              placeholder="Search name, SKU, barcode, or category"
+              className="flex-1"
+            />
+            <select
+              aria-label="Filter by category"
+              value={categoryFilter}
+              onChange={(e) => handleCategoryChange(e.target.value)}
+              className="h-11 shrink-0 rounded-[10px] border border-border bg-card px-3.5 text-sm font-semibold text-foreground shadow-[var(--shadow-card)] focus:border-primary focus:outline-none sm:w-52"
+            >
+              <option value="all">All categories</option>
+              {state.categories.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.name}
+                </option>
+              ))}
+              {hasUncategorized && <option value="uncategorized">General</option>}
+            </select>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <FilterPills
+              value={scope}
+              onChange={handleScopeChange}
+              singleRow
+              options={[
+                { id: "all", label: `All active (${summary.totalItems})` },
+                { id: "changed", label: `Changed (${summary.changedCount})` },
+                { id: "low", label: `Low / out (${summary.lowCount})` },
+              ]}
+            />
+
+            {summary.changedCount > 0 && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setDraftCounts({})}
+                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-[10px] border border-border bg-card px-3 py-1.5 text-xs font-semibold text-muted-foreground transition hover:text-foreground disabled:opacity-50"
+              >
+                <RotateCcw className="size-3.5" />
+                Reset changes ({summary.changedCount})
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <GroupCard>
+        {state.items.length === 0 ? (
+          <div className="p-7 text-center">
+            <h3 className="font-display text-base font-bold text-foreground">
+              No items to count yet
+            </h3>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="space-y-3 p-7 text-center">
+            <h3 className="font-display text-base font-bold text-foreground">
+              No matching active items
+            </h3>
+            {(query.trim() || categoryFilter !== "all" || scope !== "all") && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="inline-flex min-h-10 items-center justify-center rounded-[10px] border border-border bg-card px-4 py-2 text-xs font-bold text-foreground hover:bg-muted/60"
+              >
+                Show all active items
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            {pagination.items.map((item) => {
+              const hasDraft = item.id in draftCounts;
+              const counted = draftCounts[item.id] ?? item.stock;
+              const diff = counted - item.stock;
+              const code = (item.sku || item.barcode || "").trim();
+              return (
+                <div
+                  key={item.id}
+                  className={cn(
+                    "flex flex-wrap items-center justify-between gap-3 border-b border-divider px-4 py-3.5 last:border-b-0 sm:px-5",
+                    hasDraft && "bg-primary/[0.03]",
+                  )}
+                >
+                  <div className="min-w-0 flex-1">
+                    <span className="block break-words text-[15px] font-semibold text-foreground">
+                      {item.name}
+                    </span>
+                    <span className="mt-0.5 block break-words text-xs tabular-nums text-muted-foreground">
+                      {item.category}
+                      {code ? ` · ${code}` : ""} · We have {item.stock} {item.sellBy}
+                    </span>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    {diff === 0 ? (
+                      <StatusPill tone="green">Same</StatusPill>
+                    ) : diff < 0 ? (
+                      <StatusPill tone="amber">{Math.abs(diff)} less</StatusPill>
+                    ) : (
+                      <StatusPill tone="blue">+{diff} more</StatusPill>
+                    )}
+
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      disabled={isReadOnly || saving}
+                      aria-label={`Counted quantity for ${item.name}`}
+                      value={counted}
+                      onChange={(e) => handleCountChange(item.id, item.stock, e.target.value)}
+                      className="h-11 w-24 rounded-xl border border-border bg-input-bg px-2 text-center font-display text-base font-bold tabular-nums text-foreground focus:border-primary focus:outline-none disabled:opacity-60"
+                    />
+                  </div>
+                </div>
+              );
+            })}
+
+            {filtered.length > 20 && (
+              <TablePagination
+                total={pagination.total}
+                page={pagination.page}
+                pageSize={pagination.pageSize}
+                onPageChange={pagination.setPage}
+                onPageSizeChange={pagination.setPageSize}
+              />
+            )}
+          </>
+        )}
+      </GroupCard>
+
+      {state.items.length > 0 && (
+        <ActionBar className="items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold tabular-nums text-muted-foreground">
+            <span>{summary.totalItems} active items</span>
+            {summary.changedCount > 0 && (
+              <span className="text-foreground">
+                {summary.changedCount} changed
+                {summary.increaseCount > 0 ? ` (+${summary.increaseCount} up)` : ""}
+                {summary.decreaseCount > 0 ? ` (-${summary.decreaseCount} down)` : ""}
+              </span>
+            )}
+          </div>
+          <PrimaryButton
+            inline
+            disabled={isReadOnly || saving}
+            title={isReadOnly ? SUBSCRIPTION_READ_ONLY_ERROR : undefined}
+            onClick={saveCount}
+          >
+            {saving ? "Saving count..." : "Save my count"}
+          </PrimaryButton>
+        </ActionBar>
+      )}
+    </PageStage>
+  );
+}

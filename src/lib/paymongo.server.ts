@@ -304,8 +304,17 @@ export function paymongoClient(mode?: PayMongoMode) {
     },
 
     // ---- Plans -------------------------------------------------------------
-    /** Create a monthly recurring plan. `amount` is in PHP (not centavos). */
-    createPlan(input: { name: string; amount: number; description?: string; slug?: string }) {
+    /** Create a recurring plan. `amount` is in PHP (not centavos). */
+    createPlan(input: {
+      name: string;
+      amount: number;
+      description?: string;
+      slug?: string;
+      interval?: "day" | "week" | "month" | "year";
+      intervalCount?: number;
+    }) {
+      const interval = input.interval ?? "month";
+      const intervalCount = input.intervalCount ?? 1;
       return request<Resource>(m, "/subscriptions/plans", {
         method: "POST",
         body: {
@@ -313,12 +322,12 @@ export function paymongoClient(mode?: PayMongoMode) {
           description: input.description,
           amount: Math.round(input.amount * 100),
           currency: "PHP",
-          interval: "month",
-          interval_count: 1,
+          interval,
+          interval_count: intervalCount,
           cycle_count: 0,
           metadata: input.slug ? { slug: input.slug, app: "daraven" } : { app: "daraven" },
         },
-        idempotencyKey: `plan-${m}-${input.slug ?? input.name}-${input.amount}`,
+        idempotencyKey: `plan-${m}-${input.slug ?? input.name}-${interval}-${intervalCount}-${input.amount}`,
       });
     },
     getPlan(id: string) {

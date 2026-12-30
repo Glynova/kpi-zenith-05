@@ -1,119 +1,165 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Check, Copy, Link2, QrCode } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
-
-import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
-import { referralUrl } from "@/lib/affiliate";
-import { usePartnerDashboard } from "@/lib/use-affiliate";
+import { ActionBar, GroupCard, PrimaryButton, QrCodeSvg, StatusPill } from "@/components/shop-ui";
+import {
+  PartnerPortalView,
+  buildPartnerReferralUrl,
+  type PartnerDashboardData,
+} from "@/components/partner-portal-guard";
+import {
+  deriveBaseReferralSlug,
+  sanitizeReferralSlugDraft,
+  validateReferralSlug,
+} from "@/lib/affiliate-slug";
+import { updatePartnerReferralSlug } from "@/lib/affiliate.functions";
 
 export const Route = createFileRoute("/_authenticated/affiliate/link")({
-  head: () => ({
-    meta: [
-      { title: "Referral Link — Daraven ERP" },
-      { name: "description", content: "Your referral link, QR code and campaign tags." },
-      { property: "og:title", content: "Referral Link — Daraven ERP" },
-      { property: "og:description", content: "Your referral link, QR code and campaign tags." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
-  component: ReferralLinkPage,
+  component: PartnerLinkPage,
 });
 
-function ReferralLinkPage() {
-  const { data, isLoading } = usePartnerDashboard();
-  const [campaign, setCampaign] = useState("");
-  const [copied, setCopied] = useState<string | null>(null);
+function PartnerLinkContent({ data, refUrl }: { data: PartnerDashboardData; refUrl: string }) {
+  const queryClient = useQueryClient();
+  const savedSlug =
+    typeof data.partner.referral_slug === "string" && data.partner.referral_slug.trim()
+      ? data.partner.referral_slug.trim().toLowerCase()
+      : deriveBaseReferralSlug(
+          String(data.partner.display_name ?? ""),
+          String(data.partner.referral_code ?? ""),
+        );
 
-  if (isLoading || !data) return <Skeleton className="h-96 w-full" />;
+  const [slugDraft, setSlugDraft] = useState(savedSlug);
+  const [saving, setSaving] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
 
-  const code = (data.partner as any).referral_code as string;
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const base = referralUrl(origin, code);
-  const full = campaign.trim()
-    ? `${base}?utm_source=affiliate&utm_campaign=${encodeURIComponent(campaign.trim())}`
-    : base;
+  useEffect(() => {
+    setSlugDraft(savedSlug);
+  }, [savedSlug]);
 
-  function copy(value: string, key: string) {
-    void navigator.clipboard.writeText(value).then(() => {
-      setCopied(key);
-      toast.success("Copied to clipboard");
-      window.setTimeout(() => setCopied(null), 1500);
-    });
+  const validation = validateReferralSlug(slugDraft);
+  const cleanCurrent =
+    typeof data.partner.referral_slug === "string" ? data.partner.referral_slug.toLowerCase() : "";
+  const isDirty = validation.ok ? validation.slug !== cleanCurrent : slugDraft !== cleanCurrent;
+  const previewUrl = validation.ok
+    ? buildPartnerReferralUrl({
+        referralSlug: validation.slug,
+        referralCode: String(data.partner.referral_code),
+      })
+    : refUrl;
+
+  async function handleSaveUsername(e: React.FormEvent) {
+    e.preventDefault();
+    setServerError(null);
+    if (!validation.ok) {
+      setServerError(validation.error);
+      return;
+    }
+    setSaving(true);
+    try {
+      await updatePartnerReferralSlug({ data: { slug: validation.slug } });
+      await queryClient.invalidateQueries({ queryKey: ["affiliate"] });
+      toast.success("Referral username updated!");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Could not update username.";
+      setServerError(message);
+      toast.error(message);
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Your referral link"
-        description="Attribution is stored against the workspace at signup, so it survives cleared cookies."
-      />
+    <div className="space-y-4">
+      <GroupCard className="p-6 text-center sm:p-7">
+        <div className="flex justify-center">
+          <QrCodeSvg value={refUrl} size={180} />
+        </div>
+        <span className="mt-4 block break-all font-mono text-xs font-semibold text-primary dark:text-blue-400">
+          {refUrl}
+        </span>
+        <span className="mt-1.5 block font-mono text-xs text-muted-foreground">
+          /r/{data.partner.referral_code}
+        </span>
+      </GroupCard>
 
-      <Card className="shadow-elevate-1">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Link2 className="size-4 text-primary" /> Share link
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-1.5">
-            <Label>Referral code</Label>
-            <div className="flex gap-2">
-              <Input readOnly value={code} className="font-mono" />
-              <Button variant="outline" onClick={() => copy(code, "code")}>
-                {copied === "code" ? <Check className="size-4" /> : <Copy className="size-4" />}
-              </Button>
+      <ActionBar>
+        <PrimaryButton
+          inline
+          onClick={() => {
+            navigator.clipboard?.writeText(refUrl);
+            toast.success("Copied link!");
+          }}
+        >
+          <Copy className="size-4" /> Copy link
+        </PrimaryButton>
+      </ActionBar>
+
+      <form onSubmit={handleSaveUsername}>
+        <GroupCard className="space-y-3 p-5 sm:p-6">
+          <h2 className="text-sm font-bold text-foreground">Referral username</h2>
+
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
+            <div className="flex min-w-0 flex-1 items-center overflow-hidden rounded-xl border border-border bg-input-bg focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
+              <span className="shrink-0 border-r border-border bg-muted/50 px-3 py-3 font-mono text-xs font-semibold text-muted-foreground">
+                daraven.com/
+              </span>
+              <input
+                type="text"
+                value={slugDraft}
+                onChange={(e) => {
+                  setServerError(null);
+                  setSlugDraft(sanitizeReferralSlugDraft(e.target.value));
+                }}
+                placeholder="your-name"
+                aria-label="Referral username"
+                maxLength={30}
+                className="h-11 min-w-0 flex-1 bg-transparent px-3 font-mono text-sm font-semibold text-foreground outline-none"
+              />
             </div>
+
+            <PrimaryButton
+              inline
+              type="submit"
+              disabled={saving || !validation.ok || !isDirty}
+              className="sm:shrink-0"
+            >
+              <Check className="size-4" />
+              {saving ? "Saving..." : "Save username"}
+            </PrimaryButton>
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="campaign">Campaign tag (optional)</Label>
-            <Input
-              id="campaign"
-              value={campaign}
-              onChange={(e) => setCampaign(e.target.value)}
-              placeholder="newsletter-march"
-            />
+          <div className="space-y-1 text-xs">
+            <p className="text-muted-foreground">
+              Preview:{" "}
+              <span className="break-all font-mono font-semibold text-foreground">
+                {previewUrl}
+              </span>
+            </p>
+            {serverError ? (
+              <p className="font-medium text-destructive">{serverError}</p>
+            ) : !validation.ok ? (
+              <p className="font-medium text-destructive">{validation.error}</p>
+            ) : null}
           </div>
-
-          <div className="space-y-1.5">
-            <Label>Link</Label>
-            <div className="flex gap-2">
-              <Input readOnly value={full} className="font-mono text-xs" />
-              <Button onClick={() => copy(full, "link")}>
-                {copied === "link" ? <Check className="size-4" /> : <Copy className="size-4" />}
-                Copy
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card className="shadow-elevate-1">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <QrCode className="size-4 text-primary" /> QR code
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col items-center gap-3">
-          <img
-            src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(full)}`}
-            alt={`QR code for referral link ${code}`}
-            width={220}
-            height={220}
-            loading="lazy"
-            className="rounded-lg border border-border bg-white p-2"
-          />
-          <p className="text-xs text-muted-foreground">Right-click to save for print materials.</p>
-        </CardContent>
-      </Card>
+        </GroupCard>
+      </form>
     </div>
+  );
+}
+
+function PartnerLinkPage() {
+  return (
+    <PartnerPortalView
+      title="My share link"
+      headerRight={(data) => (
+        <StatusPill tone="blue">
+          {data.clicks} click{data.clicks === 1 ? "" : "s"}
+        </StatusPill>
+      )}
+    >
+      {(data, refUrl) => <PartnerLinkContent data={data} refUrl={refUrl} />}
+    </PartnerPortalView>
   );
 }

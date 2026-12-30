@@ -76,11 +76,11 @@ export function CommandPalette({
         <CommandSeparator />
         <CommandGroup heading="Actions">
           <CommandItem
-            value="new product create item"
-            onSelect={() => run(() => navigate({ to: "/products" }))}
+            value="new product add item create item"
+            onSelect={() => run(() => navigate({ to: "/stock/add" }))}
           >
             <Plus className="size-4" />
-            <span>New product</span>
+            <span>Add item</span>
           </CommandItem>
           <CommandItem
             value="switch business new business"

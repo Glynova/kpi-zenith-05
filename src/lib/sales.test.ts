@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ManagerApprovalRequiredError,
   orderTotals,
+  toSalesError,
   validateStatutoryDiscount,
   type CartLine,
   type StatutoryDiscountRule,
 } from "./sales";
+import { extractErrorDetails, extractErrorMessage } from "./setup-helpers";
 
 function line(
   quantity: number,
@@ -143,5 +146,76 @@ describe("sale totals", () => {
         rule: { ...rule, vat_treatment: "manual_review" },
       }),
     ).toContain("Configure and verify");
+  });
+});
+
+describe("POS error extraction and preservation", () => {
+  it("extracts PostgREST code, message, details, and hint from plain objects", () => {
+    const pgErr = {
+      code: "42883",
+      message: "function public.require_capability(uuid, text, text) does not exist",
+      details: "No function matches the given name and argument types.",
+      hint: "You might need to add explicit type casts.",
+    };
+    expect(extractErrorDetails(pgErr, "Could not complete sale.")).toEqual({
+      message:
+        "function public.require_capability(uuid, text, text) does not exist (No function matches the given name and argument types.)",
+      code: "42883",
+      details: "No function matches the given name and argument types.",
+      hint: "You might need to add explicit type casts.",
+    });
+    expect(extractErrorMessage(pgErr, "Could not complete sale.")).toContain(
+      "42883".length ? "require_capability" : "",
+    );
+  });
+
+  it("unwraps nested error and cause chains as well as HTTP status errors", () => {
+    const nested = {
+      error: {
+        code: "P0001",
+        message: "Only an authorized manager may override a product tax type",
+        hint: "Use manager role",
+      },
+    };
+    expect(extractErrorDetails(nested, "Fallback")).toEqual({
+      message: "Only an authorized manager may override a product tax type",
+      code: "P0001",
+      hint: "Use manager role",
+    });
+
+    const causeErr = new Error("", {
+      cause: { code: "42703", message: "column bi.component_id does not exist" },
+    });
+    expect(extractErrorDetails(causeErr, "Fallback")).toEqual({
+      message: "column bi.component_id does not exist",
+      code: "42703",
+    });
+
+    expect(
+      extractErrorDetails({ status: 500, statusText: "Internal Server Error" }, "Fallback"),
+    ).toEqual({
+      message: "HTTP 500 Internal Server Error",
+    });
+  });
+
+  it("preserves PostgREST metadata on thrown sales errors and detects manager PIN requirements", () => {
+    const err = toSalesError(
+      {
+        code: "42501",
+        message: "Cannot run cash register",
+        details: "Permission denied for cash_registers",
+        hint: "Open a register first",
+      },
+      "Could not complete sale.",
+    ) as Error & { code?: string; details?: string; hint?: string };
+
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toBe("Cannot run cash register (Permission denied for cash_registers)");
+    expect(err.code).toBe("42501");
+    expect(err.details).toBe("Permission denied for cash_registers");
+    expect(err.hint).toBe("Open a register first");
+
+    const pinErr = toSalesError({ message: "Manager approval is required for negative stock" });
+    expect(pinErr).toBeInstanceOf(ManagerApprovalRequiredError);
   });
 });

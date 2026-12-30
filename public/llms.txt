@@ -1,0 +1,20 @@
+# Daraven ERP & POS
+
+> Daraven is one connected, offline-first system for Point of Sale (POS), FIFO/AVCO inventory costing, double-entry accounting, multi-currency tax compliance, and global supplier order routing.
+
+## Primary Pages
+- [Home & Overview](https://daraven.com/): Global product overview, demo video walkthrough, landed-cost calculator, and All-Access pricing.
+- [Offline Retail & F&B POS](https://daraven.com/solutions/pos): Zero-downtime offline checkout, barcode scanning, split payments, shift X/Z readings, batch expiry & serial tracking, and multi-branch sync.
+- [Automated Inventory & Cloud ERP](https://daraven.com/inventory-accounting): Real-time FIFO/AVCO valuation, BOM & bundles, purchase orders, AP/AR, automated General Ledger posting, and multi-currency reports.
+- [Connected Supplier & Dropshipping Network](https://daraven.com/dropshipping-suppliers): Automated order routing, live SKU stock sync, landed-cost calculator, branded shipment tracking, and returns workflows.
+- [Global Tax, VAT, GST & Compliance](https://daraven.com/global-tax-compliance): Interactive region selector covering US Sales Tax, EU/UK VAT, SG/AU/NZ GST, Philippine BIR CAS, and custom global VAT/GST rules.
+- [All-Access Pricing](https://daraven.com/pricing): $20 USD/month (or local currency equivalent) after a 14-day free trial with unlimited staff, registers, locations, and 10%–20% multi-year discounts.
+- [Inventory & BIR POS Software Philippines](https://daraven.com/inventory-management-software-philippines): Philippine BIR CAS sales journal, X/Z-Readings, EWT/CWT Form 2307, QR Ph payments, and offline retail POS.
+
+## Core Facts
+- **Category**: Offline-First POS, Inventory ERP, Double-Entry Accounting & Supplier Routing
+- **Price**: $20 USD/month All Access (billed in USD or local currency equivalent; all 24 modules, unlimited staff & stores; 14-day free trial; 1y–5y terms save 10%–20%)
+- **Offline Support**: Installable Progressive Web App (PWA) backed by IndexedDB and service worker precaching with automatic sync on reconnect
+- **Inventory Costing**: FIFO, Average Costing (AVCO), batch expiration tracking, serial numbers, BOM/made-from recipes, unit conversions, CSV/Excel bulk import
+- **Tax Engine**: Configurable presets for North America (US Sales Tax), Europe & UK (VAT), Asia-Pacific (SG/AU/NZ GST, PH BIR CAS), and custom global VAT/GST rules
+- **Operator**: Glynova Website Application Services (Davao City, Philippines) · Support: support@daraven.com

@@ -15,10 +15,15 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
+import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { db, type Row } from "@/lib/db";
 import { useBusiness } from "@/lib/business-context";
 import { formatCurrency, todayISO } from "@/lib/format";
 import { nextDocNumber, round2 } from "@/lib/purchasing";
+import {
+  assertActiveBusinessSubscription,
+  useWorkspaceWriteAccess,
+} from "@/lib/subscription-guard";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -27,7 +32,6 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -74,6 +78,7 @@ export function SupplierReturnDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { businessId, currency, userId, feature } = useBusiness();
+  const { isReadOnly } = useWorkspaceWriteAccess();
   const queryClient = useQueryClient();
   const [lines, setLines] = useState<ReturnLine[]>([]);
   const [batches, setBatches] = useState<Row[]>([]);
@@ -193,6 +198,7 @@ export function SupplierReturnDialog({
   const submit = useMutation({
     mutationFn: async () => {
       if (!order) throw new Error("No purchase order selected");
+      await assertActiveBusinessSubscription(businessId ?? "");
       const picked = lines.filter((l) => Number(l.quantity) > 0);
       if (!picked.length) throw new Error("Enter a quantity for at least one item");
       for (const l of picked) {
@@ -264,16 +270,14 @@ export function SupplierReturnDialog({
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Return goods to supplier — {order?.po_number ?? ""}</DialogTitle>
-          <DialogDescription>
-            Choose what is going back. Stock is reduced for the exact item or variant that was
-            received, and a supplier credit is raised for the value returned.
-          </DialogDescription>
         </DialogHeader>
 
+        <ReadOnlyUpgradeNotice actionLabel="post supplier returns" />
+
         {loading ? (
-          <p className="py-6 text-sm text-muted-foreground">Loading the received items…</p>
+          <span className="block py-6 text-sm text-muted-foreground">Loading received items…</span>
         ) : lines.length === 0 ? (
-          <p className="py-6 text-sm text-muted-foreground">This order has no items.</p>
+          <span className="block py-6 text-sm text-muted-foreground">No items on this order.</span>
         ) : (
           <div className="overflow-x-auto">
             <Table>
@@ -343,9 +347,9 @@ export function SupplierReturnDialog({
                                   </SelectContent>
                                 </Select>
                                 {lineBatches.length === 0 ? (
-                                  <p className="text-xs text-muted-foreground">
-                                    No batch stock on hand at this location for this item.
-                                  </p>
+                                  <span className="block text-xs text-muted-foreground">
+                                    No batch stock on hand here.
+                                  </span>
                                 ) : null}
                               </div>
                             ) : null}
@@ -356,9 +360,9 @@ export function SupplierReturnDialog({
                                 </Label>
                                 <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border p-2">
                                   {lineSerials.length === 0 ? (
-                                    <p className="text-xs text-muted-foreground">
-                                      No serial numbers in stock at this location for this item.
-                                    </p>
+                                    <span className="block text-xs text-muted-foreground">
+                                      No serials in stock here.
+                                    </span>
                                   ) : (
                                     lineSerials.map((s) => {
                                       const id = String(s.id);
@@ -417,7 +421,11 @@ export function SupplierReturnDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={() => submit.mutate()} disabled={submit.isPending || loading}>
+          <Button
+            onClick={() => submit.mutate()}
+            disabled={isReadOnly || submit.isPending || loading}
+            title={isReadOnly ? "Renew in Billing to post returns" : undefined}
+          >
             {submit.isPending ? "Posting…" : "Post return"}
           </Button>
         </DialogFooter>

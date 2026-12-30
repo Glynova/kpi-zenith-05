@@ -12,7 +12,7 @@ import {
 } from "./costing";
 import { routeCapability } from "./capabilities";
 import { canAccessRoute } from "./permissions";
-import { LEGACY_MASTER_DATA_ROUTES, parseMasterDataTab } from "@/components/master-data";
+import { LEGACY_MASTER_DATA_ROUTES, parseMasterDataTab } from "./master-data";
 
 const tshirt = { selling_price: 150, cost_price: 100 };
 const variants = {
@@ -101,7 +101,6 @@ describe("master data routes", () => {
     expect(LEGACY_MASTER_DATA_ROUTES).toEqual({
       "/categories": "categories",
       "/suppliers": "suppliers",
-      "/locations": "locations",
     });
     expect(parseMasterDataTab("bogus")).toBe("categories");
   });

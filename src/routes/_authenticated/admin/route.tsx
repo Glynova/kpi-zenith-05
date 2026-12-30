@@ -1,129 +1,137 @@
-import { useEffect } from "react";
-import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useServerFn } from "@tanstack/react-start";
+import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
 import {
-  Activity,
-  Building2,
+  Shield,
+  ShieldCheck,
+  Store,
+  Users,
   CreditCard,
   Handshake,
-  LayoutDashboard,
-  LogOut,
-  ShieldAlert,
-  Tag,
-  Users,
-  Wallet,
+  Banknote,
+  Ticket,
+  ScrollText,
+  ArrowLeft,
+  Moon,
+  Sun,
+  Globe2,
+  Eye,
+  CalendarClock,
 } from "lucide-react";
-
-import { PortalShell, type PortalNavItem } from "@/components/portal-shell";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { supabase } from "@/integrations/supabase/client";
-import { getPlatformAdminSession, logAdminAuthEvent } from "@/lib/platform-auth.functions";
+import { BrandIdentity } from "@/components/brand-logo";
+import { NotFoundView } from "@/components/not-found-view";
+import { ShopLoadingState, StatusPill } from "@/components/shop-ui";
+import { PLATFORM_ADMIN_ROLE_META } from "@/lib/admin-roles";
+import { ADMIN_ROBOTS_META } from "@/lib/admin-route-security";
+import { useTheme } from "@/lib/theme";
+import { useAdminSession } from "@/lib/use-admin-session";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/admin")({
+  head: () => ({
+    meta: [{ title: "Daraven" }, ...ADMIN_ROBOTS_META.map((m) => ({ ...m }))],
+  }),
   component: AdminLayout,
 });
 
-const NAV: PortalNavItem[] = [
-  { title: "Overview", url: "/admin", icon: LayoutDashboard },
-  { title: "Businesses", url: "/admin/businesses", icon: Building2 },
-  { title: "Users", url: "/admin/users", icon: Users },
-  { title: "Subscriptions", url: "/admin/subscriptions", icon: CreditCard },
-  { title: "Affiliates", url: "/admin/affiliates", icon: Handshake },
-  { title: "Payouts", url: "/admin/payouts", icon: Wallet },
-  { title: "Promo codes", url: "/admin/promo-codes", icon: Tag },
-  { title: "Activity", url: "/admin/activity", icon: Activity },
+const ADMIN_LINKS = [
+  { to: "/admin", label: "Overview", icon: Shield },
+  { to: "/admin/businesses", label: "Shops", icon: Store },
+  { to: "/admin/users", label: "Users", icon: Users },
+  { to: "/admin/subscriptions", label: "Plans", icon: CreditCard },
+  { to: "/admin/affiliates", label: "Partners", icon: Handshake },
+  { to: "/admin/payouts", label: "Payouts", icon: Banknote },
+  { to: "/admin/promo-codes", label: "Promos", icon: Ticket },
+  { to: "/admin/demo-requests", label: "Demo requests", icon: CalendarClock },
+  { to: "/admin/country-packs", label: "Country Packs", icon: Globe2 },
+  { to: "/admin/team", label: "Admin Team", icon: ShieldCheck },
+  { to: "/admin/activity", label: "Activity", icon: ScrollText },
 ];
 
 function AdminLayout() {
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const fetchSession = useServerFn(getPlatformAdminSession);
-  const logEvent = useServerFn(logAdminAuthEvent);
-
-  // Re-verified server-side on an interval and on focus so that revoking
-  // platform-admin access ends an already-open admin session.
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ["platform-admin-session"],
-    staleTime: 0,
-    refetchOnMount: "always",
-    refetchOnWindowFocus: true,
-    refetchInterval: 60_000,
-    retry: false,
-    queryFn: () => fetchSession(),
-  });
-
-  // Expired/invalid session (token no longer valid) → back to admin sign-in.
-  useEffect(() => {
-    if (isError) navigate({ to: "/admin/login", replace: true });
-  }, [isError, navigate]);
-
-  const denied = !isLoading && data && !data.isPlatformAdmin;
-
-  useEffect(() => {
-    if (!denied) return;
-    void logEvent({
-      data: { action: "admin_access_denied", success: false, path: pathname },
-    });
-  }, [denied, logEvent, pathname]);
-
-  async function signOutAdmin() {
-    void logEvent({ data: { action: "admin_logout", success: true } });
-    await queryClient.cancelQueries();
-    queryClient.clear();
-    await supabase.auth.signOut();
-    navigate({ to: "/admin/login", replace: true });
-  }
+  const pathname = useRouterState({ select: (r) => r.location.pathname });
+  const { theme, toggle: toggleTheme } = useTheme();
+  const { isLoading, isError, isPlatformAdmin, role, capabilities } = useAdminSession();
 
   if (isLoading) {
     return (
-      <div className="mx-auto max-w-4xl space-y-4 p-8">
-        <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-64 w-full" />
+      <div className="flex min-h-screen items-center justify-center bg-background px-5 py-7 sm:px-8">
+        <ShopLoadingState label="Opening page..." />
       </div>
     );
   }
 
-  // Every admin server function re-verifies platform admin server-side; this
-  // check only decides what the UI offers.
-  if (denied) {
-    return (
-      <div className="mx-auto max-w-md px-4 py-24">
-        <Card className="text-center shadow-elevate-2">
-          <CardContent className="space-y-3 py-12">
-            <ShieldAlert className="mx-auto size-8 text-destructive" />
-            <h1 className="font-display text-xl font-semibold">Platform admins only</h1>
-            <p className="text-sm text-muted-foreground">
-              This area is restricted to the Daraven platform team. Your account is not authorized.
-            </p>
-            <div className="flex justify-center gap-2 pt-2">
-              <Button asChild variant="outline">
-                <a href="/dashboard">Back to workspace</a>
-              </Button>
-              <Button asChild>
-                <a href="/admin/login">Admin sign-in</a>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    );
+  if (isError || !isPlatformAdmin) {
+    return <NotFoundView />;
   }
+
+  const roleMeta = role ? PLATFORM_ADMIN_ROLE_META[role] : null;
 
   return (
-    <PortalShell label="Platform Admin" tone="admin" items={NAV}>
-      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
-        <Button asChild variant="outline" size="sm">
-          <a href="/dashboard">Back to workspace</a>
-        </Button>
-        <Button variant="ghost" size="sm" onClick={signOutAdmin}>
-          <LogOut className="mr-2 size-4" /> Sign out
-        </Button>
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="border-b border-border bg-card/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1040px] items-center justify-between gap-3 px-4 py-3 sm:px-6 md:px-8">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Link to="/admin" className="inline-flex items-center">
+              <BrandIdentity />
+            </Link>
+            <span className="hidden rounded-full bg-secondary px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-primary sm:inline-flex">
+              Admin
+            </span>
+            {roleMeta && <StatusPill tone={roleMeta.tone}>{roleMeta.shortLabel}</StatusPill>}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Link
+              to="/dashboard"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted/60"
+            >
+              <ArrowLeft className="size-3.5" />
+              Workspace
+            </Link>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              className="grid size-9 place-items-center rounded-full border border-border bg-card text-foreground hover:bg-muted/60"
+            >
+              {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-[1040px] px-4 py-6 sm:px-6 md:px-8 md:py-8">
+        <div className="mx-auto mb-5 max-w-[920px]">
+          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible md:pb-0">
+            {ADMIN_LINKS.map((item) => {
+              const Icon = item.icon;
+              const active = pathname === item.to;
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={cn(
+                    "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-xs font-semibold transition",
+                    active
+                      ? "bg-pill-active text-pill-active-foreground shadow-sm"
+                      : "bg-card text-muted-foreground ring-1 ring-border hover:bg-muted/60 hover:text-foreground",
+                  )}
+                >
+                  <Icon className="size-3.5" />
+                  {item.label}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+
+        {capabilities.isReadOnly && (
+          <div className="mx-auto mb-5 flex max-w-[920px] items-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-xs font-medium text-muted-foreground">
+            <Eye className="size-4 shrink-0 text-primary" />
+            Read-only mode
+          </div>
+        )}
+
+        <Outlet />
       </div>
-      <Outlet />
-    </PortalShell>
+    </div>
   );
 }

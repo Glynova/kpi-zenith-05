@@ -9,12 +9,25 @@
 import {
   computeCommission,
   computeDiscount,
+  DEFAULT_COMMISSION_RATE,
   isCycleEligible,
+  isPromoEligibleForPlan,
+  MIN_SUBSCRIPTION_PAYABLE_PHP,
+  normalizeCommissionCurrency,
+  parseAffiliateDefaultsConfig,
   round2,
+  summariseCommissionsByCurrency,
   type CommissionDuration,
   type DiscountType,
   type PromoValidationError,
 } from "@/lib/affiliate";
+
+import {
+  buildCandidateReferralSlugs,
+  deriveBaseReferralSlug,
+  RESERVED_REFERRAL_SLUGS,
+  validateReferralSlug,
+} from "@/lib/affiliate-slug";
 
 type Admin = any;
 
@@ -24,6 +37,39 @@ export function hasActiveBusinessMembership(
   membership: { status?: string | null } | null | undefined,
 ): boolean {
   return membership?.status === "active";
+}
+
+export function isMissingReferralSlugColumnError(error: any): boolean {
+  const code = String(error?.code ?? "");
+  const message = String(error?.message ?? "").toLowerCase();
+  return (
+    (code === "42703" ||
+      code === "PGRST204" ||
+      message.includes("does not exist") ||
+      message.includes("schema cache")) &&
+    message.includes("referral_slug")
+  );
+}
+
+export function extractPartnerReferralSlug(partner: any): string | null {
+  const direct = typeof partner?.referral_slug === "string" ? partner.referral_slug.trim() : "";
+  if (direct) return direct.toLowerCase();
+  const details = partner?.payout_details as Record<string, unknown> | null | undefined;
+  const fallback = typeof details?.referral_slug === "string" ? details.referral_slug.trim() : "";
+  return fallback ? fallback.toLowerCase() : null;
+}
+
+/** Daily privacy-preserving visitor key used to avoid repeat referral-click inflation. */
+export async function referralVisitorHash(
+  partnerId: string,
+  day: string,
+  clientIp: string | null | undefined,
+): Promise<string | null> {
+  const ip = clientIp?.trim();
+  if (!ip || ip.length > 100) return null;
+  const bytes = new TextEncoder().encode(`${partnerId}\n${day}\n${ip}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function randomCode(len = 8) {
@@ -50,27 +96,202 @@ export async function generateReferralCode(admin: Admin, seed?: string): Promise
   return randomCode(12);
 }
 
+/** Collision-safe, reserved-path-safe username slug derived from a partner's name. */
+export async function generateReferralSlug(
+  admin: Admin,
+  displayName: string,
+  fallbackSeed?: string,
+  excludePartnerId?: string,
+): Promise<string> {
+  const candidates = buildCandidateReferralSlugs(displayName, fallbackSeed, 30);
+  for (const candidate of candidates) {
+    const { data, error } = await admin
+      .from("affiliate_partners")
+      .select("id")
+      .ilike("referral_slug", candidate)
+      .maybeSingle();
+    if (error && isMissingReferralSlugColumnError(error)) {
+      return candidate;
+    }
+    if (!data || (excludePartnerId && data.id === excludePartnerId)) {
+      return candidate;
+    }
+  }
+  const suffix = randomCode(4).toLowerCase();
+  const base = candidates[0] ?? "partner";
+  return `${base.slice(0, 30 - suffix.length - 1).replace(/-+$/g, "")}-${suffix}`;
+}
+
 export async function affiliateDefaults(admin: Admin) {
   const { data } = await admin
     .from("platform_settings")
     .select("value")
     .eq("key", "affiliate")
     .maybeSingle();
-  const v = (data?.value ?? {}) as Record<string, any>;
+  const raw = (data?.value ?? {}) as Record<string, any>;
+  const parsed = parseAffiliateDefaultsConfig(raw);
   return {
-    rate: Number(v["default_commission_rate"] ?? 20),
-    duration: (v["default_commission_duration"] ?? "lifetime") as CommissionDuration,
-    cookieDays: Number(v["cookie_days"] ?? 30),
+    rate: parsed.defaultCommissionRate,
+    duration: parsed.defaultCommissionDuration,
+    cookieDays: Number(raw["cookie_days"] ?? 30),
+    schedule: parsed.payoutSchedule,
+    raw,
   };
 }
 
-export async function partnerByCode(admin: Admin, code: string) {
-  const { data } = await admin
+/**
+ * Resolves a partner by either editable `referral_slug` or immutable `referral_code`.
+ * Supports pre-migration fallback via `payout_details.referral_slug` when the
+ * `referral_slug` column has not yet been migrated.
+ */
+export async function partnerByReferralKey(
+  admin: Admin,
+  key: string,
+  opts?: { allowReservedRootLookup?: boolean },
+) {
+  const trimmed = key.trim().replace(/^@+/, "");
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+
+  // 1. Direct lookup on referral_slug column
+  const slugRes = await admin
     .from("affiliate_partners")
-    .select("*")
-    .ilike("referral_code", code.trim())
+    .select("id, referral_code, referral_slug, display_name, user_id, status, payout_details")
+    .ilike("referral_slug", lower)
     .maybeSingle();
-  return data ?? null;
+
+  const missingSlugCol = Boolean(slugRes.error && isMissingReferralSlugColumnError(slugRes.error));
+
+  if (!slugRes.error && slugRes.data) {
+    return {
+      ...slugRes.data,
+      referral_slug: extractPartnerReferralSlug(slugRes.data),
+    };
+  }
+
+  // 2. Metadata fallback (`payout_details.referral_slug`) works both pre-migration and
+  // when saved via authenticated partner session without service-role key.
+  const metaCols = missingSlugCol
+    ? "id, referral_code, display_name, user_id, status, payout_details"
+    : "id, referral_code, referral_slug, display_name, user_id, status, payout_details";
+  const legacySlugRes = await admin
+    .from("affiliate_partners")
+    .select(metaCols)
+    .eq("payout_details->>referral_slug", lower)
+    .maybeSingle();
+  if (!legacySlugRes.error && legacySlugRes.data) {
+    return {
+      ...legacySlugRes.data,
+      referral_slug: extractPartnerReferralSlug(legacySlugRes.data),
+    };
+  }
+
+  if (opts?.allowReservedRootLookup === false && RESERVED_REFERRAL_SLUGS.has(lower)) {
+    return null;
+  }
+
+  // 3. Fallback lookup by immutable referral_code (preserves legacy /r/<code> links)
+  const codeRes = await admin
+    .from("affiliate_partners")
+    .select(metaCols)
+    .ilike("referral_code", trimmed)
+    .maybeSingle();
+
+  if (codeRes.data) {
+    return {
+      ...codeRes.data,
+      referral_slug: extractPartnerReferralSlug(codeRes.data),
+    };
+  }
+
+  // 4. Fallback for active partners whose row hasn't been backfilled yet:
+  // match deterministic derived name slug (`deriveBaseReferralSlug`).
+  const activeQuery = admin.from("affiliate_partners").select(metaCols).eq("status", "active");
+  const activeRes =
+    typeof activeQuery.limit === "function" ? await activeQuery.limit(500) : await activeQuery;
+  const activeRows = Array.isArray(activeRes?.data)
+    ? activeRes.data
+    : activeRes?.data
+      ? [activeRes.data]
+      : [];
+  for (const row of activeRows) {
+    if (extractPartnerReferralSlug(row)) continue;
+    const derived = deriveBaseReferralSlug(
+      String(row.display_name ?? ""),
+      String(row.referral_code ?? ""),
+    );
+    if (derived === lower) {
+      return {
+        ...row,
+        referral_slug: derived,
+      };
+    }
+  }
+
+  return null;
+}
+
+export async function partnerByCode(admin: Admin, code: string) {
+  return partnerByReferralKey(admin, code);
+}
+
+/**
+ * Validates, checks uniqueness, and saves an active partner's `referral_slug`.
+ * Runs via service-role `admin` client because database triggers freeze direct
+ * partner mutations to `referral_slug`.
+ */
+export async function savePartnerReferralSlug(
+  admin: Admin,
+  partner: { id: string; payout_details?: Record<string, unknown> | null },
+  rawSlug: string,
+): Promise<{ referralSlug: string }> {
+  const check = validateReferralSlug(rawSlug);
+  if (!check.ok) throw new Error(check.error);
+  const slug = check.slug;
+
+  const existing = await admin
+    .from("affiliate_partners")
+    .select("id")
+    .ilike("referral_slug", slug)
+    .maybeSingle();
+
+  if (existing.error && isMissingReferralSlugColumnError(existing.error)) {
+    const legacyTaken = await admin
+      .from("affiliate_partners")
+      .select("id")
+      .eq("payout_details->>referral_slug", slug)
+      .maybeSingle();
+    if (legacyTaken.data && legacyTaken.data.id !== partner.id) {
+      throw new Error("That username is already taken. Try another one.");
+    }
+    const nextDetails = {
+      ...(partner.payout_details ?? {}),
+      referral_slug: slug,
+    };
+    const { error: legacyErr } = await admin
+      .from("affiliate_partners")
+      .update({ payout_details: nextDetails })
+      .eq("id", partner.id);
+    if (legacyErr) throw new Error(legacyErr.message);
+    return { referralSlug: slug };
+  }
+
+  if (existing.error) throw new Error(existing.error.message);
+  if (existing.data && existing.data.id !== partner.id) {
+    throw new Error("That username is already taken. Try another one.");
+  }
+
+  const { error } = await admin
+    .from("affiliate_partners")
+    .update({ referral_slug: slug })
+    .eq("id", partner.id);
+  if (error) {
+    if ((error as any).code === "23505") {
+      throw new Error("That username is already taken. Try another one.");
+    }
+    throw new Error(error.message);
+  }
+  return { referralSlug: slug };
 }
 
 /* ------------------------------------------------------------------ promo */
@@ -82,6 +303,7 @@ export type PromoCheck =
       originalAmount: number;
       discountAmount: number;
       finalAmount: number;
+      minimumApplied: boolean;
     }
   | { ok: false; error: PromoValidationError };
 
@@ -111,7 +333,7 @@ export async function validatePromoCode(
     return { ok: false, error: "expired" };
 
   const plans: string[] = promo.applicable_plans ?? [];
-  if (plans.length && !plans.includes(opts.planSlug))
+  if (!isPromoEligibleForPlan(plans, opts.planSlug))
     return { ok: false, error: "plan_not_eligible" };
 
   if (promo.min_amount != null && Number(opts.amount) < Number(promo.min_amount))
@@ -119,7 +341,7 @@ export async function validatePromoCode(
 
   if (
     promo.max_redemptions != null &&
-    Number(promo.redemption_count) >= Number(promo.max_redemptions)
+    Number(promo.redemption_count ?? 0) >= Number(promo.max_redemptions)
   )
     return { ok: false, error: "limit_reached" };
 
@@ -133,10 +355,11 @@ export async function validatePromoCode(
       return { ok: false, error: "business_limit_reached" };
   }
 
-  const { discount, final } = computeDiscount(
+  const { discount, final, minimumApplied } = computeDiscount(
     Number(opts.amount),
     promo.discount_type as DiscountType,
     Number(promo.discount_value),
+    { minFinalAmount: MIN_SUBSCRIPTION_PAYABLE_PHP },
   );
   return {
     ok: true,
@@ -144,12 +367,14 @@ export async function validatePromoCode(
     originalAmount: round2(Number(opts.amount)),
     discountAmount: discount,
     finalAmount: final,
+    minimumApplied,
   };
 }
 
 /**
  * Persist the redemption plus a frozen snapshot of the applied discount, so
  * later edits to the promo code can never rewrite historical billing.
+ * Idempotent when `checkoutId` is provided so webhook replays never double-count.
  */
 export async function redeemPromoCode(
   admin: Admin,
@@ -159,17 +384,31 @@ export async function redeemPromoCode(
     subscriptionId: string | null;
     planId: string | null;
     userId: string | null;
+    checkoutId?: string | null;
     /**
      * True only when the payment provider actually charged the discounted
-     * amount. PayMongo recurring plans have fixed provider-side pricing, so
-     * this is false today and the discount is settled as a manual credit.
+     * amount. One-time PayMongo hosted checkouts & QR Ph intents apply the
+     * discount directly; fixed provider subscriptions record manual credit.
      */
     providerApplied?: boolean;
   },
 ) {
   const { promo, originalAmount, discountAmount, finalAmount } = args.check;
 
-  await admin.from("promo_code_redemptions").insert({
+  if (args.checkoutId) {
+    try {
+      const { data: existingRedemption } = await admin
+        .from("promo_code_redemptions")
+        .select("id")
+        .eq("checkout_id", args.checkoutId)
+        .maybeSingle();
+      if (existingRedemption) return { redeemed: false as const, duplicate: true as const };
+    } catch {
+      /* Older schemas without checkout_id column fall back cleanly below. */
+    }
+  }
+
+  const baseRedemption = {
     promo_code_id: promo.id,
     code: promo.code,
     business_id: args.businessId,
@@ -179,12 +418,40 @@ export async function redeemPromoCode(
     original_amount: originalAmount,
     discount_amount: discountAmount,
     final_amount: finalAmount,
-  });
+  };
 
-  await admin
+  let redemptionErr: any = null;
+  if (args.checkoutId) {
+    const res = await admin
+      .from("promo_code_redemptions")
+      .insert({ ...baseRedemption, checkout_id: args.checkoutId });
+    redemptionErr = res?.error ?? null;
+    // Fallback if database has not yet applied migration adding checkout_id.
+    const errMsg = String(redemptionErr?.message ?? "");
+    if (redemptionErr && (redemptionErr.code === "42703" || errMsg.includes("checkout_id"))) {
+      const retry = await admin.from("promo_code_redemptions").insert(baseRedemption);
+      redemptionErr = retry?.error ?? null;
+    }
+  } else {
+    const res = await admin.from("promo_code_redemptions").insert(baseRedemption);
+    redemptionErr = res?.error ?? null;
+  }
+
+  if (redemptionErr?.code === "23505") {
+    return { redeemed: false as const, duplicate: true as const };
+  }
+  if (redemptionErr) {
+    throw new Error(redemptionErr.message);
+  }
+
+  const { data: latestPromo } = await admin
     .from("promo_codes")
-    .update({ redemption_count: Number(promo.redemption_count ?? 0) + 1 })
-    .eq("id", promo.id);
+    .select("redemption_count")
+    .eq("id", promo.id)
+    .maybeSingle();
+  const nextCount = Number(latestPromo?.redemption_count ?? promo.redemption_count ?? 0) + 1;
+
+  await admin.from("promo_codes").update({ redemption_count: nextCount }).eq("id", promo.id);
 
   // Retire any previous discount for this business before recording the new one.
   await admin
@@ -204,6 +471,7 @@ export async function redeemPromoCode(
     original_amount: originalAmount,
     final_amount: finalAmount,
     duration: promo.duration,
+    active: true,
     provider_applied: args.providerApplied === true,
     fulfilment_status: args.providerApplied === true ? "provider_applied" : "manual_credit_pending",
   });
@@ -220,6 +488,96 @@ export async function redeemPromoCode(
       source: "promo_code",
     });
   }
+  return { redeemed: true as const, duplicate: false as const };
+}
+
+/**
+ * Redeem a promo frozen in `billing_checkouts.promo_snapshot` during verified
+ * payment settlement. Using the frozen snapshot prevents post-checkout window
+ * expiration or cap races from dropping redemptions after payment was collected.
+ */
+export async function redeemCheckoutPromoSnapshot(
+  admin: Admin,
+  args: {
+    checkoutId: string;
+    promoCode: string | null | undefined;
+    promoSnapshot?: Record<string, any> | null;
+    businessId: string;
+    subscriptionId: string | null;
+    planId: string | null;
+    planSlug: string;
+    fallbackAmount: number;
+    userId: string | null;
+    providerApplied: boolean;
+  },
+) {
+  const snapshot = args.promoSnapshot ?? null;
+  const code = (args.promoCode || (snapshot?.["code"] as string | undefined) || "")
+    .trim()
+    .toUpperCase();
+  if (!code) return { redeemed: false as const, duplicate: false as const };
+
+  const promoId = typeof snapshot?.["promoId"] === "string" ? snapshot["promoId"] : null;
+  let promo: any = null;
+  if (promoId) {
+    const { data } = await admin.from("promo_codes").select("*").eq("id", promoId).maybeSingle();
+    promo = data ?? null;
+  }
+  if (!promo) {
+    const { data } = await admin.from("promo_codes").select("*").ilike("code", code).maybeSingle();
+    promo = data ?? null;
+  }
+
+  if (promo) {
+    const snapOrig = Number(snapshot?.["originalAmount"]);
+    const snapDisc = Number(snapshot?.["discountAmount"]);
+    const snapFinal = Number(snapshot?.["finalAmount"]);
+    if (
+      Number.isFinite(snapOrig) &&
+      snapOrig >= 0 &&
+      Number.isFinite(snapDisc) &&
+      snapDisc >= 0 &&
+      Number.isFinite(snapFinal) &&
+      snapFinal >= 0
+    ) {
+      return redeemPromoCode(admin, {
+        check: {
+          ok: true,
+          promo,
+          originalAmount: round2(snapOrig),
+          discountAmount: round2(snapDisc),
+          finalAmount: round2(snapFinal),
+          minimumApplied: Boolean(snapshot?.["minimumApplied"]),
+        },
+        checkoutId: args.checkoutId,
+        businessId: args.businessId,
+        subscriptionId: args.subscriptionId,
+        planId: args.planId,
+        userId: args.userId,
+        providerApplied: args.providerApplied,
+      });
+    }
+  }
+
+  const check = await validatePromoCode(admin, {
+    code,
+    businessId: args.businessId,
+    planSlug: args.planSlug,
+    amount: Number.isFinite(Number(snapshot?.["originalAmount"]))
+      ? Number(snapshot?.["originalAmount"])
+      : Number(args.fallbackAmount),
+  });
+  if (!check.ok) return { redeemed: false as const, duplicate: false as const };
+
+  return redeemPromoCode(admin, {
+    check,
+    checkoutId: args.checkoutId,
+    businessId: args.businessId,
+    subscriptionId: args.subscriptionId,
+    planId: args.planId,
+    userId: args.userId,
+    providerApplied: args.providerApplied,
+  });
 }
 
 /* -------------------------------------------------------------- referrals */
@@ -292,6 +650,8 @@ export async function recordCommissionForPayment(
     subscriptionId: string | null;
     collectedAmount: number;
     currency?: string;
+    discountAmount?: number;
+    fxRate?: number;
     externalReference: string;
     paymentId?: string | null;
     invoiceId?: string | null;
@@ -306,6 +666,7 @@ export async function recordCommissionForPayment(
 ) {
   const collected = round2(Number(args.collectedAmount) || 0);
   if (collected <= 0) return null;
+  const currency = normalizeCommissionCurrency(args.currency);
 
   const { data: referral } = await admin
     .from("affiliate_referrals")
@@ -344,18 +705,54 @@ export async function recordCommissionForPayment(
   }
 
   // Only a discount the payment provider actually charged reduces the gross;
-  // recorded-but-unapplied promo credits must not inflate the ledger.
-  const { data: discount } = await admin
-    .from("subscription_discounts")
-    .select("discount_amount, provider_applied")
-    .eq("business_id", args.businessId)
-    .eq("active", true)
-    .maybeSingle();
-  const discountAmount = discount?.provider_applied
-    ? round2(Number(discount?.discount_amount ?? 0))
-    : 0;
+  // match discount currency safely against collected payment currency so PHP
+  // discounts never distort USD checkouts (or vice versa).
+  let discountAmount = 0;
+  if (args.discountAmount != null && Number.isFinite(Number(args.discountAmount))) {
+    discountAmount = round2(Math.max(0, Number(args.discountAmount)));
+  } else {
+    const { data: discount } = await admin
+      .from("subscription_discounts")
+      .select(
+        "discount_amount, original_amount, final_amount, discount_type, discount_value, provider_applied",
+      )
+      .eq("business_id", args.businessId)
+      .eq("active", true)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (discount?.provider_applied) {
+      const recordedDiscount = round2(Math.max(0, Number(discount.discount_amount ?? 0)));
+      const recordedFinal = Number(discount.final_amount);
+      const hasRecordedFinal = Number.isFinite(recordedFinal) && recordedFinal >= 0;
+      const matchesCurrencyScale =
+        !hasRecordedFinal || Math.abs(recordedFinal - collected) <= Math.max(1, collected * 0.1);
 
-  const rate = Number(partner.commission_rate ?? 0);
+      if (matchesCurrencyScale) {
+        discountAmount = recordedDiscount;
+      } else if (
+        discount.discount_type === "percentage" &&
+        Number(discount.discount_value) > 0 &&
+        Number(discount.discount_value) < 100
+      ) {
+        const pct = Number(discount.discount_value);
+        const derivedOriginal = round2(collected / (1 - pct / 100));
+        discountAmount = round2(Math.max(0, derivedOriginal - collected));
+      } else if (
+        currency === "USD" &&
+        args.fxRate &&
+        Number.isFinite(args.fxRate) &&
+        args.fxRate > 0
+      ) {
+        discountAmount = round2(recordedDiscount / args.fxRate);
+      }
+    }
+  }
+
+  const rawRate = Number(partner.commission_rate ?? DEFAULT_COMMISSION_RATE);
+  const rate = Number.isFinite(rawRate)
+    ? Math.min(100, Math.max(0, round2(rawRate)))
+    : DEFAULT_COMMISSION_RATE;
   const commission = computeCommission(collected, rate);
 
   const { error } = await admin.from("affiliate_commissions").insert({
@@ -374,7 +771,7 @@ export async function recordCommissionForPayment(
     net_amount: collected,
     commission_rate: rate,
     commission_amount: commission,
-    currency: args.currency ?? "PHP",
+    currency,
     period_index: periodIndex,
     status: "pending",
   });
@@ -440,23 +837,14 @@ export async function reverseCommissionFor(
   return true;
 }
 
-/** Aggregated partner balances derived from the ledger (never a stored total). */
-export function summariseLedger(rows: any[]) {
-  let lifetime = 0;
-  let pending = 0;
-  let paid = 0;
-  let reversed = 0;
-  for (const r of rows) {
-    const amt = Number(r.commission_amount ?? 0);
-    lifetime += amt;
-    if (r.status === "paid") paid += amt;
-    else if (r.status === "reversed") reversed += amt;
-    else pending += amt;
-  }
+/** Aggregated partner balances derived from the ledger (currency-aware, never a stored total). */
+export function summariseLedger(rows: any[], usdToPhpRate = 58) {
+  const breakdown = summariseCommissionsByCurrency(rows, usdToPhpRate);
   return {
-    lifetime: round2(lifetime),
-    pending: round2(pending),
-    paid: round2(paid),
-    reversed: round2(reversed),
+    lifetime: breakdown.lifetime.phpEquivalent,
+    pending: breakdown.unpaid.phpEquivalent,
+    paid: breakdown.paid.phpEquivalent,
+    reversed: breakdown.reversed.phpEquivalent,
+    breakdown,
   };
 }

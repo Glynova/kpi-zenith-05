@@ -14,6 +14,31 @@ export function toCentavos(pesos: number | string): number {
 /** PayMongo QR Ph minimum is ₱1.00 (100 centavos). */
 export const QRPH_MIN_CENTAVOS = 100;
 
+/** Provider settlement takes precedence over the local QR display deadline. */
+export function resolvePosQrSettlement(
+  providerStatus: string,
+  expiresAt: string,
+  now: number,
+): string {
+  if (providerStatus === "succeeded") return "paid";
+  return new Date(expiresAt).getTime() <= now ? "expired" : "pending";
+}
+
+/** A POS QR may settle only for the exact saved payment and sale total. */
+export function matchesExactQrAmount(actualCentavos: number, expectedCentavos: number): boolean {
+  return (
+    Number.isSafeInteger(actualCentavos) &&
+    Number.isSafeInteger(expectedCentavos) &&
+    expectedCentavos > 0 &&
+    actualCentavos === expectedCentavos
+  );
+}
+
+/** Roles that are allowed to collect or verify business payments. */
+export function canCollectQrPayment(role: string | null | undefined): boolean {
+  return ["owner", "admin", "manager", "accountant", "cashier"].includes(role ?? "");
+}
+
 /** Extract the QR image (data URL or https) from an attach-payment-intent response. */
 export function extractQrImage(attachResponse: unknown): string | null {
   const a = (attachResponse as any)?.data?.attributes;
@@ -96,10 +121,12 @@ export function nextPeriodEnd(
   now: Date,
   current: { plan_id: string | null; current_period_end: string | null } | null,
   planId: string,
+  months = 1,
 ): { start: Date; end: Date } {
   const prevEnd = current?.current_period_end ? new Date(current.current_period_end) : null;
   const base = current?.plan_id === planId && prevEnd && prevEnd > now ? prevEnd : now;
   const end = new Date(base);
-  end.setMonth(end.getMonth() + 1);
+  const safeMonths = Number.isFinite(months) && months >= 1 ? Math.round(months) : 1;
+  end.setUTCMonth(end.getUTCMonth() + safeMonths);
   return { start: now, end };
 }

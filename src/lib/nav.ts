@@ -1,5 +1,6 @@
 import {
-  Sparkles,
+  Home,
+  LayoutGrid,
   LayoutDashboard,
   Package,
   Tags,
@@ -33,6 +34,7 @@ import {
   Store,
   Truck,
   Globe2,
+  Calculator,
   type LucideIcon,
 } from "lucide-react";
 
@@ -41,6 +43,7 @@ import type { FeatureKey } from "@/lib/business-config";
 export type NavItem = {
   title: string;
   url: string;
+  search?: Record<string, string>;
   icon: LucideIcon;
   feature?: FeatureKey;
   /** Extra words that should match in the command palette. */
@@ -89,12 +92,12 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Inventory",
     icon: Boxes,
     items: [
-      { title: "Products", url: "/products", icon: Package, keywords: "items catalog sku" },
+      { title: "Stock", url: "/stock", icon: Package, keywords: "items products catalog sku" },
       {
-        title: "Master Data",
-        url: "/inventory/master-data",
+        title: "Item Groups",
+        url: "/categories",
         icon: Tags,
-        keywords: "categories suppliers vendors locations warehouse branch setup",
+        keywords: "categories groups setup",
       },
       { title: "Stock Movements", url: "/inventory", icon: Boxes, keywords: "ledger stock in out" },
       {
@@ -103,7 +106,12 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: ClipboardCheck,
         feature: "enable_stock_counts",
       },
-      { title: "Transfers", url: "/transfers", icon: ArrowLeftRight, feature: "track_locations" },
+      {
+        title: "Move Stock",
+        url: "/transfers",
+        icon: ArrowLeftRight,
+        keywords: "transfers move stock business",
+      },
       {
         title: "Purchase Orders",
         url: "/purchase-orders",
@@ -111,12 +119,14 @@ export const NAV_GROUPS: NavGroup[] = [
         keywords: "po purchasing receive",
       },
       {
-        title: "Restock List",
-        url: "/restock",
+        title: "Running Low",
+        url: "/stock",
+        search: { filter: "low" },
         icon: ClipboardList,
-        keywords: "reorder low stock",
+        keywords: "restock reorder low stock",
       },
       { title: "Wastage", url: "/wastage", icon: Boxes, keywords: "waste spoiled dropped expired" },
+      { title: "Suppliers", url: "/suppliers", icon: Truck, keywords: "vendors sourcing" },
       { title: "Units", url: "/units", icon: Ruler, keywords: "uom measure" },
       {
         title: "Batches",
@@ -158,32 +168,39 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Finance",
     icon: Landmark,
     items: [
+      { title: "Money", url: "/money", icon: Wallet, keywords: "summary inflows outflows" },
       { title: "Expenses", url: "/expenses", icon: Receipt, keywords: "costs spend" },
-      { title: "Cash Flow", url: "/cash-flow", icon: Wallet, keywords: "cash in out" },
+      {
+        title: "Cash Flow",
+        url: "/money",
+        search: { view: "ledger" },
+        icon: Wallet,
+        keywords: "cash in out ledger",
+      },
       {
         title: "Receivables",
         url: "/receivables",
         icon: ArrowDownLeft,
-        keywords: "ar debtors owed",
+        keywords: "ar debtors owed aging overdue as of",
       },
       { title: "Payables", url: "/payables", icon: ArrowUpRight, keywords: "ap creditors bills" },
       {
-        title: "Receivables Aging",
-        url: "/ar-aging",
-        icon: ArrowDownLeft,
-        keywords: "aging overdue debtors as of",
-      },
-      {
-        title: "Tax Records",
+        title: "Reports & Tax",
         url: "/tax",
         icon: Receipt,
-        keywords: "vat withholding 2307 bir certificate",
+        keywords: "reports tax daily close summary accountant books vat gst sales tax",
       },
       {
-        title: "Daily Close",
+        title: "Daily Close & Cash Drawer",
         url: "/daily-close",
         icon: CalendarClock,
-        keywords: "z reading end of day close",
+        keywords: "z reading x reading e-journal cash drawer open day end of day close",
+      },
+      {
+        title: "Costing Calculator",
+        url: "/costing-calculator",
+        icon: Calculator,
+        keywords: "margin markup break even pricing vat overhead marketplace pos",
       },
     ],
   },
@@ -193,8 +210,18 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: UsersRound,
     items: [
       { title: "Employees", url: "/employees", icon: UserCog, keywords: "staff team" },
-      { title: "Attendance", url: "/attendance", icon: CalendarClock, keywords: "time log shifts" },
-      { title: "Payroll", url: "/payroll", icon: BadgeDollarSign, keywords: "salary wages" },
+      {
+        title: "Time Clock",
+        url: "/time-clock",
+        icon: ScanLine,
+        keywords: "time in time out employee id barcode scanner shift clock",
+      },
+      {
+        title: "Employee Payslips",
+        url: "/attendance",
+        icon: BadgeDollarSign,
+        keywords: "payslips payroll salary wages statutory sss philhealth pag-ibig bir tax",
+      },
     ],
   },
   {
@@ -216,13 +243,7 @@ export const NAV_GROUPS: NavGroup[] = [
         title: "Billing",
         url: "/billing",
         icon: CreditCard,
-        keywords: "subscription plan invoice upgrade payment",
-      },
-      {
-        title: "Upgrade Plan",
-        url: "/upgrade",
-        icon: Sparkles,
-        keywords: "plan pro business promo code checkout",
+        keywords: "subscription plan pro business promo code invoice upgrade payment checkout",
       },
       { title: "Notifications", url: "/notifications", icon: Bell, keywords: "alerts" },
 
@@ -260,3 +281,231 @@ export function flatNavItems(): (NavItem & { group: string })[] {
       : g.items.map((i) => ({ ...i, group: g.label })),
   );
 }
+
+export type PrimarySidebarItem = {
+  id: string;
+  label: string;
+  url: string;
+  icon: LucideIcon;
+  feature?: FeatureKey;
+  matchPrefixes: string[];
+};
+
+export const PRIMARY_SIDEBAR_ITEMS: PrimarySidebarItem[] = [
+  {
+    id: "home",
+    label: "Home",
+    url: "/dashboard",
+    icon: Home,
+    matchPrefixes: ["/dashboard"],
+  },
+  {
+    id: "sell",
+    label: "Sell",
+    url: "/pos",
+    icon: ShoppingCart,
+    matchPrefixes: [
+      "/pos",
+      "/sales",
+      "/invoices",
+      "/customers",
+      "/tables",
+      "/loyalty",
+      "/gift-cards",
+      "/promos",
+      "/cashier-home",
+    ],
+  },
+  {
+    id: "stock",
+    label: "Stock",
+    url: "/stock",
+    icon: Boxes,
+    matchPrefixes: [
+      "/stock",
+      "/products",
+      "/inventory",
+      "/restock",
+      "/wastage",
+      "/stock-counts",
+      "/transfers",
+      "/purchase-orders",
+      "/categories",
+      "/suppliers",
+      "/units",
+      "/batches",
+      "/serials",
+      "/variants",
+      "/recipes",
+      "/print-labels",
+      "/bulk-edit",
+      "/supplier-returns",
+    ],
+  },
+  {
+    id: "commerce",
+    label: "Commerce",
+    url: "/commerce/sales-channels",
+    icon: Store,
+    matchPrefixes: ["/commerce"],
+  },
+  {
+    id: "money",
+    label: "Money",
+    url: "/money",
+    icon: Wallet,
+    matchPrefixes: [
+      "/money",
+      "/expenses",
+      "/cash-flow",
+      "/receivables",
+      "/payables",
+      "/ar-aging",
+      "/tax",
+      "/daily-close",
+      "/open-day",
+      "/cash-drawer",
+      "/customer-statement",
+      "/costing-calculator",
+    ],
+  },
+  {
+    id: "reports",
+    label: "Reports",
+    url: "/reports",
+    icon: BarChart3,
+    matchPrefixes: ["/reports", "/analytics"],
+  },
+  {
+    id: "more",
+    label: "More",
+    url: "/more",
+    icon: LayoutGrid,
+    matchPrefixes: [
+      "/more",
+      "/employees",
+      "/time-clock",
+      "/attendance",
+      "/payroll",
+      "/settings",
+      "/billing",
+      "/upgrade",
+      "/notifications",
+      "/audit-logs",
+      "/backup",
+      "/help",
+      "/search",
+      "/text-size",
+      "/offline-queue",
+    ],
+  },
+];
+
+export type MoreTile = {
+  title: string;
+  subtitle: string;
+  url: string;
+  icon: LucideIcon;
+  bgClass: string;
+  fgClass: string;
+  feature?: FeatureKey;
+};
+
+export const MORE_TILES: MoreTile[] = [
+  {
+    title: "Sales Channels",
+    subtitle: "Marketplaces & sync",
+    url: "/commerce/sales-channels",
+    icon: Store,
+    bgClass: "bg-primary/15",
+    fgClass: "text-primary",
+  },
+  {
+    title: "Supplier Hub",
+    subtitle: "Dropship & sourcing",
+    url: "/commerce/supplier-hub",
+    icon: Truck,
+    bgClass: "bg-sky-500/15",
+    fgClass: "text-sky-600 dark:text-sky-400",
+  },
+  {
+    title: "Online Storefront",
+    subtitle: "Website & catalog",
+    url: "/commerce/storefront",
+    icon: Globe2,
+    bgClass: "bg-indigo-500/15",
+    fgClass: "text-indigo-600 dark:text-indigo-400",
+  },
+  {
+    title: "Reports",
+    subtitle: "Sales & profit",
+    url: "/reports",
+    icon: BarChart3,
+    bgClass: "bg-emerald-500/15",
+    fgClass: "text-emerald-600 dark:text-emerald-400",
+  },
+  {
+    title: "Customers",
+    subtitle: "Buyers & credit",
+    url: "/customers",
+    icon: Users,
+    bgClass: "bg-blue-500/15",
+    fgClass: "text-blue-600 dark:text-blue-400",
+  },
+  {
+    title: "Invoices",
+    subtitle: "Billing & quotes",
+    url: "/invoices",
+    icon: FileText,
+    bgClass: "bg-violet-500/15",
+    fgClass: "text-violet-600 dark:text-violet-400",
+  },
+  {
+    title: "Reports & Tax",
+    subtitle: "Daily close & books",
+    url: "/tax",
+    icon: Receipt,
+    bgClass: "bg-amber-500/15",
+    fgClass: "text-amber-600 dark:text-amber-400",
+  },
+  {
+    title: "Employees",
+    subtitle: "Staff & roles",
+    url: "/employees",
+    icon: UserCog,
+    bgClass: "bg-cyan-500/15",
+    fgClass: "text-cyan-600 dark:text-cyan-400",
+  },
+  {
+    title: "Time Clock",
+    subtitle: "ID & barcode shifts",
+    url: "/time-clock",
+    icon: ScanLine,
+    bgClass: "bg-indigo-500/15",
+    fgClass: "text-indigo-600 dark:text-indigo-400",
+  },
+  {
+    title: "Payslips",
+    subtitle: "Payroll & statutory",
+    url: "/attendance",
+    icon: BadgeDollarSign,
+    bgClass: "bg-emerald-500/15",
+    fgClass: "text-emerald-600 dark:text-emerald-400",
+  },
+  {
+    title: "Store & Tax Setup",
+    subtitle: "Profile, receipts & tax",
+    url: "/settings",
+    icon: Settings,
+    bgClass: "bg-slate-500/15",
+    fgClass: "text-slate-600 dark:text-slate-300",
+  },
+  {
+    title: "All tools",
+    subtitle: "Full directory",
+    url: "/more",
+    icon: LayoutGrid,
+    bgClass: "bg-primary/15",
+    fgClass: "text-primary",
+  },
+];

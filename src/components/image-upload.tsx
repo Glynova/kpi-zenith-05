@@ -3,12 +3,50 @@ import { ImagePlus, Loader2, Trash2, UploadCloud } from "lucide-react";
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
-import { resolveImageSrc } from "@/lib/storage-images";
+import { hasConfiguredSupabaseEnv } from "@/lib/env";
+import {
+  extractBucketObjectPath,
+  resolveImageSrc,
+  SIGNED_URL_REFRESH_INTERVAL_MS,
+} from "@/lib/storage-images";
 import { Button } from "@/components/ui/button";
 
 const BUCKET = "product-images";
 
-export function useImageSrc(value?: string | null) {
+function encodeImageFileToDataUrl(file: File, maxEdge = 720): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width || maxEdge;
+        const h = img.naturalHeight || img.height || maxEdge;
+        const scale = Math.max(w, h) > maxEdge ? maxEdge / Math.max(w, h) : 1;
+        const width = Math.max(1, Math.round(w * scale));
+        const height = Math.max(1, Math.round(h * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("Canvas context unavailable");
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL("image/png");
+        URL.revokeObjectURL(objectUrl);
+        resolve(dataUrl);
+      } catch (err) {
+        URL.revokeObjectURL(objectUrl);
+        reject(err);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("Could not load selected image"));
+    };
+    img.src = objectUrl;
+  });
+}
+
+export function useImageSrc(value?: string | null, retry = 0) {
   const [src, setSrc] = useState<string | null>(null);
 
   useEffect(() => {
@@ -17,14 +55,26 @@ export function useImageSrc(value?: string | null) {
       setSrc(null);
       return;
     }
-    // Short-lived links ensure removed members lose image access quickly.
-    void resolveImageSrc(value).then((url) => {
-      if (active) setSrc(url);
-    });
+    const refresh = (force = false) => {
+      void resolveImageSrc(value, force).then((url) => {
+        if (active) setSrc(url);
+      });
+    };
+    refresh(retry > 0);
+    const stored = !!extractBucketObjectPath(value);
+    const timer = stored
+      ? window.setInterval(() => refresh(true), SIGNED_URL_REFRESH_INTERVAL_MS)
+      : undefined;
+    const onVisible = () => {
+      if (stored && document.visibilityState === "visible") refresh(true);
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       active = false;
+      if (timer !== undefined) window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [value]);
+  }, [value, retry]);
 
   return src;
 }
@@ -39,7 +89,8 @@ export function ImageThumb({
   alt?: string;
   className?: string;
 }) {
-  const src = useImageSrc(value);
+  const [retriedValue, setRetriedValue] = useState<string | null>(null);
+  const src = useImageSrc(value, value && retriedValue === value ? 1 : 0);
   if (!src) {
     return (
       <div
@@ -54,6 +105,10 @@ export function ImageThumb({
       src={src}
       alt={alt}
       loading="lazy"
+      decoding="async"
+      onError={() => {
+        if (value && retriedValue !== value) setRetriedValue(value);
+      }}
       className={`${className} rounded-md border object-cover`}
     />
   );
@@ -74,6 +129,10 @@ type Props = {
   hint?: string;
   subHint?: string;
   disabled?: boolean;
+  /** Optional filename prefix inside `{businessId}/`, e.g. `"logo"`. */
+  pathPrefix?: string;
+  /** Tighter vertical sizing for single-screen dialogs. */
+  compact?: boolean;
 };
 
 const ACCEPTED = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
@@ -89,6 +148,8 @@ export function ImageUpload({
   hint = "Upload receipt or image",
   subHint,
   disabled = false,
+  pathPrefix,
+  compact = false,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -98,10 +159,6 @@ export function ImageUpload({
 
   const pick = async (file?: File | null) => {
     if (!file) return;
-    if (!businessId) {
-      toast.error("Select a business first");
-      return;
-    }
     if (!ACCEPTED.includes(file.type.toLowerCase())) {
       toast.error("Please choose a PNG, JPG or WEBP image");
       return;
@@ -110,10 +167,22 @@ export function ImageUpload({
       toast.error(`Image must be smaller than ${maxSizeMB}MB`);
       return;
     }
+    if (hasConfiguredSupabaseEnv() && !businessId) {
+      toast.error("Select a business first");
+      return;
+    }
     setUploading(true);
     try {
+      if (!hasConfiguredSupabaseEnv()) {
+        const dataUrl = await encodeImageFileToDataUrl(file);
+        onChange(dataUrl);
+        setFileName(file.name);
+        toast.success("Image attached");
+        return;
+      }
       const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
-      const path = `${businessId}/${crypto.randomUUID()}.${ext}`;
+      const safePrefix = pathPrefix ? `${pathPrefix.replace(/[^a-zA-Z0-9_-]/g, "")}-` : "";
+      const path = `${businessId}/${safePrefix}${crypto.randomUUID()}.${ext}`;
       const { error } = await supabase.storage.from(BUCKET).upload(path, file, {
         cacheControl: "3600",
         upsert: false,
@@ -144,13 +213,23 @@ export function ImageUpload({
   );
 
   if (variant === "dropzone") {
-    const displayName = fileName ?? (value ? value.split("/").pop() : null);
+    const displayName =
+      fileName ??
+      (value?.startsWith("data:") ? "Uploaded image" : value ? value.split("/").pop() : null);
     return (
       <div>
         {input}
         {value ? (
-          <div className="flex items-center gap-3 rounded-xl border bg-card p-3 shadow-elevate-1">
-            <div className="size-14 shrink-0 overflow-hidden rounded-md border bg-muted">
+          <div
+            className={`flex items-center gap-2.5 rounded-xl border border-border bg-card shadow-sm ${
+              compact ? "p-2.5" : "p-3"
+            }`}
+          >
+            <div
+              className={`${
+                compact ? "size-11" : "size-14"
+              } shrink-0 overflow-hidden rounded-md border bg-muted`}
+            >
               {src ? (
                 <img src={src} alt="Attachment" className="size-full object-cover" />
               ) : (
@@ -160,13 +239,19 @@ export function ImageUpload({
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{displayName}</p>
-              <p className="text-xs text-muted-foreground">Attached</p>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate text-sm font-medium">{displayName}</span>
+                {!compact && (
+                  <span className="shrink-0 text-xs text-muted-foreground">· Attached</span>
+                )}
+              </div>
+              {compact && <p className="text-xs text-muted-foreground">QR attached</p>}
             </div>
             <Button
               type="button"
               variant="outline"
               size="sm"
+              className="shrink-0 whitespace-nowrap"
               disabled={disabled || uploading}
               onClick={() => inputRef.current?.click()}
             >
@@ -176,6 +261,7 @@ export function ImageUpload({
               type="button"
               variant="ghost"
               size="icon"
+              className="shrink-0"
               aria-label="Remove attachment"
               disabled={disabled || uploading}
               onClick={() => {
@@ -201,17 +287,29 @@ export function ImageUpload({
               setDragging(false);
               pick(e.dataTransfer.files?.[0]);
             }}
-            className={`flex w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-4 py-7 text-center transition-colors press ${
-              dragging ? "border-primary bg-accent/40" : "bg-muted/30 hover:bg-accent/30"
-            }`}
+            className={`flex w-full flex-col items-center justify-center rounded-xl border border-dashed text-center transition-colors press ${
+              compact ? "gap-1 px-3 py-3" : "gap-1.5 px-4 py-7"
+            } ${dragging ? "border-primary bg-accent/40" : "bg-muted/30 hover:bg-accent/30"}`}
           >
             {uploading ? (
-              <Loader2 className="size-5 animate-spin text-muted-foreground" />
+              <Loader2 className="size-4 animate-spin text-muted-foreground" />
             ) : (
-              <UploadCloud className="size-5 text-muted-foreground" />
+              <UploadCloud
+                className={
+                  compact ? "size-4 text-muted-foreground" : "size-5 text-muted-foreground"
+                }
+              />
             )}
-            <span className="text-sm font-medium">{uploading ? "Uploading…" : hint}</span>
-            <span className="text-xs text-muted-foreground">
+            <span className={compact ? "text-xs font-semibold" : "text-sm font-medium"}>
+              {uploading ? "Uploading…" : hint}
+            </span>
+            <span
+              className={
+                compact
+                  ? "text-xs leading-tight text-muted-foreground"
+                  : "text-xs text-muted-foreground"
+              }
+            >
               {subHint ?? `PNG, JPG, WEBP up to ${maxSizeMB}MB`}
             </span>
           </button>

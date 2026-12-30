@@ -54,34 +54,36 @@ export function StatCard({
   const DeltaIcon = up ? ArrowUpRight : down ? ArrowDownRight : Minus;
 
   return (
-    <div className={cn("surface-card relative isolate min-h-32 overflow-hidden p-6", className)}>
+    <dl className={cn("shop-card relative isolate min-h-32 overflow-hidden p-6", className)}>
       <div className="flex items-start justify-between gap-3">
-        <p className="min-w-0 truncate text-[13px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
-          {label}
-        </p>
-        {Icon && <Icon className={cn("size-4 shrink-0", t.text)} />}
+        <dt className="min-w-0 truncate text-xs font-semibold text-muted-foreground">{label}</dt>
+        {Icon && (
+          <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-muted">
+            <Icon className={cn("size-4", t.text)} />
+          </span>
+        )}
       </div>
 
-      <p
+      <dd
         className={cn(
-          "mt-3 truncate font-display font-semibold tabular-nums",
-          value.length > 12 ? "text-2xl" : "text-4xl",
+          "mt-2.5 truncate font-display font-extrabold tracking-tight tabular-nums",
+          value.length > 12 ? "text-2xl" : "text-3xl sm:text-4xl",
         )}
       >
         {error ? "—" : value}
-      </p>
+      </dd>
 
-      <div className="mt-2 flex items-end justify-between gap-3">
+      <div className="mt-2.5 flex items-end justify-between gap-3">
         <div className="min-w-0">
           {error ? (
-            <p className="mt-1 truncate text-sm text-destructive" role="status">
+            <span className="mt-1 block truncate text-sm text-destructive" role="status">
               Could not load
-            </p>
+            </span>
           ) : null}
           {hasDelta && (
             <span
               className={cn(
-                "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[13px] font-medium tabular-nums",
+                "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold tabular-nums",
                 good
                   ? "border-success/30 bg-success/10 text-success"
                   : bad
@@ -92,9 +94,6 @@ export function StatCard({
               <DeltaIcon className="size-3" />
               {Math.abs(delta as number).toFixed(1)}%
             </span>
-          )}
-          {!error && (sub || deltaLabel) && (
-            <p className="mt-1 truncate text-sm text-muted-foreground">{sub ?? deltaLabel}</p>
           )}
         </div>
         {!error && series && series.length > 1 && (
@@ -115,6 +114,6 @@ export function StatCard({
           />
         )}
       </div>
-    </div>
+    </dl>
   );
 }

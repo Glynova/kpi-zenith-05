@@ -143,55 +143,55 @@ login is read-only merely because of its name or because one check passed.
 ## Evidence and review checklist
 
 - [ ] **Migration history:** Record the deployed history for both migration
-  systems and compare it with the repository's expected streams:
-  [Drizzle migrations](../../drizzle/migrations/),
-  [Drizzle journal](../../drizzle/migrations/meta/_journal.json), and
-  [Supabase migrations](../../supabase/migrations/). The local Drizzle journal
-  and migration files describe repository state; they do not prove deployment.
-  Confirm the actual applied history from an approved read-only source for each
-  system. Do not assume pending files were applied.
+      systems and compare it with the repository's expected streams:
+      [Drizzle migrations](../../drizzle/migrations/),
+      [Drizzle journal](../../drizzle/migrations/meta/_journal.json), and
+      [Supabase migrations](../../supabase/migrations/). The local Drizzle journal
+      and migration files describe repository state; they do not prove deployment.
+      Confirm the actual applied history from an approved read-only source for each
+      system. Do not assume pending files were applied.
 - [ ] **Functions and procedures:** Preserve actual deployed signatures,
-  definitions, owners, security mode, language, function configuration, and
-  effective privileges. Query 4 returns only qualifying SECURITY DEFINER
-  routines visible and callable by this login; it is not an inventory of every
-  deployed routine. Review search-path settings, dynamic SQL, external
-  implementations, and transitive calls manually.
+      definitions, owners, security mode, language, function configuration, and
+      effective privileges. Query 4 returns only qualifying SECURITY DEFINER
+      routines visible and callable by this login; it is not an inventory of every
+      deployed routine. Review search-path settings, dynamic SQL, external
+      implementations, and transitive calls manually.
 - [ ] **Triggers:** Collect deployed trigger definitions, enabled state, and
-  attached tables from an approved source. The four queries do not inspect
-  triggers.
+      attached tables from an approved source. The four queries do not inspect
+      triggers.
 - [ ] **RLS policies and grants:** Collect table RLS state, policies, and the
-  required table-level grants separately. Queries 1–3 are selected privilege
-  screens, not a complete ACL or RLS-policy listing. Do not infer runtime RLS
-  behavior from them.
+      required table-level grants separately. Queries 1–3 are selected privilege
+      screens, not a complete ACL or RLS-policy listing. Do not infer runtime RLS
+      behavior from them.
 - [ ] **Monetary and quantity columns:** Record deployed data types, precision,
-  and scale from an approved metadata source. The artifact does not inspect
-  column types.
+      and scale from an approved metadata source. The artifact does not inspect
+      column types.
 - [ ] **Constraints and indexes:** Collect deployed definitions and
-  table/relation associations from an approved source. The artifact does not
-  inspect constraints or indexes.
+      table/relation associations from an approved source. The artifact does not
+      inspect constraints or indexes.
 - [ ] **Sequences:** Record deployed sequence identities and definitions, as
-  well as ownership and grants. The artifact reports selected sequence
-  ownership and effective privilege summaries, not a complete sequence
-  inventory.
+      well as ownership and grants. The artifact reports selected sequence
+      ownership and effective privilege summaries, not a complete sequence
+      inventory.
 - [ ] **Roles and ownership:** Preserve Queries 1–4, including role attributes,
-  memberships, available inherited privileges, direct ownership, all visible
-  membership paths, and per-edge options when exposed. Keep membership,
-  ownership, effective privileges, and role-assumption evidence distinct.
+      memberships, available inherited privileges, direct ownership, all visible
+      membership paths, and per-edge options when exposed. Keep membership,
+      ownership, effective privileges, and role-assumption evidence distinct.
 - [ ] **Evidence provenance:** For every category, record the actual approved
-  source (or mark it unavailable), target database identity, inspection
-  timestamp, visibility limitations, output reference, and completeness
-  status. An unnamed source or a source with unverified coverage is not
-  complete evidence.
+      source (or mark it unavailable), target database identity, inspection
+      timestamp, visibility limitations, output reference, and completeness
+      status. An unnamed source or a source with unverified coverage is not
+      complete evidence.
 - [ ] **Effective application SELECT:** Review the separate table-level and
-  column-level results in Queries 1 and 2. Confirm that the visible relation
-  and column scope is complete; missing catalog rows make the result
-  inconclusive, not proof of absent access.
+      column-level results in Queries 1 and 2. Confirm that the visible relation
+      and column scope is complete; missing catalog rows make the result
+      inconclusive, not proof of absent access.
 - [ ] **Version and visibility:** Record the PostgreSQL version, any
-  permission errors, inaccessible catalogs, and other visibility limitations.
-  Missing rows under restricted visibility do not prove that the corresponding
-  roles or objects do not exist.
+      permission errors, inaccessible catalogs, and other visibility limitations.
+      Missing rows under restricted visibility do not prove that the corresponding
+      roles or objects do not exist.
 - [ ] **Confidentiality:** Restrict access to raw outputs, especially complete
-  function definitions. Document redactions made to copies shared for review.
+      function definitions. Document redactions made to copies shared for review.
 
 ## Stop conditions
 

@@ -5,7 +5,8 @@ import { Bell } from "lucide-react";
 
 import { db, type Row } from "@/lib/db";
 import { useBusiness } from "@/lib/business-context";
-import { Button } from "@/components/ui/button";
+import { useWorkspaceWriteAccess } from "@/lib/subscription-guard";
+import { cn } from "@/lib/utils";
 
 /**
  * Header bell. Runs the server-side alert sweep once per business per session
@@ -13,8 +14,9 @@ import { Button } from "@/components/ui/button";
  * unread count. The sweep itself is idempotent — it never duplicates an alert
  * that is already unread.
  */
-export function AlertBell() {
+export function AlertBell({ className }: { className?: string }) {
   const { businessId } = useBusiness();
+  const { isReadOnly, checking } = useWorkspaceWriteAccess();
   const queryClient = useQueryClient();
   const scanned = useRef<string | null>(null);
 
@@ -35,26 +37,31 @@ export function AlertBell() {
   });
 
   useEffect(() => {
-    if (!businessId || scanned.current === businessId) return;
+    if (!businessId || checking || isReadOnly || scanned.current === businessId) return;
     scanned.current = businessId;
     void (async () => {
       const { error } = await db.rpc("scan_business_alerts", { _business_id: businessId });
       if (!error) queryClient.invalidateQueries({ queryKey: ["notifications", businessId] });
     })();
-  }, [businessId, queryClient]);
+  }, [businessId, checking, isReadOnly, queryClient]);
 
   const unread = data.filter((n) => !n.is_read).length;
 
   return (
-    <Button variant="ghost" size="icon" asChild aria-label={`Notifications (${unread} unread)`}>
-      <Link to="/notifications" className="relative">
-        <Bell className="size-4" />
-        {unread > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-4 text-destructive-foreground">
-            {unread > 99 ? "99+" : unread}
-          </span>
-        )}
-      </Link>
-    </Button>
+    <Link
+      to="/notifications"
+      aria-label={`Notifications (${unread} unread)`}
+      className={cn(
+        "relative grid size-11 shrink-0 place-items-center rounded-[14px] text-foreground transition-colors hover:bg-muted/60",
+        className,
+      )}
+    >
+      <Bell className="size-[19px]" />
+      {unread > 0 && (
+        <span className="absolute -right-1 -top-1 grid min-w-[18px] place-items-center rounded-full bg-destructive px-1 text-xs font-bold leading-[18px] text-destructive-foreground">
+          {unread > 99 ? "99+" : unread}
+        </span>
+      )}
+    </Link>
   );
 }

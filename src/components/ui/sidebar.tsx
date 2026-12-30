@@ -269,7 +269,7 @@ const SidebarTrigger = React.forwardRef<
       data-sidebar="trigger"
       variant="ghost"
       size="icon"
-      className={cn("h-11 w-11 rounded-full border border-card-border", className)}
+      className={cn("h-11 w-11 rounded-full border border-border", className)}
       onClick={(event) => {
         onClick?.(event);
         toggleSidebar();

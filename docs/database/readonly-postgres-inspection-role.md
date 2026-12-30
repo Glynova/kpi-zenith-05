@@ -23,12 +23,12 @@ metadata and execute the built-in inquiry/decompilation functions used by the
 statements. It does **not** need application-table `SELECT` to run these
 queries.
 
-| Query | Catalog metadata read by the query | Built-in inquiry functions used | Application-data access required |
-|---|---|---|---|
-| 1 — Effective login, role, and privilege verification | `pg_class`, `pg_namespace`, `pg_attribute`, `pg_type`, `pg_extension`, `pg_proc`, `pg_database`, `pg_roles`, `pg_auth_members` | Database, schema, table, column, and sequence privilege checks; role-membership checks; session/current database information; JSON conversion | None |
-| 2 — Role memberships and membership options | The Query 1 catalogs plus role membership and application-object owner metadata | Role-membership and effective schema, table, column, and sequence privilege checks; JSON conversion and aggregation | None |
-| 3 — Column-level privileges | `pg_class`, `pg_namespace`, `pg_attribute` | Table and column privilege checks | None |
-| 4 — SECURITY DEFINER owner capabilities and definitions | The preceding object and role catalogs plus `pg_language` and the metadata needed to resolve owners and routines | Role, schema, function, relation, column, and sequence privilege checks; function identity/definition decompilation; JSON and array helpers | None to execute the query. The query's result filter is separately limited to routines this login can execute and whose schemas it can use; see the limitation below. |
+| Query                                                   | Catalog metadata read by the query                                                                                             | Built-in inquiry functions used                                                                                                               | Application-data access required                                                                                                                                      |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 — Effective login, role, and privilege verification   | `pg_class`, `pg_namespace`, `pg_attribute`, `pg_type`, `pg_extension`, `pg_proc`, `pg_database`, `pg_roles`, `pg_auth_members` | Database, schema, table, column, and sequence privilege checks; role-membership checks; session/current database information; JSON conversion | None                                                                                                                                                                  |
+| 2 — Role memberships and membership options             | The Query 1 catalogs plus role membership and application-object owner metadata                                                | Role-membership and effective schema, table, column, and sequence privilege checks; JSON conversion and aggregation                           | None                                                                                                                                                                  |
+| 3 — Column-level privileges                             | `pg_class`, `pg_namespace`, `pg_attribute`                                                                                     | Table and column privilege checks                                                                                                             | None                                                                                                                                                                  |
+| 4 — SECURITY DEFINER owner capabilities and definitions | The preceding object and role catalogs plus `pg_language` and the metadata needed to resolve owners and routines               | Role, schema, function, relation, column, and sequence privilege checks; function identity/definition decompilation; JSON and array helpers   | None to execute the query. The query's result filter is separately limited to routines this login can execute and whose schemas it can use; see the limitation below. |
 
 ### PostgreSQL version compatibility
 
@@ -91,15 +91,15 @@ application routines. That design is unresolved here.
 The matrix separates access needed for catalog inspection from access to
 application data. Apply no changes under this plan.
 
-| Area | Minimum capability to evaluate | Must not be present / cautions |
-|---|---|---|
-| Login and target database | A dedicated direct login and the ability to connect to only the approved target database as required by the approved workflow. | No superuser, database ownership, or membership/assumability that reaches an elevated or owner role. Verify the actual session identity; do not rely on the role name. |
-| Read-only session | Ability to use the approved client workflow to run a read-only transaction and roll it back. | Read-only transaction mode is not proof that the role has no write privileges. Do not treat it as a substitute for privilege review. |
-| `pg_catalog` and role metadata | Read visibility to only the catalog rows/views required by the four statements, including role and membership metadata. Required built-in inquiry and decompilation functions must be callable. | Catalog visibility varies by PostgreSQL version and managed-service configuration. Do not grant broad `pg_read_all_data` or similar roles for convenience. |
-| Application schemas and relations | Catalog metadata visibility sufficient to inspect names, owners, attributes, ACL-derived privileges, types, and routine metadata. The artifact checks schema `USAGE` as a value; that check does not itself require the login to possess application-schema `USAGE`. | No application-table `SELECT`, `INSERT`, `UPDATE`, `DELETE`, or `TRUNCATE`; no schema/database `CREATE`; no object ownership; no trigger/constraint-changing capability; no sequence `USAGE` or `UPDATE` unless separately justified. |
-| Application routines | Built-in catalog/inquiry function access only. `has_function_privilege` checks target EXECUTE status; `pg_get_functiondef` reads the definition. | No application-defined function or procedure `EXECUTE` privilege unless a specific reviewed need establishes it. Check effective privileges through direct ACLs, `PUBLIC`, inherited memberships, and other paths—not only direct grants. |
-| Migration history | If deployed history is stored in database relations, read access limited to the exact history relation(s) and required metadata. Confirm relation names and schemas with the database owner. | No broad `SELECT` on application schemas. Migration history may disclose object names, timestamps, hashes, or other implementation details; inspect its actual contents before sharing. |
-| Future metadata evidence | Read visibility to the specific catalogs/views needed for triggers, policies, grants, column types, constraints, indexes, and sequence definitions; use built-in catalog formatting functions where approved. | No application-row access is inherently required for these metadata categories. Do not assume the four-query artifact already collects them. |
+| Area                              | Minimum capability to evaluate                                                                                                                                                                                                                                       | Must not be present / cautions                                                                                                                                                                                                            |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Login and target database         | A dedicated direct login and the ability to connect to only the approved target database as required by the approved workflow.                                                                                                                                       | No superuser, database ownership, or membership/assumability that reaches an elevated or owner role. Verify the actual session identity; do not rely on the role name.                                                                    |
+| Read-only session                 | Ability to use the approved client workflow to run a read-only transaction and roll it back.                                                                                                                                                                         | Read-only transaction mode is not proof that the role has no write privileges. Do not treat it as a substitute for privilege review.                                                                                                      |
+| `pg_catalog` and role metadata    | Read visibility to only the catalog rows/views required by the four statements, including role and membership metadata. Required built-in inquiry and decompilation functions must be callable.                                                                      | Catalog visibility varies by PostgreSQL version and managed-service configuration. Do not grant broad `pg_read_all_data` or similar roles for convenience.                                                                                |
+| Application schemas and relations | Catalog metadata visibility sufficient to inspect names, owners, attributes, ACL-derived privileges, types, and routine metadata. The artifact checks schema `USAGE` as a value; that check does not itself require the login to possess application-schema `USAGE`. | No application-table `SELECT`, `INSERT`, `UPDATE`, `DELETE`, or `TRUNCATE`; no schema/database `CREATE`; no object ownership; no trigger/constraint-changing capability; no sequence `USAGE` or `UPDATE` unless separately justified.     |
+| Application routines              | Built-in catalog/inquiry function access only. `has_function_privilege` checks target EXECUTE status; `pg_get_functiondef` reads the definition.                                                                                                                     | No application-defined function or procedure `EXECUTE` privilege unless a specific reviewed need establishes it. Check effective privileges through direct ACLs, `PUBLIC`, inherited memberships, and other paths—not only direct grants. |
+| Migration history                 | If deployed history is stored in database relations, read access limited to the exact history relation(s) and required metadata. Confirm relation names and schemas with the database owner.                                                                         | No broad `SELECT` on application schemas. Migration history may disclose object names, timestamps, hashes, or other implementation details; inspect its actual contents before sharing.                                                   |
+| Future metadata evidence          | Read visibility to the specific catalogs/views needed for triggers, policies, grants, column types, constraints, indexes, and sequence definitions; use built-in catalog formatting functions where approved.                                                        | No application-row access is inherently required for these metadata categories. Do not assume the four-query artifact already collects them.                                                                                              |
 
 The effective-privilege review must include role inheritance, direct and
 transitive memberships, `PUBLIC` grants, ownership, and any settable role path.
@@ -155,16 +155,16 @@ Metadata-only access can often collect the following without granting
 application-table `SELECT`, but the exact catalog/view permissions and
 visibility must be confirmed on the target server:
 
-| Evidence | Likely metadata source category | Application-table `SELECT` needed? | Limitation |
-|---|---|---:|---|
-| Supabase migration history | The actual configured Supabase migration-history relation/source | No, if access is limited to that history source | Confirm the deployed source name and whether its rows contain only history metadata. |
-| Drizzle migration history | The actual configured Drizzle history relation/source; repository journal and files are separate local evidence | No, if access is limited to that history source | The local journal does not prove which migrations were applied; confirm configured table/schema and deployed state. |
-| Function definitions and ownership | `pg_proc`, `pg_namespace`, `pg_roles`, `pg_language`, plus approved built-in decompilation functions | No | The current Query 4 filters to routines callable by this login. Definitions may reveal sensitive literals and do not establish transitive safety. |
-| Triggers and attachments | `pg_trigger`, `pg_class`, `pg_namespace`, and referenced routine metadata | No | Trigger metadata and definitions may reveal application behavior. The four queries do not inspect them. |
-| RLS policies and table grants | `pg_policy`, relation/attribute catalogs, ACL metadata, and privilege-inquiry functions | No | Catalog visibility and effective grants must be verified; policy text does not prove runtime RLS behavior. |
-| Monetary and quantity columns | `pg_attribute`, `pg_type`, `pg_namespace`, and approved type-formatting metadata | No | This is schema metadata; do not select sample business rows to infer types or scale. |
-| Constraints and indexes | `pg_constraint`, `pg_index`, `pg_class`, `pg_namespace`, and approved definition helpers | No | The preflight does not enumerate these objects. |
-| Sequence definitions and ownership | `pg_class`, `pg_sequence`, `pg_depend`, `pg_namespace`, `pg_roles`, and ACL metadata | No | Catalog inspection does not require sequence `USAGE` or `UPDATE`; the preflight only summarizes selected effective sequence privileges. |
+| Evidence                           | Likely metadata source category                                                                                 |              Application-table `SELECT` needed? | Limitation                                                                                                                                        |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Supabase migration history         | The actual configured Supabase migration-history relation/source                                                | No, if access is limited to that history source | Confirm the deployed source name and whether its rows contain only history metadata.                                                              |
+| Drizzle migration history          | The actual configured Drizzle history relation/source; repository journal and files are separate local evidence | No, if access is limited to that history source | The local journal does not prove which migrations were applied; confirm configured table/schema and deployed state.                               |
+| Function definitions and ownership | `pg_proc`, `pg_namespace`, `pg_roles`, `pg_language`, plus approved built-in decompilation functions            |                                              No | The current Query 4 filters to routines callable by this login. Definitions may reveal sensitive literals and do not establish transitive safety. |
+| Triggers and attachments           | `pg_trigger`, `pg_class`, `pg_namespace`, and referenced routine metadata                                       |                                              No | Trigger metadata and definitions may reveal application behavior. The four queries do not inspect them.                                           |
+| RLS policies and table grants      | `pg_policy`, relation/attribute catalogs, ACL metadata, and privilege-inquiry functions                         |                                              No | Catalog visibility and effective grants must be verified; policy text does not prove runtime RLS behavior.                                        |
+| Monetary and quantity columns      | `pg_attribute`, `pg_type`, `pg_namespace`, and approved type-formatting metadata                                |                                              No | This is schema metadata; do not select sample business rows to infer types or scale.                                                              |
+| Constraints and indexes            | `pg_constraint`, `pg_index`, `pg_class`, `pg_namespace`, and approved definition helpers                        |                                              No | The preflight does not enumerate these objects.                                                                                                   |
+| Sequence definitions and ownership | `pg_class`, `pg_sequence`, `pg_depend`, `pg_namespace`, `pg_roles`, and ACL metadata                            |                                              No | Catalog inspection does not require sequence `USAGE` or `UPDATE`; the preflight only summarizes selected effective sequence privileges.           |
 
 Migration-history inspection can avoid unrelated business data if the owner
 confirms the exact history relations and provides visibility only to those
@@ -216,40 +216,40 @@ prohibited; it must not be used as an inspection identity.
 ## Database-owner verification checklist
 
 - [ ] Confirm the proposed identity is a dedicated direct login for the
-  intended database and is not `postgres`, a superuser, database owner, or
-  `service_role`.
+      intended database and is not `postgres`, a superuser, database owner, or
+      `service_role`.
 - [ ] Verify `session_user` and `current_user` will match and confirm how the
-  client establishes and reports a read-only transaction.
+      client establishes and reports a read-only transaction.
 - [ ] Review role attributes, direct/transitive memberships, `INHERIT` and
-  `SET` options where available, ownership, and every edge/path to elevated
-  roles. For pre-16 servers, do not interpret missing per-edge option fields as
-  disabled role assumption.
+      `SET` options where available, ownership, and every edge/path to elevated
+      roles. For pre-16 servers, do not interpret missing per-edge option fields as
+      disabled role assumption.
 - [ ] Review the new effective table- and column-level `SELECT` results in
-  Queries 1 and 2. Independently confirm the catalog scope is complete and
-  effective application `SELECT` is absent across all relevant relations,
-  accounting for `PUBLIC`, inherited privileges, and ownership.
+      Queries 1 and 2. Independently confirm the catalog scope is complete and
+      effective application `SELECT` is absent across all relevant relations,
+      accounting for `PUBLIC`, inherited privileges, and ownership.
 - [ ] Verify that no effective application DML, DDL, ownership, sequence
-  mutation, trigger creation, application routine execution, or application
-  table `SELECT` is available, including through `PUBLIC` or inherited roles.
+      mutation, trigger creation, application routine execution, or application
+      table `SELECT` is available, including through `PUBLIC` or inherited roles.
 - [ ] Confirm exact catalog visibility required by each of the four queries
-  without adding broad data-access roles.
+      without adding broad data-access roles.
 - [ ] Confirm that running the SQL requires only approved PostgreSQL
-  catalog/inquiry functions and does not invoke application-defined routines.
+      catalog/inquiry functions and does not invoke application-defined routines.
 - [ ] Decide whether Query 4's callable-routine filter is acceptable. If
-  complete SECURITY DEFINER definition coverage is required, do not solve the
-  gap by granting application `EXECUTE`; require a separately reviewed query or
-  evidence method.
+      complete SECURITY DEFINER definition coverage is required, do not solve the
+      gap by granting application `EXECUTE`; require a separately reviewed query or
+      evidence method.
 - [ ] Identify the configured migration-history sources for Supabase and
-  Drizzle and confirm whether each can be inspected without access to unrelated
-  application rows.
+      Drizzle and confirm whether each can be inspected without access to unrelated
+      application rows.
 - [ ] For every required evidence category, record the actual approved source
-  (or mark it unavailable), database identity, timestamp, visibility
-  limitations, and whether collection is complete, unavailable, or
-  inconclusive. A category without a named source is not collected evidence.
+      (or mark it unavailable), database identity, timestamp, visibility
+      limitations, and whether collection is complete, unavailable, or
+      inconclusive. A category without a named source is not collected evidence.
 - [ ] Record the server version, managed-platform visibility limitations, and
-  any evidence categories that remain inaccessible.
+      any evidence categories that remain inaccessible.
 - [ ] Confirm how sensitive function definitions and migration metadata will
-  be secured and redacted.
+      be secured and redacted.
 
 ## Unresolved design questions
 

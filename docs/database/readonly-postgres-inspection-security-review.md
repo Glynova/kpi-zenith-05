@@ -16,13 +16,13 @@ any real login.
 
 ## Findings
 
-| # | Severity | File | Lines | Vulnerability | Confidence |
-|---|----------|------|-------|---------------|------------|
-| 1 | 🟡 MEDIUM | [readonly-postgres-preflight.sql](./readonly-postgres-preflight.sql) | 185-197, 512-523 | **STATICALLY REMEDIATED:** Query 1 checks table- and column-level effective application `SELECT`; Query 2 checks each reachable role. Completeness still depends on catalog visibility and the included application-relation filters. | 10/10 |
-| 2 | 🟡 MEDIUM | [readonly-postgres-preflight.sql](./readonly-postgres-preflight.sql) | 330-394, 455-458, 597-601 | **STATICALLY REMEDIATED:** Query 2 now recursively reports visible simple membership paths and per-edge grantor/admin/inherit/set evidence. Hidden catalog edges remain unverified, and pre-16 servers do not expose per-edge options. | 9/10 |
-| 3 | 🟠 HIGH | [readonly-postgres-inspection-role.md](./readonly-postgres-inspection-role.md) | 189-203, 214-223 | **BLOCKING UNTIL CONFIRMED:** Supabase execution identity cannot be inferred from SQL Editor, an API key, or a role label. No project-specific `session_user`/`current_user` or login evidence has been provided. | 9/10 |
-| 4 | 🟡 MEDIUM | [readonly-postgres-preflight.sql](./readonly-postgres-preflight.sql) | 74, 448, 715, 1099 | **VERSION-DEPENDENT:** The artifact requires PostgreSQL 11+ because it uses `pg_proc.prokind`; before PostgreSQL 16, per-edge membership options are unavailable. The runbook and requirements now state these limits; the target version still needs confirmation. | 9/10 |
-| 5 | 🟡 MEDIUM | [readonly-postgres-preflight-runbook.md](./readonly-postgres-preflight-runbook.md) | 180-183 | **OPERATIONAL PREREQUISITE:** Provenance fields are now required, but actual deployed migration-history and supplemental evidence sources still need owner confirmation. Unknown sources must be marked unavailable, not inferred. | 9/10 |
+| #   | Severity  | File                                                                               | Lines                     | Vulnerability                                                                                                                                                                                                                                                       | Confidence |
+| --- | --------- | ---------------------------------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1   | 🟡 MEDIUM | [readonly-postgres-preflight.sql](./readonly-postgres-preflight.sql)               | 185-197, 512-523          | **STATICALLY REMEDIATED:** Query 1 checks table- and column-level effective application `SELECT`; Query 2 checks each reachable role. Completeness still depends on catalog visibility and the included application-relation filters.                               | 10/10      |
+| 2   | 🟡 MEDIUM | [readonly-postgres-preflight.sql](./readonly-postgres-preflight.sql)               | 330-394, 455-458, 597-601 | **STATICALLY REMEDIATED:** Query 2 now recursively reports visible simple membership paths and per-edge grantor/admin/inherit/set evidence. Hidden catalog edges remain unverified, and pre-16 servers do not expose per-edge options.                              | 9/10       |
+| 3   | 🟠 HIGH   | [readonly-postgres-inspection-role.md](./readonly-postgres-inspection-role.md)     | 189-203, 214-223          | **BLOCKING UNTIL CONFIRMED:** Supabase execution identity cannot be inferred from SQL Editor, an API key, or a role label. No project-specific `session_user`/`current_user` or login evidence has been provided.                                                   | 9/10       |
+| 4   | 🟡 MEDIUM | [readonly-postgres-preflight.sql](./readonly-postgres-preflight.sql)               | 74, 448, 715, 1099        | **VERSION-DEPENDENT:** The artifact requires PostgreSQL 11+ because it uses `pg_proc.prokind`; before PostgreSQL 16, per-edge membership options are unavailable. The runbook and requirements now state these limits; the target version still needs confirmation. | 9/10       |
+| 5   | 🟡 MEDIUM | [readonly-postgres-preflight-runbook.md](./readonly-postgres-preflight-runbook.md) | 180-183                   | **OPERATIONAL PREREQUISITE:** Provenance fields are now required, but actual deployed migration-history and supplemental evidence sources still need owner confirmation. Unknown sources must be marked unavailable, not inferred.                                  | 9/10       |
 
 ### Findings and disposition
 
@@ -54,7 +54,7 @@ any real login.
   not proof that privileges are inherited or that a particular `SET ROLE`
   path is disabled.
 - **Inherited privileges** are reflected separately by `pg_has_role(...,
-  'USAGE')`. They are effective access, not object ownership.
+'USAGE')`. They are effective access, not object ownership.
 - **PostgreSQL before 16:** `pg_auth_members` has no per-edge `inherit_option`
   or `set_option`. `rolinherit` controls automatic inheritance, and membership
   generally permits assuming a reachable role. A null extracted option is
@@ -131,41 +131,41 @@ does not authorize privilege changes or prescribe executable SQL.
 
 - [ ] Confirm the target database and PostgreSQL version.
 - [ ] Identify the exact approved connection workflow and the actual database
-  login it uses. Record `session_user` and `current_user`; confirm there is no
-  role substitution by SQL Editor, a pooler, API identity, or other proxy.
+      login it uses. Record `session_user` and `current_user`; confirm there is no
+      role substitution by SQL Editor, a pooler, API identity, or other proxy.
 - [ ] Distinguish the database login from Supabase API roles (`anon`,
-  `authenticated`, `service_role`) and project administrative roles. Do not
-  use `service_role` or an elevated account as the inspection identity.
+      `authenticated`, `service_role`) and project administrative roles. Do not
+      use `service_role` or an elevated account as the inspection identity.
 - [ ] Enumerate direct and transitive membership edges for the inspection
-  login, including relevant grantors and membership options. For versions
-  before 16, treat membership as potentially settable; for 16+, inspect each
-  edge's `INHERIT` and `SET` options. Do not test by switching roles.
+      login, including relevant grantors and membership options. For versions
+      before 16, treat membership as potentially settable; for 16+, inspect each
+      edge's `INHERIT` and `SET` options. Do not test by switching roles.
 - [ ] Trace all paths to superuser, database-owner, schema-owner,
-  relation-owner, sequence-owner, domain-owner, extension-owner, routine-owner,
-  `BYPASSRLS`, and predefined privileged roles. Stop if any forbidden path
-  exists or cannot be ruled out.
+      relation-owner, sequence-owner, domain-owner, extension-owner, routine-owner,
+      `BYPASSRLS`, and predefined privileged roles. Stop if any forbidden path
+      exists or cannot be ruled out.
 - [ ] Verify effective application-table `SELECT` is absent across all
-  applicable relations, including `PUBLIC`, inherited memberships, and
-  ownership. Review the preflight's table- and column-level results, and
-  independently confirm complete catalog visibility; an aggregate false result
-  is inconclusive if any relevant relation or column is hidden.
+      applicable relations, including `PUBLIC`, inherited memberships, and
+      ownership. Review the preflight's table- and column-level results, and
+      independently confirm complete catalog visibility; an aggregate false result
+      is inconclusive if any relevant relation or column is hidden.
 - [ ] Verify effective application `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`,
-  DDL, schema/database creation, sequence mutation, trigger creation, and
-  application-function/procedure execution are absent, except for a separately
-  reviewed and explicitly accepted requirement.
+      DDL, schema/database creation, sequence mutation, trigger creation, and
+      application-function/procedure execution are absent, except for a separately
+      reviewed and explicitly accepted requirement.
 - [ ] Review existing ACLs and `PUBLIC` privileges, not only default
-  privileges. Confirm default privileges do not create an unreviewed future
-  access path.
+      privileges. Confirm default privileges do not create an unreviewed future
+      access path.
 - [ ] Confirm the minimum catalog visibility available to the login, and
-  whether restricted visibility can hide rows or definitions.
+      whether restricted visibility can hide rows or definitions.
 - [ ] Identify the actual deployed migration-history sources for both
-  migration systems and determine whether those sources can be read without
-  unrelated application data.
+      migration systems and determine whether those sources can be read without
+      unrelated application data.
 - [ ] Record each evidence category's source, target identity, timestamp,
-  visibility limitations, and completeness status. Mark missing or restricted
-  evidence incomplete or inconclusive.
+      visibility limitations, and completeness status. Mark missing or restricted
+      evidence incomplete or inconclusive.
 - [ ] Confirm function-definition and migration outputs can be securely
-  retained and redacted. Never execute returned definitions.
+      retained and redacted. Never execute returned definitions.
 
 ## Unresolved questions
 

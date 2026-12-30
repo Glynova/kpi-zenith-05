@@ -1,12 +1,105 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { DISCOUNT_SETTLEMENT_NOTE, PROVIDER_APPLIES_DISCOUNTS } from "@/lib/billing";
+import { APP_URL } from "@/lib/invite-links";
+import { getConfiguredAppOrigin } from "@/lib/checkout-origin";
+import {
+  ALL_ACCESS_SLUGS,
+  DISCOUNT_SETTLEMENT_NOTE,
+  PROVIDER_APPLIES_DISCOUNTS,
+} from "@/lib/billing";
 
 const businessInput = z.object({ businessId: z.string().uuid() });
+
+/** Public real-time USD -> PHP exchange rate (with 15-min cache and fallback). */
+export const getPublicUsdToPhpRate = createServerFn({ method: "GET" }).handler(async () => {
+  const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
+  return getUsdToPhpRateInfo();
+});
+
+/**
+ * Self-heals missing All-Access subscription plans in hosted DBs where the
+ * migration hasn't been pushed yet, returning seeded plans and entitlements.
+ */
+export const ensurePublicAllAccessPlans = createServerFn({ method: "POST" }).handler(async () => {
+  const { readServerSupabaseEnv } = await import("@/lib/env");
+  const { url, serviceRoleKey } = readServerSupabaseEnv();
+  if (!url || !serviceRoleKey) {
+    return { seeded: false, plans: [] as any[], entitlements: [] as any[] };
+  }
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { ensureAllAccessPlansSeeded } = await import("@/lib/billing.server");
+    const admin = supabaseAdmin as any;
+    const plans = await ensureAllAccessPlansSeeded(admin);
+    const planIds = plans.map((p: any) => p?.id).filter(Boolean);
+    const { data: entitlements } =
+      planIds.length > 0
+        ? await admin.from("plan_entitlements").select("*").in("plan_id", planIds)
+        : { data: [] };
+    return {
+      seeded: plans.length > 0,
+      plans: plans as any[],
+      entitlements: (entitlements ?? []) as any[],
+    };
+  } catch (err) {
+    console.error("Failed to auto-seed All-Access catalog", err);
+    return { seeded: false, plans: [] as any[], entitlements: [] as any[] };
+  }
+});
+
+/**
+ * Ensures a newly created business has an initial 14-day All-Access trial row
+ * if the database trigger did not already create one. Never overwrites existing rows.
+ */
+export const ensureBusinessTrialSubscription = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => businessInput.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId, data.businessId);
+    const { readServerSupabaseEnv } = await import("@/lib/env");
+    const { url, serviceRoleKey } = readServerSupabaseEnv();
+    if (!url || !serviceRoleKey) {
+      return { ensured: false };
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { resolveOrSeedAllAccessPlan } = await import("@/lib/billing.server");
+    const { ALL_ACCESS_TRIAL_DAYS } = await import("@/lib/billing");
+    const admin = supabaseAdmin as any;
+
+    const { data: existing } = await admin
+      .from("subscriptions")
+      .select("id")
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (existing?.id) return { ensured: true, created: false };
+
+    const trialPlan = await resolveOrSeedAllAccessPlan(admin, "all_access_1m");
+    if (!trialPlan?.id) return { ensured: false };
+
+    const now = new Date();
+    const trialEnds = new Date(
+      now.getTime() +
+        (Number(trialPlan.trial_days) > 0 ? Number(trialPlan.trial_days) : ALL_ACCESS_TRIAL_DAYS) *
+          86_400_000,
+    );
+
+    const { error } = await admin.from("subscriptions").upsert(
+      {
+        business_id: data.businessId,
+        plan_id: trialPlan.id,
+        status: "trialing",
+        trial_ends_at: trialEnds.toISOString(),
+        current_period_start: now.toISOString(),
+        current_period_end: trialEnds.toISOString(),
+      },
+      { onConflict: "business_id", ignoreDuplicates: true },
+    );
+    if (error) throw new Error(error.message);
+    return { ensured: true, created: true };
+  });
 
 async function assertAdmin(supabase: any, userId: string, businessId: string) {
   const { data, error } = await supabase
@@ -35,6 +128,15 @@ export const getBillingHistory = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => businessInput.parse(d))
   .handler(async ({ data, context }) => {
     const { supabase } = context;
+    const { data: membership, error: memberErr } = await supabase
+      .from("user_businesses")
+      .select("role")
+      .eq("business_id", data.businessId)
+      .eq("user_id", context.userId)
+      .eq("status", "active")
+      .maybeSingle();
+    if (memberErr) throw new Error(memberErr.message);
+    if (!membership) throw new Error("You do not have access to this business");
     const [payments, invoices, events] = await Promise.all([
       supabase
         .from("subscription_payments")
@@ -80,16 +182,22 @@ export const getBillingDiagnostics = createServerFn({ method: "GET" })
     const { data: plans } = await context.supabase
       .from("subscription_plans")
       .select("slug, paymongo_plan_id");
-    const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
-    // Scoped to the caller's administered business — never a cross-business read.
-    const { data: lastEvent } = await (sa as any)
-      .from("subscription_events")
-      .select("created_at")
-      .eq("business_id", data.businessId)
-      .not("external_event_id", "is", null)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const { readServerSupabaseEnv } = await import("@/lib/env");
+    const { url, serviceRoleKey } = readServerSupabaseEnv();
+    let lastEvent: { created_at?: string } | null = null;
+    if (url && serviceRoleKey) {
+      const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
+      // Scoped to the caller's administered business — never a cross-business read.
+      const res = await (sa as any)
+        .from("subscription_events")
+        .select("created_at")
+        .eq("business_id", data.businessId)
+        .not("external_event_id", "is", null)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      lastEvent = res?.data ?? null;
+    }
     return {
       secretKeyConfigured: cfg.configured,
       publicKeyConfigured: !!cfg.publicKey,
@@ -136,6 +244,89 @@ export const syncPaymongoPlans = createServerFn({ method: "POST" })
   });
 
 /**
+ * Instantly activate an All-Access subscription when a validated promo code
+ * brings the total due to ₱0.00 (100% off or fixed discount >= plan price).
+ * Never trusts client-supplied totals and bypasses payment gateways completely.
+ */
+export const activateFreePromoSubscription = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    businessInput
+      .extend({
+        planSlug: z.enum(ALL_ACCESS_SLUGS),
+        promoCode: z.string().min(1).max(40),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId, data.businessId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as any;
+
+    const { resolveOrSeedAllAccessPlan, upsertBusinessSubscription } =
+      await import("@/lib/billing.server");
+    const plan = await resolveOrSeedAllAccessPlan(admin, data.planSlug);
+    if (!plan) return { ok: false as const, reason: "Selected plan was not found." };
+
+    const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
+    const { resolvePlanPhpAmount, termMonthsForPlan } = await import("@/lib/billing");
+    const fx = await getUsdToPhpRateInfo();
+    const phpAmount = resolvePlanPhpAmount(plan.price, plan.currency, fx.rate);
+
+    const { redeemPromoCode, validatePromoCode } = await import("@/lib/affiliate.server");
+    const { PROMO_ERROR_MESSAGE } = await import("@/lib/affiliate");
+    const check = await validatePromoCode(admin, {
+      code: data.promoCode,
+      businessId: data.businessId,
+      planSlug: data.planSlug,
+      amount: phpAmount,
+    });
+    if (!check.ok) {
+      return {
+        ok: false as const,
+        reason: PROMO_ERROR_MESSAGE[check.error] ?? "This promo code cannot be used.",
+      };
+    }
+    if (check.finalAmount > 0) {
+      return {
+        ok: false as const,
+        reason: "This promo code does not cover 100% of the plan total.",
+      };
+    }
+
+    const start = new Date();
+    const end = new Date(start);
+    const termMonths = termMonthsForPlan(plan);
+    end.setMonth(end.getMonth() + termMonths);
+
+    const sub = await upsertBusinessSubscription(admin, {
+      businessId: data.businessId,
+      planSlug: data.planSlug,
+      status: "active",
+      currentPeriodStart: start.toISOString(),
+      currentPeriodEnd: end.toISOString(),
+      provider: "promo_free",
+      testMode: false,
+    });
+
+    await redeemPromoCode(admin, {
+      check,
+      businessId: data.businessId,
+      subscriptionId: sub?.id ?? null,
+      planId: plan.id,
+      userId: context.userId,
+      providerApplied: true,
+    });
+
+    return {
+      ok: true as const,
+      planSlug: data.planSlug,
+      promoCode: String(check.promo.code),
+      currentPeriodEnd: end.toISOString(),
+    };
+  });
+
+/**
  * Begin a plan change. When PayMongo is configured a subscription is created
  * there and we store only its id; otherwise we return a clean unconfigured
  * result so the UI can explain what is missing instead of faking billing.
@@ -145,7 +336,7 @@ export const startSubscription = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     businessInput
       .extend({
-        planSlug: z.enum(["free", "pro", "business"]),
+        planSlug: z.enum(ALL_ACCESS_SLUGS),
         promoCode: z.string().max(40).optional(),
       })
       .parse(d),
@@ -155,24 +346,30 @@ export const startSubscription = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const admin = supabaseAdmin as any;
 
-    const { data: plan } = await admin
-      .from("subscription_plans")
-      .select("*")
-      .eq("slug", data.planSlug)
-      .maybeSingle();
+    const { resolveOrSeedAllAccessPlan } = await import("@/lib/billing.server");
+    const plan = await resolveOrSeedAllAccessPlan(admin, data.planSlug);
     if (!plan) throw new Error("Plan not found");
 
-    // Promo codes are always validated server-side; a client-supplied discount
-    // is never trusted.
-    const { validatePromoCode, redeemPromoCode } = await import("@/lib/affiliate.server");
+    const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
+    const { resolvePlanPhpAmount, resolvePlanUsdAmount, termLabelForPlan, termMonthsForPlan } =
+      await import("@/lib/billing");
+    const fx = await getUsdToPhpRateInfo();
+    const phpAmount = resolvePlanPhpAmount(plan.price, plan.currency, fx.rate);
+    const usdAmount = resolvePlanUsdAmount(plan.price, plan.currency, fx.rate);
+    const termMonths = termMonthsForPlan(plan);
+    const termLabel = termLabelForPlan(plan);
+
+    // Promo codes are always validated server-side against the authoritative PHP amount;
+    // a client-supplied discount is never trusted.
+    const { validatePromoCode } = await import("@/lib/affiliate.server");
     const { PROMO_ERROR_MESSAGE } = await import("@/lib/affiliate");
     let promoCheck: Awaited<ReturnType<typeof validatePromoCode>> | null = null;
-    if (data.promoCode && Number(plan.price) > 0) {
+    if (data.promoCode?.trim() && phpAmount > 0) {
       promoCheck = await validatePromoCode(admin, {
         code: data.promoCode,
         businessId: data.businessId,
         planSlug: data.planSlug,
-        amount: Number(plan.price),
+        amount: phpAmount,
       });
       if (!promoCheck.ok) {
         return {
@@ -190,35 +387,6 @@ export const startSubscription = createServerFn({ method: "POST" })
       .eq("business_id", data.businessId)
       .maybeSingle();
 
-    // Downgrading to Free never needs a payment provider.
-    if (Number(plan.price) === 0) {
-      await admin.from("subscriptions").upsert(
-        {
-          business_id: data.businessId,
-          plan_id: plan.id,
-          status: "active",
-          trial_ends_at: null,
-          pending_plan_id: null,
-          pending_plan_effective_at: null,
-          current_period_start: new Date().toISOString(),
-          current_period_end: null,
-        },
-        { onConflict: "business_id" },
-      );
-      await admin.from("subscription_events").insert({
-        subscription_id: sub?.id ?? null,
-        business_id: data.businessId,
-        event_type: "plan.changed.free",
-        payload: { plan: plan.slug },
-      });
-      return {
-        ok: true,
-        configured: true,
-        checkoutUrl: null,
-        effectiveAt: new Date().toISOString(),
-      };
-    }
-
     const { paymongo, readConfig } = await import("@/lib/paymongo.server");
     const cfg = readConfig();
     if (!cfg.configured) {
@@ -229,43 +397,70 @@ export const startSubscription = createServerFn({ method: "POST" })
         checkoutUrl: null,
       };
     }
-    // One-time hosted checkout: used when PayMongo recurring billing isn't
-    // enabled on the merchant account. Pays for one month; the webhook
-    // `checkout_session.payment.paid` activates/extends the subscription.
+
+    // One-time hosted checkout: pays the converted PHP total for the selected term
+    // (1, 3, 6, 12, 24, 36, or 60 months); `checkout_session.payment.paid` extends
+    // the subscription by `termMonthsForPlan(plan)`.
     const oneTimeCheckout = async () => {
       const { data: business } = await admin
         .from("businesses")
         .select("name, email")
         .eq("id", data.businessId)
         .maybeSingle();
-      const amount = promoCheck?.ok ? Number(promoCheck.finalAmount) : Number(plan.price);
+      const { toCentavos } = await import("@/lib/qrph-core");
+      const rawAmount = promoCheck?.ok ? Number(promoCheck.finalAmount) : phpAmount;
+      const amount = Math.max(1, rawAmount);
+      const amountCentavos = toCentavos(amount);
       const { data: row, error } = await admin
         .from("billing_checkouts")
         .insert({
           business_id: data.businessId,
           plan_id: plan.id,
           created_by: context.userId,
-          amount,
+          amount: amountCentavos / 100,
+          amount_centavos: amountCentavos,
+          currency: "PHP",
           test_mode: cfg.mode !== "live",
           payment_method_type: "checkout_session",
           promo_code: promoCheck?.ok ? promoCheck.promo.code : null,
+          promo_snapshot: promoCheck?.ok
+            ? {
+                code: promoCheck.promo.code,
+                promoId: promoCheck.promo.id,
+                description: promoCheck.promo.description ?? null,
+                duration: promoCheck.promo.duration,
+                discountType: promoCheck.promo.discount_type,
+                discountValue: promoCheck.promo.discount_value,
+                originalAmount: promoCheck.originalAmount,
+                discountAmount: promoCheck.discountAmount,
+                finalAmount: promoCheck.finalAmount,
+                minimumApplied: promoCheck.minimumApplied,
+                usdAmount,
+                fxRate: fx.rate,
+              }
+            : { usdAmount, fxRate: fx.rate },
         })
         .select("id")
         .single();
       if (error) throw error;
-      const origin = new URL(getRequest().url).origin;
+      const origin = getConfiguredAppOrigin(process.env["APP_URL"] || APP_URL);
       const session = await paymongo.client().createCheckoutSession({
-        amount,
-        name: `Daraven ${plan.name} plan`,
-        description: `Daraven ${plan.name} — 1 month`,
+        amount: amountCentavos / 100,
+        name: `Daraven All-Access — ${termLabel}`,
+        description: `Daraven All-Access (${termLabel} · $${usdAmount} USD @ ₱${fx.rate.toFixed(2)})`,
         email: business?.email || (context.claims as any)?.email || undefined,
         successUrl: `${origin}/billing?checkout=success`,
-        cancelUrl: `${origin}/upgrade?checkout=cancelled`,
+        cancelUrl: `${origin}/billing?checkout=cancelled`,
         reference: row.id,
         metadata: {
           checkout_id: row.id,
           business_id: data.businessId,
           plan_id: plan.id,
+          plan_slug: plan.slug,
+          term_months: String(termMonths),
+          usd_amount: String(usdAmount),
+          fx_rate: String(fx.rate),
+          ...(promoCheck?.ok ? { promo_code: String(promoCheck.promo.code) } : {}),
           app: "daraven",
         },
       });
@@ -279,9 +474,35 @@ export const startSubscription = createServerFn({ method: "POST" })
         configured: true,
         checkoutUrl: url,
         effectiveAt: new Date().toISOString(),
-        discountApplied: null,
+        discountApplied: promoCheck?.ok
+          ? {
+              code: promoCheck.promo.code as string,
+              discountAmount: promoCheck.discountAmount,
+              finalAmount: promoCheck.finalAmount,
+              minimumApplied: promoCheck.minimumApplied,
+              providerApplied: true,
+              settlement: promoCheck.minimumApplied
+                ? "Discount applied with ₱1.00 PayMongo minimum charge."
+                : "Discount deducted directly from checkout total.",
+            }
+          : null,
       };
     };
+
+    // Multi-year terms (> 12 mos) or immediate-discount promos use one-time hosted checkout directly.
+    if (termMonths > 12 || promoCheck?.ok) {
+      try {
+        return await oneTimeCheckout();
+      } catch (e) {
+        console.error("Checkout session failed", e);
+        return {
+          ok: false,
+          configured: true,
+          reason: "Checkout could not be started. Please try again or contact support.",
+          checkoutUrl: null,
+        };
+      }
+    }
 
     // Auto-sync once (creates the plan at PayMongo, or re-creates it if the price changed).
     try {
@@ -361,38 +582,12 @@ export const startSubscription = createServerFn({ method: "POST" })
       payload: { plan: plan.slug, paymongo_subscription_id: created.data.id },
     });
 
-    // Freeze the applied discount against the subscription so later edits to
-    // the promo code cannot rewrite historical billing.
-    if (promoCheck?.ok) {
-      const { data: fresh } = await admin
-        .from("subscriptions")
-        .select("id")
-        .eq("business_id", data.businessId)
-        .maybeSingle();
-      await redeemPromoCode(admin, {
-        check: promoCheck,
-        providerApplied: PROVIDER_APPLIES_DISCOUNTS,
-        businessId: data.businessId,
-        subscriptionId: fresh?.id ?? null,
-        planId: plan.id,
-        userId: context.userId,
-      });
-    }
-
     return {
       ok: true,
       configured: true,
       checkoutUrl: (attrs["checkout_url"] as string) ?? null,
       effectiveAt: new Date().toISOString(),
-      discountApplied: promoCheck?.ok
-        ? {
-            code: promoCheck.promo.code as string,
-            discountAmount: promoCheck.discountAmount,
-            finalAmount: promoCheck.finalAmount,
-            providerApplied: PROVIDER_APPLIES_DISCOUNTS,
-            settlement: DISCOUNT_SETTLEMENT_NOTE,
-          }
-        : null,
+      discountApplied: null,
     };
   });
 
@@ -483,20 +678,40 @@ export const platformBillingOverview = createServerFn({ method: "GET" })
         .order("created_at", { ascending: false })
         .limit(50),
     ]);
-    const planMap = new Map<string, any>((plans ?? []).map((p: any) => [p.id as string, p]));
+    const { isAllAccessSlug, resolvePlanUsdAmount, termMonthsForPlan } =
+      await import("@/lib/billing");
+    let resolvedPlans = (plans ?? []) as any[];
+    if (!resolvedPlans.some((p: any) => p.status === "active" && isAllAccessSlug(p.slug))) {
+      const { ensureAllAccessPlansSeeded } = await import("@/lib/billing.server");
+      await ensureAllAccessPlansSeeded(admin);
+      const { data: reloadedPlans } = await admin
+        .from("subscription_plans")
+        .select("*")
+        .order("sort_order");
+      if (reloadedPlans) resolvedPlans = reloadedPlans;
+    }
+    const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
+    const fx = await getUsdToPhpRateInfo();
+    const planMap = new Map<string, any>(resolvedPlans.map((p: any) => [p.id as string, p]));
     const mrr = (subs ?? [])
       .filter((s: any) => s.status === "active")
-      .reduce((sum: number, s: any) => sum + Number(planMap.get(s.plan_id)?.price ?? 0), 0);
+      .reduce((sum: number, s: any) => {
+        const p = planMap.get(s.plan_id);
+        if (!p) return sum;
+        const usd = resolvePlanUsdAmount(p.price, p.currency, fx.rate);
+        return sum + usd / termMonthsForPlan(p);
+      }, 0);
     return {
       subscriptions: (subs ?? []).map((s: any) => ({
         ...s,
         plan_name: planMap.get(s.plan_id)?.name ?? "—",
         plan_price: Number(planMap.get(s.plan_id)?.price ?? 0),
+        plan_currency: planMap.get(s.plan_id)?.currency ?? "USD",
         business_name: s.businesses?.name ?? "—",
       })),
-      plans: plans ?? [],
+      plans: resolvedPlans,
       payments: payments ?? [],
-      mrr,
+      mrr: Math.round(mrr * 100) / 100,
     };
   });
 
@@ -505,18 +720,47 @@ export const amIPlatformAdmin = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const { data } = await context.supabase
       .from("platform_admins")
-      .select("user_id")
+      .select("user_id, role")
       .eq("user_id", context.userId)
       .eq("status", "active")
       .maybeSingle();
-    return { isPlatformAdmin: !!data };
+    if (!data) {
+      return { isPlatformAdmin: false, role: null, capabilities: null };
+    }
+    const { readServerSupabaseEnv } = await import("@/lib/env");
+    const { url, serviceRoleKey } = readServerSupabaseEnv();
+    const hasAdminCreds = Boolean(url && serviceRoleKey);
+    if (hasAdminCreds) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { resolvePlatformAdminAccess } = await import("@/lib/admin-team.server");
+      const resolved = await resolvePlatformAdminAccess(supabaseAdmin as any, context.userId);
+      if (resolved) {
+        return {
+          isPlatformAdmin: true,
+          role: resolved.role,
+          capabilities: resolved.capabilities,
+        };
+      }
+    }
+    const { getAdminCapabilities, normalizePlatformAdminRole } = await import("@/lib/admin-roles");
+    const role = normalizePlatformAdminRole(data.role, { hasAnySuperadmin: false });
+    return {
+      isPlatformAdmin: true,
+      role,
+      capabilities: getAdminCapabilities(role),
+    };
   });
 
-/** Start a one-time QR Ph payment for one month of a plan (amount from the DB). */
+/** Start a one-time QR Ph payment for an All-Access term (USD converted to PHP on the server). */
 export const startPlanQrPh = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    businessInput.extend({ planSlug: z.enum(["pro", "business"]) }).parse(d),
+    businessInput
+      .extend({
+        planSlug: z.enum(ALL_ACCESS_SLUGS),
+        promoCode: z.string().max(40).optional(),
+      })
+      .parse(d),
   )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId, data.businessId);
@@ -528,6 +772,7 @@ export const startPlanQrPh = createServerFn({ method: "POST" })
     return start(supabaseAdmin as any, {
       businessId: data.businessId,
       planSlug: data.planSlug,
+      promoCode: data.promoCode,
       userId: context.userId,
       mode: cfg.mode,
       secret: cfg.secretKey,
@@ -550,4 +795,55 @@ export const getPlanQrPhStatus = createServerFn({ method: "GET" })
       .maybeSingle();
     if (!row) throw new Error("Checkout not found");
     return row as { status: string; failure_reason: string | null; expires_at: string };
+  });
+
+/** Submit a Philippines Early Adopter Manual GCash (₱1,000 / 1 yr) request for Admin approval. */
+export const submitManualGcashPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    businessInput
+      .extend({
+        referenceNumber: z.string().trim().min(6, "Enter your GCash reference number.").max(64),
+        receiptPath: z.string().trim().min(5, "Upload your GCash receipt screenshot.").max(500),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId, data.businessId);
+    const { assertSupabaseAdminReady } = await import("@/lib/supabase-recovery.server");
+    assertSupabaseAdminReady();
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { submitManualGcashPaymentRequest } = await import("@/lib/manual-payments.server");
+    return submitManualGcashPaymentRequest(supabaseAdmin as any, {
+      businessId: data.businessId,
+      userId: context.userId,
+      userEmail: (context.claims as any)?.email ?? null,
+      referenceNumber: data.referenceNumber,
+      receiptPath: data.receiptPath,
+    });
+  });
+
+/** Read the latest Manual GCash verification status for the active business. */
+export const getManualGcashPaymentStatus = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => businessInput.parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: membership, error: memberErr } = await context.supabase
+      .from("user_businesses")
+      .select("role")
+      .eq("business_id", data.businessId)
+      .eq("user_id", context.userId)
+      .eq("status", "active")
+      .maybeSingle();
+    if (memberErr) throw new Error(memberErr.message);
+    if (!membership) throw new Error("You do not have access to this business");
+
+    const { readServerSupabaseEnv } = await import("@/lib/env");
+    const { url, serviceRoleKey } = readServerSupabaseEnv();
+    if (!url || !serviceRoleKey) {
+      return null;
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { getLatestManualGcashPaymentForBusiness } = await import("@/lib/manual-payments.server");
+    return getLatestManualGcashPaymentForBusiness(supabaseAdmin as any, data.businessId);
   });

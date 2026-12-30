@@ -1,942 +1,373 @@
-# Optiva Business Suite
-
-Build a production-ready SaaS web application called Daraven ERP with the tagline:
-
-"Smarter Decisions. Better Performance."
-
-Daraven ERP is an all-in-one Inventory, Financial, KPI, and Business Performance Management platform designed for all business types including retail stores, restaurants, wholesalers, pharmacies, manufacturers, distributors, service businesses, and SMEs.
-
-==================================================
-
-TECH STACK
-
-==================================================
-
-Use:
-
-- React
-
-- TypeScript
-
-- Vite
-
-- TailwindCSS
-
-- shadcn/ui
-
-- Supabase
-
-- PostgreSQL
-
-- React Query
-
-- React Router
-
-- Recharts
-
-- Zod
-
-- React Hook Form
-
-- Framer Motion
-
-The application must be fully responsive for desktop, tablet, and mobile.
-
-Use a clean modern enterprise UI inspired by Stripe, Linear, Notion, and Vercel.
-
-Use dark mode and light mode.
-
-Use a collapsible sidebar.
-
-Use reusable components.
-
-Use a professional dashboard layout.
-
-==================================================
-
-MULTI-TENANT ARCHITECTURE
-
-==================================================
-
-Implement true multi-tenant architecture.
-
-Every business must only access its own data.
-
-Use Supabase Row Level Security (RLS).
-
-Each account can:
-
-- Create a business
-
-- Join a business
-
-- Own multiple businesses
-
-- Switch businesses
-
-Every table must contain:
-
-business_id
-
-Data isolation is mandatory.
-
-==================================================
-
-AUTHENTICATION
-
-==================================================
-
-Implement:
-
-- Email and password authentication
-
-- Google login
-
-- Password reset
-
-- Email verification
-
-- Protected routes
-
-- Session persistence
-
-- Business onboarding flow
-
-==================================================
-
-ROLE BASED ACCESS CONTROL
-
-==================================================
-
-Create roles:
-
-Owner
-
-Admin
-
-Manager
-
-Accountant
-
-Cashier
-
-Inventory Staff
-
-Warehouse Staff
-
-Employee
-
-Auditor
-
-Permissions must be dynamic.
-
-Only owners can manage permissions.
-
-Implement page restrictions.
-
-Implement action restrictions.
-
-Implement read-only auditor mode.
-
-==================================================
-
-MODULES
-
-==================================================
-
-Create the following modules:
-
-Dashboard
-
-Products
-
-Categories
-
-Suppliers
-
-Customers
-
-Inventory
-
-Purchase Orders
-
-Sales
-
-Invoices
-
-Expenses
-
-Cash Flow
-
-Accounts Receivable
-
-Accounts Payable
-
-Payroll
-
-Employees
-
-Attendance
-
-Bill of Materials
-
-Reports
-
-Notifications
-
-Analytics
-
-Settings
-
-Audit Logs
-
-==================================================
-
-DASHBOARD
-
-==================================================
-
-Build a dynamic dashboard.
-
-Display:
-
-Today's Sales
-
-Today's Expenses
-
-Today's Profit
-
-Monthly Revenue
-
-Monthly Profit
-
-Cash On Hand
-
-Inventory Value
-
-Outstanding Receivables
-
-Outstanding Payables
-
-Low Stock Items
-
-Out Of Stock Items
-
-Best Selling Products
-
-Top Customers
-
-Sales Growth
-
-Expense Growth
-
-Business Health Score
-
-Recent Activities
-
-Add:
-
-Line charts
-
-Bar charts
-
-Pie charts
-
-KPI cards
-
-Date filters
-
-Custom ranges
-
-==================================================
-
-PRODUCTS
-
-==================================================
-
-Products must contain:
-
-SKU
-
-Barcode
-
-QR Code
-
-Product Name
-
-Description
-
-Category
-
-Brand
-
-Unit
-
-Supplier
-
-Cost Price
-
-Selling Price
-
-Tax
-
-Reorder Level
-
-Image
-
-Status
-
-Expiration Date
-
-Batch Number
-
-Serial Number
-
-Support:
-
-Search
-
-Filter
-
-Pagination
-
-Bulk Import CSV
-
-Bulk Export CSV
-
-Excel Export
-
-==================================================
-
-INVENTORY
-
-==================================================
-
-Inventory features:
-
-Stock In
-
-Stock Out
-
-Adjustments
-
-Returns
-
-Damaged Stocks
-
-Transfers
-
-Warehouse Management
-
-Inventory Movement Logs
-
-Batch Tracking
-
-Serial Tracking
-
-Expiration Tracking
-
-Automatically calculate:
-
-Current Stock
-
-Available Stock
-
-Reserved Stock
-
-Inventory Value
-
-Create low-stock alerts.
-
-Create out-of-stock alerts.
-
-Create expiring product alerts.
-
-==================================================
-
-PURCHASE ORDERS
-
-==================================================
-
-Purchase order workflow:
-
-Draft
-
-Pending Approval
-
-Approved
-
-Ordered
-
-Partially Received
-
-Received
-
-Completed
-
-Cancelled
-
-Support:
-
-Multiple suppliers
-
-Partial receiving
-
-Automatic inventory updates
-
-Supplier balances
-
-Purchase history
-
-Purchase analytics
-
-==================================================
-
-SALES
-
-==================================================
-
-Sales features:
-
-Walk-in sales
-
-Wholesale sales
-
-Credit sales
-
-Returns
-
-Refunds
-
-Discounts
-
-Tax
-
-Multiple payment methods
-
-Receipts
-
-Delivery receipts
-
-Automatically update inventory.
-
-Automatically update receivables.
-
-==================================================
-
-INVOICE GENERATOR
-
-==================================================
-
-Generate professional invoices.
-
-Support:
-
-Company logo
-
-QR code
-
-Barcode
-
-Tax
-
-VAT
-
-Discounts
-
-Due dates
-
-Terms
-
-Customer details
-
-PDF download
-
-Print invoice
-
-Email invoice
-
-==================================================
-
-EXPENSES
-
-==================================================
-
-Expense categories:
-
-Utilities
-
-Rent
-
-Payroll
-
-Marketing
-
-Fuel
-
-Repairs
-
-Supplies
-
-Miscellaneous
-
-Track:
-
-Recurring expenses
-
-One-time expenses
-
-Approvals
-
-Attachments
-
-Expense analytics
-
-==================================================
-
-CASH FLOW
-
-==================================================
-
-Track:
-
-Cash In
-
-Cash Out
-
-Opening Balance
-
-Closing Balance
-
-Generate:
-
-Daily cash flow
-
-Weekly cash flow
-
-Monthly cash flow
-
-Yearly cash flow
-
-==================================================
-
-ACCOUNTS RECEIVABLE
-
-==================================================
-
-Track:
-
-Customer debts
-
-Partial payments
-
-Due dates
-
-Remaining balance
-
-Aging reports
-
-Payment history
-
-Create reminders.
-
-==================================================
-
-ACCOUNTS PAYABLE
-
-==================================================
-
-Track:
-
-Supplier debts
-
-Due dates
-
-Partial payments
-
-Remaining balances
-
-Payment schedules
-
-==================================================
-
-EMPLOYEES
-
-==================================================
-
-Employee information:
-
-Employee ID
-
-Department
-
-Position
-
-Salary
-
-Rate Type
-
-Status
-
-Contact Information
-
-Emergency Contact
-
-==================================================
-
-ATTENDANCE
-
-==================================================
-
-Track:
-
-Time In
-
-Time Out
-
-Overtime
-
-Late
-
-Undertime
-
-Leaves
-
-Absences
-
-==================================================
-
-PAYROLL
-
-==================================================
-
-Payroll features:
-
-Salary
-
-Daily Rate
-
-Hourly Rate
-
-Allowances
-
-Deductions
-
-Loans
-
-Overtime
-
-Holiday Pay
-
-Payslips
-
-Payroll History
-
-Generate payroll reports.
-
-==================================================
-
-BILL OF MATERIALS
-
-==================================================
-
-Create Bill of Materials.
-
-When finished goods are sold:
-
-Automatically deduct ingredients.
-
-Support:
-
-Recipes
-
-Manufacturing
-
-Assemblies
-
-Bundles
-
-==================================================
-
-KPI ANALYTICS
-
-==================================================
-
-Calculate:
-
-Revenue
-
-Gross Profit
-
-Net Profit
-
-Profit Margin
-
-Expense Ratio
-
-Inventory Turnover
-
-Dead Stock
-
-Sales Growth
-
-Average Order Value
-
-Customer Lifetime Value
-
-Cash Flow Ratio
-
-Current Ratio
-
-ROI
-
-Business Health Score
-
-Allow custom KPIs.
-
-==================================================
-
-REPORTS
-
-==================================================
-
-Generate:
-
-Sales Reports
-
-Expense Reports
-
-Inventory Reports
-
-Profit Reports
-
-Cash Flow Reports
-
-Payroll Reports
-
-Supplier Reports
-
-Customer Reports
-
-KPI Reports
-
-Receivable Reports
-
-Payable Reports
-
-Export:
-
-PDF
-
-CSV
-
-Excel
-
-==================================================
-
-NOTIFICATIONS
-
-==================================================
-
-Real-time notifications:
-
-Low stock
-
-Out of stock
-
-Expiring products
-
-Invoice due
-
-Debt due
-
-Payroll due
-
-Purchase approval
-
-Sales target achieved
-
-==================================================
-
-AUDIT LOGS
-
-==================================================
-
-Track:
-
-User
-
-Action
-
-Date
-
-Module
-
-Old Value
-
-New Value
-
-IP Address
-
-Audit logs cannot be edited.
-
-==================================================
-
-SETTINGS
-
-==================================================
-
-Allow businesses to customize:
-
-Business logo
-
-Business name
-
-Currency
-
-Tax rate
-
-Timezone
-
-Invoice template
-
-Dark mode
-
-Light mode
-
-Brand colors
-
-==================================================
-
-DATABASE
-
-==================================================
-
-Create scalable PostgreSQL tables for:
-
-businesses
-
-users
-
-user_businesses
-
-roles
-
-permissions
-
-employees
-
-attendance
-
-customers
-
-suppliers
-
-categories
-
-products
-
-warehouses
-
-inventory
-
-inventory_movements
-
-purchase_orders
-
-purchase_order_items
-
-sales
-
-sale_items
-
-invoices
-
-expenses
-
-cash_transactions
-
-accounts_receivable
-
-accounts_payable
-
-payroll
-
-bill_of_materials
-
-bom_items
-
-notifications
-
-kpis
-
-audit_logs
-
-Create all relationships.
-
-Create indexes.
-
-Enable Row Level Security.
-
-Create policies.
-
-==================================================
-
-UI REQUIREMENTS
-
-==================================================
-
-Use:
-
-Minimal enterprise design
-
-Professional typography
-
-Large whitespace
-
-Smooth animations
-
-Responsive layouts
-
-Accessible components
-
-Consistent spacing
-
-Skeleton loaders
-
-Empty states
-
-Error states
-
-Confirmation dialogs
-
-Toast notifications
-
-==================================================
-
-FINAL REQUIREMENT
-
-==================================================
-
-Build Daraven ERP as a scalable SaaS platform with production-ready architecture, clean code organization, reusable components, feature-based folders, proper TypeScript types, secure authentication, RLS policies, and an enterprise-grade user experience suitable for thousands of businesses.
-
-This project was built with [Lovable](https://lovable.dev).
-
-## Build with Lovable
-
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/c5cdce3b-6d7c-40eb-9e3a-30c3cb8fa501).
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
-
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
-
-```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
-```
+# Daraven Mobile Redesign — entire project
+
+This project’s pages, files, and uploads as this browser tab had them at export.
+Anything left out is listed below.
+
+## Contents
+
+### Phone · light
+
+- `Welcome.dc.html` — 7 Welcome
+- `Main.dc.html` — 1 Home
+- `Sell.dc.html` — 2 Sell
+- `Charge.dc.html` — 3 Charge
+- `Done.dc.html` — 4 Sale complete
+- `Stock.dc.html` — 5 Stock
+- `More.dc.html` — 8 More
+- `Money.dc.html` — 6 Money
+- `AddItem.dc.html` — 9 Add item
+- `AddExpense.dc.html` — 10 Add expense
+- `GetPaid.dc.html` — 11 Get paid
+- `Customers.dc.html` — 12 Customers
+- `Reports.dc.html` — 13 Reports
+- `Settings.dc.html` — 14 Settings
+- `Discount.dc.html` — 15 Add a discount
+- `Held.dc.html` — 16 Held orders
+- `Suppliers.dc.html` — 17 Suppliers
+- `Staff.dc.html` — 18 Staff
+- `Receipts.dc.html` — 19 Receipts and tax
+- `AddCustomer.dc.html` — 20 Add customer
+- `Nav.dc.html` — Bottom nav (shared)
+- `AddSupplier.dc.html` — 21 Add supplier
+- `AddStaff.dc.html` — 22 Add staff
+- `CloseDay.dc.html` — 23 Close the day
+- `TaxSummary.dc.html` — 24 Tax summary
+- `PwdLog.dc.html` — 25 Senior and PWD log
+- `Setup1.dc.html` — 27 Setup 1
+- `Setup2.dc.html` — 28 Setup 2
+- `SalesHistory.dc.html` — 29 Sales history
+- `SaleDetail.dc.html` — 30 Sale detail
+- `Restock.dc.html` — 31 Running low
+- `Receive.dc.html` — 32 Receive delivery
+- `Bills.dc.html` — 33 Bills to pay
+- `Notifications.dc.html` — 34 Notifications
+- `Plan.dc.html` — 35 Plan and billing
+- `Online.dc.html` — 36 Online selling
+- `TimePay.dc.html` — 37 Time and pay
+- `CountStock.dc.html` — 38 Count stock
+- `ItemDetail.dc.html` — 39 Item detail
+- `Wastage.dc.html` — 40 Lost or spoiled
+- `MoveStock.dc.html` — 41 Move stock
+- `MyShops.dc.html` — 42 My shops
+- `Invoices.dc.html` — 43 Invoices
+- `NewInvoice.dc.html` — 44 New invoice
+- `CashFlow.dc.html` — 45 Cash flow
+- `OwedToYou.dc.html` — 46 Owed to you
+- `Invite.dc.html` — 47 Staff invite
+- `Activity.dc.html` — 48 Activity
+- `Options.dc.html` — 49 Sizes and options
+- `Refund.dc.html` — 50 Refund
+- `Export.dc.html` — 26 Send to accountant
+- `SyncQueue.dc.html` — L1 Waiting to send
+- `ApprovePin.dc.html` — L2 Manager approval
+- `Receipt.dc.html` — L3 Receipt
+- `ScanItem.dc.html` — L4 Scan an item
+- `CustomerDetail.dc.html` — L5 Customer
+- `SupplierDetail.dc.html` — L6 Supplier
+- `Expiry.dc.html` — L7 Expiring soon
+- `ReviewPay.dc.html` — L8 Review pay
+- `AddBill.dc.html` — L9 Add a bill
+- `AddShop.dc.html` — L10 Add a shop
+- `TrialEnded.dc.html` — L11 Trial ended
+- `FirstDay.dc.html` — L12 Home on day one
+- `EmptyStock.dc.html` — L13 No items yet
+- `ForgotPassword.dc.html` — W1 Forgot password
+- `CheckEmail.dc.html` — W2 Check your email
+- `NewPassword.dc.html` — W3 New password
+- `Categories.dc.html` — W4 Item groups
+- `AddCategory.dc.html` — W5 Add a group
+- `StockHistory.dc.html` — W6 Stock history
+- `Orders.dc.html` — W7 Orders to suppliers
+- `NewOrder.dc.html` — W8 New order
+- `Insights.dc.html` — W9 Insights
+- `ConnectShop.dc.html` — W10 Connect a shop
+- `Storefront.dc.html` — W11 Online store
+- `SupplierHub.dc.html` — W12 Find items to sell
+- `Units.dc.html` — W13 Ways to sell
+- `Legal.dc.html` — W14 Terms and privacy
+- `Serials.dc.html` — X1 Serial numbers
+- `OpenDay.dc.html` — Y1 Start your day
+- `CashInOut.dc.html` — Y2 Cash in or out
+- `PayQR.dc.html` — Y3 Pay with GCash
+- `SplitPay.dc.html` — Y4 Split payment
+- `Tables.dc.html` — Y5 Tables
+- `TableOrder.dc.html` — Y6 Table order
+- `Recipes.dc.html` — Y7 Recipes
+- `RecipeEdit.dc.html` — Y8 Recipe
+- `ShopDetails.dc.html` — Y9 Shop and receipt
+- `Printer.dc.html` — Y10 Connect a printer
+- `Account.dc.html` — Y11 My account
+- `ChangePassword.dc.html` — Y12 Change password
+- `BillingHistory.dc.html` — Y13 Billing
+- `CancelPlan.dc.html` — Y14 Cancel plan
+- `DeleteAccount.dc.html` — Y15 Delete account
+- `NotifSettings.dc.html` — Y16 Notification settings
+- `Language.dc.html` — Y17 Language
+- `Backup.dc.html` — Y18 Back up
+- `PermCamera.dc.html` — Y19 Allow camera
+- `PermNotif.dc.html` — Y20 Allow notifications
+- `PermBluetooth.dc.html` — Y21 Allow Bluetooth
+- `Tour1.dc.html` — Y22 Tour 1
+- `Tour2.dc.html` — Y23 Tour 2
+- `Tour3.dc.html` — Y24 Tour 3
+- `LoadingState.dc.html` — Y25 Loading
+- `ErrorState.dc.html` — Y26 Something went wrong
+- `NoResults.dc.html` — Y27 Nothing found
+- `BackOnline.dc.html` — Y28 Back online
+- `SessionExpired.dc.html` — Y29 Signed out
+- `Saved.dc.html` — Y30 Saved
+- `ReceiptSent.dc.html` — Y31 Receipt sent
+- `ImportStart.dc.html` — Z1 Import: choose file
+- `ImportMatch.dc.html` — Z2 Import: match
+- `ImportPreview.dc.html` — Z3 Import: check
+- `ImportDone.dc.html` — Z4 Import: done
+- `BulkSelect.dc.html` — Z5 Select items
+- `BulkEdit.dc.html` — Z6 Change many items
+- `SearchAll.dc.html` — Z7 Search everything
+- `HelpHome.dc.html` — Z8 Help and support
+- `HelpArticle.dc.html` — Z9 Help article
+- `CashierHome.dc.html` — Z10 Cashier home
+- `NoAccess.dc.html` — Z11 No access
+- `TextSize.dc.html` — Z12 Text size
+- `HomeTrial.dc.html` — Z13 Home with trial
+- `ReceivePartial.dc.html` — Z14 Part of a delivery
+- `CustomerStatement.dc.html` — Z15 Customer statement
+- `ItemPhoto.dc.html` — Z16 Item photo
+- `LoyaltySetup.dc.html` — N1 Loyalty points (new idea)
+- `CustomerPoints.dc.html` — N2 Customer points (new idea)
+- `GiftCards.dc.html` — N3 Gift cards (new idea)
+- `NewGiftCard.dc.html` — N4 Sell a gift card (new idea)
+- `Promos.dc.html` — N5 Promos (new idea)
+- `NewPromo.dc.html` — N6 New promo (new idea)
+- `PrintLabels.dc.html` — N7 Print labels (new idea)
+- `SupplierReturn.dc.html` — N8 Return to supplier (new idea)
+- `ApplyReward.dc.html` — N9 Use a reward (new idea)
+
+### Phone · dark
+
+- `MainDark.dc.html` — Dark 1 Home
+- `SellDark.dc.html` — Dark 2 Sell
+- `ChargeDark.dc.html` — Dark 3 Charge
+- `StockDark.dc.html` — Dark 5 Stock
+- `MoneyDark.dc.html` — Dark 6 Money
+- `MoreDark.dc.html` — Dark 8 More
+- `NavDark.dc.html` — Dark bottom nav (shared)
+- `DoneDark.dc.html` — Dark 4 Sale complete
+- `WelcomeDark.dc.html` — Dark 7 Welcome
+- `AddItemDark.dc.html` — Dark 9 Add item
+- `AddExpenseDark.dc.html` — Dark 10 Add expense
+- `GetPaidDark.dc.html` — Dark 11 Get paid
+- `CustomersDark.dc.html` — Dark 12 Customers
+- `ReportsDark.dc.html` — Dark 13 Reports
+- `SettingsDark.dc.html` — Dark 14 Settings
+- `DiscountDark.dc.html` — Dark 15 Add a discount
+- `HeldDark.dc.html` — Dark 16 Held orders
+- `SuppliersDark.dc.html` — Dark 17 Suppliers
+- `StaffDark.dc.html` — Dark 18 Staff
+- `ReceiptsDark.dc.html` — Dark 19 Receipts and tax
+- `AddCustomerDark.dc.html` — Dark 20 Add customer
+- `AddSupplierDark.dc.html` — Dark 21 Add supplier
+- `AddStaffDark.dc.html` — Dark 22 Add staff
+- `CloseDayDark.dc.html` — Dark 23 Close the day
+- `TaxSummaryDark.dc.html` — Dark 24 Tax summary
+- `PwdLogDark.dc.html` — Dark 25 Senior and PWD log
+- `ExportDark.dc.html` — Dark 26 Send to accountant
+- `Setup1Dark.dc.html` — Dark 27 Setup 1
+- `Setup2Dark.dc.html` — Dark 28 Setup 2
+- `SalesHistoryDark.dc.html` — Dark 29 Sales history
+- `SaleDetailDark.dc.html` — Dark 30 Sale detail
+- `RestockDark.dc.html` — Dark 31 Running low
+- `ReceiveDark.dc.html` — Dark 32 Receive delivery
+- `BillsDark.dc.html` — Dark 33 Bills to pay
+- `NotificationsDark.dc.html` — Dark 34 Notifications
+- `PlanDark.dc.html` — Dark 35 Plan and billing
+- `OnlineDark.dc.html` — Dark 36 Online selling
+- `TimePayDark.dc.html` — Dark 37 Time and pay
+- `CountStockDark.dc.html` — Dark 38 Count stock
+- `ItemDetailDark.dc.html` — Dark 39 Item detail
+- `WastageDark.dc.html` — Dark 40 Lost or spoiled
+- `MoveStockDark.dc.html` — Dark 41 Move stock
+- `MyShopsDark.dc.html` — Dark 42 My shops
+- `InvoicesDark.dc.html` — Dark 43 Invoices
+- `NewInvoiceDark.dc.html` — Dark 44 New invoice
+- `CashFlowDark.dc.html` — Dark 45 Cash flow
+- `OwedToYouDark.dc.html` — Dark 46 Owed to you
+- `InviteDark.dc.html` — Dark 47 Staff invite
+- `ActivityDark.dc.html` — Dark 48 Activity
+- `OptionsDark.dc.html` — Dark 49 Sizes and options
+- `RefundDark.dc.html` — Dark 50 Refund
+- `SyncQueueDark.dc.html` — Dark L1 Waiting to send
+- `ApprovePinDark.dc.html` — Dark L2 Manager approval
+- `ReceiptDark.dc.html` — Dark L3 Receipt
+- `ScanItemDark.dc.html` — Dark L4 Scan an item
+- `CustomerDetailDark.dc.html` — Dark L5 Customer
+- `SupplierDetailDark.dc.html` — Dark L6 Supplier
+- `ExpiryDark.dc.html` — Dark L7 Expiring soon
+- `ReviewPayDark.dc.html` — Dark L8 Review pay
+- `AddBillDark.dc.html` — Dark L9 Add a bill
+- `AddShopDark.dc.html` — Dark L10 Add a shop
+- `TrialEndedDark.dc.html` — Dark L11 Trial ended
+- `FirstDayDark.dc.html` — Dark L12 Home on day one
+- `EmptyStockDark.dc.html` — Dark L13 No items yet
+- `ForgotPasswordDark.dc.html` — Dark Forgot password
+- `CheckEmailDark.dc.html` — Dark Check your email
+- `NewPasswordDark.dc.html` — Dark New password
+- `CategoriesDark.dc.html` — Dark Item groups
+- `AddCategoryDark.dc.html` — Dark Add a group
+- `StockHistoryDark.dc.html` — Dark Stock history
+- `OrdersDark.dc.html` — Dark Orders to suppliers
+- `NewOrderDark.dc.html` — Dark New order
+- `InsightsDark.dc.html` — Dark Insights
+- `ConnectShopDark.dc.html` — Dark Connect a shop
+- `StorefrontDark.dc.html` — Dark Online store
+- `SupplierHubDark.dc.html` — Dark Find items to sell
+- `UnitsDark.dc.html` — Dark Ways to sell
+- `LegalDark.dc.html` — Dark Terms and privacy
+- `SiteHomeDark.dc.html` — Dark Website home
+- `SitePricingDark.dc.html` — Dark Website prices
+- `OpenDayDark.dc.html` — Dark Y1 Start your day
+- `CashInOutDark.dc.html` — Dark Y2 Cash in or out
+- `PayQRDark.dc.html` — Dark Y3 Pay with GCash
+- `SplitPayDark.dc.html` — Dark Y4 Split payment
+- `TablesDark.dc.html` — Dark Y5 Tables
+- `TableOrderDark.dc.html` — Dark Y6 Table order
+- `RecipesDark.dc.html` — Dark Y7 Recipes
+- `RecipeEditDark.dc.html` — Dark Y8 Recipe
+- `ShopDetailsDark.dc.html` — Dark Y9 Shop and receipt
+- `PrinterDark.dc.html` — Dark Y10 Connect a printer
+- `AccountDark.dc.html` — Dark Y11 My account
+- `ChangePasswordDark.dc.html` — Dark Y12 Change password
+- `BillingHistoryDark.dc.html` — Dark Y13 Billing
+- `CancelPlanDark.dc.html` — Dark Y14 Cancel plan
+- `DeleteAccountDark.dc.html` — Dark Y15 Delete account
+- `NotifSettingsDark.dc.html` — Dark Y16 Notification settings
+- `LanguageDark.dc.html` — Dark Y17 Language
+- `BackupDark.dc.html` — Dark Y18 Back up
+- `PermCameraDark.dc.html` — Dark Y19 Allow camera
+- `PermNotifDark.dc.html` — Dark Y20 Allow notifications
+- `PermBluetoothDark.dc.html` — Dark Y21 Allow Bluetooth
+- `Tour1Dark.dc.html` — Dark Y22 Tour 1
+- `Tour2Dark.dc.html` — Dark Y23 Tour 2
+- `Tour3Dark.dc.html` — Dark Y24 Tour 3
+- `LoadingStateDark.dc.html` — Dark Y25 Loading
+- `ErrorStateDark.dc.html` — Dark Y26 Something went wrong
+- `NoResultsDark.dc.html` — Dark Y27 Nothing found
+- `BackOnlineDark.dc.html` — Dark Y28 Back online
+- `SessionExpiredDark.dc.html` — Dark Y29 Signed out
+- `SavedDark.dc.html` — Dark Y30 Saved
+- `ReceiptSentDark.dc.html` — Dark Y31 Receipt sent
+- `TabletPOSDark.dc.html` — Dark Tablet · Sell
+- `SerialsDark.dc.html` — Dark X1 Serial numbers
+- `AffHomeDark.dc.html` — Dark X2 Partner home
+- `AffLinkDark.dc.html` — Dark X3 Partner link
+- `AffReferralsDark.dc.html` — Dark X4 Partner referrals
+- `AffPayoutsDark.dc.html` — Dark X5 Partner payouts
+- `AffPromoDark.dc.html` — Dark X6 Partner codes
+- `AffAssetsDark.dc.html` — Dark X7 Partner assets
+- `AdminHomeDark.dc.html` — Dark X8 Admin home
+- `AdminShopsDark.dc.html` — Dark X9 Admin shops
+- `AdminPayoutsDark.dc.html` — Dark X10 Admin payouts
+- `AdminPromoDark.dc.html` — Dark X11 Admin codes
+- `AdminActivityDark.dc.html` — Dark X12 Admin activity
+- `TabletHomeDark.dc.html` — Dark Tablet · Home
+- `TabletChargeDark.dc.html` — Dark Tablet · Charge
+- `TabletStockDark.dc.html` — Dark Tablet · Stock
+- `TabletMoneyDark.dc.html` — Dark Tablet · Money
+- `TabletReportsDark.dc.html` — Dark Tablet · Reports
+- `TabletCustomersDark.dc.html` — Dark Tablet · Customers
+- `TabletMoreDark.dc.html` — Dark Tablet · More
+- `DeskHomeDark.dc.html` — Dark Desktop · Home
+- `DeskPOSDark.dc.html` — Dark Desktop · Sell
+- `DeskSalesDark.dc.html` — Dark Desktop · Sales
+- `DeskStockDark.dc.html` — Dark Desktop · Stock
+- `DeskMoneyDark.dc.html` — Dark Desktop · Money
+- `DeskReportsDark.dc.html` — Dark Desktop · Reports
+- `DeskSettingsDark.dc.html` — Dark Desktop · Settings
+- `DeskCustomersDark.dc.html` — Dark Desktop · Customers
+- `DeskSuppliersDark.dc.html` — Dark Desktop · Suppliers
+- `DeskStaffDark.dc.html` — Dark Desktop · Staff
+- `DeskInvoicesDark.dc.html` — Dark Desktop · Invoices
+- `DeskOrdersDark.dc.html` — Dark Desktop · Orders
+- `DeskSiteDark.dc.html` — Dark Desktop · Website
+- `ImportStartDark.dc.html` — Dark Import: choose file
+- `ImportMatchDark.dc.html` — Dark Import: match
+- `ImportPreviewDark.dc.html` — Dark Import: check
+- `ImportDoneDark.dc.html` — Dark Import: done
+- `BulkSelectDark.dc.html` — Dark Select items
+- `BulkEditDark.dc.html` — Dark Change many items
+- `SearchAllDark.dc.html` — Dark Search everything
+- `HelpHomeDark.dc.html` — Dark Help and support
+- `HelpArticleDark.dc.html` — Dark Help article
+- `CashierHomeDark.dc.html` — Dark Cashier home
+- `NoAccessDark.dc.html` — Dark No access
+- `TextSizeDark.dc.html` — Dark Text size
+- `HomeTrialDark.dc.html` — Dark Home with trial
+- `ReceivePartialDark.dc.html` — Dark Part of a delivery
+- `CustomerStatementDark.dc.html` — Dark Customer statement
+- `ItemPhotoDark.dc.html` — Dark Item photo
+- `LoyaltySetupDark.dc.html` — Dark Loyalty points
+- `CustomerPointsDark.dc.html` — Dark Customer points
+- `GiftCardsDark.dc.html` — Dark Gift cards
+- `NewGiftCardDark.dc.html` — Dark Sell a gift card
+- `PromosDark.dc.html` — Dark Promos
+- `NewPromoDark.dc.html` — Dark New promo
+- `PrintLabelsDark.dc.html` — Dark Print labels
+- `SupplierReturnDark.dc.html` — Dark Return to supplier
+- `ApplyRewardDark.dc.html` — Dark Use a reward
+
+### Tablet
+
+- `TabletPOS.dc.html` — Tablet · Sell
+- `TabletHome.dc.html` — Tablet · Home
+- `TabletCharge.dc.html` — Tablet · Charge
+- `TabletStock.dc.html` — Tablet · Stock
+- `TabletMoney.dc.html` — Tablet · Money
+- `TabletReports.dc.html` — Tablet · Reports
+- `TabletCustomers.dc.html` — Tablet · Customers
+- `TabletMore.dc.html` — Tablet · More
+
+### Desktop
+
+- `DeskHome.dc.html` — Desktop · Home
+- `DeskPOS.dc.html` — Desktop · Sell
+- `DeskSales.dc.html` — Desktop · Sales
+- `DeskStock.dc.html` — Desktop · Stock
+- `DeskMoney.dc.html` — Desktop · Money
+- `DeskReports.dc.html` — Desktop · Reports
+- `DeskSettings.dc.html` — Desktop · Settings
+- `DeskSite.dc.html` — Desktop · Website
+- `DeskCustomers.dc.html` — Desktop · Customers
+- `DeskSuppliers.dc.html` — Desktop · Suppliers
+- `DeskStaff.dc.html` — Desktop · Staff
+- `DeskInvoices.dc.html` — Desktop · Invoices
+- `DeskOrders.dc.html` — Desktop · Orders
+
+### Website, partner and admin
+
+- `SiteHome.dc.html` — W15 Website home
+- `SitePricing.dc.html` — W16 Website prices
+- `AffHome.dc.html` — X2 Partner home
+- `AffLink.dc.html` — X3 Partner link
+- `AffReferrals.dc.html` — X4 Partner referrals
+- `AffPayouts.dc.html` — X5 Partner payouts
+- `AffPromo.dc.html` — X6 Partner codes
+- `AffAssets.dc.html` — X7 Partner assets
+- `AdminHome.dc.html` — X8 Admin home
+- `AdminShops.dc.html` — X9 Admin shops
+- `AdminPayouts.dc.html` — X10 Admin payouts
+- `AdminPromo.dc.html` — X11 Admin codes
+- `AdminActivity.dc.html` — X12 Admin activity
+
+### Other files
+
+- `canvas.json` — the canvas: its pages, where each artboard sits, its notes and shapes
+- `_runtime/` — what runs the pages in a browser; not part of the design
+
+## Viewing
+
+To view a page, start a local web server in this folder (for example `python3 -I -m http.server`), then open an artboard’s `.dc.html` file through it. Opening the file directly may not work, because some browsers block its scripts.
+
+## Left out of this export
+
+The export never includes hidden files (files whose names start with a dot) or
+files the editor keeps for its own use.

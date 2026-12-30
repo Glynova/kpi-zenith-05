@@ -11,7 +11,10 @@ import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
-async function requirePlatformAdmin(context: any) {
+async function requirePlatformAdmin(
+  context: any,
+  required: "readonly" | "operations" | "superadmin" = "readonly",
+) {
   const { data, error } = await context.supabase
     .from("platform_admins")
     .select("user_id")
@@ -20,150 +23,68 @@ async function requirePlatformAdmin(context: any) {
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) throw new Error("Forbidden");
+  const { assertSupabaseAdminReady } = await import("@/lib/supabase-recovery.server");
+  assertSupabaseAdminReady();
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { assertPlatformAdminPermission } = await import("@/lib/admin-team.server");
+  await assertPlatformAdminPermission(supabaseAdmin as any, context.userId, required);
   return supabaseAdmin as any;
 }
 
+const adminDateRangeInput = z
+  .object({
+    preset: z.enum(["today", "last7", "last30", "month", "all", "custom"]).optional(),
+    startDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    endDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+  })
+  .optional()
+  .default({});
+
 export const adminOverview = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .inputValidator((d: unknown) => adminDateRangeInput.parse(d))
+  .handler(async ({ data, context }) => {
     const admin = await requirePlatformAdmin(context);
-    const [
-      { count: businesses },
-      { count: users },
-      { data: subs },
-      { data: plans },
-      { data: commissions },
-      { data: referrals },
-    ] = await Promise.all([
-      admin.from("businesses").select("id", { count: "exact", head: true }),
-      admin.from("profiles").select("id", { count: "exact", head: true }),
-      admin.from("subscriptions").select("id, business_id, plan_id, status"),
-      admin.from("subscription_plans").select("id, slug, name, price"),
-      admin.from("affiliate_commissions").select("commission_amount, status, business_id"),
-      admin.from("affiliate_referrals").select("business_id"),
-    ]);
-
-    const planMap = new Map<string, any>((plans ?? []).map((p: any) => [p.id, p]));
-    const priceOf = (s: any) => Number(planMap.get(s.plan_id)?.price ?? 0);
-    const active = (subs ?? []).filter((s: any) => s.status === "active");
-    const mrr = active.reduce((sum: number, s: any) => sum + priceOf(s), 0);
-    const referredIds = new Set((referrals ?? []).map((r: any) => r.business_id));
-    const affiliateMrr = active
-      .filter((s: any) => referredIds.has(s.business_id))
-      .reduce((sum: number, s: any) => sum + priceOf(s), 0);
-    const pendingCommissions = (commissions ?? [])
-      .filter((c: any) => c.status === "pending" || c.status === "approved")
-      .reduce((s: number, c: any) => s + Number(c.commission_amount ?? 0), 0);
-
-    return {
-      businesses: businesses ?? 0,
-      users: users ?? 0,
-      activeSubscriptions: active.length,
-      trials: (subs ?? []).filter((s: any) => s.status === "trialing").length,
-      pastDue: (subs ?? []).filter((s: any) => ["past_due", "unpaid"].includes(s.status)).length,
-      mrr: Math.round(mrr * 100) / 100,
-      affiliateMrr: Math.round(affiliateMrr * 100) / 100,
-      pendingCommissions: Math.round(pendingCommissions * 100) / 100,
-      referredBusinesses: referredIds.size,
-    };
+    const { resolveAdminOverview } = await import("@/lib/platform-admin.server");
+    return resolveAdminOverview(admin, data);
   });
 
 export const adminBusinesses = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const admin = await requirePlatformAdmin(context);
-    const [{ data: businesses }, { data: subs }, { data: plans }, { data: members }] =
-      await Promise.all([
-        admin.from("businesses").select("*").order("created_at", { ascending: false }).limit(500),
-        admin
-          .from("subscriptions")
-          .select("business_id, status, plan_id, trial_ends_at, current_period_end"),
-        admin.from("subscription_plans").select("id, name, slug, price"),
-        admin.from("user_businesses").select("business_id, user_id, role, status"),
-      ]);
-    const planMap = new Map<string, any>((plans ?? []).map((p: any) => [p.id, p]));
-    const subMap = new Map<string, any>((subs ?? []).map((s: any) => [s.business_id, s]));
-    return {
-      businesses: (businesses ?? []).map((b: any) => {
-        const s = subMap.get(b.id);
-        return {
-          ...b,
-          status: s?.status ?? "free",
-          plan: planMap.get(s?.plan_id)?.name ?? "Free",
-          price: Number(planMap.get(s?.plan_id)?.price ?? 0),
-          trial_ends_at: s?.trial_ends_at ?? null,
-          current_period_end: s?.current_period_end ?? null,
-          members: (members ?? []).filter((m: any) => m.business_id === b.id).length,
-        };
-      }),
-    };
+    const { resolveAdminBusinessesList } = await import("@/lib/platform-admin.server");
+    return resolveAdminBusinessesList(admin);
   });
 
 export const adminUsers = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const admin = await requirePlatformAdmin(context);
-    const [{ data: profiles }, { data: memberships }, { data: businesses }] = await Promise.all([
-      admin.from("profiles").select("*").order("created_at", { ascending: false }).limit(500),
-      admin.from("user_businesses").select("user_id, business_id, role, status"),
-      admin.from("businesses").select("id, name"),
-    ]);
-    const bizMap = new Map<string, string>((businesses ?? []).map((b: any) => [b.id, b.name]));
-    return {
-      users: (profiles ?? []).map((p: any) => ({
-        ...p,
-        memberships: (memberships ?? [])
-          .filter((m: any) => m.user_id === p.id)
-          .map((m: any) => ({ ...m, business_name: bizMap.get(m.business_id) ?? "—" })),
-      })),
-    };
+    const { resolveAdminUsersList } = await import("@/lib/platform-admin.server");
+    return resolveAdminUsersList(admin);
   });
 
 export const adminSubscriptions = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .inputValidator((d: unknown) => adminDateRangeInput.parse(d))
+  .handler(async ({ data, context }) => {
     const admin = await requirePlatformAdmin(context);
-    const [
-      { data: subs },
-      { data: plans },
-      { data: businesses },
-      { data: payments },
-      { data: invoices },
-    ] = await Promise.all([
-      admin.from("subscriptions").select("*").order("created_at", { ascending: false }),
-      admin.from("subscription_plans").select("*").order("sort_order"),
-      admin.from("businesses").select("id, name"),
-      admin
-        .from("subscription_payments")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(200),
-      admin
-        .from("billing_invoices")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(200),
-    ]);
-    const bizMap = new Map<string, string>((businesses ?? []).map((b: any) => [b.id, b.name]));
-    const planMap = new Map<string, any>((plans ?? []).map((p: any) => [p.id, p]));
-    return {
-      subscriptions: (subs ?? []).map((s: any) => ({
-        ...s,
-        business_name: bizMap.get(s.business_id) ?? "—",
-        plan_name: planMap.get(s.plan_id)?.name ?? "—",
-        plan_price: Number(planMap.get(s.plan_id)?.price ?? 0),
-      })),
-      plans: plans ?? [],
-      payments: (payments ?? []).map((p: any) => ({
-        ...p,
-        business_name: bizMap.get(p.business_id) ?? "—",
-      })),
-      invoices: (invoices ?? []).map((i: any) => ({
-        ...i,
-        business_name: bizMap.get(i.business_id) ?? "—",
-      })),
-    };
+    const { resolveAdminSubscriptions } = await import("@/lib/platform-admin.server");
+    const { isAllAccessSlug } = await import("@/lib/billing");
+    const result = await resolveAdminSubscriptions(admin, data);
+    if (!result.plans.some((p: any) => p.status === "active" && isAllAccessSlug(p.slug))) {
+      const { ensureAllAccessPlansSeeded } = await import("@/lib/billing.server");
+      await ensureAllAccessPlansSeeded(admin);
+      return resolveAdminSubscriptions(admin, data);
+    }
+    return result;
   });
 
 export const adminEvents = createServerFn({ method: "GET" })
@@ -198,6 +119,7 @@ export const adminAffiliates = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const admin = await requirePlatformAdmin(context);
+    const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
     const [
       { data: applications },
       { data: partners },
@@ -205,6 +127,8 @@ export const adminAffiliates = createServerFn({ method: "GET" })
       { data: commissions },
       { data: payouts },
       { data: settings },
+      { data: businesses },
+      fx,
     ] = await Promise.all([
       admin.from("affiliate_applications").select("*").order("created_at", { ascending: false }),
       admin.from("affiliate_partners").select("*").order("created_at", { ascending: false }),
@@ -216,33 +140,81 @@ export const adminAffiliates = createServerFn({ method: "GET" })
         .limit(500),
       admin.from("affiliate_payouts").select("*").order("created_at", { ascending: false }),
       admin.from("platform_settings").select("value").eq("key", "affiliate").maybeSingle(),
+      admin.from("businesses").select("id, name"),
+      getUsdToPhpRateInfo(),
     ]);
 
+    const {
+      computeNextPayoutDate,
+      evaluatePayoutEligibility,
+      extractPartnerBankDetails,
+      hasCompletePartnerBankDetails,
+      parseAffiliateDefaultsConfig,
+      summariseCommissionsByCurrency,
+    } = await import("@/lib/affiliate");
+
+    const defaultsRaw = (settings?.value ?? {}) as Record<string, any>;
+    const defaultsConfig = parseAffiliateDefaultsConfig(defaultsRaw);
+    const nextPayoutDate = computeNextPayoutDate(defaultsConfig.payoutSchedule);
+    const businessNames = new Map<string, string>(
+      (businesses ?? []).map((b: any) => [b.id, b.name]),
+    );
+
     const byPartner = (id: string) => (commissions ?? []).filter((c: any) => c.partner_id === id);
+    const partnerMap = new Map<string, any>();
+    const enrichedPartners = (partners ?? []).map((p: any) => {
+      const rows = byPartner(p.id);
+      const currencyBreakdown = summariseCommissionsByCurrency(rows, fx.rate);
+      const refs = (referrals ?? []).filter((r: any) => r.partner_id === p.id);
+      const bankDetails = extractPartnerBankDetails(p);
+      const bankComplete = hasCompletePartnerBankDetails(bankDetails);
+      const payoutEligibility = evaluatePayoutEligibility({
+        unpaidPhpEquivalent: currencyBreakdown.unbatched.phpEquivalent,
+        minPayoutPhp: defaultsConfig.payoutSchedule.minPayoutPhp,
+        bankComplete,
+        partnerStatus: String(p.status ?? "active"),
+      });
+      const fallbackSlug =
+        typeof p.payout_details?.referral_slug === "string" ? p.payout_details.referral_slug : null;
+      const item = {
+        ...p,
+        referral_slug: p.referral_slug ?? fallbackSlug ?? null,
+        referral_count: refs.length,
+        active_count: refs.filter((r: any) => r.status === "active").length,
+        attributed_revenue: currencyBreakdown.attributedRevenue.phpEquivalent,
+        lifetime_commission: currencyBreakdown.lifetime.phpEquivalent,
+        payout_balance: currencyBreakdown.unpaid.phpEquivalent,
+        unbatched_balance: currencyBreakdown.unbatched.phpEquivalent,
+        currencyBreakdown,
+        bankDetails,
+        bankComplete,
+        payoutEligibility,
+      };
+      partnerMap.set(p.id, item);
+      return item;
+    });
+
     return {
       applications: applications ?? [],
-      partners: (partners ?? []).map((p: any) => {
-        const rows = byPartner(p.id);
-        const earned = rows.reduce((s: number, c: any) => s + Number(c.commission_amount ?? 0), 0);
-        const unpaid = rows
-          .filter((c: any) => c.status === "pending" || c.status === "approved")
-          .reduce((s: number, c: any) => s + Number(c.commission_amount ?? 0), 0);
-        const refs = (referrals ?? []).filter((r: any) => r.partner_id === p.id);
+      partners: enrichedPartners,
+      referrals: referrals ?? [],
+      commissions: (commissions ?? []).map((c: any) => ({
+        ...c,
+        business_name: c.business_id ? (businessNames.get(c.business_id) ?? "Shop") : "Shop",
+        partner_name: partnerMap.get(c.partner_id)?.display_name ?? "Partner",
+      })),
+      payouts: (payouts ?? []).map((pay: any) => {
+        const partner = partnerMap.get(pay.partner_id);
         return {
-          ...p,
-          referral_count: refs.length,
-          active_count: refs.filter((r: any) => r.status === "active").length,
-          attributed_revenue:
-            Math.round(rows.reduce((s: number, c: any) => s + Number(c.net_amount ?? 0), 0) * 100) /
-            100,
-          lifetime_commission: Math.round(earned * 100) / 100,
-          payout_balance: Math.round(unpaid * 100) / 100,
+          ...pay,
+          partner_name: partner?.display_name ?? "Partner",
+          bankDetails: partner?.bankDetails ?? null,
         };
       }),
-      referrals: referrals ?? [],
-      commissions: commissions ?? [],
-      payouts: payouts ?? [],
-      defaults: (settings?.value ?? {}) as Record<string, any>,
+      defaults: defaultsRaw,
+      defaultsConfig,
+      nextPayoutDate,
+      fxRate: fx.rate,
     };
   });
 
@@ -262,7 +234,7 @@ export const reviewAffiliateApplication = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "operations");
     const { data: application } = await admin
       .from("affiliate_applications")
       .select("*")
@@ -289,24 +261,43 @@ export const reviewAffiliateApplication = createServerFn({ method: "POST" })
       .maybeSingle();
     if (existing) return { ok: true, partnerId: existing.id as string };
 
-    const { affiliateDefaults, generateReferralCode } = await import("@/lib/affiliate.server");
+    const {
+      affiliateDefaults,
+      generateReferralCode,
+      generateReferralSlug,
+      isMissingReferralSlugColumnError,
+    } = await import("@/lib/affiliate.server");
     const defaults = await affiliateDefaults(admin);
     const code = await generateReferralCode(admin, application.full_name);
-    const { data: partner, error } = await admin
+    const slug = await generateReferralSlug(admin, application.full_name, code);
+    const basePartnerRow = {
+      user_id: application.user_id,
+      application_id: application.id,
+      display_name: application.full_name,
+      email: application.email,
+      company: application.company,
+      website: application.website,
+      referral_code: code,
+      commission_rate: data.commissionRate ?? defaults.rate,
+      commission_duration: data.commissionDuration ?? defaults.duration,
+    };
+
+    let { data: partner, error } = await admin
       .from("affiliate_partners")
-      .insert({
-        user_id: application.user_id,
-        application_id: application.id,
-        display_name: application.full_name,
-        email: application.email,
-        company: application.company,
-        website: application.website,
-        referral_code: code,
-        commission_rate: data.commissionRate ?? defaults.rate,
-        commission_duration: data.commissionDuration ?? defaults.duration,
-      })
+      .insert({ ...basePartnerRow, referral_slug: slug })
       .select("id")
       .maybeSingle();
+
+    if (error && isMissingReferralSlugColumnError(error)) {
+      const retry = await admin
+        .from("affiliate_partners")
+        .insert({ ...basePartnerRow, payout_details: { referral_slug: slug } })
+        .select("id")
+        .maybeSingle();
+      partner = retry.data;
+      error = retry.error;
+    }
+
     if (error) throw new Error(error.message);
     return { ok: true, partnerId: partner?.id as string };
   });
@@ -327,7 +318,7 @@ export const updateAffiliatePartner = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "operations");
     const patch: Record<string, any> = {};
     if (data.status) patch["status"] = data.status;
     if (data.commissionRate != null) patch["commission_rate"] = data.commissionRate;
@@ -345,21 +336,65 @@ export const updateAffiliateDefaults = createServerFn({ method: "POST" })
       .object({
         rate: z.number().min(0).max(100),
         duration: z.enum(["lifetime", "12_months", "6_months", "first_payment"]),
+        payoutCadence: z.enum(["monthly", "semi_monthly", "weekly", "manual"]).optional(),
+        payoutDay: z.number().int().min(1).max(31).optional(),
+        secondPayoutDay: z.number().int().min(1).max(31).optional(),
+        weekday: z.number().int().min(0).max(6).optional(),
+        minPayoutPhp: z.number().min(0).max(1_000_000).optional(),
+        nextPayoutOverrideDate: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .nullable()
+          .optional(),
+        scheduleNote: z.string().max(300).nullable().optional(),
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "superadmin");
+    const { parseAffiliateDefaultsConfig, serializeAffiliateDefaultsConfig } =
+      await import("@/lib/affiliate");
+    const { data: existing } = await admin
+      .from("platform_settings")
+      .select("value")
+      .eq("key", "affiliate")
+      .maybeSingle();
+    const currentRaw = ((existing?.value ?? {}) as Record<string, unknown>) || {};
+    const parsed = parseAffiliateDefaultsConfig(currentRaw);
+
+    const nextConfig = {
+      defaultCommissionRate: data.rate,
+      defaultCommissionDuration: data.duration,
+      payoutSchedule: {
+        cadence: data.payoutCadence ?? parsed.payoutSchedule.cadence,
+        payoutDay: data.payoutDay ?? parsed.payoutSchedule.payoutDay,
+        secondPayoutDay: data.secondPayoutDay ?? parsed.payoutSchedule.secondPayoutDay,
+        weekday: data.weekday ?? parsed.payoutSchedule.weekday,
+        minPayoutPhp: data.minPayoutPhp ?? parsed.payoutSchedule.minPayoutPhp,
+        nextPayoutOverrideDate:
+          data.nextPayoutOverrideDate !== undefined
+            ? data.nextPayoutOverrideDate
+            : parsed.payoutSchedule.nextPayoutOverrideDate,
+        scheduleNote:
+          data.scheduleNote !== undefined ? data.scheduleNote : parsed.payoutSchedule.scheduleNote,
+      },
+    };
+
+    const nextValue = {
+      ...currentRaw,
+      ...serializeAffiliateDefaultsConfig(nextConfig),
+    };
+
     const { error } = await admin.from("platform_settings").upsert(
       {
         key: "affiliate",
-        value: { default_commission_rate: data.rate, default_commission_duration: data.duration },
+        value: nextValue,
         updated_at: new Date().toISOString(),
       },
       { onConflict: "key" },
     );
     if (error) throw new Error(error.message);
-    return { ok: true };
+    return { ok: true, defaultsConfig: nextConfig };
   });
 
 export const setCommissionStatus = createServerFn({ method: "POST" })
@@ -373,7 +408,7 @@ export const setCommissionStatus = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "operations");
     const { error } = await admin
       .from("affiliate_commissions")
       .update({ status: data.status })
@@ -383,38 +418,85 @@ export const setCommissionStatus = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-/** Creates a payout batch from a partner's approved/pending commissions. */
+/** Creates a payout batch from a partner's unbatched pending/approved commissions in PHP equivalent. */
 export const createAffiliatePayout = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ partnerId: z.string().uuid(), notes: z.string().max(500).optional() }).parse(d),
+    z
+      .object({
+        partnerId: z.string().uuid(),
+        notes: z.string().max(500).optional(),
+        overrideMinimum: z.boolean().optional(),
+      })
+      .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
-    const { data: rows } = await admin
-      .from("affiliate_commissions")
-      .select("id, commission_amount, currency")
-      .eq("partner_id", data.partnerId)
-      .is("payout_id", null)
-      .in("status", ["pending", "approved"]);
+    const admin = await requirePlatformAdmin(context, "superadmin");
+    const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
+    const {
+      extractPartnerBankDetails,
+      formatCommissionMoney,
+      formatPartnerBankSummary,
+      parseAffiliateDefaultsConfig,
+      round2,
+      summariseCommissionsByCurrency,
+    } = await import("@/lib/affiliate");
+
+    const [{ data: partner }, { data: rows }, { data: settings }, fx] = await Promise.all([
+      admin
+        .from("affiliate_partners")
+        .select("id, display_name, status, payout_method, payout_details")
+        .eq("id", data.partnerId)
+        .maybeSingle(),
+      admin
+        .from("affiliate_commissions")
+        .select("id, commission_amount, net_amount, currency, status, entry_type, payout_id")
+        .eq("partner_id", data.partnerId)
+        .is("payout_id", null)
+        .in("status", ["pending", "approved"]),
+      admin.from("platform_settings").select("value").eq("key", "affiliate").maybeSingle(),
+      getUsdToPhpRateInfo(),
+    ]);
+
+    if (!partner) throw new Error("Partner not found");
     const list = (rows ?? []) as any[];
-    if (!list.length) throw new Error("No unpaid commissions for this partner");
-    const amount =
-      Math.round(list.reduce((s, r) => s + Number(r.commission_amount ?? 0), 0) * 100) / 100;
-    if (amount <= 0) throw new Error("Payout balance is zero");
+    if (!list.length) throw new Error("No unbatched commissions for this partner");
+
+    const breakdown = summariseCommissionsByCurrency(list, fx.rate);
+    const amountPhp = round2(breakdown.unbatched.phpEquivalent);
+    if (amountPhp <= 0) throw new Error("Payout balance is zero");
+
+    const defaultsConfig = parseAffiliateDefaultsConfig(
+      (settings?.value ?? {}) as Record<string, unknown>,
+    );
+    const minPhp = defaultsConfig.payoutSchedule.minPayoutPhp;
+    if (!data.overrideMinimum && amountPhp < minPhp) {
+      throw new Error(
+        `Unpaid balance (${formatCommissionMoney(amountPhp, "PHP")}) is below the minimum payout threshold of ${formatCommissionMoney(minPhp, "PHP")}.`,
+      );
+    }
+
+    const bankDetails = extractPartnerBankDetails(partner);
+    const bankSnapshot = formatPartnerBankSummary(bankDetails);
+    const fxNote =
+      breakdown.unbatched.usd > 0
+        ? `Includes ${formatCommissionMoney(breakdown.unbatched.usd, "USD", { decimals: true })} converted at ₱${fx.rate.toFixed(2)}/USD`
+        : null;
+    const noteParts = [bankSnapshot, fxNote, data.notes?.trim() || null].filter(Boolean);
 
     const { data: payout, error } = await admin
       .from("affiliate_payouts")
       .insert({
         partner_id: data.partnerId,
-        amount,
-        currency: list[0]?.currency ?? "PHP",
+        amount: amountPhp,
+        currency: "PHP",
+        method: partner.payout_method || bankDetails.method || null,
         status: "pending",
-        notes: data.notes ?? null,
+        notes: noteParts.join(" · ").slice(0, 500) || null,
       })
       .select("id")
       .maybeSingle();
-    if (error) throw new Error(error.message);
+    if (error || !payout) throw new Error(error?.message ?? "Could not create payout batch.");
 
     await admin
       .from("affiliate_commissions")
@@ -423,7 +505,13 @@ export const createAffiliatePayout = createServerFn({ method: "POST" })
         "id",
         list.map((r) => r.id),
       );
-    return { ok: true, payoutId: payout.id as string, amount };
+    return {
+      ok: true,
+      payoutId: payout.id as string,
+      amount: amountPhp,
+      currency: "PHP" as const,
+      fxRate: fx.rate,
+    };
   });
 
 export const updateAffiliatePayout = createServerFn({ method: "POST" })
@@ -435,26 +523,39 @@ export const updateAffiliatePayout = createServerFn({ method: "POST" })
         status: z.enum(["pending", "processing", "paid", "failed", "cancelled"]),
         reference: z.string().max(120).optional(),
         method: z.string().max(60).optional(),
+        notes: z.string().max(500).optional(),
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "superadmin");
     const paid = data.status === "paid";
+    const releaseCommissions = data.status === "failed" || data.status === "cancelled";
+
+    const updatePatch: Record<string, unknown> = {
+      status: data.status,
+      paid_at: paid ? new Date().toISOString() : null,
+    };
+    if (data.reference !== undefined) updatePatch["reference"] = data.reference.trim() || null;
+    if (data.method !== undefined) updatePatch["method"] = data.method.trim() || null;
+    if (data.notes !== undefined) updatePatch["notes"] = data.notes.trim() || null;
+
     const { error } = await admin
       .from("affiliate_payouts")
-      .update({
-        status: data.status,
-        reference: data.reference ?? null,
-        method: data.method ?? null,
-        paid_at: paid ? new Date().toISOString() : null,
-      })
+      .update(updatePatch)
       .eq("id", data.payoutId);
     if (error) throw new Error(error.message);
+
     if (paid) {
       await admin
         .from("affiliate_commissions")
         .update({ status: "paid" })
+        .eq("payout_id", data.payoutId)
+        .neq("status", "reversed");
+    } else if (releaseCommissions) {
+      await admin
+        .from("affiliate_commissions")
+        .update({ payout_id: null, status: "pending" })
         .eq("payout_id", data.payoutId)
         .neq("status", "reversed");
     }
@@ -469,64 +570,157 @@ const promoInput = z.object({
   discountType: z.enum(["percentage", "fixed"]),
   discountValue: z.number().positive(),
   duration: z.enum(["first_payment", "forever", "12_months", "6_months", "3_months"]),
-  applicablePlans: z.array(z.enum(["free", "pro", "business"])).default([]),
+  applicablePlans: z.array(z.string().min(1).max(60)).default([]),
   minAmount: z.number().min(0).nullable().optional(),
   startsAt: z.string().nullable().optional(),
   endsAt: z.string().nullable().optional(),
   maxRedemptions: z.number().int().min(1).nullable().optional(),
-  maxPerBusiness: z.number().int().min(1).default(1),
+  maxPerBusiness: z.number().int().min(1).nullable().optional(),
   active: z.boolean().default(true),
+  showInBanner: z.boolean().optional().default(false),
   affiliatePartnerId: z.string().uuid().nullable().optional(),
 });
+
+const HEADER_PROMO_SETTING_KEY = "header_promo_banner";
+
+function isMissingBannerColumnError(error: unknown): boolean {
+  const msg = String((error as { message?: string } | null)?.message ?? error ?? "");
+  const code = String((error as { code?: string } | null)?.code ?? "");
+  return code === "PGRST204" || code === "42703" || msg.includes("show_in_banner");
+}
+
+async function readHeaderPromoId(admin: any): Promise<string | null> {
+  try {
+    const { data, error } = await admin
+      .from("platform_settings")
+      .select("value")
+      .eq("key", HEADER_PROMO_SETTING_KEY)
+      .maybeSingle();
+    if (error || !data) return null;
+    const raw = (data.value as { promo_id?: unknown } | null)?.promo_id;
+    return typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeHeaderPromoId(admin: any, promoId: string | null): Promise<void> {
+  const { error } = await admin.from("platform_settings").upsert(
+    {
+      key: HEADER_PROMO_SETTING_KEY,
+      value: { promo_id: promoId },
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "key" },
+  );
+  if (error) throw new Error(error.message);
+}
 
 export const adminPromoCodes = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const admin = await requirePlatformAdmin(context);
-    const [{ data: codes }, { data: redemptions }, { data: partners }] = await Promise.all([
-      admin.from("promo_codes").select("*").order("created_at", { ascending: false }),
-      admin
-        .from("promo_code_redemptions")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(300),
-      admin.from("affiliate_partners").select("id, display_name, referral_code"),
-    ]);
-    return { codes: codes ?? [], redemptions: redemptions ?? [], partners: partners ?? [] };
+    const [{ data: codes }, { data: redemptions }, { data: partners }, headerPromoId] =
+      await Promise.all([
+        admin.from("promo_codes").select("*").order("created_at", { ascending: false }),
+        admin
+          .from("promo_code_redemptions")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(300),
+        admin.from("affiliate_partners").select("id, display_name, referral_code, status"),
+        readHeaderPromoId(admin),
+      ]);
+    const normalizedCodes = (codes ?? []).map((c: any) => ({
+      ...c,
+      show_in_banner: headerPromoId ? c.id === headerPromoId : Boolean(c.show_in_banner),
+    }));
+    return { codes: normalizedCodes, redemptions: redemptions ?? [], partners: partners ?? [] };
   });
 
 export const upsertPromoCode = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => promoInput.extend({ id: z.string().uuid().optional() }).parse(d))
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
-    const row = {
-      code: data.code.trim().toUpperCase(),
-      description: data.description ?? null,
+    const admin = await requirePlatformAdmin(context, "operations");
+    if (data.discountType === "percentage" && data.discountValue > 100) {
+      throw new Error("A percentage discount cannot exceed 100%");
+    }
+    const startsAt = data.startsAt?.trim() ? new Date(data.startsAt).toISOString() : null;
+    const endsAt = data.endsAt?.trim() ? new Date(data.endsAt).toISOString() : null;
+    if (startsAt && endsAt && new Date(endsAt).getTime() < new Date(startsAt).getTime()) {
+      throw new Error("End date must be on or after the start date");
+    }
+
+    const cleanCode = data.code.trim().toUpperCase();
+    const baseRow = {
+      code: cleanCode,
+      description: data.description?.trim() || null,
       discount_type: data.discountType,
       discount_value: data.discountValue,
       duration: data.duration,
       applicable_plans: data.applicablePlans,
       min_amount: data.minAmount ?? null,
-      starts_at: data.startsAt || null,
-      ends_at: data.endsAt || null,
+      starts_at: startsAt,
+      ends_at: endsAt,
       max_redemptions: data.maxRedemptions ?? null,
-      max_per_business: data.maxPerBusiness,
+      max_per_business: data.maxPerBusiness === undefined ? 1 : data.maxPerBusiness,
       active: data.active,
       affiliate_partner_id: data.affiliatePartnerId ?? null,
-      created_by: context.userId,
     };
-    if (data.discountType === "percentage" && data.discountValue > 100) {
-      throw new Error("A percentage discount cannot exceed 100%");
+
+    const rowWithBanner = { ...baseRow, show_in_banner: data.showInBanner };
+    let savedId: string | null = data.id ?? null;
+
+    if (data.showInBanner) {
+      const clearRes = await admin
+        .from("promo_codes")
+        .update({ show_in_banner: false })
+        .eq("show_in_banner", true);
+      if (clearRes.error && !isMissingBannerColumnError(clearRes.error)) {
+        throw new Error(clearRes.error.message);
+      }
     }
-    const query = data.id
-      ? admin.from("promo_codes").update(row).eq("id", data.id)
-      : admin.from("promo_codes").insert(row);
-    const { error } = await query;
-    if (error) {
-      if ((error as any).code === "23505") throw new Error("That code already exists");
-      throw new Error(error.message);
+
+    let writeRes = data.id
+      ? await admin
+          .from("promo_codes")
+          .update(rowWithBanner)
+          .eq("id", data.id)
+          .select("id")
+          .single()
+      : await admin
+          .from("promo_codes")
+          .insert({ ...rowWithBanner, created_by: context.userId })
+          .select("id")
+          .single();
+
+    if (writeRes.error && isMissingBannerColumnError(writeRes.error)) {
+      writeRes = data.id
+        ? await admin.from("promo_codes").update(baseRow).eq("id", data.id).select("id").single()
+        : await admin
+            .from("promo_codes")
+            .insert({ ...baseRow, created_by: context.userId })
+            .select("id")
+            .single();
     }
+
+    if (writeRes.error) {
+      if ((writeRes.error as any).code === "23505") throw new Error("That code already exists");
+      throw new Error(writeRes.error.message);
+    }
+
+    if (writeRes.data?.id) savedId = String(writeRes.data.id);
+
+    if (data.showInBanner && savedId) {
+      await writeHeaderPromoId(admin, savedId);
+    } else if (!data.showInBanner && savedId) {
+      const currentBannerId = await readHeaderPromoId(admin);
+      if (currentBannerId === savedId) {
+        await writeHeaderPromoId(admin, null);
+      }
+    }
+
     return { ok: true };
   });
 
@@ -534,11 +728,261 @@ export const setPromoCodeActive = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), active: z.boolean() }).parse(d))
   .handler(async ({ data, context }) => {
-    const admin = await requirePlatformAdmin(context);
+    const admin = await requirePlatformAdmin(context, "operations");
     const { error } = await admin
       .from("promo_codes")
       .update({ active: data.active })
       .eq("id", data.id);
     if (error) throw new Error(error.message);
     return { ok: true };
+  });
+
+export const setPromoCodeBanner = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ id: z.string().uuid(), showInBanner: z.boolean() }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const admin = await requirePlatformAdmin(context, "operations");
+    const currentBannerId = await readHeaderPromoId(admin);
+    if (data.showInBanner) {
+      await writeHeaderPromoId(admin, data.id);
+    } else if (currentBannerId === data.id) {
+      await writeHeaderPromoId(admin, null);
+    }
+
+    // Best-effort sync to promo_codes.show_in_banner when the migration has been applied
+    if (data.showInBanner) {
+      const clearRes = await admin
+        .from("promo_codes")
+        .update({ show_in_banner: false })
+        .neq("id", data.id)
+        .eq("show_in_banner", true);
+      if (clearRes.error && !isMissingBannerColumnError(clearRes.error)) {
+        throw new Error(clearRes.error.message);
+      }
+    }
+    const syncRes = await admin
+      .from("promo_codes")
+      .update({ show_in_banner: data.showInBanner })
+      .eq("id", data.id);
+    if (syncRes.error && !isMissingBannerColumnError(syncRes.error)) {
+      throw new Error(syncRes.error.message);
+    }
+
+    return { ok: true };
+  });
+
+export const getPublicHeaderPromo = createServerFn({ method: "GET" }).handler(async () => {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { selectPublicHeaderPromo } = await import("@/lib/promo-banner");
+    const admin = supabaseAdmin as any;
+
+    const headerPromoId = await readHeaderPromoId(admin);
+
+    const fullColumns =
+      "id, code, description, discount_type, discount_value, starts_at, ends_at, active, show_in_banner, affiliate_partner_id, max_redemptions, redemption_count, created_at";
+    const fallbackColumns =
+      "id, code, description, discount_type, discount_value, starts_at, ends_at, active, affiliate_partner_id, max_redemptions, redemption_count, created_at";
+
+    let listRes = await admin
+      .from("promo_codes")
+      .select(fullColumns)
+      .eq("active", true)
+      .order("created_at", { ascending: false })
+      .limit(25);
+
+    if (listRes.error && isMissingBannerColumnError(listRes.error)) {
+      listRes = await admin
+        .from("promo_codes")
+        .select(fallbackColumns)
+        .eq("active", true)
+        .order("created_at", { ascending: false })
+        .limit(25);
+    }
+
+    const rows = Array.isArray(listRes.data) ? [...listRes.data] : [];
+
+    if (headerPromoId && !rows.some((row) => row?.id === headerPromoId)) {
+      let pinnedRes = await admin
+        .from("promo_codes")
+        .select(fullColumns)
+        .eq("id", headerPromoId)
+        .eq("active", true)
+        .maybeSingle();
+
+      if (pinnedRes.error && isMissingBannerColumnError(pinnedRes.error)) {
+        pinnedRes = await admin
+          .from("promo_codes")
+          .select(fallbackColumns)
+          .eq("id", headerPromoId)
+          .eq("active", true)
+          .maybeSingle();
+      }
+
+      if (!pinnedRes.error && pinnedRes.data) {
+        rows.unshift(pinnedRes.data);
+      }
+    }
+
+    if (rows.length === 0) return null;
+    return selectPublicHeaderPromo(rows, Date.now(), { pinnedId: headerPromoId });
+  } catch {
+    return null;
+  }
+});
+
+/* ------------------------------------------- user & business lifecycle */
+
+export const adminInspectUserDeletion = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ targetUserId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const admin = await requirePlatformAdmin(context, "superadmin");
+    const { inspectUserDeletion } = await import("@/lib/platform-admin.server");
+    return inspectUserDeletion(admin, context.userId, data.targetUserId);
+  });
+
+export const adminDeleteUser = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ targetUserId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const admin = await requirePlatformAdmin(context, "superadmin");
+    const { deleteUserAccountByAdmin } = await import("@/lib/platform-admin.server");
+    return deleteUserAccountByAdmin(admin, context.userId, data.targetUserId);
+  });
+
+export const adminTransferOwnership = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().uuid(),
+        newOwnerUserId: z.string().uuid(),
+        previousOwnerAction: z.enum(["demote", "remove"]).optional(),
+        previousOwnerUserId: z.string().uuid().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const admin = await requirePlatformAdmin(context, "superadmin");
+    const { transferBusinessOwnership } = await import("@/lib/platform-admin.server");
+    return transferBusinessOwnership(admin, context.userId, data);
+  });
+
+export const adminSetBusinessLifecycle = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().uuid(),
+        action: z.enum(["deactivate", "restore"]),
+        reason: z.string().max(400).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const admin = await requirePlatformAdmin(context, "superadmin");
+    const { setBusinessLifecycle } = await import("@/lib/platform-admin.server");
+    return setBusinessLifecycle(admin, context.userId, data);
+  });
+
+const adminTaxStatusValues = [
+  "vat_registered",
+  "non_vat",
+  "exempt",
+  "gst_registered",
+  "sales_tax_registered",
+  "other",
+  "non_gst",
+  "not_collecting",
+  "not_registered",
+] as const;
+
+export const adminSetUpUserBusiness = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        mode: z.enum(["full", "starter"]),
+        targetUserId: z.string().uuid(),
+        existingBusinessId: z.string().uuid().nullish(),
+        shopName: z.string().trim().min(1, "Enter a shop name.").max(160),
+        dbType: z.string().min(1).max(60),
+        country: z.string().trim().min(2).max(8).optional(),
+        countryName: z.string().trim().min(1).max(160).optional(),
+        packCountryCode: z.string().trim().min(2).max(8).optional(),
+        taxStatus: z.enum(adminTaxStatusValues).optional(),
+        currencyCode: z.string().trim().min(3).max(8).optional(),
+        timezone: z.string().trim().min(1).max(120).optional(),
+        city: z.string().trim().max(240).optional(),
+        multiShop: z.boolean().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const admin = await requirePlatformAdmin(context, "operations");
+    const { setUpUserBusinessByAdmin } = await import("@/lib/platform-admin.server");
+    return setUpUserBusinessByAdmin(admin, context.userId, data);
+  });
+
+export const adminInviteMember = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        email: z.string().email("Enter a valid email address."),
+        fullName: z.string().max(120).optional(),
+        role: z.enum(["administrator", "support", "user"]),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const required = data.role === "administrator" ? "superadmin" : "operations";
+    const admin = await requirePlatformAdmin(context, required);
+    const { inviteMemberByAdmin } = await import("@/lib/platform-admin.server");
+    return inviteMemberByAdmin(admin, context.userId, data);
+  });
+
+export const adminDemoRequests = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const admin = await requirePlatformAdmin(context, "readonly");
+    const { listDemoRequestsForAdmin } = await import("@/lib/demo-requests.server");
+    return listDemoRequestsForAdmin(admin);
+  });
+
+export const adminUpdateDemoRequest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        id: z.string().trim().min(1).max(120),
+        status: z.enum(["new", "scheduled", "completed"]),
+        notes: z.string().max(2000).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const admin = await requirePlatformAdmin(context, "operations");
+    const { updateDemoRequestByAdmin } = await import("@/lib/demo-requests.server");
+    return updateDemoRequestByAdmin(admin, context.userId, data);
+  });
+
+export const adminReviewManualPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        requestId: z.string().trim().min(1).max(120),
+        decision: z.enum(["approved", "rejected"]),
+        rejectionReason: z.string().max(500).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const admin = await requirePlatformAdmin(context, "operations");
+    const { reviewManualGcashPaymentByAdmin } = await import("@/lib/manual-payments.server");
+    return reviewManualGcashPaymentByAdmin(admin, context.userId, data);
   });

@@ -2,6 +2,7 @@ import { Plus, Trash2 } from "lucide-react";
 
 import type { Row } from "@/lib/db";
 import { formatCurrency } from "@/lib/format";
+import { lineTotals } from "@/lib/sales";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -42,12 +43,26 @@ export function emptyLine(): LineItem {
   };
 }
 
-export function lineTotal(item: LineItem) {
-  return Math.max(0, item.quantity * item.unit_price - item.discount);
+export function lineTotal(item: LineItem, taxInclusive = true) {
+  return lineTotals(
+    {
+      key: item.key,
+      product_id: item.product_id ?? "",
+      product_name: item.product_name,
+      quantity: Number(item.quantity || 0),
+      unit_price: Number(item.unit_price || 0),
+      unit_cost: Number(item.unit_cost || 0),
+      discount: Number(item.discount || 0),
+      discount_type: "amount",
+      tax_rate: Number(item.tax_rate || 0),
+      tax_type: item.tax_type,
+    },
+    taxInclusive,
+  ).total;
 }
 
-export function itemsSubtotal(items: LineItem[]) {
-  return items.reduce((sum, i) => sum + lineTotal(i), 0);
+export function itemsSubtotal(items: LineItem[], taxInclusive = true) {
+  return items.reduce((sum, i) => sum + lineTotal(i, taxInclusive), 0);
 }
 
 export function itemsCost(items: LineItem[]) {
@@ -62,6 +77,7 @@ export function LineItemsEditor({
   currency,
   defaultTaxRate = 0,
   taxEnabled = true,
+  taxInclusive = false,
   canOverrideTaxType = false,
   priceKey = "selling_price",
   priceLabel = "Unit price",
@@ -75,6 +91,7 @@ export function LineItemsEditor({
   currency: string;
   defaultTaxRate?: number;
   taxEnabled?: boolean;
+  taxInclusive?: boolean;
   canOverrideTaxType?: boolean;
   priceKey?: "selling_price" | "cost_price";
   priceLabel?: string;
@@ -94,17 +111,15 @@ export function LineItemsEditor({
 
   function pickProduct(key: string, productId: string) {
     const p = products.find((x) => x.id === productId);
+    const taxType = taxEnabled ? (p?.default_tax_type ?? "VAT") : "VAT_EXEMPT";
     update(key, {
       product_id: productId,
       variant_id: null,
       product_name: p?.name ?? "",
       unit_price: Number(p?.[priceKey] ?? 0),
       unit_cost: Number(p?.average_cost || p?.cost_price || 0),
-      tax_type: p?.default_tax_type ?? "VAT",
-      tax_rate:
-        taxEnabled && (p?.default_tax_type ?? "VAT") === "VAT"
-          ? Number(p?.tax_rate ?? defaultTaxRate)
-          : 0,
+      tax_type: taxType,
+      tax_rate: taxEnabled && taxType === "VAT" ? Number(p?.tax_rate ?? defaultTaxRate) : 0,
     });
   }
 
@@ -112,16 +127,14 @@ export function LineItemsEditor({
     const item = items.find((i) => i.key === key);
     const v = variants.find((x) => x.id === variantId);
     const p = products.find((x) => x.id === item?.product_id);
+    const taxType = taxEnabled ? (p?.default_tax_type ?? "VAT") : "VAT_EXEMPT";
     update(key, {
       variant_id: variantId,
       product_name: `${p?.name ?? ""} — ${v?.name ?? ""}`,
       unit_price: Number(v?.[priceKey] ?? p?.[priceKey] ?? 0),
       unit_cost: Number(v?.cost_price || p?.average_cost || p?.cost_price || 0),
-      tax_type: p?.default_tax_type ?? "VAT",
-      tax_rate:
-        taxEnabled && (p?.default_tax_type ?? "VAT") === "VAT"
-          ? Number(p?.tax_rate ?? defaultTaxRate)
-          : 0,
+      tax_type: taxType,
+      tax_rate: taxEnabled && taxType === "VAT" ? Number(p?.tax_rate ?? defaultTaxRate) : 0,
     });
   }
 
@@ -165,7 +178,7 @@ export function LineItemsEditor({
               className="grid grid-cols-2 items-end gap-2 rounded-lg border border-border p-3 sm:grid-cols-[minmax(0,2fr)_80px_110px_100px_auto]"
             >
               <div className="col-span-2 min-w-0 sm:col-span-1">
-                <Label className="mb-1 block text-[11px] text-muted-foreground">Product</Label>
+                <Label className="mb-1 block text-xs text-muted-foreground">Product</Label>
                 <Select
                   value={item.product_id ?? undefined}
                   onValueChange={(v) => pickProduct(item.key, v)}
@@ -183,7 +196,7 @@ export function LineItemsEditor({
                 </Select>
                 {variantsFor(item.product_id).length > 0 && (
                   <div className="mt-2">
-                    <Label className="mb-1 block text-[11px] text-muted-foreground">Variant</Label>
+                    <Label className="mb-1 block text-xs text-muted-foreground">Variant</Label>
                     <Select
                       value={item.variant_id ?? undefined}
                       onValueChange={(v) => pickVariant(item.key, v)}
@@ -204,7 +217,7 @@ export function LineItemsEditor({
                 )}
                 {canOverrideTaxType && (
                   <div className="mt-2">
-                    <Label className="mb-1 block text-[11px] text-muted-foreground">Tax type</Label>
+                    <Label className="mb-1 block text-xs text-muted-foreground">Tax type</Label>
                     <Select
                       value={item.tax_type}
                       onValueChange={(taxType) =>
@@ -227,7 +240,7 @@ export function LineItemsEditor({
                 )}
               </div>
               <div>
-                <Label className="mb-1 block text-[11px] text-muted-foreground">Qty</Label>
+                <Label className="mb-1 block text-xs text-muted-foreground">Qty</Label>
                 <Input
                   type="number"
                   step="any"
@@ -236,7 +249,7 @@ export function LineItemsEditor({
                 />
               </div>
               <div>
-                <Label className="mb-1 block text-[11px] text-muted-foreground">{priceLabel}</Label>
+                <Label className="mb-1 block text-xs text-muted-foreground">{priceLabel}</Label>
                 <Input
                   type="number"
                   step="any"
@@ -245,7 +258,7 @@ export function LineItemsEditor({
                 />
               </div>
               <div>
-                <Label className="mb-1 block text-[11px] text-muted-foreground">Discount</Label>
+                <Label className="mb-1 block text-xs text-muted-foreground">Discount</Label>
                 <Input
                   type="number"
                   step="any"
@@ -255,7 +268,7 @@ export function LineItemsEditor({
               </div>
               <div className="flex items-center justify-between gap-2 sm:justify-end">
                 <span className="text-sm font-medium tabular-nums">
-                  {formatCurrency(lineTotal(item), currency)}
+                  {formatCurrency(lineTotal(item, taxInclusive), currency)}
                 </span>
                 <Button
                   type="button"

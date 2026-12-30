@@ -1,6 +1,11 @@
 import { db, type Row } from "@/lib/db";
+import { resolvePackCountryCode } from "@/lib/locale-catalog";
+import { assertActiveBusinessSubscription } from "@/lib/subscription-guard";
+import { reconcileTaxStatusWithCompliance } from "@/lib/tax/packs";
+import { TAX_TABLES } from "@/lib/tax/service";
 import { normalizeUnit, toStockUnit, type UnitConversionRule } from "@/lib/units";
 import { ALL_KINDS, KIND_INFO, MADE_FROM, patchForKind, type ItemKind } from "@/lib/item-kinds";
+import { ACTIVE_WAREHOUSE_FILTER } from "@/lib/stock-counts";
 
 export type ImportResult = { ok: number; failed: number; messages: string[]; created: string[] };
 
@@ -50,6 +55,7 @@ const STATUSES = ["active", "inactive", "discontinued"];
  * ledger entry the item form writes, so balances and cost layers stay consistent.
  */
 export async function importProducts(businessId: string, rows: string[][]): Promise<ImportResult> {
+  await assertActiveBusinessSubscription(businessId);
   const header = rows[0].map((h) => HEADERS[h.trim().toLowerCase()] ?? null);
   if (!header.includes("name")) throw new Error('The file needs a "Product Name" column');
   const res: ImportResult = { ok: 0, failed: 0, messages: [], created: [] };
@@ -61,6 +67,9 @@ export async function importProducts(businessId: string, rows: string[][]): Prom
     { data: prods },
     { data: vars },
     { data: conversions, error: conversionError },
+    { data: bizRow },
+    { data: complianceRow },
+    { data: taxProfileRow },
   ] = await Promise.all([
     db.from("categories").select("id,name").eq("business_id", businessId),
     db.from("suppliers").select("id,name").eq("business_id", businessId),
@@ -68,6 +77,7 @@ export async function importProducts(businessId: string, rows: string[][]): Prom
       .from("warehouses")
       .select("id,name,is_default")
       .eq("business_id", businessId)
+      .or(ACTIVE_WAREHOUSE_FILTER)
       .order("is_default", { ascending: false })
       .order("created_at"),
     db
@@ -81,8 +91,28 @@ export async function importProducts(businessId: string, rows: string[][]): Prom
       .eq("business_id", businessId)
       .not("sku", "is", null),
     db.from("unit_conversions").select("*").eq("business_id", businessId),
+    db.from("businesses").select("country").eq("id", businessId).maybeSingle(),
+    db
+      .from("business_compliance")
+      .select("jurisdiction, vat_registration_type, is_vat_registered, updated_at")
+      .eq("business_id", businessId)
+      .maybeSingle(),
+    db
+      .from(TAX_TABLES.businessTaxProfiles)
+      .select("country_code, tax_status, updated_at")
+      .eq("business_id", businessId)
+      .maybeSingle(),
   ]);
   if (conversionError) throw conversionError;
+  const packCode = resolvePackCountryCode(
+    String(bizRow?.country ?? taxProfileRow?.country_code ?? complianceRow?.jurisdiction ?? "PH"),
+  );
+  const resolvedTaxStatus = reconcileTaxStatusWithCompliance({
+    countryCode: packCode,
+    profileRow: taxProfileRow as Row | null,
+    complianceRow: complianceRow as Row | null,
+  });
+  const isNonVatPh = packCode === "PH" && resolvedTaxStatus !== "vat_registered";
   const conversionRules = (conversions ?? []) as (Row & UnitConversionRule)[];
   const index = (list: Row[] | null) =>
     new Map((list ?? []).map((r) => [String(r.name).trim().toLowerCase(), String(r.id)]));
@@ -200,9 +230,7 @@ export async function importProducts(businessId: string, rows: string[][]): Prom
         ? await ensure("categories", rec.category, "Category")
         : null;
       const supplier_id = rec.supplier ? await ensure("suppliers", rec.supplier, "Supplier") : null;
-      const warehouse_id = rec.warehouse
-        ? await ensure("warehouses", rec.warehouse, "Location")
-        : defaultWh;
+      const warehouse_id = defaultWh;
       const cost = nums.cost_price ?? 0;
       const { data: product, error } = await db
         .from("products")
@@ -219,7 +247,12 @@ export async function importProducts(businessId: string, rows: string[][]): Prom
           unit: normalizeUnit(rec.unit),
           cost_price: cost,
           selling_price: nums.selling_price ?? 0,
-          tax_rate: nums.tax_rate ?? 0,
+          tax_rate: isNonVatPh ? 0 : (nums.tax_rate ?? 0),
+          default_tax_type: isNonVatPh
+            ? "VAT_EXEMPT"
+            : (nums.tax_rate ?? 0) > 0
+              ? "VAT"
+              : "VAT_EXEMPT",
           reorder_level: nums.reorder_level ?? 0,
           min_stock: nums.reorder_level ?? 0,
           reorder_quantity: nums.reorder_quantity,
@@ -304,9 +337,7 @@ export async function importProducts(businessId: string, rows: string[][]): Prom
       continue;
     }
     try {
-      const warehouse_id = rec.warehouse
-        ? await ensure("warehouses", rec.warehouse, "Location")
-        : (parent.warehouse ?? defaultWh);
+      const warehouse_id = parent.warehouse ?? defaultWh;
       const cost = nums.cost_price ?? parent.cost;
       const { data: v, error } = await db
         .from("product_variants")

@@ -1,21 +1,21 @@
+import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { CheckCircle2, Loader2, QrCode } from "lucide-react";
+import { CheckCircle2, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { OfficialPaymentLogo } from "@/components/payment-logos";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { getPlanQrPhStatus, startPlanQrPh } from "@/lib/billing.functions";
+import { formatUSD, type AllAccessSlug } from "@/lib/billing";
 
 type Props = {
   businessId: string;
-  planSlug: "pro" | "business";
+  planSlug: AllAccessSlug;
   planName: string;
+  termLabel?: string;
+  usdTotal?: number;
+  promoCode?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onPaid?: () => void;
@@ -25,22 +25,28 @@ type Qr = {
   checkoutId: string;
   qrImage: string;
   amountCentavos: number;
+  usdAmount?: number;
+  fxRate?: number;
+  minimumApplied?: boolean;
   expiresAt: string;
   mode: string;
 };
 
 /**
- * Shows the PayMongo QR Ph code for one month of a plan. It only READS status;
- * the plan is switched on by the verified PayMongo webhook on the server.
+ * Shows the PayMongo QR Ph code for the selected All-Access billing term. It only
+ * READS status; the plan is activated by the verified PayMongo webhook on the server.
  */
 export function PlanQrPhDialog({
   businessId,
   planSlug,
   planName,
+  usdTotal,
+  promoCode,
   open,
   onOpenChange,
   onPaid,
 }: Props) {
+  const navigate = useNavigate();
   const start = useServerFn(startPlanQrPh);
   const status = useServerFn(getPlanQrPhStatus);
   const [qr, setQr] = useState<Qr | null>(null);
@@ -56,7 +62,13 @@ export function PlanQrPhDialog({
     setState("idle");
     setQr(null);
     try {
-      const res = (await start({ data: { businessId, planSlug } })) as Qr | undefined;
+      const res = (await start({
+        data: {
+          businessId,
+          planSlug,
+          ...(promoCode ? { promoCode } : {}),
+        },
+      })) as Qr | undefined;
       if (!res?.qrImage || !res.checkoutId)
         throw new Error("No QR code was returned. Please try again.");
       setQr(res);
@@ -66,7 +78,7 @@ export function PlanQrPhDialog({
     } finally {
       setLoading(false);
     }
-  }, [start, businessId, planSlug]);
+  }, [start, businessId, planSlug, promoCode]);
 
   useEffect(() => {
     if (open) {
@@ -115,6 +127,7 @@ export function PlanQrPhDialog({
   const amount = qr
     ? (qr.amountCentavos / 100).toLocaleString("en-PH", { style: "currency", currency: "PHP" })
     : "";
+  const resolvedUsd = qr?.usdAmount ?? usdTotal;
   const mm = String(Math.floor(left / 60)).padStart(2, "0");
   const ss = String(left % 60).padStart(2, "0");
 
@@ -122,17 +135,15 @@ export function PlanQrPhDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <QrCode className="size-5" /> Pay {planName} with QR Ph
+          <DialogTitle className="flex items-center gap-2.5">
+            <OfficialPaymentLogo method="qrph" size="sm" />
+            Pay {planName} with QR Ph
           </DialogTitle>
-          <DialogDescription>
-            One month of {planName}. Scan with GCash, Maya or any bank app that supports QR Ph.
-          </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col items-center gap-4 py-2">
           {loading && <Loader2 className="size-8 animate-spin text-muted-foreground" />}
           {error && state !== "pending" && (
-            <p className="text-center text-sm text-destructive">{error}</p>
+            <span className="text-center text-sm text-destructive">{error}</span>
           )}
           {!loading && (error || state === "failed") && (
             <Button onClick={generate}>Try again</Button>
@@ -144,27 +155,53 @@ export function PlanQrPhDialog({
                 alt="QR Ph payment code"
                 className="size-64 rounded-md border bg-background p-2"
               />
-              <p className="text-2xl font-semibold">{amount}</p>
+              <div className="space-y-0.5 text-center">
+                <span className="block text-2xl font-semibold tabular-nums">{amount}</span>
+                {typeof resolvedUsd === "number" && resolvedUsd > 0 && (
+                  <span className="block text-xs text-muted-foreground tabular-nums">
+                    {formatUSD(resolvedUsd)} USD
+                    {qr.fxRate ? ` · 1 USD = ₱${qr.fxRate.toFixed(2)}` : ""}
+                    {promoCode ? ` · Promo ${promoCode}` : ""}
+                  </span>
+                )}
+                {qr.minimumApplied && (
+                  <span className="block text-xs text-muted-foreground">
+                    Minimum QR Ph charge of ₱1.00 applies.
+                  </span>
+                )}
+              </div>
               {qr.mode !== "live" && (
-                <p className="text-xs text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   Test mode — no real money is charged.
-                </p>
+                </span>
               )}
-              <p className="text-sm text-muted-foreground">
-                Expires in {mm}:{ss} · Waiting for payment…
-              </p>
+              <span className="text-sm text-muted-foreground tabular-nums">
+                Expires in {mm}:{ss}
+              </span>
             </>
           )}
           {state === "paid" && (
-            <div className="flex flex-col items-center gap-2 py-6">
+            <div className="flex flex-col items-center gap-3 py-6 text-center">
               <CheckCircle2 className="size-14 text-primary" />
-              <p className="text-lg font-semibold">Payment received — {planName} is active</p>
-              <Button onClick={() => onOpenChange(false)}>Done</Button>
+              <h3 className="text-lg font-semibold">Payment received — {planName} is active</h3>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <Button
+                  onClick={() => {
+                    onOpenChange(false);
+                    void navigate({ to: "/dashboard" });
+                  }}
+                >
+                  Go to workspace
+                </Button>
+                <Button variant="outline" onClick={() => onOpenChange(false)}>
+                  Stay on Billing
+                </Button>
+              </div>
             </div>
           )}
           {state === "expired" && (
             <div className="flex flex-col items-center gap-3 py-6">
-              <p className="text-sm text-muted-foreground">This QR code has expired.</p>
+              <span className="text-sm text-muted-foreground">This QR code has expired.</span>
               <Button onClick={generate}>Make a new QR code</Button>
             </div>
           )}

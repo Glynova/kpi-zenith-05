@@ -68,7 +68,7 @@ describe("offline POS queue", () => {
       postSale: async (sale) => {
         seenIds.push(sale.id);
         if (sale.id === "sale-fail") {
-          throw new Error("Manager approval required");
+          throw new Error("Temporary network timeout");
         }
       },
     });
@@ -79,7 +79,7 @@ describe("offline POS queue", () => {
     expect(firstPass.remaining).toHaveLength(1);
     expect(firstPass.remaining[0]?.status).toBe("failed");
     expect(firstPass.remaining[0]?.attempts).toBe(1);
-    expect(firstPass.remaining[0]?.lastError).toBe("Manager approval required");
+    expect(firstPass.remaining[0]?.lastError).toBe("Temporary network timeout");
 
     // Second retry preserves the exact sale UUID for idempotent RPC replay.
     const secondIds: string[] = [];
@@ -99,5 +99,45 @@ describe("offline POS queue", () => {
     await enqueueOfflineSale(makeSale("sale-discard", null));
     await removeOfflineSale("sale-discard");
     expect(await listOfflineSales("biz-1")).toHaveLength(0);
+  });
+
+  it("skips failed items on onlyQueued and auto-syncs all pending sales on Wi-Fi reconnect without a PIN", async () => {
+    await enqueueOfflineSale(makeSale("sale-1", "reg-1"));
+    await enqueueOfflineSale(makeSale("sale-2", "reg-1"));
+
+    // First auto-sync fails both (e.g. offline drop / legacy block) and marks them status='failed'
+    await syncOfflineSalesQueue({
+      businessId: "biz-1",
+      onlyQueued: true,
+      postSale: async (sale) => {
+        if (sale.id === "sale-1") {
+          throw new Error("Manager approval required before completing this sale");
+        }
+        throw new Error("Failed to fetch");
+      },
+    });
+
+    // Subsequent background auto-sync (onlyQueued) must NOT re-attempt failed sales in a loop
+    const autoCalls: string[] = [];
+    await syncOfflineSalesQueue({
+      businessId: "biz-1",
+      onlyQueued: true,
+      postSale: async (sale) => {
+        autoCalls.push(sale.id);
+      },
+    });
+    expect(autoCalls).toEqual([]);
+
+    // Wi-Fi reconnect pass retries all pending queued sales sequentially without requiring a PIN
+    const reconnectCalls: string[] = [];
+    const reconnectRes = await syncOfflineSalesQueue({
+      businessId: "biz-1",
+      postSale: async (sale) => {
+        reconnectCalls.push(sale.id);
+      },
+    });
+    expect(reconnectCalls).toEqual(["sale-1", "sale-2"]);
+    expect(reconnectRes.sent).toBe(2);
+    expect(reconnectRes.remaining).toHaveLength(0);
   });
 });

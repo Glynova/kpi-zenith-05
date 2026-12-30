@@ -1,217 +1,224 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
-import { Loader2 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Building2, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
-
-import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ActionBar, GroupCard, PrimaryButton } from "@/components/shop-ui";
+import { PartnerPortalView, type PartnerDashboardData } from "@/components/partner-portal-guard";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  COMMON_PH_BANKS,
+  extractPartnerBankDetails,
+  formatPartnerBankSummary,
+  hasCompletePartnerBankDetails,
+  PAYOUT_METHODS,
+} from "@/lib/affiliate";
 import { updatePartnerProfile } from "@/lib/affiliate.functions";
-import { usePartnerDashboard } from "@/lib/use-affiliate";
 
 export const Route = createFileRoute("/_authenticated/affiliate/settings")({
-  head: () => ({
-    meta: [
-      { title: "Partner Settings — Daraven ERP" },
-      { name: "description", content: "Your payout details and partner profile." },
-      { property: "og:title", content: "Partner Settings — Daraven ERP" },
-      { property: "og:description", content: "Your payout details and partner profile." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
-  component: PartnerSettings,
+  component: PartnerSettingsPage,
 });
 
-const METHODS = [
-  { value: "bank_transfer", label: "Bank transfer" },
-  { value: "gcash", label: "GCash" },
-  { value: "maya", label: "Maya" },
-  { value: "paypal", label: "PayPal" },
-  { value: "wise", label: "Wise" },
-];
+function PartnerSettingsForm({ data }: { data: PartnerDashboardData }) {
+  const queryClient = useQueryClient();
+  const partner = data.partner;
+  const existingBank = extractPartnerBankDetails(partner);
 
-function PartnerSettings() {
-  const { data, isLoading, refetch } = usePartnerDashboard();
-  const save = useServerFn(updatePartnerProfile);
-  const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({
-    displayName: "",
-    email: "",
-    company: "",
-    website: "",
-    payoutMethod: "bank_transfer",
-    accountName: "",
-    accountNumber: "",
-    bankName: "",
-  });
+  const [displayName, setDisplayName] = useState(String(partner.display_name ?? ""));
+  const [email, setEmail] = useState(String(partner.email ?? ""));
+  const [payoutMethod, setPayoutMethod] = useState(existingBank.method || "GCash");
+  const [bankName, setBankName] = useState(existingBank.bankName || "");
+  const [accountName, setAccountName] = useState(existingBank.accountName || "");
+  const [accountNumber, setAccountNumber] = useState(existingBank.accountNumber || "");
+  const [saving, setSaving] = useState(false);
 
-  const partner = data?.partner as any;
+  const isBankTransfer = payoutMethod === "Bank transfer";
+  const effectiveBankName = isBankTransfer ? bankName.trim() : payoutMethod.trim();
+  const previewDetails = {
+    method: payoutMethod,
+    bankName: effectiveBankName,
+    accountName: accountName.trim(),
+    accountNumber: accountNumber.trim(),
+  };
+  const complete = hasCompletePartnerBankDetails(previewDetails);
 
-  useEffect(() => {
-    if (!partner) return;
-    const d = (partner.payout_details ?? {}) as Record<string, string>;
-    setForm({
-      displayName: partner.display_name ?? "",
-      email: partner.email ?? "",
-      company: partner.company ?? "",
-      website: partner.website ?? "",
-      payoutMethod: partner.payout_method ?? "bank_transfer",
-      accountName: d["accountName"] ?? "",
-      accountNumber: d["accountNumber"] ?? "",
-      bankName: d["bankName"] ?? "",
-    });
-  }, [partner]);
+  function handleMethodChange(nextMethod: string) {
+    setPayoutMethod(nextMethod);
+    if (nextMethod !== "Bank transfer") {
+      setBankName(nextMethod);
+    } else if (bankName === "GCash" || bankName === "Maya") {
+      setBankName("");
+    }
+  }
 
-  if (isLoading || !partner) return <Skeleton className="h-96 w-full" />;
-
-  async function submit(e: React.FormEvent) {
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
+    if (!displayName.trim() || !email.trim()) {
+      toast.error("Please enter your name and email.");
+      return;
+    }
+    if (isBankTransfer && !bankName.trim()) {
+      toast.error("Please select or enter your bank name.");
+      return;
+    }
+    if (!accountName.trim() || !accountNumber.trim()) {
+      toast.error("Please enter your payout account holder name and account number.");
+      return;
+    }
+
+    setSaving(true);
     try {
-      await save({
+      await updatePartnerProfile({
         data: {
-          displayName: form.displayName,
-          email: form.email,
-          company: form.company || undefined,
-          website: form.website || undefined,
-          payoutMethod: form.payoutMethod,
-          payoutDetails: {
-            accountName: form.accountName,
-            accountNumber: form.accountNumber,
-            bankName: form.bankName,
-          },
+          displayName: displayName.trim(),
+          email: email.trim(),
+          company: partner.company ?? undefined,
+          website: partner.website ?? undefined,
+          payoutMethod: payoutMethod.trim(),
+          bankName: effectiveBankName,
+          accountName: accountName.trim(),
+          accountNumber: accountNumber.trim(),
         },
       });
-      toast.success("Partner profile updated");
-      void refetch();
+      await queryClient.invalidateQueries({ queryKey: ["affiliate"] });
+      toast.success("Bank & payout details saved!");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save");
+      toast.error(err instanceof Error ? err.message : "Could not save payout info.");
     } finally {
-      setBusy(false);
+      setSaving(false);
     }
   }
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Partner settings"
-        description="Your public details and where payouts should be sent."
-      />
-      <form onSubmit={submit} className="space-y-6">
-        <Card className="shadow-elevate-1">
-          <CardHeader>
-            <CardTitle className="text-base">Profile</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label>Display name</Label>
-              <Input
-                required
-                value={form.displayName}
-                onChange={(e) => setForm({ ...form, displayName: e.target.value })}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Email</Label>
-              <Input
-                required
-                type="email"
-                value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Company</Label>
-              <Input
-                value={form.company}
-                onChange={(e) => setForm({ ...form, company: e.target.value })}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Website</Label>
-              <Input
-                value={form.website}
-                onChange={(e) => setForm({ ...form, website: e.target.value })}
-              />
-            </div>
-          </CardContent>
-        </Card>
+    <form onSubmit={handleSave} className="space-y-4">
+      <GroupCard className="space-y-4 p-5 sm:p-6">
+        <div>
+          <label className="text-xs font-semibold text-muted-foreground">
+            Partner display name
+          </label>
+          <input
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+            required
+            className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground"
+          />
+        </div>
+        <div>
+          <label className="text-xs font-semibold text-muted-foreground">Partner email</label>
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm text-foreground"
+          />
+        </div>
+      </GroupCard>
 
-        <Card className="shadow-elevate-1">
-          <CardHeader>
-            <CardTitle className="text-base">Payout details</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label>Method</Label>
-              <Select
-                value={form.payoutMethod}
-                onValueChange={(v) => setForm({ ...form, payoutMethod: v })}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {METHODS.map((m) => (
-                    <SelectItem key={m.value} value={m.value}>
-                      {m.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Account name</Label>
-              <Input
-                value={form.accountName}
-                onChange={(e) => setForm({ ...form, accountName: e.target.value })}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Account number</Label>
-              <Input
-                value={form.accountNumber}
-                onChange={(e) => setForm({ ...form, accountNumber: e.target.value })}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Bank / provider</Label>
-              <Input
-                value={form.bankName}
-                onChange={(e) => setForm({ ...form, bankName: e.target.value })}
-              />
-            </div>
-          </CardContent>
-        </Card>
-
-        <div className="rounded-xl border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
-          Commission rate <strong className="text-foreground">{partner.commission_rate}%</strong> ·
-          duration{" "}
-          <strong className="text-foreground capitalize">
-            {String(partner.commission_duration ?? "").replace(/_/g, " ")}
-          </strong>{" "}
-          · payout threshold{" "}
-          <strong className="text-foreground">₱{Number(partner.payout_threshold ?? 0)}</strong>.
-          These are set by the Daraven team.
+      <GroupCard className="space-y-4 p-5 sm:p-6">
+        <div className="flex items-start justify-between gap-3 border-b border-border/70 pb-3">
+          <div className="flex items-center gap-2.5">
+            <Building2 className="size-4 text-primary" />
+            <h2 className="text-sm font-bold text-foreground">Bank &amp; payout destination</h2>
+          </div>
+          {complete && (
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+              <CheckCircle2 className="size-3.5" /> Ready
+            </span>
+          )}
         </div>
 
-        <Button type="submit" disabled={busy}>
-          {busy && <Loader2 className="size-4 animate-spin" />} Save changes
-        </Button>
-      </form>
-    </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground">Payout method</label>
+            <select
+              value={payoutMethod}
+              onChange={(e) => handleMethodChange(e.target.value)}
+              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-3.5 text-sm font-semibold text-foreground"
+            >
+              {PAYOUT_METHODS.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground">
+              {isBankTransfer ? "Bank name" : "E-wallet provider"}
+            </label>
+            {isBankTransfer ? (
+              <input
+                list="ph-bank-suggestions"
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                placeholder="e.g. BPI, BDO Unibank, UnionBank"
+                required
+                className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground"
+              />
+            ) : (
+              <input
+                value={effectiveBankName}
+                readOnly
+                className="mt-1 h-12 w-full rounded-2xl border border-border bg-muted/40 px-4 text-sm font-semibold text-muted-foreground"
+              />
+            )}
+            <datalist id="ph-bank-suggestions">
+              {COMMON_PH_BANKS.map((bank) => (
+                <option key={bank} value={bank} />
+              ))}
+            </datalist>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground">
+              Account holder / payee name
+            </label>
+            <input
+              value={accountName}
+              onChange={(e) => setAccountName(e.target.value)}
+              placeholder="Exact registered account name"
+              required
+              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-sm font-semibold text-foreground"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground">
+              {isBankTransfer ? "Bank account number" : `${payoutMethod} mobile number`}
+            </label>
+            <input
+              value={accountNumber}
+              onChange={(e) => setAccountNumber(e.target.value)}
+              placeholder={isBankTransfer ? "Account number" : "09XXXXXXXXX"}
+              required
+              className="mt-1 h-12 w-full rounded-2xl border border-border bg-input-bg px-4 font-mono text-sm tabular-nums text-foreground"
+            />
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border/70 bg-muted/30 px-3.5 py-2.5 text-xs text-muted-foreground tabular-nums">
+          Destination summary:{" "}
+          <span className="font-semibold text-foreground">
+            {formatPartnerBankSummary(previewDetails)}
+          </span>
+        </div>
+      </GroupCard>
+
+      <ActionBar>
+        <PrimaryButton inline type="submit" disabled={saving}>
+          {saving ? "Saving..." : "Save payout details"}
+        </PrimaryButton>
+      </ActionBar>
+    </form>
+  );
+}
+
+function PartnerSettingsPage() {
+  return (
+    <PartnerPortalView title="Bank & payout info">
+      {(data) => <PartnerSettingsForm data={data} />}
+    </PartnerPortalView>
   );
 }

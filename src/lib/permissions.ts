@@ -11,13 +11,7 @@ export type AppRole =
   | "auditor";
 
 export type Section =
-  | "overview"
-  | "catalog"
-  | "operations"
-  | "commerce"
-  | "finance"
-  | "people"
-  | "system";
+  "overview" | "catalog" | "operations" | "commerce" | "finance" | "people" | "system";
 
 /** Route -> section it belongs to. */
 export const ROUTE_SECTION: Record<string, Section> = {
@@ -33,9 +27,15 @@ export const ROUTE_SECTION: Record<string, Section> = {
   "/batches": "catalog",
   "/serials": "catalog",
   "/units": "catalog",
-  "/locations": "catalog",
   "/inventory/master-data": "catalog",
   "/commerce": "commerce",
+  "/stock": "operations",
+  "/stock/add": "catalog",
+  "/recipes": "operations",
+  "/print-labels": "catalog",
+  "/barcode-generator": "catalog",
+  "/bulk-edit": "catalog",
+  "/supplier-returns": "operations",
   "/inventory": "operations",
   "/restock": "operations",
   "/wastage": "operations",
@@ -43,22 +43,40 @@ export const ROUTE_SECTION: Record<string, Section> = {
   "/transfers": "operations",
   "/purchase-orders": "operations",
   "/pos": "operations",
+  "/cashier-home": "operations",
+  "/tables": "operations",
+  "/loyalty": "operations",
+  "/gift-cards": "operations",
+  "/promos": "operations",
+  "/open-day": "operations",
+  "/cash-drawer": "operations",
+  "/offline-queue": "operations",
   "/registers": "operations",
   "/sales-analytics": "overview",
   "/sales": "operations",
   "/invoices": "operations",
+  "/money": "finance",
   "/expenses": "finance",
   "/cash-flow": "finance",
   "/receivables": "finance",
+  "/customer-statement": "finance",
   "/payables": "finance",
   "/ar-aging": "finance",
   "/tax": "finance",
+  "/costing-calculator": "finance",
   "/daily-close": "operations",
   "/employees": "people",
   "/attendance": "people",
   "/payroll": "people",
+  "/time-clock": "system",
+  "/more": "system",
+  "/search": "overview",
+  "/help": "system",
+  "/text-size": "system",
+  "/backup": "system",
   "/notifications": "system",
   "/audit-logs": "system",
+  "/gmail": "system",
   "/settings": "system",
   "/billing": "system",
   "/upgrade": "system",
@@ -74,15 +92,21 @@ const ROLE_SECTIONS: Record<AppRole, Section[]> = {
   hr: ["people", "system"],
   inventory_staff: ["catalog", "system"],
   warehouse_staff: ["catalog", "operations", "system"],
-  cashier: ["overview", "operations", "system"],
+  cashier: [],
   employee: ["overview", "system"],
   auditor: ["overview", "system"],
 };
 
 /** Individual routes granted beyond a role's sections. */
 const ROLE_EXTRA_ROUTES: Partial<Record<AppRole, string[]>> = {
-  // Encoders may raise purchase orders for owner approval.
-  inventory_staff: ["/purchase-orders"],
+  // Encoders may open Stock and raise purchase orders for owner approval.
+  inventory_staff: ["/purchase-orders", "/stock"],
+  // Accountants may review Time History & Payslips and manage payslip pay adjustments.
+  accountant: ["/attendance", "/payroll"],
+  // Managers may run unit costing, break-even, and channel margin simulations.
+  manager: ["/costing-calculator"],
+  // Cashier staff are confined strictly to Cashier Home and front-counter operations.
+  cashier: ["/cashier-home", "/pos", "/tables", "/time-clock"],
 };
 
 /** Routes only these roles may open, regardless of section access. */
@@ -120,14 +144,58 @@ export function canAccessRoute(role: AppRole | null, url: string): boolean {
 }
 
 export function canApprovePurchaseOrders(role: AppRole | null): boolean {
-  return role === "owner";
+  return role === "owner" || role === "admin" || role === "manager";
+}
+
+export function canManageTaxSettings(role: AppRole | null): boolean {
+  return role === "owner" || role === "admin" || role === "accountant";
+}
+
+export function canViewTimeHistoryAndPayslips(role: AppRole | null): boolean {
+  return (
+    role === "owner" ||
+    role === "admin" ||
+    role === "manager" ||
+    role === "hr" ||
+    role === "accountant"
+  );
+}
+
+export function canAdjustShiftOvertime(role: AppRole | null): boolean {
+  return role === "owner" || role === "admin" || role === "manager" || role === "hr";
+}
+
+export function canManageTimeClockShifts(role: AppRole | null): boolean {
+  return role === "owner" || role === "admin" || role === "manager" || role === "hr";
+}
+
+export function canAdjustPayslipPay(role: AppRole | null): boolean {
+  return (
+    role === "owner" ||
+    role === "admin" ||
+    role === "manager" ||
+    role === "hr" ||
+    role === "accountant"
+  );
+}
+
+export function canConfirmPayrollPayout(role: AppRole | null): boolean {
+  return (
+    role === "owner" ||
+    role === "admin" ||
+    role === "manager" ||
+    role === "hr" ||
+    role === "accountant"
+  );
 }
 
 export const APPROVAL_STATUSES = [
   "approved",
+  "sent",
   "ordered",
   "partially_received",
   "received",
+  "closed",
   "completed",
 ];
 
@@ -150,7 +218,7 @@ export const ROLE_OPTIONS: { value: AppRole; label: string; description: string 
     description: "Catalog modules and can raise purchase orders for approval",
   },
   { value: "warehouse_staff", label: "Warehouse Staff", description: "Catalog and operations" },
-  { value: "cashier", label: "Cashier", description: "Overview and operations" },
+  { value: "cashier", label: "Cashier", description: "Cashier Home, POS, Tables, and Time Clock" },
   { value: "employee", label: "Employee", description: "Overview only" },
   { value: "auditor", label: "Auditor", description: "Read-only business performance" },
 ];

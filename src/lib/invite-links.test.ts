@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   APP_URL,
+  buildAdminInviteUrl,
+  buildAdminLoginUrl,
   buildInviteAuthRedirectUrl,
   buildInviteUrl,
   invitationError,
   isInviteToken,
+  resolveDaravenAdminOrigin,
 } from "./invite-links";
 
 const token = "a".repeat(64);
@@ -25,6 +28,41 @@ describe("production invitation URLs", () => {
     expect(isInviteToken("//attacker.example")).toBe(false);
     expect(() => buildInviteUrl("invalid")).toThrow("not valid");
     expect(() => buildInviteAuthRedirectUrl("invalid")).toThrow("not valid");
+    expect(() => buildAdminInviteUrl("invalid")).toThrow("not valid");
+  });
+});
+
+describe("Daraven-only Admin Team invitation and login URLs", () => {
+  it("allows daraven.com and subdomains while building direct /admin/login URLs", () => {
+    expect(buildAdminInviteUrl(token, "https://daraven.com/admin/team")).toBe(
+      `https://daraven.com/admin/login?invite=${token}`,
+    );
+    expect(buildAdminInviteUrl(token, "https://app.daraven.com")).toBe(
+      `https://app.daraven.com/admin/login?invite=${token}`,
+    );
+    expect(buildAdminLoginUrl("https://daraven.com")).toBe("https://daraven.com/admin/login");
+  });
+
+  it("ignores Lovable, AI Studio preview, localhost, and untrusted origins", () => {
+    const nonProductionOrigins = [
+      "https://id-preview--c5cdce3b-6d7c-40eb-9e3a-30c3cb8fa501.lovable.app",
+      "https://sandbox.lovableproject.com",
+      "https://ais-dev-b7mvzxtudi5dzzyypvib4k-262704072505.asia-east1.run.app",
+      "http://localhost:3000",
+      "https://evil.example",
+      "https://evil-daraven.com",
+      "https://daraven.com.evil.com",
+      "http://daraven.com",
+      "https://user:pass@daraven.com",
+      "javascript:alert(1)",
+    ];
+    for (const candidate of nonProductionOrigins) {
+      expect(resolveDaravenAdminOrigin(candidate)).toBe("https://daraven.com");
+      expect(buildAdminInviteUrl(token, candidate)).toBe(
+        `https://daraven.com/admin/login?invite=${token}`,
+      );
+      expect(buildAdminLoginUrl(candidate)).toBe("https://daraven.com/admin/login");
+    }
   });
 });
 describe("invitation acceptance states", () => {

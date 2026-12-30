@@ -1,580 +1,1190 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { useMemo, useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useServerFn } from "@tanstack/react-start";
-import { toast } from "sonner";
+import { useEffect, useMemo, useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import {
-  AlertTriangle,
+  ArrowRight,
   Check,
-  CreditCard,
-  Loader2,
-  RefreshCw,
-  Sparkles,
-  Wrench,
+  ChevronDown,
+  Clock3,
+  Lock,
+  Receipt,
+  ShieldCheck,
+  Tag,
+  X,
 } from "lucide-react";
+import { toast } from "sonner";
 
-import { PageHeader } from "@/components/page-header";
-import { TablePagination } from "@/components/table-pagination";
-import { usePagination } from "@/lib/pagination";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Separator } from "@/components/ui/separator";
+import { OfficialPaymentLogo } from "@/components/payment-logos";
+import { PlanManualGcashDialog } from "@/components/plan-manual-gcash-dialog";
+import { PlanQrPhDialog } from "@/components/plan-qrph-dialog";
+import { PlanPayPalDialog } from "@/components/plan-paypal-dialog";
+import { InlineStatus, LedgerRow, LedgerSurface } from "@/components/financial-ui";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+  ActionBar,
+  BackHeader,
+  PageStage,
+  PrimaryButton,
+  ShopLoadingState,
+} from "@/components/shop-ui";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { cn } from "@/lib/utils";
-import { useBusiness } from "@/lib/business-context";
-import { useSubscription } from "@/lib/use-subscription";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { MIN_SUBSCRIPTION_PAYABLE_USD } from "@/lib/affiliate";
+import { previewPromoCode } from "@/lib/affiliate.functions";
 import {
+  ACTIVE_CAPABILITY_COUNT,
+  ALL_ACCESS_BASE_MONTHLY_USD,
+  ALL_ACCESS_CAPABILITY_GROUPS,
+  ALL_ACCESS_OTHER_TERMS,
+  ALL_ACCESS_TRIAL_DAYS,
+  DEFAULT_ALL_ACCESS_SLUG,
+  DEFAULT_CHECKOUT_PAYMENT_METHOD,
+  DEFAULT_USD_TO_PHP_FALLBACK,
+  FEATURE_LABEL,
+  LIMIT_DEFAULT_VALUES,
+  LIMIT_KEYS,
+  STATUS_LABEL,
+  SUBSCRIPTION_RULES,
+  convertUsdToPhp,
+  formatAllAccessDropdownLabel,
   formatDate,
+  formatLimitValue,
   formatMoney,
   formatPHP,
-  PLAN_HIGHLIGHTS,
-  STATUS_LABEL,
-  STATUS_TONE,
+  formatUSD,
+  isAllAccessSlug,
+  resolvePlanUsdAmount,
+  termSpecForSlug,
+  type AllAccessSlug,
+  type CheckoutPaymentMethod,
 } from "@/lib/billing";
 import {
+  activateFreePromoSubscription,
   cancelSubscription,
-  getBillingDiagnostics,
   getBillingHistory,
+  getManualGcashPaymentStatus,
   resumeSubscription,
-  startSubscription,
-  syncPaymongoPlans,
 } from "@/lib/billing.functions";
+import { hasConfiguredSupabaseEnv } from "@/lib/env";
+import {
+  getLatestPreviewManualPaymentForBusiness,
+  isPhilippinesBusinessCountry,
+  MANUAL_GCASH_PLAN_NAME,
+  MANUAL_GCASH_PRICE_PHP,
+  MANUAL_GCASH_PROMO_SLUG,
+} from "@/lib/manual-payments";
+import { useShopStore } from "@/lib/shop-store";
+import { useSubscription, useUsdToPhpRate } from "@/lib/use-subscription";
 
 export const Route = createFileRoute("/_authenticated/_shell/billing")({
-  head: () => ({
-    meta: [
-      { title: "Billing & Subscription — Daraven ERP" },
-      {
-        name: "description",
-        content: "Manage your Daraven plan, trial, invoices and payment status.",
-      },
-      { property: "og:title", content: "Billing & Subscription — Daraven ERP" },
-      {
-        property: "og:description",
-        content: "Current plan, trial countdown, billing history and plan comparison.",
-      },
-    ],
-  }),
-  component: BillingPage,
+  component: PlanAndBillingPage,
 });
 
-const ORDER = ["free", "pro", "business"];
+type PromoPreview = {
+  code: string;
+  discountAmount: number;
+  finalAmount: number;
+  originalAmount: number;
+  minimumApplied?: boolean;
+  usdDiscountAmount: number;
+  usdFinalAmount: number;
+  usdOriginalAmount: number;
+  usdMinimumApplied?: boolean;
+};
 
-function BillingPage() {
-  const { businessId, isAdmin } = useBusiness();
-  const queryClient = useQueryClient();
+export function PlanAndBillingPage({
+  externalPromoRequest = null,
+}: {
+  externalPromoRequest?: { code: string; seq: number } | null;
+} = {}) {
+  const navigate = useNavigate();
+  const { state, refresh } = useShopStore();
   const sub = useSubscription();
-  const [pending, setPending] = useState<string | null>(null);
-  const [confirmCancel, setConfirmCancel] = useState(false);
+  const fxQuery = useUsdToPhpRate();
 
-  const history = useServerFn(getBillingHistory);
-  const diagnostics = useServerFn(getBillingDiagnostics);
-  const start = useServerFn(startSubscription);
-  const cancel = useServerFn(cancelSubscription);
-  const resume = useServerFn(resumeSubscription);
-  const syncPlans = useServerFn(syncPaymongoPlans);
+  const [selectedTerm, setSelectedTerm] = useState<AllAccessSlug>(() =>
+    sub.hasActiveAccess && !sub.isTrialing && isAllAccessSlug(sub.plan?.slug)
+      ? sub.plan.slug
+      : DEFAULT_ALL_ACCESS_SLUG,
+  );
+  const [view, setView] = useState<"plans" | "history" | "cancel">("plans");
+  const [submitting, setSubmitting] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [paypalOpen, setPaypalOpen] = useState(false);
+  const [manualGcashOpen, setManualGcashOpen] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<CheckoutPaymentMethod>(
+    DEFAULT_CHECKOUT_PAYMENT_METHOD,
+  );
+
+  const [promoInput, setPromoInput] = useState("");
+  const [promoBusy, setPromoBusy] = useState(false);
+  const [appliedPromo, setAppliedPromo] = useState<PromoPreview | null>(null);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [featuresOpen, setFeaturesOpen] = useState(false);
+
+  const isPhEligible = useMemo(() => isPhilippinesBusinessCountry(state.country), [state.country]);
+
+  useEffect(() => {
+    if (!isPhEligible && paymentMethod === "manual_gcash") {
+      setPaymentMethod(DEFAULT_CHECKOUT_PAYMENT_METHOD);
+    }
+  }, [isPhEligible, paymentMethod]);
+
+  useEffect(() => {
+    if (sub.hasActiveAccess && !sub.isTrialing && isAllAccessSlug(sub.plan?.slug)) {
+      setSelectedTerm(sub.plan.slug);
+    }
+  }, [sub.hasActiveAccess, sub.isTrialing, sub.plan?.slug]);
+
+  // Open the PayPal dialog automatically when returning from PayPal approval redirect.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const successParam = params.get("paypal_success");
+    const token = params.get("token");
+    const cancelParam = params.get("paypal_cancel");
+    const returnedPlan = params.get("plan");
+
+    if (successParam === "true" && token) {
+      if (isAllAccessSlug(returnedPlan)) {
+        setSelectedTerm(returnedPlan);
+      }
+      setPaymentMethod("paypal");
+      setPaypalOpen(true);
+    } else if (cancelParam === "true") {
+      toast.info("PayPal checkout was cancelled.");
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
 
   const historyQuery = useQuery({
-    queryKey: ["billing-history", businessId],
-    enabled: !!businessId,
-    queryFn: () => history({ data: { businessId: businessId! } }),
+    queryKey: ["billing-history", state.businessId],
+    enabled: !!state.businessId && view === "history",
+    queryFn: async () => getBillingHistory({ data: { businessId: state.businessId! } }),
   });
 
-  const diagQuery = useQuery({
-    queryKey: ["billing-diagnostics", businessId],
-    enabled: !!businessId && isAdmin,
-    queryFn: () => diagnostics({ data: { businessId: businessId! } }),
+  const manualGcashQuery = useQuery({
+    queryKey: ["manual-gcash-status", state.businessId],
+    enabled: !!state.businessId && isPhEligible,
+    queryFn: async () => {
+      if (!hasConfiguredSupabaseEnv()) {
+        return getLatestPreviewManualPaymentForBusiness(state.businessId!);
+      }
+      return getManualGcashPaymentStatus({ data: { businessId: state.businessId! } });
+    },
   });
 
-  const historyRows = useMemo(
-    () => [
-      ...(historyQuery.data?.invoices ?? []).map((inv: any) => ({
-        key: `i-${inv.id}`,
-        date: inv.created_at,
-        reference: inv.invoice_number ?? "Invoice",
-        referenceMuted: false,
-        amount: formatMoney(Number(inv.amount), inv.currency),
-        status: inv.status,
-        badgeVariant: (inv.status === "paid" ? "default" : "outline") as "default" | "outline",
-      })),
-      ...(historyQuery.data?.payments ?? []).map((p: any) => ({
-        key: `p-${p.id}`,
-        date: p.paid_at ?? p.created_at,
-        reference: p.failure_reason ?? "Payment",
-        referenceMuted: true,
-        amount: formatMoney(Number(p.amount), p.currency),
-        status: p.status,
-        badgeVariant: (p.status === "paid" ? "default" : "destructive") as
-          "default" | "destructive",
-      })),
-    ],
-    [historyQuery.data],
+  const fxRate = fxQuery.data?.rate ?? DEFAULT_USD_TO_PHP_FALLBACK;
+
+  const isMonthlySelected = selectedTerm === "all_access_1m";
+
+  const selectedSpec = useMemo(
+    () => termSpecForSlug(selectedTerm) ?? termSpecForSlug(DEFAULT_ALL_ACCESS_SLUG)!,
+    [selectedTerm],
   );
-  const historyPagination = usePagination(historyRows);
 
-  const plans = sub.plans.slice().sort((a, b) => ORDER.indexOf(a.slug) - ORDER.indexOf(b.slug));
-  const currentPlan = sub.plan;
-  const record = sub.subscription;
+  const matchedDbPlan = useMemo(
+    () => sub.plans.find((p) => p.slug === selectedTerm) ?? null,
+    [sub.plans, selectedTerm],
+  );
 
-  function refreshAll() {
-    sub.refetch();
-    void queryClient.invalidateQueries({ queryKey: ["billing-history", businessId] });
-    void queryClient.invalidateQueries({ queryKey: ["billing-diagnostics", businessId] });
-  }
+  const totalUsd = useMemo(() => {
+    if (!matchedDbPlan) return selectedSpec.totalUsd;
+    const resolved = resolvePlanUsdAmount(matchedDbPlan.price, matchedDbPlan.currency, fxRate);
+    return resolved > 0 ? resolved : selectedSpec.totalUsd;
+  }, [matchedDbPlan, selectedSpec.totalUsd, fxRate]);
 
-  async function choosePlan(slug: string) {
-    if (!businessId) return;
-    if (!isAdmin) return toast.error("Only owners and admins can change the plan");
-    setPending(slug);
-    try {
-      const res: any = await start({ data: { businessId, planSlug: slug as any } });
-      if (res?.configured === false) {
-        toast.error(res.reason ?? "Online payments are not configured yet.");
-      } else if (res?.checkoutUrl) {
-        window.location.href = res.checkoutUrl;
-        return;
-      } else {
-        toast.success(`Plan updated to ${slug}`);
-      }
-      refreshAll();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not change plan");
-    } finally {
-      setPending(null);
+  const finalUsd = appliedPromo ? appliedPromo.usdFinalAmount : totalUsd;
+  const monthlyUsd = Math.round((totalUsd / selectedSpec.months) * 100) / 100;
+  const standardTotalUsd = ALL_ACCESS_BASE_MONTHLY_USD * selectedSpec.months;
+  const savingsUsd = Math.max(0, Math.round((standardTotalUsd - totalUsd) * 100) / 100);
+  const estimatedPhp = convertUsdToPhp(totalUsd, fxRate);
+  const finalPhp = appliedPromo ? appliedPromo.finalAmount : estimatedPhp;
+
+  // Keep promo preview synchronized whenever the user switches billing term.
+  useEffect(() => {
+    if (!appliedPromo || !state.businessId) return;
+    let cancelled = false;
+    void previewPromoCode({
+      data: { businessId: state.businessId, code: appliedPromo.code, planSlug: selectedTerm },
+    })
+      .then((res) => {
+        if (cancelled) return;
+        if (res.ok) {
+          setAppliedPromo({
+            code: res.code,
+            discountAmount: res.discountAmount,
+            finalAmount: res.finalAmount,
+            originalAmount: res.originalAmount,
+            minimumApplied: res.minimumApplied,
+            usdDiscountAmount: res.usdDiscountAmount,
+            usdFinalAmount: res.usdFinalAmount,
+            usdOriginalAmount: res.usdOriginalAmount,
+            usdMinimumApplied: res.usdMinimumApplied,
+          });
+          setPromoError(null);
+        } else {
+          setAppliedPromo(null);
+          setPromoError(res.reason || "Promo does not apply to this term.");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setAppliedPromo(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Re-evaluate only when selectedTerm or businessId changes for an already-applied code.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedTerm, state.businessId]);
+
+  useEffect(() => {
+    if (!externalPromoRequest) return;
+    const clean = externalPromoRequest.code.trim().toUpperCase();
+    if (!clean) return;
+    setPromoInput(clean);
+    setPromoError(null);
+    if (paymentMethod === "manual_gcash") {
+      setPaymentMethod(DEFAULT_CHECKOUT_PAYMENT_METHOD);
     }
-  }
-
-  async function doCancel() {
-    if (!businessId) return;
-    setPending("cancel");
-    try {
-      await cancel({ data: { businessId } });
-      toast.success("Subscription cancelled. Your data stays available.");
-      refreshAll();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not cancel");
-    } finally {
-      setPending(null);
-      setConfirmCancel(false);
+    if (!state.businessId) {
+      toast.success(`Promo ${clean} copied — sign in or start your free trial to apply it.`);
+      return;
     }
-  }
-
-  async function doResume() {
-    if (!businessId) return;
-    setPending("resume");
-    try {
-      await resume({ data: { businessId } });
-      toast.success("Subscription resumed");
-      refreshAll();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not resume");
-    } finally {
-      setPending(null);
-    }
-  }
-
-  async function doSyncPlans() {
-    if (!businessId) return;
-    setPending("sync");
-    try {
-      const res: any = await syncPlans({ data: { businessId } });
-      if (!res.configured) toast.error("Add the PayMongo secret key before syncing plans.");
-      else {
-        const label: Record<string, string> = {
-          synced: "synced",
-          already_synced: "already synced",
-          free: "free (no sync needed)",
-          error: "failed",
-        };
-        const lines = (res.results ?? []).map(
-          (r: any) =>
-            `${r.name}: ${label[r.status]}${r.providerPlanId ? ` (${r.providerPlanId})` : ""}${r.error ? ` — ${r.error}` : ""}`,
-        );
-        const opts = { description: lines.join("\n"), duration: 12000 };
-        if (res.error) toast.error(`Some plans failed to sync (${res.mode} mode)`, opts);
-        else toast.success(`Plans synced to PayMongo (${res.mode} mode)`, opts);
-      }
-      refreshAll();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Sync failed");
-    } finally {
-      setPending(null);
-    }
-  }
+    let cancelled = false;
+    setPromoBusy(true);
+    void previewPromoCode({
+      data: { businessId: state.businessId, code: clean, planSlug: selectedTerm },
+    })
+      .then((res) => {
+        if (cancelled) return;
+        if (!res.ok) {
+          setAppliedPromo(null);
+          setPromoError(res.reason || "Promo code could not be applied.");
+          return;
+        }
+        setAppliedPromo({
+          code: res.code,
+          discountAmount: res.discountAmount,
+          finalAmount: res.finalAmount,
+          originalAmount: res.originalAmount,
+          minimumApplied: res.minimumApplied,
+          usdDiscountAmount: res.usdDiscountAmount,
+          usdFinalAmount: res.usdFinalAmount,
+          usdOriginalAmount: res.usdOriginalAmount,
+          usdMinimumApplied: res.usdMinimumApplied,
+        });
+        toast.success(`Promo ${res.code} applied`);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setPromoError(err instanceof Error ? err.message : "Could not check promo code.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setPromoBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Trigger promo preview only when the header banner button dispatches a new request sequence.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalPromoRequest?.seq]);
 
   if (sub.loading) {
+    return <ShopLoadingState label="Loading plan & billing..." />;
+  }
+
+  async function handleApplyPromo(e: React.FormEvent) {
+    e.preventDefault();
+    if (!state.businessId) {
+      toast.error("Sign in and select a shop to apply a promo code.");
+      return;
+    }
+    const clean = promoInput.trim().toUpperCase();
+    if (!clean) return;
+    setPromoBusy(true);
+    setPromoError(null);
+    try {
+      const res = await previewPromoCode({
+        data: { businessId: state.businessId, code: clean, planSlug: selectedTerm },
+      });
+      if (!res.ok) {
+        setAppliedPromo(null);
+        setPromoError(res.reason || "Promo code could not be applied.");
+        return;
+      }
+      setAppliedPromo({
+        code: res.code,
+        discountAmount: res.discountAmount,
+        finalAmount: res.finalAmount,
+        originalAmount: res.originalAmount,
+        minimumApplied: res.minimumApplied,
+        usdDiscountAmount: res.usdDiscountAmount,
+        usdFinalAmount: res.usdFinalAmount,
+        usdOriginalAmount: res.usdOriginalAmount,
+        usdMinimumApplied: res.usdMinimumApplied,
+      });
+      toast.success(`Promo ${res.code} applied`);
+    } catch (err) {
+      setPromoError(err instanceof Error ? err.message : "Could not check promo code.");
+    } finally {
+      setPromoBusy(false);
+    }
+  }
+
+  async function handleFreePromoActivation() {
+    if (!state.businessId || !appliedPromo) return;
+    setSubmitting(true);
+    try {
+      const res = await activateFreePromoSubscription({
+        data: {
+          businessId: state.businessId,
+          planSlug: selectedTerm,
+          promoCode: appliedPromo.code,
+        },
+      });
+      if (!res.ok) {
+        toast.error(res.reason || "Could not activate free plan.");
+        return;
+      }
+      toast.success(`All-Access (${selectedSpec.label}) activated for free with ${res.promoCode}!`);
+      setAppliedPromo(null);
+      setPromoInput("");
+      sub.refetch();
+      refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not activate free plan.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleCancel() {
+    if (!state.businessId) return;
+    setSubmitting(true);
+    try {
+      await cancelSubscription({ data: { businessId: state.businessId } });
+      toast.success("All-Access renewal paused at the end of your current period.");
+      sub.refetch();
+      refresh();
+      setView("plans");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update subscription.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleResume() {
+    if (!state.businessId) return;
+    setSubmitting(true);
+    try {
+      await resumeSubscription({ data: { businessId: state.businessId } });
+      toast.success("All-Access subscription resumed.");
+      sub.refetch();
+      refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not resume plan.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (view === "cancel") {
     return (
-      <div className="space-y-6">
-        <PageHeader title="Billing & Subscription" description="Loading your plan..." />
-        <Skeleton className="h-48 w-full" />
-        <Skeleton className="h-64 w-full" />
-      </div>
+      <PageStage size="narrow">
+        <BackHeader title="Cancel subscription" onBack={() => setView("plans")} />
+        <div className="rounded-2xl bg-card p-6 shadow-[var(--shadow-card)] ring-1 ring-border/70">
+          <h2 className="font-display text-lg font-semibold text-foreground text-balance">
+            Pause All-Access auto-renewal?
+          </h2>
+        </div>
+        <ActionBar>
+          <PrimaryButton inline variant="danger" disabled={submitting} onClick={handleCancel}>
+            {submitting ? "Updating..." : "Confirm cancel renewal"}
+          </PrimaryButton>
+          <PrimaryButton inline variant="white" onClick={() => setView("plans")}>
+            Keep All-Access
+          </PrimaryButton>
+        </ActionBar>
+      </PageStage>
     );
   }
 
-  if (sub.error) {
+  if (view === "history") {
+    const payments = historyQuery.data?.payments ?? [];
+    const invoices = historyQuery.data?.invoices ?? [];
+    const events = historyQuery.data?.events ?? [];
+    const hasRows = payments.length > 0 || invoices.length > 0 || events.length > 0;
+
     return (
-      <div className="space-y-6">
-        <PageHeader title="Billing & Subscription" />
-        <Card>
-          <CardContent className="space-y-3 py-12 text-center">
-            <AlertTriangle className="mx-auto size-8 text-destructive" />
-            <p className="text-sm text-muted-foreground">
-              We couldn&apos;t load your subscription.
-            </p>
-            <Button variant="outline" onClick={refreshAll}>
-              <RefreshCw className="size-4" /> Retry
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
+      <PageStage size="balanced">
+        <BackHeader title="Billing history" onBack={() => setView("plans")} />
+        {historyQuery.isLoading ? (
+          <ShopLoadingState label="Loading billing records..." />
+        ) : (
+          <LedgerSurface
+            divided
+            className="rounded-2xl border-0 shadow-[var(--shadow-card)] ring-1 ring-border/70"
+          >
+            {!hasRows ? (
+              <div className="p-8 text-center">
+                <h3 className="font-display text-base font-semibold text-foreground">
+                  No billing history yet
+                </h3>
+              </div>
+            ) : (
+              <>
+                {payments.map((p: Record<string, unknown>) => (
+                  <LedgerRow
+                    key={String(p.id)}
+                    leading={<Receipt className="size-4" />}
+                    title={
+                      typeof p.description === "string" && p.description.trim()
+                        ? p.description
+                        : "All-Access payment"
+                    }
+                    subtitle={[
+                      String(p.status ?? "paid"),
+                      p.created_at
+                        ? new Date(String(p.created_at)).toLocaleDateString("en-PH", {
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                          })
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    trailing={
+                      <InlineStatus tone="nominal">
+                        {formatMoney(Number(p.amount ?? 0), String(p.currency ?? "PHP"))}
+                      </InlineStatus>
+                    }
+                  />
+                ))}
+                {events.map((ev: Record<string, unknown>) => (
+                  <LedgerRow
+                    key={String(ev.id)}
+                    leading={<Receipt className="size-4" />}
+                    title={String(ev.event_type ?? "Billing event")}
+                    subtitle={
+                      ev.created_at
+                        ? new Date(String(ev.created_at)).toLocaleDateString("en-PH", {
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                          })
+                        : ""
+                    }
+                    trailing={<InlineStatus tone="accent">Recorded</InlineStatus>}
+                  />
+                ))}
+              </>
+            )}
+          </LedgerSurface>
+        )}
+
+        {sub.subscription &&
+          sub.hasActiveAccess &&
+          !sub.isTrialing &&
+          !sub.subscription.cancel_at_period_end && (
+            <button
+              type="button"
+              onClick={() => setView("cancel")}
+              className="w-full py-3 text-center text-xs font-semibold text-destructive hover:underline"
+            >
+              Cancel renewal
+            </button>
+          )}
+      </PageStage>
     );
   }
+
+  const hasBusiness = Boolean(state.businessId);
+  const trialDaysLeft = sub.trialDaysLeft ?? state.trialDaysLeft ?? 0;
+  const trialPct =
+    sub.isTrialing || state.planSlug === "all_access_trial"
+      ? Math.max(
+          8,
+          Math.min(
+            100,
+            Math.round(((ALL_ACCESS_TRIAL_DAYS - trialDaysLeft) / ALL_ACCESS_TRIAL_DAYS) * 100),
+          ),
+        )
+      : sub.hasActiveAccess
+        ? 100
+        : 0;
+
+  const isPaidCurrentTerm =
+    hasBusiness && sub.hasActiveAccess && !sub.isTrialing && sub.plan?.slug === selectedTerm;
+
+  let statusHeadline = "14-day All-Access trial";
+  let statusCopy = "$20/mo base USD after trial";
+  if (hasBusiness) {
+    if (sub.trialExpired || state.trialEnded) {
+      statusHeadline = "Trial ended";
+      statusCopy = "Activate a term to restore access";
+    } else if (sub.isTrialing || state.planSlug === "all_access_trial") {
+      statusHeadline = "All-Access trial";
+      statusCopy = `${trialDaysLeft} day${trialDaysLeft === 1 ? "" : "s"} left`;
+    } else if (sub.hasActiveAccess) {
+      statusHeadline = sub.plan?.name ?? "All-Access active";
+      statusCopy = sub.subscription?.cancel_at_period_end
+        ? `Cancels on ${formatDate(sub.subscription?.current_period_end)}`
+        : sub.subscription?.current_period_end
+          ? `Active through ${formatDate(sub.subscription.current_period_end)}`
+          : "Active";
+    } else {
+      statusHeadline = STATUS_LABEL[sub.status] ?? "Inactive";
+      statusCopy = "Choose a term to unlock";
+    }
+  }
+
+  const workspaceLocked = hasBusiness && !sub.hasActiveAccess;
+  const isManualGcashSelected = hasBusiness && isPhEligible && paymentMethod === "manual_gcash";
+  const latestManualRequest = manualGcashQuery.data ?? null;
+  const hasPendingManual = latestManualRequest?.status === "pending";
+  const standardAnnualPhp = convertUsdToPhp(216, fxRate);
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Billing & Subscription"
-        description="Your plan, invoices and payment status."
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={refreshAll}>
-              <RefreshCw className="size-4" /> Refresh
-            </Button>
-            <Button asChild size="sm">
-              <Link to="/upgrade">
-                <Sparkles className="size-4" /> Upgrade plan
-              </Link>
-            </Button>
-          </div>
+    <PageStage size="wide">
+      <BackHeader
+        title="All-Access Plan & Billing"
+        backTo={state.signedIn ? "/more" : "/"}
+        right={
+          hasBusiness ? (
+            <button
+              type="button"
+              onClick={() => setView("history")}
+              className="h-9 shrink-0 whitespace-nowrap rounded-xl border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-[var(--shadow-card)] transition-colors hover:bg-muted"
+            >
+              Billing history
+            </button>
+          ) : undefined
         }
       />
 
-      {sub.pastDue && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
-          <AlertTriangle className="size-4 text-destructive" />
-          <span className="min-w-0 flex-1">
-            Your last payment failed. Update billing within the grace period to keep Pro features.
-          </span>
-          <Button size="sm" onClick={() => choosePlan(currentPlan?.slug ?? "pro")}>
-            Retry payment
-          </Button>
-        </div>
-      )}
-
-      {sub.readOnly && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
-          <AlertTriangle className="size-4 text-destructive" />
-          <span className="min-w-0 flex-1">
-            Your workspace is {STATUS_LABEL[sub.status].toLowerCase()}. New transactions are paused,
-            but all of your data is intact and exportable. Resubscribe to restore full access.
+      {workspaceLocked && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/40 bg-amber-50/70 px-4 py-3 text-amber-950 dark:bg-amber-500/10 dark:text-amber-200"
+        >
+          <Lock className="size-4 shrink-0 text-amber-700 dark:text-amber-400" />
+          <span className="min-w-0 flex-1 text-sm font-semibold">
+            {sub.trialExpired || state.trialEnded
+              ? "Trial ended — view-only mode"
+              : "Subscription expired — view-only mode"}
           </span>
         </div>
       )}
 
-      {sub.isTrialing && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/40 bg-primary/10 px-4 py-3 text-sm">
-          <Sparkles className="size-4 text-primary" />
-          <span className="min-w-0 flex-1">
-            You&apos;re on the Pro trial — {sub.trialDaysLeft} day
-            {sub.trialDaysLeft === 1 ? "" : "s"} left. It ends {formatDate(record?.trial_ends_at)},
-            after which the workspace moves to Free unless you subscribe.
-          </span>
-        </div>
-      )}
-
-      {/* Current plan */}
-      <Card className="shadow-elevate-2">
-        <CardHeader className="flex-row items-center justify-between gap-3 space-y-0">
-          <CardTitle className="text-base">Current plan</CardTitle>
-          <Badge variant={STATUS_TONE[sub.status]}>{STATUS_LABEL[sub.status]}</Badge>
-        </CardHeader>
-        <CardContent className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          <Detail label="Plan" value={currentPlan?.name ?? "Free"} />
-          <Detail
-            label="Monthly price"
-            value={currentPlan ? `${formatPHP(Number(currentPlan.price))} / month` : "₱0"}
-          />
-          <Detail
-            label={sub.isTrialing ? "Trial ends" : "Next billing date"}
-            value={formatDate(sub.isTrialing ? record?.trial_ends_at : record?.current_period_end)}
-          />
-          <Detail
-            label="Payment method"
-            value={
-              record?.payment_method_last4
-                ? `${record.payment_method_brand ?? "Card"} •••• ${record.payment_method_last4}`
-                : "None on file"
-            }
-          />
-          {record?.pending_plan_id && (
-            <Detail
-              label="Scheduled change"
-              value={`Effective ${formatDate(record.pending_plan_effective_at)}`}
-            />
-          )}
-        </CardContent>
-        <CardContent className="flex flex-wrap gap-2 pt-0">
-          {record?.cancel_at_period_end ? (
-            <Button onClick={doResume} disabled={pending !== null || !isAdmin}>
-              {pending === "resume" && <Loader2 className="size-4 animate-spin" />} Resume
-              subscription
-            </Button>
-          ) : (
-            currentPlan?.slug !== "free" && (
-              <Button
-                variant="outline"
-                onClick={() => setConfirmCancel(true)}
-                disabled={pending !== null || !isAdmin}
-              >
-                Cancel subscription
-              </Button>
-            )
-          )}
-          {!isAdmin && (
-            <p className="self-center text-xs text-muted-foreground">
-              Only owners and admins can change billing.
-            </p>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Plan comparison */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Compare plans</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 lg:grid-cols-3">
-          {plans.map((plan) => {
-            const isCurrent = plan.id === currentPlan?.id;
-            const recommended = plan.slug === "pro";
-            const upgrade =
-              Number(plan.price) > Number(currentPlan?.price ?? 0) ? "Upgrade" : "Switch";
-            return (
-              <div
-                key={plan.id}
-                className={cn(
-                  "relative flex flex-col rounded-xl border border-border p-5",
-                  recommended && "border-primary/60 shadow-elevate-2",
-                )}
-              >
-                {recommended && (
-                  <Badge className="absolute -top-3 left-5 gap-1">
-                    <Sparkles className="size-3" /> Recommended
-                  </Badge>
-                )}
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-display text-lg font-semibold">{plan.name}</h3>
-                  {isCurrent && <Badge variant="secondary">Current</Badge>}
-                </div>
-                <p className="mt-2 text-2xl font-semibold">
-                  {formatPHP(Number(plan.price))}
-                  <span className="text-sm font-normal text-muted-foreground"> /month</span>
-                </p>
-                <ul className="mt-4 flex-1 space-y-2 text-sm">
-                  {(PLAN_HIGHLIGHTS[plan.slug] ?? []).map((line) => (
-                    <li key={line} className="flex gap-2">
-                      <Check className="mt-0.5 size-4 shrink-0 text-primary" />
-                      <span>{line}</span>
-                    </li>
-                  ))}
-                </ul>
-                <Button
-                  className="mt-5 w-full"
-                  variant={recommended && !isCurrent ? "default" : "outline"}
-                  disabled={isCurrent || pending !== null || !isAdmin}
-                  onClick={() => choosePlan(plan.slug)}
-                >
-                  {pending === plan.slug && <Loader2 className="size-4 animate-spin" />}
-                  {isCurrent ? "Your plan" : `${upgrade} to ${plan.name}`}
-                </Button>
-              </div>
-            );
-          })}
-        </CardContent>
-      </Card>
-
-      {/* Billing history */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Billing history</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {historyQuery.isLoading ? (
-            <Skeleton className="h-24 w-full" />
-          ) : historyQuery.isError ? (
-            <div className="space-y-2 py-6 text-center text-sm text-muted-foreground">
-              <p>Couldn&apos;t load billing history.</p>
-              <Button variant="outline" size="sm" onClick={() => void historyQuery.refetch()}>
-                Retry
-              </Button>
+      {hasBusiness && latestManualRequest && latestManualRequest.status === "pending" && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-50/70 px-4 py-3 text-amber-950 dark:bg-amber-500/10 dark:text-amber-200"
+        >
+          <div className="flex min-w-0 items-start gap-3">
+            <Clock3 className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
+            <div className="min-w-0 space-y-0.5 text-xs tabular-nums">
+              <span className="block text-sm font-semibold">
+                Manual GCash payment awaiting verification
+              </span>
+              <span className="block opacity-90">
+                Early Adopter Promo ({formatPHP(MANUAL_GCASH_PRICE_PHP)} · 1 Year) · Ref{" "}
+                <strong className="font-mono">{latestManualRequest.referenceNumber}</strong> ·
+                Submitted {formatDate(latestManualRequest.createdAt)}
+              </span>
             </div>
-          ) : historyRows.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">
-              No payments yet. Charges appear here once a paid plan starts.
-            </p>
-          ) : (
-            <>
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Reference</TableHead>
-                      <TableHead>Amount</TableHead>
-                      <TableHead>Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {historyPagination.items.map((item) => (
-                      <TableRow key={item.key}>
-                        <TableCell>{formatDate(item.date)}</TableCell>
-                        <TableCell className={item.referenceMuted ? "text-muted-foreground" : ""}>
-                          {item.reference}
-                        </TableCell>
-                        <TableCell>{item.amount}</TableCell>
-                        <TableCell>
-                          <Badge variant={item.badgeVariant}>{item.status}</Badge>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-              <TablePagination
-                total={historyPagination.total}
-                page={historyPagination.page}
-                pageSize={historyPagination.pageSize}
-                onPageChange={historyPagination.setPage}
-                onPageSizeChange={historyPagination.setPageSize}
-                className="px-0 pb-0"
-              />
-            </>
-          )}
-        </CardContent>
-      </Card>
+          </div>
+          <InlineStatus tone="warning">Pending review</InlineStatus>
+        </div>
+      )}
 
-      {/* Diagnostics */}
-      {isAdmin && (
-        <Card>
-          <CardHeader className="flex-row items-center justify-between gap-3 space-y-0">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Wrench className="size-4" /> Billing diagnostics
-            </CardTitle>
-            <Badge variant="outline">
-              {diagQuery.data?.mode === "live" ? "Live mode" : "Test mode"}
-            </Badge>
-          </CardHeader>
-          <CardContent className="space-y-4 text-sm">
-            <p className="text-xs text-muted-foreground">
-              Configuration status only — no keys or payment details are ever shown here.
-            </p>
-            {diagQuery.isLoading ? (
-              <Skeleton className="h-24 w-full" />
+      {hasBusiness && latestManualRequest && latestManualRequest.status === "rejected" && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-foreground"
+        >
+          <div className="min-w-0 space-y-0.5 text-xs tabular-nums">
+            <span className="block text-sm font-semibold text-destructive">
+              Manual GCash proof declined (Ref {latestManualRequest.referenceNumber})
+            </span>
+            <span className="block text-muted-foreground">
+              {latestManualRequest.rejectionReason || "Clearer receipt screenshot required."}
+            </span>
+          </div>
+          {isPhEligible && (
+            <button
+              type="button"
+              onClick={() => {
+                setPaymentMethod("manual_gcash");
+                setAppliedPromo(null);
+                setPromoError(null);
+                setManualGcashOpen(true);
+              }}
+              className="h-9 shrink-0 whitespace-nowrap rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
+            >
+              Submit new proof
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-[0.78fr_1.22fr] lg:items-start">
+        {/* Left column: Deep navy subscription status card matching Home */}
+        <div className="shop-navy-card overflow-hidden !rounded-2xl divide-y divide-white/15">
+          <div className="space-y-3.5 p-5 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <span className="block text-xs font-semibold text-white/75">
+                  {hasBusiness ? "Workspace subscription" : "Every new business"}
+                </span>
+                <h2 className="mt-1 font-display text-xl font-bold tracking-tight text-white text-balance sm:text-2xl">
+                  {statusHeadline}
+                </h2>
+                <span className="mt-1 block text-xs leading-relaxed text-white/75">
+                  {statusCopy}
+                </span>
+              </div>
+              {sub.subscription?.cancel_at_period_end && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={handleResume}
+                  className="shrink-0 whitespace-nowrap rounded-xl border border-white/25 bg-white/10 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                >
+                  Resume
+                </button>
+              )}
+            </div>
+
+            <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
+              <div
+                className="h-full rounded-full bg-gold transition-all duration-300"
+                style={{ width: `${trialPct}%` }}
+              />
+            </div>
+          </div>
+
+          {hasBusiness && sub.hasActiveAccess && (
+            <div className="space-y-3 px-5 py-4 sm:px-6">
+              {!sub.isTrialing && !sub.subscription?.cancel_at_period_end && (
+                <div className="flex items-center justify-between text-xs text-white/75">
+                  <span>Auto-renewal enabled</span>
+                  <button
+                    type="button"
+                    onClick={() => setView("cancel")}
+                    className="font-semibold text-white underline underline-offset-2 transition-colors hover:text-gold"
+                  >
+                    Cancel renewal
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void navigate({ to: "/dashboard" })}
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-navy shadow-sm transition duration-150 hover:bg-white/92 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white active:scale-[0.99]"
+              >
+                <span>{sub.isTrialing ? "Continue with 14-day trial" : "Go to workspace"}</span>
+                <ArrowRight className="size-4 shrink-0" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Right column: Soft elevated rounded All-Access Plan Surface with deep navy header */}
+        <div className="overflow-hidden rounded-2xl bg-card text-card-foreground shadow-[var(--shadow-card)] ring-1 ring-border/70 divide-y divide-border/80">
+          <div className="shop-navy-card !rounded-none !border-0 !shadow-none p-5 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-gold">
+                  <ShieldCheck className="size-4 shrink-0" />
+                  <span>
+                    {isManualGcashSelected
+                      ? "Philippines Early Adopter Promo · 1 Business"
+                      : "Daraven All-Access · 1 Business / Subscription"}
+                  </span>
+                </div>
+                <h2 className="mt-1 font-display text-xl font-bold text-white sm:text-2xl text-balance">
+                  {isManualGcashSelected ? MANUAL_GCASH_PLAN_NAME : selectedSpec.name}
+                </h2>
+              </div>
+              {isManualGcashSelected ? (
+                <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-bold tabular-nums text-emerald-300">
+                  Fixed ₱1,000 / 1 Year
+                </span>
+              ) : selectedSpec.discountPct > 0 ? (
+                <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-bold tabular-nums text-emerald-300">
+                  Save {selectedSpec.discountPct}% ({formatUSD(savingsUsd)})
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-bold text-gold">
+                  14-day free trial included
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Plan Term Dropdown (or Locked 1-Year Early Adopter notice for Manual GCash) */}
+          <div className="space-y-1.5 p-5 sm:px-6">
+            {isManualGcashSelected ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5">
+                <span className="min-w-0 text-xs font-semibold text-foreground">
+                  1 Year Full All-Access · ₱1,000.00 PH Early Adopter
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod(DEFAULT_CHECKOUT_PAYMENT_METHOD)}
+                  className="shrink-0 whitespace-nowrap text-xs font-semibold text-primary hover:underline"
+                >
+                  Change method
+                </button>
+              </div>
             ) : (
-              <div className="grid gap-2 sm:grid-cols-2">
-                <Flag
-                  ok={!!diagQuery.data?.secretKeyMatchesMode}
-                  label={`Secret key present for ${diagQuery.data?.mode ?? "?"} mode`}
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="all-access-other-plans"
+                    className="text-xs font-medium text-muted-foreground"
+                  >
+                    Other plans (3 months – 5 years)
+                  </label>
+                  {!isMonthlySelected && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTerm("all_access_1m")}
+                      className="whitespace-nowrap text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      Reset to $20/mo
+                    </button>
+                  )}
+                </div>
+                <Select
+                  value={isMonthlySelected ? "" : selectedTerm}
+                  onValueChange={(value) => {
+                    if (value) setSelectedTerm(value as AllAccessSlug);
+                  }}
+                >
+                  <SelectTrigger
+                    id="all-access-other-plans"
+                    aria-label="Other billing plans"
+                    className="h-10 rounded-xl border-border bg-input-bg px-3 text-xs font-medium tabular-nums sm:text-sm"
+                  >
+                    <SelectValue placeholder="Other plans (3 mos – 5 yrs · up to 20% off)" />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl">
+                    {ALL_ACCESS_OTHER_TERMS.map((term) => (
+                      <SelectItem
+                        key={term.slug}
+                        value={term.slug}
+                        className="cursor-pointer rounded-lg py-2 pl-3 pr-9 text-xs font-medium tabular-nums sm:text-sm"
+                      >
+                        {formatAllAccessDropdownLabel(term)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </>
+            )}
+          </div>
+
+          {/* Flat Pricing Breakdown */}
+          {isManualGcashSelected ? (
+            <div className="space-y-3 bg-muted/20 p-5 sm:px-6">
+              <div className="flex flex-wrap items-baseline justify-between gap-3">
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <span className="font-display text-3xl font-semibold tracking-tight tabular-nums text-foreground sm:text-4xl">
+                    {formatPHP(MANUAL_GCASH_PRICE_PHP)}
+                  </span>
+                  <span className="text-xs font-medium text-muted-foreground">
+                    / year per business
+                  </span>
+                  {standardAnnualPhp > MANUAL_GCASH_PRICE_PHP && (
+                    <span className="text-sm font-medium text-muted-foreground line-through tabular-nums">
+                      {formatPHP(standardAnnualPhp)}
+                    </span>
+                  )}
+                </div>
+
+                <div className="text-left sm:text-right">
+                  <span className="block text-sm font-semibold text-foreground tabular-nums">
+                    {formatPHP(MANUAL_GCASH_PRICE_PHP)} total
+                  </span>
+                  <span className="block text-xs text-muted-foreground tabular-nums">
+                    12 months full access · PH Early Adopter
+                  </span>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3 bg-muted/20 p-5 sm:px-6">
+              <div className="flex flex-wrap items-baseline justify-between gap-3">
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <span className="font-display text-3xl font-semibold tracking-tight tabular-nums text-foreground sm:text-4xl">
+                    {formatUSD(monthlyUsd)}
+                  </span>
+                  <span className="text-xs font-medium text-muted-foreground">
+                    / mo per business
+                  </span>
+                  {selectedSpec.discountPct > 0 && (
+                    <span className="text-sm font-medium text-muted-foreground line-through tabular-nums">
+                      {formatUSD(ALL_ACCESS_BASE_MONTHLY_USD)}
+                    </span>
+                  )}
+                </div>
+
+                <div className="text-left sm:text-right">
+                  <div className="flex flex-wrap items-baseline gap-2 tabular-nums sm:justify-end">
+                    {appliedPromo && appliedPromo.usdDiscountAmount > 0 && (
+                      <span className="text-xs font-medium text-muted-foreground line-through">
+                        {formatUSD(totalUsd)}
+                      </span>
+                    )}
+                    <span className="block text-sm font-semibold text-foreground">
+                      {formatUSD(finalUsd)} USD total
+                    </span>
+                  </div>
+                  <span className="block text-xs text-muted-foreground tabular-nums">
+                    {selectedSpec.label}
+                    {savingsUsd > 0 ? ` · Save ${formatUSD(savingsUsd)} vs monthly` : ""}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Promo & Checkout Controls */}
+          <div className="space-y-4 p-5 sm:p-6">
+            {hasBusiness && !isManualGcashSelected && (
+              <form onSubmit={handleApplyPromo} className="space-y-1.5">
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <label className="flex h-10 flex-1 items-center gap-2 rounded-lg border border-border bg-input-bg px-3 focus-within:ring-2 focus-within:ring-primary">
+                    <Tag className="size-4 shrink-0 text-muted-foreground" />
+                    <input
+                      type="text"
+                      value={promoInput}
+                      onChange={(e) => setPromoInput(e.target.value)}
+                      placeholder="Promo code (optional)"
+                      className="w-full min-w-0 bg-transparent text-xs font-semibold uppercase text-foreground placeholder:normal-case placeholder:text-muted-foreground focus:outline-none"
+                    />
+                  </label>
+                  <div className="flex shrink-0 gap-2">
+                    <button
+                      type="submit"
+                      disabled={promoBusy || !promoInput.trim()}
+                      className="h-10 shrink-0 whitespace-nowrap rounded-lg border border-border bg-card px-4 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
+                    >
+                      {promoBusy ? "Checking..." : "Apply"}
+                    </button>
+                    {appliedPromo && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAppliedPromo(null);
+                          setPromoInput("");
+                          setPromoError(null);
+                        }}
+                        className="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+                        aria-label="Remove promo code"
+                      >
+                        <X className="size-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {appliedPromo && (
+                  <div className="space-y-0.5 text-xs tabular-nums">
+                    <span className="block font-semibold text-emerald-700 dark:text-emerald-400">
+                      Code {appliedPromo.code} applied —{" "}
+                      {appliedPromo.finalAmount <= 0 || appliedPromo.usdFinalAmount <= 0
+                        ? "100% off (Free — no payment required)"
+                        : `${
+                            paymentMethod === "paypal"
+                              ? formatUSD(appliedPromo.usdDiscountAmount)
+                              : formatPHP(appliedPromo.discountAmount)
+                          } off`}
+                    </span>
+                    {appliedPromo.finalAmount > 0 &&
+                      appliedPromo.usdFinalAmount > 0 &&
+                      (paymentMethod === "paypal"
+                        ? appliedPromo.usdMinimumApplied && (
+                            <span className="block text-muted-foreground">
+                              Minimum PayPal charge{" "}
+                              {formatUSD(MIN_SUBSCRIPTION_PAYABLE_USD, { decimals: true })} applies.
+                            </span>
+                          )
+                        : appliedPromo.minimumApplied && (
+                            <span className="block text-muted-foreground">
+                              Minimum QR Ph charge ₱1.00 applies.
+                            </span>
+                          ))}
+                  </div>
+                )}
+                {promoError && (
+                  <span className="block text-xs font-semibold text-destructive">{promoError}</span>
+                )}
+              </form>
+            )}
+
+            <div className="space-y-3">
+              {hasBusiness ? (
+                !isManualGcashSelected &&
+                appliedPromo &&
+                (appliedPromo.finalAmount <= 0 || appliedPromo.usdFinalAmount <= 0) ? (
+                  <PrimaryButton
+                    disabled={submitting || isPaidCurrentTerm}
+                    onClick={handleFreePromoActivation}
+                    className="h-12 w-full rounded-xl whitespace-nowrap font-semibold"
+                  >
+                    <Check className="size-4 shrink-0" />
+                    {submitting
+                      ? "Activating..."
+                      : isPaidCurrentTerm
+                        ? `Current plan (${selectedSpec.label})`
+                        : `Activate ${selectedSpec.label} for free`}
+                  </PrimaryButton>
+                ) : (
+                  <>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                        Payment Method
+                      </label>
+                      <Select
+                        value={paymentMethod}
+                        onValueChange={(val) => {
+                          const nextMethod = val as CheckoutPaymentMethod;
+                          setPaymentMethod(nextMethod);
+                          if (nextMethod === "manual_gcash") {
+                            setSelectedTerm(MANUAL_GCASH_PROMO_SLUG);
+                            setAppliedPromo(null);
+                            setPromoError(null);
+                          }
+                        }}
+                      >
+                        <SelectTrigger className="h-auto min-h-12 w-full rounded-lg border-border bg-input-bg px-3.5 py-2 text-sm font-semibold whitespace-normal [&>span]:line-clamp-none [&>span]:flex [&>span]:min-w-0 [&>span]:flex-1">
+                          <SelectValue placeholder="Select payment method" />
+                        </SelectTrigger>
+                        <SelectContent className="rounded-lg border-border bg-popover p-1">
+                          <SelectItem
+                            value="paypal"
+                            className="cursor-pointer rounded-md py-2 font-medium"
+                          >
+                            <div className="flex items-center gap-3">
+                              <OfficialPaymentLogo method="paypal" />
+                              <span className="font-semibold text-foreground">PayPal</span>
+                            </div>
+                          </SelectItem>
+                          <SelectItem
+                            value="qrph"
+                            className="cursor-pointer rounded-md py-2 font-medium"
+                          >
+                            <div className="flex items-center gap-3">
+                              <OfficialPaymentLogo method="qrph" />
+                              <span className="font-semibold text-foreground">QR Ph</span>
+                            </div>
+                          </SelectItem>
+                          {isPhEligible && (
+                            <SelectItem
+                              value="manual_gcash"
+                              className="cursor-pointer rounded-md py-2 font-medium"
+                            >
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                                <OfficialPaymentLogo method="manual_gcash" />
+                                <span className="font-semibold text-foreground">
+                                  Manual GCash · PH Early Adopter (₱1,000/yr)
+                                </span>
+                              </div>
+                            </SelectItem>
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <PrimaryButton
+                      disabled={
+                        submitting || (isManualGcashSelected ? hasPendingManual : isPaidCurrentTerm)
+                      }
+                      onClick={() => {
+                        if (paymentMethod === "manual_gcash") {
+                          setManualGcashOpen(true);
+                        } else if (paymentMethod === "qrph") {
+                          setQrOpen(true);
+                        } else {
+                          setPaypalOpen(true);
+                        }
+                      }}
+                      className="h-12 w-full rounded-xl whitespace-nowrap font-semibold"
+                    >
+                      <Check className="size-4 shrink-0" />
+                      {submitting
+                        ? "Starting checkout..."
+                        : isManualGcashSelected
+                          ? hasPendingManual
+                            ? `Verification pending · Ref ${latestManualRequest?.referenceNumber}`
+                            : `Pay ${formatPHP(MANUAL_GCASH_PRICE_PHP)} via Manual GCash`
+                          : isPaidCurrentTerm
+                            ? `Current plan (${selectedSpec.label})`
+                            : paymentMethod === "paypal"
+                              ? `Pay ${formatUSD(finalUsd)} via PayPal`
+                              : appliedPromo
+                                ? `Pay ${formatPHP(finalPhp)} via QR Ph`
+                                : `Pay ${formatUSD(totalUsd)} (${formatPHP(estimatedPhp)}) via QR Ph`}
+                    </PrimaryButton>
+                  </>
+                )
+              ) : (
+                <PrimaryButton
+                  onClick={() => navigate({ to: "/auth" })}
+                  className="h-12 w-full rounded-xl"
+                >
+                  <Check className="size-4 shrink-0" />
+                  Start 14-day free trial
+                </PrimaryButton>
+              )}
+            </div>
+          </div>
+
+          {/* Collapsible Current Modules, Quotas & Rules */}
+          <div>
+            <button
+              type="button"
+              aria-expanded={featuresOpen}
+              onClick={() => setFeaturesOpen((open) => !open)}
+              className="flex min-h-[48px] w-full cursor-pointer items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary sm:px-6"
+            >
+              <span className="min-w-0 font-display text-sm font-semibold text-foreground">
+                Included modules, quotas &amp; rules ({ACTIVE_CAPABILITY_COUNT} capabilities · 1
+                business)
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-primary">
+                {featuresOpen ? "Hide" : "See all"}
+                <ChevronDown
+                  className={`size-4 transition-transform duration-150 ${featuresOpen ? "rotate-180" : ""}`}
                 />
-                <Flag ok={!!diagQuery.data?.publicKeyConfigured} label="PAYMONGO_PUBLIC_KEY" />
-                <Flag
-                  ok={!!diagQuery.data?.webhookSecretConfigured}
-                  label={`Webhook signing secret present${diagQuery.data?.webhookSecretSource ? ` (${diagQuery.data.webhookSecretSource})` : ""}`}
-                />
-                <Flag
-                  ok={!!diagQuery.data?.lastVerifiedWebhookAt}
-                  label={
-                    diagQuery.data?.lastVerifiedWebhookAt
-                      ? `Last verified webhook: ${new Date(diagQuery.data.lastVerifiedWebhookAt).toLocaleString()}`
-                      : "No verified webhook received yet"
-                  }
-                />
-                <Flag
-                  ok={!!diagQuery.data?.recurringBillingReady}
-                  label="Automatic monthly billing (not enabled — QR Ph is one-time)"
-                />
-                <Flag ok={!!diagQuery.data?.customerLinked} label="PayMongo customer linked" />
-                <Flag
-                  ok={!!diagQuery.data?.subscriptionLinked}
-                  label="PayMongo subscription linked"
-                />
+              </span>
+            </button>
+
+            {featuresOpen && (
+              <div className="space-y-6 border-t border-border/80 bg-muted/15 p-5 sm:p-6">
+                <div className="grid gap-6 sm:grid-cols-2">
+                  {ALL_ACCESS_CAPABILITY_GROUPS.map((group) => (
+                    <div key={group.title} className="space-y-2">
+                      <div>
+                        <h3 className="text-sm font-semibold text-foreground">{group.title}</h3>
+                        {group.subtitle && (
+                          <p className="mt-0.5 text-xs text-muted-foreground">{group.subtitle}</p>
+                        )}
+                      </div>
+                      <ul className="space-y-1.5 border-t border-border pt-2">
+                        {group.items.map((key) => (
+                          <li
+                            key={key}
+                            className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground"
+                          >
+                            <Check className="mt-0.5 size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            <span>{FEATURE_LABEL[key] ?? key}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+
+                <dl className="grid grid-cols-2 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+                  {LIMIT_KEYS.map((key) => {
+                    const effectiveLimit = sub.hasActiveAccess
+                      ? sub.limit(key)
+                      : LIMIT_DEFAULT_VALUES[key];
+                    return (
+                      <div key={key} className="px-3 py-3 text-center">
+                        <dt className="text-xs text-muted-foreground">{FEATURE_LABEL[key]}</dt>
+                        <dd className="mt-0.5 text-xs font-semibold tabular-nums text-foreground">
+                          {formatLimitValue(key, effectiveLimit)}
+                        </dd>
+                      </div>
+                    );
+                  })}
+                </dl>
+
+                <div className="space-y-2 border-t border-border pt-4">
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Subscription &amp; platform rules
+                  </h3>
+                  <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+                    {SUBSCRIPTION_RULES.map((rule) => (
+                      <li
+                        key={rule.title}
+                        className="text-xs leading-relaxed text-muted-foreground"
+                      >
+                        <span className="font-semibold text-foreground">{rule.title}:</span>{" "}
+                        {rule.detail}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
             )}
-            <Separator />
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" onClick={doSyncPlans} disabled={pending !== null}>
-                {pending === "sync" && <Loader2 className="size-4 animate-spin" />}
-                <CreditCard className="size-4" /> Sync plans to PayMongo
-              </Button>
-              <p className="text-xs text-muted-foreground">
-                PayMongo requires separate activation for automated subscriptions (cards and Maya).
-                Until that is approved, recurring billing stays inactive.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
+      </div>
+
+      {hasBusiness && state.businessId && (
+        <>
+          <PlanQrPhDialog
+            businessId={state.businessId}
+            planSlug={selectedTerm}
+            planName={selectedSpec.name}
+            termLabel={selectedSpec.label}
+            usdTotal={totalUsd}
+            promoCode={appliedPromo?.code}
+            open={qrOpen}
+            onOpenChange={setQrOpen}
+            onPaid={() => {
+              toast.success(`${selectedSpec.name} activated!`);
+              sub.refetch();
+              refresh();
+            }}
+          />
+          <PlanPayPalDialog
+            businessId={state.businessId}
+            planSlug={selectedTerm}
+            planName={selectedSpec.name}
+            termLabel={selectedSpec.label}
+            usdTotal={finalUsd}
+            originalUsdTotal={totalUsd}
+            promoCode={appliedPromo?.code}
+            open={paypalOpen}
+            onOpenChange={setPaypalOpen}
+            onPaid={() => {
+              toast.success(`${selectedSpec.name} activated via PayPal!`);
+              sub.refetch();
+              refresh();
+            }}
+          />
+          {isPhEligible && (
+            <PlanManualGcashDialog
+              businessId={state.businessId}
+              businessName={state.shopName || "Shop"}
+              country={state.country}
+              submittedByUserId={state.userEmail || null}
+              submitterName={state.userName || null}
+              submitterEmail={state.userEmail || null}
+              open={manualGcashOpen}
+              onOpenChange={setManualGcashOpen}
+              onSubmitted={() => {
+                void manualGcashQuery.refetch();
+              }}
+            />
+          )}
+        </>
       )}
-
-      <AlertDialog open={confirmCancel} onOpenChange={setConfirmCancel}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Cancel your subscription?</AlertDialogTitle>
-            <AlertDialogDescription>
-              You keep access until the end of the current billing period, then the workspace moves
-              to the Free plan. Nothing is deleted — all records stay readable and exportable, and
-              you can resubscribe anytime.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep plan</AlertDialogCancel>
-            <AlertDialogAction onClick={doCancel}>Cancel subscription</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </div>
-  );
-}
-
-function Detail({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 truncate text-sm font-medium">{value}</p>
-    </div>
-  );
-}
-
-function Flag({ ok, label }: { ok: boolean; label: string }) {
-  return (
-    <div className="flex items-center gap-2">
-      <span
-        className={cn("size-2 rounded-full", ok ? "bg-emerald-500" : "bg-muted-foreground/40")}
-      />
-      <span className={cn("text-sm", !ok && "text-muted-foreground")}>{label}</span>
-      <span className="ml-auto text-xs text-muted-foreground">
-        {ok ? "Configured" : "Not configured"}
-      </span>
-    </div>
+    </PageStage>
   );
 }
