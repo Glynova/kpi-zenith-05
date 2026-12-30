@@ -1,9 +1,41 @@
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const VALID_PORT_RE = /^\d+$/;
+const HOP_BY_HOP_HEADERS = new Set([
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailers",
+  "transfer-encoding",
+  "upgrade",
+]);
+const STATIC_MIME_TYPES = {
+  ".css": "text/css; charset=utf-8",
+  ".html": "text/html; charset=utf-8",
+  ".ico": "image/vnd.microsoft.icon",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".js": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".mp4": "video/mp4",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".txt": "text/plain; charset=utf-8",
+  ".vtt": "text/vtt; charset=utf-8",
+  ".webm": "video/webm",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
+  ".webp": "image/webp",
+  ".woff2": "font/woff2",
+  ".xml": "application/xml; charset=utf-8",
+};
 
 export function parseStartArgs(argv = process.argv.slice(2)) {
   let port;
@@ -101,13 +133,226 @@ export async function isPortOccupied(port, host = "0.0.0.0") {
   });
 }
 
-function resolveServerEntryPath() {
+function resolveOutputDir() {
   const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-  const repoRootCandidate = path.resolve(scriptDir, "..", ".output/server/index.mjs");
+  const repoRootCandidate = path.resolve(scriptDir, "..", ".output");
   if (fs.existsSync(repoRootCandidate)) {
     return repoRootCandidate;
   }
-  return path.resolve(process.cwd(), ".output/server/index.mjs");
+  return path.resolve(process.cwd(), ".output");
+}
+
+function resolveServerEntryPath() {
+  return path.resolve(resolveOutputDir(), "server/index.mjs");
+}
+
+function readNitroPreset(outputDir) {
+  try {
+    const nitroJsonPath = path.resolve(outputDir, "nitro.json");
+    if (!fs.existsSync(nitroJsonPath)) return "";
+    const parsed = JSON.parse(fs.readFileSync(nitroJsonPath, "utf8"));
+    return typeof parsed?.preset === "string" ? parsed.preset : "";
+  } catch {
+    return "";
+  }
+}
+
+function resolveSafeStaticFile(publicDir, rawPathname) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(rawPathname);
+  } catch {
+    return null;
+  }
+  if (!decoded.startsWith("/") || decoded.includes("\0") || decoded.includes("\\")) {
+    return null;
+  }
+  const segments = decoded.split("/").filter(Boolean);
+  if (segments.length === 0 || segments.some((seg) => seg.startsWith(".") || seg === "..")) {
+    return null;
+  }
+  const resolved = path.resolve(publicDir, ...segments);
+  if (!resolved.startsWith(publicDir + path.sep)) {
+    return null;
+  }
+  try {
+    const stat = fs.statSync(resolved);
+    return stat.isFile() ? { filePath: resolved, stat } : null;
+  } catch {
+    return null;
+  }
+}
+
+function createStaticAssetResponse(request, filePath, stat) {
+  const ext = path.extname(filePath).toLowerCase();
+  const contentType = STATIC_MIME_TYPES[ext] || "application/octet-stream";
+  const headers = new Headers({
+    "content-type": contentType,
+    "accept-ranges": "bytes",
+    "x-content-type-options": "nosniff",
+  });
+
+  const rangeHeader = request.headers.get("range");
+  if (rangeHeader && stat.size > 0) {
+    const match = rangeHeader.trim().match(/^bytes=(\d*)-(\d*)$/i);
+    if (match && (match[1] || match[2])) {
+      const start = match[1]
+        ? Number.parseInt(match[1], 10)
+        : Math.max(0, stat.size - Number.parseInt(match[2], 10));
+      const end =
+        match[1] && match[2]
+          ? Math.min(Number.parseInt(match[2], 10), stat.size - 1)
+          : stat.size - 1;
+      if (
+        Number.isNaN(start) ||
+        Number.isNaN(end) ||
+        start < 0 ||
+        start >= stat.size ||
+        start > end
+      ) {
+        headers.set("content-range", `bytes */${stat.size}`);
+        return new Response(null, { status: 416, headers });
+      }
+      const length = end - start + 1;
+      headers.set("content-range", `bytes ${start}-${end}/${stat.size}`);
+      headers.set("content-length", String(length));
+      if (request.method === "HEAD") {
+        return new Response(null, { status: 206, headers });
+      }
+      const stream = Readable.toWeb(fs.createReadStream(filePath, { start, end }));
+      return new Response(stream, { status: 206, headers });
+    }
+  }
+
+  headers.set("content-length", String(stat.size));
+  if (request.method === "HEAD") {
+    return new Response(null, { status: 200, headers });
+  }
+  const stream = Readable.toWeb(fs.createReadStream(filePath));
+  return new Response(stream, { status: 200, headers });
+}
+
+function buildWebRequest(req, listenPort) {
+  const hostHeader = req.headers.host || `127.0.0.1:${listenPort}`;
+  const protoHeader = req.headers["x-forwarded-proto"];
+  const proto =
+    typeof protoHeader === "string" && protoHeader.split(",")[0].trim() === "https"
+      ? "https"
+      : "http";
+  const url = new URL(req.url || "/", `${proto}://${hostHeader}`);
+
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(req.headers)) {
+    if (value === undefined || HOP_BY_HOP_HEADERS.has(key.toLowerCase())) continue;
+    if (Array.isArray(value)) {
+      for (const item of value) headers.append(key, item);
+    } else {
+      headers.set(key, value);
+    }
+  }
+
+  const hasBody = req.method !== "GET" && req.method !== "HEAD";
+  const init = {
+    method: req.method || "GET",
+    headers,
+    ...(hasBody ? { body: Readable.toWeb(req), duplex: "half" } : {}),
+  };
+  return new Request(url.toString(), init);
+}
+
+async function writeWebResponse(res, webResponse, method) {
+  res.statusCode = webResponse.status;
+  const setCookies =
+    typeof webResponse.headers.getSetCookie === "function"
+      ? webResponse.headers.getSetCookie()
+      : [];
+  webResponse.headers.forEach((value, key) => {
+    const lower = key.toLowerCase();
+    if (lower === "set-cookie" || HOP_BY_HOP_HEADERS.has(lower)) return;
+    res.setHeader(key, value);
+  });
+  if (setCookies.length > 0) {
+    res.setHeader("set-cookie", setCookies);
+  }
+
+  if (method === "HEAD" || !webResponse.body) {
+    await webResponse.body?.cancel?.().catch(() => {});
+    res.end();
+    return;
+  }
+
+  const nodeStream = Readable.fromWeb(webResponse.body);
+  nodeStream.on("error", () => {
+    if (!res.writableEnded) res.destroy();
+  });
+  nodeStream.pipe(res);
+}
+
+function startWorkerHttpServer(worker, outputDir, host, listenPort) {
+  const publicDir = path.resolve(outputDir, "public");
+  const sourcePublicDir = path.resolve(outputDir, "..", "public");
+  const assetsBinding = {
+    async fetch(request) {
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        return new Response("Method Not Allowed", { status: 405 });
+      }
+      const pathname = new URL(request.url).pathname;
+      const hit = resolveSafeStaticFile(publicDir, pathname);
+      if (!hit) return new Response("Not Found", { status: 404 });
+      return createStaticAssetResponse(request, hit.filePath, hit.stat);
+    },
+  };
+
+  const env = { ...process.env, ASSETS: assetsBinding };
+  const ctx = {
+    waitUntil(promise) {
+      Promise.resolve(promise).catch(() => {});
+    },
+    passThroughOnException() {},
+  };
+
+  return new Promise((resolve, reject) => {
+    const server = http.createServer(async (req, res) => {
+      try {
+        const webRequest = buildWebRequest(req, listenPort);
+        const pathname = new URL(webRequest.url).pathname;
+        // For local Node runs without an external fallback URL, serve existing local demo videos directly.
+        if (
+          (webRequest.method === "GET" || webRequest.method === "HEAD") &&
+          !process.env.DEMO_VIDEOS_PUBLIC_BASE_URL &&
+          /^\/demo-videos\/[^/]+\.(?:mp4|webm)$/i.test(pathname)
+        ) {
+          const hit =
+            resolveSafeStaticFile(publicDir, pathname) ??
+            resolveSafeStaticFile(sourcePublicDir, pathname);
+          if (hit) {
+            await writeWebResponse(
+              res,
+              createStaticAssetResponse(webRequest, hit.filePath, hit.stat),
+              webRequest.method,
+            );
+            return;
+          }
+        }
+        const webResponse = await worker.fetch(webRequest, env, ctx);
+        await writeWebResponse(res, webResponse, webRequest.method);
+      } catch (error) {
+        console.error("[server] Request failed:", error);
+        if (!res.headersSent) {
+          res.statusCode = 500;
+          res.setHeader("content-type", "text/plain; charset=utf-8");
+          res.end("Internal Server Error");
+        } else if (!res.writableEnded) {
+          res.end();
+        }
+      }
+    });
+
+    server.once("error", reject);
+    server.listen(Number(listenPort), host, () => {
+      resolve(server);
+    });
+  });
 }
 
 export async function startProductionServer() {
@@ -145,6 +390,7 @@ export async function startProductionServer() {
     }
   });
 
+  const outputDir = resolveOutputDir();
   const serverEntry = resolveServerEntryPath();
   if (!fs.existsSync(serverEntry)) {
     console.error(
@@ -153,7 +399,18 @@ export async function startProductionServer() {
     process.exit(1);
   }
 
-  await import(pathToFileURL(serverEntry).href);
+  const mod = await import(pathToFileURL(serverEntry).href);
+  const preset = readNitroPreset(outputDir);
+  const worker =
+    mod?.default && typeof mod.default.fetch === "function"
+      ? mod.default
+      : typeof mod?.fetch === "function"
+        ? mod
+        : null;
+
+  if (worker && preset.startsWith("cloudflare")) {
+    await startWorkerHttpServer(worker, outputDir, host, listenPort);
+  }
   started = true;
 }
 

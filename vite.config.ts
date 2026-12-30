@@ -200,6 +200,7 @@ export default defineConfig({
           "**/.output/**",
           "**/.tanstack/**",
           "**/.nitro/**",
+          "**/.wrangler/**",
           "**/dist/**",
           "**/bun.lock",
           "**/scripts/**",
@@ -236,6 +237,12 @@ export default defineConfig({
   nitro: {
     preset: "cloudflare-module",
     compatibilityDate: "2024-09-19",
+    ignore: [
+      "**/demo-videos/*.mp4",
+      "**/demo-videos/*.webm",
+      "**/demo-videos/*.MP4",
+      "**/demo-videos/*.WEBM",
+    ],
     cloudflare: {
       deployConfig: true,
       nodeCompat: true,

@@ -5,7 +5,7 @@
   "r2_buckets": [
     {
       "binding": "DEMO_VIDEOS_BUCKET",
-      "bucket_name": "daraven-demo-videos"
+      "bucket_name": "daraven-media"
     }
   ]
 }
