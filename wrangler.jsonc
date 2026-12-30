@@ -1,13 +1,8 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "daraven-erp",
-  "main": ".output/server/index.mjs",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
-  "assets": {
-    "directory": ".output/public",
-    "binding": "ASSETS"
-  },
   "r2_buckets": [
     {
       "binding": "DEMO_VIDEOS_BUCKET",
@@ -21,6 +16,10 @@
     "APP_URL": "https://daraven.com",
     "CLOUDFLARE_R2_BUCKET_NAME": "daraven-media"
   }
+  // Note: `main` and `assets` are intentionally omitted here so Nitro generates
+  // them accurately in `.output/server/wrangler.json` (`main: "index.mjs"`,
+  // `assets: { binding: "ASSETS", directory: "../public" }`) without override conflicts.
+  //
   // Configure all secrets via `wrangler secret put <NAME>` (never commit secret values):
   // - SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_PROJECT_ID
   // - PAYMONGO_SECRET_KEY, PAYMONGO_WEBHOOK_SECRET (or test/live scoped equivalents)

@@ -7,7 +7,7 @@ import { defineConfig, type Plugin } from "vite";
 import { classifyDemoVideoPath } from "./src/lib/demo-video-r2";
 
 const nitroPreset =
-  process.env.NITRO_PRESET === "cloudflare-module" ? "cloudflare-module" : "node-server";
+  process.env.NITRO_PRESET === "node-server" ? "node-server" : "cloudflare-module";
 
 function demoVideoSecurityGuard(): Plugin {
   return {
@@ -46,7 +46,21 @@ export default defineConfig(({ command }) => ({
     demoVideoSecurityGuard(),
     tailwindcss(),
     tanstackStart(),
-    ...(command === "build" ? [nitro({ preset: nitroPreset })] : []),
+    ...(command === "build"
+      ? [
+          nitro(
+            nitroPreset === "cloudflare-module"
+              ? {
+                  preset: "cloudflare-module",
+                  cloudflare: {
+                    deployConfig: true,
+                    nodeCompat: true,
+                  },
+                }
+              : { preset: nitroPreset },
+          ),
+        ]
+      : []),
     viteReact(),
   ],
 }));
