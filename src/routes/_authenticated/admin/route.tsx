@@ -49,7 +49,7 @@ const ADMIN_LINKS = [
 function AdminLayout() {
   const pathname = useRouterState({ select: (r) => r.location.pathname });
   const { theme, toggle: toggleTheme } = useTheme();
-  const { isLoading, isError, isPlatformAdmin, role, capabilities } = useAdminSession();
+  const { isLoading, isError, isPlatformAdmin, role, capabilities, refetch } = useAdminSession();
 
   if (isLoading) {
     return (
@@ -59,7 +59,40 @@ function AdminLayout() {
     );
   }
 
-  if (isError || !isPlatformAdmin) {
+  if (isError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background px-4">
+        <div className="w-full max-w-sm rounded-[14px] border border-border bg-card p-8 text-center shadow-xs">
+          <div className="mx-auto mb-4 grid size-14 place-items-center rounded-[10px] bg-secondary text-primary">
+            <Shield className="size-6" />
+          </div>
+          <h1 className="font-display text-xl font-bold text-foreground">
+            Could not verify access
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            A temporary connection error interrupted the admin check. Please try again.
+          </p>
+          <div className="mt-6 flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="inline-flex h-11 w-full items-center justify-center rounded-[10px] bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
+            >
+              Try again
+            </button>
+            <Link
+              to="/dashboard"
+              className="inline-flex h-11 w-full items-center justify-center rounded-[10px] border border-border bg-card px-5 text-sm font-semibold text-foreground transition hover:bg-muted/60"
+            >
+              Go to workspace
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isPlatformAdmin) {
     return <NotFoundView />;
   }
 

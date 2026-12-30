@@ -19,10 +19,15 @@ import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as GlobalTaxComplianceRouteImport } from './routes/global-tax-compliance'
 import { Route as InventoryAccountingRouteImport } from './routes/inventory-accounting'
 import { Route as InventoryManagementSoftwarePhilippinesRouteImport } from './routes/inventory-management-software-philippines'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as SignInRouteImport } from './routes/sign-in'
+import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as SignedOutRouteImport } from './routes/signed-out'
+import { Route as SigninRouteImport } from './routes/signin'
+import { Route as SignupRouteImport } from './routes/signup'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as WebsiteRouteImport } from './routes/website'
 import { Route as AuthenticatedShellRouteRouteImport } from './routes/_authenticated/_shell/route'
@@ -180,6 +185,11 @@ const InventoryManagementSoftwarePhilippinesRoute =
     path: '/inventory-management-software-philippines',
     getParentRoute: () => rootRouteImport,
   } as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PricingRoute = PricingRouteImport.update({
   id: '/pricing',
   path: '/pricing',
@@ -195,9 +205,29 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
   path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SignInRoute = SignInRouteImport.update({
+  id: '/sign-in',
+  path: '/sign-in',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignUpRoute = SignUpRouteImport.update({
+  id: '/sign-up',
+  path: '/sign-up',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SignedOutRoute = SignedOutRouteImport.update({
   id: '/signed-out',
   path: '/signed-out',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SigninRoute = SigninRouteImport.update({
+  id: '/signin',
+  path: '/signin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignupRoute = SignupRouteImport.update({
+  id: '/signup',
+  path: '/signup',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TermsRoute = TermsRouteImport.update({
@@ -817,10 +847,15 @@ export interface FileRoutesByFullPath {
   '/global-tax-compliance': typeof GlobalTaxComplianceRoute
   '/inventory-accounting': typeof InventoryAccountingRoute
   '/inventory-management-software-philippines': typeof InventoryManagementSoftwarePhilippinesRoute
+  '/login': typeof LoginRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/sign-in': typeof SignInRoute
+  '/sign-up': typeof SignUpRoute
   '/signed-out': typeof SignedOutRoute
+  '/signin': typeof SigninRoute
+  '/signup': typeof SignupRoute
   '/terms': typeof TermsRoute
   '/website': typeof WebsiteRoute
   '/admin': typeof AuthenticatedAdminRouteRouteWithChildren
@@ -937,10 +972,15 @@ export interface FileRoutesByTo {
   '/global-tax-compliance': typeof GlobalTaxComplianceRoute
   '/inventory-accounting': typeof InventoryAccountingRoute
   '/inventory-management-software-philippines': typeof InventoryManagementSoftwarePhilippinesRoute
+  '/login': typeof LoginRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/sign-in': typeof SignInRoute
+  '/sign-up': typeof SignUpRoute
   '/signed-out': typeof SignedOutRoute
+  '/signin': typeof SigninRoute
+  '/signup': typeof SignupRoute
   '/terms': typeof TermsRoute
   '/website': typeof WebsiteRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
@@ -1057,10 +1097,15 @@ export interface FileRoutesById {
   '/global-tax-compliance': typeof GlobalTaxComplianceRoute
   '/inventory-accounting': typeof InventoryAccountingRoute
   '/inventory-management-software-philippines': typeof InventoryManagementSoftwarePhilippinesRoute
+  '/login': typeof LoginRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/sign-in': typeof SignInRoute
+  '/sign-up': typeof SignUpRoute
   '/signed-out': typeof SignedOutRoute
+  '/signin': typeof SigninRoute
+  '/signup': typeof SignupRoute
   '/terms': typeof TermsRoute
   '/website': typeof WebsiteRoute
   '/_authenticated/_shell': typeof AuthenticatedShellRouteRouteWithChildren
@@ -1180,10 +1225,15 @@ export interface FileRouteTypes {
     | '/global-tax-compliance'
     | '/inventory-accounting'
     | '/inventory-management-software-philippines'
+    | '/login'
     | '/pricing'
     | '/privacy'
     | '/reset-password'
+    | '/sign-in'
+    | '/sign-up'
     | '/signed-out'
+    | '/signin'
+    | '/signup'
     | '/terms'
     | '/website'
     | '/admin'
@@ -1300,10 +1350,15 @@ export interface FileRouteTypes {
     | '/global-tax-compliance'
     | '/inventory-accounting'
     | '/inventory-management-software-philippines'
+    | '/login'
     | '/pricing'
     | '/privacy'
     | '/reset-password'
+    | '/sign-in'
+    | '/sign-up'
     | '/signed-out'
+    | '/signin'
+    | '/signup'
     | '/terms'
     | '/website'
     | '/onboarding'
@@ -1419,10 +1474,15 @@ export interface FileRouteTypes {
     | '/global-tax-compliance'
     | '/inventory-accounting'
     | '/inventory-management-software-philippines'
+    | '/login'
     | '/pricing'
     | '/privacy'
     | '/reset-password'
+    | '/sign-in'
+    | '/sign-up'
     | '/signed-out'
+    | '/signin'
+    | '/signup'
     | '/terms'
     | '/website'
     | '/_authenticated/_shell'
@@ -1542,10 +1602,15 @@ export interface RootRouteChildren {
   GlobalTaxComplianceRoute: typeof GlobalTaxComplianceRoute
   InventoryAccountingRoute: typeof InventoryAccountingRoute
   InventoryManagementSoftwarePhilippinesRoute: typeof InventoryManagementSoftwarePhilippinesRoute
+  LoginRoute: typeof LoginRoute
   PricingRoute: typeof PricingRoute
   PrivacyRoute: typeof PrivacyRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  SignInRoute: typeof SignInRoute
+  SignUpRoute: typeof SignUpRoute
   SignedOutRoute: typeof SignedOutRoute
+  SigninRoute: typeof SigninRoute
+  SignupRoute: typeof SignupRoute
   TermsRoute: typeof TermsRoute
   WebsiteRoute: typeof WebsiteRoute
   AdminLoginRoute: typeof AdminLoginRoute
@@ -1633,6 +1698,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InventoryManagementSoftwarePhilippinesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/pricing': {
       id: '/pricing'
       path: '/pricing'
@@ -1654,11 +1726,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sign-in': {
+      id: '/sign-in'
+      path: '/sign-in'
+      fullPath: '/sign-in'
+      preLoaderRoute: typeof SignInRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-up': {
+      id: '/sign-up'
+      path: '/sign-up'
+      fullPath: '/sign-up'
+      preLoaderRoute: typeof SignUpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/signed-out': {
       id: '/signed-out'
       path: '/signed-out'
       fullPath: '/signed-out'
       preLoaderRoute: typeof SignedOutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/signin': {
+      id: '/signin'
+      path: '/signin'
+      fullPath: '/signin'
+      preLoaderRoute: typeof SigninRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/signup': {
+      id: '/signup'
+      path: '/signup'
+      fullPath: '/signup'
+      preLoaderRoute: typeof SignupRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/terms': {
@@ -2664,10 +2764,15 @@ const rootRouteChildren: RootRouteChildren = {
   InventoryAccountingRoute: InventoryAccountingRoute,
   InventoryManagementSoftwarePhilippinesRoute:
     InventoryManagementSoftwarePhilippinesRoute,
+  LoginRoute: LoginRoute,
   PricingRoute: PricingRoute,
   PrivacyRoute: PrivacyRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  SignInRoute: SignInRoute,
+  SignUpRoute: SignUpRoute,
   SignedOutRoute: SignedOutRoute,
+  SigninRoute: SigninRoute,
+  SignupRoute: SignupRoute,
   TermsRoute: TermsRoute,
   WebsiteRoute: WebsiteRoute,
   AdminLoginRoute: AdminLoginRoute,

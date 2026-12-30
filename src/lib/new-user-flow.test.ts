@@ -138,6 +138,17 @@ describe("postAuthDestination", () => {
     await expect(postAuthDestination()).resolves.toBe("/dashboard");
   });
 
+  it("does not fall back to getSession when getUser returns explicit 401/403 rejection", async () => {
+    hasConfiguredSupabaseEnvMock.mockReturnValue(true);
+    getUserMock.mockResolvedValue({
+      data: { user: null },
+      error: { status: 401, message: "JWT expired" },
+    });
+    getSessionMock.mockResolvedValue({ data: { session: { user: { id: "user-stale" } } } });
+    mockMemberships([{ business_id: "biz-1", businesses: { id: "biz-1", status: "active" } }]);
+    await expect(postAuthDestination()).resolves.toBe("/onboarding");
+  });
+
   it("routes users with active business membership to /dashboard", async () => {
     hasConfiguredSupabaseEnvMock.mockReturnValue(true);
     getSessionMock.mockResolvedValue({ data: { session: null } });

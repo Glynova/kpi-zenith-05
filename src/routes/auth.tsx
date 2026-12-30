@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
 import { BackHeader, PrimaryButton } from "@/components/shop-ui";
 import { startGoogleSignIn } from "@/lib/google-auth";
+import { normalizeAuthMode } from "@/lib/auth-flow-helpers";
 import { isAllAccessSlug, termSpecForSlug } from "@/lib/billing";
 import { isInviteToken, PENDING_INVITE_KEY } from "@/lib/invite-links";
 import { loadOfflineAuthUser, type OfflineAuthUser } from "@/lib/offline-store";
@@ -30,7 +31,7 @@ type AuthSearch = {
 
 export const Route = createFileRoute("/auth")({
   validateSearch: (search: Record<string, unknown>): AuthSearch => ({
-    mode: search.mode === "signup" ? "signup" : search.mode === "signin" ? "signin" : undefined,
+    mode: normalizeAuthMode(search.mode),
     plan: typeof search.plan === "string" && isAllAccessSlug(search.plan) ? search.plan : undefined,
     ref: sanitizeReferralHint(typeof search.ref === "string" ? search.ref : null) ?? undefined,
   }),

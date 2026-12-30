@@ -8,6 +8,7 @@ import { BackHeader, GroupCard, PrimaryButton, ShopLoadingState } from "@/compon
 import { supabase } from "@/integrations/supabase/client";
 import { PLATFORM_ADMIN_ROLE_META, type PlatformAdminRole } from "@/lib/admin-roles";
 import { ADMIN_ROBOTS_META } from "@/lib/admin-route-security";
+import { parseSafeAdminRedirect, sanitizeAdminRedirectParam } from "@/lib/auth-flow-helpers";
 import {
   adminTeamAcceptInviteSignedIn,
   adminTeamAcceptInviteSignup,
@@ -24,13 +25,7 @@ export const Route = createFileRoute("/admin/login")({
   validateSearch: (search: Record<string, unknown>): { invite?: string; redirect?: string } => ({
     invite:
       typeof search.invite === "string" && search.invite.trim() ? search.invite.trim() : undefined,
-    redirect:
-      typeof search.redirect === "string" &&
-      search.redirect.startsWith("/admin") &&
-      !search.redirect.startsWith("//") &&
-      !search.redirect.startsWith("/admin/login")
-        ? search.redirect
-        : undefined,
+    redirect: sanitizeAdminRedirectParam(search.redirect),
   }),
   component: AdminLoginPage,
 });
@@ -124,7 +119,17 @@ function AdminLoginPage() {
       }
       await queryClient.invalidateQueries({ queryKey: ["admin"] });
       setLoading(false);
-      navigate({ to: redirectTo || "/admin" });
+      const parsedRedirect = parseSafeAdminRedirect(redirectTo);
+      if (parsedRedirect) {
+        navigate({
+          to: parsedRedirect.to as never,
+          ...(parsedRedirect.search ? { search: parsedRedirect.search as never } : {}),
+          ...(parsedRedirect.hash ? { hash: parsedRedirect.hash } : {}),
+          replace: true,
+        });
+      } else {
+        navigate({ to: "/admin", replace: true });
+      }
     } catch {
       setLoading(false);
       toast.error("Could not verify admin permissions.");

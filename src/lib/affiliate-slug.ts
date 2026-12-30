@@ -20,6 +20,11 @@ export const RESERVED_REFERRAL_SLUGS = new Set<string>([
   "inventory-management-software-philippines",
   // Auth, onboarding & portal entries
   "auth",
+  "login",
+  "signin",
+  "sign-in",
+  "signup",
+  "sign-up",
   "check-email",
   "forgot-password",
   "reset-password",

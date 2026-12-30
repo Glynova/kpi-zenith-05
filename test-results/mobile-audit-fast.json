@@ -1,0 +1,181 @@
+{
+  "total": 35,
+  "pageErrors": [],
+  "issues": [
+    {
+      "route": "/",
+      "kind": "http_404",
+      "detail": "http://127.0.0.1:3000/demo-videos/payroll-tutorial-desktop.mp4"
+    },
+    {
+      "route": "/supplier-returns",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/customers",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/loyalty",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/promos",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/promos",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/attendance",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/pos",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/daily-close",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/daily-close",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/daily-close",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/daily-close",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/daily-close",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/cash-flow",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/cash-flow",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/cash-flow",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/cash-flow",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/payables",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/payables",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/payables",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/payables",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/gmail",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/gmail",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/reports",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/billing",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/billing",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/billing",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/billing",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/settings",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/settings/store-tax",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/settings/store-tax",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/settings/store-tax",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/help",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/help",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    },
+    {
+      "route": "/help",
+      "kind": "console",
+      "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
+    }
+  ]
+}

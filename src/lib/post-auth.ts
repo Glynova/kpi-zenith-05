@@ -103,7 +103,15 @@ export async function postAuthDestination(): Promise<
           5000,
           "Auth check timed out",
         );
-        if (error) throw error;
+        if (error) {
+          if (isLikelyOfflineError(error)) throw error;
+          const status =
+            typeof (error as { status?: unknown })?.status === "number"
+              ? (error as { status: number }).status
+              : null;
+          if (status === 401 || status === 403) throw error;
+          return null;
+        }
         return data.user
           ? {
               id: data.user.id,
