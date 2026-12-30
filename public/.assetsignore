@@ -1,0 +1,5 @@
+# Exclude large demo videos from Cloudflare Workers Static Assets (25 MiB per-file limit).
+# These recordings are served from Cloudflare R2 via the Worker /demo-videos/* handler.
+# Small static assets (posters .jpg, captions .vtt, chapters .json) remain in Workers Static Assets.
+demo-videos/*.mp4
+demo-videos/*.webm

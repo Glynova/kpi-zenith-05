@@ -234,7 +234,12 @@ export default defineConfig({
     },
   },
   nitro: {
-    preset: "node-server",
+    preset: "cloudflare-module",
+    compatibilityDate: "2024-09-19",
+    cloudflare: {
+      deployConfig: true,
+      nodeCompat: true,
+    },
   },
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).

@@ -1,0 +1,11 @@
+{
+  "name": "daraven-erp",
+  "compatibility_date": "2024-09-19",
+  "compatibility_flags": ["nodejs_compat"],
+  "r2_buckets": [
+    {
+      "binding": "DEMO_VIDEOS_BUCKET",
+      "bucket_name": "daraven-demo-videos"
+    }
+  ]
+}

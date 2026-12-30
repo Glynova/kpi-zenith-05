@@ -1,6 +1,7 @@
 import "./lib/error-capture";
 
 import { applyAdminSecurityHeaders } from "./lib/admin-route-security";
+import { handleDemoVideoRequest } from "./lib/demo-video-r2";
 import { consumeLastCapturedError, isRequestAbortError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 
@@ -97,6 +98,10 @@ export default {
       }
       if (request.signal?.aborted) {
         return new Response(null, { status: 499, headers: { "cache-control": "no-store" } });
+      }
+      const demoVideoResponse = await handleDemoVideoRequest(request, env);
+      if (demoVideoResponse) {
+        return demoVideoResponse;
       }
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
