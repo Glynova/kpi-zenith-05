@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
+import { getSupabaseProjectCheck } from "@/lib/env";
 import { isInviteToken, PENDING_INVITE_KEY } from "@/lib/invite-links";
 import { postAuthDestination } from "@/lib/post-auth";
 import { readReferralCode, sanitizeReferralHint } from "@/lib/referral-storage";
@@ -126,6 +127,7 @@ export interface StartGoogleSignInDeps {
   popupTimeoutMs?: number;
   popupPollMs?: number;
   next?: string | null;
+  expectedOAuthOrigin?: string | null;
 }
 
 const DEFAULT_UNCONFIGURED_MESSAGE =
@@ -188,11 +190,19 @@ export function buildGoogleCallbackUrl(
   return `${cleanOrigin}/auth/callback${query ? `?${query}` : ""}`;
 }
 
-export function isAllowedOAuthAuthorizationUrl(raw: string | null | undefined): raw is string {
+export function isAllowedOAuthAuthorizationUrl(
+  raw: string | null | undefined,
+  expectedOrigin?: string | null,
+): raw is string {
   if (!raw || typeof raw !== "string") return false;
   try {
     const parsed = new URL(raw);
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+    if (expectedOrigin) {
+      const normalizedExpected = new URL(expectedOrigin).origin;
+      if (parsed.origin !== normalizedExpected) return false;
+    }
+    return true;
   } catch {
     return false;
   }
@@ -257,6 +267,7 @@ async function runPopupGoogleOAuth(args: {
   checkExistingSession: () => Promise<boolean>;
   timeoutMs: number;
   pollMs: number;
+  expectedOAuthOrigin?: string | null;
 }): Promise<GoogleOAuthResult> {
   // Open synchronously inside the click gesture so browsers do not block the popup.
   const popup = args.openPopup("", GOOGLE_OAUTH_POPUP_NAME, computePopupFeatures());
@@ -274,7 +285,7 @@ async function runPopupGoogleOAuth(args: {
     requestError = err instanceof Error ? err : new Error("Could not sign in with Google.");
   }
 
-  if (requestError || !isAllowedOAuthAuthorizationUrl(authUrl)) {
+  if (requestError || !isAllowedOAuthAuthorizationUrl(authUrl, args.expectedOAuthOrigin)) {
     try {
       popup.close();
     } catch {
@@ -410,12 +421,13 @@ async function runRedirectGoogleOAuth(args: {
     error: Error | null;
   }>;
   redirectWindow: (url: string) => void;
+  expectedOAuthOrigin?: string | null;
 }): Promise<GoogleOAuthResult> {
   const { url, error } = await args.requestOAuthUrl({ redirectTo: args.redirectTo });
   if (error) {
     return { error };
   }
-  if (!isAllowedOAuthAuthorizationUrl(url)) {
+  if (!isAllowedOAuthAuthorizationUrl(url, args.expectedOAuthOrigin)) {
     return { error: new Error(INVALID_OAUTH_URL_MESSAGE) };
   }
   args.redirectWindow(url);
@@ -455,6 +467,18 @@ export async function startGoogleSignIn(
     next: safeNext,
   });
 
+  const projectCheck =
+    !deps.requestOAuthUrl && !deps.signInWithGoogle ? getSupabaseProjectCheck() : null;
+  if (projectCheck?.mismatch) {
+    const message = `Google sign-in is restricted to Supabase project ${projectCheck.expectedProjectId}. Update VITE_SUPABASE_URL and SUPABASE_URL in Settings > Secrets.`;
+    onError(message);
+    return { status: "error", message };
+  }
+  const expectedOAuthOrigin =
+    deps.expectedOAuthOrigin !== undefined
+      ? deps.expectedOAuthOrigin
+      : (projectCheck?.origin ?? null);
+
   let result: GoogleOAuthResult;
   try {
     if (deps.signInWithGoogle) {
@@ -469,11 +493,13 @@ export async function startGoogleSignIn(
         checkExistingSession: deps.checkExistingSession ?? defaultCheckExistingSession,
         timeoutMs: deps.popupTimeoutMs ?? GOOGLE_OAUTH_POPUP_TIMEOUT_MS,
         pollMs: deps.popupPollMs ?? GOOGLE_OAUTH_POPUP_POLL_MS,
+        expectedOAuthOrigin,
       });
     } else {
       result = await runRedirectGoogleOAuth({
         redirectTo: redirectUri,
         requestOAuthUrl: deps.requestOAuthUrl ?? defaultRequestOAuthUrl,
+        expectedOAuthOrigin,
         redirectWindow:
           deps.redirectWindow ??
           ((url: string) => {

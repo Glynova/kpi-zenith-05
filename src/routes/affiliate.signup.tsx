@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { CheckCircle2 } from "lucide-react";
+import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { BackHeader, GroupCard, PrimaryButton } from "@/components/shop-ui";
 import { AuthDivider, GoogleSignInButton } from "@/components/google-signin-button";
 import { applyAsAffiliate } from "@/lib/affiliate.functions";
+import { getSupabaseProjectCheck } from "@/lib/env";
 import { startGoogleSignIn } from "@/lib/google-auth";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 import { buildBreadcrumbSchema, buildPublicPageHead } from "@/lib/seo";
@@ -29,6 +30,8 @@ export const Route = createFileRoute("/affiliate/signup")({
 
 function PartnerSignupPage() {
   const navigate = useNavigate();
+  const configured = isSupabaseConfigured();
+  const projectCheck = getSupabaseProjectCheck();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -148,6 +151,29 @@ function PartnerSignupPage() {
         />
         <form onSubmit={submit} className="space-y-4">
           <GroupCard className="space-y-3 p-5 sm:p-6">
+            {(!configured || projectCheck.mismatch) && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-warning/35 bg-warning/10 p-3 text-xs leading-relaxed text-foreground">
+                <AlertCircle className="mt-0.5 size-4 shrink-0 text-warning" />
+                <span>
+                  {projectCheck.mismatch ? (
+                    <>
+                      Connected Supabase project does not match{" "}
+                      <strong>{projectCheck.expectedProjectId}</strong>. Update{" "}
+                      <strong>VITE_SUPABASE_URL</strong> and <strong>SUPABASE_URL</strong> in{" "}
+                      <strong>Settings &gt; Secrets</strong>.
+                    </>
+                  ) : (
+                    <>
+                      Supabase project <strong>{projectCheck.expectedProjectId}</strong> is not
+                      connected yet. Add <strong>VITE_SUPABASE_URL</strong> and{" "}
+                      <strong>VITE_SUPABASE_PUBLISHABLE_KEY</strong> in{" "}
+                      <strong>Settings &gt; Secrets</strong>.
+                    </>
+                  )}
+                </span>
+              </div>
+            )}
+
             {confirmationMessage && (
               <div
                 role="status"

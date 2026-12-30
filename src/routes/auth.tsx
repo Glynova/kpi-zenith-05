@@ -7,6 +7,7 @@ import { BrandIdentity } from "@/components/brand-logo";
 import { AuthDivider, GoogleSignInButton } from "@/components/google-signin-button";
 import { GroupCard, PrimaryButton } from "@/components/shop-ui";
 import { supabase } from "@/integrations/supabase/client";
+import { getSupabaseProjectCheck } from "@/lib/env";
 import { sanitizeOAuthNextPath, startGoogleSignIn } from "@/lib/google-auth";
 import { postAuthDestination } from "@/lib/post-auth";
 import { storeReferralCode } from "@/lib/referral-storage";
@@ -35,6 +36,7 @@ function AuthPage() {
   const navigate = useNavigate();
   const search = Route.useSearch();
   const configured = isSupabaseConfigured();
+  const projectCheck = getSupabaseProjectCheck();
 
   const [mode, setMode] = useState<"login" | "signup">(search.mode ?? "login");
   const [fullName, setFullName] = useState("");
@@ -97,7 +99,7 @@ function AuthPage() {
       }
       if (outcome.status === "unconfigured") {
         setInlineError(
-          "Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to enable Google sign-in.",
+          `Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY for project ${projectCheck.expectedProjectId} in Settings > Secrets to enable Google sign-in.`,
         );
       }
     } finally {
@@ -201,13 +203,25 @@ function AuthPage() {
         </div>
 
         <GroupCard className="space-y-4 p-5 sm:p-6">
-          {!configured && (
+          {(!configured || projectCheck.mismatch) && (
             <div className="flex items-start gap-2.5 rounded-xl border border-warning/35 bg-warning/10 p-3 text-xs leading-relaxed text-foreground">
               <AlertCircle className="mt-0.5 size-4 shrink-0 text-warning" />
               <span>
-                Supabase is not connected yet. Set <strong>VITE_SUPABASE_URL</strong> and{" "}
-                <strong>VITE_SUPABASE_PUBLISHABLE_KEY</strong> to enable live sign-in and Google
-                OAuth.
+                {projectCheck.mismatch ? (
+                  <>
+                    Connected Supabase project does not match{" "}
+                    <strong>{projectCheck.expectedProjectId}</strong>. Update{" "}
+                    <strong>VITE_SUPABASE_URL</strong> and <strong>SUPABASE_URL</strong> in{" "}
+                    <strong>Settings &gt; Secrets</strong>.
+                  </>
+                ) : (
+                  <>
+                    Supabase project <strong>{projectCheck.expectedProjectId}</strong> is not
+                    connected yet. Set <strong>VITE_SUPABASE_URL</strong> and{" "}
+                    <strong>VITE_SUPABASE_PUBLISHABLE_KEY</strong> in{" "}
+                    <strong>Settings &gt; Secrets</strong> to enable live sign-in and Google OAuth.
+                  </>
+                )}
               </span>
             </div>
           )}

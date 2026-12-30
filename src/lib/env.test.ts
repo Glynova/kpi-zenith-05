@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { isConfiguredEnvValue, readConfiguredEnv, readPublicConfig, readServerEnv } from "./env";
+import {
+  EXPECTED_SUPABASE_PROJECT_ID,
+  extractSupabaseProjectId,
+  getSupabaseProjectCheck,
+  isConfiguredEnvValue,
+  readConfiguredEnv,
+  readConfiguredSupabaseOrigin,
+  readPublicConfig,
+  readServerEnv,
+} from "./env";
 
 describe("environment configuration helpers", () => {
   it("treats blank values and placeholder sentinels as unconfigured", () => {
@@ -41,5 +50,44 @@ describe("environment configuration helpers", () => {
         process.env.TEST_EMPTY_SECRET_KEY = prev;
       }
     }
+  });
+
+  it("extracts project refs from Supabase URLs and rejects invalid hosts", () => {
+    expect(extractSupabaseProjectId("https://pjbnnblwmwnijfhgqyeq.supabase.co/auth/v1")).toBe(
+      "pjbnnblwmwnijfhgqyeq",
+    );
+    expect(extractSupabaseProjectId("https://other-proj.supabase.co")).toBe("other-proj");
+    expect(extractSupabaseProjectId("https://example.com")).toBeNull();
+    expect(extractSupabaseProjectId("javascript:alert(1)")).toBeNull();
+    expect(extractSupabaseProjectId("https://your-project-id.supabase.co")).toBeNull();
+  });
+
+  it("reads Supabase origin strictly from env and flags project mismatches", () => {
+    expect(readConfiguredSupabaseOrigin({})).toBeNull();
+
+    const missing = getSupabaseProjectCheck({});
+    expect(missing.configured).toBe(false);
+    expect(missing.origin).toBeNull();
+    expect(missing.mismatch).toBe(false);
+    expect(missing.matchesExpected).toBe(false);
+
+    const valid = getSupabaseProjectCheck({
+      VITE_SUPABASE_URL: `https://${EXPECTED_SUPABASE_PROJECT_ID}.supabase.co/`,
+      VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_live_123",
+    });
+    expect(valid.configured).toBe(true);
+    expect(valid.origin).toBe(`https://${EXPECTED_SUPABASE_PROJECT_ID}.supabase.co`);
+    expect(valid.projectId).toBe(EXPECTED_SUPABASE_PROJECT_ID);
+    expect(valid.matchesExpected).toBe(true);
+    expect(valid.mismatch).toBe(false);
+
+    const wrong = getSupabaseProjectCheck({
+      VITE_SUPABASE_URL: "https://wrongproject.supabase.co",
+      VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_live_123",
+    });
+    expect(wrong.configured).toBe(true);
+    expect(wrong.projectId).toBe("wrongproject");
+    expect(wrong.matchesExpected).toBe(false);
+    expect(wrong.mismatch).toBe(true);
   });
 });

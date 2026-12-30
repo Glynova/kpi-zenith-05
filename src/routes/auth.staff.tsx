@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { BrandIdentity } from "@/components/brand-logo";
 import { BackHeader, GroupCard, PrimaryButton } from "@/components/shop-ui";
 import { supabase } from "@/integrations/supabase/client";
+import { getSupabaseProjectCheck } from "@/lib/env";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 import { formatAppRoleLabel, type StaffWorkspaceOption } from "@/lib/staff-auth";
 import { staffPinSignIn } from "@/lib/staff-auth.functions";
@@ -18,6 +19,7 @@ export const Route = createFileRoute("/auth/staff")({
 function StaffPinSignInPage() {
   const navigate = useNavigate();
   const configured = isSupabaseConfigured();
+  const projectCheck = getSupabaseProjectCheck();
 
   const [email, setEmail] = useState("");
   const [pin, setPin] = useState("");
@@ -30,7 +32,13 @@ function StaffPinSignInPage() {
     setError(null);
     if (!configured) {
       setError(
-        "Supabase is not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to enable staff PIN sign-in.",
+        `Supabase project ${projectCheck.expectedProjectId} is not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in Settings > Secrets to enable staff PIN sign-in.`,
+      );
+      return;
+    }
+    if (projectCheck.mismatch) {
+      setError(
+        `Connected Supabase project does not match ${projectCheck.expectedProjectId}. Update VITE_SUPABASE_URL and SUPABASE_URL in Settings > Secrets.`,
       );
       return;
     }
@@ -172,12 +180,25 @@ function StaffPinSignInPage() {
                 <KeyRound className="size-6" />
               </div>
 
-              {!configured && (
+              {(!configured || projectCheck.mismatch) && (
                 <div className="flex items-start gap-2.5 rounded-xl border border-warning/35 bg-warning/10 p-3 text-xs leading-relaxed text-foreground">
                   <AlertCircle className="mt-0.5 size-4 shrink-0 text-warning" />
                   <span>
-                    Supabase is not configured yet. Connect your project secrets to verify staff
-                    PINs.
+                    {projectCheck.mismatch ? (
+                      <>
+                        Connected Supabase project does not match{" "}
+                        <strong>{projectCheck.expectedProjectId}</strong>. Update{" "}
+                        <strong>VITE_SUPABASE_URL</strong> and <strong>SUPABASE_URL</strong> in{" "}
+                        <strong>Settings &gt; Secrets</strong>.
+                      </>
+                    ) : (
+                      <>
+                        Supabase project <strong>{projectCheck.expectedProjectId}</strong> is not
+                        configured yet. Add <strong>VITE_SUPABASE_URL</strong> and{" "}
+                        <strong>VITE_SUPABASE_PUBLISHABLE_KEY</strong> in{" "}
+                        <strong>Settings &gt; Secrets</strong> to verify staff PINs.
+                      </>
+                    )}
                   </span>
                 </div>
               )}

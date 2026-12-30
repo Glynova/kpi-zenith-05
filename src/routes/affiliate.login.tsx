@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Handshake } from "lucide-react";
+import { AlertCircle, Handshake } from "lucide-react";
 import { toast } from "sonner";
 import { BackHeader, GroupCard, PrimaryButton } from "@/components/shop-ui";
 import { AuthDivider, GoogleSignInButton } from "@/components/google-signin-button";
+import { getSupabaseProjectCheck } from "@/lib/env";
 import { startGoogleSignIn } from "@/lib/google-auth";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 import { supabase } from "@/integrations/supabase/client";
@@ -14,6 +15,8 @@ export const Route = createFileRoute("/affiliate/login")({
 
 function PartnerLoginPage() {
   const navigate = useNavigate();
+  const configured = isSupabaseConfigured();
+  const projectCheck = getSupabaseProjectCheck();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -60,6 +63,28 @@ function PartnerLoginPage() {
             <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-purple-50 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300">
               <Handshake className="size-6" />
             </div>
+            {(!configured || projectCheck.mismatch) && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-warning/35 bg-warning/10 p-3 text-xs leading-relaxed text-foreground">
+                <AlertCircle className="mt-0.5 size-4 shrink-0 text-warning" />
+                <span>
+                  {projectCheck.mismatch ? (
+                    <>
+                      Connected Supabase project does not match{" "}
+                      <strong>{projectCheck.expectedProjectId}</strong>. Update{" "}
+                      <strong>VITE_SUPABASE_URL</strong> and <strong>SUPABASE_URL</strong> in{" "}
+                      <strong>Settings &gt; Secrets</strong>.
+                    </>
+                  ) : (
+                    <>
+                      Supabase project <strong>{projectCheck.expectedProjectId}</strong> is not
+                      connected yet. Add <strong>VITE_SUPABASE_URL</strong> and{" "}
+                      <strong>VITE_SUPABASE_PUBLISHABLE_KEY</strong> in{" "}
+                      <strong>Settings &gt; Secrets</strong>.
+                    </>
+                  )}
+                </span>
+              </div>
+            )}
             <GoogleSignInButton
               loading={googleLoading}
               disabled={busy}

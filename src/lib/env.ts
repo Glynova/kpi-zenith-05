@@ -55,3 +55,81 @@ export function hasConfiguredSupabaseEnv(): boolean {
   const { url, publishableKey } = readServerSupabaseEnv();
   return Boolean(url && publishableKey);
 }
+
+/** Expected Supabase project reference owning auth and application data. */
+export const EXPECTED_SUPABASE_PROJECT_ID = "pjbnnblwmwnijfhgqyeq";
+
+/** Extracts the project reference subdomain from a standard Supabase HTTPS URL. */
+export function extractSupabaseProjectId(rawUrl: string | null | undefined): string | null {
+  const clean = readConfiguredEnv(rawUrl);
+  if (!clean) return null;
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    const match = parsed.hostname.toLowerCase().match(/^([a-z0-9-]+)\.supabase\.co$/);
+    return match?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads the configured Supabase origin strictly from environment secrets (never a hardcoded URL). */
+export function readConfiguredSupabaseOrigin(
+  env?: Record<string, string | undefined>,
+): string | null {
+  const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+  const raw = env
+    ? (readConfiguredEnv(env.VITE_SUPABASE_URL) ?? readConfiguredEnv(env.SUPABASE_URL))
+    : (readConfiguredEnv(metaEnv?.VITE_SUPABASE_URL) ??
+      readServerEnv("VITE_SUPABASE_URL") ??
+      readServerEnv("SUPABASE_URL"));
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    return parsed.origin.replace(/\/+$/, "");
+  } catch {
+    return null;
+  }
+}
+
+export type SupabaseProjectCheck = {
+  configured: boolean;
+  origin: string | null;
+  projectId: string | null;
+  expectedProjectId: string;
+  matchesExpected: boolean;
+  mismatch: boolean;
+};
+
+/** Evaluates whether the active environment secrets target the expected Supabase project. */
+export function getSupabaseProjectCheck(
+  env?: Record<string, string | undefined>,
+): SupabaseProjectCheck {
+  const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+  const origin = readConfiguredSupabaseOrigin(env);
+  const publishableKey = env
+    ? (readConfiguredEnv(env.VITE_SUPABASE_PUBLISHABLE_KEY) ??
+      readConfiguredEnv(env.SUPABASE_PUBLISHABLE_KEY))
+    : (readConfiguredEnv(metaEnv?.VITE_SUPABASE_PUBLISHABLE_KEY) ??
+      readServerEnv("VITE_SUPABASE_PUBLISHABLE_KEY") ??
+      readServerEnv("SUPABASE_PUBLISHABLE_KEY"));
+  const configured = Boolean(origin && publishableKey);
+  const explicitProjectId = env
+    ? (readConfiguredEnv(env.VITE_SUPABASE_PROJECT_ID) ??
+      readConfiguredEnv(env.SUPABASE_PROJECT_ID))
+    : (readConfiguredEnv(metaEnv?.VITE_SUPABASE_PROJECT_ID) ??
+      readServerEnv("VITE_SUPABASE_PROJECT_ID") ??
+      readServerEnv("SUPABASE_PROJECT_ID"));
+  const projectId = extractSupabaseProjectId(origin) ?? explicitProjectId?.toLowerCase() ?? null;
+  const matchesExpected = projectId === EXPECTED_SUPABASE_PROJECT_ID;
+  const mismatch = Boolean(origin && projectId !== EXPECTED_SUPABASE_PROJECT_ID);
+  return {
+    configured,
+    origin,
+    projectId,
+    expectedProjectId: EXPECTED_SUPABASE_PROJECT_ID,
+    matchesExpected,
+    mismatch,
+  };
+}

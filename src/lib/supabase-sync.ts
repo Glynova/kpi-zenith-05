@@ -1,15 +1,22 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { z } from "zod";
-import { readConfiguredEnv } from "@/lib/env";
+import {
+  EXPECTED_SUPABASE_PROJECT_ID,
+  extractSupabaseProjectId,
+  readConfiguredEnv,
+} from "@/lib/env";
 
 export const PRODUCT_IMAGES_BUCKET = "product-images";
 export const BACKUPS_BUCKET = "backups";
-export const EXPECTED_PROJECT_ID = "pjbnnblwmwnijfhgqyeq";
+export const EXPECTED_PROJECT_ID = EXPECTED_SUPABASE_PROJECT_ID;
 export const EXPECTED_SUPABASE_URL = `https://${EXPECTED_PROJECT_ID}.supabase.co`;
 
 export type SupabaseEnvReport = {
   projectId: string | null;
+  projectIdFromUrl: string | null;
   url: string | null;
+  matchesExpectedProject: boolean;
+  projectMismatch: boolean;
   clientUrlConfigured: boolean;
   clientKeyConfigured: boolean;
   serverUrlConfigured: boolean;
@@ -32,10 +39,21 @@ export function inspectSupabaseEnv(
   const serverUrl = readConfiguredEnv(env.SUPABASE_URL);
   const serverPub = readConfiguredEnv(env.SUPABASE_PUBLISHABLE_KEY);
   const serviceRole = readConfiguredEnv(env.SUPABASE_SERVICE_ROLE_KEY);
+  const url = serverUrl ?? clientUrl ?? null;
+  const projectIdFromUrl = extractSupabaseProjectId(url);
   const projectId =
     readConfiguredEnv(env.SUPABASE_PROJECT_ID) ??
     readConfiguredEnv(env.VITE_SUPABASE_PROJECT_ID) ??
+    projectIdFromUrl ??
     null;
+  const matchesExpectedProject =
+    projectIdFromUrl === EXPECTED_PROJECT_ID &&
+    (!projectId || projectId.toLowerCase() === EXPECTED_PROJECT_ID);
+  const projectMismatch = Boolean(
+    (projectIdFromUrl && projectIdFromUrl !== EXPECTED_PROJECT_ID) ||
+    (projectId && projectId.toLowerCase() !== EXPECTED_PROJECT_ID) ||
+    (url && !projectIdFromUrl),
+  );
 
   const missing: string[] = [];
   if (!serverUrl) missing.push("SUPABASE_URL");
@@ -46,7 +64,10 @@ export function inspectSupabaseEnv(
 
   return {
     projectId,
-    url: serverUrl ?? clientUrl ?? null,
+    projectIdFromUrl,
+    url,
+    matchesExpectedProject,
+    projectMismatch,
     clientUrlConfigured: Boolean(clientUrl),
     clientKeyConfigured: Boolean(clientKey),
     serverUrlConfigured: Boolean(serverUrl),

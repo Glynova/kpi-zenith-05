@@ -70,7 +70,22 @@ describe("supabase-sync", () => {
     });
     expect(configured.clientReady).toBe(true);
     expect(configured.adminReady).toBe(true);
+    expect(configured.projectIdFromUrl).toBe("pjbnnblwmwnijfhgqyeq");
+    expect(configured.matchesExpectedProject).toBe(true);
+    expect(configured.projectMismatch).toBe(false);
     expect(configured.missing).toEqual([]);
+
+    const mismatched = inspectSupabaseEnv({
+      SUPABASE_PROJECT_ID: "pjbnnblwmwnijfhgqyeq",
+      SUPABASE_URL: "https://otherproj.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_live_abc",
+      SUPABASE_SERVICE_ROLE_KEY: "sb_secret_live_xyz",
+      VITE_SUPABASE_URL: "https://otherproj.supabase.co",
+      VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_live_abc",
+    });
+    expect(mismatched.projectIdFromUrl).toBe("otherproj");
+    expect(mismatched.matchesExpectedProject).toBe(false);
+    expect(mismatched.projectMismatch).toBe(true);
   });
 
   it("validates storage object paths against path traversal", () => {

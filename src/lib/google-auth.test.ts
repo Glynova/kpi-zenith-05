@@ -52,6 +52,21 @@ describe("isAllowedOAuthAuthorizationUrl", () => {
     expect(isAllowedOAuthAuthorizationUrl("")).toBe(false);
     expect(isAllowedOAuthAuthorizationUrl(null)).toBe(false);
   });
+
+  it("enforces expectedOrigin when validating Supabase OAuth authorization URLs", () => {
+    expect(
+      isAllowedOAuthAuthorizationUrl(
+        "https://pjbnnblwmwnijfhgqyeq.supabase.co/auth/v1/authorize?provider=google",
+        "https://pjbnnblwmwnijfhgqyeq.supabase.co",
+      ),
+    ).toBe(true);
+    expect(
+      isAllowedOAuthAuthorizationUrl(
+        "https://evil-project.supabase.co/auth/v1/authorize?provider=google",
+        "https://pjbnnblwmwnijfhgqyeq.supabase.co",
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("isEmbeddedInIframe", () => {
